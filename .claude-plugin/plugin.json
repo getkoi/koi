@@ -1,0 +1,7 @@
+{
+  "name": "matheusps-skills",
+  "skills": [
+    "./skills/write-a-skill",
+    "./skills/example-skill"
+  ]
+}
