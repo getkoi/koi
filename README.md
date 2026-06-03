@@ -25,6 +25,7 @@ npx skills use matheusps/skills@write-a-skill
 
 | Skill | Description |
 | --- | --- |
+| [pr-feedback](./skills/pr-feedback/SKILL.md) | Triage and resolve PR review comments **and** automated quality-gate findings (SonarQube, Codacy, DeepSource, …) interactively — plan first (one approval gate), then apply fixes under the repo's own gates, reply inline, and resolve threads. |
 | [write-a-skill](./skills/write-a-skill/SKILL.md) | Scaffold and author a new skill following this repo's conventions. |
 | [example-skill](./skills/example-skill/SKILL.md) | Minimal example demonstrating the `SKILL.md` format (replace or delete). |
 
