@@ -5,7 +5,7 @@ description: >-
 license: MIT
 user-invocable: true
 metadata:
-  author: VTEX
+  author: matheusps
   version: "0.3.0"
 ---
 
