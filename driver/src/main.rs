@@ -1,4 +1,4 @@
-//! paced-driver — thin supervisor that runs a paced project's phases through a
+//! junji — thin supervisor that runs a junji project's phases through a
 //! coding agent (via acpx), verifying each on disk.
 //!
 //! Two subcommands:
@@ -28,7 +28,7 @@ use supervisor::{Outcome, Supervisor, SupervisorEvent};
 use tokio::sync::mpsc::unbounded_channel;
 
 #[derive(Parser, Debug)]
-#[command(name = "paced-driver", version, about)]
+#[command(name = "junji", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -36,16 +36,16 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Run a paced project's phases through a coding agent.
+    /// Run a junji project's phases through a coding agent.
     Run(RunArgs),
     /// Check the environment is ready before running (tools, auth, files).
     Doctor(DoctorArgs),
 }
 
-/// Shared location of a paced project: which repo, which working folder, which agent.
+/// Shared location of a junji project: which repo, which working folder, which agent.
 #[derive(Args, Debug, Clone)]
 struct Target {
-    /// Paced working folder (e.g. specs/myproject).
+    /// Junji working folder (e.g. .junji/myproject).
     #[arg(long)]
     working_folder: PathBuf,
 
@@ -148,7 +148,7 @@ async fn main() -> Result<()> {
 
 /// Render the preflight checklist and exit non-zero if anything required failed.
 async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
-    println!("paced-driver doctor — {}\n", cfg.working_folder.display());
+    println!("junji doctor — {}\n", cfg.working_folder.display());
 
     let mut checks = preflight::structural(&cfg).await;
     checks.push(preflight::auth_hint(&cfg));
@@ -177,7 +177,9 @@ async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
         println!("✓ ready");
     }
     if !probe {
-        println!("  auth is not verified end-to-end — run `doctor --probe` to confirm a real login");
+        println!(
+            "  auth is not verified end-to-end — run `doctor --probe` to confirm a real login"
+        );
     }
     Ok(())
 }
@@ -217,7 +219,13 @@ fn print_event(ev: SupervisorEvent) {
             ProgressEvent::Notice(n) => println!("  … {n}"),
             ProgressEvent::Raw(r) => println!("  ? {r}"),
         },
-        SupervisorEvent::PhaseVerified { id, gate_passed, advanced, commit_made, .. } => println!(
+        SupervisorEvent::PhaseVerified {
+            id,
+            gate_passed,
+            advanced,
+            commit_made,
+            ..
+        } => println!(
             "✔ {id} verified — advanced={advanced} commit={commit_made} gate={}",
             if gate_passed { "green" } else { "red" }
         ),

@@ -1,7 +1,7 @@
 ---
-name: paced
+name: junji
 description: >-
-  Paced execution framework for long, multi-session engineering projects (ports, migrations, large
+  Junji execution framework for long, multi-session engineering projects (ports, migrations, large
   refactors, greenfield builds): drive a big effort across disposable context windows using an on-disk
   working folder as durable memory. Four verbs. `bootstrap` scaffolds the working folder
   (CONTEXT/HOW-WE-WORK/WORKLOG/phases) from a source doc — RFC/ADR/PRD/idea — after a grilling pass.
@@ -10,9 +10,9 @@ description: >-
   worklog → commit) — this is the per-phase loop a human or an autonomous driver calls repeatedly.
   `consolidate` collapses the whole working folder into one spec file written in the repo's own spec model
   and named for what was delivered (phase scaffolding removed; git history is the archive). Use when the
-  user wants to plan or run a phased/paced project, says "do the next task", or invokes /paced (optionally
+  user wants to plan or run a phased/junji project, says "do the next task", or invokes /junji (optionally
   with a verb). The skill is project-agnostic: everything project-specific lives in the working folder it
-  manages (specs/<project>/), never in this skill.
+  manages (.junji/<project>/), never in this skill.
 license: MIT
 user-invocable: true
 metadata:
@@ -20,7 +20,7 @@ metadata:
   version: "0.1.0"
 ---
 
-# Paced execution
+# Junji execution
 
 Run a long, decomposable project across many context windows without losing the plot. The method rests
 on one idea:
@@ -28,19 +28,23 @@ on one idea:
 > **The filesystem is the durable memory. The context window is a disposable cache.**
 
 Every decision, plan, learned fact, and the current position live in versioned markdown under
-`specs/<project>/`. A window can be thrown away and rebuilt at any time, because rehydrating it is just
+`.junji/<project>/`. A window can be thrown away and rebuilt at any time, because rehydrating it is just
 reading that folder. This is what makes the work survive compaction — and what lets an autonomous driver
 spawn a fresh process per phase (see "Autonomous driver" below).
 
 ## The working folder this skill manages
 
 ```
-specs/<project>/
+.junji/<project>/
   CONTEXT.md       STABLE — what/why, locked decisions, the verification bar, file map, standing overrides
   HOW-WE-WORK.md   STABLE — the per-phase protocol a fresh window follows (copied verbatim at bootstrap)
   WORKLOG.md       LIVING — phase list + status + "Carry-forward decisions"; compacted as phases complete
   phases/          APPEND — one plan per phase (phase-00-*.md, …), gains an Outcome section on completion
 ```
+
+`.junji/` is **git-committed** durable memory (not scratch) — one `.junji/<project>/` subfolder per
+concurrent project. The deliverable doesn't live here; `consolidate` writes it to the repo's native spec
+home and removes the project's folder.
 
 Templates for all four live in this skill's `references/` folder. Status vocabulary in WORKLOG.md:
 `⬜ pending · 🟡 in progress · ✅ done (compacted)`. A phase that must not auto-run (destructive /
@@ -59,7 +63,7 @@ Parse the first argument as the verb: `bootstrap` | `refine` | `next` | `consoli
 - No verb and the working folder doesn't exist yet → run **`bootstrap`**.
 - Ambiguous → ask which verb in one line, list the four.
 
-If a `<project>` isn't given, infer it from the single folder under `specs/*/` that contains a
+If a `<project>` isn't given, infer it from the single folder under `.junji/*/` that contains a
 `HOW-WE-WORK.md`; if there are several, ask which.
 
 ---
@@ -85,7 +89,7 @@ Turns a source doc or a rough idea into the working folder. Skill §10 calls thi
    the user; if there's none, fall back to a narrative default. Record it in CONTEXT › Deliverable spec
    model **as data** — the section outline inlined, plus the native location and filename convention — so a
    fresh/headless `consolidate` reproduces it deterministically.
-5. **Write the four files** from `references/`, into `specs/<project>/`:
+5. **Write the four files** from `references/`, into `.junji/<project>/`:
    - `HOW-WE-WORK.template.md` → `HOW-WE-WORK.md` **verbatim** (it's stable; don't edit the protocol).
    - `CONTEXT.template.md` → `CONTEXT.md`, filling every `<…>` placeholder from steps 1–4.
    - `WORKLOG.template.md` → `WORKLOG.md`, replacing the example phases with a real ordered phase list
@@ -93,9 +97,9 @@ Turns a source doc or a rough idea into the working folder. Skill §10 calls thi
      phase `🔒 gated`. Leave "Carry-forward decisions" empty.
    - Create the empty `phases/` folder.
 6. **Add the ignition.** So a bare "do the next task" works in a fresh window, write a one-line note to
-   persistent memory: _"<project>: paced; 'do the next task' → run /paced next (specs/<project>/HOW-WE-WORK.md)."_
+   persistent memory: _"<project>: junji; 'do the next task' → run /junji next (.junji/<project>/HOW-WE-WORK.md)."_
    (Or rely on the autonomous driver to inject it — see below.)
-7. **Stop. Do not start phase 0.** Report the phase list and wait for "do the next task" (or `/paced next`).
+7. **Stop. Do not start phase 0.** Report the phase list and wait for "do the next task" (or `/junji next`).
 
 ---
 
@@ -165,7 +169,7 @@ archaeology now, not the working tree.
 4. **Write to the model's home** — the location + filename from CONTEXT › Deliverable spec model (the
    repo's native spec home if it has one, else `specs/`), **named for what was delivered, never
    `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
-5. **Collapse the folder.** `git add` the new spec, then `git rm -r specs/<project>/` (CONTEXT,
+5. **Collapse the folder.** `git add` the new spec, then `git rm -r .junji/<project>/` (CONTEXT,
    HOW-WE-WORK, WORKLOG, phases — all of it) in a **single commit**. Remove the now-stale ignition note
    from persistent memory. The deliverable is the only survivor in the working tree.
 6. **Report** the new file's path and confirm the working folder was collapsed into it.
@@ -175,7 +179,7 @@ archaeology now, not the working tree.
 ## Autonomous driver (looping `next` without a human)
 
 `next` is built so a thin external supervisor can loop it unattended: spawn a **fresh** Claude Code run
-per phase (`claude -p "Read specs/<project>/HOW-WE-WORK.md and do the next task"`), then verify the
+per phase (`claude -p "Read .junji/<project>/HOW-WE-WORK.md and do the next task"`), then verify the
 contract the phase already enforces on disk — phase marked `✅`, a new commit exists, the gate re-runs
 green — halting on a `🔒 gated` phase, a broken contract, or a stall. The supervisor carries no
 work-intelligence; the verification oracle does the real QA, which is why defining a strong oracle at
@@ -184,7 +188,7 @@ work-intelligence; the verification oracle does the real QA, which is why defini
 
 ## Rules
 
-- One phase per `next`. Paced, not batched. Never start the following phase.
+- One phase per `next`. Junji, not batched. Never start the following phase.
 - `CONTEXT.md` and `HOW-WE-WORK.md` stay stable; churn lives in `WORKLOG.md` (compacted) and `phases/`.
 - The verification gate is sacred — never weakened to pass.
 - Encode candor and guardrails as data (`🔒 gated` flags; honest reporting of what the gate actually says).

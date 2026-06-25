@@ -59,13 +59,16 @@ impl AgentConnector for AcpxConnector {
                 cmd.arg("--approve-all");
             }
             PermissionMode::ApproveReads => {
-                cmd.arg("--approve-reads").args(["--non-interactive-permissions", "deny"]);
+                cmd.arg("--approve-reads")
+                    .args(["--non-interactive-permissions", "deny"]);
             }
             PermissionMode::DenyAll => {
                 cmd.arg("--deny-all");
             }
             PermissionMode::Policy(path) => {
-                cmd.arg("--policy").arg(path).args(["--non-interactive-permissions", "deny"]);
+                cmd.arg("--policy")
+                    .arg(path)
+                    .args(["--non-interactive-permissions", "deny"]);
             }
         }
         // Unattended: fail fast rather than hang on an auth prompt.
@@ -83,7 +86,10 @@ impl AgentConnector for AcpxConnector {
             .kill_on_drop(true); // abort/quit kills the agent rather than orphaning it
 
         let mut child = cmd.spawn().with_context(|| {
-            format!("spawning `{}` (is acpx installed? `npm i -g acpx`)", self.program)
+            format!(
+                "spawning `{}` (is acpx installed? `npm i -g acpx`)",
+                self.program
+            )
         })?;
 
         let stdout = child.stdout.take().context("acpx stdout missing")?;
@@ -114,7 +120,10 @@ fn handle(s: &mut PhaseRunSummary, v: &Value, events: &UnboundedSender<ProgressE
     // JSON-RPC error response.
     if let Some(err) = v.get("error") {
         s.is_error = true;
-        let msg = err.get("message").and_then(|m| m.as_str()).unwrap_or("agent error");
+        let msg = err
+            .get("message")
+            .and_then(|m| m.as_str())
+            .unwrap_or("agent error");
         let _ = events.send(ProgressEvent::Notice(format!("error: {msg}")));
         return;
     }
@@ -137,7 +146,11 @@ fn handle(s: &mut PhaseRunSummary, v: &Value, events: &UnboundedSender<ProgressE
     let Some(upd) = v.get("params").and_then(|p| p.get("update")) else {
         return;
     };
-    match upd.get("sessionUpdate").and_then(|x| x.as_str()).unwrap_or("") {
+    match upd
+        .get("sessionUpdate")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+    {
         "agent_message_chunk" => {
             if let Some(t) = text_of(upd) {
                 if !t.is_empty() {
@@ -154,21 +167,32 @@ fn handle(s: &mut PhaseRunSummary, v: &Value, events: &UnboundedSender<ProgressE
         }
         "tool_call" => {
             let kind = upd.get("kind").and_then(|x| x.as_str()).unwrap_or("");
-            let title = upd.get("title").and_then(|x| x.as_str()).unwrap_or("tool").to_string();
+            let title = upd
+                .get("title")
+                .and_then(|x| x.as_str())
+                .unwrap_or("tool")
+                .to_string();
             if kind == "edit" {
                 if let Some(p) = first_location(upd) {
                     let _ = events.send(ProgressEvent::FileEdit { path: p });
                     return;
                 }
             }
-            let _ = events.send(ProgressEvent::ToolCall { name: title, detail: kind.to_string() });
+            let _ = events.send(ProgressEvent::ToolCall {
+                name: title,
+                detail: kind.to_string(),
+            });
         }
         "tool_call_update" if upd.get("status").and_then(|x| x.as_str()) == Some("failed") => {
             let title = upd.get("title").and_then(|x| x.as_str()).unwrap_or("tool");
             let _ = events.send(ProgressEvent::Notice(format!("✗ {title} failed")));
         }
         "usage_update" => {
-            if let Some(amt) = upd.get("cost").and_then(|c| c.get("amount")).and_then(|x| x.as_f64()) {
+            if let Some(amt) = upd
+                .get("cost")
+                .and_then(|c| c.get("amount"))
+                .and_then(|x| x.as_f64())
+            {
                 s.cost_usd = Some(amt);
             }
             // `used` is cumulative, so the last update carries the run total.
@@ -184,7 +208,9 @@ fn handle(s: &mut PhaseRunSummary, v: &Value, events: &UnboundedSender<ProgressE
 }
 
 fn text_of(upd: &Value) -> Option<&str> {
-    upd.get("content").and_then(|c| c.get("text")).and_then(|x| x.as_str())
+    upd.get("content")
+        .and_then(|c| c.get("text"))
+        .and_then(|x| x.as_str())
 }
 
 fn first_location(upd: &Value) -> Option<String> {
@@ -230,7 +256,9 @@ mod tests {
         assert!((s.cost_usd.unwrap() - 0.0682).abs() < 1e-9);
         assert_eq!(s.tokens, Some(18007));
         assert!(!s.is_error);
-        assert!(evs.iter().any(|e| matches!(e, ProgressEvent::AgentText(t) if t == "READY")));
+        assert!(evs
+            .iter()
+            .any(|e| matches!(e, ProgressEvent::AgentText(t) if t == "READY")));
         // The initialize echo is protocol noise — no visible event for it.
     }
 
@@ -240,14 +268,21 @@ mod tests {
             r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","kind":"read","title":"Read foo.rs"}}}"#,
             r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","kind":"edit","title":"Edit bar.rs","locations":[{"path":"bar.rs"}]}}}"#,
         ]);
-        assert!(evs.iter().any(|e| matches!(e, ProgressEvent::ToolCall { name, .. } if name == "Read foo.rs")));
-        assert!(evs.iter().any(|e| matches!(e, ProgressEvent::FileEdit { path } if path == "bar.rs")));
+        assert!(evs
+            .iter()
+            .any(|e| matches!(e, ProgressEvent::ToolCall { name, .. } if name == "Read foo.rs")));
+        assert!(evs
+            .iter()
+            .any(|e| matches!(e, ProgressEvent::FileEdit { path } if path == "bar.rs")));
     }
 
     #[test]
     fn jsonrpc_error_sets_is_error() {
-        let (s, evs) = feed(&[r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"boom"}}"#]);
+        let (s, evs) =
+            feed(&[r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"boom"}}"#]);
         assert!(s.is_error);
-        assert!(evs.iter().any(|e| matches!(e, ProgressEvent::Notice(n) if n.contains("boom"))));
+        assert!(evs
+            .iter()
+            .any(|e| matches!(e, ProgressEvent::Notice(n) if n.contains("boom"))));
     }
 }

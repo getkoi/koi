@@ -22,11 +22,20 @@ pub fn parse_str(text: &str) -> Vec<Phase> {
         if !trimmed.starts_with("###") {
             continue;
         }
-        let Some(status) = status_of(trimmed) else { continue };
-        let Some(id) = phase_id(trimmed) else { continue };
+        let Some(status) = status_of(trimmed) else {
+            continue;
+        };
+        let Some(id) = phase_id(trimmed) else {
+            continue;
+        };
         let gated = trimmed.contains('🔒');
         let title = title_of(trimmed, &id);
-        phases.push(Phase { id, title, status, gated });
+        phases.push(Phase {
+            id,
+            title,
+            status,
+            gated,
+        });
     }
     phases
 }
@@ -74,7 +83,9 @@ pub fn first_pending(phases: &[Phase]) -> Option<&Phase> {
 
 /// Did `id` reach Done? (Used to verify a phase actually advanced.)
 pub fn is_done(phases: &[Phase], id: &str) -> bool {
-    phases.iter().any(|p| p.id == id && p.status == PhaseStatus::Done)
+    phases
+        .iter()
+        .any(|p| p.id == id && p.status == PhaseStatus::Done)
 }
 
 #[cfg(test)]

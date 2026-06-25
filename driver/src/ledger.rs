@@ -61,7 +61,7 @@ mod tests {
 
     #[test]
     fn append_then_read_round_trips_and_skips_garbage() {
-        let dir = std::env::temp_dir().join(format!("paced-ledger-test-{}", now_unix()));
+        let dir = std::env::temp_dir().join(format!("junji-ledger-test-{}", now_unix()));
         let path = dir.join("ledger.jsonl");
         append(&path, &rec("P0", Some(100))).unwrap();
         append(&path, &rec("P1", None)).unwrap();
@@ -69,7 +69,10 @@ mod tests {
         // A malformed trailing line must not break the reader.
         {
             use std::io::Write;
-            let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap();
             writeln!(f, "{{not json").unwrap();
         }
 

@@ -27,10 +27,18 @@ pub enum Outcome {
 #[derive(Debug, Clone)]
 pub enum SupervisorEvent {
     Log(String),
-    ModeChanged { auto: bool },
+    ModeChanged {
+        auto: bool,
+    },
     AwaitingAdvance,
-    AwaitingGated { id: String, title: String },
-    PhaseStarted { id: String, title: String },
+    AwaitingGated {
+        id: String,
+        title: String,
+    },
+    PhaseStarted {
+        id: String,
+        title: String,
+    },
     Progress(ProgressEvent),
     PhaseVerified {
         id: String,
@@ -70,7 +78,10 @@ pub enum StepResult {
     /// Not marked done, but retryable once in a fresh run.
     Retry,
     /// Next pending phase is 🔒 gated and `allow_gated` was false.
-    GatedPending { id: String, title: String },
+    GatedPending {
+        id: String,
+        title: String,
+    },
     /// No pending phases remain.
     Complete,
     /// Broken contract or exhausted retry — needs a human.
@@ -102,7 +113,10 @@ impl<C: AgentConnector> Supervisor<C> {
         };
 
         if next.gated && !allow_gated {
-            return Ok(StepResult::GatedPending { id: next.id, title: next.title });
+            return Ok(StepResult::GatedPending {
+                id: next.id,
+                title: next.title,
+            });
         }
 
         let head_before = vcs::head(&self.cfg.repo).await?;
@@ -358,7 +372,7 @@ impl<C: AgentConnector> Supervisor<C> {
 /// human instead of auto-running it.
 fn consolidate_hint(cfg: &RunConfig) -> String {
     format!(
-        "all phases ✅ — finalize with `/paced consolidate` on {} \
+        "all phases ✅ — finalize with `/junji consolidate` on {} \
          (collapses the working folder into the deliverable spec and removes it; \
          git history is the archive)",
         cfg.working_folder.display()

@@ -1,6 +1,6 @@
-# Paced Driver
+# Junji Driver
 
-The supervisor application that runs a paced project unattended: it reads the on-disk working folder, runs
+The supervisor application that runs a junji project unattended: it reads the on-disk working folder, runs
 phases one at a time through a coding agent, verifies each against an objective gate, and surfaces the whole
 run in a terminal UI. It is a *thin* orchestrator — all engineering intelligence lives in the agent and the
 working folder, never in the driver.
@@ -46,8 +46,9 @@ the gate is green. Verification trusts the contract, never the agent's self-repo
 _Avoid_: result, assertion
 
 **Working folder**:
-The `specs/<project>/` directory the paced framework maintains — the durable memory the driver reads and
-verifies against.
+The `.junji/<project>/` directory the junji framework maintains — git-committed durable memory the driver
+reads and verifies against (one subfolder per concurrent project). `consolidate` materializes the
+deliverable into the repo's native `specs/`/`docs/adr/` home and removes it.
 _Avoid_: workspace, project dir
 
 **Worklog**:
