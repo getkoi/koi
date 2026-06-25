@@ -88,13 +88,13 @@ pub enum StepResult {
     Halt(String),
 }
 
-pub struct Supervisor<C: AgentConnector> {
+pub struct Supervisor {
     pub cfg: RunConfig,
-    pub connector: C,
+    pub connector: Box<dyn AgentConnector>,
 }
 
-impl<C: AgentConnector> Supervisor<C> {
-    pub fn new(cfg: RunConfig, connector: C) -> Self {
+impl Supervisor {
+    pub fn new(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Self {
         Self { cfg, connector }
     }
 

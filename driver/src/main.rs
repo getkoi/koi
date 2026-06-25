@@ -21,7 +21,7 @@ mod worklog;
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use config::RunConfig;
-use connector::{AcpxConnector, PermissionMode, ProgressEvent};
+use connector::{AcpxConnector, AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
 use preflight::Level;
 use std::path::PathBuf;
 use supervisor::{Outcome, Supervisor, SupervisorEvent};
@@ -79,6 +79,10 @@ struct RunArgs {
     /// A fine-grained acpx permission policy JSON file (overrides --permission).
     #[arg(long)]
     policy_file: Option<PathBuf>,
+
+    /// Which connector drives the agent: `acpx` (default) or the native ACP client.
+    #[arg(long, value_enum, default_value_t = ConnectorArg::Acpx)]
+    connector: ConnectorArg,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -89,6 +93,15 @@ enum PermissionArg {
     ApproveReads,
     /// Deny everything (dry run).
     DenyAll,
+}
+
+/// Which connector implementation drives the agent.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum ConnectorArg {
+    /// Drive through the acpx headless ACP client (default; see ADR-0001).
+    Acpx,
+    /// Speak ACP directly via the agent-client-protocol crate (see ADR-0002).
+    Native,
 }
 
 impl RunArgs {
@@ -119,6 +132,7 @@ async fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Run(a) => {
             let permission = a.permission_mode();
+            let connector = build_connector(a.connector);
             let cfg = RunConfig {
                 repo: a.target.repo,
                 working_folder: a.target.working_folder,
@@ -127,9 +141,9 @@ async fn main() -> Result<()> {
                 permission,
             };
             if a.headless {
-                run_headless(cfg).await
+                run_headless(cfg, connector).await
             } else {
-                tui::run(cfg).await
+                tui::run(cfg, connector).await
             }
         }
         Command::Doctor(a) => {
@@ -184,8 +198,16 @@ async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
     Ok(())
 }
 
-async fn run_headless(cfg: RunConfig) -> Result<()> {
-    let sup = Supervisor::new(cfg, AcpxConnector::default());
+/// Build the connector the supervisor will drive, per `--connector`.
+fn build_connector(which: ConnectorArg) -> Box<dyn AgentConnector> {
+    match which {
+        ConnectorArg::Acpx => Box::new(AcpxConnector::default()),
+        ConnectorArg::Native => Box::new(NativeAcpConnector),
+    }
+}
+
+async fn run_headless(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
+    let sup = Supervisor::new(cfg, connector);
     let (tx, mut rx) = unbounded_channel::<SupervisorEvent>();
 
     let printer = tokio::spawn(async move {
