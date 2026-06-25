@@ -1,0 +1,91 @@
+# Paced Driver
+
+The supervisor application that runs a paced project unattended: it reads the on-disk working folder, runs
+phases one at a time through a coding agent, verifies each against an objective gate, and surfaces the whole
+run in a terminal UI. It is a *thin* orchestrator — all engineering intelligence lives in the agent and the
+working folder, never in the driver.
+
+## Language
+
+**Driver**:
+The whole application — TUI, supervisor, and connectors together.
+_Avoid_: tool, runner
+
+**Supervisor**:
+The control loop that picks the next phase, runs it, verifies the contract, and decides continue / halt /
+complete. The driver's brain; carries no knowledge of *what* the code should be.
+_Avoid_: orchestrator, controller, manager
+
+**Connector**:
+An adapter that runs one phase against an agent and streams progress back. Swappable; the acpx connector is
+the first.
+_Avoid_: backend, plugin, driver (the driver *has* connectors)
+
+**Agent**:
+The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini.
+_Avoid_: model, LLM, assistant, bot
+
+**Phase**:
+One independently-verifiable unit of work from the worklog — the unit the supervisor runs and the human
+reasons about.
+_Avoid_: task, step, job, ticket
+
+**Gated phase**:
+A phase flagged 🔒 that must not auto-run — destructive, irreversible, or needing a human decision. The
+supervisor halts and asks before one.
+_Avoid_: blocked, locked, paused
+
+**Gate**:
+The verification bar — the commands that must all exit 0 for a phase to count as done (language checks +
+the correctness oracle + repo gates).
+_Avoid_: tests, checks, CI, build
+
+**Contract**:
+The on-disk invariant the supervisor checks after a phase: the phase is marked ✅, a new commit exists, and
+the gate is green. Verification trusts the contract, never the agent's self-report.
+_Avoid_: result, assertion
+
+**Working folder**:
+The `specs/<project>/` directory the paced framework maintains — the durable memory the driver reads and
+verifies against.
+_Avoid_: workspace, project dir
+
+**Worklog**:
+The living `WORKLOG.md` inside the working folder: the ordered phase list with status markers and
+carry-forward decisions. The supervisor's source of truth for "what's next".
+_Avoid_: backlog, todo, log
+
+**Run ledger**:
+The append-only audit record the driver writes, one line per phase run (phase id, agent, session id, turns,
+cost, gate result) — so a human can audit an unattended run afterward.
+_Avoid_: log, history
+
+**Progress event**:
+A single normalized update streamed from a connector during a phase — agent text, a tool call, a file edit
+— mapped from the agent's raw output so the TUI stays agent-agnostic.
+_Avoid_: message, notification, token
+
+**Stall**:
+A phase that two consecutive fresh runs both fail to advance. A stall halts the supervisor (the liveness
+guard) instead of respawning forever.
+_Avoid_: hang, deadlock, retry-loop
+
+## Flagged ambiguities
+
+- **"Gate" vs "gated"** — different concepts sharing a root. The **gate** is the verification bar (commands
+  exit 0). A **gated phase** is one flagged 🔒 for human approval. A gated phase must *also* pass the gate;
+  the two checks are unrelated. Never write "gate" to mean "gated phase".
+- **"Driver"** — the application, not a connector. The framework's earlier prose sometimes called the
+  agent-running layer a "driver"; here the driver *contains* connectors. A connector is never a driver.
+
+## Example dialogue
+
+**Dev:** The supervisor picked phase 7 but it's gated — what happens?
+**Expert:** It halts and waits for you. A gated phase never auto-runs; you give the go-ahead, then the
+connector runs it like any other phase.
+**Dev:** And once the agent says it's finished?
+**Expert:** Doesn't matter what the agent says. The supervisor checks the contract — phase marked ✅, a new
+commit, gate green. If the gate's red, the phase isn't done, however confident the agent was.
+**Dev:** Where do I see why it stopped?
+**Expert:** The run ledger — one line per run with the gate result and cost. The tool calls scrolling by
+live were progress events; the ledger is the durable record.
