@@ -172,7 +172,7 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
 /// a fraction of a cent. The only honest way to prove auth, since credentials
 /// live inside the agent's adapter, not anywhere we can read.
 pub async fn auth_probe(cfg: &RunConfig) -> Check {
-    use crate::connector::{AcpxConnector, AgentConnector, PhaseRequest};
+    use crate::connector::{AcpxConnector, AgentConnector, PermissionMode, PhaseRequest};
     use tokio::sync::mpsc::unbounded_channel;
 
     let connector = AcpxConnector { program: "acpx".to_string(), max_turns: Some(2) };
@@ -181,6 +181,8 @@ pub async fn auth_probe(cfg: &RunConfig) -> Check {
         repo: cfg.repo.clone(),
         agent: cfg.agent.clone(),
         prompt: "Reply with the single word READY and do nothing else.".to_string(),
+        // A probe only reads/replies; approving all keeps it from stalling.
+        permission: PermissionMode::ApproveAll,
     };
     match connector.run_phase(req, tx).await {
         Ok(s) if !s.is_error => {

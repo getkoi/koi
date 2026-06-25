@@ -54,7 +54,7 @@ short version, run from inside `driver/`:
 # 0. preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
 cargo run -- doctor --working-folder ../specs/myproject --repo ..
 
-# TUI (default): a live cockpit — phases · streaming agent log · controls
+# TUI (default): a live cockpit — phases · recent runs · streaming agent log · controls
 cargo run -- run --working-folder ../specs/myproject --repo .. --agent claude
 
 # start in auto mode (toggle at runtime with [a])
@@ -64,9 +64,14 @@ cargo run -- run --working-folder ../specs/myproject --repo .. --auto
 cargo run -- run --working-folder ../specs/myproject --repo .. --headless --auto
 ```
 
-**TUI keys:** `[space]` advance one phase · `[a]` toggle auto/step · `[g]`
-approve a 🔒 gated phase · `[q]`/`Esc` quit. Step mode (default) pauses between
-phases; auto runs until a halt condition (gated / stall / red gate / done).
+**TUI keys:** `[space]` advance one phase · `[a]` toggle auto/step · `[x]` abort
+the in-flight phase (leaves it pending) · `[g]` approve a 🔒 gated phase ·
+`[q]`/`Esc` quit. Step mode (default) pauses between phases; auto runs until a
+halt condition (gated / stall / red gate / done).
+
+**Permissions:** the agent runs `--approve-all` by default (unattended autonomy).
+Restrict it with `--permission approve-reads|deny-all` or a fine-grained
+`--policy-file <acpx-policy.json>`.
 
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
 so you log the agent in and acpx reuses it (`claude auth login`, or
@@ -82,13 +87,12 @@ folder — `doctor` checks both.
 - [x] supervisor loop with contract verification + halt/stall guards
 - [x] headless runner (`--headless`)
 - [x] ratatui TUI: auto/step toggle, live phase list + agent stream, gated approval
-- [x] acpx NDJSON mapping validated against a real run (ADR-0001); cost captured
+- [x] acpx NDJSON mapping validated against a real run (ADR-0001); cost + tokens captured
 - [x] `doctor` preflight (tools · git · working folder · gate · auth) + `--probe` live auth check
 - [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
-- [ ] end-to-end live run of the driver against a real paced project
-- [ ] ledger pane; abort a phase mid-run
-- [ ] `consolidate` on Complete — ⚠ `consolidate` now *collapses and removes* the whole working folder
-      (incl. this driver's `.paced/ledger.jsonl`), so auto-running it must relocate the ledger first or
-      stay a human step (git history is the archive)
-- [ ] `--policy` instead of `--approve-all`; per-run token totals in the ledger
+- [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)
+- [x] `--permission` / `--policy-file` (over hardcoded `--approve-all`); per-run token totals in the ledger
+- [x] actionable `consolidate` hint on Complete (won't auto-run the now-destructive collapse)
+- [ ] end-to-end live run of the driver against a real paced project — needs acpx on PATH, a real paced
+      project, and spend; it's validation, not code
 ```

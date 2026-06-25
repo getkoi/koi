@@ -1,5 +1,6 @@
 //! Run configuration and the canonical paths within a paced working folder.
 
+use crate::connector::PermissionMode;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
@@ -12,6 +13,8 @@ pub struct RunConfig {
     pub agent: String,
     /// Run until a halt condition (`true`) vs run exactly one phase (`false`).
     pub auto: bool,
+    /// How much the agent may do without a human.
+    pub permission: PermissionMode,
 }
 
 impl RunConfig {

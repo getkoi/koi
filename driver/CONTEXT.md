@@ -56,7 +56,7 @@ carry-forward decisions. The supervisor's source of truth for "what's next".
 _Avoid_: backlog, todo, log
 
 **Run ledger**:
-The append-only audit record the driver writes, one line per phase run (phase id, agent, session id, turns,
+The append-only audit record the driver writes, one line per phase run (phase id, agent, session id, tokens,
 cost, gate result) — so a human can audit an unattended run afterward.
 _Avoid_: log, history
 

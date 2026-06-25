@@ -19,9 +19,9 @@ mod vcs;
 mod worklog;
 
 use anyhow::Result;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use config::RunConfig;
-use connector::{AcpxConnector, ProgressEvent};
+use connector::{AcpxConnector, PermissionMode, ProgressEvent};
 use preflight::Level;
 use std::path::PathBuf;
 use supervisor::{Outcome, Supervisor, SupervisorEvent};
@@ -71,6 +71,37 @@ struct RunArgs {
     /// Stream plain text instead of the TUI.
     #[arg(long)]
     headless: bool,
+
+    /// How much the agent may do without a human (overridden by --policy-file).
+    #[arg(long, value_enum, default_value_t = PermissionArg::ApproveAll)]
+    permission: PermissionArg,
+
+    /// A fine-grained acpx permission policy JSON file (overrides --permission).
+    #[arg(long)]
+    policy_file: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum PermissionArg {
+    /// Auto-approve everything (default — unattended autonomy).
+    ApproveAll,
+    /// Auto-approve reads; deny writes.
+    ApproveReads,
+    /// Deny everything (dry run).
+    DenyAll,
+}
+
+impl RunArgs {
+    fn permission_mode(&self) -> PermissionMode {
+        if let Some(f) = &self.policy_file {
+            return PermissionMode::Policy(f.clone());
+        }
+        match self.permission {
+            PermissionArg::ApproveAll => PermissionMode::ApproveAll,
+            PermissionArg::ApproveReads => PermissionMode::ApproveReads,
+            PermissionArg::DenyAll => PermissionMode::DenyAll,
+        }
+    }
 }
 
 #[derive(Args, Debug)]
@@ -87,11 +118,13 @@ struct DoctorArgs {
 async fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Run(a) => {
+            let permission = a.permission_mode();
             let cfg = RunConfig {
                 repo: a.target.repo,
                 working_folder: a.target.working_folder,
                 agent: a.target.agent,
                 auto: a.auto,
+                permission,
             };
             if a.headless {
                 run_headless(cfg).await
@@ -105,6 +138,8 @@ async fn main() -> Result<()> {
                 working_folder: a.target.working_folder,
                 agent: a.target.agent,
                 auto: false,
+                // doctor's only agent call is --probe, which approves all.
+                permission: PermissionMode::ApproveAll,
             };
             doctor(cfg, a.probe).await
         }
