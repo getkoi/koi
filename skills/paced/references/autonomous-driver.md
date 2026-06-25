@@ -29,7 +29,8 @@ conversation. So the driver only has to *spawn*, then *verify the contract held*
 
    If any check fails → halt (allow **one** retry in a fresh window for a stall, then stop). Otherwise
    loop back to step 1.
-4. Spawn one final run: `/paced consolidate` to collapse the phases into `SPECIFICATION.md`.
+4. Spawn one final run: `/paced consolidate` to collapse the working folder into the single deliverable
+   spec (per `CONTEXT.md › Deliverable spec model`).
 
 ## Why this is safe
 
