@@ -86,6 +86,9 @@ folder — `doctor` checks both.
 - [x] `doctor` preflight (tools · git · working folder · gate · auth) + `--probe` live auth check
 - [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
 - [ ] end-to-end live run of the driver against a real paced project
-- [ ] ledger pane; abort a phase mid-run; `consolidate` on Complete
+- [ ] ledger pane; abort a phase mid-run
+- [ ] `consolidate` on Complete — ⚠ `consolidate` now *collapses and removes* the whole working folder
+      (incl. this driver's `.paced/ledger.jsonl`), so auto-running it must relocate the ledger first or
+      stay a human step (git history is the archive)
 - [ ] `--policy` instead of `--approve-all`; per-run token totals in the ledger
 ```

@@ -217,6 +217,10 @@ Each line carries: `phase`, `agent`, `session_id`, `turns`, `cost_usd`,
 `gate_passed`, `advanced`, `commit_made`, `head_before`, `head_after`,
 `ended_at_unix`.
 
+> At project end, `/paced consolidate` collapses the working folder into the final
+> spec and **removes the folder** — including this ledger. Copy it out first if you
+> want the audit trail to live outside git history.
+
 ---
 
 ## Troubleshooting
