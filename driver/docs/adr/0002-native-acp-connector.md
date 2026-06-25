@@ -82,11 +82,14 @@ v1.0.0:
   `AgentText("READY")` + `stop: EndTurn` and a real `sessionId`. No `usage_update` was emitted for so
   small a turn, so cost/tokens came back `None` — handled, not an error. Confirms the agnostic surface
   works against a *native* (no-Node) agent.
-- **Claude (`claude-agent-acp`, Node adapter): connector verified, adapter blocked.** `initialize`
-  succeeded and the connector sent a well-formed `session/new`, but the adapter answered `-32603 Internal
-  error: "Query closed before response received"` — a Claude-Agent-SDK-side failure at session creation
-  (auth in this environment), surfaced via the new adapter-stderr diagnostic. The protocol mapping is
-  correct; the Claude path is **not yet cleared**. acpx remains the default until it is.
+- **Claude (`@agentclientprotocol/claude-agent-acp`, Node adapter): validated end-to-end.** A real turn
+  produced `AgentText("READY")` + `stop: EndTurn`, a real `sessionId`, and a `usage_update` → cost
+  ($0.142) and tokens (23692) — so the ledger gets cost/tokens for Claude. **Adapter caveat:** the SDK's
+  `zed_claude_code()` default (`@zed-industries/claude-code-acp`) failed `session/new` here with `-32603
+  "Query closed before response received"` despite valid `claude` OAuth creds (`claude -p` worked) — the
+  new adapter-stderr diagnostic pinned the fault to that adapter, not our protocol. The connector now uses
+  the `@agentclientprotocol` build, the one acpx validated on this machine (ADR-0001).
 
-Real captured `session/update` lines (to replace the representative test fixtures) still pending a working
-Claude session.
+Both agents now drive a real turn through the connector and the representative `session/update` fixtures
+match the live shapes. Remaining before flipping the default to `native`: a full *phase* run (real edits +
+gate green), not just a trivial smoke turn.

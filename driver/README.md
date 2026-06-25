@@ -123,6 +123,7 @@ extra install). Either way you need a git repo with a junji working folder —
       behind the same trait; acpx stays the default ([ADR-0002](./docs/adr/0002-native-acp-connector.md))
 - [ ] end-to-end live run of the driver against a real junji project — needs an agent on PATH, a real junji
       project, and spend; it's validation, not code
-- [ ] validate `native_acp` against real `claude-agent-acp` / `cursor-agent acp` output, then flip the
-      default (ADR-0002 validation gate)
+- [x] `native_acp` smoke-validated end-to-end against real `cursor-agent acp` and
+      `@agentclientprotocol/claude-agent-acp` (text + stop + session id; cost/tokens for claude)
+- [ ] full *phase* run (real edits + gate) on `--connector native`, then flip the default (ADR-0002 gate)
 ```

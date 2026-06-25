@@ -6,10 +6,11 @@
 //! notifications to our agent-agnostic [`ProgressEvent`], and answers
 //! `session/request_permission` from the run's [`PermissionMode`].
 //!
-//! Adapter recipes come from the SDK: Claude is driven through the Node
-//! `claude-agent-acp` adapter (`AcpAgent::zed_claude_code()`), Cursor through its
-//! own native server (`cursor-agent acp`, no Node). Other agents fall back to the
-//! acpx connector for now (ADR-0002 scopes this to claude + cursor).
+//! Adapter recipes: Claude through the Node `@agentclientprotocol/claude-agent-acp`
+//! adapter (the build acpx validated here; the SDK's `zed_claude_code()` default
+//! failed `session/new` in our env), Cursor through its own native `cursor-agent
+//! acp` server (no Node). Other agents fall back to the acpx connector for now
+//! (ADR-0002 scopes this to claude + cursor).
 //!
 //! Known gaps vs. the acpx connector, covered by keeping acpx the default until
 //! this is validated against real adapters:
@@ -181,8 +182,13 @@ impl AgentConnector for NativeAcpConnector {
 /// ADR-0002 commits to validating; everything else points at the acpx fallback.
 fn agent_command(agent: &str) -> Result<AcpAgent> {
     match agent {
-        // Node adapter, fetched via npx on first use.
-        "claude" => Ok(AcpAgent::zed_claude_code()),
+        // Node adapter, fetched via npx on first use. We use the
+        // @agentclientprotocol build — the one acpx validated on this machine
+        // (ADR-0001) — rather than the SDK's `zed_claude_code()` default, whose
+        // adapter failed `session/new` here ("Query closed before response
+        // received") despite valid `claude` OAuth creds.
+        "claude" => AcpAgent::from_str("npx -y @agentclientprotocol/claude-agent-acp")
+            .map_err(|e| anyhow!("spawning claude adapter: {e}")),
         // Native ACP server — no adapter, no Node.
         "cursor" => AcpAgent::from_str("cursor-agent acp")
             .map_err(|e| anyhow!("spawning cursor-agent: {e}")),
