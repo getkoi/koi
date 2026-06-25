@@ -44,7 +44,11 @@ pub struct RunRecord {
     pub gate_passed: bool,
     pub advanced: bool,
     pub commit_made: bool,
-    pub head_before: String,
-    pub head_after: String,
+    /// HEAD before the phase ran — `None` if the repo had no commits yet.
+    #[serde(default)]
+    pub head_before: Option<String>,
+    /// HEAD after the phase ran — `None` if the repo still has no commits.
+    #[serde(default)]
+    pub head_after: Option<String>,
     pub ended_at_unix: u64,
 }
