@@ -152,11 +152,9 @@ fn handle(s: &mut PhaseRunSummary, v: &Value, events: &UnboundedSender<ProgressE
             }
             let _ = events.send(ProgressEvent::ToolCall { name: title, detail: kind.to_string() });
         }
-        "tool_call_update" => {
-            if upd.get("status").and_then(|x| x.as_str()) == Some("failed") {
-                let title = upd.get("title").and_then(|x| x.as_str()).unwrap_or("tool");
-                let _ = events.send(ProgressEvent::Notice(format!("✗ {title} failed")));
-            }
+        "tool_call_update" if upd.get("status").and_then(|x| x.as_str()) == Some("failed") => {
+            let title = upd.get("title").and_then(|x| x.as_str()).unwrap_or("tool");
+            let _ = events.send(ProgressEvent::Notice(format!("✗ {title} failed")));
         }
         "usage_update" => {
             if let Some(amt) = upd.get("cost").and_then(|c| c.get("amount")).and_then(|x| x.as_f64()) {

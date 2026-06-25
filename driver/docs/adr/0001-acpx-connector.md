@@ -42,6 +42,10 @@ CLIs mean N bespoke integrations.
   mapped to our own `ProgressEvent` at the connector boundary so churn stays isolated there.
 - **Verification never depends on acpx.** "Done" is decided by git + the gate (phase ✅ + a new commit +
   gate exits 0), never by anything acpx reports.
+- **Auth becomes the agent's, not the driver's.** acpx reuses the agent's own stored credentials
+  (`claude auth login` / `ANTHROPIC_API_KEY`, or the equivalent for codex/cursor/gemini); the driver invokes
+  acpx with `--auth-policy fail` so unattended runs fail fast instead of hanging on a login prompt.
+  `paced-driver doctor --probe` verifies this end-to-end. See [USAGE.md](../USAGE.md).
 - Because acpx sits behind `AgentConnector`, a native `HeadlessClaudeConnector` (single binary, no Node)
   can be added later without touching the supervisor — relevant only if headless-server autonomy is ever
   required (see deployment decision: dev-machine TUI for now).

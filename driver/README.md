@@ -46,23 +46,34 @@ oracle). If it is absent, the gate fails closed.
 
 ## Usage
 
+See **[`docs/USAGE.md`](./docs/USAGE.md)** for the full guide — install,
+**logging in**, project layout, the gate, the ledger, and troubleshooting. The
+short version, run from inside `driver/`:
+
 ```bash
+# 0. preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
+cargo run -- doctor --working-folder ../specs/myproject --repo ..
+
 # TUI (default): a live cockpit — phases · streaming agent log · controls
-cargo run -- --working-folder ../specs/myproject --repo .. --agent claude
+cargo run -- run --working-folder ../specs/myproject --repo .. --agent claude
 
 # start in auto mode (toggle at runtime with [a])
-cargo run -- --working-folder ../specs/myproject --repo .. --auto
+cargo run -- run --working-folder ../specs/myproject --repo .. --auto
 
 # headless: stream plain text instead of the TUI (CI / logging)
-cargo run -- --working-folder ../specs/myproject --repo .. --headless --auto
+cargo run -- run --working-folder ../specs/myproject --repo .. --headless --auto
 ```
 
 **TUI keys:** `[space]` advance one phase · `[a]` toggle auto/step · `[g]`
 approve a 🔒 gated phase · `[q]`/`Esc` quit. Step mode (default) pauses between
 phases; auto runs until a halt condition (gated / stall / red gate / done).
 
+**Logging in:** there's no separate driver login — the driver drives an *agent*,
+so you log the agent in and acpx reuses it (`claude auth login`, or
+`ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -- doctor … --probe`.
+
 Requires `acpx` on PATH (`npm i -g acpx`) and a git repo with a paced working
-folder.
+folder — `doctor` checks both.
 
 ## Status
 
@@ -72,6 +83,8 @@ folder.
 - [x] headless runner (`--headless`)
 - [x] ratatui TUI: auto/step toggle, live phase list + agent stream, gated approval
 - [x] acpx NDJSON mapping validated against a real run (ADR-0001); cost captured
+- [x] `doctor` preflight (tools · git · working folder · gate · auth) + `--probe` live auth check
+- [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
 - [ ] end-to-end live run of the driver against a real paced project
 - [ ] ledger pane; abort a phase mid-run; `consolidate` on Complete
 - [ ] `--policy` instead of `--approve-all`; per-run token totals in the ledger

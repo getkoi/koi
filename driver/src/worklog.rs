@@ -59,7 +59,7 @@ fn phase_id(line: &str) -> Option<String> {
 fn title_of(line: &str, id: &str) -> String {
     if let Some(pos) = line.find(id) {
         line[pos + id.len()..]
-            .trim_start_matches(|c: char| c == ' ' || c == '—' || c == '-' || c == ':')
+            .trim_start_matches([' ', '—', '-', ':'])
             .trim()
             .to_string()
     } else {
