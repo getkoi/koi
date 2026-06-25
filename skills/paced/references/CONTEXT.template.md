@@ -38,6 +38,23 @@ The settled choices that came out of the grilling pass. Each is a decision later
 - **Leave untouched:** `<what stays as-is — the boundary the project must not cross>`.
 - **Corpus / fixtures:** `<the example inputs the verification bar runs over>`.
 
+## Deliverable spec model
+
+How `consolidate` renders the final document at project end — decided at bootstrap by detecting the host
+repo's native convention, and recorded here **as data** (not just a pointer), so a fresh, even headless,
+window reproduces the same shape every time.
+
+- **Format:** <model name + source, e.g. "SDD — the repo's `specification` skill" | "ADR" | "RFC" |
+  "matches exemplar `<path>`" | "narrative default (no house style found)">.
+- **Section outline (authoritative — `consolidate` follows THIS verbatim, even if the referenced
+  skill/exemplar isn't loaded):**
+  1. `<Section>` — <what belongs here>.
+  2. `<Section>` — <what belongs here>.
+  3. `<…>`
+- **Location:** `<the repo's native spec home if it has one, e.g. docs/adr/ or rfcs/; else specs/>`.
+- **Filename:** `<naming convention resolved to the deliverable, e.g. NNNN-<slug>.md | <slug>.md>` —
+  represents what was delivered; **never `SPECIFICATION.md`**.
+
 ## Standing overrides
 
 Durable user directives that outrank the default protocol. Honor verbatim in every window.

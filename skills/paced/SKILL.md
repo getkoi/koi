@@ -8,8 +8,9 @@ description: >-
   `refine` re-sizes, splits/merges, and dependency-orders the phase list (markdown only, no code).
   `next` runs ONE full phase end to end (research → write phase plan → implement → verify → compact the
   worklog → commit) — this is the per-phase loop a human or an autonomous driver calls repeatedly.
-  `consolidate` collapses the finished phases into a single readable SPECIFICATION.md. Use when the user
-  wants to plan or run a phased/paced project, says "do the next task", or invokes /paced (optionally
+  `consolidate` collapses the whole working folder into one spec file written in the repo's own spec model
+  and named for what was delivered (phase scaffolding removed; git history is the archive). Use when the
+  user wants to plan or run a phased/paced project, says "do the next task", or invokes /paced (optionally
   with a verb). The skill is project-agnostic: everything project-specific lives in the working folder it
   manages (specs/<project>/), never in this skill.
 license: MIT
@@ -78,17 +79,23 @@ Turns a source doc or a rough idea into the working folder. Skill §10 calls thi
    commands that exit 0, never a judgment call. Strongly prefer a **differential or golden-output oracle**
    (run the new thing against the source of truth and diff). If one doesn't exist yet, make *building it*
    the first phase.
-4. **Write the four files** from `references/`, into `specs/<project>/`:
+4. **Pin the deliverable spec model.** Decide what `consolidate` will produce at the end. Detect the host
+   repo's native convention — scan `specs/`, `docs/`, `rfcs/`, `adr/` for an existing house format, and
+   check for an authoring skill (`specification`, `rfc-writer`, `prd-writer`). Propose the detected model to
+   the user; if there's none, fall back to a narrative default. Record it in CONTEXT › Deliverable spec
+   model **as data** — the section outline inlined, plus the native location and filename convention — so a
+   fresh/headless `consolidate` reproduces it deterministically.
+5. **Write the four files** from `references/`, into `specs/<project>/`:
    - `HOW-WE-WORK.template.md` → `HOW-WE-WORK.md` **verbatim** (it's stable; don't edit the protocol).
-   - `CONTEXT.template.md` → `CONTEXT.md`, filling every `<…>` placeholder from steps 1–3.
+   - `CONTEXT.template.md` → `CONTEXT.md`, filling every `<…>` placeholder from steps 1–4.
    - `WORKLOG.template.md` → `WORKLOG.md`, replacing the example phases with a real ordered phase list
      (one phase = one coherent, independently-verifiable unit of work). Flag any irreversible terminal
      phase `🔒 gated`. Leave "Carry-forward decisions" empty.
    - Create the empty `phases/` folder.
-5. **Add the ignition.** So a bare "do the next task" works in a fresh window, write a one-line note to
+6. **Add the ignition.** So a bare "do the next task" works in a fresh window, write a one-line note to
    persistent memory: _"<project>: paced; 'do the next task' → run /paced next (specs/<project>/HOW-WE-WORK.md)."_
    (Or rely on the autonomous driver to inject it — see below.)
-6. **Stop. Do not start phase 0.** Report the phase list and wait for "do the next task" (or `/paced next`).
+7. **Stop. Do not start phase 0.** Report the phase list and wait for "do the next task" (or `/paced next`).
 
 ---
 
@@ -136,19 +143,32 @@ Report: the phase completed, the gate result, and the one-line summary now in WO
 
 ---
 
-## Verb: `consolidate` — phases → one readable spec (run once, at the end)
+## Verb: `consolidate` — collapse the working folder into one repo-native spec (run once, at the end)
 
-Collapse the execution record into a clear specification. Skill §10 calls this `consolidate`. `phases/` is a
-*build log*; this produces the *documentation* a reader who arrives afterward actually wants.
+Replace the execution record with the *documentation* a later reader actually wants. `phases/` is a *build
+log*; the deliverable is the spec. This verb is **destructive by design** — the working folder is removed
+and a single file takes its place. Nothing is lost: git history holds the build log, and that is the
+archaeology now, not the working tree.
 
-1. Read every `phases/phase-*.md` (especially their **Outcome** sections) and `CONTEXT.md`.
-2. Write `specs/<project>/SPECIFICATION.md` that:
-   - Leads with **what the system is** and the **locked decisions** (now settled facts, lifted from CONTEXT).
-   - Narrates the build as a **concise phase-by-phase story** — what each phase delivered and its key
-     findings — **dropping** risks-that-didn't-fire, scaffolding notes, and acceptance checklists.
-   - Folds **Carry-forward decisions** into a clean "Design notes / gotchas" appendix.
-   - Reads like documentation, not a diff log.
-3. Leave `phases/` in git for archaeology. `SPECIFICATION.md` is the aggregated artifact for everyone else.
+1. **Guard.** Refuse to run unless **every phase is `✅`** — never collapse a live project. (A `🔒 gated`
+   terminal phase must already have run on human go-ahead, or been explicitly waived.)
+2. **Read** every `phases/phase-*.md` (especially **Outcome** sections), `WORKLOG.md › Carry-forward
+   decisions`, and `CONTEXT.md` — including **CONTEXT › Deliverable spec model**.
+3. **Render in the repo's spec model.** Produce the document in the **section outline recorded in CONTEXT ›
+   Deliverable spec model, verbatim** (that inlined outline is authoritative — follow it even if the
+   referenced skill or exemplar isn't loaded). Map the material into those sections: **what the system is**
+   + the **locked decisions** (now settled facts); a **concise phase-by-phase story** of what each phase
+   delivered and its key findings (**dropping** risks-that-didn't-fire, scaffolding, and acceptance
+   checklists); the **carry-forward decisions** folded into a design-notes/gotchas section. Reads like
+   documentation, not a diff log. _(No model recorded — an older project? Fall back to a plain narrative in
+   that same shape.)_
+4. **Write to the model's home** — the location + filename from CONTEXT › Deliverable spec model (the
+   repo's native spec home if it has one, else `specs/`), **named for what was delivered, never
+   `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
+5. **Collapse the folder.** `git add` the new spec, then `git rm -r specs/<project>/` (CONTEXT,
+   HOW-WE-WORK, WORKLOG, phases — all of it) in a **single commit**. Remove the now-stale ignition note
+   from persistent memory. The deliverable is the only survivor in the working tree.
+6. **Report** the new file's path and confirm the working folder was collapsed into it.
 
 ---
 

@@ -41,8 +41,9 @@ The phase's Acceptance checklist is all checked AND every command in `CONTEXT.md
 
 ## Definition of done (whole effort)
 
-Every phase is `✅`, the full corpus passes the verification bar, and `consolidate` has produced
-`SPECIFICATION.md`. Any `🔒 gated` terminal phase runs only on explicit human go-ahead.
+Every phase is `✅`, the full corpus passes the verification bar, and `consolidate` has collapsed the
+working folder into the single deliverable spec (per `CONTEXT.md › Deliverable spec model`). Any
+`🔒 gated` terminal phase runs only on explicit human go-ahead.
 
 ## Phase-plan template
 

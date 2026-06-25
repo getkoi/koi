@@ -303,8 +303,8 @@ fn run(dir: &Path) -> Result<Outcome> {
         }
     }
 
-    // Terminal: aggregate the phase plans into one readable spec (§10).
-    spawn_claude(dir, "Consolidate the phase plans into SPECIFICATION.md")?;
+    // Terminal: collapse the working folder into the single deliverable spec (§11).
+    spawn_claude(dir, "/paced consolidate")?;
     Ok(Outcome::Complete)
 }
 
@@ -355,10 +355,10 @@ for the per-phase loop, granular for the one-off bookends.
 
 | Skill | When | Input | Output |
 |---|---|---|---|
-| **`plan-bootstrap`** (with grill) | Once, at project start | A source doc (RFC/ADR/PRD/idea) + the target codebase | The working folder: `CONTEXT.md`, `HOW-WE-WORK.md`, `WORKLOG.md` with an initial phase list, empty `phases/`. Runs a **grilling pass** (challenge scope against the domain model, sharpen terminology, surface locked decisions) before writing. |
+| **`plan-bootstrap`** (with grill) | Once, at project start | A source doc (RFC/ADR/PRD/idea) + the target codebase | The working folder: `CONTEXT.md` (incl. the **deliverable spec model**), `HOW-WE-WORK.md`, `WORKLOG.md` with an initial phase list, empty `phases/`. Runs a **grilling pass** (challenge scope against the domain model, sharpen terminology, surface locked decisions) before writing. |
 | **`phase-split` / `refine`** | Whenever the plan needs reshaping | `WORKLOG.md` + `CONTEXT.md` | Re-sized/ordered phase list (split/merge, dependency order) — _markdown only_, no code. |
 | **`next-task`** (the monolith) | Every phase | The working folder | Executes the full §4 protocol: research → phase plan → implement → verify → **compact worklog** → commit. **This is what the driver calls in a loop.** |
-| **`consolidate`** (terminal) | Once, at project end | All `phases/phase-*.md` + `CONTEXT.md` | A single, clear `SPECIFICATION.md` (§11). |
+| **`consolidate`** (terminal) | Once, at project end | All `phases/phase-*.md` + `CONTEXT.md` (incl. the **Deliverable spec model**) | The working folder collapsed into **one repo-native spec file**, named for what was delivered; scaffolding removed (§11). |
 
 If you prefer granular skills, decompose `next-task` into `phase-plan`, `implement`, `carry-forward`,
 `compact` — but note that in the autonomous model **"start a new instance" is the _driver's_ job (a
@@ -374,28 +374,41 @@ composing patterns that already exist in this repo.
 
 ## 11. The terminal consolidation step
 
-The end-goal artifact you asked for: once the work is done, **collapse the execution phases into one
-readable specification.** `phases/` is an _execution_ record — full of per-phase risks, scaffolding notes,
-and acceptance boxes that mattered _while building_ but are noise to a _reader_.
+The end-goal artifact: once the work is done, **collapse the whole working folder into one readable
+specification, written in the repo's own spec model.** `phases/` is an _execution_ record — full of
+per-phase risks, scaffolding notes, and acceptance boxes that mattered _while building_ but are noise to a
+_reader_.
 
-The `consolidate` skill reads every phase **Outcome** + `CONTEXT.md` and emits a single
-`SPECIFICATION.md` that:
+**Pick the spec model at bootstrap, not at the end.** "Follow the repo's spec convention" is
+non-deterministic if it's only a pointer — a fresh, headless `consolidate` run may not have the relevant
+authoring skill loaded. So bootstrap detects the host repo's native format (existing docs under
+`specs/`/`docs/`/`rfcs/`/`adr/`, or an authoring skill like `specification`/`rfc-writer`/`prd-writer`) and
+records it in `CONTEXT.md › Deliverable spec model` **as data**: the section outline inlined, plus the
+native location and filename convention. Consolidate obeys that inlined outline verbatim.
+
+The `consolidate` skill reads every phase **Outcome** + the carry-forward decisions + `CONTEXT.md`, and
+renders **one file in the recorded spec model** that:
 
 - Leads with **what the system is** and the **locked decisions** (lifted from CONTEXT, now settled facts).
 - Narrates the build as a **concise phase-by-phase story** — what each phase delivered and the key
   findings — **dropping** risks-that-didn't-fire, scaffolding, and acceptance checklists.
-- Folds the **carry-forward decisions** into a clean "design notes / gotchas" appendix.
+- Folds the **carry-forward decisions** into a clean "design notes / gotchas" section.
 - Reads like documentation for someone who arrives _after_ the project, not a build log.
 
-Result: the deep `phases/` history stays in git for archaeology; `SPECIFICATION.md` is the clear,
-aggregated artifact for everyone else.
+It lands at the model's native home (or `specs/` if the repo has none), **named for what was delivered**
+— never `SPECIFICATION.md`. Then it **collapses the working folder**: `git add` the new spec, `git rm -r`
+the `specs/<project>/` folder (CONTEXT, HOW-WE-WORK, WORKLOG, phases), one commit. The build log isn't
+kept in the working tree — **git history is the archaeology.** The single spec is the only survivor, and
+the artifact everyone else reads.
 
 ---
 
 ## 12. Bootstrapping a NEW project (checklist)
 
 1. **Write `CONTEXT.md`.** What/why; locked decisions (architecture, deps, scope boundaries); the file map
-   (port-from / mirror / leave-alone). Run a grilling pass to harden it.
+   (port-from / mirror / leave-alone); and the **deliverable spec model** (the repo's native spec format,
+   detected and recorded as an inlined section outline + native location + filename convention). Run a
+   grilling pass to harden it.
 2. **Define the verification gate (§6) early.** Especially the **differential/golden oracle** — this is the
    load-bearing piece for autonomy. If you can't yet diff new-vs-truth automatically, your first phase is
    _building that harness_.
@@ -406,7 +419,8 @@ aggregated artifact for everyone else.
 5. **Add the ignition** (§8): a memory entry _or_ wire the driver to inject "read HOW-WE-WORK.md".
 6. **Run it.** Interactively: type "do the next task", review, repeat. Autonomously: point the §9 CLI at the
    folder.
-7. **Finish** with `consolidate` → `SPECIFICATION.md`.
+7. **Finish** with `consolidate` → the working folder collapses into the single deliverable spec (in the
+   repo's spec model, named for what was delivered).
 
 Only steps 1–2 and 4 are project-specific. The protocol, templates, skills, and driver are reusable
 verbatim — that's the framework.
@@ -429,7 +443,7 @@ If you read nothing else:
   (phase marked done + commit exists + gates green) → repeat until no pending phases → consolidate. Halt on
   gated phases, broken contracts, or stalls.
 - **Skills:** `plan-bootstrap` (grill) · `phase-split/refine` · `next-task` (the looped monolith) ·
-  `consolidate` (phases → one spec). Build them with `write-a-skill`.
+  `consolidate` (collapse the folder → one repo-native spec). Build them with `write-a-skill`.
 - **Make carry-forward fatter for autonomy** — it's the only memory the next window gets.
 - **Encode candor and guardrails as data** (`gated` flags, honest-reporting rule) — an unattended loop
   amplifies whatever you encode.
