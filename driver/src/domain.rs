@@ -1,0 +1,48 @@
+//! Core domain types — agent-agnostic. Nothing here knows about acpx, ACP, or
+//! any specific coding agent. See `CONTEXT.md` for the glossary.
+
+use serde::{Deserialize, Serialize};
+
+/// Status of a phase in the worklog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhaseStatus {
+    Pending,
+    InProgress,
+    Done,
+}
+
+/// One phase parsed from `WORKLOG.md`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Phase {
+    /// Phase id, e.g. `P0`, `P12`.
+    pub id: String,
+    pub title: String,
+    pub status: PhaseStatus,
+    /// 🔒 — must not auto-run; the supervisor halts and asks a human.
+    pub gated: bool,
+}
+
+/// Result of running the verification gate (the only arbiter of "done"
+/// besides git — never the agent's self-report).
+#[derive(Debug, Clone)]
+pub struct GateOutcome {
+    pub passed: bool,
+    pub code: Option<i32>,
+    pub output_tail: String,
+}
+
+/// One line in the run ledger — the durable audit trail of an unattended run.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunRecord {
+    pub phase: String,
+    pub agent: String,
+    pub session_id: Option<String>,
+    pub turns: Option<u64>,
+    pub cost_usd: Option<f64>,
+    pub gate_passed: bool,
+    pub advanced: bool,
+    pub commit_made: bool,
+    pub head_before: String,
+    pub head_after: String,
+    pub ended_at_unix: u64,
+}
