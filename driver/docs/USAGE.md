@@ -4,10 +4,16 @@ A practical guide: install it, **log in**, point it at a junji project, and run.
 For *what it is* and *why*, see [`../README.md`](../README.md), the
 [glossary](../CONTEXT.md), and [ADR-0001](./adr/0001-acpx-connector.md).
 
+> **Connector (ADR-0002):** the default is now **`native_acp`**, which speaks ACP
+> directly — for `claude` and `cursor` you just need the agent installed and logged
+> in (no acpx). The `acpx` steps below apply to the `--connector acpx` fallback
+> (still required for `--policy-file`, `codex`, and `gemini`); a native-first
+> rewrite of this guide is pending.
+
 The fastest path to a green light:
 
 ```bash
-npm i -g acpx                 # 1. install the headless agent client
+npm i -g acpx                 # 1. (only for --connector acpx) the fallback client
 claude auth login            # 2. log the agent in (see "Logging in" below)
 ./install.sh                 # 3. build + install the `junji` CLI globally
 junji doctor \

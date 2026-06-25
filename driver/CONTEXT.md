@@ -17,9 +17,17 @@ complete. The driver's brain; carries no knowledge of *what* the code should be.
 _Avoid_: orchestrator, controller, manager
 
 **Connector**:
-An adapter that runs one phase against an agent and streams progress back. Swappable; the acpx connector is
-the first.
-_Avoid_: backend, plugin, driver (the driver *has* connectors)
+A swappable component — the agent-facing port — that runs one phase against an agent and streams progress
+back. The acpx connector is the first; a native ACP connector may sit beside it. What a connector *talks to*
+is an ACP adapter (below), which is not the connector itself.
+_Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserved for the ACP shim, below)
+
+**ACP adapter**:
+The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
+program the connector launches (Claude Code needs one); sometimes built into the agent itself (Cursor CLI
+serves ACP natively). Whether an agent's adapter is external is what decides if that agent drags in its own
+runtime.
+_Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
 
 **Agent**:
 The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini.

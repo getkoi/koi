@@ -25,12 +25,16 @@ main → Supervisor ──(SupervisorEvent)──▶ consumer (headless printer 
           ├── vcs       git HEAD before/after ⇒ commit proven      [agent-agnostic]
           ├── ledger    append RunRecord as JSONL                  [agent-agnostic]
           └── connector AgentConnector trait (the port)
-                └── acpx   acpx <agent> exec --format json …       (only agent-aware code)
+                ├── acpx        acpx <agent> exec --format json …    (Node middleman; ADR-0001)
+                └── native_acp  speaks ACP directly via the Rust SDK (ADR-0002)
 ```
 
-The connector is the only agent-aware code. acpx is the first implementation
-(see [ADR-0001](./docs/adr/0001-acpx-connector.md)); a native headless connector
-can drop in behind the same trait later.
+The connector is the only agent-aware code. Two implementations sit behind the
+trait — `acpx` (a Node headless ACP client; [ADR-0001](./docs/adr/0001-acpx-connector.md))
+and `native_acp` (the driver *is* the ACP client, via the `agent-client-protocol`
+crate; [ADR-0002](./docs/adr/0002-native-acp-connector.md)) — chosen at run time
+with `--connector`. `native_acp` is the default (smoke-validated against real
+claude + cursor); acpx is the fallback (`--connector acpx`).
 
 ## The gate contract
 
@@ -86,14 +90,23 @@ halt condition (gated / stall / red gate / done).
 
 **Permissions:** the agent runs `--approve-all` by default (unattended autonomy).
 Restrict it with `--permission approve-reads|deny-all` or a fine-grained
-`--policy-file <acpx-policy.json>`.
+`--policy-file <acpx-policy.json>` (acpx connector only).
+
+**Connector:** `--connector native` (default) speaks ACP directly in-process —
+`claude` and `cursor`. `--connector acpx` falls back to the acpx Node CLI (and is
+required for `--policy-file`, codex, and gemini)
+([ADR-0002](./docs/adr/0002-native-acp-connector.md)).
 
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
 so you log the agent in and acpx reuses it (`claude auth login`, or
 `ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -- doctor … --probe`.
 
-Requires `acpx` on PATH (`npm i -g acpx`) and a git repo with a junji working
-folder — `doctor` checks both.
+The default `--connector native` path drives the agent's own ACP adapter (Claude
+via the `@agentclientprotocol/claude-agent-acp` npm package, Cursor via its native
+`cursor-agent acp` — no extra install). `--connector acpx` instead needs `acpx` on
+PATH (`npm i -g acpx`) and is the fallback for `--policy-file`, codex, and gemini.
+Either way you need a git repo with a junji working folder; `doctor` currently
+preflights the acpx path.
 
 ## Status
 
@@ -108,6 +121,12 @@ folder — `doctor` checks both.
 - [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)
 - [x] `--permission` / `--policy-file` (over hardcoded `--approve-all`); per-run token totals in the ledger
 - [x] actionable `consolidate` hint on Complete (won't auto-run the now-destructive collapse)
-- [ ] end-to-end live run of the driver against a real junji project — needs acpx on PATH, a real junji
+- [x] native ACP connector (`--connector native`) via the `agent-client-protocol` crate — claude + cursor
+      behind the same trait; **now the default**, acpx retained as the `--connector acpx` fallback
+      ([ADR-0002](./docs/adr/0002-native-acp-connector.md))
+- [ ] end-to-end live run of the driver against a real junji project — needs an agent on PATH, a real junji
       project, and spend; it's validation, not code
+- [x] `native_acp` smoke-validated end-to-end against real `cursor-agent acp` and
+      `@agentclientprotocol/claude-agent-acp` (text + stop + session id; cost/tokens for claude)
+- [ ] full *phase* run (real edits + gate) on `--connector native`, then flip the default (ADR-0002 gate)
 ```

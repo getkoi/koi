@@ -6,7 +6,7 @@
 //! consumer; the supervisor runs in a `drive` task and is steered via `Control`.
 
 use crate::config::RunConfig;
-use crate::connector::{AcpxConnector, ProgressEvent};
+use crate::connector::{AgentConnector, ProgressEvent};
 use crate::domain::{Phase, PhaseStatus, RunRecord};
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
 use crate::{ledger, worklog};
@@ -325,9 +325,9 @@ fn spawn_input(key_tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
     });
 }
 
-pub async fn run(cfg: RunConfig) -> Result<()> {
+pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
     let start_auto = cfg.auto;
-    let sup = Supervisor::new(cfg.clone(), AcpxConnector::default());
+    let sup = Supervisor::new(cfg.clone(), connector);
 
     let (ev_tx, mut ev_rx) = unbounded_channel::<SupervisorEvent>();
     let (ctrl_tx, ctrl_rx) = unbounded_channel::<Control>();

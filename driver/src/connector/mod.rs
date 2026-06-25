@@ -71,3 +71,6 @@ pub trait AgentConnector: Send + Sync {
 
 pub mod acpx;
 pub use acpx::AcpxConnector;
+
+pub mod native_acp;
+pub use native_acp::NativeAcpConnector;

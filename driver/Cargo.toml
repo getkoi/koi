@@ -17,3 +17,4 @@ anyhow = "1"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive"] }
 ratatui = "0.29"
+agent-client-protocol = "1.0.0"
