@@ -1,0 +1,50 @@
+# How we work on <project>
+
+This file lets a fresh context window act correctly on a single instruction: **"do the next task."**
+It is **stable** — copied verbatim at bootstrap and not edited per phase. Project-specific facts live in
+`CONTEXT.md`; the living position lives in `WORKLOG.md`.
+
+> The filesystem is the durable memory. The context window is a disposable cache.
+> Write every decision, plan, and learning to this folder *before* the window ends.
+
+## On "do the next task" (= `/paced next`)
+
+1. **Load state.** Read `CONTEXT.md`, `WORKLOG.md` (status + "Carry-forward decisions"), and this file.
+   Find the first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask a human — do not proceed.**
+2. **Research.** Read the exact source files the phase names. Study idiomatic patterns for the slice. The
+   bar: faithful to current behavior AND idiomatic, clean, lint-passing.
+3. **Write the phase plan.** Create `phases/phase-NN-<slug>.md` from the phase-plan template. Fill the
+   **Explicitly out** list — it is what prevents scope creep.
+4. **Implement.** On the fixed branch (see CONTEXT › Standing overrides), scoped strictly to this phase.
+   Do not start the next phase. Record adjacent ideas as follow-ups, don't act on them.
+5. **Verify.** Run the full gate in `CONTEXT.md › Verification bar`. Every command exits 0, including the
+   correctness/differential oracle. Never weaken a gate to pass — fix the root cause or halt.
+6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move anything later phases depend
+   on into "Carry-forward decisions". Trim the finished phase; keep the next detailed. Add an **Outcome**
+   section to the phase plan. (When run unattended, make carry-forward + Outcome fatter and self-contained.)
+7. **Commit.** Conventional commit, honoring CONTEXT › Standing overrides. Open/update the phase PR if that
+   is the project's flow.
+
+## Rules
+
+- **One phase per execution.** Paced, not batched.
+- Keep `CONTEXT.md` and this file stable; churn lives in `WORKLOG.md` (compacted) and `phases/`.
+- Follow the repo's code style and commit conventions (see `CONTEXT.md`).
+- Never weaken lint/test/typecheck or the correctness oracle to pass. Fix root causes.
+- Report what the gate actually says. If a metric is misleading, frame it honestly rather than shipping a
+  flattering-but-wrong number.
+
+## Definition of done (per phase)
+
+The phase's Acceptance checklist is all checked AND every command in `CONTEXT.md › Verification bar` exits
+0 AND the change is committed per the standing overrides.
+
+## Definition of done (whole effort)
+
+Every phase is `✅`, the full corpus passes the verification bar, and `consolidate` has produced
+`SPECIFICATION.md`. Any `🔒 gated` terminal phase runs only on explicit human go-ahead.
+
+## Phase-plan template
+
+See `phases/` — each plan follows `phase-plan.template.md`: Outcome · Goal & scope (in / **Explicitly
+out**) · Port from · Approach · Risks & mitigations · Tests & parity gate · Acceptance checklist.

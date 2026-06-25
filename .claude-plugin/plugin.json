@@ -2,6 +2,7 @@
   "name": "matheusps-skills",
   "skills": [
     "./skills/pr-feedback",
+    "./skills/paced",
     "./skills/write-a-skill",
     "./skills/example-skill"
   ]

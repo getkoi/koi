@@ -1,0 +1,54 @@
+# Autonomous driver — looping `next` without a human
+
+The `paced` skill is the **per-phase intelligence**. To run a project unattended, a thin external
+supervisor (e.g. a small Rust CLI, a shell loop, a CI job) replaces the human who types "do the next
+task" and `/compact`. The supervisor carries **no work-intelligence** — it only enforces the objective
+contract that the `next` verb already guarantees on disk.
+
+This works because of the central insight: a fresh process *is* a clean context window. There is nothing
+to compact between phases — state transfers through `specs/<project>/`, not through a resumed
+conversation. So the driver only has to *spawn*, then *verify the contract held*.
+
+## The loop
+
+1. Parse `WORKLOG.md`; find the first `⬜` phase. None left → go to step 4.
+2. If it's `🔒 gated`, **halt and ask a human** — never auto-run an irreversible/terminal phase.
+3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
+
+   ```bash
+   claude -p "Read specs/<project>/HOW-WE-WORK.md and do the next task" \
+     --output-format json \
+     --permission-mode acceptEdits \
+     --max-turns 300
+   ```
+
+   Then **verify the contract held**:
+   - the phase is now `✅` in `WORKLOG.md`,
+   - a new commit exists (`git HEAD` advanced),
+   - the verification bar from `CONTEXT.md` re-runs green.
+
+   If any check fails → halt (allow **one** retry in a fresh window for a stall, then stop). Otherwise
+   loop back to step 1.
+4. Spawn one final run: `/paced consolidate` to collapse the phases into `SPECIFICATION.md`.
+
+## Why this is safe
+
+The supervisor never decides *what the code should be* — it only checks that the same objective gate a
+human would check (**phase marked done + commit exists + gate green**) passed on disk. The
+differential/correctness oracle defined at `bootstrap` is doing the real quality assurance; the driver
+just refuses to advance until it's green. That is why defining a strong verification oracle at bootstrap
+time is the single highest-leverage decision for unattended runs.
+
+### Safety envelope (halt conditions)
+
+- **Complete:** no `⬜` phases remain → run `consolidate`, exit 0.
+- **Halt for human (not a failure):** the next phase is `🔒 gated`.
+- **Halt on broken contract:** phase didn't mark itself `✅`; or marked done with no commit; or the gate
+  re-run is red. Never paper over a violated on-disk invariant.
+- **Liveness guard:** if two consecutive fresh windows fail to advance the *same* phase, halt — don't
+  burn tokens respawning a stuck phase.
+- **Budget guard (optional):** sum `total_cost_usd` from each run's JSON output; halt past a ceiling.
+
+Run on the project's dedicated branch (honoring the push policy in `CONTEXT.md › Standing overrides`);
+optionally a git worktree per run for isolation. Keep a **run ledger** (one line per phase: phase id,
+session id, turns, cost, gate result) so a human can audit the whole unattended run afterward.
