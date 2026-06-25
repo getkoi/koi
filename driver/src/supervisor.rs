@@ -38,6 +38,7 @@ pub enum SupervisorEvent {
         advanced: bool,
         commit_made: bool,
         cost_usd: Option<f64>,
+        tokens: Option<u64>,
     },
     Halted(String),
     Completed,
@@ -52,6 +53,8 @@ pub enum Control {
     ToggleAuto,
     /// Run the pending gated phase (human go-ahead).
     ApproveGated,
+    /// Kill the in-flight phase; leave it pending (a fresh run can retry it).
+    Abort,
     Quit,
 }
 
@@ -123,6 +126,7 @@ impl<C: AgentConnector> Supervisor<C> {
                 repo: self.cfg.repo.clone(),
                 agent: self.cfg.agent.clone(),
                 prompt: self.cfg.next_task_prompt(),
+                permission: self.cfg.permission.clone(),
             };
             let summary = self.connector.run_phase(req, ptx).await?;
             let _ = fwd.await;
@@ -149,7 +153,7 @@ impl<C: AgentConnector> Supervisor<C> {
                 phase: next.id.clone(),
                 agent: self.cfg.agent.clone(),
                 session_id: summary.session_id.clone(),
-                turns: summary.turns,
+                tokens: summary.tokens,
                 cost_usd: summary.cost_usd,
                 gate_passed: gate_outcome.passed,
                 advanced,
@@ -166,6 +170,7 @@ impl<C: AgentConnector> Supervisor<C> {
             advanced,
             commit_made,
             cost_usd: summary.cost_usd,
+            tokens: summary.tokens,
         });
 
         if !advanced {
@@ -214,6 +219,7 @@ impl<C: AgentConnector> Supervisor<C> {
         loop {
             match self.step_once(&mut st, false, &tx).await? {
                 StepResult::Complete => {
+                    let _ = tx.send(SupervisorEvent::Log(consolidate_hint(&self.cfg)));
                     let _ = tx.send(SupervisorEvent::Completed);
                     return Ok(Outcome::Complete);
                 }
@@ -269,6 +275,7 @@ impl<C: AgentConnector> Supervisor<C> {
                             break;
                         }
                         Some(Control::Proceed) => break,
+                        Some(Control::Abort) => {} // nothing running to abort
                     }
                 }
             } else if auto {
@@ -282,6 +289,7 @@ impl<C: AgentConnector> Supervisor<C> {
                         }
                         Ok(Control::ApproveGated) => approve_gated = true,
                         Ok(Control::Proceed) => {}
+                        Ok(Control::Abort) => {} // nothing running to abort
                         Err(_) => break,
                     }
                 }
@@ -291,12 +299,42 @@ impl<C: AgentConnector> Supervisor<C> {
             }
             force_step = false;
 
-            match self.step_once(&mut st, approve_gated, &tx).await {
+            // Run one phase, but stay responsive to abort/quit/toggle while it runs.
+            // Dropping the `step` future cancels `run_phase`, whose child is spawned
+            // with `kill_on_drop`, so the agent process is actually killed.
+            let step = self.step_once(&mut st, approve_gated, &tx);
+            tokio::pin!(step);
+            let res = loop {
+                tokio::select! {
+                    done = &mut step => break Some(done),
+                    ctrl = ctrl_rx.recv() => match ctrl {
+                        None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
+                        Some(Control::Abort) => break None,   // same kill; leave the phase pending
+                        Some(Control::ToggleAuto) => {
+                            auto = !auto;
+                            let _ = tx.send(SupervisorEvent::ModeChanged { auto });
+                        }
+                        Some(Control::Proceed) | Some(Control::ApproveGated) => {} // no-op mid-run
+                    },
+                }
+            };
+            approve_gated = false;
+
+            let Some(res) = res else {
+                let _ = tx.send(SupervisorEvent::Log(
+                    "aborted — phase left pending; [space] re-runs it fresh".to_string(),
+                ));
+                auto = false;
+                continue;
+            };
+
+            match res {
                 Err(e) => {
                     let _ = tx.send(SupervisorEvent::Halted(format!("error: {e}")));
                     auto = false;
                 }
                 Ok(StepResult::Complete) => {
+                    let _ = tx.send(SupervisorEvent::Log(consolidate_hint(&self.cfg)));
                     let _ = tx.send(SupervisorEvent::Completed);
                     return;
                 }
@@ -311,7 +349,18 @@ impl<C: AgentConnector> Supervisor<C> {
                 }
                 Ok(StepResult::Advanced(_)) => {}
             }
-            approve_gated = false;
         }
     }
+}
+
+/// The actionable next step once every phase is done. `consolidate` is now
+/// destructive (it removes the working folder), so we surface the command for a
+/// human instead of auto-running it.
+fn consolidate_hint(cfg: &RunConfig) -> String {
+    format!(
+        "all phases ✅ — finalize with `/paced consolidate` on {} \
+         (collapses the working folder into the deliverable spec and removes it; \
+         git history is the archive)",
+        cfg.working_folder.display()
+    )
 }

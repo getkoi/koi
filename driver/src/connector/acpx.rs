@@ -15,7 +15,7 @@
 //! `usage_update`. Schema confirmed against acpx 0.11.2 +
 //! @agentclientprotocol/claude-agent-acp 0.37 (see ADR-0001).
 
-use super::{AgentConnector, PhaseRequest, PhaseRunSummary, ProgressEvent};
+use super::{AgentConnector, PermissionMode, PhaseRequest, PhaseRunSummary, ProgressEvent};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -51,14 +51,25 @@ impl AgentConnector for AcpxConnector {
 
         let mut cmd = Command::new(&self.program);
         // Program-level options BEFORE the agent subcommand (commander.js).
-        cmd.args([
-            "--format",
-            "json",
-            "--json-strict",
-            "--approve-all",
-            "--auth-policy",
-            "fail", // unattended: fail fast rather than hang on an auth prompt
-        ]);
+        cmd.args(["--format", "json", "--json-strict"]);
+        // Permission posture (mapped from the request). Headless, there is no one
+        // to prompt, so non-approve modes deny rather than hang.
+        match &req.permission {
+            PermissionMode::ApproveAll => {
+                cmd.arg("--approve-all");
+            }
+            PermissionMode::ApproveReads => {
+                cmd.arg("--approve-reads").args(["--non-interactive-permissions", "deny"]);
+            }
+            PermissionMode::DenyAll => {
+                cmd.arg("--deny-all");
+            }
+            PermissionMode::Policy(path) => {
+                cmd.arg("--policy").arg(path).args(["--non-interactive-permissions", "deny"]);
+            }
+        }
+        // Unattended: fail fast rather than hang on an auth prompt.
+        cmd.args(["--auth-policy", "fail"]);
         cmd.arg("--cwd").arg(&cwd);
         if let Some(mt) = self.max_turns {
             cmd.arg("--max-turns").arg(mt.to_string());
@@ -160,6 +171,10 @@ fn handle(s: &mut PhaseRunSummary, v: &Value, events: &UnboundedSender<ProgressE
             if let Some(amt) = upd.get("cost").and_then(|c| c.get("amount")).and_then(|x| x.as_f64()) {
                 s.cost_usd = Some(amt);
             }
+            // `used` is cumulative, so the last update carries the run total.
+            if let Some(used) = upd.get("used").and_then(|x| x.as_u64()) {
+                s.tokens = Some(used);
+            }
         }
         "plan" => {
             let _ = events.send(ProgressEvent::Notice("plan updated".to_string()));
@@ -213,6 +228,7 @@ mod tests {
         ]);
         assert_eq!(s.session_id.as_deref(), Some("4addee82-f432"));
         assert!((s.cost_usd.unwrap() - 0.0682).abs() < 1e-9);
+        assert_eq!(s.tokens, Some(18007));
         assert!(!s.is_error);
         assert!(evs.iter().any(|e| matches!(e, ProgressEvent::AgentText(t) if t == "READY")));
         // The initialize echo is protocol noise — no visible event for it.

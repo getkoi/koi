@@ -22,19 +22,35 @@ pub enum ProgressEvent {
     Raw(String),
 }
 
+/// How much the agent is allowed to do without a human. Mapped to the agent
+/// client's permission flags at the connector boundary.
+#[derive(Debug, Clone, Default)]
+pub enum PermissionMode {
+    /// Auto-approve everything. Default — the driver runs unattended.
+    #[default]
+    ApproveAll,
+    /// Auto-approve reads; deny writes (no prompt is possible headless).
+    ApproveReads,
+    /// Deny everything — a dry run.
+    DenyAll,
+    /// A fine-grained permission policy (JSON file the agent client reads).
+    Policy(PathBuf),
+}
+
 /// What the supervisor hands a connector to run one phase.
 #[derive(Debug, Clone)]
 pub struct PhaseRequest {
     pub repo: PathBuf,
     pub agent: String,
     pub prompt: String,
+    pub permission: PermissionMode,
 }
 
 /// What a connector reports after a phase run — for the ledger and UI only.
 #[derive(Debug, Clone, Default)]
 pub struct PhaseRunSummary {
     pub session_id: Option<String>,
-    pub turns: Option<u64>,
+    pub tokens: Option<u64>,
     pub cost_usd: Option<f64>,
     pub is_error: bool,
 }

@@ -7,9 +7,9 @@
 
 use crate::config::RunConfig;
 use crate::connector::{AcpxConnector, ProgressEvent};
-use crate::domain::{Phase, PhaseStatus};
+use crate::domain::{Phase, PhaseStatus, RunRecord};
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
-use crate::worklog;
+use crate::{ledger, worklog};
 use anyhow::Result;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,12 +31,14 @@ const LOG_CAP: usize = 1000;
 struct UiState {
     cfg: RunConfig,
     phases: Vec<Phase>,
+    ledger: Vec<RunRecord>,
     log: VecDeque<String>,
     status: String,
     auto: bool,
     running: Option<String>,
     awaiting_gated: Option<(String, String)>,
     total_cost: f64,
+    total_tokens: u64,
     done: bool,
     /// Partial agent-text line being streamed (flushed on newline / next event).
     cur: String,
@@ -48,16 +50,19 @@ impl UiState {
         let mut s = Self {
             cfg,
             phases: Vec::new(),
+            ledger: Vec::new(),
             log: VecDeque::new(),
             status: "starting…".to_string(),
             auto,
             running: None,
             awaiting_gated: None,
             total_cost: 0.0,
+            total_tokens: 0,
             done: false,
             cur: String::new(),
         };
         s.refresh_phases();
+        s.refresh_ledger();
         s
     }
 
@@ -65,6 +70,10 @@ impl UiState {
         if let Ok(p) = worklog::parse(&self.cfg.worklog_path()) {
             self.phases = p;
         }
+    }
+
+    fn refresh_ledger(&mut self) {
+        self.ledger = ledger::read(&self.cfg.ledger_path());
     }
 
     fn push(&mut self, line: impl Into<String>) {
@@ -143,10 +152,13 @@ impl UiState {
                 advanced,
                 commit_made,
                 cost_usd,
+                tokens,
             } => {
                 self.running = None;
                 self.total_cost += cost_usd.unwrap_or(0.0);
+                self.total_tokens += tokens.unwrap_or(0);
                 self.refresh_phases();
+                self.refresh_ledger();
                 self.push(format!(
                     "✔ {id} — advanced={advanced} commit={commit_made} gate={}",
                     if gate_passed { "green" } else { "red" }
@@ -165,6 +177,24 @@ impl UiState {
             }
         }
     }
+}
+
+/// Compact token count: `18.0k`, `950`, `1.2M`.
+fn fmt_tokens(n: u64) -> String {
+    match n {
+        0 => "0".to_string(),
+        n if n >= 1_000_000 => format!("{:.1}M", n as f64 / 1_000_000.0),
+        n if n >= 1_000 => format!("{:.1}k", n as f64 / 1_000.0),
+        n => n.to_string(),
+    }
+}
+
+/// One ledger row: outcome mark · phase · cost · tokens.
+fn ledger_line(r: &RunRecord) -> String {
+    let mark = if r.advanced && r.commit_made && r.gate_passed { "✔" } else { "✗" };
+    let cost = r.cost_usd.map(|c| format!("${c:.4}")).unwrap_or_else(|| "—".into());
+    let toks = r.tokens.map(fmt_tokens).unwrap_or_else(|| "—".into());
+    format!("{mark} {}  {cost}  {toks}", r.phase)
 }
 
 fn glyph(p: &Phase) -> &'static str {
@@ -198,8 +228,10 @@ fn ui(f: &mut Frame, s: &UiState) {
     // Header
     let mode = if s.auto { "AUTO" } else { "STEP" };
     let header = Paragraph::new(Line::from(format!(
-        " paced-driver   mode={mode}   cost=${:.4}   {} ",
-        s.total_cost, s.status
+        " paced-driver   mode={mode}   cost=${:.4}   tok={}   {} ",
+        s.total_cost,
+        fmt_tokens(s.total_tokens),
+        s.status
     )))
     .block(Block::bordered());
     f.render_widget(header, outer[0]);
@@ -209,6 +241,12 @@ fn ui(f: &mut Frame, s: &UiState) {
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
         .split(outer[1]);
+
+    // Left column: phases (top) over recent runs from the ledger (bottom).
+    let left = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
+        .split(body[0]);
 
     let items: Vec<ListItem> = s
         .phases
@@ -222,7 +260,16 @@ fn ui(f: &mut Frame, s: &UiState) {
             ListItem::new(Line::from(text)).style(style)
         })
         .collect();
-    f.render_widget(List::new(items).block(Block::bordered().title("phases")), body[0]);
+    f.render_widget(List::new(items).block(Block::bordered().title("phases")), left[0]);
+
+    // Recent runs (ledger), newest last, scrolled to the bottom.
+    let runs: Vec<Line> = s.ledger.iter().map(|r| Line::from(ledger_line(r))).collect();
+    let runs_h = left[1].height.saturating_sub(2);
+    let runs_scroll = (runs.len() as u16).saturating_sub(runs_h);
+    let ledger_pane = Paragraph::new(runs)
+        .block(Block::bordered().title("runs (ledger)"))
+        .scroll((runs_scroll, 0));
+    f.render_widget(ledger_pane, left[1]);
 
     // Streaming agent log, scrolled to the bottom.
     let lines: Vec<Line> = s.log.iter().map(|l| Line::from(l.as_str())).collect();
@@ -240,7 +287,7 @@ fn ui(f: &mut Frame, s: &UiState) {
     } else if s.done {
         " done — [q] quit ".to_string()
     } else {
-        " [space] advance   [a] auto/step   [g] approve gated   [q] quit ".to_string()
+        " [space] advance  [a] auto/step  [x] abort  [g] approve gated  [q] quit ".to_string()
     };
     f.render_widget(Paragraph::new(footer).block(Block::bordered()), outer[2]);
 }
@@ -296,6 +343,7 @@ pub async fn run(cfg: RunConfig) -> Result<()> {
                         }
                         KeyCode::Char(' ') => { let _ = ctrl_tx.send(Control::Proceed); }
                         KeyCode::Char('a') => { let _ = ctrl_tx.send(Control::ToggleAuto); }
+                        KeyCode::Char('x') => { let _ = ctrl_tx.send(Control::Abort); }
                         KeyCode::Char('g') => {
                             let _ = ctrl_tx.send(Control::ApproveGated);
                             state.awaiting_gated = None;

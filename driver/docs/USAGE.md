@@ -187,8 +187,12 @@ one land before releasing the next. Auto mode runs until a halt condition: a
 |-----|--------|
 | `space` | advance one phase (step mode) |
 | `a` | toggle auto / step |
+| `x` | abort the in-flight phase — kills the agent, leaves the phase pending (re-run with `space`) |
 | `g` | approve the pending 🔒 gated phase and run it |
 | `q` / `Esc` | quit (kills the in-flight agent run) |
+
+The left side of the cockpit shows the **phases** over a **recent runs** pane fed
+by the ledger (outcome · cost · tokens); the header tracks cumulative cost + tokens.
 
 ### What "done" means
 
@@ -198,6 +202,28 @@ the on-disk contract — the phase is marked `✅`, a **new commit** exists, and
 is not done.
 
 ---
+
+## Permissions
+
+By default the driver runs the agent with `--approve-all` — it's an *unattended*
+tool, and the safety net is the gate + git, not per-action prompts. To narrow what
+the agent may do:
+
+| Flag | Effect |
+|------|--------|
+| `--permission approve-all` | default — auto-approve everything |
+| `--permission approve-reads` | approve reads, **deny writes** (no prompt is possible headless) |
+| `--permission deny-all` | deny everything — a dry run |
+| `--policy-file <acpx-policy.json>` | a fine-grained acpx permission policy (overrides `--permission`) |
+
+```bash
+cargo run -- run --working-folder ../specs/myproject --repo .. \
+    --policy-file ./driver-policy.json
+```
+
+The policy file is acpx's own `--policy` format (`autoApprove`, `autoDeny`,
+`escalate`, `defaultAction`). Because the driver is headless, anything that would
+need an interactive prompt is denied rather than left hanging.
 
 ## The run ledger
 

@@ -37,7 +37,9 @@ pub struct RunRecord {
     pub phase: String,
     pub agent: String,
     pub session_id: Option<String>,
-    pub turns: Option<u64>,
+    /// Cumulative tokens the agent reported for the run (acpx `usage_update.used`).
+    #[serde(default)]
+    pub tokens: Option<u64>,
     pub cost_usd: Option<f64>,
     pub gate_passed: bool,
     pub advanced: bool,
