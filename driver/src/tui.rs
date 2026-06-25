@@ -191,8 +191,15 @@ fn fmt_tokens(n: u64) -> String {
 
 /// One ledger row: outcome mark · phase · cost · tokens.
 fn ledger_line(r: &RunRecord) -> String {
-    let mark = if r.advanced && r.commit_made && r.gate_passed { "✔" } else { "✗" };
-    let cost = r.cost_usd.map(|c| format!("${c:.4}")).unwrap_or_else(|| "—".into());
+    let mark = if r.advanced && r.commit_made && r.gate_passed {
+        "✔"
+    } else {
+        "✗"
+    };
+    let cost = r
+        .cost_usd
+        .map(|c| format!("${c:.4}"))
+        .unwrap_or_else(|| "—".into());
     let toks = r.tokens.map(fmt_tokens).unwrap_or_else(|| "—".into());
     format!("{mark} {}  {cost}  {toks}", r.phase)
 }
@@ -228,7 +235,7 @@ fn ui(f: &mut Frame, s: &UiState) {
     // Header
     let mode = if s.auto { "AUTO" } else { "STEP" };
     let header = Paragraph::new(Line::from(format!(
-        " paced-driver   mode={mode}   cost=${:.4}   tok={}   {} ",
+        " junji   mode={mode}   cost=${:.4}   tok={}   {} ",
         s.total_cost,
         fmt_tokens(s.total_tokens),
         s.status
@@ -260,10 +267,17 @@ fn ui(f: &mut Frame, s: &UiState) {
             ListItem::new(Line::from(text)).style(style)
         })
         .collect();
-    f.render_widget(List::new(items).block(Block::bordered().title("phases")), left[0]);
+    f.render_widget(
+        List::new(items).block(Block::bordered().title("phases")),
+        left[0],
+    );
 
     // Recent runs (ledger), newest last, scrolled to the bottom.
-    let runs: Vec<Line> = s.ledger.iter().map(|r| Line::from(ledger_line(r))).collect();
+    let runs: Vec<Line> = s
+        .ledger
+        .iter()
+        .map(|r| Line::from(ledger_line(r)))
+        .collect();
     let runs_h = left[1].height.saturating_sub(2);
     let runs_scroll = (runs.len() as u16).saturating_sub(runs_h);
     let ledger_pane = Paragraph::new(runs)

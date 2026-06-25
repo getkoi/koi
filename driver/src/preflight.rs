@@ -27,7 +27,11 @@ pub struct Check {
 
 impl Check {
     fn at(level: Level, label: impl Into<String>, detail: impl Into<String>) -> Self {
-        Self { level, label: label.into(), detail: detail.into() }
+        Self {
+            level,
+            label: label.into(),
+            detail: detail.into(),
+        }
     }
     fn ok(label: impl Into<String>, detail: impl Into<String>) -> Self {
         Self::at(Level::Ok, label, detail)
@@ -98,18 +102,24 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     } else {
         checks.push(Check::fail(
             "git repo",
-            format!("{} is not a git repo — `git init` it or pass --repo", cfg.repo.display()),
+            format!(
+                "{} is not a git repo — `git init` it or pass --repo",
+                cfg.repo.display()
+            ),
         ));
     }
 
     // Working folder + its files.
     if cfg.working_folder.is_dir() {
-        checks.push(Check::ok("working folder", cfg.working_folder.display().to_string()));
+        checks.push(Check::ok(
+            "working folder",
+            cfg.working_folder.display().to_string(),
+        ));
     } else {
         checks.push(Check::fail(
             "working folder",
             format!(
-                "{} not found — scaffold it with the paced skill (`/paced bootstrap`)",
+                "{} not found — scaffold it with the junji skill (`/junji bootstrap`)",
                 cfg.working_folder.display()
             ),
         ));
@@ -119,13 +129,22 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     if worklog.is_file() {
         match crate::worklog::parse(&worklog) {
             Ok(ph) => {
-                let pending = ph.iter().filter(|p| p.status == PhaseStatus::Pending).count();
-                checks.push(Check::ok("worklog", format!("{} phases, {pending} pending", ph.len())));
+                let pending = ph
+                    .iter()
+                    .filter(|p| p.status == PhaseStatus::Pending)
+                    .count();
+                checks.push(Check::ok(
+                    "worklog",
+                    format!("{} phases, {pending} pending", ph.len()),
+                ));
             }
             Err(e) => checks.push(Check::fail("worklog", format!("unreadable: {e}"))),
         }
     } else {
-        checks.push(Check::fail("worklog", format!("{} not found", worklog.display())));
+        checks.push(Check::fail(
+            "worklog",
+            format!("{} not found", worklog.display()),
+        ));
     }
 
     // HOW-WE-WORK.md is what the per-phase prompt points the agent at.
@@ -155,8 +174,14 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
 
 /// Structural auth hint — what we can say without spending a turn.
 pub fn auth_hint(cfg: &RunConfig) -> Check {
-    if std::env::var("ANTHROPIC_API_KEY").map(|v| !v.is_empty()).unwrap_or(false) {
-        Check::ok("auth", "ANTHROPIC_API_KEY set (acpx's claude adapter will use it)")
+    if std::env::var("ANTHROPIC_API_KEY")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false)
+    {
+        Check::ok(
+            "auth",
+            "ANTHROPIC_API_KEY set (acpx's claude adapter will use it)",
+        )
     } else {
         Check::warn(
             "auth",
@@ -175,7 +200,10 @@ pub async fn auth_probe(cfg: &RunConfig) -> Check {
     use crate::connector::{AcpxConnector, AgentConnector, PermissionMode, PhaseRequest};
     use tokio::sync::mpsc::unbounded_channel;
 
-    let connector = AcpxConnector { program: "acpx".to_string(), max_turns: Some(2) };
+    let connector = AcpxConnector {
+        program: "acpx".to_string(),
+        max_turns: Some(2),
+    };
     let (tx, _rx) = unbounded_channel();
     let req = PhaseRequest {
         repo: cfg.repo.clone(),

@@ -15,8 +15,13 @@ use tokio::sync::mpsc::UnboundedSender;
 #[derive(Debug, Clone)]
 pub enum ProgressEvent {
     AgentText(String),
-    ToolCall { name: String, detail: String },
-    FileEdit { path: String },
+    ToolCall {
+        name: String,
+        detail: String,
+    },
+    FileEdit {
+        path: String,
+    },
     Notice(String),
     /// A line we couldn't classify — kept for debugging the NDJSON mapping.
     Raw(String),

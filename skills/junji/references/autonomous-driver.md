@@ -1,12 +1,12 @@
 # Autonomous driver — looping `next` without a human
 
-The `paced` skill is the **per-phase intelligence**. To run a project unattended, a thin external
+The `junji` skill is the **per-phase intelligence**. To run a project unattended, a thin external
 supervisor (e.g. a small Rust CLI, a shell loop, a CI job) replaces the human who types "do the next
 task" and `/compact`. The supervisor carries **no work-intelligence** — it only enforces the objective
 contract that the `next` verb already guarantees on disk.
 
 This works because of the central insight: a fresh process *is* a clean context window. There is nothing
-to compact between phases — state transfers through `specs/<project>/`, not through a resumed
+to compact between phases — state transfers through `.junji/<project>/`, not through a resumed
 conversation. So the driver only has to *spawn*, then *verify the contract held*.
 
 ## The loop
@@ -16,7 +16,7 @@ conversation. So the driver only has to *spawn*, then *verify the contract held*
 3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
 
    ```bash
-   claude -p "Read specs/<project>/HOW-WE-WORK.md and do the next task" \
+   claude -p "Read .junji/<project>/HOW-WE-WORK.md and do the next task" \
      --output-format json \
      --permission-mode acceptEdits \
      --max-turns 300
@@ -29,7 +29,7 @@ conversation. So the driver only has to *spawn*, then *verify the contract held*
 
    If any check fails → halt (allow **one** retry in a fresh window for a stall, then stop). Otherwise
    loop back to step 1.
-4. Spawn one final run: `/paced consolidate` to collapse the working folder into the single deliverable
+4. Spawn one final run: `/junji consolidate` to collapse the working folder into the single deliverable
    spec (per `CONTEXT.md › Deliverable spec model`).
 
 ## Why this is safe

@@ -7,7 +7,7 @@ It is **stable** — copied verbatim at bootstrap and not edited per phase. Proj
 > The filesystem is the durable memory. The context window is a disposable cache.
 > Write every decision, plan, and learning to this folder *before* the window ends.
 
-## On "do the next task" (= `/paced next`)
+## On "do the next task" (= `/junji next`)
 
 1. **Load state.** Read `CONTEXT.md`, `WORKLOG.md` (status + "Carry-forward decisions"), and this file.
    Find the first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask a human — do not proceed.**
@@ -27,7 +27,7 @@ It is **stable** — copied verbatim at bootstrap and not edited per phase. Proj
 
 ## Rules
 
-- **One phase per execution.** Paced, not batched.
+- **One phase per execution.** Junji, not batched.
 - Keep `CONTEXT.md` and this file stable; churn lives in `WORKLOG.md` (compacted) and `phases/`.
 - Follow the repo's code style and commit conventions (see `CONTEXT.md`).
 - Never weaken lint/test/typecheck or the correctness oracle to pass. Fix root causes.

@@ -1,4 +1,4 @@
-//! Run configuration and the canonical paths within a paced working folder.
+//! Run configuration and the canonical paths within a junji working folder.
 
 use crate::connector::PermissionMode;
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub struct RunConfig {
     /// Git repo the agent works in (cwd for the connector). Default: current dir.
     pub repo: PathBuf,
-    /// Paced working folder, e.g. `specs/<project>`.
+    /// Junji working folder, e.g. `.junji/<project>`.
     pub working_folder: PathBuf,
     /// Agent name passed to acpx (`claude` | `codex` | `cursor` | `gemini` | …).
     pub agent: String,
@@ -28,11 +28,11 @@ impl RunConfig {
 
     /// The gate is an executable: exit 0 ⇒ the phase passed verification.
     pub fn gate_script(&self) -> PathBuf {
-        self.working_folder.join(".paced").join("gate.sh")
+        self.working_folder.join("gate.sh")
     }
 
     pub fn ledger_path(&self) -> PathBuf {
-        self.working_folder.join(".paced").join("ledger.jsonl")
+        self.working_folder.join("ledger.jsonl")
     }
 
     /// The prompt handed to the agent for "do the next task". Uses an absolute
