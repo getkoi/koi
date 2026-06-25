@@ -33,8 +33,8 @@ The connector is the only agent-aware code. Two implementations sit behind the
 trait — `acpx` (a Node headless ACP client; [ADR-0001](./docs/adr/0001-acpx-connector.md))
 and `native_acp` (the driver *is* the ACP client, via the `agent-client-protocol`
 crate; [ADR-0002](./docs/adr/0002-native-acp-connector.md)) — chosen at run time
-with `--connector`. acpx stays the default until the native one is validated
-against real adapters.
+with `--connector`. `native_acp` is the default (smoke-validated against real
+claude + cursor); acpx is the fallback (`--connector acpx`).
 
 ## The gate contract
 
@@ -92,19 +92,21 @@ halt condition (gated / stall / red gate / done).
 Restrict it with `--permission approve-reads|deny-all` or a fine-grained
 `--policy-file <acpx-policy.json>` (acpx connector only).
 
-**Connector:** `--connector acpx` (default) drives the agent through acpx;
-`--connector native` speaks ACP directly in-process — `claude` and `cursor` for
-now ([ADR-0002](./docs/adr/0002-native-acp-connector.md)).
+**Connector:** `--connector native` (default) speaks ACP directly in-process —
+`claude` and `cursor`. `--connector acpx` falls back to the acpx Node CLI (and is
+required for `--policy-file`, codex, and gemini)
+([ADR-0002](./docs/adr/0002-native-acp-connector.md)).
 
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
 so you log the agent in and acpx reuses it (`claude auth login`, or
 `ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -- doctor … --probe`.
 
-The default `acpx` connector requires `acpx` on PATH (`npm i -g acpx`); the
-`--connector native` path instead drives the agent's own ACP adapter (Claude via
-the `claude-agent-acp` npm package, Cursor via its native `cursor-agent acp` — no
-extra install). Either way you need a git repo with a junji working folder —
-`doctor` checks the acpx path.
+The default `--connector native` path drives the agent's own ACP adapter (Claude
+via the `@agentclientprotocol/claude-agent-acp` npm package, Cursor via its native
+`cursor-agent acp` — no extra install). `--connector acpx` instead needs `acpx` on
+PATH (`npm i -g acpx`) and is the fallback for `--policy-file`, codex, and gemini.
+Either way you need a git repo with a junji working folder; `doctor` currently
+preflights the acpx path.
 
 ## Status
 
@@ -120,7 +122,8 @@ extra install). Either way you need a git repo with a junji working folder —
 - [x] `--permission` / `--policy-file` (over hardcoded `--approve-all`); per-run token totals in the ledger
 - [x] actionable `consolidate` hint on Complete (won't auto-run the now-destructive collapse)
 - [x] native ACP connector (`--connector native`) via the `agent-client-protocol` crate — claude + cursor
-      behind the same trait; acpx stays the default ([ADR-0002](./docs/adr/0002-native-acp-connector.md))
+      behind the same trait; **now the default**, acpx retained as the `--connector acpx` fallback
+      ([ADR-0002](./docs/adr/0002-native-acp-connector.md))
 - [ ] end-to-end live run of the driver against a real junji project — needs an agent on PATH, a real junji
       project, and spend; it's validation, not code
 - [x] `native_acp` smoke-validated end-to-end against real `cursor-agent acp` and

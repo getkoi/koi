@@ -91,5 +91,7 @@ v1.0.0:
   the `@agentclientprotocol` build, the one acpx validated on this machine (ADR-0001).
 
 Both agents now drive a real turn through the connector and the representative `session/update` fixtures
-match the live shapes. Remaining before flipping the default to `native`: a full *phase* run (real edits +
-gate green), not just a trivial smoke turn.
+match the live shapes. **On this basis the default was flipped to `native`**, with acpx retained as the
+`--connector acpx` fallback (still required for `--policy-file`, codex, and gemini). A full *phase* run
+(real edits + gate green) on the native default remains a recommended follow-up — it no longer gates the
+default. `doctor` still preflights the acpx path only; repointing it at the native default is a follow-up.

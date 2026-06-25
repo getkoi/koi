@@ -80,8 +80,8 @@ struct RunArgs {
     #[arg(long)]
     policy_file: Option<PathBuf>,
 
-    /// Which connector drives the agent: `acpx` (default) or the native ACP client.
-    #[arg(long, value_enum, default_value_t = ConnectorArg::Acpx)]
+    /// Which connector drives the agent: the native ACP client (default) or `acpx`.
+    #[arg(long, value_enum, default_value_t = ConnectorArg::Native)]
     connector: ConnectorArg,
 }
 
@@ -98,9 +98,9 @@ enum PermissionArg {
 /// Which connector implementation drives the agent.
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum ConnectorArg {
-    /// Drive through the acpx headless ACP client (default; see ADR-0001).
+    /// Drive through the acpx headless ACP client (fallback; see ADR-0001).
     Acpx,
-    /// Speak ACP directly via the agent-client-protocol crate (see ADR-0002).
+    /// Speak ACP directly via the agent-client-protocol crate (default; see ADR-0002).
     Native,
 }
 
