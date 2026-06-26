@@ -95,6 +95,14 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 - **Ledger limitation (P5):** an anubis phase records the **Seal** turn's TurnSummary (model/tokens/cost), NOT
   the aggregate across Plan + N Build iterations + judge — accurate aggregation needs `anubis::Verdict` to carry
   summed cost/tokens (deferred). The verdict (converged + iterations) is surfaced via a Log event.
+- **Seal must commit the implementation (P5 live finding + fix):** the first live 3-act run left the deliverable
+  (`greeting.txt`) **untracked** — the Seal agent read "do NOT change code" as "don't stage the code" and
+  committed only the worklog/plan. The fix reworded the Seal prompt to commit EVERYTHING the phase produced
+  (implementation + worklog, via `git add -A`); the re-run committed `greeting.txt` in the Seal commit, tree
+  clean. **Open recommendation (a contract gap, affects the default flow too):** junji's `commit_made` only
+  checks HEAD moved and the gate reads the *working tree*, so a commit omitting the deliverable still passes —
+  consider asserting the working tree is clean (no uncommitted tracked changes) after a phase. Deferred for a
+  decision since it changes default-flow behavior.
 
 ---
 
@@ -276,8 +284,9 @@ left for the human); on convergence FEEDBACK.md is deleted before Seal so it is 
 located by globbing `phases/` for the phase number (padding-robust). junji's on-disk contract check (✅ + commit
 + gate green) is unchanged and remains the arbiter. **The default (non-`--anubis`) flow is byte-identical** —
 the single-turn block moved verbatim into the `else`. Gate green (fmt, clippy `-D warnings`, build — anubis 23 +
-junji 11 + acp-connector 8/+3 ignored); new unit tests cover phase-plan location. **Live 3-act check pending**
-(needs a bootstrapped junji project + a multi-turn spend), offered separately.
+junji 11 + acp-connector 8/+3 ignored); new unit tests cover phase-plan location. **Live 3-act check passed**
+on a throwaway junji project (Plan → Build converged in 1 → Seal → contract green) after fixing a Seal-prompt
+bug that left the deliverable uncommitted (see carry-forward).
 
 ---
 
