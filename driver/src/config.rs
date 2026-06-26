@@ -9,8 +9,11 @@ pub struct RunConfig {
     pub repo: PathBuf,
     /// Junji working folder, e.g. `.junji/<project>`.
     pub working_folder: PathBuf,
-    /// Agent name passed to acpx (`claude` | `codex` | `cursor` | `gemini` | …).
+    /// Agent name to drive (`claude` | `cursor`).
     pub agent: String,
+    /// Desired model id, passed opaquely to the agent (`--model`). `None` ⇒ the
+    /// agent's default. The driver never enumerates or interprets this string.
+    pub model: Option<String>,
     /// Run until a halt condition (`true`) vs run exactly one phase (`false`).
     pub auto: bool,
     /// How much the agent may do without a human.

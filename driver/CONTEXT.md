@@ -18,8 +18,8 @@ _Avoid_: orchestrator, controller, manager
 
 **Connector**:
 A swappable component — the agent-facing port — that runs one phase against an agent and streams progress
-back. The acpx connector is the first; a native ACP connector may sit beside it. What a connector *talks to*
-is an ACP adapter (below), which is not the connector itself.
+back. There is one, the native ACP client (it speaks ACP directly); the port stays open for others. What a
+connector *talks to* is an ACP adapter (below), which is not the connector itself.
 _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserved for the ACP shim, below)
 
 **ACP adapter**:
@@ -31,7 +31,13 @@ _Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
 
 **Agent**:
 The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini.
-_Avoid_: model, LLM, assistant, bot
+_Avoid_: model, harness, LLM, assistant, bot
+
+**Model**:
+The specific LLM an Agent runs for a phase — e.g. opus or sonnet inside Claude Code, or one of
+Cursor's models. A separate axis from the Agent: one Agent can run different Models. The driver
+treats a model as an opaque, agent-supplied identifier — it never enumerates or interprets them.
+_Avoid_: agent, harness, LLM
 
 **Phase**:
 One independently-verifiable unit of work from the worklog — the unit the supervisor runs and the human
@@ -65,8 +71,8 @@ carry-forward decisions. The supervisor's source of truth for "what's next".
 _Avoid_: backlog, todo, log
 
 **Run ledger**:
-The append-only audit record the driver writes, one line per phase run (phase id, agent, session id, tokens,
-cost, gate result) — so a human can audit an unattended run afterward.
+The append-only audit record the driver writes, one line per phase run (phase id, agent, model, session id,
+tokens, cost, gate result) — so a human can audit an unattended run afterward.
 _Avoid_: log, history
 
 **Progress event**:
@@ -86,6 +92,10 @@ _Avoid_: hang, deadlock, retry-loop
   the two checks are unrelated. Never write "gate" to mean "gated phase".
 - **"Driver"** — the application, not a connector. The framework's earlier prose sometimes called the
   agent-running layer a "driver"; here the driver *contains* connectors. A connector is never a driver.
+- **"Agent" vs "Model"** — two orthogonal axes, easily conflated. The **agent** is the *tool* that does
+  the work (Claude Code, Cursor); the **model** is the *LLM that tool runs* (opus, sonnet). One agent can
+  run different models; "switch the model" never means "switch the agent." "Harness" is just another word
+  for the agent — not a third concept.
 
 ## Example dialogue
 

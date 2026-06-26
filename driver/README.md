@@ -25,16 +25,15 @@ main → Supervisor ──(SupervisorEvent)──▶ consumer (headless printer 
           ├── vcs       git HEAD before/after ⇒ commit proven      [agent-agnostic]
           ├── ledger    append RunRecord as JSONL                  [agent-agnostic]
           └── connector AgentConnector trait (the port)
-                ├── acpx        acpx <agent> exec --format json …    (Node middleman; ADR-0001)
-                └── native_acp  speaks ACP directly via the Rust SDK (ADR-0002)
+                └── native_acp  speaks ACP directly via the Rust SDK (ADR-0002, ADR-0003)
 ```
 
-The connector is the only agent-aware code. Two implementations sit behind the
-trait — `acpx` (a Node headless ACP client; [ADR-0001](./docs/adr/0001-acpx-connector.md))
-and `native_acp` (the driver *is* the ACP client, via the `agent-client-protocol`
-crate; [ADR-0002](./docs/adr/0002-native-acp-connector.md)) — chosen at run time
-with `--connector`. `native_acp` is the default (smoke-validated against real
-claude + cursor); acpx is the fallback (`--connector acpx`).
+The connector is the only agent-aware code. One implementation sits behind the
+trait — `native_acp`: the driver *is* the ACP client, via the `agent-client-protocol`
+crate ([ADR-0002](./docs/adr/0002-native-acp-connector.md)). It drives `claude` and
+`cursor`. The earlier acpx connector was removed once native covered the workflow
+([ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md)); the trait
+stays so another connector can slot in without touching the supervisor.
 
 ## The gate contract
 
@@ -89,44 +88,47 @@ the in-flight phase (leaves it pending) · `[g]` approve a 🔒 gated phase ·
 halt condition (gated / stall / red gate / done).
 
 **Permissions:** the agent runs `--approve-all` by default (unattended autonomy).
-Restrict it with `--permission approve-reads|deny-all` or a fine-grained
-`--policy-file <acpx-policy.json>` (acpx connector only).
+Restrict it with `--permission approve-reads|deny-all`. (Fine-grained per-tool
+policy is a future native feature — see
+[ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md).)
 
-**Connector:** `--connector native` (default) speaks ACP directly in-process —
-`claude` and `cursor`. `--connector acpx` falls back to the acpx Node CLI (and is
-required for `--policy-file`, codex, and gemini)
-([ADR-0002](./docs/adr/0002-native-acp-connector.md)).
+**Agents:** `--agent claude` (default) or `--agent cursor`. The connector speaks
+ACP directly in-process; codex/gemini need a native adapter recipe added first
+([ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md)).
+
+**Model:** `--model <id>` picks the LLM the agent runs — an opaque id (e.g.
+`opus`); omit it for the agent's default. The model the session actually runs
+shows in the TUI header (`agent · model`) and in every ledger line. A `--model`
+the agent doesn't offer **halts the phase before spending a turn**, listing what
+it does offer. The driver keeps no model list — the id passes straight through.
 
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
-so you log the agent in and acpx reuses it (`claude auth login`, or
+so you log the agent in and the connector reuses it (`claude auth login`, or
 `ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -- doctor … --probe`.
 
-The default `--connector native` path drives the agent's own ACP adapter (Claude
-via the `@agentclientprotocol/claude-agent-acp` npm package, Cursor via its native
-`cursor-agent acp` — no extra install). `--connector acpx` instead needs `acpx` on
-PATH (`npm i -g acpx`) and is the fallback for `--policy-file`, codex, and gemini.
-Either way you need a git repo with a junji working folder; `doctor` currently
-preflights the acpx path.
+The connector drives the agent's own ACP adapter (Claude via the
+`@agentclientprotocol/claude-agent-acp` npm package — needs Node; Cursor via its
+native `cursor-agent acp` — no extra install). You need a git repo with a junji
+working folder; `doctor` preflights the agent's path and auth.
 
 ## Status
 
 - [x] agent-agnostic core: worklog parse, gate, vcs, ledger
-- [x] `AgentConnector` trait + acpx connector
+- [x] `AgentConnector` trait + native ACP connector
 - [x] supervisor loop with contract verification + halt/stall guards
 - [x] headless runner (`--headless`)
 - [x] ratatui TUI: auto/step toggle, live phase list + agent stream, gated approval
-- [x] acpx NDJSON mapping validated against a real run (ADR-0001); cost + tokens captured
 - [x] `doctor` preflight (tools · git · working folder · gate · auth) + `--probe` live auth check
 - [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
 - [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)
-- [x] `--permission` / `--policy-file` (over hardcoded `--approve-all`); per-run token totals in the ledger
+- [x] `--permission` modes (over hardcoded `--approve-all`); per-run token totals in the ledger
+- [x] `--model <id>` to pick the LLM (opaque pass-through); running model shown in the header + ledger,
+      read/set via the ACP `Model` session-config option; unhonorable `--model` halts pre-turn
 - [x] actionable `consolidate` hint on Complete (won't auto-run the now-destructive collapse)
-- [x] native ACP connector (`--connector native`) via the `agent-client-protocol` crate — claude + cursor
-      behind the same trait; **now the default**, acpx retained as the `--connector acpx` fallback
-      ([ADR-0002](./docs/adr/0002-native-acp-connector.md))
-- [ ] end-to-end live run of the driver against a real junji project — needs an agent on PATH, a real junji
-      project, and spend; it's validation, not code
+- [x] native ACP connector via the `agent-client-protocol` crate — claude + cursor; **the sole connector**
+      since acpx was removed ([ADR-0002](./docs/adr/0002-native-acp-connector.md),
+      [ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md))
 - [x] `native_acp` smoke-validated end-to-end against real `cursor-agent acp` and
       `@agentclientprotocol/claude-agent-acp` (text + stop + session id; cost/tokens for claude)
-- [ ] full *phase* run (real edits + gate) on `--connector native`, then flip the default (ADR-0002 gate)
+- [ ] full *phase* run (real edits + gate green) on a real junji project — validation, not code
 ```
