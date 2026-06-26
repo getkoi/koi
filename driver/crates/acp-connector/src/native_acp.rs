@@ -23,7 +23,7 @@
 //! - **cost/tokens depend on the agent** emitting `usage_update` (standard ACP,
 //!   but optional); absent it, the ledger fields stay `None`.
 
-use super::{AgentConnector, PermissionMode, PhaseRequest, PhaseRunSummary, ProgressEvent};
+use crate::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 use agent_client_protocol::schema::v1::{
     ContentBlock, InitializeRequest, NewSessionRequest, PermissionOption, PermissionOptionId,
     PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
@@ -54,7 +54,7 @@ enum Posture {
 }
 
 /// Run totals gathered from notifications/responses while the connection runs,
-/// then folded into a [`PhaseRunSummary`]. For the ledger and UI only.
+/// then folded into a [`TurnSummary`]. For the ledger and UI only.
 #[derive(Default)]
 struct Acc {
     session_id: Option<String>,
@@ -66,11 +66,11 @@ struct Acc {
 
 #[async_trait]
 impl AgentConnector for NativeAcpConnector {
-    async fn run_phase(
+    async fn run_turn(
         &self,
-        req: PhaseRequest,
+        req: TurnRequest,
         events: UnboundedSender<ProgressEvent>,
-    ) -> Result<PhaseRunSummary> {
+    ) -> Result<TurnSummary> {
         let posture = match &req.permission {
             PermissionMode::ApproveAll => Posture::ApproveAll,
             PermissionMode::ApproveReads => Posture::ApproveReads,
@@ -189,7 +189,7 @@ impl AgentConnector for NativeAcpConnector {
 
         let mut summary = {
             let a = acc.lock().unwrap();
-            PhaseRunSummary {
+            TurnSummary {
                 session_id: a.session_id.clone(),
                 model: a.model.clone(),
                 tokens: a.tokens,
@@ -597,7 +597,7 @@ mod tests {
         );
     }
 
-    async fn live_smoke(agent: &str, model: Option<&str>) -> PhaseRunSummary {
+    async fn live_smoke(agent: &str, model: Option<&str>) -> TurnSummary {
         use std::time::Duration;
 
         let dir = std::env::temp_dir().join("junji-acp-smoke");
@@ -613,7 +613,7 @@ mod tests {
             events
         });
 
-        let req = PhaseRequest {
+        let req = TurnRequest {
             repo: dir,
             agent: agent.to_string(),
             model: model.map(str::to_string),
@@ -624,10 +624,10 @@ mod tests {
         };
 
         let conn = NativeAcpConnector;
-        let summary = tokio::time::timeout(Duration::from_secs(120), conn.run_phase(req, tx))
+        let summary = tokio::time::timeout(Duration::from_secs(120), conn.run_turn(req, tx))
             .await
             .expect("timed out waiting for the agent")
-            .expect("run_phase returned an error");
+            .expect("run_turn returned an error");
 
         let events = drain.await.unwrap();
         eprintln!("SUMMARY {summary:?}");

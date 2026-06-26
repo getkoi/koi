@@ -11,7 +11,8 @@ agent's self-report. It is the runnable implementation of §9 of the
 
 Per phase, the supervisor: reads the worklog → picks the first `⬜ pending`
 phase (halts on `🔒 gated`) → runs it through a connector → verifies the
-**contract** (phase now `✅` + a new commit + the gate exits 0) → appends a
+**contract** (phase now `✅` + a new commit + the gate exits 0 + no uncommitted
+changes remain) → appends a
 ledger line → continues (auto) or stops (step). See [`CONTEXT.md`](./CONTEXT.md)
 for the glossary and [`docs/adr/`](./docs/adr) for decisions.
 
@@ -28,9 +29,12 @@ main → Supervisor ──(SupervisorEvent)──▶ consumer (headless printer 
                 └── native_acp  speaks ACP directly via the Rust SDK (ADR-0002, ADR-0003)
 ```
 
-The connector is the only agent-aware code. One implementation sits behind the
-trait — `native_acp`: the driver *is* the ACP client, via the `agent-client-protocol`
-crate ([ADR-0002](./docs/adr/0002-native-acp-connector.md)). It drives `claude` and
+The connector is the only agent-aware code; it lives in its own `acp-connector`
+workspace crate, shared by the supervisor and anubis
+([ADR-0005](./docs/adr/0005-workspace-split-extract-acp-connector.md)). One
+implementation sits behind the trait — `native_acp`: the driver *is* the ACP
+client, via the `agent-client-protocol` crate
+([ADR-0002](./docs/adr/0002-native-acp-connector.md)). It drives `claude` and
 `cursor`. The earlier acpx connector was removed once native covered the workflow
 ([ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md)); the trait
 stays so another connector can slot in without touching the supervisor.
@@ -47,6 +51,30 @@ is prose. So the gate is an executable:
 It composes whatever the project needs (fmt, lint, tests, the correctness
 oracle). If it is absent, the gate fails closed.
 
+## The optional anubis flow (`--anubis`)
+
+By default each phase is a single agent turn. With `--anubis`, the supervisor runs
+a **3-act self-correction loop** per phase
+([ADR-0006](./docs/adr/0006-anubis-self-correction-harness.md)):
+
+- **Plan** — the agent writes the phase plan (`phases/phase-NN-*.md`) and stops
+  before implementing.
+- **Build** — [`anubis`](./crates/anubis/CONTEXT.md) converges the implementation:
+  a coder turn → run the gate (authoritative) + an advisory review **judge** → on
+  red, append findings to `FEEDBACK.md` → repeat until green or the iteration
+  budget (`--anubis-max-iters`, default 3). The judge can *veto* convergence but
+  never grant it — only the gate decides green.
+- **Seal** — the agent compacts the worklog and makes the one commit.
+
+`not-converged` halts before Seal; the on-disk contract check is unchanged and
+stays the arbiter. anubis is a standalone workspace crate
+([ADR-0005](./docs/adr/0005-workspace-split-extract-acp-connector.md)) and ships
+its own `anubis` binary you can run on **any** repo, junji or not:
+
+```bash
+anubis run --repo . --spec task.md --sensor 'bash scripts/golden.sh' --judge --max-iters 3
+```
+
 ## Install
 
 Install the `junji` binary globally — a release build into `~/.cargo/bin`
@@ -62,7 +90,7 @@ sudo install -m 0755 target/release/junji /usr/local/bin/`.
 
 ## Usage
 
-Post-install the command is just `junji`; while developing, use `cargo run --` in
+Post-install the command is just `junji`; while developing, use `cargo run -p junji --` in
 its place (the examples below use the latter). See
 **[`docs/USAGE.md`](./docs/USAGE.md)** for the full guide — install, **logging
 in**, project layout, the gate, the ledger, and troubleshooting. The short
@@ -70,19 +98,22 @@ version, run from inside `driver/`:
 
 ```bash
 # 0. preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
-cargo run -- doctor --working-folder ../.junji/myproject --repo ..
+cargo run -p junji -- doctor --working-folder ../.junji/myproject --repo ..
 
 # TUI (default): a live cockpit — phases · recent runs · streaming agent log
-cargo run -- run --working-folder ../.junji/myproject --repo .. --agent claude
+cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --agent claude
 
 # run a single phase, then exit (instead of looping to a halt)
-cargo run -- run --working-folder ../.junji/myproject --repo .. --once
+cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --once
 
 # proceed through 🔒 gated phases too (the up-front go-ahead for an unattended run)
-cargo run -- run --working-folder ../.junji/myproject --repo .. --allow-gated
+cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --allow-gated
 
 # headless: stream plain text instead of the TUI (CI / logging)
-cargo run -- run --working-folder ../.junji/myproject --repo .. --headless
+cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --headless
+
+# opt-in 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see "The optional anubis flow"
+cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --anubis
 ```
 
 **TUI keys:** `[x]` abort the in-flight phase and halt · `[q]`/`Esc` quit — two
@@ -107,7 +138,7 @@ it does offer. The driver keeps no model list — the id passes straight through
 
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
 so you log the agent in and the connector reuses it (`claude auth login`, or
-`ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -- doctor … --probe`.
+`ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -p junji -- doctor … --probe`.
 
 The connector drives the agent's own ACP adapter (Claude via the
 `@agentclientprotocol/claude-agent-acp` npm package — needs Node; Cursor via its

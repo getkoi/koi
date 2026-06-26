@@ -56,3 +56,23 @@ time is the single highest-leverage decision for unattended runs.
 Run on the project's dedicated branch (honoring the push policy in `CONTEXT.md › Standing overrides`);
 optionally a git worktree per run for isolation. Keep a **run ledger** (one line per phase: phase id,
 session id, turns, cost, gate result) so a human can audit the whole unattended run afterward.
+
+## Optional: the anubis self-correction flow
+
+The Rust driver can run each phase as a **3-act flow** (`--anubis`) instead of a single turn. It splits the
+`next` protocol across three steps, leaving the on-disk contract (and this safety envelope) unchanged:
+
+1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write `phases/phase-NN-<slug>.md`,
+   then **stop before implementing**.
+2. **Build** — an `anubis` loop converges the implementation (steps 4–5): a coder turn → run the gate
+   (authoritative) + an advisory **judge** (a read-only review turn) → on red, append findings to
+   `FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an iteration
+   budget is spent. The judge can **veto** convergence (drive another iteration) but never **grant** it —
+   only the gate decides green. If the loop can't converge, the driver **halts before Seal** and leaves
+   `FEEDBACK.md` for a human.
+3. **Seal** — a fresh agent run does steps 6–7: compact the worklog (`✅`, carry-forward, Outcome) and make
+   the one commit.
+
+anubis is a separate, junji-agnostic component (it also runs standalone on any repo); the driver wires the
+phase plan in as its spec and the verification bar in as its authoritative sensor. See the driver's ADR-0006
+and `crates/anubis/CONTEXT.md`.

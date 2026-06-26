@@ -44,6 +44,31 @@ pub async fn head(repo: &Path) -> Result<Option<String>> {
     }
 }
 
+/// Paths under `repo` with uncommitted changes — modified, staged, or
+/// untracked-but-not-ignored — from `git status --porcelain`, relative to the repo
+/// root. Empty ⇒ the working tree is clean. Returns empty (not an error) if git
+/// can't report, so a non-repo never blocks here; `head` already guards that case.
+pub async fn dirty_paths(repo: &Path) -> Result<Vec<String>> {
+    let out = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(repo)
+        .output()
+        .await
+        .context("running git status --porcelain")?;
+    if !out.status.success() {
+        return Ok(Vec::new());
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    // Porcelain v1: two status chars + a space + the path.
+    Ok(stdout
+        .lines()
+        .filter_map(|line| {
+            let path = line.get(3..)?.trim();
+            (!path.is_empty()).then(|| path.to_string())
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +121,42 @@ mod tests {
         assert!(
             head(&dir).await.unwrap().is_some_and(|s| s.len() >= 7),
             "after a commit HEAD should resolve to a sha"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The contract check uses this to prove the deliverable was committed, not
+    // just left in the working tree (the bug the live 3-act run surfaced).
+    #[tokio::test]
+    async fn dirty_paths_sees_untracked_then_clean_after_commit() {
+        let dir = std::env::temp_dir().join("junji-vcs-dirty-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ident = ["-c", "user.email=t@example.com", "-c", "user.name=t"];
+
+        git(&dir, &["init", "-q"]).await;
+        git(
+            &dir,
+            &[&ident[..], &["commit", "--allow-empty", "-q", "-m", "init"]].concat(),
+        )
+        .await;
+        assert!(
+            dirty_paths(&dir).await.unwrap().is_empty(),
+            "fresh repo is clean"
+        );
+
+        // An untracked deliverable shows up — exactly the uncommitted-work case.
+        std::fs::write(dir.join("greeting.txt"), "hello, world\n").unwrap();
+        let dirty = dirty_paths(&dir).await.unwrap();
+        assert!(dirty.iter().any(|p| p == "greeting.txt"), "got {dirty:?}");
+
+        // Committing it cleans the tree.
+        git(&dir, &["add", "-A"]).await;
+        git(&dir, &[&ident[..], &["commit", "-q", "-m", "add"]].concat()).await;
+        assert!(
+            dirty_paths(&dir).await.unwrap().is_empty(),
+            "clean after commit"
         );
 
         let _ = std::fs::remove_dir_all(&dir);

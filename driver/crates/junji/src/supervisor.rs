@@ -2,7 +2,7 @@
 //! and the TUI drive the same per-phase logic (`step_once`).
 //!
 //! `step_once` runs exactly one pending phase and verifies the on-disk contract
-//! (phase ✅ + new commit + gate green). The run is autonomous: `run` (headless)
+//! (phase ✅ + new commit + gate green + a clean tree). The run is autonomous: `run` (headless)
 //! and `drive` (the TUI) both loop it until a halt condition. Whether to stop
 //! after one phase (`--once`) and whether to proceed through 🔒 gated phases
 //! (`--allow-gated`) come from the config; the only live controls are the abort
@@ -12,9 +12,9 @@
 //! runs the agent; git + the gate decide "done".
 
 use crate::config::RunConfig;
-use crate::connector::{AgentConnector, PhaseRequest, ProgressEvent};
 use crate::domain::RunRecord;
-use crate::{gate, ledger, vcs, worklog};
+use crate::{anubis_flow, gate, ledger, vcs, worklog};
+use acp_connector::{AgentConnector, ProgressEvent, TurnRequest};
 use anyhow::Result;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
@@ -111,8 +111,24 @@ impl Supervisor {
             title: next.title.clone(),
         });
 
-        // Run the phase, forwarding ProgressEvents to the consumer.
-        let summary = {
+        // Produce the work: the opt-in 3-act flow (--anubis) or a single agent turn.
+        let summary = if let Some(anubis) = &self.cfg.anubis {
+            match anubis_flow::run(
+                &self.cfg,
+                self.connector.as_ref(),
+                &next,
+                anubis.max_iters,
+                tx,
+            )
+            .await?
+            {
+                anubis_flow::ActsOutcome::Sealed(summary) => summary,
+                anubis_flow::ActsOutcome::BuildHalted(reason) => {
+                    return Ok(StepResult::Halt(reason))
+                }
+            }
+        } else {
+            // Single agent turn, forwarding ProgressEvents to the consumer.
             let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
             let fwd = {
                 let tx = tx.clone();
@@ -122,14 +138,14 @@ impl Supervisor {
                     }
                 })
             };
-            let req = PhaseRequest {
+            let req = TurnRequest {
                 repo: self.cfg.repo.clone(),
                 agent: self.cfg.agent.clone(),
                 model: self.cfg.model.clone(),
                 prompt: self.cfg.next_task_prompt(),
                 permission: self.cfg.permission.clone(),
             };
-            let summary = self.connector.run_phase(req, ptx).await?;
+            let summary = self.connector.run_turn(req, ptx).await?;
             let _ = fwd.await;
             summary
         };
@@ -211,6 +227,25 @@ impl Supervisor {
             )));
         }
 
+        // The deliverable must be *committed*, not merely present in the working
+        // tree — otherwise a commit that omits it still satisfies commit_made and a
+        // green gate (the gate reads the tree). Exclude the driver's own ledger,
+        // which is appended above and is not the agent's to commit.
+        let ledger_rel = ledger_rel_to_repo(&self.cfg);
+        let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
+            .await?
+            .into_iter()
+            .filter(|p| ledger_rel.as_deref() != Some(p.as_str()))
+            .collect();
+        if !dirty.is_empty() {
+            return Ok(StepResult::Halt(format!(
+                "phase {} left uncommitted changes ({}) — the work must be committed, \
+                 not left in the working tree",
+                next.id,
+                dirty.join(", ")
+            )));
+        }
+
         Ok(StepResult::Advanced(next.id))
     }
 
@@ -259,7 +294,7 @@ impl Supervisor {
 
         loop {
             // Run one phase, staying responsive to abort/quit while it runs.
-            // Dropping the `step` future cancels `run_phase`, whose child is spawned
+            // Dropping the `step` future cancels `run_turn`, whose child is spawned
             // with `kill_on_drop`, so the agent process is actually killed.
             let step = self.step_once(&mut st, self.cfg.allow_gated, &tx);
             tokio::pin!(step);
@@ -322,4 +357,16 @@ fn consolidate_hint(cfg: &RunConfig) -> String {
          git history is the archive)",
         cfg.working_folder.display()
     )
+}
+
+/// The ledger's path relative to the repo root (forward-slashed), so the
+/// "uncommitted changes" check can exclude the driver's own append. `None` when it
+/// can't be resolved or lives outside the repo (git won't report it then anyway).
+fn ledger_rel_to_repo(cfg: &RunConfig) -> Option<String> {
+    let repo = std::fs::canonicalize(&cfg.repo).ok()?;
+    let ledger = std::fs::canonicalize(cfg.ledger_path()).ok()?;
+    ledger
+        .strip_prefix(&repo)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
 }

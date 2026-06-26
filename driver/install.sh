@@ -22,7 +22,7 @@ fi
 
 # 2. Build + install. --force makes re-runs upgrade rather than error out.
 echo "▸ installing junji from ${here} (release build) …"
-cargo install --path "$here" --force
+cargo install --path "$here/crates/junji" --force
 
 # 3. Is cargo's bin dir on PATH? If not, `junji` won't be callable by name.
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
@@ -38,8 +38,8 @@ EOF
 fi
 
 # 4. Runtime dependencies — not needed to build, but needed to run a real phase.
-command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime (acpx's adapters run on Node)"
-command -v acpx >/dev/null 2>&1 || echo "⚠ acpx not found — install it: npm i -g acpx"
+# The Claude ACP adapter runs on Node (fetched via npx on first use); Cursor needs none.
+command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude ACP adapter (Cursor needs none)"
 
 cat <<'EOF'
 

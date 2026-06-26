@@ -1,9 +1,9 @@
-//! The connector port. A connector runs ONE phase against a coding agent and
+//! The connector port. A connector runs ONE turn against a coding agent and
 //! streams progress back. The native ACP client is the only implementation
-//! (ADR-0003); the trait keeps the supervisor agent-agnostic and the port open.
+//! (ADR-0003); the trait keeps callers agent-agnostic and the port open.
 //!
-//! Nothing a connector reports is trusted for "done" — that's git + the gate.
-//! Connector output feeds the ledger and the UI only.
+//! Nothing a connector reports is a verdict — it runs a turn and streams what
+//! the agent did; deciding "done" is the caller's job (for junji: git + the gate).
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use tokio::sync::mpsc::UnboundedSender;
 
 /// A normalized progress update, agent-agnostic (mapped from the agent's raw
-/// output at the connector boundary so the UI never sees ACP specifics).
+/// output at the connector boundary so callers never see ACP specifics).
 #[derive(Debug, Clone)]
 pub enum ProgressEvent {
     AgentText(String),
@@ -22,7 +22,7 @@ pub enum ProgressEvent {
     FileEdit {
         path: String,
     },
-    /// The model the agent is running this phase (its ACP `Model` config option),
+    /// The model the agent is running this turn (its ACP `Model` config option),
     /// reported once the session opens. `None`-equivalent simply never fires.
     Model(String),
     Notice(String),
@@ -34,7 +34,7 @@ pub enum ProgressEvent {
 /// client's permission flags at the connector boundary.
 #[derive(Debug, Clone, Default)]
 pub enum PermissionMode {
-    /// Auto-approve everything. Default — the driver runs unattended.
+    /// Auto-approve everything. Default — unattended runs.
     #[default]
     ApproveAll,
     /// Auto-approve reads; deny writes (no prompt is possible headless).
@@ -43,9 +43,9 @@ pub enum PermissionMode {
     DenyAll,
 }
 
-/// What the supervisor hands a connector to run one phase.
+/// What a caller hands a connector to run one turn.
 #[derive(Debug, Clone)]
-pub struct PhaseRequest {
+pub struct TurnRequest {
     pub repo: PathBuf,
     pub agent: String,
     /// Desired model id, set on the agent's `Model` config option. `None` ⇒ leave
@@ -55,9 +55,9 @@ pub struct PhaseRequest {
     pub permission: PermissionMode,
 }
 
-/// What a connector reports after a phase run — for the ledger and UI only.
+/// What a connector reports after a turn — for the caller's ledger/UI only.
 #[derive(Debug, Clone, Default)]
-pub struct PhaseRunSummary {
+pub struct TurnSummary {
     pub session_id: Option<String>,
     /// The model actually running, read from the session's `Model` config option.
     pub model: Option<String>,
@@ -68,12 +68,13 @@ pub struct PhaseRunSummary {
 
 #[async_trait]
 pub trait AgentConnector: Send + Sync {
-    async fn run_phase(
+    async fn run_turn(
         &self,
-        req: PhaseRequest,
+        req: TurnRequest,
         events: UnboundedSender<ProgressEvent>,
-    ) -> Result<PhaseRunSummary>;
+    ) -> Result<TurnSummary>;
 }
 
 pub mod native_acp;
+pub mod preflight;
 pub use native_acp::NativeAcpConnector;

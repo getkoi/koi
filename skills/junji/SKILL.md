@@ -188,6 +188,12 @@ work-intelligence; the verification oracle does the real QA, which is why defini
 `bootstrap` matters most. Full loop, halt conditions, and safety envelope:
 **`references/autonomous-driver.md`**.
 
+**Optional self-correction (anubis).** The driver can run each phase as a 3-act flow instead of one turn:
+it asks the agent for the *planning* steps only (1–3 — write the phase plan, then stop), an `anubis`
+self-correction loop converges the *implementation* (steps 4–5) against the gate plus an advisory review
+judge, then it asks the agent for the *completion* steps (6–7 — compact the worklog + commit). The on-disk
+contract is unchanged. See `references/autonomous-driver.md`.
+
 ## Rules
 
 - One phase per `next`. Junji, not batched. Never start the following phase.
