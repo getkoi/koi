@@ -1,6 +1,7 @@
 //! The loop's bound (`Budget`) and terminal result (`Verdict`).
 //! CONTEXT.md › Budget, Verdict.
 
+use crate::judge::JudgeReport;
 use crate::sensor::SensorOutcome;
 
 /// The bound on the loop. Exhausting it without convergence yields a
@@ -22,4 +23,6 @@ pub struct Verdict {
     pub iterations: u32,
     /// Per-sensor states from the last iteration.
     pub sensors: Vec<SensorOutcome>,
+    /// The last iteration's judge findings, or `None` if no judge was configured.
+    pub judge: Option<JudgeReport>,
 }

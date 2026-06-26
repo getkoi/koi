@@ -4,20 +4,15 @@
 //! generalized from "a script path" to "any `bash -c` command" so a caller can
 //! point a sensor at `bash scripts/golden.sh`, `cargo test`, a pipeline, etc.
 //!
-//! `Sensor` is an enum with a single variant today; the inferential judge (P3)
-//! becomes a second variant, so the loop's `Vec<Sensor>` surface stays stable.
+//! Computational sensors are deterministic. The inferential sensor — the judge —
+//! lives in `judge.rs`: its output is *findings*, not a pass/exit code, and its
+//! role is to *veto* convergence rather than gate it, so it is modeled separately
+//! rather than as a variant here.
 
 use anyhow::Result;
 use std::path::Path;
 use std::process::Stdio;
 use tokio::process::Command;
-
-/// A check anubis can run. One variant today; P3 adds `Inferential` (the judge).
-#[derive(Debug, Clone)]
-pub enum Sensor {
-    /// A deterministic command; exit 0 ⇒ pass. The relocated, generalized gate.
-    Computational(ComputationalSensor),
-}
 
 /// A deterministic sensor: a shell command run via `bash -c` in the repo.
 #[derive(Debug, Clone)]

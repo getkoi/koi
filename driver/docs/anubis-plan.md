@@ -28,7 +28,7 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 - [x] **P0** — Workspace skeleton (move junji into `crates/junji`)  ·  ✅
 - [x] **P1** — Extract `acp-connector` (+ Turn rename)  ·  *implements ADR-0005*  ·  ✅
 - [x] **P2** — `anubis`: the loop + computational sensors (no judge)  ·  ✅
-- [ ] **P3** — `anubis`: the judge + conservative-only convergence
+- [x] **P3** — `anubis`: the judge + conservative-only convergence  ·  ✅
 - [ ] **P4** — `anubis`: guides (feedforward)
 - [ ] **P5** — junji integration: opt-in 3-act flow (driver side)  ·  *implements ADR-0006*
 - [ ] **P6** — Document the 3-act flow (junji skill + driver docs)
@@ -66,10 +66,15 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
   coder prompt instructs "do NOT commit / do NOT edit FEEDBACK.md" to hold anubis's invariants under ApproveAll.
   Deps: acp-connector, tokio(full), anyhow, clap; **dev-deps** async-trait + tempfile (the fake-connector test);
   no serde (FEEDBACK.md is plain markdown).
-- **Open for P3:** advisory *computational* sensors currently don't gate and don't drive extra iterations once
-  authoritative sensors are green. The "advisory drives correction" rule is implemented for the **judge** in P3
-  via "no unresolved blocking findings"; decide then whether advisory computational sensors should behave the
-  same.
+- **Judge model (P3, resolves the prior open question):** the judge is a separate `LoopRequest.judge:
+  Option<Judge>`, **not** a `Sensor` variant — its output is *findings*, not a pass/exit code, and its role is a
+  *veto*, not a gate; the one-variant `Sensor` enum was collapsed to `Vec<ComputationalSensor>`. Convergence =
+  authoritative computational sensors green AND no blocking finding. Advisory computational sensors stay purely
+  informational (**decided:** they do not drive extra iterations — only blocking judge findings veto). Findings
+  transport: the judge emits JSON in its text; anubis parses (`parse_findings`, lenient) and is the sole writer
+  to `FEEDBACK.md`; an unparseable judge is surfaced but non-vetoing (the gate stays the authority). Added deps:
+  serde + serde_json. The judge turn uses `ApproveReads` — whether that permits `git diff` under the native ACP
+  connector is **unverified**; validate in the live dogfood.
 
 ---
 
@@ -180,7 +185,18 @@ don't build it).
 from the judge; a judge that stays unhappy at budget yields a `not-converged` verdict. A green gate + happy
 judge yields `converged` in one pass.
 
-**Outcome.** _(fill in)_
+**Outcome.** ✅ The judge (`crates/anubis/src/judge.rs`): a read-only (`ApproveReads`) review turn prompted to
+emit JSON findings (`severity: blocking|nit`, file, line, message); anubis parses them (`parse_findings` —
+lenient: a fenced block, else first-`[`-to-last-`]`) and is their sole persister to `FEEDBACK.md` (the judge
+writes nothing). **Conservative-only convergence**: `converged ⇔ every authoritative computational sensor green
+AND no blocking judge finding`; a blocking finding **vetoes** (drives another iteration / halts at budget) but
+can never green a red gate, nits are informational, and an unparseable judge is surfaced but does not veto.
+Modeled as a separate `LoopRequest.judge: Option<Judge>` (the one-variant `Sensor` enum was collapsed to
+`Vec<ComputationalSensor>`). Added `Verdict.judge: Option<JudgeReport>`, `LoopEvent::JudgeReviewed`, bin
+`--judge` / `--judge-model`; `CONTEXT.md` sharpened (advisory → veto-not-gate). Gate green (fmt, clippy
+`-D warnings`, build — anubis 20 + junji 8 + acp-connector 8/+3 ignored). Live judge behavior deferred with the
+P2 dogfood; logic proven by fake-connector tests (veto-then-clear / veto-exhausts-budget / nits-don't-block)
+plus parse + convergence unit tests.
 
 ---
 

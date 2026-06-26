@@ -4,11 +4,13 @@
 //! (ADR-0006); it commits nothing and marks nothing — "done" is the caller's word.
 //!
 //! Like the junji supervisor, this crate is **thin**: all engineering intelligence
-//! lives in the agent (and, from P3, the judge), never here. See CONTEXT.md.
+//! lives in the agent and the judge, never here. See CONTEXT.md.
 //!
-//! P2 scope: the loop + computational sensors. The judge (P3) and guide injection
-//! (P4) land later; their seams (`Sensor`'s enum, the `guides` parameter) are in
-//! place so this signature does not churn.
+//! Sensing has two halves: deterministic **computational sensors** (a command,
+//! exit 0 ⇒ pass) that *gate* convergence, and the inferential **judge** (a
+//! read-only review turn) that can only *veto* it — blocking findings drive
+//! another correction, but the judge can never flip a red gate green. Guide
+//! injection (P4) is still a stub.
 
 use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest};
 use anyhow::Result;
@@ -18,11 +20,13 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 mod feedback;
 mod guide;
+mod judge;
 mod sensor;
 mod verdict;
 
 pub use guide::Guide;
-pub use sensor::{ComputationalSensor, Sensor, SensorOutcome};
+pub use judge::{Finding, Judge, JudgeReport, Severity};
+pub use sensor::{ComputationalSensor, SensorOutcome};
 pub use verdict::{Budget, Verdict};
 
 /// Everything the loop needs for a run. The connector is injected separately so
@@ -37,8 +41,10 @@ pub struct LoopRequest {
     pub model: Option<String>,
     /// The task to converge toward (caller-supplied, opaque to anubis).
     pub spec: String,
-    /// Checks run after each iteration; authoritative ones gate convergence.
-    pub sensors: Vec<Sensor>,
+    /// Computational checks; authoritative ones gate convergence.
+    pub sensors: Vec<ComputationalSensor>,
+    /// The inferential judge, or `None` to skip review entirely.
+    pub judge: Option<Judge>,
     /// Feedforward context (wired in P4; accepted now to fix the signature).
     pub guides: Vec<Guide>,
     /// The loop bound.
@@ -52,15 +58,19 @@ pub enum LoopEvent {
         n: u32,
         max: u32,
     },
-    /// Forwarded from the coder turn.
+    /// Forwarded from a coder or judge turn.
     Progress(ProgressEvent),
     SensorResult(SensorOutcome),
+    JudgeReviewed {
+        blocking: usize,
+        nits: usize,
+    },
 }
 
-/// Run the loop: coder turn → sense → (if not green) record feedback → repeat,
-/// until all authoritative sensors pass (`converged`) or the budget is spent
-/// (`not-converged`). Anubis writes only `FEEDBACK.md`; it makes no commit and
-/// marks nothing.
+/// Run the loop: coder turn → sense (computational sensors + the judge) → if not
+/// converged, record the failures + findings to `FEEDBACK.md` → repeat. Stops on
+/// convergence (every authoritative sensor green and no blocking judge finding) or
+/// when the budget is spent. Anubis writes only `FEEDBACK.md`; it makes no commit.
 pub async fn run(
     req: LoopRequest,
     connector: &dyn AgentConnector,
@@ -74,6 +84,7 @@ pub async fn run(
         std::fs::canonicalize(&feedback_path).unwrap_or_else(|_| feedback_path.clone());
 
     let mut last: Vec<SensorOutcome> = Vec::new();
+    let mut last_judge: Option<JudgeReport> = None;
     let mut ran = 0u32;
 
     for n in 1..=req.budget.max_iters {
@@ -86,63 +97,123 @@ pub async fn run(
         // Coder turn — a fresh agent that rehydrates from the tree + spec +
         // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
         let prompt = build_coder_prompt(&req.spec, &feedback_abs, &req.guides);
-        let turn = TurnRequest {
+        let coder = TurnRequest {
             repo: req.repo.clone(),
             agent: req.agent.clone(),
             model: req.model.clone(),
             prompt,
             permission: PermissionMode::ApproveAll,
         };
-        let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
-        let fwd = {
-            let events = events.clone();
-            tokio::spawn(async move {
-                while let Some(ev) = prx.recv().await {
-                    let _ = events.send(LoopEvent::Progress(ev));
-                }
-            })
-        };
-        connector.run_turn(turn, ptx).await?;
-        let _ = fwd.await;
+        run_turn_forwarding(connector, coder, &events).await?;
 
-        // Sense — run every sensor against the tree.
+        // Sense — computational sensors against the tree.
         let mut outcomes = Vec::with_capacity(req.sensors.len());
-        for s in &req.sensors {
-            let outcome = match s {
-                Sensor::Computational(c) => c.sense(&req.repo).await?,
-            };
+        for c in &req.sensors {
+            let outcome = c.sense(&req.repo).await?;
             let _ = events.send(LoopEvent::SensorResult(outcome.clone()));
             outcomes.push(outcome);
         }
 
-        if is_converged(&outcomes) {
+        // Sense — the judge (inferential, read-only), if configured.
+        let judge_report = match &req.judge {
+            Some(j) => Some(run_judge(connector, j, &req, &events).await?),
+            None => None,
+        };
+
+        if converged(&outcomes, judge_report.as_ref()) {
             return Ok(Verdict {
                 converged: true,
                 iterations: n,
                 sensors: outcomes,
+                judge: judge_report,
             });
         }
 
-        // Not converged — record failing checks for the next iteration's coder.
+        // Not converged — record failing checks + findings for the next coder.
         let failing: Vec<&SensorOutcome> = outcomes.iter().filter(|o| !o.passed).collect();
-        feedback::append_iteration(&feedback_path, n, &failing)?;
+        feedback::append_iteration(&feedback_path, n, &failing, judge_report.as_ref())?;
         last = outcomes;
+        last_judge = judge_report;
     }
 
     Ok(Verdict {
         converged: false,
         iterations: ran,
         sensors: last,
+        judge: last_judge,
     })
 }
 
-/// Converged ⇔ every authoritative sensor passed. Advisory sensors drive
-/// correction (their failures land in FEEDBACK.md) but do not gate convergence.
-fn is_converged(outcomes: &[SensorOutcome]) -> bool {
-    outcomes
+/// Converged ⇔ every authoritative computational sensor passed AND the judge has
+/// no blocking findings. The judge can only veto — never grant — convergence;
+/// advisory sensors and judge nits are informational.
+fn converged(outcomes: &[SensorOutcome], judge: Option<&JudgeReport>) -> bool {
+    let sensors_ok = outcomes
         .iter()
         .filter(|o| o.authoritative)
-        .all(|o| o.passed)
+        .all(|o| o.passed);
+    let judge_ok = judge.map(|r| !r.has_blocking()).unwrap_or(true);
+    sensors_ok && judge_ok
+}
+
+/// Run a turn, forwarding its progress to `events` as `LoopEvent::Progress`.
+async fn run_turn_forwarding(
+    connector: &dyn AgentConnector,
+    turn: TurnRequest,
+    events: &UnboundedSender<LoopEvent>,
+) -> Result<()> {
+    let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+    let fwd = {
+        let events = events.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = prx.recv().await {
+                let _ = events.send(LoopEvent::Progress(ev));
+            }
+        })
+    };
+    connector.run_turn(turn, ptx).await?;
+    let _ = fwd.await;
+    Ok(())
+}
+
+/// Run the read-only judge turn: forward its progress, capture its text, parse the
+/// findings, and emit a `JudgeReviewed` summary. The judge writes nothing.
+async fn run_judge(
+    connector: &dyn AgentConnector,
+    judge: &Judge,
+    req: &LoopRequest,
+    events: &UnboundedSender<LoopEvent>,
+) -> Result<JudgeReport> {
+    let turn = TurnRequest {
+        repo: req.repo.clone(),
+        agent: req.agent.clone(),
+        model: judge.model.clone().or_else(|| req.model.clone()),
+        prompt: judge::judge_prompt(&req.spec),
+        permission: PermissionMode::ApproveReads,
+    };
+    let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+    let collector = {
+        let events = events.clone();
+        tokio::spawn(async move {
+            let mut text = String::new();
+            while let Some(ev) = prx.recv().await {
+                if let ProgressEvent::AgentText(t) = &ev {
+                    text.push_str(t);
+                }
+                let _ = events.send(LoopEvent::Progress(ev));
+            }
+            text
+        })
+    };
+    connector.run_turn(turn, ptx).await?;
+    let text = collector.await.unwrap_or_default();
+
+    let report = judge::parse_findings(&text);
+    let _ = events.send(LoopEvent::JudgeReviewed {
+        blocking: report.blocking_count(),
+        nits: report.nit_count(),
+    });
+    Ok(report)
 }
 
 /// The coder prompt: the spec, a pointer to the feedback thread, and the two
@@ -175,11 +246,14 @@ mod tests {
     use std::sync::Arc;
     use tokio::task::JoinHandle;
 
-    /// A connector that runs no real agent. Counts turns and, optionally, writes a
-    /// `marker` file on a chosen turn so a sensor can flip from red to green.
+    /// A connector that runs no real agent. Coder turns optionally write a
+    /// `marker` file (so a sensor can flip green); judge turns emit a canned JSON
+    /// response per call. Coder vs judge is told apart by the prompt.
     struct FakeConnector {
-        turns: Arc<AtomicU32>,
-        marker_on_turn: Option<u32>,
+        coder_calls: Arc<AtomicU32>,
+        judge_calls: Arc<AtomicU32>,
+        marker_on_coder_call: Option<u32>,
+        judge_responses: Vec<String>,
     }
 
     #[async_trait]
@@ -187,38 +261,67 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            _events: UnboundedSender<ProgressEvent>,
+            events: UnboundedSender<ProgressEvent>,
         ) -> Result<TurnSummary> {
-            let t = self.turns.fetch_add(1, Ordering::SeqCst) + 1;
-            if Some(t) == self.marker_on_turn {
-                std::fs::write(req.repo.join("marker"), "ok")?;
+            if req.prompt.contains("code reviewer") {
+                let idx = self.judge_calls.fetch_add(1, Ordering::SeqCst) as usize;
+                let resp = self
+                    .judge_responses
+                    .get(idx)
+                    .or_else(|| self.judge_responses.last())
+                    .cloned()
+                    .unwrap_or_else(|| "[]".to_string());
+                let _ = events.send(ProgressEvent::AgentText(resp));
+            } else {
+                let t = self.coder_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                if Some(t) == self.marker_on_coder_call {
+                    std::fs::write(req.repo.join("marker"), "ok")?;
+                }
             }
             Ok(TurnSummary::default())
         }
     }
 
-    fn fake(marker_on_turn: Option<u32>) -> FakeConnector {
+    fn fake(marker_on_coder_call: Option<u32>, judge_responses: Vec<&str>) -> FakeConnector {
         FakeConnector {
-            turns: Arc::new(AtomicU32::new(0)),
-            marker_on_turn,
+            coder_calls: Arc::new(AtomicU32::new(0)),
+            judge_calls: Arc::new(AtomicU32::new(0)),
+            marker_on_coder_call,
+            judge_responses: judge_responses.into_iter().map(String::from).collect(),
         }
     }
 
-    fn comp(command: &str, authoritative: bool) -> Sensor {
-        Sensor::Computational(ComputationalSensor {
+    fn comp(command: &str, authoritative: bool) -> ComputationalSensor {
+        ComputationalSensor {
             name: command.into(),
             command: command.into(),
             authoritative,
-        })
+        }
     }
 
-    fn request(repo: PathBuf, sensors: Vec<Sensor>, max_iters: u32) -> LoopRequest {
+    fn outcome(name: &str, authoritative: bool, passed: bool) -> SensorOutcome {
+        SensorOutcome {
+            name: name.into(),
+            authoritative,
+            passed,
+            code: Some(if passed { 0 } else { 1 }),
+            output_tail: String::new(),
+        }
+    }
+
+    fn request(
+        repo: PathBuf,
+        sensors: Vec<ComputationalSensor>,
+        max_iters: u32,
+        judge: Option<Judge>,
+    ) -> LoopRequest {
         LoopRequest {
             repo,
             agent: "fake".into(),
             model: None,
             spec: "do the task".into(),
             sensors,
+            judge,
             guides: vec![],
             budget: Budget { max_iters },
         }
@@ -237,17 +340,21 @@ mod tests {
         (tx, h)
     }
 
+    fn read_feedback(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join("FEEDBACK.md")).unwrap()
+    }
+
     #[tokio::test]
     async fn converges_immediately_when_sensor_green() {
         let dir = tempfile::tempdir().unwrap();
         let (tx, h) = drain();
-        let req = request(dir.path().to_path_buf(), vec![comp("true", true)], 3);
-        let v = run(req, &fake(None), tx).await.unwrap();
+        let req = request(dir.path().to_path_buf(), vec![comp("true", true)], 3, None);
+        let v = run(req, &fake(None, vec![]), tx).await.unwrap();
         let _ = h.await;
 
         assert!(v.converged);
         assert_eq!(v.iterations, 1);
-        let fb = std::fs::read_to_string(dir.path().join("FEEDBACK.md")).unwrap();
+        let fb = read_feedback(dir.path());
         assert!(fb.contains("anubis feedback"));
         assert!(!fb.contains("## Iteration")); // nothing failed, nothing recorded
     }
@@ -256,13 +363,13 @@ mod tests {
     async fn exhausts_budget_when_sensor_stays_red() {
         let dir = tempfile::tempdir().unwrap();
         let (tx, h) = drain();
-        let req = request(dir.path().to_path_buf(), vec![comp("false", true)], 2);
-        let v = run(req, &fake(None), tx).await.unwrap();
+        let req = request(dir.path().to_path_buf(), vec![comp("false", true)], 2, None);
+        let v = run(req, &fake(None, vec![]), tx).await.unwrap();
         let _ = h.await;
 
         assert!(!v.converged);
         assert_eq!(v.iterations, 2);
-        let fb = std::fs::read_to_string(dir.path().join("FEEDBACK.md")).unwrap();
+        let fb = read_feedback(dir.path());
         assert!(fb.contains("## Iteration 1"));
         assert!(fb.contains("## Iteration 2"));
     }
@@ -271,44 +378,141 @@ mod tests {
     async fn converges_after_correction() {
         let dir = tempfile::tempdir().unwrap();
         let (tx, h) = drain();
-        // Sensor passes once `marker` exists; the fake creates it on turn 2.
+        // Sensor passes once `marker` exists; the fake creates it on coder call 2.
         let req = request(
             dir.path().to_path_buf(),
             vec![comp("test -f marker", true)],
             5,
+            None,
         );
-        let v = run(req, &fake(Some(2)), tx).await.unwrap();
+        let v = run(req, &fake(Some(2), vec![]), tx).await.unwrap();
         let _ = h.await;
 
         assert!(v.converged);
         assert_eq!(v.iterations, 2);
-        let fb = std::fs::read_to_string(dir.path().join("FEEDBACK.md")).unwrap();
+        let fb = read_feedback(dir.path());
         assert!(fb.contains("## Iteration 1")); // iter 1 failed → recorded
         assert!(!fb.contains("## Iteration 2")); // iter 2 converged → not recorded
     }
 
+    #[tokio::test]
+    async fn judge_blocking_finding_vetoes_then_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        // Gate is green throughout; the judge blocks on iteration 1, clears on 2.
+        let req = request(
+            dir.path().to_path_buf(),
+            vec![comp("true", true)],
+            3,
+            Some(Judge::default()),
+        );
+        let responses = vec![
+            "[{\"severity\":\"blocking\",\"message\":\"fix the edge case\"}]",
+            "[]",
+        ];
+        let v = run(req, &fake(None, responses), tx).await.unwrap();
+        let _ = h.await;
+
+        assert!(v.converged);
+        assert_eq!(v.iterations, 2); // gate green, but the veto cost one more pass
+        let fb = read_feedback(dir.path());
+        assert!(fb.contains("Judge findings"));
+        assert!(fb.contains("fix the edge case"));
+    }
+
+    #[tokio::test]
+    async fn judge_veto_can_exhaust_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let req = request(
+            dir.path().to_path_buf(),
+            vec![comp("true", true)],
+            2,
+            Some(Judge::default()),
+        );
+        // One response, reused every call: the judge never relents.
+        let v = run(
+            req,
+            &fake(
+                None,
+                vec!["[{\"severity\":\"blocking\",\"message\":\"nope\"}]"],
+            ),
+            tx,
+        )
+        .await
+        .unwrap();
+        let _ = h.await;
+
+        assert!(!v.converged);
+        assert_eq!(v.iterations, 2);
+        assert!(v.judge.unwrap().has_blocking());
+    }
+
+    #[tokio::test]
+    async fn judge_nits_do_not_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let req = request(
+            dir.path().to_path_buf(),
+            vec![comp("true", true)],
+            3,
+            Some(Judge::default()),
+        );
+        let v = run(
+            req,
+            &fake(
+                None,
+                vec!["[{\"severity\":\"nit\",\"message\":\"rename this\"}]"],
+            ),
+            tx,
+        )
+        .await
+        .unwrap();
+        let _ = h.await;
+
+        assert!(v.converged);
+        assert_eq!(v.iterations, 1); // nits are advisory — they don't veto
+        let judge = v.judge.unwrap();
+        assert_eq!(judge.nit_count(), 1);
+        assert!(!judge.has_blocking());
+    }
+
     #[test]
-    fn convergence_ignores_advisory_sensors() {
-        let pass_auth = SensorOutcome {
-            name: "a".into(),
-            authoritative: true,
-            passed: true,
-            code: Some(0),
-            output_tail: String::new(),
+    fn convergence_rule() {
+        let pass_auth = outcome("a", true, true);
+        let fail_auth = outcome("c", true, false);
+        let fail_adv = outcome("b", false, false);
+
+        // Authoritative green, advisory red, no judge → converged.
+        assert!(converged(&[pass_auth.clone(), fail_adv], None));
+        // A failing authoritative sensor → not converged.
+        assert!(!converged(&[pass_auth.clone(), fail_auth], None));
+
+        let blocking = JudgeReport {
+            findings: vec![Finding {
+                severity: Severity::Blocking,
+                file: None,
+                line: None,
+                message: "x".into(),
+            }],
+            parse_error: None,
         };
-        let fail_adv = SensorOutcome {
-            name: "b".into(),
-            authoritative: false,
-            passed: false,
-            code: Some(1),
-            output_tail: String::new(),
+        let nit = JudgeReport {
+            findings: vec![Finding {
+                severity: Severity::Nit,
+                file: None,
+                line: None,
+                message: "y".into(),
+            }],
+            parse_error: None,
         };
-        let fail_auth = SensorOutcome {
-            authoritative: true,
-            ..fail_adv.clone()
-        };
-        assert!(is_converged(&[pass_auth.clone(), fail_adv]));
-        assert!(!is_converged(&[pass_auth, fail_auth]));
+        // Green gate but a blocking finding → vetoed.
+        assert!(!converged(
+            std::slice::from_ref(&pass_auth),
+            Some(&blocking)
+        ));
+        // Green gate + only nits → converged.
+        assert!(converged(std::slice::from_ref(&pass_auth), Some(&nit)));
     }
 
     #[test]

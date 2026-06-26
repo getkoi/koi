@@ -3,7 +3,7 @@
 //! verdict. The standalone counterpart to junji calling anubis per phase (P5).
 
 use acp_connector::{AgentConnector, NativeAcpConnector, ProgressEvent};
-use anubis::{Budget, ComputationalSensor, LoopEvent, LoopRequest, Sensor, Verdict};
+use anubis::{Budget, ComputationalSensor, Judge, LoopEvent, LoopRequest, Verdict};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
@@ -48,6 +48,15 @@ struct RunArgs {
     /// Model id (opaque); omit for the agent's default.
     #[arg(long)]
     model: Option<String>,
+
+    /// Also run the inferential judge — a read-only review turn — each iteration.
+    /// Blocking findings veto convergence; nits are advisory.
+    #[arg(long)]
+    judge: bool,
+
+    /// Model for the judge's review turn; omit to reuse --model.
+    #[arg(long)]
+    judge_model: Option<String>,
 }
 
 #[tokio::main]
@@ -64,14 +73,16 @@ async fn cmd_run(a: RunArgs) -> Result<()> {
     let sensors = a
         .sensor
         .into_iter()
-        .map(|command| {
-            Sensor::Computational(ComputationalSensor {
-                name: command.clone(),
-                command,
-                authoritative: true,
-            })
+        .map(|command| ComputationalSensor {
+            name: command.clone(),
+            command,
+            authoritative: true,
         })
         .collect();
+
+    let judge = a.judge.then_some(Judge {
+        model: a.judge_model,
+    });
 
     let req = LoopRequest {
         repo: a.repo,
@@ -79,6 +90,7 @@ async fn cmd_run(a: RunArgs) -> Result<()> {
         model: a.model,
         spec,
         sensors,
+        judge,
         guides: Vec::new(),
         budget: Budget {
             max_iters: a.max_iters,
@@ -131,6 +143,9 @@ fn print_event(ev: LoopEvent) {
             let mark = if o.passed { "✓" } else { "✗" };
             println!("  {mark} sensor: {} (exit {})", o.name, code_str(o.code));
         }
+        LoopEvent::JudgeReviewed { blocking, nits } => {
+            println!("  ⚖ judge: {blocking} blocking, {nits} nit(s)");
+        }
     }
 }
 
@@ -145,6 +160,17 @@ fn print_verdict(v: &Verdict) {
         );
         for o in v.sensors.iter().filter(|o| !o.passed) {
             println!("  ✗ {} (exit {})", o.name, code_str(o.code));
+        }
+    }
+    if let Some(j) = &v.judge {
+        if let Some(err) = &j.parse_error {
+            println!("  ⚖ judge output unparsed: {err}");
+        } else if !j.findings.is_empty() {
+            println!(
+                "  ⚖ judge: {} blocking, {} nit(s)",
+                j.blocking_count(),
+                j.nit_count()
+            );
         }
     }
 }

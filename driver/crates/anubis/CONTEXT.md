@@ -38,17 +38,22 @@ convergence.
 _Avoid_: oracle (that's one instance), gate-as-synonym-for-all-sensors.
 
 **Inferential sensor** (the **Judge**):
-A read-only agent turn that reviews the produced diff and emits findings — LLM review, non-deterministic.
-Run with read-only permissions; it edits nothing and does not write `FEEDBACK.md` (anubis persists its
-findings). Its findings can drive correction or cause a **halt**, but its verdict **never promotes work to
-"done"** — only computational sensors can say yes. The conservative-only rule.
+A read-only agent turn that reviews the produced diff against the spec and emits findings — LLM review,
+non-deterministic. Run with read-only permissions; it edits nothing and does not write `FEEDBACK.md` — it
+emits findings as JSON, and anubis parses and persists them. Each finding carries a severity: *blocking*
+(vetoes convergence) or *nit* (informational). Its findings can drive correction or cause a **halt**, but it
+**never promotes work to "done"** — only computational sensors can say yes. The conservative-only rule. A
+finding anubis cannot parse is surfaced but does not veto — the gate, not the judge, is the authority.
 _Avoid_: gate, approver, reviewer-as-authority, linter.
 
 **Authoritative vs advisory**:
-A sensor flagged *authoritative* gates convergence — it must be green. An *advisory* sensor drives
-correction only; it can request changes (→ correct) or, if unresolved at budget, force a halt, but it cannot
-by itself decide convergence. The judge is always advisory; computational sensors may be either.
-_Avoid_: blocking/non-blocking (overloaded), required/optional.
+Three roles, by what a signal can do to convergence. An *authoritative* computational sensor is a **gate**:
+it must be green. The **judge** is *advisory* in the conservative-only sense — its *blocking* findings
+**veto** convergence (driving another correction, or a halt at budget) but can **never grant** it; the judge
+cannot flip a red gate green. Everything else — advisory computational sensors, judge *nits* — is
+**informational**: recorded to the feedback thread, decisive of nothing. So convergence ⇔ every authoritative
+sensor green **and** no unresolved blocking judge finding.
+_Avoid_: required/optional; "authoritative judge" (the judge is never a gate, only a veto).
 
 **Guide**:
 Feedforward context injected into the coder's prompt **before** it acts, to raise first-pass correctness —
@@ -85,8 +90,9 @@ _Avoid_: result, outcome, done, pass/fail.
 - **"Sensor" vs "gate"** — the **gate** (junji's verification bar) is *one* sensor: the terminal,
   authoritative, computational one. "Sensor" is the general category (computational + inferential). Never
   write "gate" to mean the whole sensor set.
-- **"Judge" vs "done"** — the judge is an *advisory* sensor. It can drive correction or force a halt; it can
-  **never** make work "done." Only computational sensors decide convergence, and only the caller decides
+- **"Judge" vs "done"** — the judge is *conservative-only*: its blocking findings can **veto** convergence
+  (drive correction or force a halt), but it can **never** grant convergence or make work "done." Computational
+  sensors decide the *pass* side of convergence; the judge can only subtract from it; the caller alone decides
   "done" (junji's contract). This is what keeps the driver's "never a judgment call" invariant intact.
 - **"Guide" vs "feedback thread"** — two halves of the same coder prompt. Guides are *feedforward* (injected
   before acting, static). `FEEDBACK.md` is *feedback* (accumulated after acting, dynamic). Same prompt,
