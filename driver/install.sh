@@ -38,8 +38,8 @@ EOF
 fi
 
 # 4. Runtime dependencies — not needed to build, but needed to run a real phase.
-command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime (acpx's adapters run on Node)"
-command -v acpx >/dev/null 2>&1 || echo "⚠ acpx not found — install it: npm i -g acpx"
+# The Claude ACP adapter runs on Node (fetched via npx on first use); Cursor needs none.
+command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude ACP adapter (Cursor needs none)"
 
 cat <<'EOF'
 

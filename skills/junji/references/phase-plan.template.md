@@ -3,7 +3,8 @@
 Status: ⬜ pending | 🟡 in progress | ✅ done (<date>)
 
 > A phase plan is a **contract**, not prose. Write it in step 3 of `next`, before touching code. Fill
-> **Outcome** in step 6, on completion.
+> **Outcome** in step 6, on completion. When the driver runs the opt-in `anubis` flow, this plan is the
+> **spec** the self-correction loop converges against — its **Explicitly out** list is the scope guard.
 
 ## Outcome
 

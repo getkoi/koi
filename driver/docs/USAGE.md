@@ -53,8 +53,8 @@ Install the CLI once so `junji` is on your PATH:
 `junji` binary in `~/.cargo/bin` (normally already on PATH), so you can run it
 from any directory. Re-run it to upgrade; `cargo uninstall junji` removes it.
 
-- **Develop without installing:** use `cargo run --` in place of `junji` (e.g.
-  `cargo run -- doctor …`). Every example below works either way.
+- **Develop without installing:** use `cargo run -p junji --` in place of `junji` (e.g.
+  `cargo run -p junji -- doctor …`). Every example below works either way.
 - **Prefer a system path?** `cargo build --release`, then
   `sudo install -m 0755 target/release/junji /usr/local/bin/`.
 
@@ -207,10 +207,13 @@ junji run --working-folder ../.junji/myproject --repo .. --allow-gated
 
 # headless: stream plain text instead of the TUI (CI / logging)
 junji run --working-folder ../.junji/myproject --repo .. --headless
+
+# opt-in 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see below
+junji run --working-folder ../.junji/myproject --repo .. --anubis
 ```
 
-During development you can swap `junji` for `cargo run --` (e.g.
-`cargo run -- run --working-folder …`).
+During development you can swap `junji` for `cargo run -p junji --` (e.g.
+`cargo run -p junji -- run --working-folder …`).
 
 **The driver is autonomous** — it runs every phase start to finish, no keypresses,
 until a halt condition: a 🔒 gated phase (without `--allow-gated`), a stall, a red
@@ -236,6 +239,22 @@ The driver **never trusts the agent's self-report.** After each phase it checks
 the on-disk contract — the phase is marked `✅`, a **new commit** exists, and the
 **gate exits 0** — and only then advances. A confident "I'm done" with a red gate
 is not done.
+
+### The opt-in anubis flow (`--anubis`)
+
+By default each phase is a single agent turn. `--anubis` runs a **3-act
+self-correction loop** per phase instead — **Plan** (the agent writes the phase
+plan, then stops) → **Build** ([`anubis`](../crates/anubis/CONTEXT.md) converges the
+implementation against the gate, with an advisory review **judge**, up to
+`--anubis-max-iters` iterations — default 3) → **Seal** (the agent compacts the
+worklog and makes the one commit). If anubis can't converge, the run **halts before
+Seal** and leaves `FEEDBACK.md` in the repo for you to read. The on-disk contract
+check above is unchanged. Full detail in the [README](../README.md) and
+[ADR-0006](./adr/0006-anubis-self-correction-harness.md).
+
+```bash
+junji run --working-folder ../.junji/myproject --repo .. --anubis --anubis-max-iters 3
+```
 
 ---
 

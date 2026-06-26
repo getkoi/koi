@@ -31,7 +31,7 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 - [x] **P3** — `anubis`: the judge + conservative-only convergence  ·  ✅
 - [x] **P4** — `anubis`: guides (feedforward)  ·  ✅
 - [x] **P5** — junji integration: opt-in 3-act flow (driver side)  ·  *implements ADR-0006*  ·  ✅
-- [ ] **P6** — Document the 3-act flow (junji skill + driver docs)
+- [x] **P6** — Document the 3-act flow (junji skill + driver docs)  ·  ✅
 
 ## Carry-forward decisions
 
@@ -299,7 +299,15 @@ junji 11 + acp-connector 8/+3 ignored); new unit tests cover phase-plan location
 **Behavioral check.** A fresh reader can follow the docs to run both a default and an `--anubis` phase; skill
 loads in Claude Code.
 
-**Outcome.** _(fill in)_
+**Outcome.** ✅ Docs updated for the 3-act flow and the standalone tool. junji `SKILL.md` (Autonomous driver §)
++ `references/autonomous-driver.md` describe the opt-in Plan/Build/Seal split; `HOW-WE-WORK.template.md` notes
+a driver may run steps 1–3 / 4–5 / 6–7 as three acts; `phase-plan.template.md` notes the plan doubles as
+anubis's spec (Explicitly-out = scope guard). Driver `README.md` gains a "The optional anubis flow" section
+(+ the standalone `anubis run` command) cross-linking ADR-0005/0006 + `crates/anubis/CONTEXT.md`; `USAGE.md`
+gains an `--anubis` subsection. Doc debt cleared: `install.sh` no longer references the removed `acpx`; bare
+`cargo run --` → `cargo run -p junji --` in README + USAGE (the workspace has no default bin). `link-skills.sh`
+re-links the junji skill cleanly; gate unchanged from P5 (no Rust touched). (README/USAGE keep their accurate
+past-tense "acpx was removed" history.)
 
 ---
 
