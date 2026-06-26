@@ -72,20 +72,23 @@ version, run from inside `driver/`:
 # 0. preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
 cargo run -- doctor --working-folder ../.junji/myproject --repo ..
 
-# TUI (default): a live cockpit — phases · recent runs · streaming agent log · controls
+# TUI (default): a live cockpit — phases · recent runs · streaming agent log
 cargo run -- run --working-folder ../.junji/myproject --repo .. --agent claude
 
-# start in auto mode (toggle at runtime with [a])
-cargo run -- run --working-folder ../.junji/myproject --repo .. --auto
+# run a single phase, then exit (instead of looping to a halt)
+cargo run -- run --working-folder ../.junji/myproject --repo .. --once
+
+# proceed through 🔒 gated phases too (the up-front go-ahead for an unattended run)
+cargo run -- run --working-folder ../.junji/myproject --repo .. --allow-gated
 
 # headless: stream plain text instead of the TUI (CI / logging)
-cargo run -- run --working-folder ../.junji/myproject --repo .. --headless --auto
+cargo run -- run --working-folder ../.junji/myproject --repo .. --headless
 ```
 
-**TUI keys:** `[space]` advance one phase · `[a]` toggle auto/step · `[x]` abort
-the in-flight phase (leaves it pending) · `[g]` approve a 🔒 gated phase ·
-`[q]`/`Esc` quit. Step mode (default) pauses between phases; auto runs until a
-halt condition (gated / stall / red gate / done).
+**TUI keys:** `[x]` abort the in-flight phase and halt · `[q]`/`Esc` quit — two
+escape hatches, no pacing. The driver runs every phase start to finish until a
+halt condition (a 🔒 gated phase without `--allow-gated` · a stall · a red gate ·
+done); `--once` stops after a single phase.
 
 **Permissions:** the agent runs `--approve-all` by default (unattended autonomy).
 Restrict it with `--permission approve-reads|deny-all`. (Fine-grained per-tool
@@ -117,7 +120,7 @@ working folder; `doctor` preflights the agent's path and auth.
 - [x] `AgentConnector` trait + native ACP connector
 - [x] supervisor loop with contract verification + halt/stall guards
 - [x] headless runner (`--headless`)
-- [x] ratatui TUI: auto/step toggle, live phase list + agent stream, gated approval
+- [x] ratatui TUI: live phase list + agent stream + ledger pane — a read-only cockpit (`[x]`/`[q]` only)
 - [x] `doctor` preflight (tools · git · working folder · gate · auth) + `--probe` live auth check
 - [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
 - [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)
@@ -125,6 +128,8 @@ working folder; `doctor` preflights the agent's path and auth.
 - [x] `--model <id>` to pick the LLM (opaque pass-through); running model shown in the header + ledger,
       read/set via the ACP `Model` session-config option; unhonorable `--model` halts pre-turn
 - [x] actionable `consolidate` hint on Complete (won't auto-run the now-destructive collapse)
+- [x] autonomous by default — interactive pacing + gated approval removed; `--allow-gated` / `--once`
+      flags, escape-hatch-only TUI ([ADR-0004](./docs/adr/0004-autonomous-by-default.md))
 - [x] native ACP connector via the `agent-client-protocol` crate — claude + cursor; **the sole connector**
       since acpx was removed ([ADR-0002](./docs/adr/0002-native-acp-connector.md),
       [ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md))

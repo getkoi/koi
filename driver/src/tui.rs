@@ -1,9 +1,9 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
-//! Layout: header (agent · model · mode · cost) · phases | agent log · footer
-//! (controls / gated prompt). Keys: [space] advance · [a] toggle auto · [g]
-//! approve gated · [q]/Esc quit. The UI is just another `SupervisorEvent`
-//! consumer; the supervisor runs in a `drive` task and is steered via `Control`.
+//! Layout: header (agent · model · cost) · phases | agent log · footer (status).
+//! Keys: [x] abort the in-flight phase and halt · [q]/Esc quit — escape hatches
+//! only; the run is autonomous, with no pacing. The UI is just another
+//! `SupervisorEvent` consumer; the supervisor runs in a `drive` task.
 
 use crate::config::RunConfig;
 use crate::connector::{AgentConnector, ProgressEvent};
@@ -34,11 +34,9 @@ struct UiState {
     ledger: Vec<RunRecord>,
     log: VecDeque<String>,
     status: String,
-    auto: bool,
     running: Option<String>,
     /// The model the running (or last) phase reported; shown in the header.
     model: Option<String>,
-    awaiting_gated: Option<(String, String)>,
     total_cost: f64,
     total_tokens: u64,
     done: bool,
@@ -48,17 +46,14 @@ struct UiState {
 
 impl UiState {
     fn new(cfg: RunConfig) -> Self {
-        let auto = cfg.auto;
         let mut s = Self {
             cfg,
             phases: Vec::new(),
             ledger: Vec::new(),
             log: VecDeque::new(),
             status: "starting…".to_string(),
-            auto,
             running: None,
             model: None,
-            awaiting_gated: None,
             total_cost: 0.0,
             total_tokens: 0,
             done: false,
@@ -111,23 +106,7 @@ impl UiState {
         }
         match ev {
             SupervisorEvent::Log(m) => self.push(format!("· {m}")),
-            SupervisorEvent::ModeChanged { auto } => {
-                self.auto = auto;
-                self.status = if auto { "auto".into() } else { "step".into() };
-            }
-            SupervisorEvent::AwaitingAdvance => {
-                self.running = None;
-                if self.awaiting_gated.is_none() {
-                    self.status = "waiting — [space] to advance".into();
-                }
-            }
-            SupervisorEvent::AwaitingGated { id, title } => {
-                self.running = None;
-                self.status = format!("🔒 {id} gated");
-                self.awaiting_gated = Some((id, title));
-            }
             SupervisorEvent::PhaseStarted { id, title } => {
-                self.awaiting_gated = None;
                 self.running = Some(id.clone());
                 self.status = format!("running {id}");
                 self.refresh_phases();
@@ -241,10 +220,9 @@ fn ui(f: &mut Frame, s: &UiState) {
         .split(f.area());
 
     // Header
-    let mode = if s.auto { "AUTO" } else { "STEP" };
     let model = s.model.as_deref().unwrap_or("—");
     let header = Paragraph::new(Line::from(format!(
-        " junji   {} · {model}   mode={mode}   cost=${:.4}   tok={}   {} ",
+        " junji   {} · {model}   cost=${:.4}   tok={}   {} ",
         s.cfg.agent,
         s.total_cost,
         fmt_tokens(s.total_tokens),
@@ -305,13 +283,11 @@ fn ui(f: &mut Frame, s: &UiState) {
         .scroll((scroll, 0));
     f.render_widget(log, body[1]);
 
-    // Footer
-    let footer = if let Some((id, _)) = &s.awaiting_gated {
-        format!(" 🔒 {id} needs approval — [g] run it · [q] quit ")
-    } else if s.done {
+    // Footer — a status line plus the two escape-hatch keys.
+    let footer = if s.done {
         " done — [q] quit ".to_string()
     } else {
-        " [space] advance  [a] auto/step  [x] abort  [g] approve gated  [q] quit ".to_string()
+        " autonomous — [x] stop  [q] quit ".to_string()
     };
     f.render_widget(Paragraph::new(footer).block(Block::bordered()), outer[2]);
 }
@@ -336,12 +312,11 @@ fn spawn_input(key_tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
 }
 
 pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
-    let start_auto = cfg.auto;
     let sup = Supervisor::new(cfg.clone(), connector);
 
     let (ev_tx, mut ev_rx) = unbounded_channel::<SupervisorEvent>();
     let (ctrl_tx, ctrl_rx) = unbounded_channel::<Control>();
-    let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx, start_auto));
+    let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
 
     let (key_tx, mut key_rx) = unbounded_channel::<Event>();
     let quit = Arc::new(AtomicBool::new(false));
@@ -365,12 +340,8 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                             let _ = ctrl_tx.send(Control::Quit);
                             break 'main Ok(());
                         }
-                        KeyCode::Char(' ') => { let _ = ctrl_tx.send(Control::Proceed); }
-                        KeyCode::Char('a') => { let _ = ctrl_tx.send(Control::ToggleAuto); }
-                        KeyCode::Char('x') => { let _ = ctrl_tx.send(Control::Abort); }
-                        KeyCode::Char('g') => {
-                            let _ = ctrl_tx.send(Control::ApproveGated);
-                            state.awaiting_gated = None;
+                        KeyCode::Char('x') => {
+                            let _ = ctrl_tx.send(Control::Abort);
                         }
                         _ => {}
                     }

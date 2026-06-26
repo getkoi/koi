@@ -46,7 +46,9 @@ _Avoid_: task, step, job, ticket
 
 **Gated phase**:
 A phase flagged 🔒 that must not auto-run — destructive, irreversible, or needing a human decision. The
-supervisor halts and asks before one.
+supervisor halts before one (a non-interactive stop, like a red gate) unless the run was pre-authorized to
+proceed through gated phases with `--allow-gated`. That flag is the human go-ahead, given once at launch
+rather than per phase.
 _Avoid_: blocked, locked, paused
 
 **Gate**:
@@ -100,8 +102,9 @@ _Avoid_: hang, deadlock, retry-loop
 ## Example dialogue
 
 **Dev:** The supervisor picked phase 7 but it's gated — what happens?
-**Expert:** It halts and waits for you. A gated phase never auto-runs; you give the go-ahead, then the
-connector runs it like any other phase.
+**Expert:** It halts the run — a gated phase never auto-runs. There's no prompt to answer; you authorize
+gated phases once at launch with `--allow-gated`, and then the connector runs phase 7 like any other. Without
+that flag the run just stops at the 🔒 so a human can decide.
 **Dev:** And once the agent says it's finished?
 **Expert:** Doesn't matter what the agent says. The supervisor checks the contract — phase marked ✅, a new
 commit, gate green. If the gate's red, the phase isn't done, however confident the agent was.
