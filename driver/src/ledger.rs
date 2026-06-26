@@ -53,8 +53,8 @@ mod tests {
             gate_passed: true,
             advanced: true,
             commit_made: true,
-            head_before: "a".to_string(),
-            head_after: "b".to_string(),
+            head_before: Some("a".to_string()),
+            head_after: Some("b".to_string()),
             ended_at_unix: 1,
         }
     }
