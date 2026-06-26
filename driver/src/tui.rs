@@ -1,6 +1,6 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
-//! Layout: header (mode + cost) · phases list | streaming agent log · footer
+//! Layout: header (agent · model · mode · cost) · phases | agent log · footer
 //! (controls / gated prompt). Keys: [space] advance · [a] toggle auto · [g]
 //! approve gated · [q]/Esc quit. The UI is just another `SupervisorEvent`
 //! consumer; the supervisor runs in a `drive` task and is steered via `Control`.
@@ -36,6 +36,8 @@ struct UiState {
     status: String,
     auto: bool,
     running: Option<String>,
+    /// The model the running (or last) phase reported; shown in the header.
+    model: Option<String>,
     awaiting_gated: Option<(String, String)>,
     total_cost: f64,
     total_tokens: u64,
@@ -55,6 +57,7 @@ impl UiState {
             status: "starting…".to_string(),
             auto,
             running: None,
+            model: None,
             awaiting_gated: None,
             total_cost: 0.0,
             total_tokens: 0,
@@ -140,6 +143,10 @@ impl UiState {
                     }
                 }
                 ProgressEvent::FileEdit { path } => self.push(format!("✎ {path}")),
+                ProgressEvent::Model(m) => {
+                    self.push(format!("⊙ model: {m}"));
+                    self.model = Some(m);
+                }
                 ProgressEvent::Notice(n) => self.push(format!("… {n}")),
                 ProgressEvent::Raw(r) => {
                     let r: String = r.chars().take(200).collect();
@@ -201,7 +208,8 @@ fn ledger_line(r: &RunRecord) -> String {
         .map(|c| format!("${c:.4}"))
         .unwrap_or_else(|| "—".into());
     let toks = r.tokens.map(fmt_tokens).unwrap_or_else(|| "—".into());
-    format!("{mark} {}  {cost}  {toks}", r.phase)
+    let model = r.model.as_deref().unwrap_or("—");
+    format!("{mark} {}  {model}  {cost}  {toks}", r.phase)
 }
 
 fn glyph(p: &Phase) -> &'static str {
@@ -234,8 +242,10 @@ fn ui(f: &mut Frame, s: &UiState) {
 
     // Header
     let mode = if s.auto { "AUTO" } else { "STEP" };
+    let model = s.model.as_deref().unwrap_or("—");
     let header = Paragraph::new(Line::from(format!(
-        " junji   mode={mode}   cost=${:.4}   tok={}   {} ",
+        " junji   {} · {model}   mode={mode}   cost=${:.4}   tok={}   {} ",
+        s.cfg.agent,
         s.total_cost,
         fmt_tokens(s.total_tokens),
         s.status

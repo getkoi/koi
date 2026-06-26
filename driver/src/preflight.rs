@@ -207,6 +207,7 @@ pub async fn auth_probe(cfg: &RunConfig) -> Check {
     let req = PhaseRequest {
         repo: cfg.repo.clone(),
         agent: cfg.agent.clone(),
+        model: None,
         prompt: "Reply with the single word READY and do nothing else.".to_string(),
         // A probe only reads/replies; approving all keeps it from stalling.
         permission: PermissionMode::ApproveAll,

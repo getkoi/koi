@@ -106,6 +106,21 @@ The native connector drives `claude` (default) and `cursor` — select with
 `cursor` login), exactly as above but for that tool. codex/gemini need a native
 adapter recipe added first ([ADR-0003](./adr/0003-remove-acpx-single-native-connector.md)).
 
+### Choosing a model
+
+`--model <id>` sets the LLM the agent runs — an **opaque id** the driver passes
+straight through (e.g. `--model opus`). Omit it for the agent's default.
+
+```bash
+junji run --working-folder ../.junji/myproject --repo .. --agent claude --model opus
+```
+
+The model the session actually runs shows live in the TUI header (`claude · opus`)
+and is recorded in every ledger line. The driver keeps **no list of models**: pass
+one the agent doesn't offer and the phase **halts before spending a turn**, listing
+what it does offer. Because the id is opaque, anything the agent encodes into it (a
+reasoning-effort suffix, a date-stamped version) flows through unchanged.
+
 ---
 
 ## `doctor` — preflight before you burn a turn
@@ -251,7 +266,7 @@ jq -r '"\(.phase)  gate=\(.gate_passed)  commit=\(.commit_made)  $\(.cost_usd //
 jq -s 'map(.cost_usd // 0) | add' ../.junji/myproject/ledger.jsonl
 ```
 
-Each line carries: `phase`, `agent`, `session_id`, `turns`, `cost_usd`,
+Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`,
 `gate_passed`, `advanced`, `commit_made`, `head_before`, `head_after`,
 `ended_at_unix`.
 

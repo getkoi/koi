@@ -139,6 +139,7 @@ impl Supervisor {
             let req = PhaseRequest {
                 repo: self.cfg.repo.clone(),
                 agent: self.cfg.agent.clone(),
+                model: self.cfg.model.clone(),
                 prompt: self.cfg.next_task_prompt(),
                 permission: self.cfg.permission.clone(),
             };
@@ -166,6 +167,7 @@ impl Supervisor {
             &RunRecord {
                 phase: next.id.clone(),
                 agent: self.cfg.agent.clone(),
+                model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
                 tokens: summary.tokens,
                 cost_usd: summary.cost_usd,

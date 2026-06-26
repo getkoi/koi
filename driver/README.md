@@ -96,6 +96,12 @@ policy is a future native feature — see
 ACP directly in-process; codex/gemini need a native adapter recipe added first
 ([ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md)).
 
+**Model:** `--model <id>` picks the LLM the agent runs — an opaque id (e.g.
+`opus`); omit it for the agent's default. The model the session actually runs
+shows in the TUI header (`agent · model`) and in every ledger line. A `--model`
+the agent doesn't offer **halts the phase before spending a turn**, listing what
+it does offer. The driver keeps no model list — the id passes straight through.
+
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
 so you log the agent in and the connector reuses it (`claude auth login`, or
 `ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -- doctor … --probe`.
@@ -116,6 +122,8 @@ working folder; `doctor` preflights the agent's path and auth.
 - [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
 - [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)
 - [x] `--permission` modes (over hardcoded `--approve-all`); per-run token totals in the ledger
+- [x] `--model <id>` to pick the LLM (opaque pass-through); running model shown in the header + ledger,
+      read/set via the ACP `Model` session-config option; unhonorable `--model` halts pre-turn
 - [x] actionable `consolidate` hint on Complete (won't auto-run the now-destructive collapse)
 - [x] native ACP connector via the `agent-client-protocol` crate — claude + cursor; **the sole connector**
       since acpx was removed ([ADR-0002](./docs/adr/0002-native-acp-connector.md),

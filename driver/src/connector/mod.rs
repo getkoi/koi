@@ -22,6 +22,9 @@ pub enum ProgressEvent {
     FileEdit {
         path: String,
     },
+    /// The model the agent is running this phase (its ACP `Model` config option),
+    /// reported once the session opens. `None`-equivalent simply never fires.
+    Model(String),
     Notice(String),
     /// A line we couldn't classify — kept for debugging the NDJSON mapping.
     Raw(String),
@@ -45,6 +48,9 @@ pub enum PermissionMode {
 pub struct PhaseRequest {
     pub repo: PathBuf,
     pub agent: String,
+    /// Desired model id, set on the agent's `Model` config option. `None` ⇒ leave
+    /// the agent's default. Opaque — the connector passes it through, never reads it.
+    pub model: Option<String>,
     pub prompt: String,
     pub permission: PermissionMode,
 }
@@ -53,6 +59,8 @@ pub struct PhaseRequest {
 #[derive(Debug, Clone, Default)]
 pub struct PhaseRunSummary {
     pub session_id: Option<String>,
+    /// The model actually running, read from the session's `Model` config option.
+    pub model: Option<String>,
     pub tokens: Option<u64>,
     pub cost_usd: Option<f64>,
     pub is_error: bool,

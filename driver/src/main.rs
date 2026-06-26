@@ -63,6 +63,10 @@ struct RunArgs {
     #[command(flatten)]
     target: Target,
 
+    /// Model the agent should run (opaque id, e.g. `opus`); omit for the agent's default.
+    #[arg(long)]
+    model: Option<String>,
+
     /// Start in auto mode (run until a halt condition). In the TUI you can
     /// toggle this at runtime; headless, it means loop vs run one phase.
     #[arg(long)]
@@ -117,6 +121,7 @@ async fn main() -> Result<()> {
                 repo: a.target.repo,
                 working_folder: a.target.working_folder,
                 agent: a.target.agent,
+                model: a.model,
                 auto: a.auto,
                 permission,
             };
@@ -131,6 +136,7 @@ async fn main() -> Result<()> {
                 repo: a.target.repo,
                 working_folder: a.target.working_folder,
                 agent: a.target.agent,
+                model: None,
                 auto: false,
                 // doctor's only agent call is --probe, which approves all.
                 permission: PermissionMode::ApproveAll,
@@ -210,6 +216,7 @@ fn print_event(ev: SupervisorEvent) {
             ProgressEvent::AgentText(t) => print!("{t}"),
             ProgressEvent::ToolCall { name, .. } => println!("  ⚙ {name}"),
             ProgressEvent::FileEdit { path } => println!("  ✎ {path}"),
+            ProgressEvent::Model(m) => println!("  ⊙ model: {m}"),
             ProgressEvent::Notice(n) => println!("  … {n}"),
             ProgressEvent::Raw(r) => println!("  ? {r}"),
         },

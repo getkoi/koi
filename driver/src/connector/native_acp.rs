@@ -27,7 +27,9 @@ use super::{AgentConnector, PermissionMode, PhaseRequest, PhaseRunSummary, Progr
 use agent_client_protocol::schema::v1::{
     ContentBlock, InitializeRequest, NewSessionRequest, PermissionOption, PermissionOptionId,
     PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome, SessionNotification, SessionUpdate,
+    RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigId, SessionConfigKind,
+    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOptions,
+    SessionConfigValueId, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
     TextContent, ToolCallStatus, ToolKind,
 };
 use agent_client_protocol::schema::ProtocolVersion;
@@ -56,6 +58,8 @@ enum Posture {
 #[derive(Default)]
 struct Acc {
     session_id: Option<String>,
+    /// The running model id, read from the session's `Model` config option.
+    model: Option<String>,
     tokens: Option<u64>,
     cost_usd: Option<f64>,
 }
@@ -90,6 +94,8 @@ impl AgentConnector for NativeAcpConnector {
         // session/new requires an absolute cwd.
         let cwd = std::fs::canonicalize(&req.repo).unwrap_or_else(|_| req.repo.clone());
         let prompt = req.prompt.clone();
+        let want_model = req.model.clone();
+        let agent_name = req.agent.clone();
 
         let acc = Arc::new(Mutex::new(Acc::default()));
         let n_events = events.clone();
@@ -130,8 +136,42 @@ impl AgentConnector for NativeAcpConnector {
                     .send_request(NewSessionRequest::new(cwd))
                     .block_task()
                     .await?;
+                let config_options = session.config_options;
                 let sid = session.session_id;
                 c_acc.lock().unwrap().session_id = Some(sid.to_string());
+
+                // Report the running model, and honor --model *before* prompting —
+                // a model that can't be set halts the phase without spending a turn.
+                let model = model_config(config_options);
+                if let Some(m) = &model {
+                    report_model(&m.current, &c_events, &c_acc);
+                }
+                if let Some(want) = &want_model {
+                    let Some(m) = &model else {
+                        return Err(agent_client_protocol::Error::new(
+                            -32602,
+                            format!("--model {want} requested, but agent `{agent_name}` exposes no model selection over ACP"),
+                        ));
+                    };
+                    if !m.has(want) {
+                        return Err(agent_client_protocol::Error::new(
+                            -32602,
+                            format!("model `{want}` not offered by `{agent_name}`; available: {}", m.available()),
+                        ));
+                    }
+                    let resp = conn
+                        .send_request(SetSessionConfigOptionRequest::new(
+                            sid.clone(),
+                            m.config_id.clone(),
+                            SessionConfigValueId::new(want.as_str()),
+                        ))
+                        .block_task()
+                        .await?;
+                    if let Some(after) = model_config(Some(resp.config_options)) {
+                        report_model(&after.current, &c_events, &c_acc);
+                    }
+                }
+
                 let prompt_response = conn
                     .send_request(PromptRequest::new(
                         sid.clone(),
@@ -151,6 +191,7 @@ impl AgentConnector for NativeAcpConnector {
             let a = acc.lock().unwrap();
             PhaseRunSummary {
                 session_id: a.session_id.clone(),
+                model: a.model.clone(),
                 tokens: a.tokens,
                 cost_usd: a.cost_usd,
                 is_error: false,
@@ -192,6 +233,72 @@ fn agent_command(agent: &str) -> Result<AcpAgent> {
              codex/gemini need their adapter recipe added here (ADR-0003)"
         ),
     }
+}
+
+/// The agent's `Model` session-config option, distilled so the connector can
+/// report the running model and validate `--model` without knowing any model
+/// names — the offered values come from the agent at run time (ADR-0003).
+struct ModelConfig {
+    config_id: SessionConfigId,
+    current: SessionConfigValueId,
+    /// Every value id the agent offers for the model selector.
+    values: Vec<SessionConfigValueId>,
+}
+
+impl ModelConfig {
+    /// Does the agent offer this model id?
+    fn has(&self, value: &str) -> bool {
+        self.values.iter().any(|v| v.0.as_ref() == value)
+    }
+
+    /// The offered model ids, comma-joined — for the "not offered" error.
+    fn available(&self) -> String {
+        self.values
+            .iter()
+            .map(|v| v.0.as_ref())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Pull the `Model`-category Select option out of a session's config options.
+/// `None` if the agent offers no model selector (then `--model` can't be honored).
+fn model_config(options: Option<Vec<SessionConfigOption>>) -> Option<ModelConfig> {
+    options?.into_iter().find_map(|opt| {
+        if opt.category != Some(SessionConfigOptionCategory::Model) {
+            return None;
+        }
+        let SessionConfigKind::Select(select) = opt.kind else {
+            return None;
+        };
+        let values = match select.options {
+            SessionConfigSelectOptions::Ungrouped(opts) => {
+                opts.into_iter().map(|o| o.value).collect()
+            }
+            SessionConfigSelectOptions::Grouped(groups) => groups
+                .into_iter()
+                .flat_map(|g| g.options.into_iter().map(|o| o.value))
+                .collect(),
+            // #[non_exhaustive]: an options shape we don't know ⇒ nothing to offer.
+            _ => Vec::new(),
+        };
+        Some(ModelConfig {
+            config_id: opt.id,
+            current: select.current_value,
+            values,
+        })
+    })
+}
+
+/// Emit the running model as a [`ProgressEvent`] and record it for the summary.
+fn report_model(
+    value: &SessionConfigValueId,
+    events: &UnboundedSender<ProgressEvent>,
+    acc: &Mutex<Acc>,
+) {
+    let model = value.0.to_string();
+    let _ = events.send(ProgressEvent::Model(model.clone()));
+    acc.lock().unwrap().model = Some(model);
 }
 
 /// Map one ACP `session/update` to a [`ProgressEvent`] (and fold usage totals
@@ -417,6 +524,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn model_config_reads_current_and_choices() {
+        use agent_client_protocol::schema::v1::SessionConfigSelectOption;
+
+        let options = vec![
+            // A Mode selector model_config must ignore (different category).
+            SessionConfigOption::select(
+                "mode",
+                "Mode",
+                "ask",
+                vec![SessionConfigSelectOption::new("ask", "Ask")],
+            )
+            .category(SessionConfigOptionCategory::Mode),
+            // The Model selector we read.
+            SessionConfigOption::select(
+                "model",
+                "Model",
+                "opus",
+                vec![
+                    SessionConfigSelectOption::new("opus", "Claude Opus"),
+                    SessionConfigSelectOption::new("sonnet", "Claude Sonnet"),
+                ],
+            )
+            .category(SessionConfigOptionCategory::Model),
+        ];
+
+        let mc = model_config(Some(options)).expect("a Model option");
+        assert_eq!(mc.current.0.as_ref(), "opus");
+        assert!(mc.has("opus") && mc.has("sonnet"));
+        assert!(!mc.has("haiku"));
+        assert_eq!(mc.available(), "opus, sonnet");
+
+        // No options ⇒ no model config, so --model can't be honored.
+        assert!(model_config(None).is_none());
+    }
+
     // ---- Live smoke tests ----
     // Ignored by default: each spawns a real agent adapter, so it needs the
     // agent installed + logged in, network, and a fraction of a cent. Run one to
@@ -428,16 +571,33 @@ mod tests {
     #[tokio::test]
     #[ignore = "live: spawns a real agent (auth + network + spend)"]
     async fn live_cursor_smoke() {
-        live_smoke("cursor").await;
+        let s = live_smoke("cursor", None).await;
+        assert!(!s.is_error);
     }
 
     #[tokio::test]
     #[ignore = "live: spawns a real agent (auth + network + spend)"]
     async fn live_claude_smoke() {
-        live_smoke("claude").await;
+        let s = live_smoke("claude", None).await;
+        assert!(!s.is_error);
     }
 
-    async fn live_smoke(agent: &str) {
+    // Exercises the --model *set* path against a real claude adapter: pick a model
+    // and confirm the session reports it back. Adjust the id if claude's menu changes.
+    #[tokio::test]
+    #[ignore = "live: spawns a real agent (auth + network + spend)"]
+    async fn live_claude_model_smoke() {
+        // A real id from claude's menu (default, opus[1m], sonnet, sonnet[1m], haiku).
+        let s = live_smoke("claude", Some("haiku")).await;
+        assert!(!s.is_error, "selecting a real model should not error");
+        assert_eq!(
+            s.model.as_deref(),
+            Some("haiku"),
+            "the session should report the model we set"
+        );
+    }
+
+    async fn live_smoke(agent: &str, model: Option<&str>) -> PhaseRunSummary {
         use std::time::Duration;
 
         let dir = std::env::temp_dir().join("junji-acp-smoke");
@@ -456,6 +616,7 @@ mod tests {
         let req = PhaseRequest {
             repo: dir,
             agent: agent.to_string(),
+            model: model.map(str::to_string),
             prompt: "Reply with exactly the word READY and nothing else. \
                      Do not call any tools or edit any files."
                 .to_string(),
@@ -471,5 +632,6 @@ mod tests {
         let events = drain.await.unwrap();
         eprintln!("SUMMARY {summary:?}");
         assert!(!events.is_empty(), "expected at least one progress event");
+        summary
     }
 }

@@ -36,6 +36,11 @@ pub struct GateOutcome {
 pub struct RunRecord {
     pub phase: String,
     pub agent: String,
+    /// The model the agent ran, as it reported it (ACP `Model` config option).
+    /// `None` when the agent exposes no model selection or didn't report one.
+    /// `#[serde(default)]` so ledgers written before this field still parse.
+    #[serde(default)]
+    pub model: Option<String>,
     pub session_id: Option<String>,
     /// Cumulative tokens the agent reported for the run (ACP `usage_update.used`).
     #[serde(default)]
