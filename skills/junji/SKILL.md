@@ -125,7 +125,8 @@ The core per-phase protocol. Skill §10 calls this `next-task`. **One phase per 
 next one.** A human types "do the next task"; an autonomous driver calls this in a loop.
 
 1. **Load state.** Read `CONTEXT.md`, `WORKLOG.md` (status + Carry-forward), and `HOW-WE-WORK.md`. Pick the
-   first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask the human — do not proceed.**
+   first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask the human — do not proceed** (unless this
+   run pre-authorized gated phases — e.g. the driver's `--allow-gated`, which states so in the prompt).
 2. **Research.** Read the exact source files the phase names. Study idiomatic patterns for the slice (use
    the repo's doc tooling / context7 for unfamiliar libraries). Bar: faithful to current behavior **and**
    idiomatic, clean, lint-passing.
@@ -181,7 +182,8 @@ archaeology now, not the working tree.
 `next` is built so a thin external supervisor can loop it unattended: spawn a **fresh** Claude Code run
 per phase (`claude -p "Read .junji/<project>/HOW-WE-WORK.md and do the next task"`), then verify the
 contract the phase already enforces on disk — phase marked `✅`, a new commit exists, the gate re-runs
-green — halting on a `🔒 gated` phase, a broken contract, or a stall. The supervisor carries no
+green — halting on a `🔒 gated` phase (unless launched with `--allow-gated`), a broken contract, or a
+stall. The supervisor carries no
 work-intelligence; the verification oracle does the real QA, which is why defining a strong oracle at
 `bootstrap` matters most. Full loop, halt conditions, and safety envelope:
 **`references/autonomous-driver.md`**.

@@ -1,9 +1,12 @@
 //! The supervisor — the §9 control loop, factored so both the headless runner
-//! and the TUI drive the same per-phase logic (`step_once`) at their own pace.
+//! and the TUI drive the same per-phase logic (`step_once`).
 //!
 //! `step_once` runs exactly one pending phase and verifies the on-disk contract
-//! (phase ✅ + new commit + gate green). Pacing, the auto/step toggle, and gated
-//! approval are the *caller's* job — `run` (headless) and `drive` (interactive).
+//! (phase ✅ + new commit + gate green). The run is autonomous: `run` (headless)
+//! and `drive` (the TUI) both loop it until a halt condition. Whether to stop
+//! after one phase (`--once`) and whether to proceed through 🔒 gated phases
+//! (`--allow-gated`) come from the config; the only live controls are the abort
+//! and quit escape hatches.
 //!
 //! The supervisor carries NO knowledge of what the code should be. The connector
 //! runs the agent; git + the gate decide "done".
@@ -27,14 +30,6 @@ pub enum Outcome {
 #[derive(Debug, Clone)]
 pub enum SupervisorEvent {
     Log(String),
-    ModeChanged {
-        auto: bool,
-    },
-    AwaitingAdvance,
-    AwaitingGated {
-        id: String,
-        title: String,
-    },
     PhaseStarted {
         id: String,
         title: String,
@@ -52,16 +47,11 @@ pub enum SupervisorEvent {
     Completed,
 }
 
-/// Commands from a consumer (the TUI) into the interactive `drive` loop.
+/// Commands from a consumer (the TUI) into the `drive` loop. Both are escape
+/// hatches — there is no pacing to control.
 #[derive(Debug, Clone)]
 pub enum Control {
-    /// Run one phase (step mode).
-    Proceed,
-    /// Flip between auto and step.
-    ToggleAuto,
-    /// Run the pending gated phase (human go-ahead).
-    ApproveGated,
-    /// Kill the in-flight phase; leave it pending (a fresh run can retry it).
+    /// Kill the in-flight phase and halt the run for inspection.
     Abort,
     Quit,
 }
@@ -80,7 +70,6 @@ pub enum StepResult {
     /// Next pending phase is 🔒 gated and `allow_gated` was false.
     GatedPending {
         id: String,
-        title: String,
     },
     /// No pending phases remain.
     Complete,
@@ -113,10 +102,7 @@ impl Supervisor {
         };
 
         if next.gated && !allow_gated {
-            return Ok(StepResult::GatedPending {
-                id: next.id,
-                title: next.title,
-            });
+            return Ok(StepResult::GatedPending { id: next.id });
         }
 
         let head_before = vcs::head(&self.cfg.repo).await?;
@@ -228,19 +214,20 @@ impl Supervisor {
         Ok(StepResult::Advanced(next.id))
     }
 
-    /// Headless runner. In step mode (`cfg.auto == false`) returns after the
-    /// first advanced phase; in auto mode loops until halt/complete.
+    /// Headless runner. Loops until a halt/complete condition; with `--once`
+    /// (`cfg.run_once`) returns after the first advanced phase instead.
     pub async fn run(&self, tx: UnboundedSender<SupervisorEvent>) -> Result<Outcome> {
         let mut st = LoopState::default();
         loop {
-            match self.step_once(&mut st, false, &tx).await? {
+            match self.step_once(&mut st, self.cfg.allow_gated, &tx).await? {
                 StepResult::Complete => {
                     let _ = tx.send(SupervisorEvent::Log(consolidate_hint(&self.cfg)));
                     let _ = tx.send(SupervisorEvent::Completed);
                     return Ok(Outcome::Complete);
                 }
-                StepResult::GatedPending { id, .. } => {
-                    let msg = format!("phase {id} is 🔒 gated — needs a human");
+                StepResult::GatedPending { id } => {
+                    let msg =
+                        format!("phase {id} is 🔒 gated — relaunch with --allow-gated to run it");
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone()));
                     return Ok(Outcome::Halt(msg));
                 }
@@ -250,7 +237,7 @@ impl Supervisor {
                 }
                 StepResult::Retry => continue,
                 StepResult::Advanced(id) => {
-                    if !self.cfg.auto {
+                    if self.cfg.run_once {
                         return Ok(Outcome::Advanced(id));
                     }
                 }
@@ -258,96 +245,43 @@ impl Supervisor {
         }
     }
 
-    /// Interactive runner for the TUI. Consumes `Control` messages to pace the
-    /// loop and approve gated phases; emits lifecycle events on `tx`.
+    /// Interactive runner for the TUI. Runs phases back to back with no pacing,
+    /// staying responsive to abort/quit while a phase is in flight. Returns on
+    /// the first terminal result (complete / halt / gated-without-`--allow-gated`
+    /// / abort), leaving the TUI open for inspection; emits lifecycle events on
+    /// `tx`.
     pub async fn drive(
         self,
         mut ctrl_rx: UnboundedReceiver<Control>,
         tx: UnboundedSender<SupervisorEvent>,
-        start_auto: bool,
     ) {
-        let mut auto = start_auto;
         let mut st = LoopState::default();
-        let mut approve_gated = false;
-        let mut force_step = false;
-        let _ = tx.send(SupervisorEvent::ModeChanged { auto });
 
         loop {
-            if !auto && !force_step {
-                let _ = tx.send(SupervisorEvent::AwaitingAdvance);
-                // Block until a control that means "go", or quit.
-                loop {
-                    match ctrl_rx.recv().await {
-                        None | Some(Control::Quit) => return,
-                        Some(Control::ToggleAuto) => {
-                            auto = !auto;
-                            let _ = tx.send(SupervisorEvent::ModeChanged { auto });
-                            if auto {
-                                break;
-                            }
-                        }
-                        Some(Control::ApproveGated) => {
-                            approve_gated = true;
-                            break;
-                        }
-                        Some(Control::Proceed) => break,
-                        Some(Control::Abort) => {} // nothing running to abort
-                    }
-                }
-            } else if auto {
-                // Drain pending controls without blocking.
-                loop {
-                    match ctrl_rx.try_recv() {
-                        Ok(Control::Quit) => return,
-                        Ok(Control::ToggleAuto) => {
-                            auto = false;
-                            let _ = tx.send(SupervisorEvent::ModeChanged { auto });
-                        }
-                        Ok(Control::ApproveGated) => approve_gated = true,
-                        Ok(Control::Proceed) => {}
-                        Ok(Control::Abort) => {} // nothing running to abort
-                        Err(_) => break,
-                    }
-                }
-                if !auto {
-                    continue;
-                }
-            }
-            force_step = false;
-
-            // Run one phase, but stay responsive to abort/quit/toggle while it runs.
+            // Run one phase, staying responsive to abort/quit while it runs.
             // Dropping the `step` future cancels `run_phase`, whose child is spawned
             // with `kill_on_drop`, so the agent process is actually killed.
-            let step = self.step_once(&mut st, approve_gated, &tx);
+            let step = self.step_once(&mut st, self.cfg.allow_gated, &tx);
             tokio::pin!(step);
-            let res = loop {
-                tokio::select! {
-                    done = &mut step => break Some(done),
-                    ctrl = ctrl_rx.recv() => match ctrl {
-                        None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
-                        Some(Control::Abort) => break None,   // same kill; leave the phase pending
-                        Some(Control::ToggleAuto) => {
-                            auto = !auto;
-                            let _ = tx.send(SupervisorEvent::ModeChanged { auto });
-                        }
-                        Some(Control::Proceed) | Some(Control::ApproveGated) => {} // no-op mid-run
-                    },
-                }
+            let res = tokio::select! {
+                done = &mut step => Some(done),
+                ctrl = ctrl_rx.recv() => match ctrl {
+                    None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
+                    Some(Control::Abort) => None,         // same kill; then halt below
+                },
             };
-            approve_gated = false;
 
             let Some(res) = res else {
-                let _ = tx.send(SupervisorEvent::Log(
-                    "aborted — phase left pending; [space] re-runs it fresh".to_string(),
+                let _ = tx.send(SupervisorEvent::Halted(
+                    "aborted — in-flight phase killed; [q] to quit".to_string(),
                 ));
-                auto = false;
-                continue;
+                return;
             };
 
             match res {
                 Err(e) => {
                     let _ = tx.send(SupervisorEvent::Halted(format!("error: {e}")));
-                    auto = false;
+                    return;
                 }
                 Ok(StepResult::Complete) => {
                     let _ = tx.send(SupervisorEvent::Log(consolidate_hint(&self.cfg)));
@@ -356,14 +290,23 @@ impl Supervisor {
                 }
                 Ok(StepResult::Halt(m)) => {
                     let _ = tx.send(SupervisorEvent::Halted(m));
-                    auto = false;
+                    return;
                 }
-                Ok(StepResult::Retry) => force_step = true,
-                Ok(StepResult::GatedPending { id, title }) => {
-                    let _ = tx.send(SupervisorEvent::AwaitingGated { id, title });
-                    auto = false;
+                Ok(StepResult::GatedPending { id }) => {
+                    let _ = tx.send(SupervisorEvent::Halted(format!(
+                        "phase {id} is 🔒 gated — relaunch with --allow-gated to run it"
+                    )));
+                    return;
                 }
-                Ok(StepResult::Advanced(_)) => {}
+                Ok(StepResult::Retry) => continue,
+                Ok(StepResult::Advanced(id)) => {
+                    if self.cfg.run_once {
+                        let _ = tx.send(SupervisorEvent::Log(format!(
+                            "ran one phase ({id}); stopping (--once) — [q] to quit"
+                        )));
+                        return;
+                    }
+                }
             }
         }
     }

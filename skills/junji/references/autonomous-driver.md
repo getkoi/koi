@@ -12,7 +12,9 @@ conversation. So the driver only has to *spawn*, then *verify the contract held*
 ## The loop
 
 1. Parse `WORKLOG.md`; find the first `⬜` phase. None left → go to step 4.
-2. If it's `🔒 gated`, **halt and ask a human** — never auto-run an irreversible/terminal phase.
+2. If it's `🔒 gated`, **halt for a human** — never auto-run an irreversible/terminal phase *unless a human
+   pre-authorized it up front* (the Rust driver's `--allow-gated`, which also tells the agent so in the
+   prompt). Without that pre-authorization, stop here.
 3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
 
    ```bash
@@ -43,7 +45,8 @@ time is the single highest-leverage decision for unattended runs.
 ### Safety envelope (halt conditions)
 
 - **Complete:** no `⬜` phases remain → run `consolidate`, exit 0.
-- **Halt for human (not a failure):** the next phase is `🔒 gated`.
+- **Halt for human (not a failure):** the next phase is `🔒 gated` and the run was not pre-authorized
+  (`--allow-gated`).
 - **Halt on broken contract:** phase didn't mark itself `✅`; or marked done with no commit; or the gate
   re-run is red. Never paper over a violated on-disk invariant.
 - **Liveness guard:** if two consecutive fresh windows fail to advance the *same* phase, halt — don't

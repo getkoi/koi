@@ -196,31 +196,35 @@ The driver runs it via `bash`, so the execute bit is optional.
 From inside `driver/` (so `--repo ..` points at the repo root):
 
 ```bash
-# TUI (default): a live cockpit — phases · streaming agent log · controls
+# TUI (default): a live cockpit — phases · streaming agent log
 junji run --working-folder ../.junji/myproject --repo .. --agent claude
 
-# start in auto mode (toggle at runtime with [a])
-junji run --working-folder ../.junji/myproject --repo .. --auto
+# run a single phase, then exit
+junji run --working-folder ../.junji/myproject --repo .. --once
+
+# proceed through 🔒 gated phases too (the up-front go-ahead)
+junji run --working-folder ../.junji/myproject --repo .. --allow-gated
 
 # headless: stream plain text instead of the TUI (CI / logging)
-junji run --working-folder ../.junji/myproject --repo .. --headless --auto
+junji run --working-folder ../.junji/myproject --repo .. --headless
 ```
 
 During development you can swap `junji` for `cargo run --` (e.g.
 `cargo run -- run --working-folder …`).
 
-**Step mode is the default** — the driver pauses between phases so you can watch
-one land before releasing the next. Auto mode runs until a halt condition: a
-🔒 gated phase, a stall, a red gate, or completion.
+**The driver is autonomous** — it runs every phase start to finish, no keypresses,
+until a halt condition: a 🔒 gated phase (without `--allow-gated`), a stall, a red
+gate, or completion. `--once` runs exactly one phase then exits — the clean
+primitive for a CI job or an external loop that drives one phase per invocation.
 
 ### TUI controls
 
+The TUI is a live **read-only cockpit** — there is no pacing to drive. Two keys,
+both escape hatches:
+
 | Key | Action |
 |-----|--------|
-| `space` | advance one phase (step mode) |
-| `a` | toggle auto / step |
-| `x` | abort the in-flight phase — kills the agent, leaves the phase pending (re-run with `space`) |
-| `g` | approve the pending 🔒 gated phase and run it |
+| `x` | abort the in-flight phase — kills the agent and halts the run for inspection |
 | `q` / `Esc` | quit (kills the in-flight agent run) |
 
 The left side of the cockpit shows the **phases** over a **recent runs** pane fed
@@ -285,7 +289,7 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 | every phase halts **gate red** | `gate.sh` missing (fails closed) or genuinely failing | add/fix `gate.sh`; run it by hand to see why |
 | `marked done but produced no commit` | agent edited but didn't commit | the phase playbook (`HOW-WE-WORK.md`) must tell the agent to commit |
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
-| run pauses on a 🔒 phase | gated — needs a human | review, then press `g` (TUI) to approve |
+| halts at a 🔒 phase | gated — won't auto-run unattended | review it, then relaunch with `--allow-gated` to proceed through gated phases |
 | `doctor` says working folder not found | no junji project there | `/junji bootstrap`, or fix `--working-folder` |
 
 When in doubt, run `doctor` (add `--probe`) — it turns most of the above into a

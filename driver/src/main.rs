@@ -67,10 +67,14 @@ struct RunArgs {
     #[arg(long)]
     model: Option<String>,
 
-    /// Start in auto mode (run until a halt condition). In the TUI you can
-    /// toggle this at runtime; headless, it means loop vs run one phase.
+    /// Proceed through 🔒 gated phases instead of halting at each one — the
+    /// human go-ahead for an unattended run, given once up front.
     #[arg(long)]
-    auto: bool,
+    allow_gated: bool,
+
+    /// Run exactly one phase, then exit (instead of looping until a halt).
+    #[arg(long)]
+    once: bool,
 
     /// Stream plain text instead of the TUI.
     #[arg(long)]
@@ -122,7 +126,8 @@ async fn main() -> Result<()> {
                 working_folder: a.target.working_folder,
                 agent: a.target.agent,
                 model: a.model,
-                auto: a.auto,
+                allow_gated: a.allow_gated,
+                run_once: a.once,
                 permission,
             };
             if a.headless {
@@ -137,7 +142,8 @@ async fn main() -> Result<()> {
                 working_folder: a.target.working_folder,
                 agent: a.target.agent,
                 model: None,
-                auto: false,
+                allow_gated: false,
+                run_once: false,
                 // doctor's only agent call is --probe, which approves all.
                 permission: PermissionMode::ApproveAll,
             };
@@ -232,9 +238,5 @@ fn print_event(ev: SupervisorEvent) {
         ),
         SupervisorEvent::Halted(r) => eprintln!("⚠ {r}"),
         SupervisorEvent::Completed => println!("✓ all phases done"),
-        // Interactive-only lifecycle events; irrelevant headless.
-        SupervisorEvent::ModeChanged { .. }
-        | SupervisorEvent::AwaitingAdvance
-        | SupervisorEvent::AwaitingGated { .. } => {}
     }
 }

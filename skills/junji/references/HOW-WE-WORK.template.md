@@ -10,7 +10,9 @@ It is **stable** — copied verbatim at bootstrap and not edited per phase. Proj
 ## On "do the next task" (= `/junji next`)
 
 1. **Load state.** Read `CONTEXT.md`, `WORKLOG.md` (status + "Carry-forward decisions"), and this file.
-   Find the first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask a human — do not proceed.**
+   Find the first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask a human — do not proceed**
+   (unless this run says gated phases are pre-authorized — e.g. the driver's `--allow-gated`, which states
+   so in the prompt).
 2. **Research.** Read the exact source files the phase names. Study idiomatic patterns for the slice. The
    bar: faithful to current behavior AND idiomatic, clean, lint-passing.
 3. **Write the phase plan.** Create `phases/phase-NN-<slug>.md` from the phase-plan template. Fill the
