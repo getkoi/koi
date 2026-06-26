@@ -99,10 +99,10 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
   (`greeting.txt`) **untracked** — the Seal agent read "do NOT change code" as "don't stage the code" and
   committed only the worklog/plan. The fix reworded the Seal prompt to commit EVERYTHING the phase produced
   (implementation + worklog, via `git add -A`); the re-run committed `greeting.txt` in the Seal commit, tree
-  clean. **Open recommendation (a contract gap, affects the default flow too):** junji's `commit_made` only
-  checks HEAD moved and the gate reads the *working tree*, so a commit omitting the deliverable still passes —
-  consider asserting the working tree is clean (no uncommitted tracked changes) after a phase. Deferred for a
-  decision since it changes default-flow behavior.
+  clean. **Contract gap closed (both flows):** the supervisor now also requires a **clean working tree** after a
+  phase (`vcs::dirty_paths`, excluding the driver's own ledger) — so a commit that omits the deliverable halts
+  with a clear message instead of passing. The full contract is now: phase ✅ + new commit + gate green + clean
+  tree. (`commit_made` reads HEAD; the gate reads the tree; the clean-tree check ties them together.)
 
 ---
 

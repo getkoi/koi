@@ -11,7 +11,8 @@ agent's self-report. It is the runnable implementation of §9 of the
 
 Per phase, the supervisor: reads the worklog → picks the first `⬜ pending`
 phase (halts on `🔒 gated`) → runs it through a connector → verifies the
-**contract** (phase now `✅` + a new commit + the gate exits 0) → appends a
+**contract** (phase now `✅` + a new commit + the gate exits 0 + no uncommitted
+changes remain) → appends a
 ledger line → continues (auto) or stops (step). See [`CONTEXT.md`](./CONTEXT.md)
 for the glossary and [`docs/adr/`](./docs/adr) for decisions.
 

@@ -2,7 +2,7 @@
 //! and the TUI drive the same per-phase logic (`step_once`).
 //!
 //! `step_once` runs exactly one pending phase and verifies the on-disk contract
-//! (phase ✅ + new commit + gate green). The run is autonomous: `run` (headless)
+//! (phase ✅ + new commit + gate green + a clean tree). The run is autonomous: `run` (headless)
 //! and `drive` (the TUI) both loop it until a halt condition. Whether to stop
 //! after one phase (`--once`) and whether to proceed through 🔒 gated phases
 //! (`--allow-gated`) come from the config; the only live controls are the abort
@@ -227,6 +227,25 @@ impl Supervisor {
             )));
         }
 
+        // The deliverable must be *committed*, not merely present in the working
+        // tree — otherwise a commit that omits it still satisfies commit_made and a
+        // green gate (the gate reads the tree). Exclude the driver's own ledger,
+        // which is appended above and is not the agent's to commit.
+        let ledger_rel = ledger_rel_to_repo(&self.cfg);
+        let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
+            .await?
+            .into_iter()
+            .filter(|p| ledger_rel.as_deref() != Some(p.as_str()))
+            .collect();
+        if !dirty.is_empty() {
+            return Ok(StepResult::Halt(format!(
+                "phase {} left uncommitted changes ({}) — the work must be committed, \
+                 not left in the working tree",
+                next.id,
+                dirty.join(", ")
+            )));
+        }
+
         Ok(StepResult::Advanced(next.id))
     }
 
@@ -338,4 +357,16 @@ fn consolidate_hint(cfg: &RunConfig) -> String {
          git history is the archive)",
         cfg.working_folder.display()
     )
+}
+
+/// The ledger's path relative to the repo root (forward-slashed), so the
+/// "uncommitted changes" check can exclude the driver's own append. `None` when it
+/// can't be resolved or lives outside the repo (git won't report it then anyway).
+fn ledger_rel_to_repo(cfg: &RunConfig) -> Option<String> {
+    let repo = std::fs::canonicalize(&cfg.repo).ok()?;
+    let ledger = std::fs::canonicalize(cfg.ledger_path()).ok()?;
+    ledger
+        .strip_prefix(&repo)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
 }

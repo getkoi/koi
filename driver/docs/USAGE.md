@@ -236,9 +236,10 @@ by the ledger (outcome · cost · tokens); the header tracks cumulative cost + t
 ### What "done" means
 
 The driver **never trusts the agent's self-report.** After each phase it checks
-the on-disk contract — the phase is marked `✅`, a **new commit** exists, and the
-**gate exits 0** — and only then advances. A confident "I'm done" with a red gate
-is not done.
+the on-disk contract — the phase is marked `✅`, a **new commit** exists, the
+**gate exits 0**, and the working tree is **clean** (the deliverable is committed,
+not just present) — and only then advances. A confident "I'm done" with a red gate,
+or with the work left uncommitted, is not done.
 
 ### The opt-in anubis flow (`--anubis`)
 
