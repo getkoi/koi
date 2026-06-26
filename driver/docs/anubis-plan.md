@@ -27,7 +27,7 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 
 - [x] **P0** — Workspace skeleton (move junji into `crates/junji`)  ·  ✅
 - [x] **P1** — Extract `acp-connector` (+ Turn rename)  ·  *implements ADR-0005*  ·  ✅
-- [ ] **P2** — `anubis`: the loop + computational sensors (no judge)
+- [x] **P2** — `anubis`: the loop + computational sensors (no judge)  ·  ✅
 - [ ] **P3** — `anubis`: the judge + conservative-only convergence
 - [ ] **P4** — `anubis`: guides (feedforward)
 - [ ] **P5** — junji integration: opt-in 3-act flow (driver side)  ·  *implements ADR-0006*
@@ -52,6 +52,24 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
   junji's `doctor` renders these — the agent→adapter mapping is no longer duplicated in junji.
 - **rustfmt** reorders `use acp_connector::…` relative to `crate::…` imports; let `cargo fmt` place imports,
   don't hand-order them.
+- **Gate ported, not moved (P2):** junji keeps its `gate.rs` + `domain::GateOutcome` — the default
+  contract-check still needs it, and P2's "no junji wiring" forbids the junji→anubis dep. anubis got a
+  freshly-written `ComputationalSensor` (same mechanics, generalized from a script path to a `bash -c`
+  command). The default flow keeps its own gate permanently; the two are never force-merged.
+- **`FEEDBACK.md` (P2):** at `<repo>/FEEDBACK.md`; fresh header overwrites at run start (a new thread),
+  append-only within the run; one `## Iteration N` section per non-converged iteration, each failing sensor
+  rendered as `### ✗ <name> (exit C)` + a fenced output tail. Anubis-owned scratch (not committed) — gitignore
+  it. P3 extends the format with a judge subsection.
+- **anubis API (P2):** connector is **injected** (`&dyn AgentConnector`); the loop streams `LoopEvent`
+  (IterationStarted / Progress / SensorResult) and the bin constructs `NativeAcpConnector`. `Sensor` is an enum
+  (one `Computational` variant) so P3's judge is a second variant and `LoopRequest.sensors` stays stable. The
+  coder prompt instructs "do NOT commit / do NOT edit FEEDBACK.md" to hold anubis's invariants under ApproveAll.
+  Deps: acp-connector, tokio(full), anyhow, clap; **dev-deps** async-trait + tempfile (the fake-connector test);
+  no serde (FEEDBACK.md is plain markdown).
+- **Open for P3:** advisory *computational* sensors currently don't gate and don't drive extra iterations once
+  authoritative sensors are green. The "advisory drives correction" rule is implemented for the **judge** in P3
+  via "no unresolved blocking findings"; decide then whether advisory computational sensors should behave the
+  same.
 
 ---
 
@@ -131,7 +149,15 @@ budget, writing `FEEDBACK.md`. The first reusable vertical slice: "auto-fix unti
 scripts/golden.sh' --max-iters 3` drives the agent and either converges or hits budget — observed by hand,
 with `FEEDBACK.md` written between iterations. Anubis makes **no commit**.
 
-**Outcome.** _(fill in)_
+**Outcome.** ✅ `crates/anubis` (lib + bin) depends on `acp-connector`. Lib API:
+`run(LoopRequest, &dyn AgentConnector, UnboundedSender<LoopEvent>) -> Verdict` — coder turn (ApproveAll) →
+sense → append failing checks to `FEEDBACK.md` → loop until every authoritative sensor is green (`converged`)
+or `budget.max_iters` is spent (`not-converged`); commits nothing. Types: `Sensor` (enum, one `Computational`
+variant = the P3 judge seam), `ComputationalSensor` (the gate, generalized to `bash -c <cmd>`; `SensorOutcome`
+carries `authoritative` so convergence is a pure fn), `Budget`, `Verdict`, `Guide` (stub). Bin:
+`anubis run --repo --spec <file> --sensor <cmd>… --max-iters --agent --model`. Gate green (fmt, clippy
+`-D warnings`, build — anubis 11 + junji 8 + acp-connector 8/+3 live ignored). Live dogfood deferred (spends
+an agent turn); loop logic proven by a fake-connector test (converge / budget-exhaust / correction-then-converge).
 
 ---
 

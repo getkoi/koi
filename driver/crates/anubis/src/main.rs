@@ -1,0 +1,150 @@
+//! anubis — run the self-correction loop on any repo: drive a coding agent against
+//! computational sensors until they pass or the budget runs out, then print the
+//! verdict. The standalone counterpart to junji calling anubis per phase (P5).
+
+use acp_connector::{AgentConnector, NativeAcpConnector, ProgressEvent};
+use anubis::{Budget, ComputationalSensor, LoopEvent, LoopRequest, Sensor, Verdict};
+use anyhow::{Context, Result};
+use clap::{Args, Parser, Subcommand};
+use std::path::PathBuf;
+use tokio::sync::mpsc::unbounded_channel;
+
+#[derive(Parser, Debug)]
+#[command(name = "anubis", version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// Loop a coding agent against sensors until they pass or the budget runs out.
+    Run(RunArgs),
+}
+
+#[derive(Args, Debug)]
+struct RunArgs {
+    /// Repo the agent works in (defaults to the current dir).
+    #[arg(long, default_value = ".")]
+    repo: PathBuf,
+
+    /// File whose contents are the spec — the task to converge toward.
+    #[arg(long)]
+    spec: PathBuf,
+
+    /// A computational sensor: a shell command (run via `bash -c`), exit 0 ⇒ pass.
+    /// Repeatable; all are authoritative (they gate convergence).
+    #[arg(long, required = true)]
+    sensor: Vec<String>,
+
+    /// Maximum coder iterations before giving up.
+    #[arg(long, default_value_t = 3)]
+    max_iters: u32,
+
+    /// Agent to drive (claude | cursor).
+    #[arg(long, default_value = "claude")]
+    agent: String,
+
+    /// Model id (opaque); omit for the agent's default.
+    #[arg(long)]
+    model: Option<String>,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    match Cli::parse().command {
+        Command::Run(a) => cmd_run(a).await,
+    }
+}
+
+async fn cmd_run(a: RunArgs) -> Result<()> {
+    let spec = std::fs::read_to_string(&a.spec)
+        .with_context(|| format!("reading spec {}", a.spec.display()))?;
+
+    let sensors = a
+        .sensor
+        .into_iter()
+        .map(|command| {
+            Sensor::Computational(ComputationalSensor {
+                name: command.clone(),
+                command,
+                authoritative: true,
+            })
+        })
+        .collect();
+
+    let req = LoopRequest {
+        repo: a.repo,
+        agent: a.agent,
+        model: a.model,
+        spec,
+        sensors,
+        guides: Vec::new(),
+        budget: Budget {
+            max_iters: a.max_iters,
+        },
+    };
+
+    println!(
+        "anubis — {} sensor(s), max {} iteration(s), agent={}",
+        req.sensors.len(),
+        req.budget.max_iters,
+        req.agent
+    );
+
+    let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
+
+    let (tx, mut rx) = unbounded_channel::<LoopEvent>();
+    let printer = tokio::spawn(async move {
+        while let Some(ev) = rx.recv().await {
+            print_event(ev);
+        }
+    });
+
+    let verdict = anubis::run(req, connector.as_ref(), tx).await?;
+    let _ = printer.await;
+
+    print_verdict(&verdict);
+    if verdict.converged {
+        Ok(())
+    } else {
+        std::process::exit(1)
+    }
+}
+
+fn code_str(code: Option<i32>) -> String {
+    code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())
+}
+
+fn print_event(ev: LoopEvent) {
+    match ev {
+        LoopEvent::IterationStarted { n, max } => println!("\n▶ iteration {n}/{max}"),
+        LoopEvent::Progress(p) => match p {
+            ProgressEvent::AgentText(t) => print!("{t}"),
+            ProgressEvent::ToolCall { name, .. } => println!("  ⚙ {name}"),
+            ProgressEvent::FileEdit { path } => println!("  ✎ {path}"),
+            ProgressEvent::Model(m) => println!("  ⊙ model: {m}"),
+            ProgressEvent::Notice(n) => println!("  … {n}"),
+            ProgressEvent::Raw(r) => println!("  ? {r}"),
+        },
+        LoopEvent::SensorResult(o) => {
+            let mark = if o.passed { "✓" } else { "✗" };
+            println!("  {mark} sensor: {} (exit {})", o.name, code_str(o.code));
+        }
+    }
+}
+
+fn print_verdict(v: &Verdict) {
+    println!();
+    if v.converged {
+        println!("✓ converged in {} iteration(s)", v.iterations);
+    } else {
+        println!(
+            "✗ not converged after {} iteration(s) — see FEEDBACK.md",
+            v.iterations
+        );
+        for o in v.sensors.iter().filter(|o| !o.passed) {
+            println!("  ✗ {} (exit {})", o.name, code_str(o.code));
+        }
+    }
+}

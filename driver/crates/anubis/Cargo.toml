@@ -1,0 +1,22 @@
+[package]
+name = "anubis"
+version = "0.1.0"
+edition = "2021"
+description = "A configurable self-correction loop: drive a coding agent against sensors until they pass or a budget runs out, then yield a verdict. Junji-agnostic."
+license = "MIT"
+
+[[bin]]
+name = "anubis"
+path = "src/main.rs"
+
+[dependencies]
+acp-connector = { path = "../acp-connector" }
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+# The loop tests inject a fake AgentConnector (needs the async-trait macro to
+# impl the trait) and run against throwaway repos.
+async-trait = "0.1"
+tempfile = "3"
