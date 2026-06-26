@@ -73,13 +73,18 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
   informational (**decided:** they do not drive extra iterations — only blocking judge findings veto). Findings
   transport: the judge emits JSON in its text; anubis parses (`parse_findings`, lenient) and is the sole writer
   to `FEEDBACK.md`; an unparseable judge is surfaced but non-vetoing (the gate stays the authority). Added deps:
-  serde + serde_json. The judge turn uses `ApproveReads` — whether that permits `git diff` under the native ACP
-  connector is **unverified**; validate in the live dogfood.
+  serde + serde_json. The judge turn uses `ApproveReads`; the live dogfood confirmed that permits the judge to
+  inspect the diff via a Terminal (`git diff`) call under the native ACP connector.
 - **Guides (P4):** `Guide::File` is read-by-reference (path only, canonicalized at the bin so it resolves from
   the agent's cwd = repo) — contents are never inlined; `Guide::Inline` is literal text. `guide::render` builds
   the prompt section, prepended **ahead of the spec** by `build_coder_prompt` (feedforward before, `FEEDBACK.md`
   after). Guides are **coder-only** in v1 (the judge reviews against the spec); coupling a guide to a sensor, or
   feeding guides to the judge, are future options. CLI: `--guide` / `--guide-text`, both repeatable.
+- **Live dogfood (after P4, before P5):** `anubis run --judge` against `test-junji` (a doc-comment spec, gate =
+  `golden.sh`) converged in 1 iteration — validated end-to-end with a real agent: the coder edits but makes no
+  commit (HEAD unchanged), `golden.sh` gates, the judge inspects the diff via a Terminal call under
+  `ApproveReads` and emits parseable JSON (`[]`), the inline guide is honored, and `FEEDBACK.md` is anubis-only.
+  P2–P4 proven live before junji integration. (`test-junji` was restored to clean afterward.)
 
 ---
 
