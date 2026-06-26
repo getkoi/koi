@@ -3,7 +3,7 @@
 //! verdict. The standalone counterpart to junji calling anubis per phase (P5).
 
 use acp_connector::{AgentConnector, NativeAcpConnector, ProgressEvent};
-use anubis::{Budget, ComputationalSensor, Judge, LoopEvent, LoopRequest, Verdict};
+use anubis::{Budget, ComputationalSensor, Guide, Judge, LoopEvent, LoopRequest, Verdict};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
@@ -57,6 +57,14 @@ struct RunArgs {
     /// Model for the judge's review turn; omit to reuse --model.
     #[arg(long)]
     judge_model: Option<String>,
+
+    /// A guide file the coder reads and follows first (by reference). Repeatable.
+    #[arg(long)]
+    guide: Vec<PathBuf>,
+
+    /// An inline convention the coder should follow. Repeatable.
+    #[arg(long)]
+    guide_text: Vec<String>,
 }
 
 #[tokio::main]
@@ -84,6 +92,15 @@ async fn cmd_run(a: RunArgs) -> Result<()> {
         model: a.judge_model,
     });
 
+    // File guides are canonicalized so the path is meaningful from the agent's cwd
+    // (= repo), which usually differs from where anubis was invoked.
+    let mut guides: Vec<Guide> = a
+        .guide
+        .into_iter()
+        .map(|p| Guide::File(std::fs::canonicalize(&p).unwrap_or(p)))
+        .collect();
+    guides.extend(a.guide_text.into_iter().map(Guide::Inline));
+
     let req = LoopRequest {
         repo: a.repo,
         agent: a.agent,
@@ -91,7 +108,7 @@ async fn cmd_run(a: RunArgs) -> Result<()> {
         spec,
         sensors,
         judge,
-        guides: Vec::new(),
+        guides,
         budget: Budget {
             max_iters: a.max_iters,
         },

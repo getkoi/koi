@@ -216,14 +216,19 @@ async fn run_judge(
     Ok(report)
 }
 
-/// The coder prompt: the spec, a pointer to the feedback thread, and the two
-/// invariants anubis enforces by instruction (it commits nothing; it is the sole
-/// writer of FEEDBACK.md). Guides are prepended in P4.
+/// The coder prompt: guides (feedforward) first, then the spec, then a pointer to
+/// the feedback thread, and the two invariants anubis enforces by instruction (it
+/// commits nothing; it is the sole writer of FEEDBACK.md).
 fn build_coder_prompt(spec: &str, feedback_abs: &Path, guides: &[Guide]) -> String {
-    // Feedforward guides are injected here in P4; accepted now to fix the API.
-    let _ = guides;
+    let guides_block = guide::render(guides);
+    let guides_block = if guides_block.is_empty() {
+        String::new()
+    } else {
+        format!("{guides_block}\n")
+    };
     format!(
         "You are converging a working tree to pass a set of automated checks.\n\n\
+         {guides_block}\
          ## Task\n{spec}\n\n\
          ## Feedback from previous attempts\n\
          A feedback file is maintained at {fb}. Read it FIRST: it lists the checks \
@@ -521,5 +526,14 @@ mod tests {
         assert!(p.contains("SPECTEXT"));
         assert!(p.contains("FEEDBACK.md"));
         assert!(p.contains("Do NOT git commit"));
+    }
+
+    #[test]
+    fn prompt_prepends_guides_before_the_spec() {
+        let guides = vec![Guide::Inline("use snake_case".into())];
+        let p = build_coder_prompt("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &guides);
+        assert!(p.contains("use snake_case"));
+        // Feedforward: guides land ahead of the task.
+        assert!(p.find("use snake_case").unwrap() < p.find("SPECTEXT").unwrap());
     }
 }

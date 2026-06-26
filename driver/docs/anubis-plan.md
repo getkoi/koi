@@ -29,7 +29,7 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 - [x] **P1** — Extract `acp-connector` (+ Turn rename)  ·  *implements ADR-0005*  ·  ✅
 - [x] **P2** — `anubis`: the loop + computational sensors (no judge)  ·  ✅
 - [x] **P3** — `anubis`: the judge + conservative-only convergence  ·  ✅
-- [ ] **P4** — `anubis`: guides (feedforward)
+- [x] **P4** — `anubis`: guides (feedforward)  ·  ✅
 - [ ] **P5** — junji integration: opt-in 3-act flow (driver side)  ·  *implements ADR-0006*
 - [ ] **P6** — Document the 3-act flow (junji skill + driver docs)
 
@@ -75,6 +75,11 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
   to `FEEDBACK.md`; an unparseable judge is surfaced but non-vetoing (the gate stays the authority). Added deps:
   serde + serde_json. The judge turn uses `ApproveReads` — whether that permits `git diff` under the native ACP
   connector is **unverified**; validate in the live dogfood.
+- **Guides (P4):** `Guide::File` is read-by-reference (path only, canonicalized at the bin so it resolves from
+  the agent's cwd = repo) — contents are never inlined; `Guide::Inline` is literal text. `guide::render` builds
+  the prompt section, prepended **ahead of the spec** by `build_coder_prompt` (feedforward before, `FEEDBACK.md`
+  after). Guides are **coder-only** in v1 (the judge reviews against the spec); coupling a guide to a sensor, or
+  feeding guides to the judge, are future options. CLI: `--guide` / `--guide-text`, both repeatable.
 
 ---
 
@@ -214,7 +219,14 @@ plus parse + convergence unit tests.
 **Behavioral check (dogfood).** A convention passed as a guide (e.g. an inline "all public fns need doc
 comments") is honored on the **first** iteration, not only after a sensor complains.
 
-**Outcome.** _(fill in)_
+**Outcome.** ✅ Guides wired into the coder prompt. `Guide::File(path)` is injected **by reference** (the coder
+is told to read the path — contents are not inlined; the bin canonicalizes it so it resolves from the agent's
+cwd = repo); `Guide::Inline(text)` is literal. `guide::render` builds a "## Guides — read and follow these
+before you start" section that `build_coder_prompt` **prepends ahead of the spec** (feedforward before;
+`FEEDBACK.md` still appended after). Guides go to the **coder only** — the judge reviews against the spec. Bin:
+`--guide <path>` + `--guide-text '<imperative>'`, both repeatable. Gate green (fmt, clippy `-D warnings`, build
+— anubis 23 + junji 8 + acp-connector 8/+3 ignored); a test asserts a guide lands before the spec text. The
+live "honored on the first iteration" check is folded into the post-P4 dogfood.
 
 ---
 
