@@ -1,5 +1,5 @@
 //! junji — thin supervisor that runs a junji project's phases through a
-//! coding agent (via acpx), verifying each on disk.
+//! coding agent (over ACP), verifying each on disk.
 //!
 //! Two subcommands:
 //!   `run`    — drive the phases. Defaults to a ratatui TUI; `--headless`
@@ -21,7 +21,7 @@ mod worklog;
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use config::RunConfig;
-use connector::{AcpxConnector, AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
+use connector::{AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
 use preflight::Level;
 use std::path::PathBuf;
 use supervisor::{Outcome, Supervisor, SupervisorEvent};
@@ -53,7 +53,7 @@ struct Target {
     #[arg(long, default_value = ".")]
     repo: PathBuf,
 
-    /// Agent for acpx to drive (claude | codex | cursor | gemini | …).
+    /// Agent to drive (claude | cursor).
     #[arg(long, default_value = "claude")]
     agent: String,
 }
@@ -72,17 +72,9 @@ struct RunArgs {
     #[arg(long)]
     headless: bool,
 
-    /// How much the agent may do without a human (overridden by --policy-file).
+    /// How much the agent may do without a human.
     #[arg(long, value_enum, default_value_t = PermissionArg::ApproveAll)]
     permission: PermissionArg,
-
-    /// A fine-grained acpx permission policy JSON file (overrides --permission).
-    #[arg(long)]
-    policy_file: Option<PathBuf>,
-
-    /// Which connector drives the agent: the native ACP client (default) or `acpx`.
-    #[arg(long, value_enum, default_value_t = ConnectorArg::Native)]
-    connector: ConnectorArg,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -95,20 +87,8 @@ enum PermissionArg {
     DenyAll,
 }
 
-/// Which connector implementation drives the agent.
-#[derive(Clone, Copy, Debug, ValueEnum)]
-enum ConnectorArg {
-    /// Drive through the acpx headless ACP client (fallback; see ADR-0001).
-    Acpx,
-    /// Speak ACP directly via the agent-client-protocol crate (default; see ADR-0002).
-    Native,
-}
-
 impl RunArgs {
     fn permission_mode(&self) -> PermissionMode {
-        if let Some(f) = &self.policy_file {
-            return PermissionMode::Policy(f.clone());
-        }
         match self.permission {
             PermissionArg::ApproveAll => PermissionMode::ApproveAll,
             PermissionArg::ApproveReads => PermissionMode::ApproveReads,
@@ -122,7 +102,7 @@ struct DoctorArgs {
     #[command(flatten)]
     target: Target,
 
-    /// Also do a live auth round-trip through acpx (costs a fraction of a cent).
+    /// Also do a live auth round-trip through the agent (costs a fraction of a cent).
     #[arg(long)]
     probe: bool,
 }
@@ -132,7 +112,7 @@ async fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Run(a) => {
             let permission = a.permission_mode();
-            let connector = build_connector(a.connector);
+            let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
             let cfg = RunConfig {
                 repo: a.target.repo,
                 working_folder: a.target.working_folder,
@@ -167,7 +147,7 @@ async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
     let mut checks = preflight::structural(&cfg).await;
     checks.push(preflight::auth_hint(&cfg));
     if probe {
-        println!("running live auth probe (a tiny acpx round-trip)…\n");
+        println!("running live auth probe (a tiny agent round-trip)…\n");
         checks.push(preflight::auth_probe(&cfg).await);
     }
 
@@ -196,14 +176,6 @@ async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// Build the connector the supervisor will drive, per `--connector`.
-fn build_connector(which: ConnectorArg) -> Box<dyn AgentConnector> {
-    match which {
-        ConnectorArg::Acpx => Box::new(AcpxConnector::default()),
-        ConnectorArg::Native => Box::new(NativeAcpConnector),
-    }
 }
 
 async fn run_headless(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {

@@ -4,20 +4,18 @@ A practical guide: install it, **log in**, point it at a junji project, and run.
 For *what it is* and *why*, see [`../README.md`](../README.md), the
 [glossary](../CONTEXT.md), and [ADR-0001](./adr/0001-acpx-connector.md).
 
-> **Connector (ADR-0002):** the default is now **`native_acp`**, which speaks ACP
-> directly — for `claude` and `cursor` you just need the agent installed and logged
-> in (no acpx). The `acpx` steps below apply to the `--connector acpx` fallback
-> (still required for `--policy-file`, `codex`, and `gemini`); a native-first
-> rewrite of this guide is pending.
+> **Connector (ADR-0002, ADR-0003):** the driver speaks ACP directly via the native
+> connector — the only one. For `claude` and `cursor` you just need the agent
+> installed and logged in (no acpx, which was removed). codex/gemini and
+> fine-grained policy files are not currently supported.
 
 The fastest path to a green light:
 
 ```bash
-npm i -g acpx                 # 1. (only for --connector acpx) the fallback client
-claude auth login            # 2. log the agent in (see "Logging in" below)
-./install.sh                 # 3. build + install the `junji` CLI globally
+claude auth login            # 1. log the agent in (see "Logging in" below)
+./install.sh                 # 2. build + install the `junji` CLI globally
 junji doctor \
-    --working-folder ../.junji/myproject --repo .. --probe   # 4. verify everything
+    --working-folder ../.junji/myproject --repo .. --probe   # 3. verify everything
 ```
 
 If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#running).
@@ -29,21 +27,17 @@ If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#runn
 | Tool | Why | Check |
 |------|-----|-------|
 | **Rust** (cargo) | builds the driver | `cargo --version` |
-| **Node.js 18+** | acpx's per-agent adapters run on Node | `node --version` |
-| **acpx** | the headless client the driver shells out to | `acpx --version` |
+| **Node.js 18+** | the Claude ACP adapter runs on Node (Cursor needs none) | `node --version` |
 | **git** | the driver proves each phase committed | `git --version` |
-| **an agent** | does the actual work — Claude Code by default | `claude --version` |
+| **an agent** | does the actual work — `claude` (default) or `cursor` | `claude --version` |
 
 `doctor` checks all of these for you (next section) — you don't have to eyeball them.
 
-Install acpx once, globally:
-
-```bash
-npm i -g acpx
-```
-
-> The driver is written in Rust but depends on a Node runtime because acpx and
-> its adapters are Node packages — see [ADR-0001](./adr/0001-acpx-connector.md).
+> The driver is written in Rust. It still needs Node for the **Claude** adapter
+> (`npx @agentclientprotocol/claude-agent-acp`, fetched on first use); Cursor serves
+> ACP natively via `cursor-agent acp` with no Node — see
+> [ADR-0002](./adr/0002-native-acp-connector.md) and
+> [ADR-0003](./adr/0003-remove-acpx-single-native-connector.md).
 
 ---
 
@@ -69,13 +63,13 @@ from any directory. Re-run it to upgrade; `cargo uninstall junji` removes it.
 ## Logging in
 
 **There is no separate "driver login."** The driver drives an *agent*; you log
-into the **agent**, and acpx reuses those credentials. The chain:
+into the **agent**, and the connector reuses those credentials. The chain:
 
 ```
-junji ──▶ acpx ──▶ agent adapter (npx) ──▶ Claude Code ──▶ its own stored login
+junji ──▶ ACP adapter ──▶ Claude Code / Cursor ──▶ its own stored login
 ```
 
-So "logging into the driver" means **logging Claude Code in**. Three ways, pick one:
+So "logging into the driver" means **logging the agent in**. Three ways, pick one:
 
 | Method | Command | When |
 |--------|---------|------|
@@ -89,10 +83,10 @@ Check the agent's own view of its auth state any time:
 claude auth status
 ```
 
-> **Log in *before* you run.** The driver invokes acpx with `--auth-policy fail`,
-> so an unauthenticated run **fails fast** instead of hanging on a login prompt
-> (correct for unattended autonomy, but it means "not logged in" looks like an
-> immediate halt). `doctor --probe` turns that into a clear message.
+> **Log in *before* you run.** Unattended, there is no one to answer a login
+> prompt, so an unauthenticated run **fails fast** instead of hanging (correct for
+> autonomy, but it means "not logged in" looks like an immediate halt).
+> `doctor --probe` turns that into a clear message.
 
 ### Verify your login end-to-end
 
@@ -107,10 +101,10 @@ junji doctor --working-folder ../.junji/myproject --repo .. --probe
 
 ### Other agents
 
-acpx also drives `codex`, `cursor`, `gemini`, and more — select one with
-`--agent <name>`. Each authenticates with **its own** CLI or API key (e.g.
-`codex login` / `OPENAI_API_KEY`), exactly as above but for that tool. The driver
-itself doesn't change.
+The native connector drives `claude` (default) and `cursor` — select with
+`--agent <name>`. Each authenticates with **its own** CLI (`claude auth login`,
+`cursor` login), exactly as above but for that tool. codex/gemini need a native
+adapter recipe added first ([ADR-0003](./adr/0003-remove-acpx-single-native-connector.md)).
 
 ---
 
@@ -129,14 +123,13 @@ junji doctor --working-folder ../.junji/myproject --repo ..
 junji doctor — ../.junji/myproject
 
 ✓ node           v22.22.3
-✓ acpx           0.11.2
 ✓ git            git version 2.50.1
 ✓ git repo       ..
 ✓ working folder ../.junji/myproject
 ✓ worklog        7 phases, 4 pending
 ✓ how-we-work    ../.junji/myproject/HOW-WE-WORK.md
 ✓ gate           ../.junji/myproject/gate.sh
-⚠ auth           no ANTHROPIC_API_KEY — acpx reuses claude's own login …
+⚠ auth           no ANTHROPIC_API_KEY — the connector reuses claude's own login …
 ✓ ready
   auth is not verified end-to-end — run `doctor --probe` to confirm a real login
 ```
@@ -238,16 +231,11 @@ the agent may do:
 | `--permission approve-all` | default — auto-approve everything |
 | `--permission approve-reads` | approve reads, **deny writes** (no prompt is possible headless) |
 | `--permission deny-all` | deny everything — a dry run |
-| `--policy-file <acpx-policy.json>` | a fine-grained acpx permission policy (overrides `--permission`) |
 
-```bash
-cargo run -- run --working-folder ../.junji/myproject --repo .. \
-    --policy-file ./driver-policy.json
-```
-
-The policy file is acpx's own `--policy` format (`autoApprove`, `autoDeny`,
-`escalate`, `defaultAction`). Because the driver is headless, anything that would
-need an interactive prompt is denied rather than left hanging.
+Because the driver is headless, anything that would need an interactive prompt is
+denied rather than left hanging. Fine-grained per-tool policy (the old
+`--policy-file`) was removed with acpx and is a future native feature
+([ADR-0003](./adr/0003-remove-acpx-single-native-connector.md)).
 
 ## The run ledger
 
@@ -277,7 +265,7 @@ Each line carries: `phase`, `agent`, `session_id`, `turns`, `cost_usd`,
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `spawning 'acpx' … is acpx installed?` | acpx not on PATH | `npm i -g acpx`; re-run `doctor` |
+| `spawning claude adapter…` / `spawning cursor-agent…` | the agent or Node isn't on PATH | install the agent (e.g. `cursor-agent`) or Node; re-run `doctor` |
 | halts immediately, agent "reported an error" | not logged in (`--auth-policy fail`) | `claude auth login`; confirm with `doctor --probe` |
 | every phase halts **gate red** | `gate.sh` missing (fails closed) or genuinely failing | add/fix `gate.sh`; run it by hand to see why |
 | `marked done but produced no commit` | agent edited but didn't commit | the phase playbook (`HOW-WE-WORK.md`) must tell the agent to commit |

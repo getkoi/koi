@@ -1,11 +1,11 @@
 //! Environment preflight for the `doctor` subcommand. Checks the things a run
-//! needs *before* spending a single agent turn: the external tools (node, acpx,
-//! git), that the repo is a git repo, that the working folder has its files, and
-//! that the gate exists. Auth is the one thing that can't be proven structurally
-//! — `--probe` does a tiny live round-trip through the connector to confirm it.
+//! needs *before* spending a single agent turn: the external tools (node or
+//! `cursor-agent`, git), that the repo is a git repo, that the working folder has
+//! its files, and that the gate exists. Auth is the one thing that can't be proven
+//! structurally — `--probe` does a tiny live round-trip through the connector.
 //!
-//! `doctor` exists because the first thing that bites a new user is "acpx not
-//! installed / agent not logged in" — both invisible until the first phase fails.
+//! `doctor` exists because the first thing that bites a new user is "agent not
+//! installed / not logged in" — both invisible until the first phase fails.
 
 use crate::config::RunConfig;
 use crate::domain::PhaseStatus;
@@ -59,28 +59,30 @@ async fn probe_version(program: &str, args: &[&str]) -> Option<String> {
 pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     let mut checks = Vec::new();
 
-    // node — acpx's per-agent adapters run on Node.
-    match probe_version("node", &["--version"]).await {
-        Some(v) => checks.push(Check::ok("node", v)),
-        None => checks.push(Check::fail(
-            "node",
-            "not found — install Node.js 18+ (acpx's agent adapters run on it)",
+    // The connector spawns the agent's own ACP adapter, so check what that agent
+    // needs: claude's adapter (`npx @agentclientprotocol/claude-agent-acp`) runs on
+    // Node; cursor serves ACP natively via `cursor-agent acp` (no Node).
+    match cfg.agent.as_str() {
+        "claude" => match probe_version("node", &["--version"]).await {
+            Some(v) => checks.push(Check::ok("node", v)),
+            None => checks.push(Check::fail(
+                "node",
+                "not found — install Node.js 18+ (the Claude ACP adapter runs on it)",
+            )),
+        },
+        "cursor" => match probe_version("cursor-agent", &["--version"]).await {
+            Some(v) => checks.push(Check::ok("cursor-agent", v)),
+            None => checks.push(Check::fail(
+                "cursor-agent",
+                "not found — install Cursor's CLI (the connector drives `cursor-agent acp`)",
+            )),
+        },
+        other => checks.push(Check::warn(
+            "agent",
+            format!(
+                "`{other}` is unsupported — only claude + cursor have adapter recipes (ADR-0003)"
+            ),
         )),
-    }
-
-    // acpx — global is best; npx can run it but re-resolves each phase.
-    if let Some(v) = probe_version("acpx", &["--version"]).await {
-        checks.push(Check::ok("acpx", v));
-    } else if probe_version("npx", &["--version"]).await.is_some() {
-        checks.push(Check::warn(
-            "acpx",
-            "not on PATH — install once with `npm i -g acpx` (npx could run it, but re-resolves every phase)",
-        ));
-    } else {
-        checks.push(Check::fail(
-            "acpx",
-            "not found, and no npx either — install Node, then `npm i -g acpx`",
-        ));
     }
 
     // git — the supervisor proves commits via HEAD before/after.
@@ -180,13 +182,13 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
     {
         Check::ok(
             "auth",
-            "ANTHROPIC_API_KEY set (acpx's claude adapter will use it)",
+            "ANTHROPIC_API_KEY set (the Claude adapter will use it)",
         )
     } else {
         Check::warn(
             "auth",
             format!(
-                "no ANTHROPIC_API_KEY — acpx reuses {}'s own login (e.g. `claude auth login`). Confirm end-to-end with `doctor --probe`",
+                "no ANTHROPIC_API_KEY — the connector reuses {}'s own login (e.g. `claude auth login`). Confirm end-to-end with `doctor --probe`",
                 cfg.agent
             ),
         )
@@ -197,13 +199,10 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
 /// a fraction of a cent. The only honest way to prove auth, since credentials
 /// live inside the agent's adapter, not anywhere we can read.
 pub async fn auth_probe(cfg: &RunConfig) -> Check {
-    use crate::connector::{AcpxConnector, AgentConnector, PermissionMode, PhaseRequest};
+    use crate::connector::{AgentConnector, NativeAcpConnector, PermissionMode, PhaseRequest};
     use tokio::sync::mpsc::unbounded_channel;
 
-    let connector = AcpxConnector {
-        program: "acpx".to_string(),
-        max_turns: Some(2),
-    };
+    let connector = NativeAcpConnector;
     let (tx, _rx) = unbounded_channel();
     let req = PhaseRequest {
         repo: cfg.repo.clone(),
@@ -220,10 +219,10 @@ pub async fn auth_probe(cfg: &RunConfig) -> Check {
         Ok(_) => Check::fail(
             "auth probe",
             format!(
-                "acpx ran but {} reported an error — log in (`claude auth login`) or set ANTHROPIC_API_KEY",
+                "the agent ran but {} reported an error — log in (`claude auth login`) or set ANTHROPIC_API_KEY",
                 cfg.agent
             ),
         ),
-        Err(e) => Check::fail("auth probe", format!("could not run acpx: {e}")),
+        Err(e) => Check::fail("auth probe", format!("could not run the agent: {e}")),
     }
 }

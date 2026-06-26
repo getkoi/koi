@@ -1,6 +1,6 @@
 # 0001 — Drive coding agents through acpx, behind our own connector trait
 
-Status: accepted — revised by [0002](0002-native-acp-connector.md) (native ACP connector becomes primary; acpx demoted to fallback)
+Status: superseded — native ACP connector became primary in [0002](0002-native-acp-connector.md); acpx was removed entirely in [0003](0003-remove-acpx-single-native-connector.md) (native is now the sole connector)
 
 ## Decision
 

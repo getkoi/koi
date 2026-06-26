@@ -1,5 +1,5 @@
 //! native_acp connector — drives a coding agent by speaking ACP directly through
-//! the `agent-client-protocol` crate, with no acpx middleman (see ADR-0002).
+//! the `agent-client-protocol` crate. The sole connector since ADR-0003.
 //!
 //! The driver *is* the ACP client: it spawns the agent's ACP adapter, runs
 //! `initialize` → `session/new` → `session/prompt`, maps `session/update`
@@ -7,20 +7,19 @@
 //! `session/request_permission` from the run's [`PermissionMode`].
 //!
 //! Adapter recipes: Claude through the Node `@agentclientprotocol/claude-agent-acp`
-//! adapter (the build acpx validated here; the SDK's `zed_claude_code()` default
-//! failed `session/new` in our env), Cursor through its own native `cursor-agent
-//! acp` server (no Node). Other agents fall back to the acpx connector for now
-//! (ADR-0002 scopes this to claude + cursor).
+//! adapter (the build validated here in ADR-0001; the SDK's `zed_claude_code()`
+//! default failed `session/new` in our env), Cursor through its own native
+//! `cursor-agent acp` server (no Node). Only claude + cursor are supported;
+//! codex/gemini need their adapter recipe added here (ADR-0003).
 //!
-//! Known gaps vs. the acpx connector, covered by keeping acpx the default until
-//! this is validated against real adapters:
+//! Known gaps:
 //! - **No `--max-turns` backstop**: ACP has no turn cap; runaway protection is
 //!   the supervisor's stall guard plus (interactively) the human. A wall-clock
 //!   timeout is the future backstop.
-//! - **`PermissionMode::Policy` is unsupported**: there is no acpx to read the
-//!   policy file. Such runs are rejected with a pointer to `--connector acpx`.
-//!   The `request_permission` decision is factored into [`decide`] so Rust-native
-//!   policy evaluation can slot in later without touching the trait.
+//! - **No fine-grained permission policy**: the three coarse postures
+//!   (approve-all / approve-reads / deny-all) are the whole surface. The
+//!   `request_permission` decision is factored into [`decide`] so a Rust-native
+//!   policy evaluator can slot in later without touching the trait (ADR-0003).
 //! - **cost/tokens depend on the agent** emitting `usage_update` (standard ACP,
 //!   but optional); absent it, the ledger fields stay `None`.
 
@@ -44,7 +43,7 @@ use tokio::sync::mpsc::UnboundedSender;
 pub struct NativeAcpConnector;
 
 /// How the `request_permission` callback should answer, distilled from
-/// [`PermissionMode`] (sans `Policy`, which is rejected before connecting).
+/// [`PermissionMode`].
 #[derive(Clone, Copy)]
 enum Posture {
     ApproveAll,
@@ -72,10 +71,6 @@ impl AgentConnector for NativeAcpConnector {
             PermissionMode::ApproveAll => Posture::ApproveAll,
             PermissionMode::ApproveReads => Posture::ApproveReads,
             PermissionMode::DenyAll => Posture::DenyAll,
-            PermissionMode::Policy(_) => bail!(
-                "the native ACP connector has no --policy-file support yet; \
-                 re-run with `--connector acpx`"
-            ),
         };
 
         // Capture the adapter's stderr into a bounded buffer; surfaced only if
@@ -104,7 +99,7 @@ impl AgentConnector for NativeAcpConnector {
 
         // Drive the ACP client to completion: the connection (and the adapter
         // child) is dropped when this future resolves or is cancelled, so an
-        // abort kills the agent — same posture as the acpx connector.
+        // abort kills the agent rather than orphaning it.
         let result = Client
             .builder()
             .name("junji")
@@ -178,12 +173,12 @@ impl AgentConnector for NativeAcpConnector {
     }
 }
 
-/// Resolve an agent name to its ACP adapter launch recipe. Scoped to the agents
-/// ADR-0002 commits to validating; everything else points at the acpx fallback.
+/// Resolve an agent name to its ACP adapter launch recipe. Scoped to claude +
+/// cursor (ADR-0003); everything else is unsupported until its recipe is added.
 fn agent_command(agent: &str) -> Result<AcpAgent> {
     match agent {
         // Node adapter, fetched via npx on first use. We use the
-        // @agentclientprotocol build — the one acpx validated on this machine
+        // @agentclientprotocol build — the one validated on this machine
         // (ADR-0001) — rather than the SDK's `zed_claude_code()` default, whose
         // adapter failed `session/new` here ("Query closed before response
         // received") despite valid `claude` OAuth creds.
@@ -193,15 +188,14 @@ fn agent_command(agent: &str) -> Result<AcpAgent> {
         "cursor" => AcpAgent::from_str("cursor-agent acp")
             .map_err(|e| anyhow!("spawning cursor-agent: {e}")),
         other => bail!(
-            "the native ACP connector supports `claude` and `cursor` for now (got `{other}`); \
-             re-run with `--connector acpx` for other agents"
+            "only `claude` and `cursor` are supported (got `{other}`); \
+             codex/gemini need their adapter recipe added here (ADR-0003)"
         ),
     }
 }
 
 /// Map one ACP `session/update` to a [`ProgressEvent`] (and fold usage totals
-/// into `acc`). Mirrors the acpx connector's mapping so the UI is identical
-/// whichever connector ran.
+/// into `acc`) — the normalized surface the UI and ledger consume.
 fn handle_update(update: SessionUpdate, events: &UnboundedSender<ProgressEvent>, acc: &Mutex<Acc>) {
     match update {
         SessionUpdate::AgentMessageChunk(chunk) => {
@@ -261,7 +255,7 @@ fn decide(req: &RequestPermissionRequest, posture: Posture) -> RequestPermission
         Posture::ApproveAll => true,
         Posture::DenyAll => false,
         // Headless, there is no one to prompt: approve non-mutating tools, deny
-        // the rest (mirrors acpx's `--approve-reads` + deny-on-no-prompt).
+        // the rest (the `--approve-reads` posture: deny on no prompt).
         Posture::ApproveReads => matches!(
             req.tool_call.fields.kind.unwrap_or(ToolKind::Other),
             ToolKind::Read | ToolKind::Fetch | ToolKind::Search

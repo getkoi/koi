@@ -1,5 +1,5 @@
-//! Core domain types — agent-agnostic. Nothing here knows about acpx, ACP, or
-//! any specific coding agent. See `CONTEXT.md` for the glossary.
+//! Core domain types — agent-agnostic. Nothing here knows about ACP or any
+//! specific coding agent. See `CONTEXT.md` for the glossary.
 
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +37,7 @@ pub struct RunRecord {
     pub phase: String,
     pub agent: String,
     pub session_id: Option<String>,
-    /// Cumulative tokens the agent reported for the run (acpx `usage_update.used`).
+    /// Cumulative tokens the agent reported for the run (ACP `usage_update.used`).
     #[serde(default)]
     pub tokens: Option<u64>,
     pub cost_usd: Option<f64>,

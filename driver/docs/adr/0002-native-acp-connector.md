@@ -1,6 +1,6 @@
 # 0002 — Add a native ACP-client connector beside acpx; acpx becomes the fallback
 
-Status: accepted (revises 0001)
+Status: accepted (revises 0001) — its acpx-fallback half was later removed by [0003](0003-remove-acpx-single-native-connector.md); native is now the sole connector
 
 ## Decision
 

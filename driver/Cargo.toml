@@ -2,7 +2,7 @@
 name = "junji"
 version = "0.1.0"
 edition = "2021"
-description = "Thin supervisor that runs a junji project's phases through a coding agent (via acpx), verifying each on disk."
+description = "Thin supervisor that runs a junji project's phases through a coding agent (over ACP), verifying each on disk."
 license = "MIT"
 
 [[bin]]

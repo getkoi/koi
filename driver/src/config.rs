@@ -9,7 +9,7 @@ pub struct RunConfig {
     pub repo: PathBuf,
     /// Junji working folder, e.g. `.junji/<project>`.
     pub working_folder: PathBuf,
-    /// Agent name passed to acpx (`claude` | `codex` | `cursor` | `gemini` | …).
+    /// Agent name to drive (`claude` | `cursor`).
     pub agent: String,
     /// Run until a halt condition (`true`) vs run exactly one phase (`false`).
     pub auto: bool,

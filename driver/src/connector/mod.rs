@@ -1,6 +1,6 @@
 //! The connector port. A connector runs ONE phase against a coding agent and
-//! streams progress back. acpx is the first implementation; a native headless
-//! connector can be added later without touching the supervisor.
+//! streams progress back. The native ACP client is the only implementation
+//! (ADR-0003); the trait keeps the supervisor agent-agnostic and the port open.
 //!
 //! Nothing a connector reports is trusted for "done" — that's git + the gate.
 //! Connector output feeds the ledger and the UI only.
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use tokio::sync::mpsc::UnboundedSender;
 
 /// A normalized progress update, agent-agnostic (mapped from the agent's raw
-/// output at the connector boundary so the UI never sees acpx/ACP specifics).
+/// output at the connector boundary so the UI never sees ACP specifics).
 #[derive(Debug, Clone)]
 pub enum ProgressEvent {
     AgentText(String),
@@ -38,8 +38,6 @@ pub enum PermissionMode {
     ApproveReads,
     /// Deny everything — a dry run.
     DenyAll,
-    /// A fine-grained permission policy (JSON file the agent client reads).
-    Policy(PathBuf),
 }
 
 /// What the supervisor hands a connector to run one phase.
@@ -68,9 +66,6 @@ pub trait AgentConnector: Send + Sync {
         events: UnboundedSender<ProgressEvent>,
     ) -> Result<PhaseRunSummary>;
 }
-
-pub mod acpx;
-pub use acpx::AcpxConnector;
 
 pub mod native_acp;
 pub use native_acp::NativeAcpConnector;
