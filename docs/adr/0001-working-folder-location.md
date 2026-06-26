@@ -1,6 +1,6 @@
 # 0001 — The working folder lives at `.junji/<project>/`, git-committed; consolidate materializes the deliverable into the repo's native spec home
 
-Status: accepted
+Status: superseded by [ADR-0002](0002-single-working-folder.md)
 
 > Framework-level ADR. The driver has its own context-scoped ADRs under
 > [`driver/docs/adr/`](../../driver/docs/adr); this one governs the on-disk convention both the skill and

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub struct RunConfig {
     /// Git repo the agent works in (cwd for the connector). Default: current dir.
     pub repo: PathBuf,
-    /// Junji working folder, e.g. `.junji/<project>`.
+    /// Junji working folder. Default: `.junji`.
     pub working_folder: PathBuf,
     /// Agent name to drive (`claude` | `cursor`).
     pub agent: String,
@@ -82,7 +82,7 @@ mod tests {
     fn cfg(allow_gated: bool) -> RunConfig {
         RunConfig {
             repo: PathBuf::from("."),
-            working_folder: PathBuf::from(".junji/x"),
+            working_folder: PathBuf::from(".junji"),
             agent: "claude".into(),
             model: None,
             allow_gated,

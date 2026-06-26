@@ -45,8 +45,8 @@ enum Command {
 /// Shared location of a junji project: which repo, which working folder, which agent.
 #[derive(Args, Debug, Clone)]
 struct Target {
-    /// Junji working folder (e.g. .junji/myproject).
-    #[arg(long)]
+    /// Junji working folder (default: .junji).
+    #[arg(long, default_value = ".junji")]
     working_folder: PathBuf,
 
     /// Git repo the agent works in (defaults to current dir).

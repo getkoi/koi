@@ -43,9 +43,9 @@ command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtim
 
 cat <<'EOF'
 
-Next:
-  junji doctor --working-folder <.junji/project> --repo <repo> --probe  # verify tools + login
-  junji run    --working-folder <.junji/project> --repo <repo>          # drive the project
+Next — from your repo root (where .junji/ lives):
+  junji doctor --probe   # verify tools + login (defaults to ./.junji)
+  junji run              # drive the project    (defaults to ./.junji)
 EOF
 
 # ──────────────────────────────────────────────────────────────────────────────

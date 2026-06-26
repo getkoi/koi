@@ -95,7 +95,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::fail(
             "git repo",
             format!(
-                "{} is not a git repo — `git init` it or pass --repo",
+                "{} is not a git repo — run junji from inside your repo, or `git init` it",
                 cfg.repo.display()
             ),
         ));

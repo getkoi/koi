@@ -45,7 +45,7 @@ The driver needs a *machine-runnable* gate, but `CONTEXT.md`'s verification bar
 is prose. So the gate is an executable:
 
 ```
-<working-folder>/gate.sh      # exit 0 ⇒ phase passed verification
+.junji/gate.sh                # exit 0 ⇒ phase passed verification
 ```
 
 It composes whatever the project needs (fmt, lint, tests, the correctness
@@ -90,31 +90,33 @@ sudo install -m 0755 target/release/junji /usr/local/bin/`.
 
 ## Usage
 
-Post-install the command is just `junji`; while developing, use `cargo run -p junji --` in
-its place (the examples below use the latter). See
-**[`docs/USAGE.md`](./docs/USAGE.md)** for the full guide — install, **logging
-in**, project layout, the gate, the ledger, and troubleshooting. The short
-version, run from inside `driver/`:
+Post-install, run `junji` from your repo root (where `.junji/` lives) — it defaults the working
+folder to `.junji/` and the repo to the current directory, so the common case takes **no flags**.
+See **[`docs/USAGE.md`](./docs/USAGE.md)** for the full guide — install, **logging in**, project
+layout, the gate, the ledger, and troubleshooting. The short version:
 
 ```bash
 # 0. preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
-cargo run -p junji -- doctor --working-folder ../.junji/myproject --repo ..
+junji doctor
 
 # TUI (default): a live cockpit — phases · recent runs · streaming agent log
-cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --agent claude
+junji run
 
 # run a single phase, then exit (instead of looping to a halt)
-cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --once
+junji run --once
 
 # proceed through 🔒 gated phases too (the up-front go-ahead for an unattended run)
-cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --allow-gated
+junji run --allow-gated
 
 # headless: stream plain text instead of the TUI (CI / logging)
-cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --headless
+junji run --headless
 
 # opt-in 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see "The optional anubis flow"
-cargo run -p junji -- run --working-folder ../.junji/myproject --repo .. --anubis
+junji run --anubis
 ```
+
+Developing the driver itself? Swap `junji` for `cargo run -p junji --` from inside `driver/`,
+pointing it at the repo: `cargo run -p junji -- run --working-folder ../.junji --repo ..`.
 
 **TUI keys:** `[x]` abort the in-flight phase and halt · `[q]`/`Esc` quit — two
 escape hatches, no pacing. The driver runs every phase start to finish until a

@@ -6,7 +6,7 @@ task" and `/compact`. The supervisor carries **no work-intelligence** — it onl
 contract that the `next` verb already guarantees on disk.
 
 This works because of the central insight: a fresh process *is* a clean context window. There is nothing
-to compact between phases — state transfers through `.junji/<project>/`, not through a resumed
+to compact between phases — state transfers through `.junji/`, not through a resumed
 conversation. So the driver only has to *spawn*, then *verify the contract held*.
 
 ## The loop
@@ -18,7 +18,7 @@ conversation. So the driver only has to *spawn*, then *verify the contract held*
 3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
 
    ```bash
-   claude -p "Read .junji/<project>/HOW-WE-WORK.md and do the next task" \
+   claude -p "Read .junji/HOW-WE-WORK.md and do the next task" \
      --output-format json \
      --permission-mode acceptEdits \
      --max-turns 300

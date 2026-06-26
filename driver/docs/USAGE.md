@@ -14,8 +14,7 @@ The fastest path to a green light:
 ```bash
 claude auth login            # 1. log the agent in (see "Logging in" below)
 ./install.sh                 # 2. build + install the `junji` CLI globally
-junji doctor \
-    --working-folder ../.junji/myproject --repo .. --probe   # 3. verify everything
+junji doctor --probe         # 3. from your repo root (where .junji/ lives), verify everything
 ```
 
 If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#running).
@@ -53,8 +52,8 @@ Install the CLI once so `junji` is on your PATH:
 `junji` binary in `~/.cargo/bin` (normally already on PATH), so you can run it
 from any directory. Re-run it to upgrade; `cargo uninstall junji` removes it.
 
-- **Develop without installing:** use `cargo run -p junji --` in place of `junji` (e.g.
-  `cargo run -p junji -- doctor …`). Every example below works either way.
+- **Develop without installing:** use `cargo run -p junji --` from inside `driver/`, pointing it at
+  the repo: `cargo run -p junji -- doctor --working-folder ../.junji --repo ..`.
 - **Prefer a system path?** `cargo build --release`, then
   `sudo install -m 0755 target/release/junji /usr/local/bin/`.
 
@@ -94,7 +93,7 @@ Credentials live *inside* the agent's adapter, so the only honest check is a rea
 round-trip. `doctor --probe` does one tiny capped agent turn (a fraction of a cent):
 
 ```bash
-junji doctor --working-folder ../.junji/myproject --repo .. --probe
+junji doctor --probe
 # …
 # ✓ auth probe    claude responded (~$0.0003)
 ```
@@ -112,7 +111,7 @@ adapter recipe added first ([ADR-0003](./adr/0003-remove-acpx-single-native-conn
 straight through (e.g. `--model opus`). Omit it for the agent's default.
 
 ```bash
-junji run --working-folder ../.junji/myproject --repo .. --agent claude --model opus
+junji run --agent claude --model opus
 ```
 
 The model the session actually runs shows live in the TUI header (`claude · opus`)
@@ -126,24 +125,24 @@ reasoning-effort suffix, a date-stamped version) flows through unchanged.
 ## `doctor` — preflight before you burn a turn
 
 Run it first, every time you set up a new project or machine. It checks the tools,
-that `--repo` is a git repo, that the working folder has its files, and that the
+that the repo is a git repo, that the working folder has its files, and that the
 gate exists — then prints an actionable checklist and exits non-zero if anything
 required is missing.
 
 ```bash
-junji doctor --working-folder ../.junji/myproject --repo ..
+junji doctor
 ```
 
 ```
-junji doctor — ../.junji/myproject
+junji doctor — .junji
 
 ✓ node           v22.22.3
 ✓ git            git version 2.50.1
-✓ git repo       ..
-✓ working folder ../.junji/myproject
+✓ git repo       .
+✓ working folder .junji
 ✓ worklog        7 phases, 4 pending
-✓ how-we-work    ../.junji/myproject/HOW-WE-WORK.md
-✓ gate           ../.junji/myproject/gate.sh
+✓ how-we-work    .junji/HOW-WE-WORK.md
+✓ gate           .junji/gate.sh
 ⚠ auth           no ANTHROPIC_API_KEY — the connector reuses claude's own login …
 ✓ ready
   auth is not verified end-to-end — run `doctor --probe` to confirm a real login
@@ -161,7 +160,7 @@ with the [`junji`](../../skills/junji/SKILL.md) skill (`/junji bootstrap`); the
 driver expects this shape:
 
 ```
-.junji/myproject/        # git-committed durable memory — one subfolder per project
+.junji/                  # git-committed durable memory — one junji project per repo
 ├── WORKLOG.md          # ordered phase list with ⬜ 🟡 ✅ status + 🔒 gated markers (required)
 ├── HOW-WE-WORK.md      # the per-phase playbook the agent is told to read (strongly recommended)
 ├── CONTEXT.md          # glossary / domain language
@@ -179,12 +178,12 @@ gate **fails closed** and every phase halts red.
 
 ```bash
 #!/usr/bin/env bash
-# .junji/myproject/gate.sh — exit 0 ⇒ phase verified.
+# .junji/gate.sh — exit 0 ⇒ phase verified.
 set -euo pipefail
 cargo fmt --check
 cargo clippy -- -D warnings
 cargo test
-./.junji/myproject/oracle.sh   # your correctness check, if any
+./.junji/oracle.sh   # your correctness check, if any
 ```
 
 The driver runs it via `bash`, so the execute bit is optional.
@@ -193,27 +192,27 @@ The driver runs it via `bash`, so the execute bit is optional.
 
 ## Running
 
-From inside `driver/` (so `--repo ..` points at the repo root):
+From your repo root (where `.junji/` lives):
 
 ```bash
 # TUI (default): a live cockpit — phases · streaming agent log
-junji run --working-folder ../.junji/myproject --repo .. --agent claude
+junji run
 
 # run a single phase, then exit
-junji run --working-folder ../.junji/myproject --repo .. --once
+junji run --once
 
 # proceed through 🔒 gated phases too (the up-front go-ahead)
-junji run --working-folder ../.junji/myproject --repo .. --allow-gated
+junji run --allow-gated
 
 # headless: stream plain text instead of the TUI (CI / logging)
-junji run --working-folder ../.junji/myproject --repo .. --headless
+junji run --headless
 
 # opt-in 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see below
-junji run --working-folder ../.junji/myproject --repo .. --anubis
+junji run --anubis
 ```
 
-During development you can swap `junji` for `cargo run -p junji --` (e.g.
-`cargo run -p junji -- run --working-folder …`).
+Developing the driver itself? Swap `junji` for `cargo run -p junji --` from inside `driver/`,
+pointing it at the repo: `cargo run -p junji -- run --working-folder ../.junji --repo ..`.
 
 **The driver is autonomous** — it runs every phase start to finish, no keypresses,
 until a halt condition: a 🔒 gated phase (without `--allow-gated`), a stall, a red
@@ -254,7 +253,7 @@ check above is unchanged. Full detail in the [README](../README.md) and
 [ADR-0006](./adr/0006-anubis-self-correction-harness.md).
 
 ```bash
-junji run --working-folder ../.junji/myproject --repo .. --anubis --anubis-max-iters 3
+junji run --anubis --anubis-max-iters 3
 ```
 
 ---
@@ -284,10 +283,10 @@ trail of an unattended run. Read it with `jq`:
 ```bash
 # cost + outcome per phase
 jq -r '"\(.phase)  gate=\(.gate_passed)  commit=\(.commit_made)  $\(.cost_usd // 0)"' \
-   ../.junji/myproject/ledger.jsonl
+   .junji/ledger.jsonl
 
 # total spend
-jq -s 'map(.cost_usd // 0) | add' ../.junji/myproject/ledger.jsonl
+jq -s 'map(.cost_usd // 0) | add' .junji/ledger.jsonl
 ```
 
 Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`,
@@ -310,7 +309,7 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 | `marked done but produced no commit` | agent edited but didn't commit | the phase playbook (`HOW-WE-WORK.md`) must tell the agent to commit |
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
 | halts at a 🔒 phase | gated — won't auto-run unattended | review it, then relaunch with `--allow-gated` to proceed through gated phases |
-| `doctor` says working folder not found | no junji project there | `/junji bootstrap`, or fix `--working-folder` |
+| `doctor` says working folder not found | no `.junji/` here — wrong dir, or not scaffolded | run from your repo root, or `/junji bootstrap` |
 
 When in doubt, run `doctor` (add `--probe`) — it turns most of the above into a
 single actionable line.

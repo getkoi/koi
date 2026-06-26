@@ -68,8 +68,8 @@ the gate is green. Verification trusts the contract, never the agent's self-repo
 _Avoid_: result, assertion
 
 **Working folder**:
-The `.junji/<project>/` directory the junji framework maintains — git-committed durable memory the driver
-reads and verifies against (one subfolder per concurrent project). `consolidate` materializes the
+The `.junji/` directory the junji framework maintains — git-committed durable memory the driver
+reads and verifies against (one junji project per repo). `consolidate` materializes the
 deliverable into the repo's native `specs/`/`docs/adr/` home and removes it.
 _Avoid_: workspace, project dir
 

@@ -55,10 +55,11 @@ Conflating these two is the most common confusion. Keep them separate.
 
 ## 3. The working folder
 
-One folder per project drives everything. For sukima it was `.junji/sukima/`:
+One folder per repo drives everything, at the fixed path `.junji/` (sukima, an earlier project, predated
+this convention and used `.junji/sukima/`):
 
 ```
-.junji/<project>/
+.junji/
   CONTEXT.md         # STABLE   — what/why, locked decisions, architecture, the parity/verification bar, file map
   HOW-WE-WORK.md     # STABLE   — the operating protocol a fresh window follows on "do the next task"
   WORKLOG.md         # LIVING   — phase list + status + "Carry-forward decisions"; compacted as phases complete
@@ -67,9 +68,9 @@ One folder per project drives everything. For sukima it was `.junji/sukima/`:
 ```
 
 > `.junji/` is **git-committed durable memory**, not scratch space — hidden to keep build scaffolding out
-> of the way, holding one subfolder per concurrent project. At the end, `consolidate` materializes the
-> deliverable into the repo's native `specs/`/`docs/adr/` home and removes the project's `.junji/` folder.
-> See [ADR-0001](adr/0001-working-folder-location.md).
+> of the way; one junji project per repo. At the end, `consolidate` materializes the deliverable into the
+> repo's native `specs/`/`docs/adr/` home and removes the `.junji/` folder.
+> See [ADR-0002](adr/0002-single-working-folder.md) (supersedes [0001](adr/0001-working-folder-location.md)).
 
 The split by **change-rate** is deliberate and is what keeps the system stable:
 
@@ -228,9 +229,9 @@ For a bare "do the next task" to work in a _brand-new_ window, the window must k
 `HOW-WE-WORK.md`. Two mechanisms:
 
 1. **Persistent agent memory** (what we used): a one-line memory entry — _"<project>: junji port; 'do the
-   next task' → follow .junji/<project>/HOW-WE-WORK.md"_ — so any session self-orients.
+   next task' → follow .junji/HOW-WE-WORK.md"_ — so any session self-orients.
 2. **Driver-injected** (portable, for §9): the CLI passes the protocol explicitly, e.g. prompt =
-   _"Read .junji/<project>/HOW-WE-WORK.md and do the next task,"_ or `--append-system-prompt` pointing at
+   _"Read .junji/HOW-WE-WORK.md and do the next task,"_ or `--append-system-prompt` pointing at
    it. This works without relying on the memory feature and is the robust choice for automation.
 
 ---
@@ -282,7 +283,7 @@ fn run(dir: &Path) -> Result<Outcome> {
         let head_before = git_head(dir)?;
         // FRESH context window. State comes from the working folder, not a resumed session.
         let session = spawn_claude(dir,
-            "Read .junji/<project>/HOW-WE-WORK.md and do the next task")?;
+            "Read .junji/HOW-WE-WORK.md and do the next task")?;
         log_run(&session);                           // session_id, cost, turns → run ledger (observability)
 
         if session.is_error {
@@ -402,7 +403,7 @@ renders **one file in the recorded spec model** that:
 
 It lands at the model's native home (or `specs/` if the repo has none), **named for what was delivered**
 — never `SPECIFICATION.md`. Then it **collapses the working folder**: `git add` the new spec, `git rm -r`
-the `.junji/<project>/` folder (CONTEXT, HOW-WE-WORK, WORKLOG, phases), one commit. The build log isn't
+the `.junji/` folder (CONTEXT, HOW-WE-WORK, WORKLOG, phases), one commit. The build log isn't
 kept in the working tree — **git history is the archaeology.** The single spec is the only survivor, and
 the artifact everyone else reads.
 
