@@ -25,7 +25,7 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 
 ## Status
 
-- [ ] **P0** — Workspace skeleton (move junji into `crates/junji`)
+- [x] **P0** — Workspace skeleton (move junji into `crates/junji`)  ·  ✅
 - [ ] **P1** — Extract `acp-connector` (+ Turn rename)  ·  *implements ADR-0005*
 - [ ] **P2** — `anubis`: the loop + computational sensors (no judge)
 - [ ] **P3** — `anubis`: the judge + conservative-only convergence
@@ -35,8 +35,15 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 
 ## Carry-forward decisions
 
-_(empty — add facts here as you learn them: chosen crate names, the anubis CLI surface, the judge's
-structured-output schema, env gotchas. Later phases inherit this.)_
+- **Workspace members are explicit**, not a `crates/*` glob — `crates/anubis` holds only `CONTEXT.md` until
+  P2, and a glob would fail to load it. Add `crates/acp-connector` to `driver/Cargo.toml › members` in P1 and
+  `crates/anubis` in P2.
+- **`Cargo.lock` and `target/` live at the workspace root** (`driver/`), not per crate.
+- **Run the gate with `--manifest-path driver/Cargo.toml`** (or from inside `driver/`); the per-phase commands
+  already use `--workspace`.
+- **P6 doc debt found in P0:** `install.sh` (~L41–42) still mentions `acpx` (removed in ADR-0003), and
+  `README.md` / `docs/USAGE.md` use bare `cargo run --`, which now needs `cargo run -p junji --` (a virtual
+  workspace has no default bin). Fix in P6.
 
 ---
 
@@ -58,7 +65,10 @@ do **not** exist yet (only `crates/anubis/CONTEXT.md` does — leave it).
 **Behavioral check.** `cargo run -p junji -- --help` works; the binary is still named `junji`; `junji doctor`
 (or your usual smoke) behaves as before.
 
-**Outcome.** _(fill in)_
+**Outcome.** ✅ `driver/` is a virtual workspace (`resolver = "2"`, `members = ["crates/junji"]`); crate moved
+to `crates/junji/` via `git mv` (history preserved); `install.sh` installs `--path crates/junji`. Gate green
+(fmt, clippy `-D warnings`, build, test — 16 passed / 3 live ignored); `junji --help` unchanged. No behavior
+change.
 
 ---
 

@@ -1,20 +1,6 @@
-[package]
-name = "junji"
-version = "0.1.0"
-edition = "2021"
-description = "Thin supervisor that runs a junji project's phases through a coding agent (over ACP), verifying each on disk."
-license = "MIT"
-
-[[bin]]
-name = "junji"
-path = "src/main.rs"
-
-[dependencies]
-tokio = { version = "1", features = ["full"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-anyhow = "1"
-async-trait = "0.1"
-clap = { version = "4", features = ["derive"] }
-ratatui = "0.29"
-agent-client-protocol = "1.0.0"
+[workspace]
+resolver = "2"
+# Members are listed explicitly (not a `crates/*` glob) because `crates/anubis`
+# holds only CONTEXT.md until P2 creates its manifest. Add `crates/acp-connector`
+# in P1 and `crates/anubis` in P2.
+members = ["crates/junji"]

@@ -22,7 +22,7 @@ fi
 
 # 2. Build + install. --force makes re-runs upgrade rather than error out.
 echo "▸ installing junji from ${here} (release build) …"
-cargo install --path "$here" --force
+cargo install --path "$here/crates/junji" --force
 
 # 3. Is cargo's bin dir on PATH? If not, `junji` won't be callable by name.
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
