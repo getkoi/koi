@@ -7,6 +7,7 @@
 //!   `doctor` — preflight the environment (tools, git, working folder, gate,
 //!              auth) before spending an agent turn; `--probe` confirms auth live.
 
+mod anubis_flow;
 mod config;
 mod domain;
 mod gate;
@@ -20,7 +21,7 @@ mod worklog;
 use acp_connector::{AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use config::RunConfig;
+use config::{AnubisConfig, RunConfig};
 use preflight::Level;
 use std::path::PathBuf;
 use supervisor::{Outcome, Supervisor, SupervisorEvent};
@@ -82,6 +83,15 @@ struct RunArgs {
     /// How much the agent may do without a human.
     #[arg(long, value_enum, default_value_t = PermissionArg::ApproveAll)]
     permission: PermissionArg,
+
+    /// Use the opt-in 3-act flow per phase: Plan (agent) → Build (anubis
+    /// self-correction loop) → Seal (agent). Off by default.
+    #[arg(long)]
+    anubis: bool,
+
+    /// Max anubis correction iterations for the Build act (only with --anubis).
+    #[arg(long, default_value_t = 3)]
+    anubis_max_iters: u32,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -128,6 +138,9 @@ async fn main() -> Result<()> {
                 allow_gated: a.allow_gated,
                 run_once: a.once,
                 permission,
+                anubis: a.anubis.then_some(AnubisConfig {
+                    max_iters: a.anubis_max_iters,
+                }),
             };
             if a.headless {
                 run_headless(cfg, connector).await
@@ -145,6 +158,7 @@ async fn main() -> Result<()> {
                 run_once: false,
                 // doctor's only agent call is --probe, which approves all.
                 permission: PermissionMode::ApproveAll,
+                anubis: None,
             };
             doctor(cfg, a.probe).await
         }

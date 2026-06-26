@@ -13,7 +13,7 @@
 
 use crate::config::RunConfig;
 use crate::domain::RunRecord;
-use crate::{gate, ledger, vcs, worklog};
+use crate::{anubis_flow, gate, ledger, vcs, worklog};
 use acp_connector::{AgentConnector, ProgressEvent, TurnRequest};
 use anyhow::Result;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -111,8 +111,24 @@ impl Supervisor {
             title: next.title.clone(),
         });
 
-        // Run the phase, forwarding ProgressEvents to the consumer.
-        let summary = {
+        // Produce the work: the opt-in 3-act flow (--anubis) or a single agent turn.
+        let summary = if let Some(anubis) = &self.cfg.anubis {
+            match anubis_flow::run(
+                &self.cfg,
+                self.connector.as_ref(),
+                &next,
+                anubis.max_iters,
+                tx,
+            )
+            .await?
+            {
+                anubis_flow::ActsOutcome::Sealed(summary) => summary,
+                anubis_flow::ActsOutcome::BuildHalted(reason) => {
+                    return Ok(StepResult::Halt(reason))
+                }
+            }
+        } else {
+            // Single agent turn, forwarding ProgressEvents to the consumer.
             let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
             let fwd = {
                 let tx = tx.clone();

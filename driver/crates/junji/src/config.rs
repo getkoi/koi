@@ -21,6 +21,15 @@ pub struct RunConfig {
     pub run_once: bool,
     /// How much the agent may do without a human.
     pub permission: PermissionMode,
+    /// Opt-in 3-act flow (ADR-0006); `None` ⇒ the default single-turn flow.
+    pub anubis: Option<AnubisConfig>,
+}
+
+/// Configuration for the opt-in 3-act flow (Plan → Build → Seal).
+#[derive(Debug, Clone)]
+pub struct AnubisConfig {
+    /// Max anubis correction iterations for the Build act.
+    pub max_iters: u32,
 }
 
 impl RunConfig {
@@ -30,6 +39,10 @@ impl RunConfig {
 
     pub fn how_we_work_path(&self) -> PathBuf {
         self.working_folder.join("HOW-WE-WORK.md")
+    }
+
+    pub fn context_path(&self) -> PathBuf {
+        self.working_folder.join("CONTEXT.md")
     }
 
     /// The gate is an executable: exit 0 ⇒ the phase passed verification.
@@ -75,6 +88,7 @@ mod tests {
             allow_gated,
             run_once: false,
             permission: PermissionMode::ApproveAll,
+            anubis: None,
         }
     }
 

@@ -30,7 +30,7 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 - [x] **P2** — `anubis`: the loop + computational sensors (no judge)  ·  ✅
 - [x] **P3** — `anubis`: the judge + conservative-only convergence  ·  ✅
 - [x] **P4** — `anubis`: guides (feedforward)  ·  ✅
-- [ ] **P5** — junji integration: opt-in 3-act flow (driver side)  ·  *implements ADR-0006*
+- [x] **P5** — junji integration: opt-in 3-act flow (driver side)  ·  *implements ADR-0006*  ·  ✅
 - [ ] **P6** — Document the 3-act flow (junji skill + driver docs)
 
 ## Carry-forward decisions
@@ -85,6 +85,16 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
   commit (HEAD unchanged), `golden.sh` gates, the judge inspects the diff via a Terminal call under
   `ApproveReads` and emits parseable JSON (`[]`), the inline guide is honored, and `FEEDBACK.md` is anubis-only.
   P2–P4 proven live before junji integration. (`test-junji` was restored to clean afterward.)
+- **3-act flow (P5):** `--anubis` (off by default) → `step_once` runs `anubis_flow::run` (Plan agent → Build
+  anubis → Seal agent) instead of one turn; the default path is the unchanged `else`. Plan writes
+  `phases/phase-NN-*.md` and stops; junji locates it by globbing `phases/` for the phase number (padding-robust
+  via `phase_number`/`phase_plan_number`); Build's spec = that plan's contents (scoped "implement only — no
+  worklog edit, no commit"); guides = CONTEXT.md + HOW-WE-WORK.md (File, by reference); sensor = `bash <abs
+  gate.sh>` authoritative + judge advisory. On converge, junji deletes `<repo>/FEEDBACK.md` before Seal; on
+  not-converge it halts and leaves it. The supervisor's contract check is unchanged and stays the arbiter.
+- **Ledger limitation (P5):** an anubis phase records the **Seal** turn's TurnSummary (model/tokens/cost), NOT
+  the aggregate across Plan + N Build iterations + judge — accurate aggregation needs `anubis::Verdict` to carry
+  summed cost/tokens (deferred). The verdict (converged + iterations) is surfaced via a Log event.
 
 ---
 
@@ -256,7 +266,18 @@ check. The **default** flow is untouched.
 **Behavioral check.** On `test-junji`, an opt-in run takes a phase Plan → Build (anubis converges) → Seal with
 the contract green. A plain run (no `--anubis`) behaves exactly as before this phase.
 
-**Outcome.** _(fill in)_
+**Outcome.** ✅ The opt-in 3-act flow is wired into the supervisor. New `--anubis` / `--anubis-max-iters`
+(default 3) → `RunConfig.anubis: Option<AnubisConfig>`; `crates/junji` now depends on `crates/anubis`. When
+set, `step_once` delegates the "produce work" middle to `anubis_flow::run`: **Plan** (agent turn — HOW-WE-WORK
+steps 1–3: write `phases/phase-NN-*.md`, then stop) → **Build** (`anubis::run`, spec = that phase plan, sensors
+= [`gate.sh` authoritative], judge advisory, guides = [CONTEXT.md, HOW-WE-WORK.md]) → **Seal** (agent turn —
+steps 6–7: compact the worklog + Outcome, make the one commit). `not-converged` → halt before Seal (FEEDBACK.md
+left for the human); on convergence FEEDBACK.md is deleted before Seal so it is not committed. The phase plan is
+located by globbing `phases/` for the phase number (padding-robust). junji's on-disk contract check (✅ + commit
++ gate green) is unchanged and remains the arbiter. **The default (non-`--anubis`) flow is byte-identical** —
+the single-turn block moved verbatim into the `else`. Gate green (fmt, clippy `-D warnings`, build — anubis 23 +
+junji 11 + acp-connector 8/+3 ignored); new unit tests cover phase-plan location. **Live 3-act check pending**
+(needs a bootstrapped junji project + a multi-turn spend), offered separately.
 
 ---
 

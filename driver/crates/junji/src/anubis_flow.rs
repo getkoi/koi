@@ -1,0 +1,302 @@
+//! The opt-in 3-act flow (ADR-0006), driver side. Default junji runs one agent
+//! turn per phase; with `--anubis`, `step_once` delegates the "produce work"
+//! middle to this module, which splits the junji `next` protocol across three
+//! acts (the contract check in `supervisor` is unchanged and stays the arbiter):
+//!
+//! - **Plan**  — an agent turn: HOW-WE-WORK steps 1–3 (load, research, write the
+//!   `phases/phase-NN-*.md` plan), then STOP before implementing.
+//! - **Build** — `anubis::run` converges the implementation against the gate
+//!   (authoritative) + the judge (advisory), guided by CONTEXT/HOW-WE-WORK. The
+//!   written phase plan is anubis's spec. `not-converged` ⇒ halt (skip Seal).
+//! - **Seal**  — an agent turn: HOW-WE-WORK steps 6–7 (compact the worklog, add the
+//!   phase Outcome, make the one commit).
+//!
+//! anubis writes only `FEEDBACK.md`; on convergence we delete it before Seal so it
+//! is not committed, and on a halt we leave it for the human.
+
+use crate::config::RunConfig;
+use crate::domain::Phase;
+use crate::supervisor::SupervisorEvent;
+use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+
+/// Result of the three acts.
+pub(crate) enum ActsOutcome {
+    /// All three ran; carries the Seal turn's summary for the ledger.
+    Sealed(TurnSummary),
+    /// Build did not converge — halt before Seal with this reason.
+    BuildHalted(String),
+}
+
+/// Run Plan → Build → Seal for `phase`.
+pub(crate) async fn run(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    phase: &Phase,
+    max_iters: u32,
+    tx: &UnboundedSender<SupervisorEvent>,
+) -> Result<ActsOutcome> {
+    // ── Act 1: Plan ──
+    let _ = tx.send(SupervisorEvent::Log(format!("anubis · plan {}", phase.id)));
+    plan(cfg, connector, tx).await?;
+    let plan_path = locate_phase_plan(cfg, phase)?;
+
+    // ── Act 2: Build (anubis) ──
+    let _ = tx.send(SupervisorEvent::Log(format!("anubis · build {}", phase.id)));
+    let spec = build_spec(&plan_path)?;
+    let verdict = build(cfg, connector, spec, max_iters, tx).await?;
+    let _ = tx.send(SupervisorEvent::Log(format!(
+        "anubis {} after {} iteration(s)",
+        if verdict.converged {
+            "converged"
+        } else {
+            "did NOT converge"
+        },
+        verdict.iterations
+    )));
+
+    let feedback = cfg.repo.join("FEEDBACK.md");
+    if !verdict.converged {
+        // Leave FEEDBACK.md in place — it's where the human looks to see where it stuck.
+        return Ok(ActsOutcome::BuildHalted(format!(
+            "anubis did not converge for {} after {} iteration(s) — see {}",
+            phase.id,
+            verdict.iterations,
+            feedback.display()
+        )));
+    }
+    // Converged: FEEDBACK.md is anubis scratch — remove it so Seal commits a clean tree.
+    let _ = std::fs::remove_file(&feedback);
+
+    // ── Act 3: Seal ──
+    let _ = tx.send(SupervisorEvent::Log(format!("anubis · seal {}", phase.id)));
+    let summary = seal(cfg, connector, phase, tx).await?;
+    Ok(ActsOutcome::Sealed(summary))
+}
+
+/// Act 1: research + write the phase plan, then stop before implementing.
+async fn plan(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    tx: &UnboundedSender<SupervisorEvent>,
+) -> Result<TurnSummary> {
+    let hww = abs(cfg.how_we_work_path());
+    let gated = if cfg.allow_gated {
+        " 🔒 gated phases are pre-authorized for this run."
+    } else {
+        ""
+    };
+    let prompt = format!(
+        "Read {hww} and follow it through the PLANNING steps only (steps 1–3): load state, pick the first \
+         ⬜ pending phase, research it, and write its phase plan to `phases/phase-NN-<slug>.md` (per the \
+         phase-plan template) with a concrete \"Explicitly out\" scope list.\n\n\
+         Then STOP. Do NOT implement the phase, do NOT edit code, do NOT update WORKLOG.md, and do NOT \
+         commit — a separate implementation step runs next.{gated}",
+        hww = hww.display(),
+    );
+    agent_turn(connector, cfg, prompt, tx).await
+}
+
+/// Act 3: compact the worklog + the phase Outcome, then make the one commit.
+async fn seal(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    phase: &Phase,
+    tx: &UnboundedSender<SupervisorEvent>,
+) -> Result<TurnSummary> {
+    let hww = abs(cfg.how_we_work_path());
+    let prompt = format!(
+        "The implementation for phase {id} is complete and its verification gate passes. Finish the phase \
+         per {hww} — the COMPLETION steps only (steps 6–7):\n\
+         - Compact WORKLOG.md: mark phase {id} ✅ with a 1–2 line summary and update \"Carry-forward \
+         decisions\"; add an Outcome section to that phase's plan in `phases/`.\n\
+         - Make ONE conventional commit, honoring CONTEXT.md › Standing overrides (branch, push policy).\n\
+         Do NOT change code, and do NOT start the next phase.",
+        id = phase.id,
+        hww = hww.display(),
+    );
+    agent_turn(connector, cfg, prompt, tx).await
+}
+
+/// Act 2: converge the implementation with anubis — gate authoritative, judge
+/// advisory, guided by CONTEXT/HOW-WE-WORK, spec = the phase plan.
+async fn build(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    spec: String,
+    max_iters: u32,
+    tx: &UnboundedSender<SupervisorEvent>,
+) -> Result<anubis::Verdict> {
+    let gate = abs(cfg.gate_script());
+    let sensors = vec![anubis::ComputationalSensor {
+        name: "gate".into(),
+        command: format!("bash {}", gate.display()),
+        authoritative: true,
+    }];
+    let guides = [cfg.context_path(), cfg.how_we_work_path()]
+        .into_iter()
+        .filter(|p| p.is_file())
+        .map(|p| anubis::Guide::File(abs(p)))
+        .collect();
+
+    let req = anubis::LoopRequest {
+        repo: cfg.repo.clone(),
+        agent: cfg.agent.clone(),
+        model: cfg.model.clone(),
+        spec,
+        sensors,
+        judge: Some(anubis::Judge::default()),
+        guides,
+        budget: anubis::Budget { max_iters },
+    };
+
+    let (ltx, mut lrx) = unbounded_channel::<anubis::LoopEvent>();
+    let fwd = {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = lrx.recv().await {
+                let _ = tx.send(loop_event_to_supervisor(ev));
+            }
+        })
+    };
+    let verdict = anubis::run(req, connector, ltx).await?;
+    let _ = fwd.await;
+    Ok(verdict)
+}
+
+/// Map an anubis loop event onto the supervisor's event stream.
+fn loop_event_to_supervisor(ev: anubis::LoopEvent) -> SupervisorEvent {
+    match ev {
+        anubis::LoopEvent::Progress(p) => SupervisorEvent::Progress(p),
+        anubis::LoopEvent::IterationStarted { n, max } => {
+            SupervisorEvent::Log(format!("  anubis iteration {n}/{max}"))
+        }
+        anubis::LoopEvent::SensorResult(o) => SupervisorEvent::Log(format!(
+            "  sensor {}: {}",
+            o.name,
+            if o.passed { "green" } else { "red" }
+        )),
+        anubis::LoopEvent::JudgeReviewed { blocking, nits } => {
+            SupervisorEvent::Log(format!("  judge: {blocking} blocking, {nits} nit(s)"))
+        }
+    }
+}
+
+/// Run one agent turn, forwarding its progress to the supervisor's consumer.
+async fn agent_turn(
+    connector: &dyn AgentConnector,
+    cfg: &RunConfig,
+    prompt: String,
+    tx: &UnboundedSender<SupervisorEvent>,
+) -> Result<TurnSummary> {
+    let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+    let fwd = {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = prx.recv().await {
+                let _ = tx.send(SupervisorEvent::Progress(ev));
+            }
+        })
+    };
+    let req = TurnRequest {
+        repo: cfg.repo.clone(),
+        agent: cfg.agent.clone(),
+        model: cfg.model.clone(),
+        prompt,
+        permission: PermissionMode::ApproveAll,
+    };
+    let summary = connector.run_turn(req, ptx).await?;
+    let _ = fwd.await;
+    Ok(summary)
+}
+
+/// The Build spec: the phase plan, scoped to implementation only (no worklog edit,
+/// no commit — those are Seal's job).
+fn build_spec(plan_path: &Path) -> Result<String> {
+    let plan = std::fs::read_to_string(plan_path)
+        .with_context(|| format!("reading phase plan {}", plan_path.display()))?;
+    Ok(format!(
+        "Implement the phase specified below. Write only the code and tests needed to satisfy the plan and \
+         make the verification gate pass. Honor the plan's \"Explicitly out\" list as a hard scope boundary. \
+         Do NOT update WORKLOG.md and do NOT commit — a later step does those.\n\n{plan}"
+    ))
+}
+
+/// Find the `phases/phase-NN-*.md` the Plan act wrote for this phase, matching by
+/// phase number (robust to zero-padding). Halts on zero or multiple matches.
+fn locate_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<PathBuf> {
+    let num = phase_number(&phase.id)
+        .with_context(|| format!("phase id `{}` has no numeric part", phase.id))?;
+    let dir = cfg.working_folder.join("phases");
+    let mut matches: Vec<PathBuf> = Vec::new();
+    for entry in std::fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))? {
+        let path = entry?.path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if phase_plan_number(name) == Some(num) {
+            matches.push(path);
+        }
+    }
+    match matches.len() {
+        1 => Ok(matches.pop().unwrap()),
+        0 => anyhow::bail!(
+            "Plan act wrote no phases/phase-{num:02}-*.md for {} — cannot build",
+            phase.id
+        ),
+        _ => anyhow::bail!(
+            "{} phase plans match {} ({:?}) — expected exactly one",
+            matches.len(),
+            phase.id,
+            matches
+        ),
+    }
+}
+
+/// Numeric part of a worklog phase id: `P0` → 0, `P12` → 12.
+fn phase_number(id: &str) -> Option<u32> {
+    id.strip_prefix('P').and_then(|s| s.parse().ok())
+}
+
+/// Leading number of a phase-plan filename: `phase-00-slug.md` → 0, `phase-7-x.md` → 7.
+fn phase_plan_number(filename: &str) -> Option<u32> {
+    let digits: String = filename
+        .strip_prefix("phase-")?
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse().ok()
+}
+
+/// Canonicalize for use in a prompt (the agent's cwd = repo, which may differ from
+/// ours); fall back to the path as-given if it doesn't resolve.
+fn abs(p: PathBuf) -> PathBuf {
+    std::fs::canonicalize(&p).unwrap_or(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phase_number_parses_worklog_ids() {
+        assert_eq!(phase_number("P0"), Some(0));
+        assert_eq!(phase_number("P12"), Some(12));
+        assert_eq!(phase_number("X1"), None);
+    }
+
+    #[test]
+    fn phase_plan_number_handles_padding() {
+        assert_eq!(phase_plan_number("phase-00-oracle.md"), Some(0));
+        assert_eq!(phase_plan_number("phase-7-thing.md"), Some(7));
+        assert_eq!(phase_plan_number("phase-12-wire-it.md"), Some(12));
+        assert_eq!(phase_plan_number("notes.md"), None);
+    }
+
+    #[test]
+    fn id_and_filename_numbers_match_across_padding() {
+        // The glob matches P0 against phase-00-*.md and P7 against phase-7-*.md.
+        assert_eq!(phase_number("P0"), phase_plan_number("phase-00-oracle.md"));
+        assert_eq!(phase_number("P7"), phase_plan_number("phase-7-repl.md"));
+    }
+}
