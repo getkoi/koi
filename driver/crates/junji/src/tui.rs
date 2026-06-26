@@ -6,10 +6,10 @@
 //! `SupervisorEvent` consumer; the supervisor runs in a `drive` task.
 
 use crate::config::RunConfig;
-use crate::connector::{AgentConnector, ProgressEvent};
 use crate::domain::{Phase, PhaseStatus, RunRecord};
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
 use crate::{ledger, worklog};
+use acp_connector::{AgentConnector, ProgressEvent};
 use anyhow::Result;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -26,7 +26,7 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 ## Status
 
 - [x] **P0** — Workspace skeleton (move junji into `crates/junji`)  ·  ✅
-- [ ] **P1** — Extract `acp-connector` (+ Turn rename)  ·  *implements ADR-0005*
+- [x] **P1** — Extract `acp-connector` (+ Turn rename)  ·  *implements ADR-0005*  ·  ✅
 - [ ] **P2** — `anubis`: the loop + computational sensors (no judge)
 - [ ] **P3** — `anubis`: the judge + conservative-only convergence
 - [ ] **P4** — `anubis`: guides (feedforward)
@@ -44,6 +44,14 @@ the phase to a 1–2 line Outcome, push durable facts to Carry-forward).
 - **P6 doc debt found in P0:** `install.sh` (~L41–42) still mentions `acpx` (removed in ADR-0003), and
   `README.md` / `docs/USAGE.md` use bare `cargo run --`, which now needs `cargo run -p junji --` (a virtual
   workspace has no default bin). Fix in P6.
+- **`acp-connector` deps (P1):** tokio (full), anyhow, async-trait, agent-client-protocol; **dev-dep
+  serde_json** (the `native_acp` tests parse ACP JSON). Anubis (P2) depends on `acp-connector` via
+  `{ path = "../acp-connector" }`.
+- **Connector-owned preflight (P1):** `acp_connector::preflight::adapter_tool(agent)` returns the PATH tool
+  an agent's adapter needs (claude→node, cursor→cursor-agent); `auth_probe(agent, repo)` runs a live turn.
+  junji's `doctor` renders these — the agent→adapter mapping is no longer duplicated in junji.
+- **rustfmt** reorders `use acp_connector::…` relative to `crate::…` imports; let `cargo fmt` place imports,
+  don't hand-order them.
 
 ---
 
@@ -90,7 +98,13 @@ change.
 **Behavioral check.** A real turn still runs end-to-end (live smoke against claude or cursor, or the existing
 connector tests); `driver/CONTEXT.md` reads "turn"; no `Phase*` names remain in `acp-connector`.
 
-**Outcome.** _(fill in)_
+**Outcome.** ✅ `crates/acp-connector` holds the `AgentConnector` port + native ACP client; renamed
+`PhaseRequest`/`PhaseRunSummary`/`run_phase` → `TurnRequest`/`TurnSummary`/`run_turn`. `junji` depends on it
+via `acp_connector::*` and dropped `async-trait` + `agent-client-protocol` (now transitive). Connector-owned
+preflight moved to `acp_connector::preflight::{adapter_tool, auth_probe}`; `doctor` renders it. `CONTEXT.md`
+Connector entry now says "turn" + a new **Turn** term. Gate green (fmt/clippy/build/test — acp-connector 8 +
+junji 8, 3 live ignored); leftover-ref grep clean; `junji --help` unchanged. Live `live_*` smoke left
+`#[ignore]` (needs agent auth/network/$); verified via the non-live mapping tests + build.
 
 ---
 

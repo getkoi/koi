@@ -1,6 +1,6 @@
 //! Run configuration and the canonical paths within a junji working folder.
 
-use crate::connector::PermissionMode;
+use acp_connector::PermissionMode;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]

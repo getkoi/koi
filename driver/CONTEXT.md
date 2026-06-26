@@ -17,10 +17,16 @@ complete. The driver's brain; carries no knowledge of *what* the code should be.
 _Avoid_: orchestrator, controller, manager
 
 **Connector**:
-A swappable component — the agent-facing port — that runs one phase against an agent and streams progress
+A swappable component — the agent-facing port — that runs one turn against an agent and streams progress
 back. There is one, the native ACP client (it speaks ACP directly); the port stays open for others. What a
-connector *talks to* is an ACP adapter (below), which is not the connector itself.
+connector *talks to* is an ACP adapter (below), which is not the connector itself. Lives in the
+`acp-connector` crate (ADR-0005), shared by the supervisor and anubis.
 _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserved for the ACP shim, below)
+
+**Turn**:
+One prompt→stop exchange with an agent — the connector's unit of work (`TurnRequest` → `TurnSummary`). A
+junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005).
+_Avoid_: phase (junji's unit, above a turn), session, request, run.
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
@@ -78,7 +84,7 @@ tokens, cost, gate result) — so a human can audit an unattended run afterward.
 _Avoid_: log, history
 
 **Progress event**:
-A single normalized update streamed from a connector during a phase — agent text, a tool call, a file edit
+A single normalized update streamed from a connector during a turn — agent text, a tool call, a file edit
 — mapped from the agent's raw output so the TUI stays agent-agnostic.
 _Avoid_: message, notification, token
 

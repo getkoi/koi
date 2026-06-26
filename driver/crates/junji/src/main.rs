@@ -8,7 +8,6 @@
 //!              auth) before spending an agent turn; `--probe` confirms auth live.
 
 mod config;
-mod connector;
 mod domain;
 mod gate;
 mod ledger;
@@ -18,10 +17,10 @@ mod tui;
 mod vcs;
 mod worklog;
 
+use acp_connector::{AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use config::RunConfig;
-use connector::{AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
 use preflight::Level;
 use std::path::PathBuf;
 use supervisor::{Outcome, Supervisor, SupervisorEvent};

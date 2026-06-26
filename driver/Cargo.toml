@@ -1,6 +1,5 @@
 [workspace]
 resolver = "2"
 # Members are listed explicitly (not a `crates/*` glob) because `crates/anubis`
-# holds only CONTEXT.md until P2 creates its manifest. Add `crates/acp-connector`
-# in P1 and `crates/anubis` in P2.
-members = ["crates/junji"]
+# holds only CONTEXT.md until P2 creates its manifest. Add `crates/anubis` in P2.
+members = ["crates/acp-connector", "crates/junji"]

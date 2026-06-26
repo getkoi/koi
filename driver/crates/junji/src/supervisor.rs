@@ -12,9 +12,9 @@
 //! runs the agent; git + the gate decide "done".
 
 use crate::config::RunConfig;
-use crate::connector::{AgentConnector, PhaseRequest, ProgressEvent};
 use crate::domain::RunRecord;
 use crate::{gate, ledger, vcs, worklog};
+use acp_connector::{AgentConnector, ProgressEvent, TurnRequest};
 use anyhow::Result;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
@@ -122,14 +122,14 @@ impl Supervisor {
                     }
                 })
             };
-            let req = PhaseRequest {
+            let req = TurnRequest {
                 repo: self.cfg.repo.clone(),
                 agent: self.cfg.agent.clone(),
                 model: self.cfg.model.clone(),
                 prompt: self.cfg.next_task_prompt(),
                 permission: self.cfg.permission.clone(),
             };
-            let summary = self.connector.run_phase(req, ptx).await?;
+            let summary = self.connector.run_turn(req, ptx).await?;
             let _ = fwd.await;
             summary
         };
@@ -259,7 +259,7 @@ impl Supervisor {
 
         loop {
             // Run one phase, staying responsive to abort/quit while it runs.
-            // Dropping the `step` future cancels `run_phase`, whose child is spawned
+            // Dropping the `step` future cancels `run_turn`, whose child is spawned
             // with `kill_on_drop`, so the agent process is actually killed.
             let step = self.step_once(&mut st, self.cfg.allow_gated, &tx);
             tokio::pin!(step);

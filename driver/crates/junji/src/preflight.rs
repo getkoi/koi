@@ -59,28 +59,18 @@ async fn probe_version(program: &str, args: &[&str]) -> Option<String> {
 pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     let mut checks = Vec::new();
 
-    // The connector spawns the agent's own ACP adapter, so check what that agent
-    // needs: claude's adapter (`npx @agentclientprotocol/claude-agent-acp`) runs on
-    // Node; cursor serves ACP natively via `cursor-agent acp` (no Node).
-    match cfg.agent.as_str() {
-        "claude" => match probe_version("node", &["--version"]).await {
-            Some(v) => checks.push(Check::ok("node", v)),
-            None => checks.push(Check::fail(
-                "node",
-                "not found — install Node.js 18+ (the Claude ACP adapter runs on it)",
-            )),
+    // The connector spawns the agent's own ACP adapter; it owns the knowledge of
+    // which PATH tool each adapter needs (claude → node; cursor → cursor-agent).
+    match acp_connector::preflight::adapter_tool(&cfg.agent) {
+        Some(t) => match probe_version(t.program, t.version_args).await {
+            Some(v) => checks.push(Check::ok(t.program, v)),
+            None => checks.push(Check::fail(t.program, t.install_hint)),
         },
-        "cursor" => match probe_version("cursor-agent", &["--version"]).await {
-            Some(v) => checks.push(Check::ok("cursor-agent", v)),
-            None => checks.push(Check::fail(
-                "cursor-agent",
-                "not found — install Cursor's CLI (the connector drives `cursor-agent acp`)",
-            )),
-        },
-        other => checks.push(Check::warn(
+        None => checks.push(Check::warn(
             "agent",
             format!(
-                "`{other}` is unsupported — only claude + cursor have adapter recipes (ADR-0003)"
+                "`{}` is unsupported — only claude + cursor have adapter recipes (ADR-0003)",
+                cfg.agent
             ),
         )),
     }
@@ -195,35 +185,29 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
     }
 }
 
-/// Live auth round-trip: one tiny capped phase through the real connector. Costs
+/// Live auth round-trip: one tiny capped turn through the real connector. Costs
 /// a fraction of a cent. The only honest way to prove auth, since credentials
 /// live inside the agent's adapter, not anywhere we can read.
 pub async fn auth_probe(cfg: &RunConfig) -> Check {
-    use crate::connector::{AgentConnector, NativeAcpConnector, PermissionMode, PhaseRequest};
-    use tokio::sync::mpsc::unbounded_channel;
-
-    let connector = NativeAcpConnector;
-    let (tx, _rx) = unbounded_channel();
-    let req = PhaseRequest {
-        repo: cfg.repo.clone(),
-        agent: cfg.agent.clone(),
-        model: None,
-        prompt: "Reply with the single word READY and do nothing else.".to_string(),
-        // A probe only reads/replies; approving all keeps it from stalling.
-        permission: PermissionMode::ApproveAll,
-    };
-    match connector.run_phase(req, tx).await {
-        Ok(s) if !s.is_error => {
-            let cost = s.cost_usd.map(|c| format!(" (~${c:.4})")).unwrap_or_default();
-            Check::ok("auth probe", format!("{} responded{cost}", cfg.agent))
-        }
-        Ok(_) => Check::fail(
+    let p = acp_connector::preflight::auth_probe(&cfg.agent, &cfg.repo).await;
+    if p.responded {
+        let cost = p
+            .cost_usd
+            .map(|c| format!(" (~${c:.4})"))
+            .unwrap_or_default();
+        Check::ok("auth probe", format!("{} responded{cost}", cfg.agent))
+    } else if p.agent_error {
+        Check::fail(
             "auth probe",
             format!(
                 "the agent ran but {} reported an error — log in (`claude auth login`) or set ANTHROPIC_API_KEY",
                 cfg.agent
             ),
-        ),
-        Err(e) => Check::fail("auth probe", format!("could not run the agent: {e}")),
+        )
+    } else {
+        Check::fail(
+            "auth probe",
+            format!("could not run the agent: {}", p.error.unwrap_or_default()),
+        )
     }
 }
