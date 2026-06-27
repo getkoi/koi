@@ -3,21 +3,23 @@ name: junji
 description: >-
   Junji execution framework for long, multi-session engineering projects (ports, migrations, large
   refactors, greenfield builds): drive a big effort across disposable context windows using an on-disk
-  working folder as durable memory. Four verbs. `bootstrap` scaffolds the working folder
-  (CONTEXT/HOW-WE-WORK/WORKLOG/phases) from a source doc — RFC/ADR/PRD/idea — after a grilling pass.
-  `refine` re-sizes, splits/merges, and dependency-orders the phase list (markdown only, no code).
-  `next` runs ONE full phase end to end (research → write phase plan → implement → verify → compact the
-  worklog → commit) — this is the per-phase loop a human or an autonomous driver calls repeatedly.
-  `consolidate` collapses the whole working folder into one spec file written in the repo's own spec model
-  and named for what was delivered (phase scaffolding removed; git history is the archive). Use when the
-  user wants to plan or run a phased/junji project, says "do the next task", or invokes /junji (optionally
-  with a verb). The skill is project-agnostic: everything project-specific lives in the working folder it
-  manages (.junji/), never in this skill.
+  working folder (.junji/) as durable memory. Six verbs. `begin` scaffolds the working folder
+  (CONTEXT/HOW-WE-WORK/WORKLOG/phases) — files only, no planning. `plan` turns a source doc —
+  RFC/ADR/PRD/idea — into PLAN.md after a reasoning + grilling pass, and promotes the verification bar and
+  locked decisions into CONTEXT.md. `grill` runs an extra standalone grilling pass on demand to sharpen the
+  plan. `refine` decomposes PLAN.md into the ordered phase list (and later re-sizes / splits / merges /
+  reorders it) — markdown only, no code. `next` runs ONE full phase end to end (research → write phase plan →
+  implement → verify → compact the worklog → commit) — the per-phase loop a human or an autonomous driver
+  calls repeatedly. `consolidate` collapses the working folder into one repo-native spec named for what was
+  delivered (phase scaffolding removed; git history is the archive). Use when the user wants to plan or run a
+  phased/junji project, says "do the next task", or invokes /junji (optionally with a verb). The skill is
+  project-agnostic: everything project-specific lives in the working folder it manages (.junji/), never in
+  this skill.
 license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Junji execution
@@ -36,9 +38,10 @@ spawn a fresh process per phase (see "Autonomous driver" below).
 
 ```
 .junji/
-  CONTEXT.md       STABLE — what/why, locked decisions, the verification bar, file map, standing overrides
-  HOW-WE-WORK.md   STABLE — the per-phase protocol a fresh window follows (copied verbatim at bootstrap)
-  WORKLOG.md       LIVING — phase list + status + "Carry-forward decisions"; compacted as phases complete
+  PLAN.md          STRATEGY — problem, approach, reasoning, decisions+rationale, success criteria (north-star)
+  CONTEXT.md       STABLE — orientation, locked decisions (fact-form), verification bar, file map, overrides
+  HOW-WE-WORK.md   STABLE — the per-phase protocol a fresh window follows (copied verbatim by begin)
+  WORKLOG.md       LIVING — Next-action pointer + phase list + status + "Carry-forward decisions"; compacted
   phases/          APPEND — one plan per phase (phase-00-*.md, …), gains an Outcome section on completion
 ```
 
@@ -46,7 +49,12 @@ spawn a fresh process per phase (see "Autonomous driver" below).
 `.junji/`. The deliverable doesn't live here; `consolidate` writes it to the repo's native spec home and
 removes `.junji/`.
 
-Templates for all four live in this skill's `references/` folder. Status vocabulary in WORKLOG.md:
+**PLAN.md vs CONTEXT.md.** PLAN is the *strategy* (the why and the argument, written for a human); CONTEXT is
+the *execution contract* (the binding facts a fresh window obeys). A locked decision lives in both — the
+rationale in PLAN, the terse fact in CONTEXT. **CONTEXT wins for execution, PLAN wins for rationale**; when a
+decision changes, edit both together. A `next` window reads CONTEXT, never needs PLAN.
+
+Templates for all five live in this skill's `references/` folder. Status vocabulary in WORKLOG.md:
 `⬜ pending · 🟡 in progress · ✅ done (compacted)`. A phase that must not auto-run (destructive /
 irreversible / needs a human decision) is flagged `🔒 gated`.
 
@@ -58,71 +66,125 @@ Two senses of "compact" — keep them separate:
 
 ## Dispatch
 
-Parse the first argument as the verb: `bootstrap` | `refine` | `next` | `consolidate`.
+Parse the first argument as the verb: `begin` | `plan` | `grill` | `refine` | `next` | `consolidate`.
+- No verb and `.junji/` is absent, or holds only an `init` stub (no `WORKLOG.md` yet) → run **`begin`**.
 - No verb but the user said "do the next task" (or similar) → run **`next`**.
-- No verb and the working folder doesn't exist yet → run **`bootstrap`**.
-- Ambiguous → ask which verb in one line, list the four.
+- No verb otherwise → read `WORKLOG.md › Next action` and run (or confirm) the verb it names. That pointer is
+  the on-disk source of truth for "what's the next step"; it advances `begin → plan → refine → next … →
+  consolidate` as the project moves.
+- Ambiguous → ask which verb in one line, listing the six.
 
-The working folder is always `.junji/` at the repo root — one junji project per repo, so there is nothing
-to disambiguate.
+The working folder is always `.junji/` at the repo root — one junji project per repo, so there is nothing to
+disambiguate. `begin` may run after an external `junji init` (the CLI scaffolds a bare `.junji/` with a
+CONTEXT stub that points back here) or cold; either way it is idempotent.
 
 ---
 
-## Verb: `bootstrap` — scaffold the working folder (run once)
+## Verb: `begin` — scaffold the working folder (run once, no thinking)
 
-Turns a source doc or a rough idea into the working folder. Skill §10 calls this `plan-bootstrap`.
+Lay down the working folder so the planning verbs have somewhere to write. **`begin` does not read the source
+doc, research, plan, or grill** — it only creates files and decides nothing. It is **idempotent**: safe
+whether `.junji/` is missing, or already holds the bare stub an external `junji init` left behind.
 
-1. **Gather the source.** Read the RFC/ADR/PRD/idea the user points at, and skim the target codebase
-   enough to name what's being changed and what it depends on.
-2. **Grill before writing.** Stress-test scope and terminology against the actual domain. If the repo has
-   a `grill-with-docs` skill, invoke it; otherwise do an inline grilling pass — challenge each proposed
-   decision ("why this, not that?"), surface hidden assumptions, and sharpen vague terms into the codebase's
-   real vocabulary. The output of grilling is the set of **locked decisions**.
-3. **Define the verification bar (do this carefully — it is load-bearing).** Decide the objective,
+1. **Ensure `.junji/`.** Create it if absent. If a `junji init` already made a bare `CONTEXT.md` stub (a file
+   whose body just points back here), that's expected — `begin` replaces it with the real skeleton.
+2. **Write the files** from `references/`, into `.junji/`:
+   - `HOW-WE-WORK.template.md` → `HOW-WE-WORK.md` **verbatim** (stable protocol; never edit it).
+   - `CONTEXT.template.md` → `CONTEXT.md` as a **skeleton** — keep the section structure, leave every `<…>`
+     placeholder unfilled. `plan` fills them.
+   - `WORKLOG.template.md` → `WORKLOG.md` with an **empty** phase list and `Next action: /junji plan`.
+   - Create the empty `phases/` folder.
+   (`PLAN.md` is written by `plan`, not here.)
+3. **Stop.** Report that the folder is scaffolded and the next step is `/junji plan`. Plan nothing.
+
+---
+
+## Verb: `plan` — turn the source into PLAN.md and define the bar (run once after `begin`)
+
+The thinking verb. Takes a source doc or a rough idea and produces the strategy, after a reasoning + grilling
+pass. **This is where the load-bearing decisions are made.** Writes `PLAN.md` and fills `CONTEXT.md`.
+
+1. **Gather the source.** Read the RFC/ADR/PRD/idea the user points at, and skim the target codebase enough
+   to name what's being changed and what it depends on.
+2. **Reason.** Work out the approach: the major moving parts, how the new thing plugs in, what stays out.
+   Form a position *before* grilling it.
+3. **Grill.** Stress-test scope, terminology, and approach against the actual domain — challenge each choice
+   ("why this, not that?"), surface hidden assumptions, sharpen vague terms into the codebase's real
+   vocabulary. Run the `grill` verb's method inline (or invoke a `grill-with-docs` skill if the repo has
+   one). The output of grilling is the set of **locked decisions**.
+4. **Define the verification bar (do this carefully — it is load-bearing).** Decide the objective,
    automatable gate that proves a phase is correct (see CONTEXT template › Verification bar). It must be
    commands that exit 0, never a judgment call. Strongly prefer a **differential or golden-output oracle**
-   (run the new thing against the source of truth and diff). If one doesn't exist yet, make *building it*
-   the first phase.
-4. **Pin the deliverable spec model.** Decide what `consolidate` will produce at the end. Detect the host
-   repo's native convention — scan `specs/`, `docs/`, `rfcs/`, `adr/` for an existing house format, and
-   check for an authoring skill (`specification`, `rfc-writer`, `prd-writer`). Propose the detected model to
-   the user; if there's none, fall back to a narrative default. Record it in CONTEXT › Deliverable spec
-   model **as data** — the section outline inlined, plus the native location and filename convention — so a
-   fresh/headless `consolidate` reproduces it deterministically.
-5. **Write the four files** from `references/`, into `.junji/`:
-   - `HOW-WE-WORK.template.md` → `HOW-WE-WORK.md` **verbatim** (it's stable; don't edit the protocol).
-   - `CONTEXT.template.md` → `CONTEXT.md`, filling every `<…>` placeholder from steps 1–4.
-   - `WORKLOG.template.md` → `WORKLOG.md`, replacing the example phases with a real ordered phase list
-     (one phase = one coherent, independently-verifiable unit of work). Flag any irreversible terminal
-     phase `🔒 gated`. Leave "Carry-forward decisions" empty.
-   - Create the empty `phases/` folder.
-6. **Add the ignition.** So a bare "do the next task" works in a fresh window, write a one-line note to
-   persistent memory: _"<project>: junji; 'do the next task' → run /junji next (.junji/HOW-WE-WORK.md)."_
-   (Or rely on the autonomous driver to inject it — see below.)
-7. **Stop. Do not start phase 0.** Report the phase list and wait for "do the next task" (or `/junji next`).
+   (run the new thing against the source of truth and diff). If one doesn't exist yet, note that `refine`
+   must make *building it* the first phase.
+5. **Pin the deliverable spec model.** Decide what `consolidate` will produce. Detect the host repo's native
+   convention — scan `specs/`, `docs/`, `rfcs/`, `adr/` for a house format, and check for an authoring skill
+   (`specification`, `rfc-writer`, `prd-writer`). Propose the detected model to the user; if there's none,
+   fall back to a narrative default. Record it in CONTEXT › Deliverable spec model **as data** — the section
+   outline inlined, plus the native location and filename convention — so a headless `consolidate`
+   reproduces it deterministically.
+6. **Write `PLAN.md`** from `references/PLAN.template.md`: problem/request, chosen approach, reasoning &
+   alternatives, key decisions **with rationale**, success criteria. This is the human north-star.
+7. **Promote into `CONTEXT.md`.** Fill the skeleton `begin` left: the one-line orientation, locked decisions
+   (terse fact-form), verification bar, file map, deliverable spec model, standing overrides, code style.
+   CONTEXT is now self-sufficient for execution — a `next` window never needs to open `PLAN.md`.
+8. **Advance the pointer & stop.** Set `WORKLOG.md › Next action` to `/junji refine`. Report the plan and the
+   verification bar. **Do not decompose into phases — that's `refine`.**
 
 ---
 
-## Verb: `refine` — reshape the phase list (markdown only)
+## Verb: `grill` — an extra grilling pass on demand
 
-Re-plan without touching code. Skill §10 calls this `phase-split`/`refine`. Use when phases are too big,
-too small, mis-ordered, or a goal reframe changed the shape.
+Re-open the plan and sharpen it. Same method `plan` uses in its step 3, runnable standalone whenever the plan
+feels soft, scope is fuzzy, or terminology is drifting. Adapted from the `grill-with-docs` method.
 
-1. Read `CONTEXT.md` and `WORKLOG.md`.
-2. Split phases that bundle unrelated work; merge phases too small to verify alone; reorder so each phase
-   only depends on earlier ones. Note `depends_on` where it isn't obvious.
-3. If a **locked decision** changed (a goal reframe), edit it in `CONTEXT.md`, record the new directive
-   under "Standing overrides", and renumber/re-scope affected phases. Because it lands on disk, every later
-   window obeys it automatically.
-4. Keep edits to `WORKLOG.md` (and `CONTEXT.md` only for changed locked decisions). **Write no code, touch
-   no `phases/` plans.** Report the diff in the phase list.
+**Requires `PLAN.md` to exist** — run `plan` first; if it doesn't, say so and stop.
+
+- **Interview one question at a time.** Walk the design tree, resolving dependencies between decisions one by
+  one. For each question give your **recommended answer**; wait for the reply before the next.
+- **Explore instead of asking.** If a question can be answered by reading the codebase, read it.
+- **Challenge terminology.** When a term is vague or overloaded, propose the precise canonical one and check
+  it against the code. Sharpen it into the project's real vocabulary.
+- **Stress-test with scenarios.** Invent concrete edge cases that force precision about the boundaries
+  between concepts.
+- **Crystallize as you go.** When a decision settles, write its rationale into `PLAN.md › Key decisions` and
+  promote the binding fact into `CONTEXT.md › Locked decisions` right then — don't batch. If it reframes a
+  goal, also record the directive under CONTEXT › Standing overrides.
+
+`grill` doesn't move the `Next action` pointer — it sharpens whatever stage you're already in.
+
+---
+
+## Verb: `refine` — decompose the plan into phases, then reshape (markdown only)
+
+Two modes, one verb. Re-plan without touching code.
+
+**First run — decompose.** No phase list yet. Turn `PLAN.md` into the real, ordered phase list in
+`WORKLOG.md`:
+1. Read `PLAN.md` and `CONTEXT.md`.
+2. Break the work into phases — one phase = one coherent, **independently-verifiable** unit. Order so each
+   phase depends only on earlier ones; note `depends_on` where it isn't obvious.
+3. If `CONTEXT › Verification bar` names an oracle that doesn't exist yet, make **building it phase 0**.
+4. Flag any irreversible/terminal phase `🔒 gated`.
+5. Set `WORKLOG.md › Next action` to `/junji next`.
+
+**Later runs — reshape.** A phase list exists but is the wrong shape (phases too big, too small, mis-ordered,
+or a goal reframe changed things):
+- Split phases that bundle unrelated work; merge phases too small to verify alone; reorder so each phase only
+  depends on earlier ones.
+- If a **locked decision** changed, edit it in `CONTEXT.md`, record the new directive under "Standing
+  overrides", mirror the rationale into `PLAN.md`, and renumber/re-scope affected phases. Because it lands on
+  disk, every later window obeys it automatically.
+
+Either mode: keep edits to `WORKLOG.md` (and `CONTEXT.md`/`PLAN.md` only for changed locked decisions).
+**Write no code, touch no `phases/` plans.** Report the resulting phase list.
 
 ---
 
 ## Verb: `next` — run one phase end to end (the looped monolith)
 
-The core per-phase protocol. Skill §10 calls this `next-task`. **One phase per execution — never start the
-next one.** A human types "do the next task"; an autonomous driver calls this in a loop.
+The core per-phase protocol. **One phase per execution — never start the next one.** A human types "do the
+next task"; an autonomous driver calls this in a loop.
 
 1. **Load state.** Read `CONTEXT.md`, `WORKLOG.md` (status + Carry-forward), and `HOW-WE-WORK.md`. Pick the
    first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask the human — do not proceed** (unless this
@@ -139,8 +201,9 @@ next one.** A human types "do the next task"; an autonomous driver calls this in
 6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move any decision or discovered
    fact later phases depend on into **"Carry-forward decisions"** (environment gotchas, chosen
    versions/APIs, architectural asymmetries). Trim the finished phase; keep the next one detailed. Add an
-   **Outcome** section to the phase plan. _If a driver is running this unattended, make carry-forward and
-   Outcome fatter and self-contained — they are the only memory the next window inherits._
+   **Outcome** section to the phase plan. Update `Next action` (`/junji next` while `⬜` phases remain, else
+   `/junji consolidate`). _If a driver is running this unattended, make carry-forward and Outcome fatter and
+   self-contained — they are the only memory the next window inherits._
 7. **Commit.** Conventional commit, honoring CONTEXT › Standing overrides (e.g. "commit locally, never
    push"). Open/update the phase PR if that's the project's flow.
 
@@ -158,7 +221,8 @@ archaeology now, not the working tree.
 1. **Guard.** Refuse to run unless **every phase is `✅`** — never collapse a live project. (A `🔒 gated`
    terminal phase must already have run on human go-ahead, or been explicitly waived.)
 2. **Read** every `phases/phase-*.md` (especially **Outcome** sections), `WORKLOG.md › Carry-forward
-   decisions`, and `CONTEXT.md` — including **CONTEXT › Deliverable spec model**.
+   decisions`, `PLAN.md` (the original problem + rationale), and `CONTEXT.md` — including **CONTEXT ›
+   Deliverable spec model**.
 3. **Render in the repo's spec model.** Produce the document in the **section outline recorded in CONTEXT ›
    Deliverable spec model, verbatim** (that inlined outline is authoritative — follow it even if the
    referenced skill or exemplar isn't loaded). Map the material into those sections: **what the system is**
@@ -170,22 +234,22 @@ archaeology now, not the working tree.
 4. **Write to the model's home** — the location + filename from CONTEXT › Deliverable spec model (the
    repo's native spec home if it has one, else `specs/`), **named for what was delivered, never
    `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
-5. **Collapse the folder.** `git add` the new spec, then `git rm -r .junji/` (CONTEXT,
-   HOW-WE-WORK, WORKLOG, phases — all of it) in a **single commit**. Remove the now-stale ignition note
-   from persistent memory. The deliverable is the only survivor in the working tree.
+5. **Collapse the folder.** `git add` the new spec, then `git rm -r .junji/` (PLAN, CONTEXT, HOW-WE-WORK,
+   WORKLOG, phases — all of it, including the `Next action` pointer) in a **single commit**. The deliverable
+   is the only survivor in the working tree.
 6. **Report** the new file's path and confirm the working folder was collapsed into it.
 
 ---
 
 ## Autonomous driver (looping `next` without a human)
 
-`next` is built so a thin external supervisor can loop it unattended: spawn a **fresh** Claude Code run
-per phase (`claude -p "Read .junji/HOW-WE-WORK.md and do the next task"`), then verify the
-contract the phase already enforces on disk — phase marked `✅`, a new commit exists, the gate re-runs
-green — halting on a `🔒 gated` phase (unless launched with `--allow-gated`), a broken contract, or a
-stall. The supervisor carries no
-work-intelligence; the verification oracle does the real QA, which is why defining a strong oracle at
-`bootstrap` matters most. Full loop, halt conditions, and safety envelope:
+`next` is built so a thin external supervisor can loop it unattended — but only *after* a human has run
+`begin → plan → refine` (the driver never plans). The supervisor spawns a **fresh** Claude Code run per
+phase (`claude -p "Read .junji/HOW-WE-WORK.md and do the next task"`), then verifies the contract the phase
+already enforces on disk — phase marked `✅`, a new commit exists, the gate re-runs green — halting on a
+`🔒 gated` phase (unless launched with `--allow-gated`), a broken contract, or a stall. The supervisor
+carries no work-intelligence; the verification oracle does the real QA, which is why defining a strong oracle
+in `plan` matters most. Full loop, halt conditions, and safety envelope:
 **`references/autonomous-driver.md`**.
 
 **Optional self-correction (anubis).** The driver can run each phase as a 3-act flow instead of one turn:
@@ -196,8 +260,11 @@ contract is unchanged. See `references/autonomous-driver.md`.
 
 ## Rules
 
+- Stages don't collapse: `begin` scaffolds (decides nothing), `plan`/`grill` think, `refine` shapes the
+  phase list, `next` executes one phase. The `Next action` pointer in WORKLOG tracks where you are.
 - One phase per `next`. Junji, not batched. Never start the following phase.
-- `CONTEXT.md` and `HOW-WE-WORK.md` stay stable; churn lives in `WORKLOG.md` (compacted) and `phases/`.
+- `PLAN.md`, `CONTEXT.md`, and `HOW-WE-WORK.md` are stable (PLAN/CONTEXT move only when a decision changes,
+  via `plan`/`grill`/`refine`); churn lives in `WORKLOG.md` (compacted) and `phases/`.
 - The verification gate is sacred — never weakened to pass.
 - Encode candor and guardrails as data (`🔒 gated` flags; honest reporting of what the gate actually says).
   An unattended loop amplifies whatever culture you encode.
