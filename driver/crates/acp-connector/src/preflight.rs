@@ -59,6 +59,7 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
         repo: repo.to_path_buf(),
         agent: agent.to_string(),
         model: None,
+        effort: None,
         prompt: "Reply with the single word READY and do nothing else.".to_string(),
         // A probe only reads/replies; approving all keeps it from stalling.
         permission: PermissionMode::ApproveAll,

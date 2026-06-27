@@ -49,6 +49,10 @@ struct RunArgs {
     #[arg(long)]
     model: Option<String>,
 
+    /// Effort/reasoning level (opaque); omit for the agent's default.
+    #[arg(long)]
+    effort: Option<String>,
+
     /// Also run the inferential judge — a read-only review turn — each iteration.
     /// Blocking findings veto convergence; nits are advisory.
     #[arg(long)]
@@ -105,6 +109,7 @@ async fn cmd_run(a: RunArgs) -> Result<()> {
         repo: a.repo,
         agent: a.agent,
         model: a.model,
+        effort: a.effort,
         spec,
         sensors,
         judge,

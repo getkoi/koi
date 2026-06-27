@@ -51,6 +51,9 @@ pub struct TurnRequest {
     /// Desired model id, set on the agent's `Model` config option. `None` ⇒ leave
     /// the agent's default. Opaque — the connector passes it through, never reads it.
     pub model: Option<String>,
+    /// Desired reasoning/effort level, set on the agent's `ThoughtLevel` config
+    /// option. `None` ⇒ leave the agent's default. Opaque, like `model`.
+    pub effort: Option<String>,
     pub prompt: String,
     pub permission: PermissionMode,
 }

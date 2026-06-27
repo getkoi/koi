@@ -111,17 +111,9 @@ impl Supervisor {
             title: next.title.clone(),
         });
 
-        // Produce the work: the opt-in 3-act flow (--anubis) or a single agent turn.
+        // Produce the work: the anubis 3-act flow (flow: anubis) or a single turn.
         let summary = if let Some(anubis) = &self.cfg.anubis {
-            match anubis_flow::run(
-                &self.cfg,
-                self.connector.as_ref(),
-                &next,
-                anubis.max_iters,
-                tx,
-            )
-            .await?
-            {
+            match anubis_flow::run(&self.cfg, self.connector.as_ref(), &next, anubis, tx).await? {
                 anubis_flow::ActsOutcome::Sealed(summary) => summary,
                 anubis_flow::ActsOutcome::BuildHalted(reason) => {
                     return Ok(StepResult::Halt(reason))
@@ -142,6 +134,7 @@ impl Supervisor {
                 repo: self.cfg.repo.clone(),
                 agent: self.cfg.agent.clone(),
                 model: self.cfg.model.clone(),
+                effort: self.cfg.effort.clone(),
                 prompt: self.cfg.next_task_prompt(),
                 permission: self.cfg.permission.clone(),
             };

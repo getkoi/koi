@@ -1,5 +1,5 @@
 //! The opt-in 3-act flow (ADR-0006), driver side. Default junji runs one agent
-//! turn per phase; with `--anubis`, `step_once` delegates the "produce work"
+//! turn per phase; with `flow: anubis`, `step_once` delegates the "produce work"
 //! middle to this module, which splits the junji `next` protocol across three
 //! acts (the contract check in `supervisor` is unchanged and stays the arbiter):
 //!
@@ -14,7 +14,7 @@
 //! anubis writes only `FEEDBACK.md`; on convergence we delete it before Seal so it
 //! is not committed, and on a halt we leave it for the human.
 
-use crate::config::RunConfig;
+use crate::config::{AnubisConfig, RunConfig};
 use crate::domain::Phase;
 use crate::supervisor::SupervisorEvent;
 use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
@@ -35,7 +35,7 @@ pub(crate) async fn run(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
     phase: &Phase,
-    max_iters: u32,
+    acfg: &AnubisConfig,
     tx: &UnboundedSender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     // ── Act 1: Plan ──
@@ -46,7 +46,7 @@ pub(crate) async fn run(
     // ── Act 2: Build (anubis) ──
     let _ = tx.send(SupervisorEvent::Log(format!("anubis · build {}", phase.id)));
     let spec = build_spec(&plan_path)?;
-    let verdict = build(cfg, connector, spec, max_iters, tx).await?;
+    let verdict = build(cfg, connector, acfg, spec, tx).await?;
     let _ = tx.send(SupervisorEvent::Log(format!(
         "anubis {} after {} iteration(s)",
         if verdict.converged {
@@ -128,8 +128,8 @@ async fn seal(
 async fn build(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
+    acfg: &AnubisConfig,
     spec: String,
-    max_iters: u32,
     tx: &UnboundedSender<SupervisorEvent>,
 ) -> Result<anubis::Verdict> {
     let gate = abs(cfg.gate_script());
@@ -138,21 +138,36 @@ async fn build(
         command: format!("bash {}", gate.display()),
         authoritative: true,
     }];
-    let guides = [cfg.context_path(), cfg.how_we_work_path()]
+    // Feedforward: the project's CONTEXT/HOW-WE-WORK, plus any guides from anubis.yml.
+    let mut guides: Vec<anubis::Guide> = [cfg.context_path(), cfg.how_we_work_path()]
         .into_iter()
         .filter(|p| p.is_file())
         .map(|p| anubis::Guide::File(abs(p)))
         .collect();
+    guides.extend(
+        acfg.guides
+            .iter()
+            .filter(|p| p.is_file())
+            .map(|p| anubis::Guide::File(abs(p.clone()))),
+    );
+    // The judge stays advisory-only — its authority is junji's contract, not config;
+    // anubis.yml only toggles whether it runs and which model it reviews with.
+    let judge = acfg.judge.then(|| anubis::Judge {
+        model: acfg.judge_model.clone(),
+    });
 
     let req = anubis::LoopRequest {
         repo: cfg.repo.clone(),
         agent: cfg.agent.clone(),
         model: cfg.model.clone(),
+        effort: cfg.effort.clone(),
         spec,
         sensors,
-        judge: Some(anubis::Judge::default()),
+        judge,
         guides,
-        budget: anubis::Budget { max_iters },
+        budget: anubis::Budget {
+            max_iters: acfg.max_iters,
+        },
     };
 
     let (ltx, mut lrx) = unbounded_channel::<anubis::LoopEvent>();
@@ -207,6 +222,7 @@ async fn agent_turn(
         repo: cfg.repo.clone(),
         agent: cfg.agent.clone(),
         model: cfg.model.clone(),
+        effort: cfg.effort.clone(),
         prompt,
         permission: PermissionMode::ApproveAll,
     };
