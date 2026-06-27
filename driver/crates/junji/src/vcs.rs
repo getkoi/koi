@@ -7,7 +7,7 @@ use tokio::process::Command;
 
 /// Full SHA of the current `HEAD`, or `None` if the repo has no commits yet (an
 /// unborn `HEAD` — the normal state of a freshly-initialized project repo, e.g.
-/// right after `/junji bootstrap` before the first phase commits). Errors only
+/// right after `/junji begin` before the first phase commits). Errors only
 /// when `repo` isn't a git work tree at all.
 pub async fn head(repo: &Path) -> Result<Option<String>> {
     let out = Command::new("git")

@@ -96,7 +96,10 @@ See **[`docs/USAGE.md`](./docs/USAGE.md)** for the full guide — install, **log
 layout, the gate, the ledger, and troubleshooting. The short version:
 
 ```bash
-# 0. preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
+# new project? scaffold a bare .junji/ (CONTEXT stub), then run /junji begin in Claude Code
+junji init
+
+# preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
 junji doctor
 
 # TUI (default): a live cockpit — phases · recent runs · streaming agent log
@@ -154,6 +157,7 @@ working folder; `doctor` preflights the agent's path and auth.
 - [x] supervisor loop with contract verification + halt/stall guards
 - [x] headless runner (`--headless`)
 - [x] ratatui TUI: live phase list + agent stream + ledger pane — a read-only cockpit (`[x]`/`[q]` only)
+- [x] `init` scaffolds a bare working folder (`.junji/` + CONTEXT stub) for `/junji begin`
 - [x] `doctor` preflight (tools · git · working folder · gate · auth) + `--probe` live auth check
 - [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
 - [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)

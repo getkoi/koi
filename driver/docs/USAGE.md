@@ -155,9 +155,11 @@ fails closed, so every phase halts red). Add `--probe` to also confirm auth live
 
 ## The project the driver expects
 
-The driver reads a **junji working folder** — it does not create one. Scaffold it
-with the [`junji`](../../skills/junji/SKILL.md) skill (`/junji bootstrap`); the
-driver expects this shape:
+The driver (`run` / `doctor`) reads a **junji working folder** — it does not
+create one. Two steps stand it up: **`junji init`** drops a bare `.junji/` (just
+a `CONTEXT.md` stub), then the [`junji`](../../skills/junji/SKILL.md) skill fills
+it in — `/junji begin` writes the real files, `/junji plan` → `/junji refine`
+populate them. The driver expects this shape:
 
 ```
 .junji/                  # git-committed durable memory — one junji project per repo
@@ -168,6 +170,21 @@ driver expects this shape:
 ├── gate.sh             # the verification gate — exit 0 ⇒ phase passed (you write this)
 └── ledger.jsonl        # the run ledger — the driver appends here (auto-created)
 ```
+
+### `junji init` — start a new project
+
+From your repo root, create the bare folder so the skill has somewhere to write:
+
+```bash
+junji init                       # creates ./.junji/ + a CONTEXT.md stub
+# → next: open the repo in Claude Code and run  /junji begin
+```
+
+`init` is deliberately minimal — it writes **only** the `CONTEXT.md` stub (a
+placeholder pointing at `/junji begin`); everything else is the skill's job. It's
+**safe to re-run** and never clobbers real work: if `.junji/WORKLOG.md` already
+exists (a live project) or `CONTEXT.md` has been filled in, `init` refuses rather
+than overwrite. Run it inside a git repo — `.junji/` is committed durable memory.
 
 ### The gate (`gate.sh`)
 
@@ -309,7 +326,7 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 | `marked done but produced no commit` | agent edited but didn't commit | the phase playbook (`HOW-WE-WORK.md`) must tell the agent to commit |
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
 | halts at a 🔒 phase | gated — won't auto-run unattended | review it, then relaunch with `--allow-gated` to proceed through gated phases |
-| `doctor` says working folder not found | no `.junji/` here — wrong dir, or not scaffolded | run from your repo root, or `/junji bootstrap` |
+| `doctor` says working folder not found | no `.junji/` here — wrong dir, or not scaffolded | run from your repo root, or `junji init` then `/junji begin` |
 
 When in doubt, run `doctor` (add `--probe`) — it turns most of the above into a
 single actionable line.
