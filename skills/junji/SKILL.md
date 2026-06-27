@@ -24,6 +24,8 @@ metadata:
 
 # Junji execution
 
+> 📖 New to junji, or explaining it to someone? See the illustrated **[GUIDE.md](GUIDE.md)**.
+
 Run a long, decomposable project across many context windows without losing the plot. The method rests
 on one idea:
 
