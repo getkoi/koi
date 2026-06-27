@@ -25,4 +25,10 @@ pub struct Verdict {
     pub sensors: Vec<SensorOutcome>,
     /// The last iteration's judge findings, or `None` if no judge was configured.
     pub judge: Option<JudgeReport>,
+    /// Cumulative cost (USD) summed across every coder + judge turn this run, so
+    /// the caller can record what the loop spent even when it didn't converge.
+    /// `None` if no turn reported a cost.
+    pub cost_usd: Option<f64>,
+    /// Cumulative tokens summed across every turn this run. `None` if none reported.
+    pub tokens: Option<u64>,
 }

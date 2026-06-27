@@ -106,6 +106,7 @@ async fn cmd_run(a: RunArgs) -> Result<()> {
     guides.extend(a.guide_text.into_iter().map(Guide::Inline));
 
     let req = LoopRequest {
+        feedback_dir: a.repo.clone(),
         repo: a.repo,
         agent: a.agent,
         model: a.model,
@@ -194,5 +195,9 @@ fn print_verdict(v: &Verdict) {
                 j.nit_count()
             );
         }
+    }
+    if let Some(c) = v.cost_usd {
+        let toks = v.tokens.map(|t| format!(", {t} tok")).unwrap_or_default();
+        println!("  spent ~${c:.4}{toks}");
     }
 }

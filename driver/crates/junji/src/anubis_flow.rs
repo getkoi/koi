@@ -24,10 +24,14 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 /// Result of the three acts.
 pub(crate) enum ActsOutcome {
-    /// All three ran; carries the Seal turn's summary for the ledger.
+    /// All three ran; carries the aggregate cost of Plan + Build + Seal for the ledger.
     Sealed(TurnSummary),
-    /// Build did not converge — halt before Seal with this reason.
-    BuildHalted(String),
+    /// Build did not converge — halt before Seal. Carries the reason plus the cost
+    /// Plan + Build already spent, so the supervisor still records it in the ledger.
+    BuildHalted {
+        reason: String,
+        summary: TurnSummary,
+    },
 }
 
 /// Run Plan → Build → Seal for `phase`.
@@ -40,7 +44,7 @@ pub(crate) async fn run(
 ) -> Result<ActsOutcome> {
     // ── Act 1: Plan ──
     let _ = tx.send(SupervisorEvent::Log(format!("anubis · plan {}", phase.id)));
-    plan(cfg, connector, tx).await?;
+    let plan_summary = plan(cfg, connector, tx).await?;
     let plan_path = locate_phase_plan(cfg, phase)?;
 
     // ── Act 2: Build (anubis) ──
@@ -57,23 +61,48 @@ pub(crate) async fn run(
         verdict.iterations
     )));
 
-    let feedback = cfg.repo.join("FEEDBACK.md");
+    // The feedback thread lives in the working folder (.junji/), with the rest of
+    // the project's durable memory — not loose at the repo root.
+    let feedback = cfg.working_folder.join("FEEDBACK.md");
     if !verdict.converged {
         // Leave FEEDBACK.md in place — it's where the human looks to see where it stuck.
-        return Ok(ActsOutcome::BuildHalted(format!(
-            "anubis did not converge for {} after {} iteration(s) — see {}",
-            phase.id,
-            verdict.iterations,
-            feedback.display()
-        )));
+        return Ok(ActsOutcome::BuildHalted {
+            reason: format!(
+                "anubis did not converge for {} after {} iteration(s) — see {}",
+                phase.id,
+                verdict.iterations,
+                feedback.display()
+            ),
+            // Plan + every Build turn spent real cost; carry it up for the ledger.
+            summary: TurnSummary {
+                session_id: None,
+                model: cfg.model.clone(),
+                tokens: sum_u64(plan_summary.tokens, verdict.tokens),
+                cost_usd: sum_f64(plan_summary.cost_usd, verdict.cost_usd),
+                is_error: plan_summary.is_error,
+            },
+        });
     }
     // Converged: FEEDBACK.md is anubis scratch — remove it so Seal commits a clean tree.
     let _ = std::fs::remove_file(&feedback);
 
     // ── Act 3: Seal ──
     let _ = tx.send(SupervisorEvent::Log(format!("anubis · seal {}", phase.id)));
-    let summary = seal(cfg, connector, phase, tx).await?;
-    Ok(ActsOutcome::Sealed(summary))
+    let seal_summary = seal(cfg, connector, phase, tx).await?;
+    // The phase's ledger row is the whole flow: Plan + every Build turn + Seal.
+    Ok(ActsOutcome::Sealed(TurnSummary {
+        session_id: seal_summary.session_id.clone(),
+        model: seal_summary.model.clone().or_else(|| cfg.model.clone()),
+        tokens: sum_u64(
+            sum_u64(plan_summary.tokens, verdict.tokens),
+            seal_summary.tokens,
+        ),
+        cost_usd: sum_f64(
+            sum_f64(plan_summary.cost_usd, verdict.cost_usd),
+            seal_summary.cost_usd,
+        ),
+        is_error: plan_summary.is_error || seal_summary.is_error,
+    }))
 }
 
 /// Act 1: research + write the phase plan, then stop before implementing.
@@ -158,6 +187,8 @@ async fn build(
 
     let req = anubis::LoopRequest {
         repo: cfg.repo.clone(),
+        // FEEDBACK.md goes in the working folder, not loose at the repo root.
+        feedback_dir: cfg.working_folder.clone(),
         agent: cfg.agent.clone(),
         model: cfg.model.clone(),
         effort: cfg.effort.clone(),
@@ -291,6 +322,22 @@ fn phase_plan_number(filename: &str) -> Option<u32> {
 /// ours); fall back to the path as-given if it doesn't resolve.
 fn abs(p: PathBuf) -> PathBuf {
     std::fs::canonicalize(&p).unwrap_or(p)
+}
+
+/// Sum two optional totals; `None` + `None` stays `None` so "nothing reported" is
+/// never recorded as a real zero (used to roll act costs into one ledger row).
+fn sum_u64(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (None, None) => None,
+        _ => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+    }
+}
+
+fn sum_f64(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (None, None) => None,
+        _ => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
+    }
 }
 
 #[cfg(test)]
