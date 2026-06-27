@@ -117,6 +117,31 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         ));
     }
 
+    // Driver config (optional). Present + parseable ⇒ ok; absent ⇒ a soft note
+    // (defaults apply); unparseable ⇒ fail, since a real run would error on it.
+    let cfg_path = crate::config::project_config_path(&cfg.working_folder);
+    if cfg_path.is_file() {
+        match crate::config::load_project(&cfg.working_folder) {
+            Ok(_) => checks.push(Check::ok(
+                "config",
+                format!("{} (agent={})", cfg_path.display(), cfg.agent),
+            )),
+            Err(e) => checks.push(Check::fail(
+                "config",
+                format!("{} unparseable: {e}", cfg_path.display()),
+            )),
+        }
+    } else {
+        checks.push(Check::warn(
+            "config",
+            format!(
+                "{} not found — `junji init` writes it; built-in defaults apply (agent={})",
+                cfg_path.display(),
+                cfg.agent
+            ),
+        ));
+    }
+
     let worklog = cfg.worklog_path();
     if worklog.is_file() {
         match crate::worklog::parse(&worklog) {

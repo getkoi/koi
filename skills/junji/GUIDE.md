@@ -43,8 +43,8 @@ for every phase without losing the plot.
 
 | Step | You run | What happens | Touches code? |
 |------|---------|--------------|:---:|
-| 0 | `junji init` *(CLI)* | The `.junji/` folder is born (a bare stub) | no |
-| 1 | `/junji begin` | Scaffold the working files — **no thinking** | no |
+| 0 | `junji init` *(CLI)* | A config wizard — writes `config.yml` (+ a stub) | no |
+| 1 | `/junji begin` | Scaffold the working files **+ survey the repo** — no decisions | no |
 | 2 | `/junji plan` | Reason + grill → write **PLAN.md**, define the test bar | no |
 | ↻ | `/junji grill` | Sharpen the plan whenever it feels soft | no |
 | 3 | `/junji refine` | Break PLAN.md into an ordered **phase list** | no |
@@ -117,15 +117,17 @@ A running example threads through all of them:
 > 🧪 **Example project:** *Port `pyconfig` — a Python TOML config loader — to Rust, byte-for-byte
 > compatible.*
 
-### `begin` — lay the foundation (no thinking)
+### `begin` — lay the foundation + survey the repo (no decisions)
 
-Pure scaffolding. Creates `.junji/` if it isn't there, drops in the stable files, and leaves CONTEXT as an
-empty skeleton. It **decides nothing** — that's the next verb's job. It's idempotent, so it's safe whether
-you start cold or after the CLI's `junji init`.
+Scaffold, then reconnaissance. Creates `.junji/` if it isn't there, drops in the stable files, then **reads
+the repo** to pre-fill the *observable* parts of CONTEXT — the one-line orientation, the file map, the
+detected build/test commands, the spec convention it finds. It **gathers facts but decides nothing** — the
+approach, the test bar, and the locked decisions are the next verb's job. Idempotent — safe cold or after the
+CLI's `junji init`, whose `config.yml` it leaves alone.
 
 ```
-   reads:   (nothing)
-   writes:  HOW-WE-WORK.md (verbatim) · CONTEXT.md (skeleton) · WORKLOG.md (empty + pointer) · phases/
+   reads:   the repo (to survey observable facts)
+   writes:  HOW-WE-WORK.md (verbatim) · CONTEXT.md (skeleton + observable facts) · WORKLOG.md · phases/
    pointer: Next action ──► /junji plan
 ```
 
@@ -263,7 +265,7 @@ highest-leverage decision you make.
 
 | Verb | In one line | Writes code? | Run it… |
 |------|-------------|:---:|---------|
-| `begin` | scaffold the folder | no | once, at the start |
+| `begin` | scaffold the folder + survey the repo | no | once, at the start |
 | `plan` | think + grill → PLAN.md + the test bar | no | once, after begin |
 | `grill` | sharpen the plan | no | any time |
 | `refine` | plan → ordered phases | no | after plan; again to reshape |
@@ -274,7 +276,7 @@ highest-leverage decision you make.
 
 ### A few rules worth remembering
 
-- **Stages don't collapse.** `begin` decides nothing · `plan`/`grill` think · `refine` shapes · `next`
+- **Stages don't collapse.** `begin` gathers facts (decides nothing) · `plan`/`grill` think · `refine` shapes · `next`
   executes. The `Next action` pointer always tells you where you are.
 - **Markdown is cheap; code is expensive.** Get the plan right *before* `next` ever runs.
 - **The gate is sacred.** Never weaken a test to go green.

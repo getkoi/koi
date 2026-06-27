@@ -29,8 +29,8 @@ use agent_client_protocol::schema::v1::{
     PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
     RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigId, SessionConfigKind,
     SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOptions,
-    SessionConfigValueId, SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
-    TextContent, ToolCallStatus, ToolKind,
+    SessionConfigValueId, SessionId, SessionNotification, SessionUpdate,
+    SetSessionConfigOptionRequest, TextContent, ToolCallStatus, ToolKind,
 };
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::{AcpAgent, Agent, Client, ConnectionTo, LineDirection, Responder};
@@ -95,6 +95,7 @@ impl AgentConnector for NativeAcpConnector {
         let cwd = std::fs::canonicalize(&req.repo).unwrap_or_else(|_| req.repo.clone());
         let prompt = req.prompt.clone();
         let want_model = req.model.clone();
+        let want_effort = req.effort.clone();
         let agent_name = req.agent.clone();
 
         let acc = Arc::new(Mutex::new(Acc::default()));
@@ -136,39 +137,52 @@ impl AgentConnector for NativeAcpConnector {
                     .send_request(NewSessionRequest::new(cwd))
                     .block_task()
                     .await?;
-                let config_options = session.config_options;
+                let mut current_options = session.config_options.unwrap_or_default();
                 let sid = session.session_id;
                 c_acc.lock().unwrap().session_id = Some(sid.to_string());
 
-                // Report the running model, and honor --model *before* prompting —
-                // a model that can't be set halts the phase without spending a turn.
-                let model = model_config(config_options);
-                if let Some(m) = &model {
+                // Report the running model, and honor model + effort *before*
+                // prompting — a value the agent can't set halts the phase without
+                // spending a turn. Effort validates against the post-model options,
+                // since a model switch can change which thought levels are offered.
+                if let Some(m) = select_config(&current_options, SessionConfigOptionCategory::Model)
+                {
                     report_model(&m.current, &c_events, &c_acc);
                 }
-                if let Some(want) = &want_model {
-                    let Some(m) = &model else {
-                        return Err(agent_client_protocol::Error::new(
-                            -32602,
-                            format!("--model {want} requested, but agent `{agent_name}` exposes no model selection over ACP"),
-                        ));
-                    };
-                    if !m.has(want) {
-                        return Err(agent_client_protocol::Error::new(
-                            -32602,
-                            format!("model `{want}` not offered by `{agent_name}`; available: {}", m.available()),
-                        ));
+                if let Some(after) = set_select(
+                    &conn,
+                    &sid,
+                    &current_options,
+                    SessionConfigOptionCategory::Model,
+                    &want_model,
+                    "model",
+                    &agent_name,
+                )
+                .await?
+                {
+                    current_options = after;
+                    if let Some(m) =
+                        select_config(&current_options, SessionConfigOptionCategory::Model)
+                    {
+                        report_model(&m.current, &c_events, &c_acc);
                     }
-                    let resp = conn
-                        .send_request(SetSessionConfigOptionRequest::new(
-                            sid.clone(),
-                            m.config_id.clone(),
-                            SessionConfigValueId::new(want.as_str()),
-                        ))
-                        .block_task()
-                        .await?;
-                    if let Some(after) = model_config(Some(resp.config_options)) {
-                        report_model(&after.current, &c_events, &c_acc);
+                }
+                if let Some(after) = set_select(
+                    &conn,
+                    &sid,
+                    &current_options,
+                    SessionConfigOptionCategory::ThoughtLevel,
+                    &want_effort,
+                    "effort",
+                    &agent_name,
+                )
+                .await?
+                {
+                    if let Some(e) =
+                        select_config(&after, SessionConfigOptionCategory::ThoughtLevel)
+                    {
+                        let _ = c_events
+                            .send(ProgressEvent::Notice(format!("effort: {}", e.current.0)));
                     }
                 }
 
@@ -235,23 +249,24 @@ fn agent_command(agent: &str) -> Result<AcpAgent> {
     }
 }
 
-/// The agent's `Model` session-config option, distilled so the connector can
-/// report the running model and validate `--model` without knowing any model
-/// names — the offered values come from the agent at run time (ADR-0003).
-struct ModelConfig {
+/// A Select-type session-config option for some category (Model, ThoughtLevel, …),
+/// distilled so the connector can report the current value and validate a requested
+/// one without knowing any value names — the offered values come from the agent at
+/// run time (ADR-0003).
+struct SelectConfig {
     config_id: SessionConfigId,
     current: SessionConfigValueId,
-    /// Every value id the agent offers for the model selector.
+    /// Every value id the agent offers for this selector.
     values: Vec<SessionConfigValueId>,
 }
 
-impl ModelConfig {
-    /// Does the agent offer this model id?
+impl SelectConfig {
+    /// Does the agent offer this value?
     fn has(&self, value: &str) -> bool {
         self.values.iter().any(|v| v.0.as_ref() == value)
     }
 
-    /// The offered model ids, comma-joined — for the "not offered" error.
+    /// The offered values, comma-joined — for the "not offered" error.
     fn available(&self) -> String {
         self.values
             .iter()
@@ -261,33 +276,80 @@ impl ModelConfig {
     }
 }
 
-/// Pull the `Model`-category Select option out of a session's config options.
-/// `None` if the agent offers no model selector (then `--model` can't be honored).
-fn model_config(options: Option<Vec<SessionConfigOption>>) -> Option<ModelConfig> {
-    options?.into_iter().find_map(|opt| {
-        if opt.category != Some(SessionConfigOptionCategory::Model) {
+/// Pull the Select option of `category` out of a session's config options. Takes a
+/// slice by reference so several categories (model, effort) can be read from one
+/// list. `None` if the agent offers no selector for that category.
+fn select_config(
+    options: &[SessionConfigOption],
+    category: SessionConfigOptionCategory,
+) -> Option<SelectConfig> {
+    options.iter().find_map(|opt| {
+        if opt.category.as_ref() != Some(&category) {
             return None;
         }
-        let SessionConfigKind::Select(select) = opt.kind else {
+        let SessionConfigKind::Select(select) = &opt.kind else {
             return None;
         };
-        let values = match select.options {
+        let values = match &select.options {
             SessionConfigSelectOptions::Ungrouped(opts) => {
-                opts.into_iter().map(|o| o.value).collect()
+                opts.iter().map(|o| o.value.clone()).collect()
             }
             SessionConfigSelectOptions::Grouped(groups) => groups
-                .into_iter()
-                .flat_map(|g| g.options.into_iter().map(|o| o.value))
+                .iter()
+                .flat_map(|g| g.options.iter().map(|o| o.value.clone()))
                 .collect(),
             // #[non_exhaustive]: an options shape we don't know ⇒ nothing to offer.
             _ => Vec::new(),
         };
-        Some(ModelConfig {
-            config_id: opt.id,
-            current: select.current_value,
+        Some(SelectConfig {
+            config_id: opt.id.clone(),
+            current: select.current_value.clone(),
             values,
         })
     })
+}
+
+/// Set the Select option of `category` to `want` (if any), validating against what
+/// the agent offers and returning the post-set options. A `want` the agent doesn't
+/// offer is a pre-prompt error, so an unhonorable request halts the turn before it
+/// is spent (the same discipline as `--model`, ADR-0003). `label` names the knob in
+/// the error (`model`, `effort`). `Ok(None)` ⇒ nothing requested, nothing changed.
+async fn set_select(
+    conn: &ConnectionTo<Agent>,
+    sid: &SessionId,
+    options: &[SessionConfigOption],
+    category: SessionConfigOptionCategory,
+    want: &Option<String>,
+    label: &str,
+    agent_name: &str,
+) -> Result<Option<Vec<SessionConfigOption>>, agent_client_protocol::Error> {
+    let Some(want) = want else {
+        return Ok(None);
+    };
+    let Some(sc) = select_config(options, category) else {
+        return Err(agent_client_protocol::Error::new(
+            -32602,
+            format!("{label} `{want}` requested, but agent `{agent_name}` exposes no {label} selection over ACP"),
+        ));
+    };
+    if !sc.has(want) {
+        return Err(agent_client_protocol::Error::new(
+            -32602,
+            format!(
+                "{label} `{want}` not offered by `{agent_name}`; available: {}",
+                sc.available()
+            ),
+        ));
+    }
+    let resp = conn
+        .send_request(SetSessionConfigOptionRequest::new(
+            sid.clone(),
+            sc.config_id.clone(),
+            SessionConfigValueId::new(want.as_str()),
+        ))
+        .block_task()
+        .await?;
+    Ok(Some(resp.config_options))
 }
 
 /// Emit the running model as a [`ProgressEvent`] and record it for the summary.
@@ -525,11 +587,11 @@ mod tests {
     }
 
     #[test]
-    fn model_config_reads_current_and_choices() {
+    fn select_config_reads_the_right_category() {
         use agent_client_protocol::schema::v1::SessionConfigSelectOption;
 
         let options = vec![
-            // A Mode selector model_config must ignore (different category).
+            // A Mode selector select_config must ignore when asked for model/effort.
             SessionConfigOption::select(
                 "mode",
                 "Mode",
@@ -537,7 +599,7 @@ mod tests {
                 vec![SessionConfigSelectOption::new("ask", "Ask")],
             )
             .category(SessionConfigOptionCategory::Mode),
-            // The Model selector we read.
+            // The Model selector.
             SessionConfigOption::select(
                 "model",
                 "Model",
@@ -548,16 +610,41 @@ mod tests {
                 ],
             )
             .category(SessionConfigOptionCategory::Model),
+            // The ThoughtLevel (effort) selector.
+            SessionConfigOption::select(
+                "effort",
+                "Thinking",
+                "high",
+                vec![
+                    SessionConfigSelectOption::new("low", "Low"),
+                    SessionConfigSelectOption::new("high", "High"),
+                ],
+            )
+            .category(SessionConfigOptionCategory::ThoughtLevel),
         ];
 
-        let mc = model_config(Some(options)).expect("a Model option");
+        let mc =
+            select_config(&options, SessionConfigOptionCategory::Model).expect("a Model option");
         assert_eq!(mc.current.0.as_ref(), "opus");
         assert!(mc.has("opus") && mc.has("sonnet"));
         assert!(!mc.has("haiku"));
         assert_eq!(mc.available(), "opus, sonnet");
 
-        // No options ⇒ no model config, so --model can't be honored.
-        assert!(model_config(None).is_none());
+        let ec = select_config(&options, SessionConfigOptionCategory::ThoughtLevel)
+            .expect("a ThoughtLevel option");
+        assert_eq!(ec.current.0.as_ref(), "high");
+        assert!(ec.has("low") && ec.has("high") && !ec.has("medium"));
+
+        // A category the agent doesn't offer, and an empty list, both ⇒ None.
+        let model_only = vec![SessionConfigOption::select(
+            "model",
+            "Model",
+            "opus",
+            vec![SessionConfigSelectOption::new("opus", "Opus")],
+        )
+        .category(SessionConfigOptionCategory::Model)];
+        assert!(select_config(&model_only, SessionConfigOptionCategory::ThoughtLevel).is_none());
+        assert!(select_config(&[], SessionConfigOptionCategory::Model).is_none());
     }
 
     // ---- Live smoke tests ----
@@ -617,6 +704,7 @@ mod tests {
             repo: dir,
             agent: agent.to_string(),
             model: model.map(str::to_string),
+            effort: None,
             prompt: "Reply with exactly the word READY and nothing else. \
                      Do not call any tools or edit any files."
                 .to_string(),

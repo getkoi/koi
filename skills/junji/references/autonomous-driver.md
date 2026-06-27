@@ -63,7 +63,7 @@ session id, turns, cost, gate result) so a human can audit the whole unattended 
 
 ## Optional: the anubis self-correction flow
 
-The Rust driver can run each phase as a **3-act flow** (`--anubis`) instead of a single turn. It splits the
+The Rust driver can run each phase as a **3-act flow** (`--flow anubis`) instead of a single turn. It splits the
 `next` protocol across three steps, leaving the on-disk contract (and this safety envelope) unchanged:
 
 1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write `phases/phase-NN-<slug>.md`,

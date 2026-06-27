@@ -1,13 +1,18 @@
-//! junji — thin supervisor that runs a junji project's phases through a
-//! coding agent (over ACP), verifying each on disk.
+//! junji — thin supervisor that runs a junji project's phases through a coding
+//! agent (over ACP), verifying each on disk.
 //!
 //! Three subcommands:
-//!   `init`   — scaffold a bare working folder (`.junji/` + a `CONTEXT.md` stub)
-//!              for the `begin` skill to fill. Creates nothing else.
-//!   `run`    — drive the phases. Defaults to a ratatui TUI; `--headless`
+//!   `init`   — a config **wizard**: write the driver's per-project config
+//!              (`.junji/config.yml`, and `anubis.yml` when the flow is anubis) plus
+//!              a `CONTEXT.md` stub for the `begin` skill to fill (ADR-0007). Lays no
+//!              skeleton — that's `/junji begin`.
+//!   `run`    — drive the phases. Defaults to a ratatui TUI; `--headless` (or no TTY)
 //!              streams plain text instead (for CI / logging).
-//!   `doctor` — preflight the environment (tools, git, working folder, gate,
+//!   `doctor` — preflight the environment (tools, git, working folder, gate, config,
 //!              auth) before spending an agent turn; `--probe` confirms auth live.
+//!
+//! Settings layer flag > `.junji/config.yml` > built-in default (`config::resolve`).
+//! Per-run choices (`--once`, `--headless`, `--allow-gated`) are flags only.
 
 mod anubis_flow;
 mod config;
@@ -24,8 +29,9 @@ mod worklog;
 use acp_connector::{AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use config::{AnubisConfig, RunConfig};
+use config::RunConfig;
 use preflight::Level;
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use supervisor::{Outcome, Supervisor, SupervisorEvent};
 use tokio::sync::mpsc::unbounded_channel;
@@ -39,11 +45,11 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Scaffold a bare working folder (.junji/) for the `begin` skill to fill.
+    /// Config wizard: write .junji/config.yml (+ a CONTEXT stub) for `/junji begin`.
     Init(InitArgs),
     /// Run a junji project's phases through a coding agent.
     Run(RunArgs),
-    /// Check the environment is ready before running (tools, auth, files).
+    /// Check the environment is ready before running (tools, auth, files, config).
     Doctor(DoctorArgs),
 }
 
@@ -52,9 +58,38 @@ struct InitArgs {
     /// Junji working folder to create (default: .junji).
     #[arg(long, default_value = ".junji")]
     working_folder: PathBuf,
+
+    /// Repo the project lives in (for the git-repo hint).
+    #[arg(long, default_value = ".")]
+    repo: PathBuf,
+
+    /// Skip the wizard; write the resolved values silently (CI / scripting). No TTY
+    /// implies this automatically, so an unattended `init` never hangs.
+    #[arg(long)]
+    yes: bool,
+
+    /// Pre-set the agent (claude | cursor) instead of asking.
+    #[arg(long)]
+    agent: Option<String>,
+    /// Pre-set the model (opaque id) instead of asking.
+    #[arg(long)]
+    model: Option<String>,
+    /// Pre-set the effort/reasoning level (opaque) instead of asking.
+    #[arg(long)]
+    effort: Option<String>,
+    /// Pre-set the flow instead of asking.
+    #[arg(long, value_enum)]
+    flow: Option<FlowArg>,
+    /// Pre-set the permission posture instead of asking.
+    #[arg(long, value_enum)]
+    permission: Option<PermissionArg>,
+    /// Pre-set anubis's max iterations (only when flow is anubis).
+    #[arg(long)]
+    anubis_max_iters: Option<u32>,
 }
 
-/// Shared location of a junji project: which repo, which working folder, which agent.
+/// Where a junji project lives. `agent` is optional here so `config.yml` can supply
+/// it; `config::resolve` applies the `claude` default last.
 #[derive(Args, Debug, Clone)]
 struct Target {
     /// Junji working folder (default: .junji).
@@ -65,9 +100,9 @@ struct Target {
     #[arg(long, default_value = ".")]
     repo: PathBuf,
 
-    /// Agent to drive (claude | cursor).
-    #[arg(long, default_value = "claude")]
-    agent: String,
+    /// Agent to drive (claude | cursor). Omit to use config.yml (else claude).
+    #[arg(long)]
+    agent: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -75,12 +110,21 @@ struct RunArgs {
     #[command(flatten)]
     target: Target,
 
-    /// Model the agent should run (opaque id, e.g. `opus`); omit for the agent's default.
+    /// Model the agent should run (opaque id, e.g. `opus`). Overrides config.yml.
     #[arg(long)]
     model: Option<String>,
 
-    /// Proceed through 🔒 gated phases instead of halting at each one — the
-    /// human go-ahead for an unattended run, given once up front.
+    /// Effort/reasoning level (opaque, e.g. `high`). Overrides config.yml.
+    #[arg(long)]
+    effort: Option<String>,
+
+    /// Per-phase flow (single-turn | anubis). Overrides config.yml; the no-config
+    /// fallback is single-turn.
+    #[arg(long, value_enum)]
+    flow: Option<FlowArg>,
+
+    /// Proceed through 🔒 gated phases instead of halting at each one — the human
+    /// go-ahead for an unattended run, given once up front. Launch flag, never config.
     #[arg(long)]
     allow_gated: bool,
 
@@ -88,27 +132,23 @@ struct RunArgs {
     #[arg(long)]
     once: bool,
 
-    /// Stream plain text instead of the TUI.
+    /// Stream plain text instead of the TUI (also implied when stdout isn't a TTY).
     #[arg(long)]
     headless: bool,
 
-    /// How much the agent may do without a human.
-    #[arg(long, value_enum, default_value_t = PermissionArg::ApproveAll)]
-    permission: PermissionArg,
+    /// How much the agent may do without a human. Overrides config.yml.
+    #[arg(long, value_enum)]
+    permission: Option<PermissionArg>,
 
-    /// Use the opt-in 3-act flow per phase: Plan (agent) → Build (anubis
-    /// self-correction loop) → Seal (agent). Off by default.
+    /// Max anubis correction iterations (only when the flow is anubis). Overrides
+    /// anubis.yml.
     #[arg(long)]
-    anubis: bool,
-
-    /// Max anubis correction iterations for the Build act (only with --anubis).
-    #[arg(long, default_value_t = 3)]
-    anubis_max_iters: u32,
+    anubis_max_iters: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum PermissionArg {
-    /// Auto-approve everything (default — unattended autonomy).
+    /// Auto-approve everything (unattended autonomy).
     ApproveAll,
     /// Auto-approve reads; deny writes.
     ApproveReads,
@@ -116,12 +156,37 @@ enum PermissionArg {
     DenyAll,
 }
 
-impl RunArgs {
-    fn permission_mode(&self) -> PermissionMode {
-        match self.permission {
+impl From<PermissionArg> for PermissionMode {
+    fn from(p: PermissionArg) -> Self {
+        match p {
             PermissionArg::ApproveAll => PermissionMode::ApproveAll,
             PermissionArg::ApproveReads => PermissionMode::ApproveReads,
             PermissionArg::DenyAll => PermissionMode::DenyAll,
+        }
+    }
+}
+
+impl From<PermissionArg> for config::PermissionChoice {
+    fn from(p: PermissionArg) -> Self {
+        match p {
+            PermissionArg::ApproveAll => config::PermissionChoice::ApproveAll,
+            PermissionArg::ApproveReads => config::PermissionChoice::ApproveReads,
+            PermissionArg::DenyAll => config::PermissionChoice::DenyAll,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum FlowArg {
+    SingleTurn,
+    Anubis,
+}
+
+impl From<FlowArg> for config::Flow {
+    fn from(f: FlowArg) -> Self {
+        match f {
+            FlowArg::SingleTurn => config::Flow::SingleTurn,
+            FlowArg::Anubis => config::Flow::Anubis,
         }
     }
 }
@@ -139,40 +204,56 @@ struct DoctorArgs {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().command {
-        Command::Init(a) => init::run(&a.working_folder).await,
+        Command::Init(a) => {
+            let opts = init::InitOptions {
+                working_folder: a.working_folder,
+                repo: a.repo,
+                yes: a.yes,
+                agent: a.agent,
+                model: a.model,
+                effort: a.effort,
+                flow: a.flow.map(Into::into),
+                permission: a.permission.map(Into::into),
+                anubis_max_iters: a.anubis_max_iters,
+            };
+            init::run(opts).await
+        }
         Command::Run(a) => {
-            let permission = a.permission_mode();
-            let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
-            let cfg = RunConfig {
+            let headless = a.headless || !std::io::stdout().is_terminal();
+            let cfg = config::resolve(config::Overrides {
                 repo: a.target.repo,
                 working_folder: a.target.working_folder,
                 agent: a.target.agent,
                 model: a.model,
+                effort: a.effort,
+                flow: a.flow.map(Into::into),
+                permission: a.permission.map(Into::into),
+                anubis_max_iters: a.anubis_max_iters,
                 allow_gated: a.allow_gated,
                 run_once: a.once,
-                permission,
-                anubis: a.anubis.then_some(AnubisConfig {
-                    max_iters: a.anubis_max_iters,
-                }),
-            };
-            if a.headless {
+            })?;
+            let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
+            if headless {
                 run_headless(cfg, connector).await
             } else {
                 tui::run(cfg, connector).await
             }
         }
         Command::Doctor(a) => {
-            let cfg = RunConfig {
+            // doctor reads agent/flow from config.yml; its only agent call is
+            // --probe, which approves all regardless of the configured permission.
+            let cfg = config::resolve(config::Overrides {
                 repo: a.target.repo,
                 working_folder: a.target.working_folder,
                 agent: a.target.agent,
                 model: None,
+                effort: None,
+                flow: None,
+                permission: Some(PermissionMode::ApproveAll),
+                anubis_max_iters: None,
                 allow_gated: false,
                 run_once: false,
-                // doctor's only agent call is --probe, which approves all.
-                permission: PermissionMode::ApproveAll,
-                anubis: None,
-            };
+            })?;
             doctor(cfg, a.probe).await
         }
     }

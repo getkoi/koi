@@ -361,7 +361,7 @@
     <p class="sec-k">// cheat sheet</p>
     <h2 class="sec-h">Which verb do I want?</h2>
     <div class="cheat">
-      <div class="crow"><span class="v">begin</span><span class="d">scaffold the folder — no thinking</span><span class="c no">no code</span></div>
+      <div class="crow"><span class="v">begin</span><span class="d">scaffold the folder + survey the repo — no decisions</span><span class="c no">no code</span></div>
       <div class="crow"><span class="v">plan</span><span class="d">think + grill → PLAN.md and the test bar</span><span class="c no">no code</span></div>
       <div class="crow"><span class="v">grill</span><span class="d">sharpen a soft plan, any time</span><span class="c no">no code</span></div>
       <div class="crow"><span class="v">refine</span><span class="d">turn the plan into ordered phases</span><span class="c no">no code</span></div>
@@ -385,11 +385,11 @@
 <script>
 (function(){
   var STEPS=[
-    {verb:"junji init", icon:"⌘", nm:"init", tag:"The folder is born — a bare stub from your CLI.",
-      reads:"—", writes:".junji/ + a CONTEXT stub", then:"/junji begin",
+    {verb:"junji init", icon:"⌘", nm:"init", tag:"A config wizard — writes config.yml from your CLI.",
+      reads:"—", writes:"config.yml (+ a CONTEXT stub)", then:"/junji begin",
       st:{plan:["—","x","absent"],context:["stub","n","present"],how:["—","x","absent"],worklog:["—","x","absent"],phases:["—","x","absent"],spec:["—","x","absent"]}},
-    {verb:"/junji begin", icon:"+", nm:"begin", tag:"Lay down the stable files. Decides nothing — idempotent.",
-      reads:"nothing", writes:"HOW-WE-WORK · CONTEXT skeleton · WORKLOG · phases/", then:"/junji plan",
+    {verb:"/junji begin", icon:"+", nm:"begin", tag:"Lay down the files + survey the repo. Gathers facts, decides nothing.",
+      reads:"the repo", writes:"HOW-WE-WORK · CONTEXT (skeleton + facts) · WORKLOG · phases/", then:"/junji plan",
       st:{plan:["—","x","absent"],context:["skeleton","n","present"],how:["ready","d","present"],worklog:["empty","n","present"],phases:["empty","n","present"],spec:["—","x","absent"]}},
     {verb:"/junji plan", icon:"✦", nm:"plan", tag:"Read the source, reason, grill the assumptions, define the verification bar.",
       reads:"your source doc + the codebase", writes:"PLAN.md, and fills CONTEXT.md", then:"/junji refine",

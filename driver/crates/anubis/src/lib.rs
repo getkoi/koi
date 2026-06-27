@@ -39,6 +39,8 @@ pub struct LoopRequest {
     pub agent: String,
     /// Desired model id (opaque); `None` ⇒ the agent's default.
     pub model: Option<String>,
+    /// Desired effort/reasoning level (opaque); `None` ⇒ the agent's default.
+    pub effort: Option<String>,
     /// The task to converge toward (caller-supplied, opaque to anubis).
     pub spec: String,
     /// Computational checks; authoritative ones gate convergence.
@@ -101,6 +103,7 @@ pub async fn run(
             repo: req.repo.clone(),
             agent: req.agent.clone(),
             model: req.model.clone(),
+            effort: req.effort.clone(),
             prompt,
             permission: PermissionMode::ApproveAll,
         };
@@ -188,6 +191,7 @@ async fn run_judge(
         repo: req.repo.clone(),
         agent: req.agent.clone(),
         model: judge.model.clone().or_else(|| req.model.clone()),
+        effort: req.effort.clone(),
         prompt: judge::judge_prompt(&req.spec),
         permission: PermissionMode::ApproveReads,
     };
@@ -324,6 +328,7 @@ mod tests {
             repo,
             agent: "fake".into(),
             model: None,
+            effort: None,
             spec: "do the task".into(),
             sensors,
             judge,

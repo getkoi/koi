@@ -1,31 +1,60 @@
-//! `junji init` — scaffold a bare working folder so the `begin` skill has
-//! somewhere to land.
+//! `junji init` — an interactive **config wizard** that sets up how the driver runs
+//! a project (ADR-0007).
 //!
-//! This is the *thinnest possible* scaffold: it creates the working folder
-//! (default `.junji/`) and drops a placeholder `CONTEXT.md` whose body just
-//! points the reader back at the junji skill (`/junji begin`). It writes
-//! nothing else — no `WORKLOG.md`, no `phases/`, no gate. The skill's `begin`
-//! verb replaces this stub with the real skeleton.
+//! It writes the driver's per-project config — `.junji/config.yml` and, when the
+//! flow is anubis, `.junji/anubis.yml` — plus a `CONTEXT.md` stub that points the
+//! reader at `/junji begin`. It does **not** lay the markdown skeleton: that stays
+//! the skill's `begin` verb (sourced from the skill's `references/`), which also
+//! surveys the repo. So `init` owns only driver-owned files; the skill owns the
+//! markdown.
 //!
-//! The presence of `CONTEXT.md` *without* a `WORKLOG.md` is exactly the
-//! "init stub" state the skill's dispatch recognizes as "run `begin`".
-//!
-//! Safety — init never destroys existing work. It only ever creates, or
-//! refreshes *its own* stub:
-//!   * a `WORKLOG.md` ⇒ a real, in-flight project → refuse;
-//!   * a `CONTEXT.md` that isn't our stub ⇒ hand-written / `begin`-filled → refuse;
-//!   * otherwise (nothing, or our own stub) → (re)write the stub. Idempotent.
+//! Interaction: a TTY with no `--yes` gets the wizard; `--yes`, explicit flags, or
+//! no TTY (CI) write the resolved values without prompting (ADR-0004 — never hang
+//! unattended). Re-running loads the existing config as the wizard's defaults
+//! (reconfigure); the skeleton (`WORKLOG.md`, a filled `CONTEXT.md`) is never
+//! touched.
 
-use anyhow::{bail, Context, Result};
+use crate::config::{self, Flow, PermissionChoice};
+use anyhow::{Context, Result};
+use inquire::{Confirm, CustomType, InquireError, Select, Text};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
+/// What `init` was asked for: where to write, and any pre-supplied values (flags).
+/// `None` fields fall back to the existing config, then to built-in defaults.
+pub struct InitOptions {
+    pub working_folder: PathBuf,
+    pub repo: PathBuf,
+    /// Skip the wizard; write the resolved values silently (CI / scripting).
+    pub yes: bool,
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub flow: Option<Flow>,
+    pub permission: Option<PermissionChoice>,
+    pub anubis_max_iters: Option<u32>,
+}
+
+/// The fully-resolved settings the wizard confirms and writes.
+#[derive(Debug, Clone)]
+struct Resolved {
+    agent: String,
+    model: Option<String>,
+    effort: Option<String>,
+    flow: Flow,
+    permission: PermissionChoice,
+    anubis_max_iters: u32,
+    anubis_judge: bool,
+}
+
 /// The placeholder written to `.junji/CONTEXT.md`. Its only jobs are to exist
-/// (marking the folder initialized) and to point a reader at `/junji begin`.
-/// `begin` overwrites it with the real CONTEXT skeleton.
+/// (marking the folder initialized) and to point a reader at `/junji begin`, which
+/// replaces it with the real skeleton.
 pub const CONTEXT_STUB: &str = r#"# junji — not scaffolded yet
 
-This folder was created by `junji init`. The real junji files have **not** been
-written yet — this `CONTEXT.md` is a placeholder.
+This folder was created by `junji init`, which wrote the driver's config
+(`config.yml`). The junji *working files* have **not** been written yet — this
+`CONTEXT.md` is a placeholder.
 
 ## Next step
 
@@ -33,8 +62,9 @@ Open this repo in Claude Code and run:
 
     /junji begin
 
-`begin` replaces this stub with the real `CONTEXT.md` skeleton and lays down
-`HOW-WE-WORK.md`, `WORKLOG.md`, and `phases/`. After that the pipeline is:
+`begin` replaces this stub with the real `CONTEXT.md` skeleton, lays down
+`HOW-WE-WORK.md`, `WORKLOG.md`, and `phases/`, and surveys the repo to pre-fill the
+observable parts of `CONTEXT.md` (orientation, file map, toolchain). After that:
 
 - `/junji plan` — turn your RFC/ADR/PRD/idea into `PLAN.md` (reason + grill), and
   pin the verification bar.
@@ -45,64 +75,374 @@ Open this repo in Claude Code and run:
 Full pipeline: `begin → plan → refine → next ↺ → consolidate`.
 "#;
 
-/// Create a bare working folder with a `CONTEXT.md` stub. Idempotent over an
-/// empty folder or our own stub; refuses to touch a real project (`WORKLOG.md`)
-/// or a non-stub `CONTEXT.md`.
-pub async fn run(working_folder: &Path) -> Result<()> {
-    let worklog = working_folder.join("WORKLOG.md");
-    if worklog.is_file() {
-        bail!(
-            "{} already holds a junji project ({} exists) — init won't overwrite it.\n  \
-             Continue with `/junji next`, or see `WORKLOG.md › Next action` for the next verb.",
-            working_folder.display(),
-            worklog.display()
-        );
-    }
+/// Run the wizard (or the non-interactive path) and write the config.
+pub async fn run(opts: InitOptions) -> Result<()> {
+    let working_folder = opts.working_folder.clone();
 
-    let context = working_folder.join("CONTEXT.md");
-    let reinit = match std::fs::read_to_string(&context) {
-        Ok(existing) if existing == CONTEXT_STUB => true, // our own stub — fine to refresh
-        Ok(_) => bail!(
-            "{} already exists and isn't an init stub — refusing to overwrite it.\n  \
-             It looks hand-written or already scaffolded; remove it or run `/junji begin`.",
-            context.display()
-        ),
-        Err(_) => false, // absent (or unreadable) — treat as a fresh init
+    // Existing config becomes the defaults, so a re-run is a reconfigure rather than
+    // a reset. The *wizard* defaults a new project's flow to anubis (ADR-0007); the
+    // binary's no-config fallback stays single-turn (in `config::resolve`).
+    let proj = config::load_project(&working_folder).unwrap_or_default();
+    let anu = config::load_anubis(&working_folder).unwrap_or_default();
+    let defaults = Resolved {
+        agent: opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
+        model: opts.model.or(proj.model),
+        effort: opts.effort.or(proj.effort),
+        flow: opts.flow.or(proj.flow).unwrap_or(Flow::Anubis),
+        permission: opts
+            .permission
+            .or(proj.permission)
+            .unwrap_or(PermissionChoice::ApproveAll),
+        anubis_max_iters: opts.anubis_max_iters.or(anu.max_iters).unwrap_or(3),
+        anubis_judge: anu.judge.unwrap_or(true),
     };
 
-    std::fs::create_dir_all(working_folder)
-        .with_context(|| format!("creating {}", working_folder.display()))?;
-    std::fs::write(&context, CONTEXT_STUB)
-        .with_context(|| format!("writing {}", context.display()))?;
+    let interactive =
+        !opts.yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
 
-    if reinit {
-        println!(
-            "✓ re-initialized {} (stub refreshed)",
-            working_folder.display()
-        );
+    let resolved = if interactive {
+        match wizard(&defaults) {
+            Ok(r) => r,
+            Err(e) => {
+                // A clean Ctrl-C / Esc means "cancel" — not an error.
+                if let Some(ie) = e.downcast_ref::<InquireError>() {
+                    if matches!(
+                        ie,
+                        InquireError::OperationCanceled | InquireError::OperationInterrupted
+                    ) {
+                        println!("\n… init cancelled — nothing written.");
+                        return Ok(());
+                    }
+                }
+                return Err(e);
+            }
+        }
     } else {
-        println!("✓ initialized {}", working_folder.display());
-    }
-    println!("  next: open this repo in Claude Code and run  /junji begin");
+        defaults
+    };
 
-    // `.junji/` is meant to be git-committed durable memory — flag a non-repo softly.
-    if !is_git_repo(working_folder).await {
+    write_config(&working_folder, &resolved)?;
+    write_context_stub_if_absent(&working_folder)?;
+
+    report(&working_folder, &resolved);
+    if !is_git_repo(&opts.repo).await {
         println!("  note: not inside a git repo — `.junji/` is committed durable memory; `git init` first");
     }
     Ok(())
 }
 
+// ── the wizard ──────────────────────────────────────────────────────────────
+
+/// ANSI styling — kept tiny and local; the cockpit uses ratatui, the wizard is a
+/// linear prompt flow (ADR-0007), so a styled banner + inquire is all it needs.
+const BOLD: &str = "\x1b[1m";
+const DIM: &str = "\x1b[2m";
+const CYAN: &str = "\x1b[36m";
+const RESET: &str = "\x1b[0m";
+
+fn banner() {
+    println!();
+    println!("  {CYAN}╭───────────────────────────────────────────────────────────╮{RESET}");
+    println!("  {CYAN}│{RESET}  {BOLD}junji{RESET} — durable memory for long engineering projects   {CYAN}│{RESET}");
+    println!("  {CYAN}│{RESET}  {DIM}the filesystem is memory; the context window is cache{RESET}    {CYAN}│{RESET}");
+    println!("  {CYAN}╰───────────────────────────────────────────────────────────╯{RESET}");
+    println!();
+    println!("  {DIM}pipeline{RESET}  init → begin → plan → refine → next ↺ → consolidate");
+    println!(
+        "  {DIM}you are here{RESET}  {BOLD}init{RESET} — set how the driver runs this project."
+    );
+    println!("  {DIM}begin/plan/… run inside Claude Code via the /junji skill; this just{RESET}");
+    println!("  {DIM}writes .junji/config.yml.{RESET}");
+    println!();
+}
+
+/// The interactive flow. Returns `Err` carrying an `InquireError` if the user
+/// cancels (the caller maps that to a clean exit).
+fn wizard(d: &Resolved) -> Result<Resolved> {
+    banner();
+
+    let agent = Select::new(
+        "Agent — which coding tool should the driver drive?",
+        vec!["claude", "cursor"],
+    )
+    .with_starting_cursor(if d.agent == "cursor" { 1 } else { 0 })
+    .with_help_message(
+        "it does the actual work; authenticated with its own CLI (claude auth login)",
+    )
+    .prompt()?
+    .to_string();
+
+    let model = optional_text(
+        "Model (blank = the agent's default)",
+        d.model.as_deref().unwrap_or(""),
+        "an opaque id the agent offers, e.g. opus — run `junji doctor` to see the menu",
+    )?;
+
+    let effort = optional_text(
+        "Effort / reasoning level (blank = the agent's default)",
+        d.effort.as_deref().unwrap_or(""),
+        "an opaque level the agent offers, e.g. high — a bad value halts pre-turn, listing the menu",
+    )?;
+
+    let flow = {
+        let choice = Select::new(
+            "Flow — how each phase is implemented?",
+            vec![
+                "anubis — 3-act self-correction loop (Plan → Build → Seal)",
+                "single-turn — one agent turn per phase",
+            ],
+        )
+        .with_starting_cursor(match d.flow {
+            Flow::Anubis => 0,
+            Flow::SingleTurn => 1,
+        })
+        .with_help_message(
+            "anubis converges against the gate with an advisory review judge each pass",
+        )
+        .prompt()?;
+        if choice.starts_with("anubis") {
+            Flow::Anubis
+        } else {
+            Flow::SingleTurn
+        }
+    };
+
+    let permission = {
+        let choice = Select::new(
+            "Permission — how much may the agent do unattended?",
+            vec![
+                "approve-all — auto-approve everything (unattended default)",
+                "approve-reads — approve reads, deny writes",
+                "deny-all — a dry run",
+            ],
+        )
+        .with_starting_cursor(match d.permission {
+            PermissionChoice::ApproveAll => 0,
+            PermissionChoice::ApproveReads => 1,
+            PermissionChoice::DenyAll => 2,
+        })
+        .with_help_message("the safety net is the gate + git, not per-action prompts")
+        .prompt()?;
+        if choice.starts_with("approve-reads") {
+            PermissionChoice::ApproveReads
+        } else if choice.starts_with("deny-all") {
+            PermissionChoice::DenyAll
+        } else {
+            PermissionChoice::ApproveAll
+        }
+    };
+
+    // anubis-only tuning (the safe subset; the gate stays authoritative, the judge
+    // advisory — those are junji's contract, not asked here).
+    let (anubis_max_iters, anubis_judge) = if flow == Flow::Anubis {
+        let iters = CustomType::<u32>::new("Anubis: max correction iterations per phase?")
+            .with_default(d.anubis_max_iters)
+            .with_help_message(
+                "the agent gets this many passes to turn the gate green before halting",
+            )
+            .prompt()?;
+        let judge = Confirm::new("Anubis: run the advisory review judge each iteration?")
+            .with_default(d.anubis_judge)
+            .with_help_message(
+                "a read-only reviewer that can request another pass, never bypass the gate",
+            )
+            .prompt()?;
+        (iters, judge)
+    } else {
+        (d.anubis_max_iters, d.anubis_judge)
+    };
+
+    let resolved = Resolved {
+        agent,
+        model,
+        effort,
+        flow,
+        permission,
+        anubis_max_iters,
+        anubis_judge,
+    };
+
+    // Final confirmation — show exactly what lands on disk.
+    println!();
+    print!("{}", summary(&resolved));
+    let ok = Confirm::new("Write this config?")
+        .with_default(true)
+        .prompt()?;
+    if !ok {
+        return Err(InquireError::OperationCanceled.into());
+    }
+    Ok(resolved)
+}
+
+/// A text prompt where empty submission means "unset" (`None`).
+fn optional_text(message: &str, initial: &str, help: &str) -> Result<Option<String>> {
+    let v = Text::new(message)
+        .with_initial_value(initial)
+        .with_help_message(help)
+        .prompt()?;
+    let v = v.trim();
+    Ok(if v.is_empty() {
+        None
+    } else {
+        Some(v.to_string())
+    })
+}
+
+fn summary(r: &Resolved) -> String {
+    let mut s = String::new();
+    s.push_str(&format!("  {DIM}agent{RESET}       {}\n", r.agent));
+    s.push_str(&format!(
+        "  {DIM}model{RESET}       {}\n",
+        r.model.as_deref().unwrap_or("(agent default)")
+    ));
+    s.push_str(&format!(
+        "  {DIM}effort{RESET}      {}\n",
+        r.effort.as_deref().unwrap_or("(agent default)")
+    ));
+    s.push_str(&format!(
+        "  {DIM}flow{RESET}        {}\n",
+        flow_kebab(r.flow)
+    ));
+    s.push_str(&format!(
+        "  {DIM}permission{RESET}  {}\n",
+        perm_kebab(r.permission)
+    ));
+    if r.flow == Flow::Anubis {
+        s.push_str(&format!(
+            "  {DIM}anubis{RESET}      max_iters={}, judge={}\n",
+            r.anubis_max_iters, r.anubis_judge
+        ));
+    }
+    s
+}
+
+// ── writing the files ─────────────────────────────────────────────────────────
+
+fn write_config(working_folder: &Path, r: &Resolved) -> Result<()> {
+    std::fs::create_dir_all(working_folder)
+        .with_context(|| format!("creating {}", working_folder.display()))?;
+
+    let cfg_path = config::project_config_path(working_folder);
+    std::fs::write(&cfg_path, render_config_yml(r))
+        .with_context(|| format!("writing {}", cfg_path.display()))?;
+
+    // anubis.yml is only meaningful when the flow is anubis; leave any existing one
+    // alone otherwise (dormant, not clobbered).
+    if r.flow == Flow::Anubis {
+        let anu_path = config::anubis_config_path(working_folder);
+        std::fs::write(&anu_path, render_anubis_yml(r))
+            .with_context(|| format!("writing {}", anu_path.display()))?;
+    }
+    Ok(())
+}
+
+fn render_config_yml(r: &Resolved) -> String {
+    // Optional fields render as a live key when set, else a commented hint so the
+    // reader sees the knob exists.
+    let model = match &r.model {
+        Some(m) => format!("model: {m}"),
+        None => "# model:                # opaque id, e.g. opus — blank ⇒ agent default".into(),
+    };
+    let effort = match &r.effort {
+        Some(e) => format!("effort: {e}"),
+        None => "# effort:               # opaque level, e.g. high — blank ⇒ agent default".into(),
+    };
+    format!(
+        "# .junji/config.yml — how the junji driver runs this project (ADR-0007).
+# Written by `junji init`; read by `junji run` / `junji doctor`.
+# Precedence: CLI flag > this file > built-in default.
+# Per-run choices (--once, --headless, --allow-gated) are NOT here — they are
+# launch flags, never persisted.
+
+agent: {agent}              # claude | cursor
+{model}
+{effort}
+flow: {flow}                # single-turn | anubis
+permission: {perm}          # approve-all | approve-reads | deny-all
+",
+        agent = r.agent,
+        model = model,
+        effort = effort,
+        flow = flow_kebab(r.flow),
+        perm = perm_kebab(r.permission),
+    )
+}
+
+fn render_anubis_yml(r: &Resolved) -> String {
+    format!(
+        "# .junji/anubis.yml — tuning for the anubis flow (used only when flow: anubis).
+# The gate stays the authoritative sensor and the judge stays advisory — those are
+# junji's contract (ADR-0006), not configurable here.
+
+max_iters: {iters}          # coder iterations to turn the gate green before halting
+judge: {judge}              # run the advisory review judge each iteration
+# judge_model:              # optional — judge on a different model; blank ⇒ reuse model
+# guides:                   # feedforward files the coder reads first
+#   - docs/style.md
+",
+        iters = r.anubis_max_iters,
+        judge = r.anubis_judge,
+    )
+}
+
+/// Write the `CONTEXT.md` stub only if no `CONTEXT.md` exists — never overwrite a
+/// stub the user filled in, or a real skeleton `begin` laid (ADR-0007: `init` never
+/// touches skill-owned markdown).
+fn write_context_stub_if_absent(working_folder: &Path) -> Result<()> {
+    let path = working_folder.join("CONTEXT.md");
+    if path.exists() {
+        return Ok(());
+    }
+    std::fs::write(&path, CONTEXT_STUB).with_context(|| format!("writing {}", path.display()))
+}
+
+fn report(working_folder: &Path, r: &Resolved) {
+    let live = working_folder.join("WORKLOG.md").is_file();
+    if live {
+        println!(
+            "✓ reconfigured {} (config only — the working files were left untouched)",
+            working_folder.display()
+        );
+    } else {
+        println!("✓ initialized {}", working_folder.display());
+    }
+    println!(
+        "  wrote {}{}",
+        config::project_config_path(working_folder).display(),
+        if r.flow == Flow::Anubis {
+            format!(
+                " + {}",
+                config::anubis_config_path(working_folder).display()
+            )
+        } else {
+            String::new()
+        }
+    );
+    if !live {
+        println!("  next: open this repo in Claude Code and run  /junji begin");
+    }
+}
+
+fn flow_kebab(f: Flow) -> &'static str {
+    match f {
+        Flow::SingleTurn => "single-turn",
+        Flow::Anubis => "anubis",
+    }
+}
+
+fn perm_kebab(p: PermissionChoice) -> &'static str {
+    match p {
+        PermissionChoice::ApproveAll => "approve-all",
+        PermissionChoice::ApproveReads => "approve-reads",
+        PermissionChoice::DenyAll => "deny-all",
+    }
+}
+
 /// Best-effort "is the target inside a git work tree?" — a non-fatal hint only.
-/// Checks the working folder's parent (the repo root), falling back to the cwd.
-async fn is_git_repo(working_folder: &Path) -> bool {
-    let dir = working_folder
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
+async fn is_git_repo(repo: &Path) -> bool {
     tokio::process::Command::new("git")
         .args(["rev-parse", "--is-inside-work-tree"])
-        .current_dir(&dir)
+        .current_dir(repo)
         .output()
         .await
         .map(|o| o.status.success())
@@ -113,73 +453,94 @@ async fn is_git_repo(working_folder: &Path) -> bool {
 mod tests {
     use super::*;
 
-    /// A unique temp dir per test (tests share one process, so names must differ).
     fn scratch(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!("junji-init-{}-{tag}", std::process::id()))
     }
 
+    fn opts(working_folder: PathBuf) -> InitOptions {
+        InitOptions {
+            working_folder,
+            repo: PathBuf::from("."),
+            yes: true, // non-interactive: no prompts in tests
+            agent: None,
+            model: None,
+            effort: None,
+            flow: None,
+            permission: None,
+            anubis_max_iters: None,
+        }
+    }
+
     #[tokio::test]
-    async fn creates_stub_in_empty_dir() {
-        let wf = scratch("empty");
+    async fn writes_config_stub_and_anubis_by_default() {
+        let wf = scratch("default");
         let _ = std::fs::remove_dir_all(&wf);
 
-        run(&wf).await.unwrap();
+        run(opts(wf.clone())).await.unwrap();
 
-        let context = std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap();
-        assert_eq!(context, CONTEXT_STUB);
-        assert!(context.contains("/junji begin"));
-        // init writes the stub and nothing else — no WORKLOG yet.
+        let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
+        assert!(cfg.contains("agent: claude"));
+        assert!(cfg.contains("flow: anubis")); // wizard/default flow is anubis
+                                               // anubis flow ⇒ anubis.yml written.
+        assert!(wf.join("anubis.yml").is_file());
+        // the stub is written, but no skeleton (no WORKLOG).
+        let ctx = std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap();
+        assert_eq!(ctx, CONTEXT_STUB);
         assert!(!wf.join("WORKLOG.md").exists());
 
         let _ = std::fs::remove_dir_all(&wf);
     }
 
     #[tokio::test]
-    async fn refuses_when_worklog_present() {
-        let wf = scratch("worklog");
+    async fn single_turn_writes_no_anubis_yml() {
+        let wf = scratch("single");
         let _ = std::fs::remove_dir_all(&wf);
-        std::fs::create_dir_all(&wf).unwrap();
-        std::fs::write(wf.join("WORKLOG.md"), "# real project\n").unwrap();
-        std::fs::write(wf.join("CONTEXT.md"), "ORIGINAL").unwrap();
 
-        assert!(run(&wf).await.is_err());
-        // A real project's CONTEXT.md must be left untouched.
-        assert_eq!(
-            std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap(),
-            "ORIGINAL"
-        );
+        let mut o = opts(wf.clone());
+        o.flow = Some(Flow::SingleTurn);
+        run(o).await.unwrap();
+
+        let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
+        assert!(cfg.contains("flow: single-turn"));
+        assert!(!wf.join("anubis.yml").exists());
 
         let _ = std::fs::remove_dir_all(&wf);
     }
 
     #[tokio::test]
-    async fn refuses_to_clobber_a_non_stub_context() {
-        let wf = scratch("nonstub");
+    async fn never_overwrites_an_existing_context() {
+        let wf = scratch("ctx");
         let _ = std::fs::remove_dir_all(&wf);
         std::fs::create_dir_all(&wf).unwrap();
-        std::fs::write(wf.join("CONTEXT.md"), "# hand-written glossary\n").unwrap();
+        std::fs::write(wf.join("CONTEXT.md"), "# hand-written\n").unwrap();
 
-        assert!(run(&wf).await.is_err());
+        run(opts(wf.clone())).await.unwrap();
+
+        // CONTEXT untouched; config still written.
         assert_eq!(
             std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap(),
-            "# hand-written glossary\n"
+            "# hand-written\n"
         );
+        assert!(wf.join("config.yml").is_file());
 
         let _ = std::fs::remove_dir_all(&wf);
     }
 
     #[tokio::test]
-    async fn is_idempotent_over_its_own_stub() {
-        let wf = scratch("idem");
+    async fn reconfigure_keeps_existing_values_as_defaults() {
+        let wf = scratch("reconf");
         let _ = std::fs::remove_dir_all(&wf);
+        std::fs::create_dir_all(&wf).unwrap();
+        // A live project (WORKLOG present) with a cursor config.
+        std::fs::write(wf.join("WORKLOG.md"), "# live\n").unwrap();
+        std::fs::write(wf.join("config.yml"), "agent: cursor\nflow: single-turn\n").unwrap();
 
-        run(&wf).await.unwrap();
-        // Re-running over our own stub is safe and keeps the stub intact.
-        run(&wf).await.unwrap();
-        assert_eq!(
-            std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap(),
-            CONTEXT_STUB
-        );
+        // Re-run with no overrides: existing values survive (no reset to claude/anubis).
+        run(opts(wf.clone())).await.unwrap();
+
+        let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
+        assert!(cfg.contains("agent: cursor"));
+        assert!(cfg.contains("flow: single-turn"));
 
         let _ = std::fs::remove_dir_all(&wf);
     }
