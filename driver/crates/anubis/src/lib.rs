@@ -12,7 +12,7 @@
 //! another correction, but the judge can never flip a red gate green. Guide
 //! injection (P4) is still a stub.
 
-use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest};
+use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::Result;
 use std::path::Path;
 use std::path::PathBuf;
@@ -33,8 +33,12 @@ pub use verdict::{Budget, Verdict};
 /// the loop stays testable (a fake connector drives the unit tests).
 #[derive(Debug, Clone)]
 pub struct LoopRequest {
-    /// Repo the agent works in (also where `FEEDBACK.md` is written).
+    /// Repo the agent works in — the cwd for coder/judge turns and sensors.
     pub repo: PathBuf,
+    /// Directory the feedback thread (`FEEDBACK.md`) is written to. The coder reads
+    /// it by absolute path, so it need not be `repo`; junji points it at the working
+    /// folder (`.junji/`) so the thread lives with the rest of the project's memory.
+    pub feedback_dir: PathBuf,
     /// Agent to drive (`claude` | `cursor`), passed through to the connector.
     pub agent: String,
     /// Desired model id (opaque); `None` ⇒ the agent's default.
@@ -78,7 +82,7 @@ pub async fn run(
     connector: &dyn AgentConnector,
     events: UnboundedSender<LoopEvent>,
 ) -> Result<Verdict> {
-    let feedback_path = req.repo.join(feedback::FILENAME);
+    let feedback_path = req.feedback_dir.join(feedback::FILENAME);
     feedback::init(&feedback_path)?;
     // Absolute path for the prompt: the agent runs with cwd = repo, which may
     // differ from ours, and the file already exists so canonicalize resolves.
@@ -88,6 +92,10 @@ pub async fn run(
     let mut last: Vec<SensorOutcome> = Vec::new();
     let mut last_judge: Option<JudgeReport> = None;
     let mut ran = 0u32;
+    // Summed across every coder + judge turn, so the verdict carries the run's cost
+    // even when it doesn't converge (junji records it in the ledger).
+    let mut cost_usd: Option<f64> = None;
+    let mut tokens: Option<u64> = None;
 
     for n in 1..=req.budget.max_iters {
         ran = n;
@@ -107,7 +115,9 @@ pub async fn run(
             prompt,
             permission: PermissionMode::ApproveAll,
         };
-        run_turn_forwarding(connector, coder, &events).await?;
+        let coder_summary = run_turn_forwarding(connector, coder, &events).await?;
+        add_cost(&mut cost_usd, coder_summary.cost_usd);
+        add_tokens(&mut tokens, coder_summary.tokens);
 
         // Sense — computational sensors against the tree.
         let mut outcomes = Vec::with_capacity(req.sensors.len());
@@ -119,7 +129,12 @@ pub async fn run(
 
         // Sense — the judge (inferential, read-only), if configured.
         let judge_report = match &req.judge {
-            Some(j) => Some(run_judge(connector, j, &req, &events).await?),
+            Some(j) => {
+                let (report, judge_summary) = run_judge(connector, j, &req, &events).await?;
+                add_cost(&mut cost_usd, judge_summary.cost_usd);
+                add_tokens(&mut tokens, judge_summary.tokens);
+                Some(report)
+            }
             None => None,
         };
 
@@ -129,6 +144,8 @@ pub async fn run(
                 iterations: n,
                 sensors: outcomes,
                 judge: judge_report,
+                cost_usd,
+                tokens,
             });
         }
 
@@ -144,6 +161,8 @@ pub async fn run(
         iterations: ran,
         sensors: last,
         judge: last_judge,
+        cost_usd,
+        tokens,
     })
 }
 
@@ -164,7 +183,7 @@ async fn run_turn_forwarding(
     connector: &dyn AgentConnector,
     turn: TurnRequest,
     events: &UnboundedSender<LoopEvent>,
-) -> Result<()> {
+) -> Result<TurnSummary> {
     let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
     let fwd = {
         let events = events.clone();
@@ -174,9 +193,9 @@ async fn run_turn_forwarding(
             }
         })
     };
-    connector.run_turn(turn, ptx).await?;
+    let summary = connector.run_turn(turn, ptx).await?;
     let _ = fwd.await;
-    Ok(())
+    Ok(summary)
 }
 
 /// Run the read-only judge turn: forward its progress, capture its text, parse the
@@ -186,7 +205,7 @@ async fn run_judge(
     judge: &Judge,
     req: &LoopRequest,
     events: &UnboundedSender<LoopEvent>,
-) -> Result<JudgeReport> {
+) -> Result<(JudgeReport, TurnSummary)> {
     let turn = TurnRequest {
         repo: req.repo.clone(),
         agent: req.agent.clone(),
@@ -209,7 +228,7 @@ async fn run_judge(
             text
         })
     };
-    connector.run_turn(turn, ptx).await?;
+    let summary = connector.run_turn(turn, ptx).await?;
     let text = collector.await.unwrap_or_default();
 
     let report = judge::parse_findings(&text);
@@ -217,7 +236,22 @@ async fn run_judge(
         blocking: report.blocking_count(),
         nits: report.nit_count(),
     });
-    Ok(report)
+    Ok((report, summary))
+}
+
+/// Fold an optional turn cost into a running total. `None` + `None` stays `None`
+/// so "nothing reported" is never recorded as a real `$0`.
+fn add_cost(acc: &mut Option<f64>, v: Option<f64>) {
+    if let Some(x) = v {
+        *acc = Some(acc.unwrap_or(0.0) + x);
+    }
+}
+
+/// Fold an optional token count into a running total.
+fn add_tokens(acc: &mut Option<u64>, v: Option<u64>) {
+    if let Some(x) = v {
+        *acc = Some(acc.unwrap_or(0) + x);
+    }
 }
 
 /// The coder prompt: guides (feedforward) first, then the spec, then a pointer to
@@ -258,6 +292,9 @@ mod tests {
     /// A connector that runs no real agent. Coder turns optionally write a
     /// `marker` file (so a sensor can flip green); judge turns emit a canned JSON
     /// response per call. Coder vs judge is told apart by the prompt.
+    const COST_PER_TURN: f64 = 0.01;
+    const TOK_PER_TURN: u64 = 100;
+
     struct FakeConnector {
         coder_calls: Arc<AtomicU32>,
         judge_calls: Arc<AtomicU32>,
@@ -287,7 +324,11 @@ mod tests {
                     std::fs::write(req.repo.join("marker"), "ok")?;
                 }
             }
-            Ok(TurnSummary::default())
+            Ok(TurnSummary {
+                cost_usd: Some(COST_PER_TURN),
+                tokens: Some(TOK_PER_TURN),
+                ..Default::default()
+            })
         }
     }
 
@@ -325,6 +366,7 @@ mod tests {
         judge: Option<Judge>,
     ) -> LoopRequest {
         LoopRequest {
+            feedback_dir: repo.clone(),
             repo,
             agent: "fake".into(),
             model: None,
@@ -382,6 +424,21 @@ mod tests {
         let fb = read_feedback(dir.path());
         assert!(fb.contains("## Iteration 1"));
         assert!(fb.contains("## Iteration 2"));
+    }
+
+    #[tokio::test]
+    async fn verdict_aggregates_cost_and_tokens_across_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        // Sensor never green, no judge → exactly one coder turn per iteration.
+        let req = request(dir.path().to_path_buf(), vec![comp("false", true)], 3, None);
+        let v = run(req, &fake(None, vec![]), tx).await.unwrap();
+        let _ = h.await;
+
+        assert_eq!(v.iterations, 3);
+        // 3 coder turns, each reporting TOK_PER_TURN — exact, so no float compare.
+        assert_eq!(v.tokens, Some(3 * TOK_PER_TURN));
+        assert!(v.cost_usd.is_some());
     }
 
     #[tokio::test]

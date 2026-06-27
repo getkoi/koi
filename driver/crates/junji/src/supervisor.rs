@@ -14,7 +14,7 @@
 use crate::config::RunConfig;
 use crate::domain::RunRecord;
 use crate::{anubis_flow, gate, ledger, vcs, worklog};
-use acp_connector::{AgentConnector, ProgressEvent, TurnRequest};
+use acp_connector::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::Result;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
@@ -105,6 +105,16 @@ impl Supervisor {
             return Ok(StepResult::GatedPending { id: next.id });
         }
 
+        // The gate is the authoritative sensor and a precondition for every phase:
+        // when its script is absent `bash` exits 127, the gate fails closed, and no
+        // agent turn can make it green — the coder cannot infer the project's
+        // verification bar. Halt before spending a turn (and, under `flow: anubis`,
+        // before the Build loop burns its whole budget logging exit-127 each pass)
+        // rather than discovering it after. Mirrors `doctor`'s gate check.
+        if let Some(reason) = missing_gate_halt(&self.cfg) {
+            return Ok(StepResult::Halt(reason));
+        }
+
         let head_before = vcs::head(&self.cfg.repo).await?;
         let _ = tx.send(SupervisorEvent::PhaseStarted {
             id: next.id.clone(),
@@ -115,8 +125,26 @@ impl Supervisor {
         let summary = if let Some(anubis) = &self.cfg.anubis {
             match anubis_flow::run(&self.cfg, self.connector.as_ref(), &next, anubis, tx).await? {
                 anubis_flow::ActsOutcome::Sealed(summary) => summary,
-                anubis_flow::ActsOutcome::BuildHalted(reason) => {
-                    return Ok(StepResult::Halt(reason))
+                anubis_flow::ActsOutcome::BuildHalted { reason, summary } => {
+                    // Record what the non-converging build spent before halting. This
+                    // path returns before the ledger append below, so without it the
+                    // cost (often several turns) would vanish. The contract is broken
+                    // by definition — not advanced, no commit, gate not green — and
+                    // re-running the gate here would only repeat anubis's own sense.
+                    let after = worklog::parse(&self.cfg.worklog_path())?;
+                    let advanced = worklog::is_done(&after, &next.id);
+                    let head_after = vcs::head(&self.cfg.repo).await?;
+                    let commit_made = head_after != head_before;
+                    self.append_ledger(
+                        &next.id,
+                        &summary,
+                        false,
+                        advanced,
+                        commit_made,
+                        head_before,
+                        head_after,
+                    )?;
+                    return Ok(StepResult::Halt(reason));
                 }
             }
         } else {
@@ -157,22 +185,14 @@ impl Supervisor {
         let commit_made = head_after != head_before;
         let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
 
-        ledger::append(
-            &self.cfg.ledger_path(),
-            &RunRecord {
-                phase: next.id.clone(),
-                agent: self.cfg.agent.clone(),
-                model: summary.model.clone(),
-                session_id: summary.session_id.clone(),
-                tokens: summary.tokens,
-                cost_usd: summary.cost_usd,
-                gate_passed: gate_outcome.passed,
-                advanced,
-                commit_made,
-                head_before,
-                head_after,
-                ended_at_unix: ledger::now_unix(),
-            },
+        self.append_ledger(
+            &next.id,
+            &summary,
+            gate_outcome.passed,
+            advanced,
+            commit_made,
+            head_before,
+            head_after,
         )?;
 
         let _ = tx.send(SupervisorEvent::PhaseVerified {
@@ -240,6 +260,39 @@ impl Supervisor {
         }
 
         Ok(StepResult::Advanced(next.id))
+    }
+
+    /// Append one phase's ledger row — the durable audit line (cost, tokens, gate,
+    /// commit). Called from both the normal verify path and the anubis build-halt
+    /// path, so a halted phase's cost is recorded too, never silently dropped.
+    #[allow(clippy::too_many_arguments)]
+    fn append_ledger(
+        &self,
+        phase_id: &str,
+        summary: &TurnSummary,
+        gate_passed: bool,
+        advanced: bool,
+        commit_made: bool,
+        head_before: Option<String>,
+        head_after: Option<String>,
+    ) -> Result<()> {
+        ledger::append(
+            &self.cfg.ledger_path(),
+            &RunRecord {
+                phase: phase_id.to_string(),
+                agent: self.cfg.agent.clone(),
+                model: summary.model.clone(),
+                session_id: summary.session_id.clone(),
+                tokens: summary.tokens,
+                cost_usd: summary.cost_usd,
+                gate_passed,
+                advanced,
+                commit_made,
+                head_before,
+                head_after,
+                ended_at_unix: ledger::now_unix(),
+            },
+        )
     }
 
     /// Headless runner. Loops until a halt/complete condition; with `--once`
@@ -340,6 +393,22 @@ impl Supervisor {
     }
 }
 
+/// Precondition for running any phase: the gate script must exist. It's the
+/// authoritative sensor (the verification bar — commands that exit 0 ⇒ pass) and
+/// fails closed when absent, so no phase could pass anyway. Returns the halt
+/// reason when it's missing, else `None`.
+fn missing_gate_halt(cfg: &RunConfig) -> Option<String> {
+    let gate = cfg.gate_script();
+    (!gate.is_file()).then(|| {
+        format!(
+            "no gate script at {} — create it before running: it's the verification bar \
+             (the commands that must all exit 0 ⇒ pass) and the authoritative check every phase \
+             must clear. Absent, it fails closed: no phase can pass and no agent turn can infer it.",
+            gate.display()
+        )
+    })
+}
+
 /// The actionable next step once every phase is done. `consolidate` is now
 /// destructive (it removes the working folder), so we surface the command for a
 /// human instead of auto-running it.
@@ -362,4 +431,43 @@ fn ledger_rel_to_repo(cfg: &RunConfig) -> Option<String> {
         .strip_prefix(&repo)
         .ok()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use acp_connector::PermissionMode;
+    use std::path::PathBuf;
+
+    fn cfg_with_working_folder(working_folder: PathBuf) -> RunConfig {
+        RunConfig {
+            repo: PathBuf::from("."),
+            working_folder,
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            allow_gated: false,
+            run_once: false,
+            permission: PermissionMode::default(),
+            anubis: None,
+        }
+    }
+
+    #[test]
+    fn missing_gate_halts_with_actionable_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        // No gate.sh in the working folder — every phase must halt before a turn.
+        let reason = missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf()))
+            .expect("a missing gate must halt the run");
+        assert!(reason.contains("no gate script"));
+        assert!(reason.contains("gate.sh"));
+        assert!(reason.contains("exit 0"));
+    }
+
+    #[test]
+    fn present_gate_does_not_halt() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("gate.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+        assert!(missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf())).is_none());
+    }
 }

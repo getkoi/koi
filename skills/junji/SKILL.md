@@ -42,6 +42,7 @@ spawn a fresh process per phase (see "Autonomous driver" below).
 .junji/
   PLAN.md          STRATEGY — problem, approach, reasoning, decisions+rationale, success criteria (north-star)
   CONTEXT.md       STABLE — orientation, locked decisions (fact-form), verification bar, file map, overrides
+  gate.sh          EXECUTABLE — the verification bar in runnable form (plan writes it; the driver/next run it)
   HOW-WE-WORK.md   STABLE — the per-phase protocol a fresh window follows (copied verbatim by begin)
   WORKLOG.md       LIVING — Next-action pointer + phase list + status + "Carry-forward decisions"; compacted
   phases/          APPEND — one plan per phase (phase-00-*.md, …), gains an Outcome section on completion
@@ -52,8 +53,10 @@ spawn a fresh process per phase (see "Autonomous driver" below).
 removes `.junji/`.
 
 The optional `junji` CLI also keeps **driver-owned** files here — `config.yml`/`anubis.yml` (written by
-`junji init`; agent, model, effort, flow, permission), plus `gate.sh` and `ledger.jsonl`. The skill never
-reads or writes those; `begin` leaves them untouched and `consolidate` removes them with everything else.
+`junji init`; agent, model, effort, flow, permission) and `ledger.jsonl` (the run audit log). The skill never
+reads or writes those. `gate.sh` is the exception: it is **skill-authored** — `plan` writes it from
+CONTEXT.md › Verification bar (the driver and `next` only *run* it). `consolidate` removes all of these with
+everything else.
 
 **PLAN.md vs CONTEXT.md.** PLAN is the *strategy* (the why and the argument, written for a human); CONTEXT is
 the *execution contract* (the binding facts a fresh window obeys). A locked decision lives in both — the
@@ -136,7 +139,8 @@ pass. **This is where the load-bearing decisions are made.** Writes `PLAN.md` an
    automatable gate that proves a phase is correct (see CONTEXT template › Verification bar). It must be
    commands that exit 0, never a judgment call. Strongly prefer a **differential or golden-output oracle**
    (run the new thing against the source of truth and diff). If one doesn't exist yet, note that `refine`
-   must make *building it* the first phase.
+   must make *building it* the first phase. You'll record this bar in two synced places at step 7: as prose
+   in `CONTEXT.md › Verification bar`, and as the executable `.junji/gate.sh` the driver and `next` run.
 5. **Pin the deliverable spec model.** Decide what `consolidate` will produce. Detect the host repo's native
    convention — scan `specs/`, `docs/`, `rfcs/`, `adr/` for a house format, and check for an authoring skill
    (`specification`, `rfc-writer`, `prd-writer`). Propose the detected model to the user; if there's none,
@@ -145,11 +149,16 @@ pass. **This is where the load-bearing decisions are made.** Writes `PLAN.md` an
    reproduces it deterministically.
 6. **Write `PLAN.md`** from `references/PLAN.template.md`: problem/request, chosen approach, reasoning &
    alternatives, key decisions **with rationale**, success criteria. This is the human north-star.
-7. **Promote into `CONTEXT.md`.** Fill the skeleton `begin` left: the one-line orientation, locked decisions
-   (terse fact-form), verification bar, file map, deliverable spec model, standing overrides, code style.
-   CONTEXT is now self-sufficient for execution — a `next` window never needs to open `PLAN.md`.
-8. **Advance the pointer & stop.** Set `WORKLOG.md › Next action` to `/junji refine`. Report the plan and the
-   verification bar. **Do not decompose into phases — that's `refine`.**
+7. **Promote into `CONTEXT.md`, and materialize the gate.** Fill the skeleton `begin` left: the one-line
+   orientation, locked decisions (terse fact-form), verification bar, file map, deliverable spec model,
+   standing overrides, code style. CONTEXT is now self-sufficient for execution — a `next` window never needs
+   to open `PLAN.md`. Then write the bar in runnable form to `.junji/gate.sh` from
+   `references/gate.template.sh` — replace each `<placeholder>` with the real command (`exit 0 ⇒ pass`) and
+   `chmod +x` it. **`CONTEXT.md › Verification bar` and `gate.sh` must stay in lockstep** — they are the same
+   bar in two forms, and the driver runs the script.
+8. **Advance the pointer & stop.** Set `WORKLOG.md › Next action` to `/junji refine`. Report the plan, the
+   verification bar, and that `.junji/gate.sh` is written and executable. **Do not decompose into phases —
+   that's `refine`.**
 
 ---
 
@@ -169,7 +178,8 @@ feels soft, scope is fuzzy, or terminology is drifting. Adapted from the `grill-
   between concepts.
 - **Crystallize as you go.** When a decision settles, write its rationale into `PLAN.md › Key decisions` and
   promote the binding fact into `CONTEXT.md › Locked decisions` right then — don't batch. If it reframes a
-  goal, also record the directive under CONTEXT › Standing overrides.
+  goal, also record the directive under CONTEXT › Standing overrides. If it changes the verification bar,
+  update `.junji/gate.sh` in the same breath — the script and `CONTEXT.md › Verification bar` move together.
 
 `grill` doesn't move the `Next action` pointer — it sharpens whatever stage you're already in.
 
@@ -185,6 +195,8 @@ Two modes, one verb. Re-plan without touching code.
 2. Break the work into phases — one phase = one coherent, **independently-verifiable** unit. Order so each
    phase depends only on earlier ones; note `depends_on` where it isn't obvious.
 3. If `CONTEXT › Verification bar` names an oracle that doesn't exist yet, make **building it phase 0**.
+   (`gate.sh` may already invoke that oracle — it just fails closed, holding the gate red, until phase 0
+   builds it.)
 4. Flag any irreversible/terminal phase `🔒 gated`.
 5. Set `WORKLOG.md › Next action` to `/junji next`.
 
@@ -216,8 +228,9 @@ next task"; an autonomous driver calls this in a loop.
    Fill "Goal & scope" with an explicit **Explicitly out** list — that list is what stops scope creep.
 4. **Implement.** On the project's fixed branch (from CONTEXT › Standing overrides), scoped strictly to this
    phase. Resist adjacent improvements — record them as follow-ups in the phase plan.
-5. **Verify.** Run the full gate from `CONTEXT.md › Verification bar`. Every command exits 0, including the
-   differential/correctness oracle. **Never weaken a gate to pass** — fix the root cause or halt.
+5. **Verify.** Run the full gate — `bash .junji/gate.sh` (the runnable form of `CONTEXT.md › Verification
+   bar`; keep the two in sync). Every command exits 0, including the differential/correctness oracle.
+   **Never weaken a gate to pass** — fix the root cause or halt.
 6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move any decision or discovered
    fact later phases depend on into **"Carry-forward decisions"** (environment gotchas, chosen
    versions/APIs, architectural asymmetries). Trim the finished phase; keep the next one detailed. Add an
@@ -254,8 +267,8 @@ archaeology now, not the working tree.
 4. **Write to the model's home** — the location + filename from CONTEXT › Deliverable spec model (the
    repo's native spec home if it has one, else `specs/`), **named for what was delivered, never
    `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
-5. **Collapse the folder.** `git add` the new spec, then `git rm -r .junji/` (PLAN, CONTEXT, HOW-WE-WORK,
-   WORKLOG, phases, and any driver-owned `config.yml`/`anubis.yml`/`gate.sh`/`ledger.jsonl` — all of it,
+5. **Collapse the folder.** `git add` the new spec, then `git rm -r .junji/` (PLAN, CONTEXT, `gate.sh`,
+   HOW-WE-WORK, WORKLOG, phases, and any driver-owned `config.yml`/`anubis.yml`/`ledger.jsonl` — all of it,
    including the `Next action` pointer) in a **single commit**. The deliverable is the only survivor in the
    working tree.
 6. **Report** the new file's path and confirm the working folder was collapsed into it.
