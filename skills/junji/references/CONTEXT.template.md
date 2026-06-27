@@ -22,7 +22,9 @@ relitigate. Their rationale lives in `PLAN.md › Key decisions`; CONTEXT wins f
 
 ## Verification bar (load-bearing — this is how "done" is decided)
 
-"Done" is commands that exit 0, never a judgment call. Run all of these in step 5 of every phase.
+"Done" is commands that exit 0, never a judgment call. Run all of these in step 5 of every phase. `plan`
+also materializes this bar as `.junji/gate.sh` (the runnable form the driver and `next` execute) — keep the
+two in lockstep.
 
 - **Language gates:** `<formatter --check>`, `<linter -D warnings>`, `<unit tests>`.
 - **Correctness oracle (the crown jewel):** `<command that proves the new output equals the source of

@@ -58,7 +58,8 @@ get wrong, easy to redo.
 
 ## 3. The working folder, and how it fills up
 
-`.junji/` lives at the repo root, **committed to git** (it's memory, not scratch). Five things live in it:
+`.junji/` lives at the repo root, **committed to git** (it's memory, not scratch). Five core memory files
+live in it (plus `gate.sh` — the verification bar in runnable form, which `plan` writes and the driver runs):
 
 | File | Role | Changes? |
 |------|------|----------|
@@ -146,7 +147,7 @@ promotes the load-bearing facts into `CONTEXT.md`, including the single most imp
        "In-memory or streaming?"                          → in-memory (configs are tiny)
        verification bar  →  run python pyconfig + rust pyconfig over 400 sample .toml files, diff the JSON
    reads:   the source doc + a skim of the codebase
-   writes:  PLAN.md (full) · CONTEXT.md (filled)
+   writes:  PLAN.md (full) · CONTEXT.md (filled) · gate.sh (the bar, made runnable)
    pointer: Next action ──► /junji refine
 ```
 
