@@ -1,11 +1,15 @@
 # How we work on <project>
 
 This file lets a fresh context window act correctly on a single instruction: **"do the next task."**
-It is **stable** — copied verbatim at bootstrap and not edited per phase. Project-specific facts live in
-`CONTEXT.md`; the living position lives in `WORKLOG.md`.
+It is **stable** — copied verbatim by `begin` and not edited per phase. Project-specific facts live in
+`CONTEXT.md`; the living position (and the current `Next action`) lives in `WORKLOG.md`.
 
 > The filesystem is the durable memory. The context window is a disposable cache.
 > Write every decision, plan, and learning to this folder *before* the window ends.
+
+This file governs the **execution** loop. Getting here is `begin` (scaffold) → `plan` (write `PLAN.md`,
+define the verification bar) → `refine` (decompose `PLAN.md` into the phase list below); from then on every
+"do the next task" runs `next`.
 
 ## On "do the next task" (= `/junji next`)
 
@@ -23,7 +27,8 @@ It is **stable** — copied verbatim at bootstrap and not edited per phase. Proj
    correctness/differential oracle. Never weaken a gate to pass — fix the root cause or halt.
 6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move anything later phases depend
    on into "Carry-forward decisions". Trim the finished phase; keep the next detailed. Add an **Outcome**
-   section to the phase plan. (When run unattended, make carry-forward + Outcome fatter and self-contained.)
+   section to the phase plan. Update `Next action` (`/junji next` while `⬜` phases remain, else
+   `/junji consolidate`). (When run unattended, make carry-forward + Outcome fatter and self-contained.)
 7. **Commit.** Conventional commit, honoring CONTEXT › Standing overrides. Open/update the phase PR if that
    is the project's flow.
 

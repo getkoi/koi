@@ -9,6 +9,10 @@ This works because of the central insight: a fresh process *is* a clean context 
 to compact between phases — state transfers through `.junji/`, not through a resumed
 conversation. So the driver only has to *spawn*, then *verify the contract held*.
 
+**Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran
+`begin` → `plan` → `refine`, so `.junji/` exists with a populated phase list. The driver only loops `next`
+and finishes with `consolidate` — it never plans or grills.
+
 ## The loop
 
 1. Parse `WORKLOG.md`; find the first `⬜` phase. None left → go to step 4.
@@ -38,9 +42,9 @@ conversation. So the driver only has to *spawn*, then *verify the contract held*
 
 The supervisor never decides *what the code should be* — it only checks that the same objective gate a
 human would check (**phase marked done + commit exists + gate green**) passed on disk. The
-differential/correctness oracle defined at `bootstrap` is doing the real quality assurance; the driver
-just refuses to advance until it's green. That is why defining a strong verification oracle at bootstrap
-time is the single highest-leverage decision for unattended runs.
+differential/correctness oracle defined in `plan` is doing the real quality assurance; the driver
+just refuses to advance until it's green. That is why defining a strong verification oracle in `plan`
+is the single highest-leverage decision for unattended runs.
 
 ### Safety envelope (halt conditions)
 

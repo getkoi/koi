@@ -1,7 +1,10 @@
 # <project> worklog
 
-See `CONTEXT.md` (what/why/decisions/verification bar) and `HOW-WE-WORK.md` (the "do the next task"
-protocol). **Living document — compacted as phases complete.**
+**Next action:** `<the entry verb a fresh/headless window runs next — advanced by each verb as the project
+moves: /junji plan → /junji refine → /junji next … → /junji consolidate>`
+
+See `CONTEXT.md` (orientation/decisions/verification bar), `PLAN.md` (the strategy), and `HOW-WE-WORK.md`
+(the "do the next task" protocol). **Living document — compacted as phases complete.**
 
 Status: `⬜ pending` · `🟡 in progress` · `✅ done (compacted)`. A phase that must not auto-run (destructive,
 irreversible, or needs a human decision) is flagged `🔒 gated`.
@@ -17,12 +20,13 @@ fresh window inherits. Examples of what belongs here:_
 - _Chosen versions / crates / library API quirks._
 - _Standing overrides (also mirrored in CONTEXT)._
 
-_(empty at bootstrap)_
+_(empty at begin)_
 
 ## Tasks
 
-> Replace the examples below with the real, ordered phase list. One phase = one coherent,
-> independently-verifiable unit of work. Order so each phase depends only on earlier ones.
+> Empty after `begin`. `refine` decomposes `PLAN.md` into the real, ordered phase list here — one phase =
+> one coherent, independently-verifiable unit of work, ordered so each depends only on earlier ones. The
+> examples below show the shape `refine` produces.
 
 ### ⬜ P0 — <Build the verification oracle> _(if one doesn't exist yet)_
 <What it does + the source files to read. Often the first phase: stand up the differential/golden harness

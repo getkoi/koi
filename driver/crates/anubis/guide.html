@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>anubis — an interactive guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#0a0a0d; --bg-2:#0e0e14; --card:#15141c; --card-2:#1a1924;
+    --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.16);
+    --ink:#ECEAF2; --dim:#A6A4B5; --faint:#6c6a7c;
+    --accent:#8E7BF6; --accent-soft:rgba(142,123,246,.15); --accent-ink:#CFC6FF;
+    --teal:#4FD6A6; --teal-soft:rgba(79,214,166,.14);
+    --amber:#E9B44C; --amber-soft:rgba(233,180,76,.15);
+    --red:#F0716A; --red-soft:rgba(240,113,106,.15);
+    --radius:14px; --maxw:1080px;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 12px 40px -16px rgba(0,0,0,.6);
+    --glow:0 0 0 1px var(--accent-soft), 0 0 34px -6px rgba(142,123,246,.5);
+    --font:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+    --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  }
+  html[data-theme="light"]{
+    --bg:#F5F4F8; --bg-2:#FFFFFF; --card:#FFFFFF; --card-2:#FAFAFE;
+    --line:rgba(0,0,0,.09); --line-2:rgba(0,0,0,.17);
+    --ink:#1A1A22; --dim:#56546A; --faint:#8a889c;
+    --accent:#5B45D6; --accent-soft:rgba(91,69,214,.10); --accent-ink:#2e1f78;
+    --teal:#11936B; --teal-soft:rgba(17,147,107,.12);
+    --amber:#B8801E; --amber-soft:rgba(184,128,30,.14);
+    --red:#D33A30; --red-soft:rgba(211,58,48,.12);
+    --shadow:0 1px 2px rgba(0,0,0,.05), 0 14px 40px -22px rgba(0,0,0,.25);
+    --glow:0 0 0 1px var(--accent-soft), 0 8px 30px -10px rgba(91,69,214,.30);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink); font-family:var(--font);
+    font-size:17px; line-height:1.7; -webkit-font-smoothing:antialiased; letter-spacing:-.01em;
+    transition:background .4s ease, color .4s ease;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+    background:
+      radial-gradient(680px 380px at 80% -8%, var(--accent-soft), transparent 70%),
+      radial-gradient(520px 320px at 6% 2%, var(--teal-soft), transparent 72%);
+  }
+  .wrap{position:relative; z-index:1; max-width:var(--maxw); margin:0 auto; padding:0 24px}
+  a{color:inherit}
+  code,.mono{font-family:var(--mono); font-size:.92em}
+
+  header{
+    position:sticky; top:0; z-index:50; backdrop-filter:blur(14px);
+    background:color-mix(in srgb, var(--bg) 72%, transparent); border-bottom:1px solid var(--line);
+  }
+  .nav{display:flex; align-items:center; justify-content:space-between; height:62px}
+  .brand{display:flex; align-items:baseline; gap:10px; font-weight:600; letter-spacing:-.02em; font-size:20px}
+  .brand .gl{font-size:16px; color:var(--accent); font-weight:500}
+  .brand .dim{color:var(--faint); font-weight:400; font-size:13px; letter-spacing:0}
+  .toggle{display:inline-flex; align-items:center; gap:8px; cursor:pointer; background:var(--card); border:1px solid var(--line); color:var(--dim); padding:8px 13px; border-radius:99px; font:inherit; font-size:13px; transition:.2s}
+  .toggle:hover{border-color:var(--line-2); color:var(--ink)}
+
+  .hero{padding:84px 0 54px; text-align:center}
+  .eyebrow{display:inline-flex; align-items:center; gap:8px; font-family:var(--mono); font-size:12.5px; color:var(--accent); background:var(--accent-soft); border:1px solid var(--accent-soft); padding:6px 14px; border-radius:99px; letter-spacing:.02em; margin-bottom:26px}
+  .hero h1{font-size:clamp(34px,6vw,60px); line-height:1.05; font-weight:600; letter-spacing:-.035em; margin:0 auto 22px; max-width:15ch}
+  .hero h1 em{font-style:normal; color:var(--accent)}
+  .lede{font-size:clamp(17px,2.1vw,21px); color:var(--dim); max-width:62ch; margin:0 auto 14px}
+  .principle{font-family:var(--mono); font-size:14px; color:var(--faint); margin-top:30px; padding-top:26px; border-top:1px solid var(--line); max-width:58ch; margin-left:auto; margin-right:auto}
+  .principle b{color:var(--ink); font-weight:500}
+
+  section{padding:52px 0; position:relative}
+  .sec-k{font-family:var(--mono); font-size:13px; color:var(--accent); letter-spacing:.04em; margin:0 0 10px}
+  .sec-h{font-size:clamp(24px,3.4vw,34px); font-weight:600; letter-spacing:-.03em; margin:0 0 16px; line-height:1.12}
+  .sec-p{color:var(--dim); max-width:64ch; margin:0 0 28px; font-size:17px}
+  .reveal{opacity:0; transform:translateY(18px); transition:opacity .7s cubic-bezier(.2,.7,.2,1), transform .7s cubic-bezier(.2,.7,.2,1)}
+  .reveal.in{opacity:1; transform:none}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:24px; box-shadow:var(--shadow)}
+
+  /* io */
+  .io{display:grid; grid-template-columns:1fr auto 1fr; gap:18px; align-items:center}
+  .io .arrow{font-family:var(--mono); color:var(--accent); font-size:22px; text-align:center}
+  .io .lbl{font-family:var(--mono); font-size:12.5px; color:var(--accent); margin-bottom:10px}
+  .io .row{font-family:var(--mono); font-size:13.5px; color:var(--dim); line-height:1.95}
+  .io .row b{color:var(--ink); font-weight:500}
+  .io .note{text-align:center; color:var(--faint); font-size:13.5px; margin-top:18px; font-family:var(--mono)}
+
+  /* simulator */
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px}
+  .chip{font:inherit; font-size:13.5px; cursor:pointer; background:var(--card); border:1px solid var(--line); color:var(--dim); padding:8px 14px; border-radius:99px; transition:.2s}
+  .chip:hover{border-color:var(--line-2); color:var(--ink)}
+  .chip[aria-pressed="true"]{background:var(--accent-soft); border-color:var(--accent); color:var(--accent)}
+  .controls{display:flex; align-items:center; gap:10px; margin-bottom:18px}
+  .btn{display:inline-flex; align-items:center; gap:7px; background:var(--card); border:1px solid var(--line); color:var(--ink); padding:9px 15px; border-radius:99px; font:inherit; font-size:14px; cursor:pointer; transition:.2s}
+  .btn:hover{border-color:var(--line-2); background:var(--card-2)}
+  .btn:active{transform:scale(.97)}
+  .btn:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  .btn[disabled]{opacity:.4; cursor:not-allowed}
+  .iter{margin-left:auto; font-family:var(--mono); font-size:13.5px; color:var(--dim)}
+  .iter b{color:var(--accent); font-weight:500}
+
+  .sim{display:grid; grid-template-columns:1fr 1fr; gap:18px}
+  .dots{display:flex; gap:8px; margin-bottom:20px}
+  .pdot{flex:1; height:6px; border-radius:99px; background:var(--card-2); border:1px solid var(--line); transition:.35s}
+  .pdot[data-r="pass"]{background:var(--teal); border-color:transparent}
+  .pdot[data-r="fail"]{background:var(--red); border-color:transparent}
+  .pdot[data-r="veto"]{background:var(--amber); border-color:transparent}
+  .pdot[data-r="cur"]{background:var(--accent); border-color:transparent}
+  .srow{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 0; border-top:1px solid var(--line)}
+  .srow:first-of-type{border-top:0}
+  .srow .nm{font-family:var(--mono); font-size:13.5px; color:var(--ink)}
+  .srow .nm small{display:block; color:var(--faint); font-size:11.5px; margin-top:2px}
+  .badge{font-size:12px; font-family:var(--mono); padding:4px 12px; border-radius:99px; white-space:nowrap; background:var(--card-2); color:var(--faint); border:1px solid var(--line); transition:.3s}
+  .badge[data-k="pass"]{background:var(--teal-soft); color:var(--teal); border-color:transparent}
+  .badge[data-k="fail"]{background:var(--red-soft); color:var(--red); border-color:transparent}
+  .badge[data-k="veto"]{background:var(--amber-soft); color:var(--amber); border-color:transparent}
+  .rule{margin-top:18px; padding-top:16px; border-top:1px solid var(--line); font-family:var(--mono); font-size:12.5px; color:var(--faint); line-height:1.7}
+  .rule b{color:var(--dim); font-weight:500}
+
+  .feed{font-family:var(--mono); font-size:12.5px; color:var(--dim); min-height:170px}
+  .feed .fh{color:var(--accent); margin-bottom:12px}
+  .feed .empty{color:var(--faint)}
+  .feed .it{margin-bottom:12px}
+  .feed .it .h{color:var(--ink)}
+  .feed .it .l{color:var(--faint); padding-left:14px}
+  .feed .it .l.x{color:var(--red)} .feed .it .l.v{color:var(--amber)}
+
+  .verdict{margin-top:18px; padding:16px 20px; border-radius:12px; font-family:var(--mono); font-size:14px; display:none; align-items:center; gap:10px}
+  .verdict.show{display:flex}
+  .verdict.ok{background:var(--teal-soft); color:var(--teal)}
+  .verdict.no{background:var(--amber-soft); color:var(--amber)}
+
+  /* taxonomy + analogy */
+  .two{display:grid; grid-template-columns:1fr 1fr; gap:18px}
+  .two h3{margin:0 0 4px; font-size:18px; font-weight:600}
+  .two .who{color:var(--faint); font-size:13px; font-family:var(--mono); margin-bottom:16px}
+  .two ul{margin:0; padding:0; list-style:none}
+  .two li{padding:8px 0; border-top:1px solid var(--line); color:var(--dim); font-size:15px}
+  .two li:first-child{border-top:0}
+  .two li b{color:var(--ink); font-weight:500}
+  .comp{border-top:2px solid var(--teal)} .infer{border-top:2px solid var(--accent)}
+  .ruleline{text-align:center; font-family:var(--mono); font-size:14px; color:var(--dim); margin:24px auto 0; max-width:64ch; padding:16px 20px; background:var(--card); border:1px solid var(--line); border-radius:12px}
+  .ruleline b{color:var(--ink); font-weight:500}
+
+  .judge{display:grid; grid-template-columns:1fr 1fr; gap:0; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow)}
+  .judge>div{padding:22px 24px}
+  .judge>div+div{border-left:1px solid var(--line)}
+  .judge h4{margin:0 0 14px; font-size:14px; font-weight:500; color:var(--faint); font-family:var(--mono)}
+  .judge .p{display:flex; gap:10px; align-items:baseline; margin:0 0 10px; font-size:14.5px; color:var(--dim)}
+  .judge .p .k{font-family:var(--mono); font-size:12px; padding:2px 9px; border-radius:99px; white-space:nowrap}
+  .judge .p .k.block{color:var(--amber); background:var(--amber-soft)}
+  .judge .p .k.ok{color:var(--teal); background:var(--teal-soft)}
+
+  .flowrow{display:grid; grid-template-columns:1fr auto 1fr auto 1fr; gap:10px; align-items:stretch; margin-top:6px}
+  .act{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; box-shadow:var(--shadow)}
+  .act.build{border-color:var(--accent); box-shadow:var(--glow)}
+  .act .t{font-family:var(--mono); font-size:13.5px; color:var(--accent); margin-bottom:6px}
+  .act p{margin:0; font-size:12.5px; color:var(--faint); line-height:1.55}
+  .flowrow .ar{align-self:center; color:var(--faint); font-family:var(--mono)}
+  .halt{margin-top:16px; font-family:var(--mono); font-size:13px; color:var(--amber); background:var(--amber-soft); padding:11px 16px; border-radius:12px}
+
+  .cheat{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow)}
+  .crow{display:grid; grid-template-columns:160px 1fr; gap:18px; padding:13px 22px; border-top:1px solid var(--line); font-size:14.5px}
+  .crow:first-child{border-top:0}
+  .crow .v{font-family:var(--mono); color:var(--accent); font-size:13.5px}
+  .crow .d{color:var(--dim)}
+
+  footer{padding:46px 0 70px; border-top:1px solid var(--line); margin-top:28px; color:var(--faint); font-size:14px}
+  footer .links{display:flex; gap:22px; flex-wrap:wrap; margin-bottom:14px}
+  footer a{color:var(--dim); text-decoration:none; transition:.2s}
+  footer a:hover{color:var(--accent)}
+
+  @media(max-width:760px){
+    .io,.sim,.two,.judge{grid-template-columns:1fr}
+    .judge>div+div{border-left:0; border-top:1px solid var(--line)}
+    .flowrow{grid-template-columns:1fr} .flowrow .ar{transform:rotate(90deg)}
+    .controls{flex-wrap:wrap} .iter{margin-left:0}
+    .crow{grid-template-columns:1fr; gap:4px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *{animation:none!important; transition:none!important; scroll-behavior:auto!important}
+    .reveal{opacity:1; transform:none}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <div class="brand">anubis <span class="gl">☥</span> <span class="dim">self-correction harness</span></div>
+    <button class="toggle" id="theme" aria-label="Toggle colour theme"><span id="theme-ic">◑</span> <span id="theme-tx">light</span></button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <div class="eyebrow">part of the junji autonomous driver · runs standalone on any repo</div>
+    <h1>Make the agent <em>fix its own work.</em></h1>
+    <p class="lede">anubis loops a coding agent — implement, check, correct — until the working tree passes every gate, then hands back a verdict. It judges relentlessly, but it never decides “done.”</p>
+    <p class="principle">All engineering intelligence lives in the <b>agent</b> and the <b>judge</b>. anubis itself is <b>thin</b> — it edits nothing, commits nothing, marks nothing.</p>
+  </section>
+
+  <section class="reveal">
+    <p class="sec-k">// the shape</p>
+    <h2 class="sec-h">In: a task and some checks. Out: a verdict.</h2>
+    <p class="sec-p">anubis takes four things, runs the loop, and returns what happened — never a decision. The caller (junji, or you) owns the consequence.</p>
+    <div class="card io">
+      <div>
+        <div class="lbl">you give anubis</div>
+        <div class="row"><b>spec</b> — the task to converge toward<br><b>sensors</b> — the checks (gate + judge)<br><b>guides</b> — read these first<br><b>budget</b> — the loop bound</div>
+      </div>
+      <div class="arrow">→<br><span style="font-size:12px">loop</span></div>
+      <div>
+        <div class="lbl">anubis returns</div>
+        <div class="row"><b>verdict</b> — converged, or not<br>· iterations used<br>· per-sensor states<br>· the judge’s findings</div>
+      </div>
+    </div>
+    <div class="io"><p class="note">“done” is never anubis’s word — only the caller’s.</p></div>
+  </section>
+
+  <section class="reveal">
+    <p class="sec-k">// the loop, live</p>
+    <h2 class="sec-h">Watch it converge — or halt.</h2>
+    <p class="sec-p">Pick a scenario, then step or play. Each <b style="color:var(--ink);font-weight:500">iteration</b> is a fresh agent turn that rehydrates from the tree + <code>FEEDBACK.md</code> + spec. Convergence needs the gate green <em>and</em> no blocking judge finding — watch <code>FEEDBACK.md</code> fill when it isn’t there yet.</p>
+
+    <div class="chips" id="chips" role="group" aria-label="scenario"></div>
+    <div class="controls">
+      <button class="btn" id="step">step ↓</button>
+      <button class="btn" id="play" aria-label="Auto-play the loop">▶ play</button>
+      <button class="btn" id="reset">reset</button>
+      <span class="iter">iteration <b id="ic">0</b> / 3</span>
+    </div>
+
+    <div class="sim">
+      <div class="card">
+        <div class="dots" id="dots"></div>
+        <div class="srow">
+          <span class="nm">computational gate <small>bash gate.sh — exit 0?</small></span>
+          <span class="badge" id="b-gate">idle</span>
+        </div>
+        <div class="srow">
+          <span class="nm">the judge <small>read-only review — findings?</small></span>
+          <span class="badge" id="b-judge">idle</span>
+        </div>
+        <div class="rule">converged ⇔ <b>every authoritative gate green</b> AND <b>no blocking judge finding</b></div>
+        <div class="verdict" id="verdict"></div>
+      </div>
+      <div class="card feed" id="feed"></div>
+    </div>
+  </section>
+
+  <section class="reveal">
+    <p class="sec-k">// sensors</p>
+    <h2 class="sec-h">Two ways anubis sees. One way it says yes.</h2>
+    <p class="sec-p">After every iteration anubis senses the code. Each sensor is declared authoritative or advisory — and that role is all that decides what its signal can do.</p>
+    <div class="two">
+      <div class="card comp">
+        <h3>Computational</h3>
+        <div class="who">a command · exit 0 ⇒ pass · deterministic</div>
+        <ul>
+          <li>fmt · lint · build · tests</li>
+          <li>the correctness <b>oracle</b> (e.g. <code>golden.sh</code>)</li>
+          <li>can be <b>authoritative</b> — a gate that must be green</li>
+          <li>the only kind that can grant convergence</li>
+        </ul>
+      </div>
+      <div class="card infer">
+        <h3>Inferential — the judge</h3>
+        <div class="who">a read-only agent review · non-deterministic</div>
+        <ul>
+          <li>reviews the diff against the spec</li>
+          <li>emits findings as JSON: <b>blocking</b> or <b>nit</b></li>
+          <li>always <b>advisory</b>: a blocking finding vetoes</li>
+          <li>can <b>never</b> grant “done”</li>
+        </ul>
+      </div>
+    </div>
+    <p class="ruleline"><b>converged ⇔ every authoritative computational sensor green AND no unresolved blocking judge finding.</b></p>
+  </section>
+
+  <section class="reveal">
+    <p class="sec-k">// the key invariant</p>
+    <h2 class="sec-h">The judge can only subtract.</h2>
+    <p class="sec-p">A non-deterministic LLM review must never compromise a deterministic notion of “done.” anubis lets the judge be <em>more</em> conservative, never <em>less</em> — exactly like human code review.</p>
+    <div class="judge">
+      <div>
+        <h4>human review</h4>
+        <div class="p"><span class="k block">request changes</span> blocks the merge</div>
+        <div class="p"><span class="k ok">approve</span> never bypasses CI</div>
+      </div>
+      <div>
+        <h4>anubis judge</h4>
+        <div class="p"><span class="k block">blocking</span> vetoes convergence — another pass, or halt at budget</div>
+        <div class="p"><span class="k ok">no finding</span> never greens a red gate</div>
+      </div>
+    </div>
+    <p class="sec-p" style="margin-top:24px; text-align:center; max-width:62ch; margin-left:auto; margin-right:auto">So the computational gate stays the <b style="color:var(--ink);font-weight:500">only</b> thing that says “yes.” That is what keeps junji’s rule intact: <code>done = commands that exit 0, never a judgment call.</code></p>
+  </section>
+
+  <section class="reveal">
+    <p class="sec-k">// the 3-act flow</p>
+    <h2 class="sec-h">How junji runs a phase with <code>--anubis</code>.</h2>
+    <p class="sec-p">Opt-in, off by default. junji re-splits <code>next</code> into three acts and hands the middle to the anubis loop. Its own contract — phase ✅ + a new commit + gate green + clean tree — stays the arbiter.</p>
+    <div class="flowrow">
+      <div class="act"><div class="t">Plan</div><p>agent writes phases/phase-NN, then stops · steps 1–3</p></div>
+      <div class="ar">→</div>
+      <div class="act build"><div class="t">Build · anubis</div><p>spec = the phase plan · guides = CONTEXT + HOW-WE-WORK · gate authoritative + judge advisory</p></div>
+      <div class="ar">→</div>
+      <div class="act"><div class="t">Seal</div><p>agent compacts the worklog, makes the one commit · steps 6–7</p></div>
+    </div>
+    <div class="halt">not-converged → halt before Seal · FEEDBACK.md is left on disk for a human</div>
+  </section>
+
+  <section class="reveal">
+    <p class="sec-k">// vocabulary</p>
+    <h2 class="sec-h">The words that matter.</h2>
+    <div class="cheat">
+      <div class="crow"><span class="v">loop</span><span class="d">implement → sense → write feedback → correct → … until converged or out of budget</span></div>
+      <div class="crow"><span class="v">iteration</span><span class="d">one pass: a fresh agent turn + a sensing pass — sits below a junji phase</span></div>
+      <div class="crow"><span class="v">computational sensor</span><span class="d">a deterministic command; exit 0 ⇒ pass. The only kind that can be authoritative</span></div>
+      <div class="crow"><span class="v">judge</span><span class="d">the inferential sensor: a read-only review emitting blocking / nit findings</span></div>
+      <div class="crow"><span class="v">guide</span><span class="d">feedforward injected before the coder acts — a file reference or inline imperative</span></div>
+      <div class="crow"><span class="v">FEEDBACK.md</span><span class="d">the append-only thread of failures + findings; anubis is its sole writer</span></div>
+      <div class="crow"><span class="v">verdict</span><span class="d">converged or not + states / findings / iterations. anubis returns it; the caller owns “done”</span></div>
+    </div>
+    <p class="ruleline" style="margin-top:24px">standalone: <code>anubis run --repo . --spec task.md --sensor 'bash gate.sh' --judge --max-iters 3</code></p>
+  </section>
+
+  <footer>
+    <div class="links">
+      <a href="CONTEXT.md">CONTEXT.md — the glossary</a>
+      <a href="../../docs/adr/0006-anubis-self-correction-harness.md">ADR-0006 — the decision</a>
+      <a href="../../../skills/junji/guide.html">junji — the interactive guide</a>
+    </div>
+    <div>anubis is junji-agnostic — it knows nothing of phases, commits, or worklogs. junji is just one caller, in Act 2 of its per-phase flow.</div>
+  </footer>
+
+</main>
+
+<script>
+(function(){
+  var BUDGET=3;
+  var SCN=[
+    {id:"green", name:"converges at once", iters:[{gate:"green",judge:"clear"}]},
+    {id:"fix", name:"fix, then converge", iters:[{gate:"red",judge:"clear"},{gate:"green",judge:"clear"}]},
+    {id:"veto", name:"judge vetoes once", iters:[{gate:"green",judge:"blocking"},{gate:"green",judge:"clear"}]},
+    {id:"budget", name:"budget exhausts", iters:[{gate:"red",judge:"none"}]}
+  ];
+  function trace(scn){
+    var e=[], i;
+    for(i=0;i<BUDGET;i++){
+      var it=scn.iters[i]||scn.iters[scn.iters.length-1];
+      var conv=(it.gate==="green" && it.judge!=="blocking");
+      e.push({n:i+1, gate:it.gate, judge:it.judge, converged:conv});
+      if(conv) break;
+    }
+    return {entries:e, converged:e.length?e[e.length-1].converged:false, iterations:e.length};
+  }
+
+  var sci=1, tr=trace(SCN[sci]), shown=0, timer=null;
+
+  var chips=document.getElementById("chips");
+  SCN.forEach(function(s,k){
+    var b=document.createElement("button");
+    b.className="chip"; b.textContent=s.name; b.setAttribute("aria-pressed", k===sci?"true":"false");
+    b.addEventListener("click",function(){ stop(); sci=k; tr=trace(s); shown=0; syncChips(); render(); });
+    chips.appendChild(b);
+  });
+  function syncChips(){ [].slice.call(chips.children).forEach(function(c,k){ c.setAttribute("aria-pressed", k===sci?"true":"false"); }); }
+
+  var dots=document.getElementById("dots");
+  var dotEls=[];
+  for(var d=0; d<BUDGET; d++){ var el=document.createElement("div"); el.className="pdot"; dots.appendChild(el); dotEls.push(el); }
+
+  var bGate=document.getElementById("b-gate"), bJudge=document.getElementById("b-judge"),
+      ic=document.getElementById("ic"), feed=document.getElementById("feed"),
+      verdict=document.getElementById("verdict"), stepBtn=document.getElementById("step");
+
+  function setBadge(el, k, txt){ el.textContent=txt; if(k){el.setAttribute("data-k",k);} else {el.removeAttribute("data-k");} }
+  function resultOf(en){ return en.converged?"pass":(en.gate==="red"?"fail":"veto"); }
+
+  function render(){
+    ic.textContent=shown;
+    dotEls.forEach(function(el,k){
+      if(k<shown){ el.setAttribute("data-r", resultOf(tr.entries[k])); }
+      else if(k===shown && shown<tr.entries.length){ el.setAttribute("data-r","cur"); }
+      else { el.removeAttribute("data-r"); }
+    });
+
+    if(shown===0){
+      setBadge(bGate,null,"idle"); setBadge(bJudge,null,"idle");
+    } else {
+      var cur=tr.entries[shown-1];
+      setBadge(bGate, cur.gate==="green"?"pass":"fail", cur.gate==="green"?"exit 0 · green":"exit 1 · red");
+      if(cur.judge==="none"){ setBadge(bJudge,null,"not run"); }
+      else if(cur.judge==="blocking"){ setBadge(bJudge,"veto","blocking · veto"); }
+      else if(cur.judge==="nit"){ setBadge(bJudge,null,"nit · informational"); }
+      else { setBadge(bJudge,"pass","no findings"); }
+    }
+
+    var html='<div class="fh">FEEDBACK.md</div>';
+    var any=false, k;
+    for(k=0;k<shown;k++){
+      var en=tr.entries[k];
+      if(en.converged) continue;
+      any=true;
+      html+='<div class="it"><div class="h">## Iteration '+en.n+'</div>';
+      if(en.gate==="red") html+='<div class="l x">✗ gate (exit 1) — checks failed</div>';
+      if(en.judge==="blocking") html+='<div class="l v">judge: blocking finding — address before converging</div>';
+      html+='</div>';
+    }
+    if(!any) html+='<div class="empty">— no failures recorded yet —</div>';
+    feed.innerHTML=html;
+
+    var done=(shown===tr.entries.length && shown>0);
+    if(done){
+      verdict.className="verdict show "+(tr.converged?"ok":"no");
+      verdict.textContent=tr.converged
+        ? "✓ verdict: converged in "+tr.iterations+" iteration"+(tr.iterations>1?"s":"")
+        : "✗ verdict: not-converged after "+tr.iterations+" — junji halts, FEEDBACK.md left for a human";
+    } else { verdict.className="verdict"; }
+    stepBtn.disabled=done;
+  }
+
+  function step(){ if(shown<tr.entries.length){ shown++; render(); } }
+  function stop(){ if(timer){ clearInterval(timer); timer=null; play.innerHTML="▶ play"; } }
+
+  var play=document.getElementById("play");
+  stepBtn.addEventListener("click",function(){ stop(); step(); });
+  play.addEventListener("click",function(){
+    if(timer){ stop(); return; }
+    if(shown>=tr.entries.length){ shown=0; render(); }
+    play.innerHTML="❚❚ pause";
+    timer=setInterval(function(){ if(shown>=tr.entries.length){ stop(); } else { step(); } },1400);
+  });
+  document.getElementById("reset").addEventListener("click",function(){ stop(); shown=0; render(); });
+
+  var root=document.documentElement, t=document.getElementById("theme"),
+      tic=document.getElementById("theme-ic"), ttx=document.getElementById("theme-tx");
+  function setTheme(m){ root.setAttribute("data-theme",m); var dk=m==="dark"; tic.textContent=dk?"◑":"◐"; ttx.textContent=dk?"light":"dark"; }
+  t.addEventListener("click",function(){ setTheme(root.getAttribute("data-theme")==="dark"?"light":"dark"); });
+
+  if(!matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window){
+    var io=new IntersectionObserver(function(es){es.forEach(function(en){ if(en.isIntersecting){en.target.classList.add("in"); io.unobserve(en.target);} });},{threshold:.12});
+    document.querySelectorAll(".reveal").forEach(function(s){io.observe(s);});
+  } else { document.querySelectorAll(".reveal").forEach(function(s){s.classList.add("in");}); }
+
+  render();
+})();
+</script>
+</body>
+</html>

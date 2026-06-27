@@ -1,7 +1,9 @@
 //! junji — thin supervisor that runs a junji project's phases through a
 //! coding agent (over ACP), verifying each on disk.
 //!
-//! Two subcommands:
+//! Three subcommands:
+//!   `init`   — scaffold a bare working folder (`.junji/` + a `CONTEXT.md` stub)
+//!              for the `begin` skill to fill. Creates nothing else.
 //!   `run`    — drive the phases. Defaults to a ratatui TUI; `--headless`
 //!              streams plain text instead (for CI / logging).
 //!   `doctor` — preflight the environment (tools, git, working folder, gate,
@@ -11,6 +13,7 @@ mod anubis_flow;
 mod config;
 mod domain;
 mod gate;
+mod init;
 mod ledger;
 mod preflight;
 mod supervisor;
@@ -36,10 +39,19 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Scaffold a bare working folder (.junji/) for the `begin` skill to fill.
+    Init(InitArgs),
     /// Run a junji project's phases through a coding agent.
     Run(RunArgs),
     /// Check the environment is ready before running (tools, auth, files).
     Doctor(DoctorArgs),
+}
+
+#[derive(Args, Debug)]
+struct InitArgs {
+    /// Junji working folder to create (default: .junji).
+    #[arg(long, default_value = ".junji")]
+    working_folder: PathBuf,
 }
 
 /// Shared location of a junji project: which repo, which working folder, which agent.
@@ -127,6 +139,7 @@ struct DoctorArgs {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Init(a) => init::run(&a.working_folder).await,
         Command::Run(a) => {
             let permission = a.permission_mode();
             let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);

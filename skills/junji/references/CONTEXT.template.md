@@ -1,16 +1,19 @@
 # <project> — context
 
-**Stable.** Written at bootstrap, edited only when a *locked decision* genuinely changes (rare; record the
-change under "Standing overrides"). A fresh window reads this first to absorb the whole frame.
+**Stable.** Skeleton laid by `begin`; filled by `plan`, which promotes the load-bearing facts up from
+`PLAN.md`. Edited later only when a *locked decision* genuinely changes (rare; record the change under
+"Standing overrides"). A fresh execution window reads this first to absorb the whole frame.
 
-## What & why
+## What this is
 
-<One paragraph: what this project does, what it changes, and the goal that justifies it. Name the thing it
-replaces or builds, and the success condition.>
+<One or two sentences for orientation — what this project builds or changes — so a fresh execution window
+knows what it's working on without opening anything else. The full story (problem, approach, reasoning,
+success criteria) lives in `PLAN.md`; this is just the at-a-glance.>
 
 ## Locked decisions
 
-The settled choices that came out of the grilling pass. Each is a decision later phases must not relitigate.
+The settled choices from grilling, in **binding fact-form** — each a decision later phases must not
+relitigate. Their rationale lives in `PLAN.md › Key decisions`; CONTEXT wins for execution, PLAN for the why.
 
 - **<Area, e.g. Architecture>:** <the decision, stated as a fact> — <why this and not the obvious alternative>.
 - **<Dependencies / tooling>:** <pinned crates/libraries/versions; anything explicitly NOT used and why>.
@@ -40,7 +43,7 @@ The settled choices that came out of the grilling pass. Each is a decision later
 
 ## Deliverable spec model
 
-How `consolidate` renders the final document at project end — decided at bootstrap by detecting the host
+How `consolidate` renders the final document at project end — decided by `plan` by detecting the host
 repo's native convention, and recorded here **as data** (not just a pointer), so a fresh, even headless,
 window reproduces the same shape every time.
 

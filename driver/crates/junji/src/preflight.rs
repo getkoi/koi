@@ -111,7 +111,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::fail(
             "working folder",
             format!(
-                "{} not found — scaffold it with the junji skill (`/junji bootstrap`)",
+                "{} not found — create it with `junji init`, then scaffold with `/junji begin`",
                 cfg.working_folder.display()
             ),
         ));
