@@ -299,8 +299,8 @@
 
   <section class="reveal">
     <p class="sec-k">// the 3-act flow</p>
-    <h2 class="sec-h">How junji runs a phase with <code>--anubis</code>.</h2>
-    <p class="sec-p">Opt-in, off by default. junji re-splits <code>next</code> into three acts and hands the middle to the anubis loop. Its own contract — phase ✅ + a new commit + gate green + clean tree — stays the arbiter.</p>
+    <h2 class="sec-h">How junji runs a phase with <code>--flow anubis</code>.</h2>
+    <p class="sec-p">Opt-in: <code>flow: anubis</code> in <code>config.yml</code> (or <code>--flow anubis</code>), single-turn otherwise. junji re-splits <code>next</code> into three acts and hands the middle to the anubis loop. Its own contract — phase ✅ + a new commit + gate green + clean tree — stays the arbiter.</p>
     <div class="flowrow">
       <div class="act"><div class="t">Plan</div><p>agent writes phases/phase-NN, then stops · steps 1–3</p></div>
       <div class="ar">→</div>

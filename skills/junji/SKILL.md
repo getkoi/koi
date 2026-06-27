@@ -4,7 +4,7 @@ description: >-
   Junji execution framework for long, multi-session engineering projects (ports, migrations, large
   refactors, greenfield builds): drive a big effort across disposable context windows using an on-disk
   working folder (.junji/) as durable memory. Six verbs. `begin` scaffolds the working folder
-  (CONTEXT/HOW-WE-WORK/WORKLOG/phases) — files only, no planning. `plan` turns a source doc —
+  (CONTEXT/HOW-WE-WORK/WORKLOG/phases) and surveys the repo for observable facts — no decisions. `plan` turns a source doc —
   RFC/ADR/PRD/idea — into PLAN.md after a reasoning + grilling pass, and promotes the verification bar and
   locked decisions into CONTEXT.md. `grill` runs an extra standalone grilling pass on demand to sharpen the
   plan. `refine` decomposes PLAN.md into the ordered phase list (and later re-sizes / splits / merges /
@@ -51,6 +51,10 @@ spawn a fresh process per phase (see "Autonomous driver" below).
 `.junji/`. The deliverable doesn't live here; `consolidate` writes it to the repo's native spec home and
 removes `.junji/`.
 
+The optional `junji` CLI also keeps **driver-owned** files here — `config.yml`/`anubis.yml` (written by
+`junji init`; agent, model, effort, flow, permission), plus `gate.sh` and `ledger.jsonl`. The skill never
+reads or writes those; `begin` leaves them untouched and `consolidate` removes them with everything else.
+
 **PLAN.md vs CONTEXT.md.** PLAN is the *strategy* (the why and the argument, written for a human); CONTEXT is
 the *execution contract* (the binding facts a fresh window obeys). A locked decision lives in both — the
 rationale in PLAN, the terse fact in CONTEXT. **CONTEXT wins for execution, PLAN wins for rationale**; when a
@@ -77,27 +81,41 @@ Parse the first argument as the verb: `begin` | `plan` | `grill` | `refine` | `n
 - Ambiguous → ask which verb in one line, listing the six.
 
 The working folder is always `.junji/` at the repo root — one junji project per repo, so there is nothing to
-disambiguate. `begin` may run after an external `junji init` (the CLI scaffolds a bare `.junji/` with a
-CONTEXT stub that points back here) or cold; either way it is idempotent.
+disambiguate. `begin` may run after an external `junji init` (the CLI writes the driver's `config.yml` and a
+CONTEXT stub that points back here) or cold; either way it is idempotent, and it never touches `config.yml`.
 
 ---
 
-## Verb: `begin` — scaffold the working folder (run once, no thinking)
+## Verb: `begin` — scaffold the working folder + survey the repo (run once, no decisions)
 
-Lay down the working folder so the planning verbs have somewhere to write. **`begin` does not read the source
-doc, research, plan, or grill** — it only creates files and decides nothing. It is **idempotent**: safe
-whether `.junji/` is missing, or already holds the bare stub an external `junji init` left behind.
+Lay down the working folder so the planning verbs have somewhere to write, then **survey the repo** to
+pre-fill the *observable* facts. **`begin` makes no load-bearing decisions** — it does not read the source
+doc, choose the approach, set the verification bar, or lock any decision (all of that is `plan`). It gathers
+facts; it does not decide. It is **idempotent**: safe whether `.junji/` is missing, holds the stub a
+`junji init` left, or was already begun.
 
-1. **Ensure `.junji/`.** Create it if absent. If a `junji init` already made a bare `CONTEXT.md` stub (a file
-   whose body just points back here), that's expected — `begin` replaces it with the real skeleton.
-2. **Write the files** from `references/`, into `.junji/`:
+1. **Ensure `.junji/`.** Create it if absent. A `junji init` stub (a `config.yml` plus a `CONTEXT.md` whose
+   body just points back here) is expected — `begin` replaces the stub with the real skeleton and leaves
+   `config.yml` alone (it's the driver's, not the skill's).
+2. **Write the skeleton** from `references/`, into `.junji/`:
    - `HOW-WE-WORK.template.md` → `HOW-WE-WORK.md` **verbatim** (stable protocol; never edit it).
-   - `CONTEXT.template.md` → `CONTEXT.md` as a **skeleton** — keep the section structure, leave every `<…>`
-     placeholder unfilled. `plan` fills them.
+   - `CONTEXT.template.md` → `CONTEXT.md` as a **skeleton** — keep the section structure.
    - `WORKLOG.template.md` → `WORKLOG.md` with an **empty** phase list and `Next action: /junji plan`.
    - Create the empty `phases/` folder.
    (`PLAN.md` is written by `plan`, not here.)
-3. **Stop.** Report that the folder is scaffolded and the next step is `/junji plan`. Plan nothing.
+3. **Survey the repo and fill only the *observable* `CONTEXT.md` sections** — facts you can read off the
+   codebase without choosing a strategy. Leave every `<…>` that encodes a *decision* for `plan`:
+   - **What this is** — a one-line orientation (name, language, what the repo appears to do).
+   - **File map** — the source dirs/files that exist and the obvious boundaries; mark anything that's a guess.
+   - **Toolchain** — the detected build / test / lint commands (raw material `plan` shapes into the bar — do
+     *not* set the bar here).
+   - **Deliverable spec model** — detect the host convention: scan `specs/`, `docs/adr/`, `rfcs/`, and note
+     any authoring skill present (`specification`, `rfc-writer`, `prd-writer`). Record what you **found**;
+     `plan` decides and pins it.
+   Leave the **verification bar**, **locked decisions**, **scope**, and **standing overrides** empty — those
+   are decisions.
+4. **Stop.** Report what you scaffolded and surveyed; the next step is `/junji plan`. **Decide nothing** — no
+   approach, no bar, no locked decisions.
 
 ---
 
@@ -237,8 +255,9 @@ archaeology now, not the working tree.
    repo's native spec home if it has one, else `specs/`), **named for what was delivered, never
    `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
 5. **Collapse the folder.** `git add` the new spec, then `git rm -r .junji/` (PLAN, CONTEXT, HOW-WE-WORK,
-   WORKLOG, phases — all of it, including the `Next action` pointer) in a **single commit**. The deliverable
-   is the only survivor in the working tree.
+   WORKLOG, phases, and any driver-owned `config.yml`/`anubis.yml`/`gate.sh`/`ledger.jsonl` — all of it,
+   including the `Next action` pointer) in a **single commit**. The deliverable is the only survivor in the
+   working tree.
 6. **Report** the new file's path and confirm the working folder was collapsed into it.
 
 ---
@@ -262,8 +281,9 @@ contract is unchanged. See `references/autonomous-driver.md`.
 
 ## Rules
 
-- Stages don't collapse: `begin` scaffolds (decides nothing), `plan`/`grill` think, `refine` shapes the
-  phase list, `next` executes one phase. The `Next action` pointer in WORKLOG tracks where you are.
+- Stages don't collapse: `begin` scaffolds + surveys (gathers facts, decides nothing), `plan`/`grill` think,
+  `refine` shapes the phase list, `next` executes one phase. The `Next action` pointer in WORKLOG tracks
+  where you are.
 - One phase per `next`. Junji, not batched. Never start the following phase.
 - `PLAN.md`, `CONTEXT.md`, and `HOW-WE-WORK.md` are stable (PLAN/CONTEXT move only when a decision changes,
   via `plan`/`grill`/`refine`); churn lives in `WORKLOG.md` (compacted) and `phases/`.

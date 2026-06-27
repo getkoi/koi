@@ -51,11 +51,12 @@ is prose. So the gate is an executable:
 It composes whatever the project needs (fmt, lint, tests, the correctness
 oracle). If it is absent, the gate fails closed.
 
-## The optional anubis flow (`--anubis`)
+## The anubis flow (`--flow anubis`)
 
-By default each phase is a single agent turn. With `--anubis`, the supervisor runs
-a **3-act self-correction loop** per phase
-([ADR-0006](./docs/adr/0006-anubis-self-correction-harness.md)):
+The per-phase **flow** is `single-turn` (one agent turn) or `anubis`. With
+`--flow anubis` — or `flow: anubis` in `config.yml`, which is the default a new
+project's `junji init` writes — the supervisor runs a **3-act self-correction loop**
+per phase ([ADR-0006](./docs/adr/0006-anubis-self-correction-harness.md)):
 
 - **Plan** — the agent writes the phase plan (`phases/phase-NN-*.md`) and stops
   before implementing.
@@ -96,8 +97,8 @@ See **[`docs/USAGE.md`](./docs/USAGE.md)** for the full guide — install, **log
 layout, the gate, the ledger, and troubleshooting. The short version:
 
 ```bash
-# new project? scaffold a bare .junji/ (CONTEXT stub), then run /junji begin in Claude Code
-junji init
+# new project? a config wizard — writes .junji/config.yml (+ a CONTEXT stub), then run /junji begin
+junji init                  # add --yes (or run with no TTY) to take defaults non-interactively
 
 # preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
 junji doctor
@@ -114,8 +115,8 @@ junji run --allow-gated
 # headless: stream plain text instead of the TUI (CI / logging)
 junji run --headless
 
-# opt-in 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see "The optional anubis flow"
-junji run --anubis
+# the anubis flow: 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see "The anubis flow"
+junji run --flow anubis
 ```
 
 Developing the driver itself? Swap `junji` for `cargo run -p junji --` from inside `driver/`,
@@ -141,6 +142,22 @@ shows in the TUI header (`agent · model`) and in every ledger line. A `--model`
 the agent doesn't offer **halts the phase before spending a turn**, listing what
 it does offer. The driver keeps no model list — the id passes straight through.
 
+**Effort:** `--effort <level>` sets the agent's reasoning level — opaque and
+agent-supplied just like `--model` (it's ACP's `ThoughtLevel` config option); a level
+the agent doesn't offer halts the phase before spending a turn. Omit for the agent's
+default.
+
+**Flow:** `--flow single-turn|anubis` picks the per-phase implementation strategy
+(see "The anubis flow"). Omit to use `config.yml`; with no config the fallback is
+`single-turn`.
+
+**Config (`config.yml`):** `junji init` writes `.junji/config.yml` (`agent`, `model`,
+`effort`, `flow`, `permission`) and, for the anubis flow, `.junji/anubis.yml`
+(`max_iters`, `judge`, `judge_model`, `guides`). `run` and `doctor` read them;
+precedence is **flag > `config.yml` > built-in default**. Per-run choices (`--once`,
+`--headless`, `--allow-gated`) are flags only, never persisted
+([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)).
+
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
 so you log the agent in and the connector reuses it (`claude auth login`, or
 `ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -p junji -- doctor … --probe`.
@@ -157,8 +174,11 @@ working folder; `doctor` preflights the agent's path and auth.
 - [x] supervisor loop with contract verification + halt/stall guards
 - [x] headless runner (`--headless`)
 - [x] ratatui TUI: live phase list + agent stream + ledger pane — a read-only cockpit (`[x]`/`[q]` only)
-- [x] `init` scaffolds a bare working folder (`.junji/` + CONTEXT stub) for `/junji begin`
-- [x] `doctor` preflight (tools · git · working folder · gate · auth) + `--probe` live auth check
+- [x] `init` is a config **wizard** (inquire): writes `.junji/config.yml` (+ `anubis.yml`) and a CONTEXT stub
+      for `/junji begin`; `--yes`/flags/no-TTY run it non-interactively ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
+- [x] per-project config — `config.yml`/`anubis.yml` resolved flag > file > default; `--flow` replaces the
+      `--anubis` boolean; `--effort` added (ACP `ThoughtLevel`, opaque like `--model`) ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
+- [x] `doctor` preflight (tools · git · working folder · config · gate · auth) + `--probe` live auth check
 - [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
 - [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)
 - [x] `--permission` modes (over hardcoded `--approve-all`); per-run token totals in the ledger

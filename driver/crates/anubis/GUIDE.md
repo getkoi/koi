@@ -162,11 +162,12 @@ would be green but convergence vetoed — another pass. If neither cleared by `-
 
 ## 7. How junji uses anubis — the opt-in 3-act flow
 
-By default, a junji phase is a single agent turn. With `--anubis`, junji re-splits `next` into three acts and
-hands the middle to anubis ([ADR-0006](../../docs/adr/0006-anubis-self-correction-harness.md)):
+By default, a junji phase is a single agent turn. With `--flow anubis` (or `flow: anubis` in `config.yml`),
+junji re-splits `next` into three acts and hands the middle to anubis
+([ADR-0006](../../docs/adr/0006-anubis-self-correction-harness.md)):
 
 ```
-   junji run --anubis
+   junji run --flow anubis
    ┌── Plan ───┐   ┌─────── Build · the anubis loop ────────┐   ┌── Seal ───┐
    │ agent     │──►│ spec    = the phase plan                │──►│ agent     │
    │ writes    │   │ guides  = CONTEXT.md + HOW-WE-WORK.md    │   │ compacts  │

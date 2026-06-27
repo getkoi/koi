@@ -118,7 +118,13 @@ The model the session actually runs shows live in the TUI header (`claude · opu
 and is recorded in every ledger line. The driver keeps **no list of models**: pass
 one the agent doesn't offer and the phase **halts before spending a turn**, listing
 what it does offer. Because the id is opaque, anything the agent encodes into it (a
-reasoning-effort suffix, a date-stamped version) flows through unchanged.
+date-stamped version, say) flows through unchanged.
+
+**Effort** is its own opaque axis: `--effort <level>` sets ACP's `ThoughtLevel`,
+handled exactly like `--model` (a level the agent doesn't offer halts the phase
+pre-turn). **Flow** picks single-turn vs anubis. In practice these — plus
+`--permission` — are set once in `.junji/config.yml` by `junji init` rather than
+passed every run; a flag overrides the file for a single invocation.
 
 ---
 
@@ -156,10 +162,11 @@ fails closed, so every phase halts red). Add `--probe` to also confirm auth live
 ## The project the driver expects
 
 The driver (`run` / `doctor`) reads a **junji working folder** — it does not
-create one. Two steps stand it up: **`junji init`** drops a bare `.junji/` (just
-a `CONTEXT.md` stub), then the [`junji`](../../skills/junji/SKILL.md) skill fills
-it in — `/junji begin` writes the real files, `/junji plan` → `/junji refine`
-populate them. The driver expects this shape:
+create the skeleton. Two steps stand it up: **`junji init`** runs a config wizard
+that writes `.junji/config.yml` (+ a `CONTEXT.md` stub), then the
+[`junji`](../../skills/junji/SKILL.md) skill fills it in — `/junji begin` writes the
+real files and surveys the repo, `/junji plan` → `/junji refine` populate them. The
+driver expects this shape:
 
 ```
 .junji/                  # git-committed durable memory — one junji project per repo
@@ -167,24 +174,32 @@ populate them. The driver expects this shape:
 ├── HOW-WE-WORK.md      # the per-phase playbook the agent is told to read (strongly recommended)
 ├── CONTEXT.md          # glossary / domain language
 ├── phases/             # per-phase plans
+├── config.yml          # driver settings: agent, model, effort, flow, permission (junji init writes this)
+├── anubis.yml          # anubis-flow tuning, only when flow: anubis (junji init writes this)
 ├── gate.sh             # the verification gate — exit 0 ⇒ phase passed (you write this)
 └── ledger.jsonl        # the run ledger — the driver appends here (auto-created)
 ```
 
-### `junji init` — start a new project
+### `junji init` — configure a new project
 
-From your repo root, create the bare folder so the skill has somewhere to write:
+From your repo root, run the wizard. It asks how the driver should run this project
+— agent, model, effort, flow, permission — and writes the answers to
+`.junji/config.yml` (plus `.junji/anubis.yml` when the flow is anubis), alongside a
+`CONTEXT.md` stub:
 
 ```bash
-junji init                       # creates ./.junji/ + a CONTEXT.md stub
+junji init                                     # interactive wizard → .junji/config.yml + a CONTEXT stub
+junji init --yes                               # non-interactive: take defaults (also implied with no TTY)
+junji init --agent cursor --flow single-turn   # or pre-set any field with a flag
 # → next: open the repo in Claude Code and run  /junji begin
 ```
 
-`init` is deliberately minimal — it writes **only** the `CONTEXT.md` stub (a
-placeholder pointing at `/junji begin`); everything else is the skill's job. It's
-**safe to re-run** and never clobbers real work: if `.junji/WORKLOG.md` already
-exists (a live project) or `CONTEXT.md` has been filled in, `init` refuses rather
-than overwrite. Run it inside a git repo — `.junji/` is committed durable memory.
+`init` writes **only driver-owned files** — it never lays the markdown skeleton
+(that's `/junji begin`, which also surveys the repo) and never overwrites a
+`CONTEXT.md` you've filled in or a live `WORKLOG.md`. Re-running on an existing
+project is a **reconfigure**: it loads the current `config.yml` as the wizard's
+defaults and rewrites only the config. Run it inside a git repo — `.junji/` is
+committed durable memory.
 
 ### The gate (`gate.sh`)
 
@@ -224,8 +239,8 @@ junji run --allow-gated
 # headless: stream plain text instead of the TUI (CI / logging)
 junji run --headless
 
-# opt-in 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see below
-junji run --anubis
+# the anubis flow: 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see below
+junji run --flow anubis
 ```
 
 Developing the driver itself? Swap `junji` for `cargo run -p junji --` from inside `driver/`,
@@ -257,20 +272,22 @@ the on-disk contract — the phase is marked `✅`, a **new commit** exists, the
 not just present) — and only then advances. A confident "I'm done" with a red gate,
 or with the work left uncommitted, is not done.
 
-### The opt-in anubis flow (`--anubis`)
+### The anubis flow (`--flow anubis`)
 
-By default each phase is a single agent turn. `--anubis` runs a **3-act
-self-correction loop** per phase instead — **Plan** (the agent writes the phase
+The per-phase flow is `single-turn` (one agent turn) or `anubis`. `--flow anubis` —
+the default a new project's `junji init` writes to `config.yml` — runs a **3-act
+self-correction loop** per phase instead: **Plan** (the agent writes the phase
 plan, then stops) → **Build** ([`anubis`](../crates/anubis/CONTEXT.md) converges the
 implementation against the gate, with an advisory review **judge**, up to
 `--anubis-max-iters` iterations — default 3) → **Seal** (the agent compacts the
 worklog and makes the one commit). If anubis can't converge, the run **halts before
 Seal** and leaves `FEEDBACK.md` in the repo for you to read. The on-disk contract
-check above is unchanged. Full detail in the [README](../README.md) and
+check above is unchanged. Tune it in `.junji/anubis.yml` (`max_iters`, `judge`,
+`judge_model`, `guides`). Full detail in the [README](../README.md) and
 [ADR-0006](./adr/0006-anubis-self-correction-harness.md).
 
 ```bash
-junji run --anubis --anubis-max-iters 3
+junji run --flow anubis --anubis-max-iters 3
 ```
 
 ---

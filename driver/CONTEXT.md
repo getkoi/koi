@@ -45,6 +45,12 @@ Cursor's models. A separate axis from the Agent: one Agent can run different Mod
 treats a model as an opaque, agent-supplied identifier — it never enumerates or interprets them.
 _Avoid_: agent, harness, LLM
 
+**Effort**:
+The reasoning/thinking level an Agent runs for a turn (the ACP `ThoughtLevel` config option). A separate
+axis from Model, handled identically — opaque and agent-supplied: the driver passes the configured value
+through and halts pre-turn if the agent doesn't offer it. It never enumerates effort levels.
+_Avoid_: reasoning, thought level, thinking budget
+
 **Phase**:
 One independently-verifiable unit of work from the worklog — the unit the supervisor runs and the human
 reasons about.
@@ -62,6 +68,13 @@ The verification bar — the commands that must all exit 0 for a phase to count 
 the correctness oracle + repo gates).
 _Avoid_: tests, checks, CI, build
 
+**Flow**:
+The per-phase implementation strategy the supervisor runs: `single-turn` (one agent turn) or `anubis` (the
+3-act Plan → Build → Seal self-correction loop, ADR-0006). Set per project in the config file; the no-config
+fallback is `single-turn`. Distinct from a *turn* (the connector's unit) — a flow is made of one or more
+turns.
+_Avoid_: runner, mode, strategy
+
 **Contract**:
 The on-disk invariant the supervisor checks after a phase: the phase is marked ✅, a new commit exists, and
 the gate is green. Verification trusts the contract, never the agent's self-report.
@@ -73,7 +86,13 @@ reads and verifies against (one junji project per repo). `consolidate` materiali
 deliverable into the repo's native `specs/`/`docs/adr/` home and removes it.
 _Avoid_: workspace, project dir
 
-**Worklog**:
+**Config file**:
+The driver's per-project settings inside the working folder: `config.yml` (agent, model, effort, flow,
+permission) and — only when flow is anubis — `anubis.yml` (the safe anubis tuning: max_iters, judge,
+judge_model, guides). Written by `junji init`, read by `run`/`doctor`. Driver-owned: the skill never reads
+them, and `consolidate` removes them with the rest of `.junji/`. Per-run choices (`--once`, `--headless`,
+`--allow-gated`) are deliberately *not* here — they stay launch flags.
+_Avoid_: settings, rc-file, preferences
 The living `WORKLOG.md` inside the working folder: the ordered phase list with status markers and
 carry-forward decisions. The supervisor's source of truth for "what's next".
 _Avoid_: backlog, todo, log
