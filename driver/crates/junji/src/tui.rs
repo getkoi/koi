@@ -10,15 +10,18 @@
 //!
 //! Motion is purposeful, via tachyonfx: a new act/phase banner sweeps in, a phase
 //! verify flashes the header green and a halt flashes it red, the running phase row
-//! breathes. Steady-state is calm. Keys: [x] abort the in-flight phase and halt ·
-//! [q]/Esc quit — escape hatches only (ADR-0004); the run is autonomous, with no
-//! pacing. The UI is just another `SupervisorEvent` consumer; the supervisor runs
-//! in a `drive` task.
+//! breathes. Steady-state is calm. The whole palette is a swappable [`Theme`]
+//! (dark default · light) carrying its own background, so the cockpit stays legible
+//! on any terminal. Keys: [w] switch the body view (cockpit ↔ sessions) · [t] cycle
+//! the theme (the palette cross-fades smoothly) · [x] abort the in-flight phase and
+//! halt · [q]/Esc quit — escape hatches and reframes only (ADR-0004); the run is
+//! autonomous, with no pacing. The UI is just another `SupervisorEvent` consumer;
+//! the supervisor runs in a `drive` task.
 
 use crate::config::RunConfig;
-use crate::domain::{Act, Phase, PhaseStatus, RunRecord};
+use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
-use crate::{ledger, worklog};
+use crate::{ledger, sessions, worklog};
 use acp_connector::{AgentConnector, ProgressEvent};
 use anyhow::Result;
 use std::collections::VecDeque;
@@ -39,30 +42,211 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 const LOG_CAP: usize = 1000;
 
-// ── Palette (tuned for dark terminals) ──────────────────────────────────────
-// Acts colour the left rail (the "where in the phase" axis); source glyphs colour
-// the line (the "what kind of line" axis). The two together answer "which act?"
-// and "agent or anubis?" at a glance.
-const C_PLAN: Color = Color::Rgb(96, 165, 250); // blue   — Plan act
-const C_BUILD: Color = Color::Rgb(251, 191, 36); // amber  — Build act
-const C_SEAL: Color = Color::Rgb(52, 211, 153); // emerald— Seal act
-const C_TURN: Color = Color::Rgb(34, 211, 238); // cyan   — no act (single-turn / driver)
-const C_AGENT: Color = Color::Rgb(226, 232, 240); // the agent's own prose
-const C_TOOL: Color = Color::Rgb(56, 189, 248); // tool calls
-const C_FILE: Color = Color::Rgb(74, 222, 128); // file edits
-const C_ANUBIS: Color = Color::Rgb(192, 132, 252); // anubis instrumentation (judge)
-const C_PASS: Color = Color::Rgb(74, 222, 128);
-const C_FAIL: Color = Color::Rgb(248, 113, 113);
-const C_DRIVER: Color = Color::Rgb(116, 124, 146); // driver log lines
-const C_MUTE: Color = Color::Rgb(148, 163, 184); // notices / model / secondary text
-const C_THINK: Color = Color::Rgb(129, 140, 175); // the agent's reasoning (thoughts)
-const C_RUN: Color = Color::Rgb(250, 204, 21); // the running phase row (the pulse target)
-const C_DONE: Color = Color::Rgb(74, 222, 128);
-const C_HALT: Color = Color::Rgb(248, 113, 113);
-const C_RULE: Color = Color::Rgb(68, 71, 90); // banner rules / dim fills
-const C_BORDER: Color = Color::Rgb(88, 91, 112);
-const GRAD_A: (u8, u8, u8) = (34, 211, 238); // cyan   — wordmark gradient start
-const GRAD_B: (u8, u8, u8) = (167, 139, 250); // purple — wordmark gradient end
+// ── Theming ──────────────────────────────────────────────────────────────────
+// Every colour the cockpit draws lives in a `Theme`. The two visual axes the UI
+// encodes are: acts colour the left rail (the "where in the phase" axis); source
+// glyphs colour the line (the "what kind of line" axis) — together they answer
+// "which act?" and "agent or anubis?" at a glance. A theme also carries its own
+// `bg`, so the cockpit looks identical (and stays legible) on any terminal,
+// light or dark, rather than inheriting whatever the terminal background is.
+//
+// To add a theme: define another `const … : Theme` below and append it to
+// `THEMES`. `[t]` cycles the registry, tweening the whole palette smoothly
+// between the old and new theme (see `lerp_theme`). Nothing else needs touching.
+
+/// A complete cockpit palette. `Copy` so the active theme can be snapshotted and
+/// interpolated cheaply each frame during a `[t]` switch.
+#[derive(Clone, Copy)]
+struct Theme {
+    /// Shown in the footer hint (`[t] light`) so the next theme is named.
+    name: &'static str,
+    /// The whole-frame background — painted once so the theme is self-contained.
+    bg: Color,
+    // ── acts (the left-rail axis) ──
+    plan: Color,  // Plan act
+    build: Color, // Build act
+    seal: Color,  // Seal act
+    turn: Color,  // no act (single-turn / driver) + accent (wordmark, keys)
+    // ── source kinds (the line axis) ──
+    agent: Color,  // the agent's own prose (primary text)
+    tool: Color,   // tool calls
+    file: Color,   // file edits
+    anubis: Color, // anubis instrumentation (the judge)
+    think: Color,  // the agent's reasoning (thoughts)
+    // ── status ──
+    pass: Color, // a sensor/gate green
+    fail: Color, // a sensor/gate red / halt
+    run: Color,  // the running phase row (the pulse target)
+    done: Color, // a verified phase / completion
+    halt: Color, // a halt
+    // ── chrome ──
+    driver: Color, // driver log lines / least-important text
+    mute: Color,   // notices / model / secondary text
+    rule: Color,   // banner rules, dim fills, the unfilled gauge track
+    border: Color, // panel borders
+    // ── the context gauge degrade (green → amber → red as it fills) ──
+    gauge_lo: (u8, u8, u8),
+    gauge_mid: (u8, u8, u8),
+    gauge_hi: (u8, u8, u8),
+    // ── the wordmark gradient endpoints ──
+    grad_a: (u8, u8, u8),
+    grad_b: (u8, u8, u8),
+    /// The running-row "breath": the HSL lightness delta the pulse shifts the run colour
+    /// by. Positive *lightens* (a glow on a dark ground); negative *darkens* (legible on a
+    /// light ground, where lightening would wash the text out). Magnitude = breath depth.
+    pulse_l: f32,
+}
+
+/// Dark — the default. Bright, saturated foregrounds on a near-black ground.
+const DARK: Theme = Theme {
+    name: "dark",
+    bg: Color::Rgb(17, 18, 28),
+    plan: Color::Rgb(96, 165, 250),
+    build: Color::Rgb(251, 191, 36),
+    seal: Color::Rgb(52, 211, 153),
+    turn: Color::Rgb(34, 211, 238),
+    agent: Color::Rgb(226, 232, 240),
+    tool: Color::Rgb(56, 189, 248),
+    file: Color::Rgb(74, 222, 128),
+    anubis: Color::Rgb(192, 132, 252),
+    think: Color::Rgb(129, 140, 175),
+    pass: Color::Rgb(74, 222, 128),
+    fail: Color::Rgb(248, 113, 113),
+    run: Color::Rgb(250, 204, 21),
+    done: Color::Rgb(74, 222, 128),
+    halt: Color::Rgb(248, 113, 113),
+    driver: Color::Rgb(116, 124, 146),
+    mute: Color::Rgb(148, 163, 184),
+    rule: Color::Rgb(68, 71, 90),
+    border: Color::Rgb(88, 91, 112),
+    gauge_lo: (74, 222, 128),
+    gauge_mid: (251, 191, 36),
+    gauge_hi: (248, 113, 113),
+    grad_a: (34, 211, 238),
+    grad_b: (167, 139, 250),
+    pulse_l: 45.0, // lighten the run row — a glow on the dark ground
+};
+
+/// Light — deep, saturated foregrounds (≈AA contrast) on a soft off-white ground,
+/// so the same cockpit reads cleanly on a light terminal instead of washing out.
+const LIGHT: Theme = Theme {
+    name: "light",
+    bg: Color::Rgb(247, 248, 250),
+    plan: Color::Rgb(37, 99, 235),    // blue-600
+    build: Color::Rgb(217, 119, 6),   // amber-600
+    seal: Color::Rgb(4, 120, 87),     // emerald-700
+    turn: Color::Rgb(14, 116, 144),   // cyan-700
+    agent: Color::Rgb(15, 23, 42),    // slate-900 — near-black primary text
+    tool: Color::Rgb(3, 105, 161),    // sky-700
+    file: Color::Rgb(21, 128, 61),    // green-700
+    anubis: Color::Rgb(109, 40, 217), // violet-700
+    think: Color::Rgb(71, 85, 105),   // slate-600 — quiet but legible
+    pass: Color::Rgb(21, 128, 61),
+    fail: Color::Rgb(220, 38, 38), // red-600
+    run: Color::Rgb(180, 83, 9),   // amber-800 — a warm, dark "active" row
+    done: Color::Rgb(21, 128, 61),
+    halt: Color::Rgb(220, 38, 38),
+    driver: Color::Rgb(100, 116, 139), // slate-500
+    mute: Color::Rgb(71, 85, 105),     // slate-600
+    rule: Color::Rgb(203, 213, 225),   // slate-300 — dim fills / track
+    border: Color::Rgb(148, 163, 184), // slate-400
+    gauge_lo: (22, 163, 74),           // deeper greens/ambers/reds read on white
+    gauge_mid: (217, 119, 6),
+    gauge_hi: (220, 38, 38),
+    grad_a: (37, 99, 235),
+    grad_b: (124, 58, 237),
+    // Darken (not lighten) the run row, and gently: on a light ground a lightening breath
+    // washes the amber text out toward white. A small negative deepens it instead.
+    pulse_l: -16.0,
+};
+
+/// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
+const THEMES: &[Theme] = &[DARK, LIGHT];
+
+/// A legible ink (near-black or near-white) for text set *on* a coloured pill —
+/// chosen by the pill colour's relative luminance, so an act banner stays readable
+/// whatever the theme paints the pill (amber wants dark ink; blue/teal want light).
+fn readable_ink(c: Color) -> Color {
+    let lum = match c {
+        Color::Rgb(r, g, b) => {
+            0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
+        }
+        _ => 255.0,
+    };
+    if lum > 128.0 {
+        Color::Rgb(17, 18, 28)
+    } else {
+        Color::Rgb(247, 248, 250)
+    }
+}
+
+/// Linear blend of two bytes.
+fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
+    (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8
+}
+
+/// Blend two RGB triples (the gauge/gradient stops).
+fn lerp_rgb(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
+    (
+        lerp_u8(a.0, b.0, t),
+        lerp_u8(a.1, b.1, t),
+        lerp_u8(a.2, b.2, t),
+    )
+}
+
+/// Blend two colours. Both are `Rgb` in every theme; a non-`Rgb` pair (never used)
+/// snaps at the halfway point.
+fn lerp_color(a: Color, b: Color, t: f32) -> Color {
+    match (a, b) {
+        (Color::Rgb(ar, ag, ab), Color::Rgb(br, bg, bb)) => {
+            Color::Rgb(lerp_u8(ar, br, t), lerp_u8(ag, bg, t), lerp_u8(ab, bb, t))
+        }
+        _ if t < 0.5 => a,
+        _ => b,
+    }
+}
+
+/// Interpolate a whole palette `from → to` at `t ∈ 0..=1`. Drives the smooth
+/// `[t]` cross-fade: every colour eases, so dark↔light glides rather than snaps.
+fn lerp_theme(from: &Theme, to: &Theme, t: f32) -> Theme {
+    let c = |a, b| lerp_color(a, b, t);
+    let r = |a, b| lerp_rgb(a, b, t);
+    Theme {
+        name: if t < 0.5 { from.name } else { to.name },
+        bg: c(from.bg, to.bg),
+        plan: c(from.plan, to.plan),
+        build: c(from.build, to.build),
+        seal: c(from.seal, to.seal),
+        turn: c(from.turn, to.turn),
+        agent: c(from.agent, to.agent),
+        tool: c(from.tool, to.tool),
+        file: c(from.file, to.file),
+        anubis: c(from.anubis, to.anubis),
+        think: c(from.think, to.think),
+        pass: c(from.pass, to.pass),
+        fail: c(from.fail, to.fail),
+        run: c(from.run, to.run),
+        done: c(from.done, to.done),
+        halt: c(from.halt, to.halt),
+        driver: c(from.driver, to.driver),
+        mute: c(from.mute, to.mute),
+        rule: c(from.rule, to.rule),
+        border: c(from.border, to.border),
+        gauge_lo: r(from.gauge_lo, to.gauge_lo),
+        gauge_mid: r(from.gauge_mid, to.gauge_mid),
+        gauge_hi: r(from.gauge_hi, to.gauge_hi),
+        grad_a: r(from.grad_a, to.grad_a),
+        grad_b: r(from.grad_b, to.grad_b),
+        pulse_l: from.pulse_l + (to.pulse_l - from.pulse_l) * t,
+    }
+}
+
+/// Smoothstep easing for the theme tween — ease-in-out, so the cross-fade starts
+/// and ends gently.
+fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 /// One attributed entry in the agent stream. Banners (`Phase`/`Act`/`Iter`) render
 /// as full-width rules and reset the rail context; the rest render as a rail +
@@ -112,6 +296,8 @@ enum FxTarget {
     /// The context-window gauge strip (its own panel below the header).
     Context,
     Stream,
+    /// The whole body region (cockpit or sessions) — a `[w]` view switch sweeps it.
+    Body,
     Full,
 }
 
@@ -146,8 +332,19 @@ struct UiState {
     cfg: RunConfig,
     /// Which body the cockpit shows; cycled by `[w]`.
     view: View,
+    // ── theming ──
+    /// Index into `THEMES` of the active (target) theme; `[t]` advances it.
+    theme_idx: usize,
+    /// The palette `[t]` is tweening *from* — a snapshot of the displayed theme at
+    /// the moment of the switch, so re-pressing mid-fade stays smooth.
+    theme_prev: Theme,
+    /// Tween progress 0→1; `1.0` = settled on `THEMES[theme_idx]`.
+    theme_t: f32,
     phases: Vec<Phase>,
     ledger: Vec<RunRecord>,
+    /// Every recorded session (turn) — seeded from `sessions.jsonl`, appended live on
+    /// `SessionRecorded`. The sessions view groups these under their phase (ADR-0009).
+    sessions: Vec<SessionRecord>,
     log: VecDeque<Entry>,
     status: String,
     running: Option<String>,
@@ -195,8 +392,12 @@ impl UiState {
         let mut s = Self {
             cfg,
             view: View::Cockpit,
+            theme_idx: 0,
+            theme_prev: THEMES[0],
+            theme_t: 1.0,
             phases: Vec::new(),
             ledger: Vec::new(),
+            sessions: Vec::new(),
             log: VecDeque::new(),
             status: "starting…".to_string(),
             running: None,
@@ -225,6 +426,7 @@ impl UiState {
         };
         s.refresh_phases();
         s.refresh_ledger();
+        s.refresh_sessions();
         s
     }
 
@@ -236,6 +438,13 @@ impl UiState {
 
     fn refresh_ledger(&mut self) {
         self.ledger = ledger::read(&self.cfg.ledger_path());
+    }
+
+    /// Seed the sessions view from the durable log (prior runs). During this run,
+    /// new sessions arrive as `SessionRecorded` events and are pushed on top — so we
+    /// seed once at startup and never re-read, avoiding double-counting (ADR-0009).
+    fn refresh_sessions(&mut self) {
+        self.sessions = sessions::read(&self.cfg.sessions_path());
     }
 
     fn push(&mut self, e: Entry) {
@@ -309,29 +518,33 @@ impl UiState {
         });
     }
 
-    /// Start the running-phase pulse: a gentle, endless lightness "breath" applied
-    /// only to the running row (filtered to its exact `C_RUN` foreground).
+    /// Start the running-phase pulse: a gentle, endless lightness "breath" applied only to
+    /// the running row (filtered to its exact run foreground). The breath's direction and
+    /// depth come from the (target) theme's `pulse_l` — it lightens on a dark ground and
+    /// darkens on a light one, so the row stays legible either way. Rebuilt on a theme
+    /// switch so both the filter colour and the direction track the new theme.
     fn start_pulse(&mut self) {
+        let th = self.target_theme();
         self.pulse = Some(
             fx::repeating(fx::ping_pong(fx::hsl_shift(
-                Some([0.0, 0.0, 45.0]),
+                Some([0.0, 0.0, th.pulse_l]),
                 None,
                 (950, Interpolation::SineInOut),
             )))
-            .with_filter(CellFilter::FgColor(C_RUN)),
+            .with_filter(CellFilter::FgColor(th.run)),
         );
     }
 
     /// One-shot sweep over the context gauge — fires when the model switches, so the
     /// bar visibly refills for the new window.
-    fn ctx_sweep(&mut self) {
+    fn ctx_sweep(&mut self, tint: Color) {
         self.anims.push(Anim {
             target: FxTarget::Context,
             fx: fx::sweep_in(
                 Motion::LeftToRight,
                 12,
                 0,
-                C_TURN,
+                tint,
                 (430, Interpolation::QuadOut),
             ),
         });
@@ -356,7 +569,61 @@ impl UiState {
         self.ctx_shown = self.ctx_shown.clamp(0.0, 1.0);
     }
 
+    /// The palette to render this frame: the target theme once settled, else the
+    /// eased blend from `theme_prev` toward it — the smooth `[t]` cross-fade.
+    fn theme(&self) -> Theme {
+        let to = THEMES[self.theme_idx];
+        if self.theme_t >= 1.0 {
+            to
+        } else {
+            lerp_theme(&self.theme_prev, &to, smoothstep(self.theme_t))
+        }
+    }
+
+    /// The committed target theme — used for fresh effect tints, so a sweep/flash
+    /// plays out into where the palette is heading rather than the mid-fade blend.
+    fn target_theme(&self) -> Theme {
+        THEMES[self.theme_idx]
+    }
+
+    /// Advance the theme cross-fade, framerate-independent (~0.42s to settle).
+    fn tick_theme(&mut self, dt: FxDuration) {
+        if self.theme_t < 1.0 {
+            self.theme_t = (self.theme_t + dt.as_secs_f32() / 0.42).min(1.0);
+        }
+    }
+
+    /// Begin a `[t]` switch to the next theme: snapshot the displayed palette as the
+    /// tween origin (smooth even mid-fade), advance the target, restart the fade, and
+    /// rebuild the running pulse so it filters on the new run colour.
+    fn switch_theme(&mut self) {
+        self.theme_prev = self.theme();
+        self.theme_idx = (self.theme_idx + 1) % THEMES.len();
+        self.theme_t = 0.0;
+        if self.pulse.is_some() {
+            self.start_pulse();
+        }
+    }
+
+    /// One-shot sweep over the body — fires on a `[w]` view switch so the new view
+    /// slides in instead of popping.
+    fn body_sweep(&mut self, tint: Color) {
+        self.anims.push(Anim {
+            target: FxTarget::Body,
+            fx: fx::sweep_in(
+                Motion::LeftToRight,
+                20,
+                0,
+                tint,
+                (360, Interpolation::QuadOut),
+            ),
+        });
+    }
+
     fn apply_event(&mut self, ev: SupervisorEvent) {
+        // Effect tints come from the committed target theme (Copy), so a sweep/flash
+        // started now resolves into the palette we're heading toward.
+        let t = self.target_theme();
         // Coalesce streamed text and reasoning into flowing lines. Agent text and
         // thoughts are separate streams: starting one flushes the other, and any
         // non-streaming event flushes both, so arrival order is preserved.
@@ -382,13 +649,13 @@ impl UiState {
                 self.cur_iter = None;
                 self.refresh_phases();
                 self.start_pulse();
-                self.sweep(C_TURN);
+                self.sweep(t.turn);
                 self.push(Entry::Phase { id, title });
             }
             SupervisorEvent::ActStarted { act } => {
                 self.cur_act = Some(act);
                 self.cur_iter = None;
-                self.sweep(act_color(Some(act)));
+                self.sweep(act_color(&t, Some(act)));
                 self.push(Entry::Act(act));
             }
             SupervisorEvent::IterationStarted { n, max } => {
@@ -401,6 +668,9 @@ impl UiState {
             SupervisorEvent::JudgeReviewed { blocking, nits } => {
                 self.push(Entry::Judge { blocking, nits })
             }
+            // A turn finished and was recorded — append it so the sessions view shows
+            // it live, grouped under its phase. Already persisted by the emitter.
+            SupervisorEvent::SessionRecorded(rec) => self.sessions.push(rec),
             SupervisorEvent::Progress(p) => match p {
                 ProgressEvent::AgentText(t) => self.accumulate(&t),
                 ProgressEvent::Thought(t) => self.accumulate_thought(&t),
@@ -423,7 +693,7 @@ impl UiState {
                         self.ctx_seen = false;
                         self.ctx_shown = 0.0;
                         self.ctx_model = Some(m.clone());
-                        self.ctx_sweep();
+                        self.ctx_sweep(t.turn);
                     }
                     self.model = Some(m.clone());
                     self.push(Entry::Model(m));
@@ -438,7 +708,7 @@ impl UiState {
                     if before < CTX_ALERT && ctx_ratio(used, size) >= CTX_ALERT {
                         self.anims.push(Anim {
                             target: FxTarget::Context,
-                            fx: fx::fade_from(C_FAIL, C_FAIL, (700, Interpolation::QuadOut)),
+                            fx: fx::fade_from(t.fail, t.fail, (700, Interpolation::QuadOut)),
                         });
                     }
                 }
@@ -470,7 +740,7 @@ impl UiState {
                 self.refresh_phases();
                 self.refresh_ledger();
                 let ok = gate_passed && advanced && commit_made;
-                self.flash(if ok { C_DONE } else { C_HALT });
+                self.flash(if ok { t.done } else { t.halt });
                 self.push(Entry::Verified {
                     id,
                     gate: gate_passed,
@@ -482,7 +752,7 @@ impl UiState {
                 self.running = None;
                 self.pulse = None;
                 self.status = format!("HALT — {r}");
-                self.flash(C_HALT);
+                self.flash(t.halt);
                 self.push(Entry::Halt(r));
             }
             SupervisorEvent::Completed => {
@@ -490,7 +760,7 @@ impl UiState {
                 self.pulse = None;
                 self.done = true;
                 self.status = "complete — no pending phases".into();
-                self.flash(C_DONE);
+                self.flash(t.done);
                 self.push(Entry::System("complete — all phases ✅".to_string()));
             }
         }
@@ -498,12 +768,12 @@ impl UiState {
 }
 
 /// The rail colour for a line, by the act it belongs to.
-fn act_color(a: Option<Act>) -> Color {
+fn act_color(th: &Theme, a: Option<Act>) -> Color {
     match a {
-        None => C_TURN,
-        Some(Act::Plan) => C_PLAN,
-        Some(Act::Build) => C_BUILD,
-        Some(Act::Seal) => C_SEAL,
+        None => th.turn,
+        Some(Act::Plan) => th.plan,
+        Some(Act::Build) => th.build,
+        Some(Act::Seal) => th.seal,
     }
 }
 
@@ -562,21 +832,26 @@ fn ctx_ratio(used: u64, size: u64) -> f64 {
     }
 }
 
-/// The "fuller is hotter" degrade: green → amber → red across the fill ratio, so the
-/// bar's colour alone reads how close the window is to full.
-fn ctx_color(ratio: f64) -> Color {
+/// The "fuller is hotter" degrade: green → amber → red across the fill ratio (using
+/// the active theme's gauge stops), so the bar's colour alone reads how close the
+/// window is to full.
+fn ctx_color(th: &Theme, ratio: f64) -> Color {
     let lerp = |a: (u8, u8, u8), b: (u8, u8, u8), t: f64| {
         let t = t.clamp(0.0, 1.0) as f32;
-        let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-        Color::Rgb(f(a.0, b.0), f(a.1, b.1), f(a.2, b.2))
+        Color::Rgb(
+            lerp_u8(a.0, b.0, t),
+            lerp_u8(a.1, b.1, t),
+            lerp_u8(a.2, b.2, t),
+        )
     };
-    let green = (74, 222, 128);
-    let amber = (251, 191, 36);
-    let red = (248, 113, 113);
     if ratio < CTX_WARN {
-        lerp(green, amber, ratio / CTX_WARN)
+        lerp(th.gauge_lo, th.gauge_mid, ratio / CTX_WARN)
     } else {
-        lerp(amber, red, (ratio - CTX_WARN) / (1.0 - CTX_WARN))
+        lerp(
+            th.gauge_mid,
+            th.gauge_hi,
+            (ratio - CTX_WARN) / (1.0 - CTX_WARN),
+        )
     }
 }
 
@@ -586,9 +861,9 @@ fn rule_to(width: usize, used: usize, color: Color) -> Span<'static> {
     Span::styled("─".repeat(n), fg(color))
 }
 
-/// Render one entry to a styled line, given the act context for its rail.
-fn entry_line(e: &Entry, act: Option<Act>) -> Line<'static> {
-    let rail = act_color(act);
+/// Render one entry to a styled line, given the theme and the act context for its rail.
+fn entry_line(th: &Theme, e: &Entry, act: Option<Act>) -> Line<'static> {
+    let rail = act_color(th, act);
     // The rail: a thin coloured bar + space, tying the line to its act column.
     let bar = |spans: Vec<Span<'static>>| {
         let mut v = vec![Span::styled("▎ ", fg(rail))];
@@ -596,37 +871,37 @@ fn entry_line(e: &Entry, act: Option<Act>) -> Line<'static> {
         Line::from(v)
     };
     match e {
-        Entry::Agent(t) => bar(vec![Span::styled(t.clone(), fg(C_AGENT))]),
+        Entry::Agent(t) => bar(vec![Span::styled(t.clone(), fg(th.agent))]),
         Entry::Thought(t) => bar(vec![
-            Span::styled("✻ ", fg(C_THINK)),
+            Span::styled("✻ ", fg(th.think)),
             Span::styled(
                 t.clone(),
-                Style::default().fg(C_THINK).add_modifier(Modifier::ITALIC),
+                Style::default().fg(th.think).add_modifier(Modifier::ITALIC),
             ),
         ]),
         Entry::Tool(t) => bar(vec![
-            Span::styled("⚙ ", bold(C_TOOL)),
-            Span::styled(t.clone(), fg(C_TOOL)),
+            Span::styled("⚙ ", bold(th.tool)),
+            Span::styled(t.clone(), fg(th.tool)),
         ]),
         Entry::File(p) => bar(vec![
-            Span::styled("✎ ", bold(C_FILE)),
-            Span::styled(p.clone(), fg(C_FILE)),
+            Span::styled("✎ ", bold(th.file)),
+            Span::styled(p.clone(), fg(th.file)),
         ]),
         Entry::Model(m) => bar(vec![
-            Span::styled("⊙ ", fg(C_MUTE)),
-            Span::styled(format!("model {m}"), fg(C_MUTE)),
+            Span::styled("⊙ ", fg(th.mute)),
+            Span::styled(format!("model {m}"), fg(th.mute)),
         ]),
         Entry::Notice(n) => bar(vec![
-            Span::styled("… ", fg(C_MUTE)),
-            Span::styled(n.clone(), fg(C_MUTE)),
+            Span::styled("… ", fg(th.mute)),
+            Span::styled(n.clone(), fg(th.mute)),
         ]),
-        Entry::Raw(r) => bar(vec![Span::styled(format!("? {r}"), fg(C_DRIVER))]),
+        Entry::Raw(r) => bar(vec![Span::styled(format!("? {r}"), fg(th.driver))]),
         Entry::Driver(m) => bar(vec![
-            Span::styled("· ", fg(C_DRIVER)),
-            Span::styled(m.clone(), fg(C_DRIVER)),
+            Span::styled("· ", fg(th.driver)),
+            Span::styled(m.clone(), fg(th.driver)),
         ]),
         Entry::Sensor { name, passed } => {
-            let c = if *passed { C_PASS } else { C_FAIL };
+            let c = if *passed { th.pass } else { th.fail };
             bar(vec![
                 Span::styled(if *passed { "✓ " } else { "✗ " }, bold(c)),
                 Span::styled(format!("sensor {name}"), fg(c)),
@@ -637,9 +912,9 @@ fn entry_line(e: &Entry, act: Option<Act>) -> Line<'static> {
             ])
         }
         Entry::Judge { blocking, nits } => {
-            let c = if *blocking > 0 { C_FAIL } else { C_ANUBIS };
+            let c = if *blocking > 0 { th.fail } else { th.anubis };
             bar(vec![
-                Span::styled("⚖ ", bold(C_ANUBIS)),
+                Span::styled("⚖ ", bold(th.anubis)),
                 Span::styled(
                     format!("judge — {blocking} blocking · {nits} nit(s)"),
                     fg(c),
@@ -653,7 +928,7 @@ fn entry_line(e: &Entry, act: Option<Act>) -> Line<'static> {
             commit,
         } => {
             let ok = *gate && *advanced && *commit;
-            let c = if ok { C_DONE } else { C_HALT };
+            let c = if ok { th.done } else { th.halt };
             Line::from(vec![
                 Span::styled(if ok { "✔ " } else { "✗ " }, bold(c)),
                 Span::styled(format!("{id} verified"), bold(c)),
@@ -664,17 +939,17 @@ fn entry_line(e: &Entry, act: Option<Act>) -> Line<'static> {
                         if *advanced { "yes" } else { "no" },
                         if *commit { "yes" } else { "no" },
                     ),
-                    fg(C_MUTE),
+                    fg(th.mute),
                 ),
             ])
         }
         Entry::Halt(r) => Line::from(vec![
-            Span::styled("⚠ ", bold(C_HALT)),
-            Span::styled(r.clone(), fg(C_HALT)),
+            Span::styled("⚠ ", bold(th.halt)),
+            Span::styled(r.clone(), fg(th.halt)),
         ]),
         Entry::System(m) => Line::from(vec![
-            Span::styled("✓ ", bold(C_DONE)),
-            Span::styled(m.clone(), bold(C_DONE)),
+            Span::styled("✓ ", bold(th.done)),
+            Span::styled(m.clone(), bold(th.done)),
         ]),
         // Banners are handled in `build_stream` (they need blank-line spacing and
         // reset the rail context); never reached here.
@@ -683,21 +958,22 @@ fn entry_line(e: &Entry, act: Option<Act>) -> Line<'static> {
 }
 
 /// A phase banner: a heavy left mark, the id + title, then a rule to the edge.
-fn phase_banner(id: &str, title: &str, width: usize) -> Line<'static> {
+fn phase_banner(th: &Theme, id: &str, title: &str, width: usize) -> Line<'static> {
     let used = 2 + id.len() + 3 + title.len() + 1;
     Line::from(vec![
-        Span::styled("▌ ", bold(C_TURN)),
-        Span::styled(id.to_string(), bold(C_TURN)),
-        Span::styled(" · ", fg(C_RULE)),
-        Span::styled(title.to_string(), bold(C_AGENT)),
+        Span::styled("▌ ", bold(th.turn)),
+        Span::styled(id.to_string(), bold(th.turn)),
+        Span::styled(" · ", fg(th.rule)),
+        Span::styled(title.to_string(), bold(th.agent)),
         Span::raw(" "),
-        rule_to(width, used, C_RULE),
+        rule_to(width, used, th.rule),
     ])
 }
 
-/// An act banner: a reversed-video pill in the act colour, then a tinted rule.
-fn act_banner(act: Act, width: usize) -> Line<'static> {
-    let c = act_color(Some(act));
+/// An act banner: a reversed-video pill in the act colour (with legible ink chosen for
+/// the pill's luminance), then a tinted rule.
+fn act_banner(th: &Theme, act: Act, width: usize) -> Line<'static> {
+    let c = act_color(th, Some(act));
     let label = format!(" {} ", act.label());
     let used = 2 + label.len() + 1;
     Line::from(vec![
@@ -705,7 +981,7 @@ fn act_banner(act: Act, width: usize) -> Line<'static> {
         Span::styled(
             label,
             Style::default()
-                .fg(Color::Rgb(17, 18, 28))
+                .fg(readable_ink(c))
                 .bg(c)
                 .add_modifier(Modifier::BOLD),
         ),
@@ -715,20 +991,20 @@ fn act_banner(act: Act, width: usize) -> Line<'static> {
 }
 
 /// An iteration sub-banner inside the Build act.
-fn iter_banner(n: u32, max: u32, act: Option<Act>, width: usize) -> Line<'static> {
-    let c = act_color(act);
+fn iter_banner(th: &Theme, n: u32, max: u32, act: Option<Act>, width: usize) -> Line<'static> {
+    let c = act_color(th, act);
     let label = format!("◦ iteration {n}/{max} ");
     let used = 4 + label.len();
     Line::from(vec![
         Span::raw("    "),
         Span::styled(label, fg(c).add_modifier(Modifier::ITALIC)),
-        rule_to(width, used, C_RULE),
+        rule_to(width, used, th.rule),
     ])
 }
 
 /// Build the full set of stream lines, folding the rail/act context as we go and
 /// expanding banners with a blank line of separation above them.
-fn build_stream(s: &UiState, width: usize) -> Vec<Line<'static>> {
+fn build_stream(th: &Theme, s: &UiState, width: usize) -> Vec<Line<'static>> {
     let mut out: Vec<Line> = Vec::new();
     let mut act: Option<Act> = None;
     for e in &s.log {
@@ -738,30 +1014,30 @@ fn build_stream(s: &UiState, width: usize) -> Vec<Line<'static>> {
                     out.push(Line::from(""));
                 }
                 act = None;
-                out.push(phase_banner(id, title, width));
+                out.push(phase_banner(th, id, title, width));
             }
             Entry::Act(a) => {
                 if !out.is_empty() {
                     out.push(Line::from(""));
                 }
                 act = Some(*a);
-                out.push(act_banner(*a, width));
+                out.push(act_banner(th, *a, width));
             }
-            Entry::Iter { n, max } => out.push(iter_banner(*n, *max, act, width)),
-            other => out.push(entry_line(other, act)),
+            Entry::Iter { n, max } => out.push(iter_banner(th, *n, *max, act, width)),
+            other => out.push(entry_line(th, other, act)),
         }
     }
     out
 }
 
 /// The agent pane's border title — the live attribution context.
-fn stream_title(s: &UiState) -> Line<'static> {
-    let mut spans = vec![Span::styled(" agent ", bold(C_AGENT))];
+fn stream_title(th: &Theme, s: &UiState) -> Line<'static> {
+    let mut spans = vec![Span::styled(" agent ", bold(th.agent))];
     if let Some(p) = &s.cur_phase {
-        spans.push(Span::styled(format!("· {p} "), fg(C_TURN)));
+        spans.push(Span::styled(format!("· {p} "), fg(th.turn)));
     }
     if let Some(a) = s.cur_act {
-        let c = act_color(Some(a));
+        let c = act_color(th, Some(a));
         spans.push(Span::styled(format!("· {} ", a.label()), bold(c)));
         if a == Act::Build {
             if let Some((n, m)) = s.cur_iter {
@@ -785,9 +1061,13 @@ fn glyph(p: &Phase) -> &'static str {
 }
 
 /// One ledger row as styled spans: outcome mark · phase · model · cost · tokens.
-fn ledger_line(r: &RunRecord) -> Line<'static> {
+fn ledger_line(th: &Theme, r: &RunRecord) -> Line<'static> {
     let ok = r.advanced && r.commit_made && r.gate_passed;
-    let (mark, mc) = if ok { ("✔", C_DONE) } else { ("✗", C_FAIL) };
+    let (mark, mc) = if ok {
+        ("✔", th.done)
+    } else {
+        ("✗", th.fail)
+    };
     let cost = r
         .cost_usd
         .map(|c| format!("${c:.4}"))
@@ -796,10 +1076,10 @@ fn ledger_line(r: &RunRecord) -> Line<'static> {
     let model = r.model.as_deref().unwrap_or("—").to_string();
     Line::from(vec![
         Span::styled(format!("{mark} "), bold(mc)),
-        Span::styled(format!("{} ", r.phase), fg(C_AGENT)),
-        Span::styled(format!("{model} "), fg(C_MUTE)),
-        Span::styled(format!("{cost} "), fg(C_SEAL)),
-        Span::styled(toks, fg(C_TOOL)),
+        Span::styled(format!("{} ", r.phase), fg(th.agent)),
+        Span::styled(format!("{model} "), fg(th.mute)),
+        Span::styled(format!("{cost} "), fg(th.seal)),
+        Span::styled(toks, fg(th.tool)),
     ])
 }
 
@@ -829,16 +1109,16 @@ fn short_model(m: &str) -> String {
 ///   agent-named note plus the window size, rather than a blank or a fake 0 %;
 /// - **nothing yet** — "awaiting usage" (claude before its first update, or an agent
 ///   with neither).
-fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
+fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     let shown = s.ctx_shown.clamp(0.0, 1.0);
     let size = s.effective_size();
     let live = ctx_ratio(s.ctx_used, size);
 
     let (right, rstyle, filled) = if s.ctx_seen && s.ctx_size > 0 {
         let style = if live >= CTX_ALERT {
-            bold(C_FAIL)
+            bold(th.fail)
         } else {
-            fg(C_MUTE)
+            fg(th.mute)
         };
         (
             format!(
@@ -848,7 +1128,7 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
                 fmt_tokens(s.ctx_size)
             ),
             style,
-            fg(ctx_color(shown)).add_modifier(Modifier::BOLD),
+            fg(ctx_color(th, shown)).add_modifier(Modifier::BOLD),
         )
     } else if s.ctx_declared > 0 {
         // The model declares a window but the agent streams no live occupancy: show the
@@ -859,11 +1139,11 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
                 s.cfg.agent,
                 fmt_tokens(s.ctx_declared)
             ),
-            fg(C_MUTE),
-            fg(C_RULE),
+            fg(th.mute),
+            fg(th.rule),
         )
     } else {
-        (" awaiting usage ".to_string(), fg(C_DRIVER), fg(C_RULE))
+        (" awaiting usage ".to_string(), fg(th.driver), fg(th.rule))
     };
 
     let cols = Layout::default()
@@ -881,7 +1161,7 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
             .label("")
             .ratio(shown)
             .filled_style(filled)
-            .unfilled_style(fg(C_RULE))
+            .unfilled_style(fg(th.rule))
             .filled_symbol("━")
             .unfilled_symbol("─"),
         cols[0],
@@ -893,8 +1173,17 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
 }
 
 fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
-    // Advance the context-gauge glide before laying anything out.
+    // Advance the per-frame eases before laying anything out: the context-gauge glide
+    // and the theme cross-fade. `th` is the palette to paint this frame (the eased
+    // blend mid-switch, the settled theme otherwise).
     s.tick_context(dt);
+    s.tick_theme(dt);
+    let th = s.theme();
+
+    // Paint the theme's background across the whole frame first; every panel draws over
+    // it with transparent (fg-only) styling, so the cockpit is self-contained and stays
+    // legible on any terminal — light or dark — instead of inheriting the terminal's bg.
+    f.render_widget(Block::default().style(Style::default().bg(th.bg)), f.area());
 
     let outer = Layout::default()
         .direction(Direction::Vertical)
@@ -909,28 +1198,28 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     // ── Header: gradient wordmark + segmented status ──
     let model = s.model.as_deref().unwrap_or("—");
     let status_color = if s.done {
-        C_DONE
+        th.done
     } else if s.status.starts_with("HALT") {
-        C_HALT
+        th.halt
     } else if s.running.is_some() {
-        C_RUN
+        th.run
     } else {
-        C_MUTE
+        th.mute
     };
-    let mut hspans = gradient_spans(" junji", GRAD_A, GRAD_B, Modifier::BOLD);
+    let mut hspans = gradient_spans(" junji", th.grad_a, th.grad_b, Modifier::BOLD);
     hspans.extend([
-        Span::styled("  │ ", fg(C_RULE)),
-        Span::styled(format!("{} · {model}", s.cfg.agent), fg(C_TURN)),
-        Span::styled("  │ ", fg(C_RULE)),
-        Span::styled(format!("${:.4}", s.total_cost), fg(C_SEAL)),
-        Span::styled("  │ ", fg(C_RULE)),
+        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(format!("{} · {model}", s.cfg.agent), fg(th.turn)),
+        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(format!("${:.4}", s.total_cost), fg(th.seal)),
+        Span::styled("  │ ", fg(th.rule)),
         // Σ = cumulative tokens spent this run (the gauge below shows *live* context).
-        Span::styled(format!("Σ {} tok", fmt_tokens(s.total_tokens)), fg(C_TOOL)),
-        Span::styled("  │ ", fg(C_RULE)),
+        Span::styled(format!("Σ {} tok", fmt_tokens(s.total_tokens)), fg(th.tool)),
+        Span::styled("  │ ", fg(th.rule)),
         Span::styled(s.status.clone(), bold(status_color)),
     ]);
     f.render_widget(
-        Paragraph::new(Line::from(hspans)).block(Block::bordered().border_style(fg(C_BORDER))),
+        Paragraph::new(Line::from(hspans)).block(Block::bordered().border_style(fg(th.border))),
         outer[0],
     );
 
@@ -939,55 +1228,58 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let ctx_model = short_model(s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—"));
     let ctx_block = Block::bordered()
         .title(Line::from(vec![
-            Span::styled(" context ", bold(C_AGENT)),
-            Span::styled(format!("· {ctx_model} "), fg(C_MUTE)),
+            Span::styled(" context ", bold(th.agent)),
+            Span::styled(format!("· {ctx_model} "), fg(th.mute)),
         ]))
-        .border_style(fg(C_BORDER));
+        .border_style(fg(th.border));
     let ctx_inner = ctx_block.inner(outer[1]).inner(Margin::new(1, 0));
     f.render_widget(ctx_block, outer[1]);
-    render_context(f, ctx_inner, s);
+    render_context(f, ctx_inner, s, &th);
 
     // ── Body: the active view (cockpit or sessions); [w] toggles between them. ──
     let (stream_area, pulse_area) = match s.view {
         View::Cockpit => {
-            let (stream, pulse) = render_cockpit_body(f, s, outer[2]);
+            let (stream, pulse) = render_cockpit_body(f, s, outer[2], &th);
             (Some(stream), Some(pulse))
         }
         View::Sessions => {
-            render_sessions(f, s, outer[2]);
+            render_sessions(f, s, outer[2], &th);
             (None, None)
         }
     };
 
-    // ── Footer: status + escape-hatch keys + the view switch ([w]). ──
+    // ── Footer: status + escape-hatch keys + the view switch ([w]) + theme ([t]). ──
     let other_view = match s.view {
         View::Cockpit => "sessions",
         View::Sessions => "cockpit",
     };
+    let next_theme = THEMES[(s.theme_idx + 1) % THEMES.len()].name;
     let mut fspans = vec![Span::styled(
         if s.done {
             " done — "
         } else {
             " autonomous — "
         },
-        fg(C_MUTE),
+        fg(th.mute),
     )];
     fspans.extend([
-        Span::styled("[w]", bold(C_TURN)),
-        Span::styled(format!(" {other_view}  "), fg(C_MUTE)),
+        Span::styled("[w]", bold(th.turn)),
+        Span::styled(format!(" {other_view}  "), fg(th.mute)),
+        Span::styled("[t]", bold(th.turn)),
+        Span::styled(format!(" {next_theme}  "), fg(th.mute)),
     ]);
     if !s.done {
         fspans.extend([
-            Span::styled("[x]", bold(C_HALT)),
-            Span::styled(" stop  ", fg(C_MUTE)),
+            Span::styled("[x]", bold(th.halt)),
+            Span::styled(" stop  ", fg(th.mute)),
         ]);
     }
     fspans.extend([
-        Span::styled("[q]", bold(C_TURN)),
-        Span::styled(" quit ", fg(C_MUTE)),
+        Span::styled("[q]", bold(th.turn)),
+        Span::styled(" quit ", fg(th.mute)),
     ]);
     f.render_widget(
-        Paragraph::new(Line::from(fspans)).block(Block::bordered().border_style(fg(C_BORDER))),
+        Paragraph::new(Line::from(fspans)).block(Block::bordered().border_style(fg(th.border))),
         outer[3],
     );
 
@@ -998,6 +1290,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
             FxTarget::Header => Some(outer[0]),
             FxTarget::Context => Some(outer[1]),
             FxTarget::Stream => stream_area,
+            FxTarget::Body => Some(outer[2]),
             FxTarget::Full => Some(f.area()),
         };
         if let Some(area) = area {
@@ -1013,7 +1306,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
 /// Render the cockpit body — phases + recent runs (left) | the attributed agent stream
 /// (right) — into `area`. Returns `(stream_area, pulse_area)` for the effects pass: the
 /// stream rect a sweep plays over, and the phase-list rect the running-row pulse filters.
-fn render_cockpit_body(f: &mut Frame, s: &UiState, area: Rect) -> (Rect, Rect) {
+fn render_cockpit_body(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) -> (Rect, Rect) {
     let body = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
@@ -1024,18 +1317,18 @@ fn render_cockpit_body(f: &mut Frame, s: &UiState, area: Rect) -> (Rect, Rect) {
         .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
         .split(body[0]);
 
-    // Phases — the running row in C_RUN (the pulse filters on exactly this colour).
+    // Phases — the running row in the theme's run colour (the pulse filters on it).
     let items: Vec<ListItem> = s
         .phases
         .iter()
         .map(|p| {
             let running = s.running.as_deref() == Some(p.id.as_str());
             let body_style = if running {
-                bold(C_RUN)
+                bold(th.run)
             } else if p.status == PhaseStatus::Done {
-                fg(C_DONE)
+                fg(th.done)
             } else {
-                fg(C_MUTE)
+                fg(th.mute)
             };
             let marker = if running { "▶ " } else { "  " };
             ListItem::new(Line::from(vec![
@@ -1047,22 +1340,22 @@ fn render_cockpit_body(f: &mut Frame, s: &UiState, area: Rect) -> (Rect, Rect) {
     f.render_widget(
         List::new(items).block(
             Block::bordered()
-                .title(Span::styled(" phases ", bold(C_AGENT)))
-                .border_style(fg(C_BORDER)),
+                .title(Span::styled(" phases ", bold(th.agent)))
+                .border_style(fg(th.border)),
         ),
         left[0],
     );
 
     // Recent runs (ledger), newest last, scrolled to the bottom.
-    let runs: Vec<Line> = s.ledger.iter().map(ledger_line).collect();
+    let runs: Vec<Line> = s.ledger.iter().map(|r| ledger_line(th, r)).collect();
     let runs_h = left[1].height.saturating_sub(2);
     let runs_scroll = (runs.len() as u16).saturating_sub(runs_h);
     f.render_widget(
         Paragraph::new(runs)
             .block(
                 Block::bordered()
-                    .title(Span::styled(" runs · ledger ", bold(C_AGENT)))
-                    .border_style(fg(C_BORDER)),
+                    .title(Span::styled(" runs · ledger ", bold(th.agent)))
+                    .border_style(fg(th.border)),
             )
             .scroll((runs_scroll, 0)),
         left[1],
@@ -1070,15 +1363,15 @@ fn render_cockpit_body(f: &mut Frame, s: &UiState, area: Rect) -> (Rect, Rect) {
 
     // Agent stream — attributed lines, scrolled to the bottom.
     let stream_w = body[1].width.saturating_sub(2) as usize;
-    let lines = build_stream(s, stream_w);
+    let lines = build_stream(th, s, stream_w);
     let inner_h = body[1].height.saturating_sub(2);
     let scroll = (lines.len() as u16).saturating_sub(inner_h);
     f.render_widget(
         Paragraph::new(lines)
             .block(
                 Block::bordered()
-                    .title(stream_title(s))
-                    .border_style(fg(C_BORDER)),
+                    .title(stream_title(th, s))
+                    .border_style(fg(th.border)),
             )
             .wrap(Wrap { trim: false })
             .scroll((scroll, 0)),
@@ -1101,42 +1394,35 @@ fn fmt_age(secs_ago: u64) -> String {
 
 /// A fixed-width inline context bar as styled spans — `width` cells, the filled portion
 /// coloured by fill (green→amber→red), the remainder dim. `ratio` is clamped to `0..=1`.
-fn inline_bar(ratio: f64, width: usize) -> Vec<Span<'static>> {
+fn inline_bar(th: &Theme, ratio: f64, width: usize) -> Vec<Span<'static>> {
     let ratio = ratio.clamp(0.0, 1.0);
     let filled = ((ratio * width as f64).round() as usize).min(width);
     vec![
         Span::styled(
             "━".repeat(filled),
-            fg(ctx_color(ratio)).add_modifier(Modifier::BOLD),
+            fg(ctx_color(th, ratio)).add_modifier(Modifier::BOLD),
         ),
-        Span::styled("─".repeat(width - filled), fg(C_RULE)),
+        Span::styled("─".repeat(width - filled), fg(th.rule)),
     ]
 }
 
-/// One sessions-view row: outcome mark · age · phase — title · model · context bar · stats.
-/// `used`/`size` drive the bar (used of size). When `size` is known but `used` isn't — an
-/// agent that streams no live usage (cursor) — the bar stays dim and the stats show the
-/// window only, never a fake 0 %.
-#[allow(clippy::too_many_arguments)]
-fn session_line(
-    mark: &str,
-    mark_color: Color,
-    when: &str,
-    label: &str,
+/// The context-fill portion of a session row: a bar + occupancy stat. `used`/`size`
+/// pair *coherently* here because they're one session's own window (a fresh ACP
+/// session = a fresh window, ADR-0009). When `size` is known but `used` isn't — an
+/// agent that streams no live usage (cursor) — the bar stays dim and the stat shows
+/// the window only, never a fake 0 %.
+fn ctx_bar_spans(
+    th: &Theme,
     used: Option<u64>,
     size: Option<u64>,
     bar_w: usize,
-) -> Line<'static> {
-    let mut spans = vec![
-        Span::styled(format!("{mark} "), bold(mark_color)),
-        Span::styled(format!("{when:>9}  "), fg(C_DRIVER)),
-        Span::styled(format!("{label}  "), fg(C_AGENT)),
-    ];
+) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
     match (used, size) {
         (Some(u), Some(sz)) if sz > 0 => {
             let ratio = ctx_ratio(u, sz);
-            spans.extend(inline_bar(ratio, bar_w));
-            let stat = if ratio >= CTX_ALERT { C_FAIL } else { C_MUTE };
+            spans.extend(inline_bar(th, ratio, bar_w));
+            let stat = if ratio >= CTX_ALERT { th.fail } else { th.mute };
             spans.push(Span::styled(
                 format!(
                     "  {:>3.0}% {} / {}",
@@ -1148,82 +1434,262 @@ fn session_line(
             ));
         }
         (_, Some(sz)) if sz > 0 => {
-            spans.extend(inline_bar(0.0, bar_w));
+            spans.extend(inline_bar(th, 0.0, bar_w));
             spans.push(Span::styled(
                 format!("  — / {}", fmt_tokens(sz)),
-                fg(C_DRIVER),
+                fg(th.driver),
             ));
         }
         _ => {
-            spans.extend(inline_bar(0.0, bar_w));
-            spans.push(Span::styled("  —".to_string(), fg(C_DRIVER)));
+            spans.extend(inline_bar(th, 0.0, bar_w));
+            spans.push(Span::styled("  —".to_string(), fg(th.driver)));
         }
     }
+    spans
+}
+
+/// A collapsed sessions-view row — one line for a phase that spawned a single turn
+/// (the `single-turn` flow): outcome · age · phase — title · model · context bar.
+#[allow(clippy::too_many_arguments)]
+fn session_line(
+    th: &Theme,
+    mark: &str,
+    mark_color: Color,
+    when: &str,
+    label: &str,
+    used: Option<u64>,
+    size: Option<u64>,
+    bar_w: usize,
+) -> Line<'static> {
+    let mut spans = vec![
+        Span::styled(format!("{mark} "), bold(mark_color)),
+        Span::styled(format!("{when:>9}  "), fg(th.driver)),
+        Span::styled(format!("{label}  "), fg(th.agent)),
+    ];
+    spans.extend(ctx_bar_spans(th, used, size, bar_w));
     Line::from(spans)
 }
 
-/// The sessions view: every run from the ledger plus the in-flight session, each showing
-/// what it ran (phase → title · model), when, and a context-fill bar — the per-session
-/// view of the window the header gauges live. `[w]` toggles it with the cockpit.
-fn render_sessions(f: &mut Frame, s: &UiState, area: Rect) {
-    const BAR_W: usize = 16;
+/// A phase header in the grouped sessions view: outcome · age · "P1 — Title" ·
+/// session count · rolled-up cost. It carries no bar — per-session occupancy lives
+/// on the rows nested beneath it, the only place `used`/`size` pair coherently.
+fn phase_header_line(
+    th: &Theme,
+    mark: &str,
+    mark_color: Color,
+    when: &str,
+    label: &str,
+    n: usize,
+    cost: f64,
+) -> Line<'static> {
+    let sess = if n == 1 {
+        "1 session".to_string()
+    } else {
+        format!("{n} sessions")
+    };
+    Line::from(vec![
+        Span::styled(format!("{mark} "), bold(mark_color)),
+        Span::styled(format!("{when:>9}  "), fg(th.driver)),
+        Span::styled(format!("{label}  "), bold(th.agent)),
+        Span::styled(format!("· {sess}"), fg(th.mute)),
+        Span::styled(format!(" · ${cost:.4}"), fg(th.driver)),
+    ])
+}
+
+/// One nested session (turn) row under a phase header: indent · mark · turn label
+/// (Plan / Build · iter 2 · judge / Seal) · model · its own context bar. Used for
+/// recorded turns and for the live in-flight turn.
+#[allow(clippy::too_many_arguments)]
+fn turn_line(
+    th: &Theme,
+    mark: &str,
+    mark_color: Color,
+    label: &str,
+    model: &str,
+    used: Option<u64>,
+    size: Option<u64>,
+    bar_w: usize,
+) -> Line<'static> {
+    let mut spans = vec![
+        Span::styled(format!("    {mark} "), fg(mark_color)),
+        // Trailing space in the field guarantees a gap even when a label fills it.
+        Span::styled(format!("{label:<23} "), fg(th.agent)),
+        Span::styled(format!("{model:<14} "), fg(th.mute)),
+    ];
+    spans.extend(ctx_bar_spans(th, used, size, bar_w));
+    Line::from(spans)
+}
+
+/// Label for the live in-flight turn, from the current act/iteration. The coder vs
+/// judge split within a Build iteration only resolves when each turn completes (a
+/// recorded row), so the running row reads at iteration granularity.
+fn live_turn_label(s: &UiState) -> String {
+    match s.cur_act {
+        Some(Act::Plan) => "Plan (running)".to_string(),
+        Some(Act::Seal) => "Seal (running)".to_string(),
+        Some(Act::Build) => match s.cur_iter {
+            Some((n, _)) => format!("Build · iter {n} (running)"),
+            None => "Build (running)".to_string(),
+        },
+        None => "(running)".to_string(),
+    }
+}
+
+/// The sessions view: **every session (turn) spawned**, grouped under the phase that
+/// spawned it (ADR-0009). A phase header rolls up outcome/age/count/cost; nested rows
+/// show each turn — Plan, every Build coder + judge iteration, Seal — with its own
+/// model and a coherent context bar. The running phase's rows fill in live as each
+/// turn completes, capped by the in-flight `● … (running)` row. A `single-turn`-flow
+/// phase (one turn) collapses to a single row. `[w]` toggles it with the cockpit.
+fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
+    const BAR_W: usize = 14;
     let now = ledger::now_unix();
-    let title_of = |id: &str| {
-        s.phases
+    let phase_label = |id: &str| {
+        let t = s
+            .phases
             .iter()
             .find(|p| p.id == id)
             .map(|p| p.title.clone())
-            .unwrap_or_default()
-    };
-    let label_of = |id: &str, model: &str| {
-        let t = title_of(id);
+            .unwrap_or_default();
         if t.is_empty() {
-            format!("{id} · {model}")
+            id.to_string()
         } else {
-            format!("{id} — {t} · {model}")
+            format!("{id} — {t}")
         }
     };
 
+    // Phase order = first appearance in the session log (chronological). Append the
+    // running phase if it hasn't recorded a turn yet, so it still shows (live row).
+    let mut order: Vec<String> = Vec::new();
+    for r in &s.sessions {
+        if !order.iter().any(|p| p == &r.phase) {
+            order.push(r.phase.clone());
+        }
+    }
+    if let Some(id) = &s.running {
+        if !order.iter().any(|p| p == id) {
+            order.push(id.clone());
+        }
+    }
+
     let mut lines: Vec<Line> = Vec::new();
-    for r in &s.ledger {
-        let ok = r.advanced && r.commit_made && r.gate_passed;
-        let (mark, mc) = if ok { ("✔", C_DONE) } else { ("✗", C_FAIL) };
-        let when = fmt_age(now.saturating_sub(r.ended_at_unix));
-        let model = r.model.as_deref().map(short_model).unwrap_or_default();
-        lines.push(session_line(
+    for id in &order {
+        let recs: Vec<&SessionRecord> = s.sessions.iter().filter(|r| &r.phase == id).collect();
+        let is_running = s.running.as_deref() == Some(id.as_str());
+        let ledger_rec = s.ledger.iter().find(|r| &r.phase == id);
+
+        let (mark, mc) = if is_running {
+            ("●", th.run)
+        } else if let Some(lr) = ledger_rec {
+            if lr.advanced && lr.commit_made && lr.gate_passed {
+                ("✔", th.done)
+            } else {
+                ("✗", th.fail)
+            }
+        } else {
+            ("·", th.mute)
+        };
+        let when = if is_running {
+            "live".to_string()
+        } else {
+            let ended = ledger_rec
+                .map(|r| r.ended_at_unix)
+                .or_else(|| recs.last().map(|r| r.ended_at_unix))
+                .unwrap_or(now);
+            fmt_age(now.saturating_sub(ended))
+        };
+        let model = ledger_rec
+            .and_then(|r| r.model.as_deref())
+            .or_else(|| recs.first().and_then(|r| r.model.as_deref()))
+            .map(short_model)
+            .unwrap_or_default();
+        let cost: f64 = recs.iter().filter_map(|r| r.cost_usd).sum();
+
+        // A single recorded turn and not running ⇒ the single-turn flow: collapse to
+        // one row so it doesn't render a redundant header + lone child.
+        if recs.len() == 1 && !is_running {
+            let r = recs[0];
+            let tl = r.turn_label();
+            let label = if tl.is_empty() {
+                format!("{} · {model}", phase_label(id))
+            } else {
+                format!("{} · {model} · {tl}", phase_label(id))
+            };
+            lines.push(session_line(
+                th,
+                mark,
+                mc,
+                &when,
+                &label,
+                r.tokens,
+                r.context_size,
+                BAR_W,
+            ));
+            continue;
+        }
+
+        // Count the in-flight turn too, so a just-started phase reads "1 session",
+        // not "0 sessions" with a live row beneath it.
+        let n_sessions = recs.len() + usize::from(is_running);
+        lines.push(phase_header_line(
+            th,
             mark,
             mc,
             &when,
-            &label_of(&r.phase, &model),
-            r.tokens,
-            r.context_size,
-            BAR_W,
+            &phase_label(id),
+            n_sessions,
+            cost,
         ));
+        for r in &recs {
+            let m = r.model.as_deref().map(short_model).unwrap_or_default();
+            let tl = r.turn_label();
+            let label = if tl.is_empty() {
+                "turn".to_string()
+            } else {
+                tl
+            };
+            let (tmark, tmc) = if r.is_error {
+                ("✗", th.fail)
+            } else {
+                ("·", th.done)
+            };
+            lines.push(turn_line(
+                th,
+                tmark,
+                tmc,
+                &label,
+                &m,
+                r.tokens,
+                r.context_size,
+                BAR_W,
+            ));
+        }
+        if is_running {
+            let m = s
+                .ctx_model
+                .as_deref()
+                .or(s.model.as_deref())
+                .map(short_model)
+                .unwrap_or_default();
+            let used = s.ctx_seen.then_some(s.ctx_used);
+            let size = (s.effective_size() > 0).then(|| s.effective_size());
+            lines.push(turn_line(
+                th,
+                "●",
+                th.run,
+                &live_turn_label(s),
+                &m,
+                used,
+                size,
+                BAR_W,
+            ));
+        }
     }
-    // The in-flight session, if a phase is running — the live window the header gauges.
-    if let Some(id) = &s.running {
-        let model = s
-            .ctx_model
-            .as_deref()
-            .or(s.model.as_deref())
-            .map(short_model)
-            .unwrap_or_default();
-        let used = s.ctx_seen.then_some(s.ctx_used);
-        let size = (s.effective_size() > 0).then(|| s.effective_size());
-        lines.push(session_line(
-            "●",
-            C_RUN,
-            "live",
-            &label_of(id, &model),
-            used,
-            size,
-            BAR_W,
-        ));
-    }
+
     if lines.is_empty() {
         lines.push(Line::from(Span::styled(
             "  no sessions yet — they appear here as phases run",
-            fg(C_DRIVER),
+            fg(th.driver),
         )));
     }
 
@@ -1234,10 +1700,10 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect) {
             .block(
                 Block::bordered()
                     .title(Line::from(vec![
-                        Span::styled(" sessions ", bold(C_AGENT)),
-                        Span::styled("· context window per run ", fg(C_MUTE)),
+                        Span::styled(" sessions ", bold(th.agent)),
+                        Span::styled("· every turn, grouped by phase ", fg(th.mute)),
                     ]))
-                    .border_style(fg(C_BORDER)),
+                    .border_style(fg(th.border)),
             )
             .scroll((scroll, 0)),
         area,
@@ -1299,9 +1765,16 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                         KeyCode::Char('x') => {
                             let _ = ctrl_tx.send(Control::Abort);
                         }
-                        // Window switch: cycle the body view (cockpit ↔ sessions). The
-                        // next loop iteration redraws in the new view.
-                        KeyCode::Char('w') => state.view = state.view.next(),
+                        // Window switch: cycle the body view (cockpit ↔ sessions) and
+                        // sweep the new view in. The next loop iteration redraws it.
+                        KeyCode::Char('w') => {
+                            state.view = state.view.next();
+                            let tint = state.target_theme().turn;
+                            state.body_sweep(tint);
+                        }
+                        // Theme switch: cycle the palette; the whole frame cross-fades
+                        // smoothly toward the new theme (see `switch_theme`).
+                        KeyCode::Char('t') => state.switch_theme(),
                         _ => {}
                     }
                 }
@@ -1354,9 +1827,9 @@ mod tests {
 
     #[test]
     fn context_colour_degrades_green_to_red() {
-        assert_eq!(ctx_color(0.0), Color::Rgb(74, 222, 128)); // green when near-empty
-        assert_eq!(ctx_color(CTX_WARN), Color::Rgb(251, 191, 36)); // amber at the warn line
-        assert_eq!(ctx_color(1.0), Color::Rgb(248, 113, 113)); // red when full
+        assert_eq!(ctx_color(&DARK, 0.0), Color::Rgb(74, 222, 128)); // green when near-empty
+        assert_eq!(ctx_color(&DARK, CTX_WARN), Color::Rgb(251, 191, 36)); // amber at the warn line
+        assert_eq!(ctx_color(&DARK, 1.0), Color::Rgb(248, 113, 113)); // red when full
     }
 
     #[test]
@@ -1480,15 +1953,15 @@ mod tests {
     #[test]
     fn inline_bar_fills_proportionally() {
         // 0.5 of a 10-wide bar = 5 filled + 5 unfilled cells.
-        let spans = inline_bar(0.5, 10);
+        let spans = inline_bar(&DARK, 0.5, 10);
         assert_eq!(spans[0].content.chars().count(), 5);
         assert_eq!(spans[1].content.chars().count(), 5);
         // clamped at the ends.
-        assert_eq!(inline_bar(0.0, 8)[0].content.chars().count(), 0);
-        assert_eq!(inline_bar(2.0, 8)[1].content.chars().count(), 0);
+        assert_eq!(inline_bar(&DARK, 0.0, 8)[0].content.chars().count(), 0);
+        assert_eq!(inline_bar(&DARK, 2.0, 8)[1].content.chars().count(), 0);
     }
 
-    fn session_record(
+    fn ledger_record(
         phase: &str,
         advanced: bool,
         tokens: Option<u64>,
@@ -1512,10 +1985,34 @@ mod tests {
         }
     }
 
+    fn sess(
+        phase: &str,
+        act: Option<Act>,
+        iter: Option<u32>,
+        role: Option<&str>,
+        tokens: Option<u64>,
+        context_size: Option<u64>,
+    ) -> SessionRecord {
+        SessionRecord {
+            phase: phase.to_string(),
+            act,
+            iter,
+            role: role.map(str::to_string),
+            agent: "claude".to_string(),
+            model: Some("opus".to_string()),
+            session_id: Some("s".to_string()),
+            tokens,
+            context_size,
+            cost_usd: Some(0.01),
+            is_error: false,
+            ended_at_unix: 1,
+        }
+    }
+
     #[test]
-    fn sessions_view_lists_runs_with_context_bars() {
+    fn sessions_view_groups_every_turn_under_its_phase() {
         let now = ledger::now_unix();
-        let frame = render(100, 16, |s| {
+        let frame = render(110, 18, |s| {
             s.view = View::Sessions;
             s.phases = vec![Phase {
                 id: "P0".into(),
@@ -1523,42 +2020,248 @@ mod tests {
                 status: PhaseStatus::Done,
                 gated: false,
             }];
-            s.ledger = vec![
-                // claude: used + window known ⇒ a real 60% bar.
-                session_record(
+            // The phase's rollup outcome/age come from the ledger row.
+            s.ledger = vec![ledger_record(
+                "P0",
+                true,
+                Some(120_000),
+                Some(200_000),
+                now.saturating_sub(125),
+            )];
+            // Every turn the anubis phase spawned — Plan, Build (coder + judge), Seal —
+            // each its own session, not collapsed into one phase row.
+            s.sessions = vec![
+                sess(
                     "P0",
-                    true,
+                    Some(Act::Plan),
+                    None,
+                    None,
+                    Some(40_000),
+                    Some(200_000),
+                ),
+                // coder: used + window ⇒ a real 60% bar.
+                sess(
+                    "P0",
+                    Some(Act::Build),
+                    Some(1),
+                    Some("coder"),
                     Some(120_000),
                     Some(200_000),
-                    now.saturating_sub(125),
                 ),
-                // cursor: window known, no usage ⇒ "— / 200.0k", no fake percentage.
-                session_record("P1", true, None, Some(200_000), now.saturating_sub(30)),
+                // judge: its own session, no live usage ⇒ "— / 200.0k", no fake 0 %.
+                sess(
+                    "P0",
+                    Some(Act::Build),
+                    Some(1),
+                    Some("judge"),
+                    None,
+                    Some(200_000),
+                ),
+                sess(
+                    "P0",
+                    Some(Act::Seal),
+                    None,
+                    None,
+                    Some(30_000),
+                    Some(200_000),
+                ),
             ];
         });
         eprintln!("\n{frame}");
-        for needle in ["sessions", "P0", "scaffold", "ago", "60%", "— / 200.0k"] {
+        // A phase header that rolls the turns up…
+        for needle in ["sessions", "P0", "scaffold", "4 sessions", "ago"] {
             assert!(
                 frame.contains(needle),
                 "sessions frame missing {needle:?}\n{frame}"
             );
         }
-        // A context bar is drawn (filled + unfilled glyphs).
-        assert!(frame.contains('━') && frame.contains('─'));
+        // …with every spawned turn nested beneath it, the judge turn included.
+        for needle in [
+            "Plan",
+            "Build · iter 1 · coder",
+            "Build · iter 1 · judge",
+            "Seal",
+        ] {
+            assert!(
+                frame.contains(needle),
+                "sessions frame missing nested turn {needle:?}\n{frame}"
+            );
+        }
+        // A coherent per-session bar (coder 120k/200k = 60%) and the judge's
+        // window-only stat (no live usage), proving each turn carries its own window.
+        assert!(frame.contains("60%"), "expected the coder 60% bar\n{frame}");
+        assert!(
+            frame.contains("— / 200.0k"),
+            "expected the judge window-only stat\n{frame}"
+        );
+        assert!(
+            frame.contains('━') && frame.contains('─'),
+            "expected bar glyphs\n{frame}"
+        );
+    }
+
+    #[test]
+    fn sessions_view_shows_the_running_phase_live() {
+        let frame = render(110, 16, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P2".into(),
+                title: "wire it".into(),
+                status: PhaseStatus::InProgress,
+                gated: false,
+            }];
+            s.running = Some("P2".into());
+            s.cur_act = Some(Act::Build);
+            s.cur_iter = Some((2, 3));
+            // The first iteration's coder turn already recorded; the second is in flight.
+            s.sessions = vec![sess(
+                "P2",
+                Some(Act::Build),
+                Some(1),
+                Some("coder"),
+                Some(50_000),
+                Some(200_000),
+            )];
+            // Live gauge data for the in-flight turn.
+            s.ctx_seen = true;
+            s.ctx_used = 90_000;
+            s.ctx_size = 200_000;
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("P2 — wire it"),
+            "missing running phase header\n{frame}"
+        );
+        // The header counts the in-flight turn (1 recorded + 1 live) and reads live.
+        assert!(
+            frame.contains("2 sessions"),
+            "running count should include the in-flight turn\n{frame}"
+        );
+        assert!(
+            frame.contains("live"),
+            "running phase header should read live\n{frame}"
+        );
+        // The recorded coder turn and the live in-flight row both show.
+        assert!(
+            frame.contains("Build · iter 1 · coder"),
+            "missing the recorded turn\n{frame}"
+        );
+        assert!(
+            frame.contains("Build · iter 2 (running)"),
+            "missing the live in-flight row\n{frame}"
+        );
     }
 
     #[test]
     fn rail_colour_tracks_the_act() {
-        assert_eq!(act_color(None), C_TURN);
-        assert_eq!(act_color(Some(Act::Plan)), C_PLAN);
-        assert_eq!(act_color(Some(Act::Build)), C_BUILD);
-        assert_eq!(act_color(Some(Act::Seal)), C_SEAL);
+        assert_eq!(act_color(&DARK, None), DARK.turn);
+        assert_eq!(act_color(&DARK, Some(Act::Plan)), DARK.plan);
+        assert_eq!(act_color(&DARK, Some(Act::Build)), DARK.build);
+        assert_eq!(act_color(&DARK, Some(Act::Seal)), DARK.seal);
     }
 
     #[test]
     fn gradient_spans_one_per_char() {
-        let spans = gradient_spans("junji", GRAD_A, GRAD_B, Modifier::BOLD);
+        let spans = gradient_spans("junji", DARK.grad_a, DARK.grad_b, Modifier::BOLD);
         assert_eq!(spans.len(), 5);
+    }
+
+    #[test]
+    fn theme_cycles_through_the_registry_with_t() {
+        let mut s = UiState::new(test_cfg());
+        assert_eq!(s.theme_idx, 0);
+        assert_eq!(s.target_theme().name, "dark"); // default
+        s.switch_theme();
+        assert_eq!(s.target_theme().name, "light");
+        s.switch_theme(); // wraps back to the first theme
+        assert_eq!(s.theme_idx, 0);
+        assert_eq!(s.target_theme().name, "dark");
+    }
+
+    #[test]
+    fn theme_switch_eases_then_settles_on_the_target() {
+        let mut s = UiState::new(test_cfg());
+        s.switch_theme(); // dark → light
+        assert_eq!(s.theme_t, 0.0); // the cross-fade starts at the origin…
+                                    // …mid-fade the rendered palette sits strictly between the two backgrounds…
+        s.tick_theme(FxDuration::from_millis(120));
+        assert!(s.theme_t > 0.0 && s.theme_t < 1.0);
+        assert_ne!(s.theme().bg, DARK.bg);
+        assert_ne!(s.theme().bg, LIGHT.bg);
+        // …and a long-enough tick settles exactly on the target theme.
+        s.tick_theme(FxDuration::from_millis(2000));
+        assert_eq!(s.theme_t, 1.0);
+        assert_eq!(s.theme().bg, LIGHT.bg);
+    }
+
+    #[test]
+    fn readable_ink_keeps_pills_legible() {
+        // Bright pills (dark theme) take near-black ink; amber stays dark-ink even in
+        // the light theme (its luminance is high); the light theme's blue pill flips to
+        // near-white ink. So an act banner is always readable, whatever the palette.
+        assert_eq!(readable_ink(DARK.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(LIGHT.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(LIGHT.plan), Color::Rgb(247, 248, 250));
+    }
+
+    #[test]
+    fn pulse_breath_stays_legible_per_theme() {
+        // The running-row breath lightens on the dark ground (a glow) but darkens on the
+        // light one — a lightening breath would wash the amber run text out toward white.
+        let (dark, light) = (DARK.pulse_l, LIGHT.pulse_l);
+        assert!(dark > 0.0, "dark breath should lighten");
+        assert!(light < 0.0, "light breath should darken, not wash out");
+        // …and the light breath is gentler than the dark one.
+        assert!(light.abs() < dark.abs());
+    }
+
+    #[test]
+    fn view_switch_sweeps_the_body() {
+        let mut s = UiState::new(test_cfg());
+        let before = s.anims.len();
+        s.view = s.view.next();
+        s.body_sweep(s.target_theme().turn);
+        assert_eq!(s.anims.len(), before + 1);
+        assert!(matches!(s.anims.last().unwrap().target, FxTarget::Body));
+    }
+
+    #[test]
+    fn light_theme_paints_a_light_ground_and_dark_text() {
+        use ratatui::layout::Position;
+        use ratatui::{backend::TestBackend, Terminal};
+        let (w, h) = (70u16, 16u16);
+        let mut state = UiState::new(test_cfg());
+        state.switch_theme(); // → light
+        state.theme_t = 1.0; // settle the cross-fade so the palette is exactly LIGHT
+        state.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "make it pretty".into(),
+        });
+        state.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+            "Designing the light theme.\n".into(),
+        )));
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
+            .unwrap();
+        let buf = term.backend().buffer();
+        // The light ground is painted across the frame (the dark palette never makes it).
+        let painted_light = (0..h)
+            .any(|y| (0..w).any(|x| buf.cell(Position::new(x, y)).map(|c| c.bg) == Some(LIGHT.bg)));
+        assert!(painted_light, "light theme must paint its light background");
+        // …and at least one glyph carries a near-black foreground — legible dark text,
+        // which the dark-only palette could never produce on a light ground.
+        let dark_text = (0..h).any(|y| {
+            (0..w).any(|x| {
+                matches!(
+                    buf.cell(Position::new(x, y)).map(|c| c.fg),
+                    Some(Color::Rgb(r, g, b)) if r < 80 && g < 80 && b < 90
+                )
+            })
+        });
+        assert!(
+            dark_text,
+            "light theme must render dark, legible foreground text"
+        );
     }
 
     #[test]
@@ -1571,7 +2274,7 @@ mod tests {
         });
         s.push(Entry::Act(Act::Build));
         s.push(Entry::Agent("hello".into()));
-        let lines = build_stream(&s, 40);
+        let lines = build_stream(&DARK, &s, 40);
         // phase banner + (blank + act banner) + agent line = 4 (no leading blank).
         assert_eq!(lines.len(), 4);
     }

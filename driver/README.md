@@ -124,8 +124,10 @@ Developing the driver itself? Swap `junji` for `cargo run -p junji --` from insi
 pointing it at the repo: `cargo run -p junji -- run --working-folder ../.junji --repo ..`.
 
 **TUI keys:** `[w]` window switch — cycle the body between the cockpit and a **sessions**
-view (each run's context-window usage) · `[x]` abort the in-flight phase and halt ·
-`[q]`/`Esc` quit — escape hatches, no pacing. The driver runs every phase start to finish
+view (every session a phase spawned — Plan/Build/Seal turns — grouped under the phase, each with its own
+context bar) · `[t]` theme — cycle the palette (dark ↔ light;
+the frame cross-fades smoothly) · `[x]` abort the in-flight phase and halt ·
+`[q]`/`Esc` quit — escape hatches and reframes, no pacing. The driver runs every phase start to finish
 until a halt condition (a 🔒 gated phase without `--allow-gated` · a stall · a red gate ·
 done); `--once` stops after a single phase.
 
@@ -184,8 +186,13 @@ working folder; `doctor` preflights the agent's path and auth.
       live context in the pane title; a dedicated **live context-window gauge** strip (green→amber→red, per
       model, eased) that fills live for agents emitting ACP `usage_update` (claude) and otherwise shows the
       model's **declared** window with an honest agent-named "no live usage" note (cursor); a **`[w]`**
-      sessions view with a per-run context bar; purposeful tachyonfx motion (act-banner sweeps, verify/halt
-      header flash, running-row pulse) ([ADR-0008](./docs/adr/0008-attributed-tui-stream-and-effects.md))
+      sessions view showing **every session** a phase spawned (Plan, each Build coder/judge iteration, Seal),
+      grouped under the phase with its own context bar, persisted per-turn to `sessions.jsonl`
+      ([ADR-0009](./docs/adr/0009-per-session-records-and-the-sessions-view.md)); a swappable **`[t]`** theme
+      (dark · light, each carrying its own background for legibility on any terminal, switched with a smooth
+      palette cross-fade); purposeful tachyonfx motion (act-banner sweeps, verify/halt header flash,
+      running-row pulse, view-switch sweep)
+      ([ADR-0008](./docs/adr/0008-attributed-tui-stream-and-effects.md))
 - [x] `init` is a config **wizard** (inquire): writes `.junji/config.yml` (+ `anubis.yml`) and a CONTEXT stub
       for `/junji begin`; `--yes`/flags/no-TTY run it non-interactively ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
 - [x] per-project config — `config.yml`/`anubis.yml` resolved flag > file > default; `--flow` replaces the

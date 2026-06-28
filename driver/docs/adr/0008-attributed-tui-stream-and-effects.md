@@ -44,7 +44,21 @@ context window — instead of typing an opaque id; it falls back to free-text en
 installed/logged-in or exposes no model menu. And a **`[w]` window-switch** key cycles the cockpit body to a
 **sessions** view: every run (the ledger rows + the in-flight one), what it ran, when, and a per-session
 context-fill bar — the historical counterpart to the live header gauge. `[w]` joins `[x]`/`[q]`; the cockpit
-stays read-only (0004 upheld — the view switch changes nothing, it only reframes).
+stays read-only (0004 upheld — the view switch changes nothing, it only reframes). ([0009](0009-per-session-records-and-the-sessions-view.md)
+later refines this view to show every *session* a phase spawned — Plan, each Build coder/judge iteration,
+Seal — grouped under the phase, drawn from a per-turn session log.)
+
+Finally, the whole palette is a swappable **`Theme`** — **dark** (the default) and **light** — each carrying
+its own background, so the cockpit paints itself rather than inheriting the terminal's ground (the original
+palette assumed a dark terminal and washed out on a light one). A **`[t]`** key cycles a `THEMES` registry;
+the active palette is **interpolated toward the target each frame**, so a switch is a smooth cross-fade rather
+than a snap, and a `[w]` view switch sweeps the new body in. Act-banner ink is picked per-pill by relative
+luminance, so a label stays legible whatever colour the theme paints the pill; even the running-row breath is
+theme-directional — it *lightens* on the dark ground (a glow) but *darkens* on the light one, where a
+lightening pulse would wash the row out toward white. The rendering code reads only
+the active theme (no module-level colour constants), so **adding a theme is one `const Theme` plus one registry
+entry** — nothing else changes. `[t]` joins `[w]`/`[x]`/`[q]`; like the view switch it only reframes, so the
+read-only contract (0004) holds.
 
 ## Why
 
@@ -77,6 +91,16 @@ stays read-only (0004 upheld — the view switch changes nothing, it only refram
 - **The `[w]` sessions view is a reframe, not a control.** Per-session context occupancy is history a watcher
   wants ("which run ran the window hot?"), but it shouldn't be crammed into the live cockpit. A view switch
   gives that history its own full-width frame while keeping the read-only contract (0004) — it changes nothing.
+- **Themes are self-contained and accessible.** Inheriting the terminal's background is exactly why the
+  cockpit looked broken on a light terminal — dark-tuned foregrounds on white. A theme that paints its own
+  background, with foregrounds tuned for contrast against *it* (deeper gauge stops on the light ground, a
+  per-pill luminance choice for banner ink), reads identically and stays legible on any terminal. Cycling with
+  `[t]` rather than auto-detecting puts the choice in the user's hands — terminal light/dark detection is
+  unreliable and unportable. And making the palette a single interpolated value means the switch is a smooth
+  cross-fade, in the same "motion is purposeful — it marks a transition" spirit as the rest of the cockpit.
+- **One active theme, read everywhere.** Routing every colour through the active `Theme` (instead of module
+  constants) is what makes both the cross-fade and "add a theme in one line" fall out for free: the tween is
+  just interpolating that one value, and a new theme is data, not code.
 
 ## Considered options
 
@@ -87,3 +111,10 @@ stays read-only (0004 upheld — the view switch changes nothing, it only refram
 - **Make the new events `ProgressEvent` variants** — rejected: `ProgressEvent` is the connector's normalized
   agent output ([0005](0005-workspace-split-extract-acp-connector.md)); acts and iterations are flow
   lifecycle, one level above the connector. Keeping them on `SupervisorEvent` preserves that boundary.
+- **Inherit the terminal background / auto-detect light vs. dark** — rejected: inheriting the ground is what
+  washed the dark palette out on a light terminal, and background detection is unreliable and unportable across
+  terminals. A self-contained theme with an explicit painted ground is predictable, and a `[t]` toggle is
+  honest about leaving the choice to the user.
+- **Persist the chosen theme to `config.yml`** — deferred, not rejected: the theme is a per-session view
+  preference, not project config (0007's `config.yml` is the *run's* settings — agent/model/flow). It can
+  graduate to a stored UI preference later; for now `[t]` defaults to dark each launch.

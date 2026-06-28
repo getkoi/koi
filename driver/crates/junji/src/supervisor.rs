@@ -12,8 +12,8 @@
 //! runs the agent; git + the gate decide "done".
 
 use crate::config::RunConfig;
-use crate::domain::{Act, RunRecord};
-use crate::{anubis_flow, gate, ledger, vcs, worklog};
+use crate::domain::{Act, RunRecord, SessionRecord};
+use crate::{anubis_flow, gate, ledger, sessions, vcs, worklog};
 use acp_connector::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::Result;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -60,6 +60,10 @@ pub enum SupervisorEvent {
         blocking: usize,
         nits: usize,
     },
+    /// A turn finished and was recorded as a session — Plan / Seal / single-turn, or a
+    /// Build coder/judge turn. Carries the durable `SessionRecord` (already appended to
+    /// `sessions.jsonl`) so the TUI's sessions view shows every turn live (ADR-0009).
+    SessionRecorded(SessionRecord),
     Progress(ProgressEvent),
     PhaseVerified {
         id: String,
@@ -194,6 +198,17 @@ impl Supervisor {
             };
             let summary = self.connector.run_turn(req, ptx).await?;
             let _ = fwd.await;
+            // The single-turn flow: the phase is one turn, so one session (no act).
+            sessions::record(
+                &self.cfg.sessions_path(),
+                tx,
+                &next.id,
+                &self.cfg.agent,
+                None,
+                None,
+                None,
+                &summary,
+            );
             summary
         };
 

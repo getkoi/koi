@@ -67,6 +67,11 @@ impl RunConfig {
         self.working_folder.join("ledger.jsonl")
     }
 
+    /// The session log — the per-turn counterpart to the per-phase ledger (ADR-0009).
+    pub fn sessions_path(&self) -> PathBuf {
+        self.working_folder.join("sessions.jsonl")
+    }
+
     /// The prompt handed to the agent for "do the next task". Uses an absolute
     /// path because the agent runs with `cwd = repo`, which may differ from the
     /// driver's own working directory. With `--allow-gated`, it also tells the

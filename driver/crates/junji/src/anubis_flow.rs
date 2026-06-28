@@ -16,6 +16,7 @@
 
 use crate::config::{AnubisConfig, RunConfig};
 use crate::domain::{Act, Phase};
+use crate::sessions;
 use crate::supervisor::SupervisorEvent;
 use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::{Context, Result};
@@ -45,12 +46,22 @@ pub(crate) async fn run(
     // ── Act 1: Plan ──
     let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Plan });
     let plan_summary = plan(cfg, connector, tx).await?;
+    sessions::record(
+        &cfg.sessions_path(),
+        tx,
+        &phase.id,
+        &cfg.agent,
+        Some(Act::Plan),
+        None,
+        None,
+        &plan_summary,
+    );
     let plan_path = locate_phase_plan(cfg, phase)?;
 
     // ── Act 2: Build (anubis) ──
     let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Build });
     let spec = build_spec(&plan_path)?;
-    let verdict = build(cfg, connector, acfg, spec, tx).await?;
+    let verdict = build(cfg, connector, acfg, phase, spec, tx).await?;
     let _ = tx.send(SupervisorEvent::Log(format!(
         "anubis {} after {} iteration(s)",
         if verdict.converged {
@@ -92,6 +103,16 @@ pub(crate) async fn run(
     // ── Act 3: Seal ──
     let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Seal });
     let seal_summary = seal(cfg, connector, phase, tx).await?;
+    sessions::record(
+        &cfg.sessions_path(),
+        tx,
+        &phase.id,
+        &cfg.agent,
+        Some(Act::Seal),
+        None,
+        None,
+        &seal_summary,
+    );
     // The phase's ledger row is the whole flow: Plan + every Build turn + Seal.
     Ok(ActsOutcome::Sealed(TurnSummary {
         session_id: seal_summary.session_id.clone(),
@@ -163,6 +184,7 @@ async fn build(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
     acfg: &AnubisConfig,
+    phase: &Phase,
     spec: String,
     tx: &UnboundedSender<SupervisorEvent>,
 ) -> Result<anubis::Verdict> {
@@ -206,37 +228,59 @@ async fn build(
         },
     };
 
+    // Forward anubis's loop events to the supervisor's stream. Each anubis concept
+    // gets a structured lifecycle variant so consumers attribute output to the live
+    // iteration instead of parsing log copy (ADR-0008). A finished coder/judge turn
+    // is *recorded* as a session (appended + emitted) rather than mapped, since each
+    // is its own ACP session (ADR-0009); recording needs file IO, so it happens here
+    // in the async forwarder, not in a pure mapper.
     let (ltx, mut lrx) = unbounded_channel::<anubis::LoopEvent>();
     let fwd = {
         let tx = tx.clone();
+        let sessions_path = cfg.sessions_path();
+        let phase_id = phase.id.clone();
+        let agent = cfg.agent.clone();
         tokio::spawn(async move {
             while let Some(ev) = lrx.recv().await {
-                let _ = tx.send(loop_event_to_supervisor(ev));
+                match ev {
+                    anubis::LoopEvent::TurnCompleted {
+                        iter,
+                        role,
+                        summary,
+                    } => {
+                        sessions::record(
+                            &sessions_path,
+                            &tx,
+                            &phase_id,
+                            &agent,
+                            Some(Act::Build),
+                            Some(iter),
+                            Some(role.as_str()),
+                            &summary,
+                        );
+                    }
+                    anubis::LoopEvent::Progress(p) => {
+                        let _ = tx.send(SupervisorEvent::Progress(p));
+                    }
+                    anubis::LoopEvent::IterationStarted { n, max } => {
+                        let _ = tx.send(SupervisorEvent::IterationStarted { n, max });
+                    }
+                    anubis::LoopEvent::SensorResult(o) => {
+                        let _ = tx.send(SupervisorEvent::SensorResult {
+                            name: o.name,
+                            passed: o.passed,
+                        });
+                    }
+                    anubis::LoopEvent::JudgeReviewed { blocking, nits } => {
+                        let _ = tx.send(SupervisorEvent::JudgeReviewed { blocking, nits });
+                    }
+                }
             }
         })
     };
     let verdict = anubis::run(req, connector, ltx).await?;
     let _ = fwd.await;
     Ok(verdict)
-}
-
-/// Map an anubis loop event onto the supervisor's event stream. Each anubis
-/// concept gets a structured lifecycle variant so consumers attribute output to
-/// the live iteration instead of parsing log copy (ADR-0008).
-fn loop_event_to_supervisor(ev: anubis::LoopEvent) -> SupervisorEvent {
-    match ev {
-        anubis::LoopEvent::Progress(p) => SupervisorEvent::Progress(p),
-        anubis::LoopEvent::IterationStarted { n, max } => {
-            SupervisorEvent::IterationStarted { n, max }
-        }
-        anubis::LoopEvent::SensorResult(o) => SupervisorEvent::SensorResult {
-            name: o.name,
-            passed: o.passed,
-        },
-        anubis::LoopEvent::JudgeReviewed { blocking, nits } => {
-            SupervisorEvent::JudgeReviewed { blocking, nits }
-        }
-    }
 }
 
 /// Run one agent turn, forwarding its progress to the supervisor's consumer.

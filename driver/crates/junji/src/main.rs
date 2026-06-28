@@ -21,6 +21,7 @@ mod gate;
 mod init;
 mod ledger;
 mod preflight;
+mod sessions;
 mod supervisor;
 mod tui;
 mod vcs;
@@ -332,6 +333,20 @@ fn print_event(ev: SupervisorEvent) {
         }
         SupervisorEvent::JudgeReviewed { blocking, nits } => {
             println!("  ⚖ judge: {blocking} blocking, {nits} nit(s)")
+        }
+        SupervisorEvent::SessionRecorded(r) => {
+            let label = r.turn_label();
+            let what = if label.is_empty() {
+                r.phase.clone()
+            } else {
+                format!("{} · {label}", r.phase)
+            };
+            let model = r.model.as_deref().unwrap_or("—");
+            let toks = r
+                .tokens
+                .map(|t| format!("{t} tok"))
+                .unwrap_or_else(|| "—".into());
+            println!("  ◆ session {what} · {model} · {toks}");
         }
         SupervisorEvent::Progress(p) => match p {
             ProgressEvent::AgentText(t) => print!("{t}"),

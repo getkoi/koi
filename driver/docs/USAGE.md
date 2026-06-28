@@ -256,12 +256,13 @@ primitive for a CI job or an external loop that drives one phase per invocation.
 
 ### TUI controls
 
-The TUI is a live **read-only cockpit** — there is no pacing to drive. Two keys,
-both escape hatches:
+The TUI is a live **read-only cockpit** — there is no pacing to drive. The keys are
+escape hatches and reframes only; none of them changes how the run proceeds:
 
 | Key | Action |
 |-----|--------|
 | `w` | window switch — cycle the body between the cockpit and the **sessions** view (press again to switch back) |
+| `t` | theme — cycle the palette (**dark** ↔ **light**); the whole frame cross-fades smoothly to the new theme |
 | `x` | abort the in-flight phase — kills the agent and halts the run for inspection |
 | `q` / `Esc` | quit (kills the in-flight agent run) |
 
@@ -273,14 +274,25 @@ each new reading and resets when the model switches. It fills live for agents th
 ACP `usage_update` (claude does). For one that doesn't (cursor) the gauge still shows the
 model's **declared window** — its size parsed from the model's ACP metadata — and reads an
 honest, agent-named note (`cursor sends no live usage · 200k`) rather than a blank bar.
-Press **`w`** to switch the body to the **sessions** view: every run (the ledger plus the
-in-flight one), what it ran, when, and a per-session context-fill bar — the history behind
-the live gauge. The right side is the **agent
+Press **`w`** to switch the body to the **sessions** view: **every session** a phase spawned
+— Plan, each Build coder/judge iteration, Seal — grouped under its phase, each with its own
+model and a coherent context-fill bar (a fresh session is a fresh window, so used/size pair
+honestly). The running phase's rows fill in live as each turn completes; a `single-turn`
+phase collapses to one row. It's persisted per-turn to `sessions.jsonl`, the history behind
+the live gauge ([ADR-0009](adr/0009-per-session-records-and-the-sessions-view.md)). The right side is the **agent
 stream**, attributed by phase → **act** (Plan/Build/Seal) → anubis iteration: a
 colour-keyed rail and banners mark each transition, the agent's own prose is set apart
 from anubis instrumentation (sensor and judge verdicts), and the live context shows in
 the pane title — `agent · P3 · BUILD · iter 2/3`
 ([ADR-0008](adr/0008-attributed-tui-stream-and-effects.md)).
+
+The whole palette is a swappable **theme** — **dark** (the default) and **light** — that
+carries its own background, so the cockpit stays legible on any terminal instead of
+inheriting the terminal's. Press **`t`** to cycle it: the entire frame cross-fades
+smoothly to the new palette (colours ease, they don't snap), and the footer names the next
+theme (`[t] light`). Both themes are tuned for contrast; act-banner ink flips light/dark by
+the pill's luminance so labels stay readable. Adding a theme is a one-line registry entry
+in the TUI — see [ADR-0008](adr/0008-attributed-tui-stream-and-effects.md).
 
 ### What "done" means
 

@@ -172,6 +172,17 @@ fn print_event(ev: LoopEvent) {
         LoopEvent::JudgeReviewed { blocking, nits } => {
             println!("  ⚖ judge: {blocking} blocking, {nits} nit(s)");
         }
+        LoopEvent::TurnCompleted {
+            iter,
+            role,
+            summary,
+        } => {
+            let toks = summary
+                .tokens
+                .map(|t| format!("{t} tok"))
+                .unwrap_or_else(|| "—".into());
+            println!("  ◆ {} turn done (iter {iter}) · {toks}", role.as_str());
+        }
     }
 }
 

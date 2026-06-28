@@ -15,7 +15,7 @@ pub enum PhaseStatus {
 /// (write the phase plan), Build (the anubis loop converges the implementation),
 /// Seal (compact the worklog + make the one commit). An act sits between a phase
 /// and a turn; the `single-turn` flow has no acts. See `CONTEXT.md` › Act.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Act {
     Plan,
     Build,
@@ -84,4 +84,67 @@ pub struct RunRecord {
     #[serde(default)]
     pub head_after: Option<String>,
     pub ended_at_unix: u64,
+}
+
+/// One line in the **session log** — the per-turn counterpart to `RunRecord`. Each
+/// turn opens its own ACP session (the connector always calls `session/new`), so a
+/// phase under the anubis flow spawns one of these per act and per Build iteration
+/// (coder + judge); the `single-turn` flow spawns exactly one. Where `RunRecord`
+/// rolls a whole phase into one audit line, `SessionRecord` keeps every turn — so
+/// the sessions view can show *every session spawned*, each with a coherent context
+/// bar (a fresh session = a fresh window, so `tokens`/`context_size` pair honestly,
+/// unlike a phase row that sums tokens across sessions). See `CONTEXT.md` › Session.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionRecord {
+    pub phase: String,
+    /// The anubis act this turn belonged to; `None` for the single-turn flow.
+    #[serde(default)]
+    pub act: Option<Act>,
+    /// Build iteration (1-based); `None` outside the Build act.
+    #[serde(default)]
+    pub iter: Option<u32>,
+    /// Role within a Build iteration — `coder` or `judge`; `None` for Plan / Seal /
+    /// single-turn. A free string so the domain stays decoupled from anubis internals.
+    #[serde(default)]
+    pub role: Option<String>,
+    pub agent: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    pub session_id: Option<String>,
+    /// Tokens the agent reported in *this* session's window (ACP `usage_update.used`).
+    #[serde(default)]
+    pub tokens: Option<u64>,
+    /// This session's context-window size — paired with `tokens` it's an honest
+    /// occupancy, because the window is this session's, not a phase aggregate.
+    #[serde(default)]
+    pub context_size: Option<u64>,
+    #[serde(default)]
+    pub cost_usd: Option<f64>,
+    /// The turn reported an error (the agent run failed).
+    #[serde(default)]
+    pub is_error: bool,
+    pub ended_at_unix: u64,
+}
+
+impl SessionRecord {
+    /// Human label for the turn within its phase: `Plan`, `Build · iter 2 · judge`,
+    /// `Seal`, or `""` for a single-turn phase (where the phase *is* the session).
+    /// Shared by the TUI sessions view and the headless printer.
+    pub fn turn_label(&self) -> String {
+        match self.act {
+            None => String::new(),
+            Some(Act::Plan) => "Plan".to_string(),
+            Some(Act::Seal) => "Seal".to_string(),
+            Some(Act::Build) => {
+                let mut s = "Build".to_string();
+                if let Some(n) = self.iter {
+                    s.push_str(&format!(" · iter {n}"));
+                }
+                if let Some(role) = &self.role {
+                    s.push_str(&format!(" · {role}"));
+                }
+                s
+            }
+        }
+    }
 }
