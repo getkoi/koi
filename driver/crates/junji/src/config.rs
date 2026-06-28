@@ -30,9 +30,7 @@ pub struct RunConfig {
     pub anubis: Option<AnubisConfig>,
     /// Recovery settings (ADR-0010) — the intelligent last look before a halt
     /// becomes final. Always present (resolved from defaults): `repair` ships on,
-    /// `triage` is opt-in. `#[allow(dead_code)]`: read by the recovery dispatch
-    /// (P3/P5), not in P2 (derived `Clone`/`Debug` don't count as reads).
-    #[allow(dead_code)]
+    /// `triage` is opt-in.
     pub recovery: RecoveryConfig,
 }
 
@@ -52,16 +50,16 @@ pub struct AnubisConfig {
 }
 
 /// Resolved recovery settings (ADR-0010). `repair` commits a left-behind deliverable
-/// / ticks ✅ under a green gate (on by default); `triage` adjudicates one more
-/// bounded anubis run on non-convergence (opt-in). `model` is an opaque passthrough —
-/// `None` ⇒ the recovery turn reuses the phase `model` (the driver never names or
-/// ranks models), mirroring [`AnubisConfig::judge_model`]. `max_grants` is the
-/// structural count cap. `#[allow(dead_code)]`: the fields are read by the dispatch
-/// wired in P3/P5, not in P2.
-#[allow(dead_code)]
+/// under a green gate (on by default, wired in P3); `triage` adjudicates one more
+/// bounded anubis run on non-convergence (opt-in, P5). `model` is an opaque
+/// passthrough — `None` ⇒ the recovery turn reuses the phase `model` (the driver
+/// never names or ranks models), mirroring [`AnubisConfig::judge_model`].
+/// `max_grants` is the structural count cap.
 #[derive(Debug, Clone)]
 pub struct RecoveryConfig {
     pub repair: bool,
+    /// Opt-in (ADR-0010). Read by triage in P5; until then nothing live reads it.
+    #[allow(dead_code)]
     pub triage: bool,
     pub model: Option<String>,
     pub max_grants: u32,
@@ -105,6 +103,12 @@ impl RunConfig {
     /// The session log — the per-turn counterpart to the per-phase ledger (ADR-0009).
     pub fn sessions_path(&self) -> PathBuf {
         self.working_folder.join("sessions.jsonl")
+    }
+
+    /// The recovery log (ADR-0010) — driver-owned, append-only prose, one entry per
+    /// recovery event. Excluded from the clean-tree check like the audit logs.
+    pub fn recovery_path(&self) -> PathBuf {
+        self.working_folder.join("RECOVERY.md")
     }
 
     /// The prompt handed to the agent for "do the next task". Uses an absolute

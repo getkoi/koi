@@ -12,9 +12,9 @@
 //! runs the agent; git + the gate decide "done".
 
 use crate::config::RunConfig;
-use crate::domain::{Act, GateOutcome, RecoveryMode, RunRecord, SessionRecord};
-use crate::{anubis_flow, gate, ledger, sessions, vcs, worklog};
-use acp_connector::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
+use crate::domain::{Act, GateOutcome, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord};
+use crate::{anubis_flow, gate, ledger, recovery, sessions, vcs, worklog};
+use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::Result;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
@@ -324,7 +324,7 @@ impl Supervisor {
             gate_outcome.passed,
             advanced,
             commit_made,
-            head_before,
+            head_before.clone(),
             head_after,
         )?;
 
@@ -370,8 +370,189 @@ impl Supervisor {
                 )));
                 Ok(StepResult::Retry)
             }
-            Verdict::Halt(reason) => Ok(StepResult::Halt(reason)),
+            Verdict::Halt(reason) => {
+                // The last look before the halt becomes final (ADR-0010): a green-gate
+                // bookkeeping miss earns one (capped) repair turn, re-verified on disk.
+                // Everything else — a red gate, a stall — stays terminal.
+                if self.cfg.recovery.repair && recovery::repairable(&facts) {
+                    self.repair(&facts, head_before, st, tx).await
+                } else {
+                    Ok(StepResult::Halt(reason))
+                }
+            }
         }
+    }
+
+    /// Repair: the green-gate recovery mode (ADR-0010). The phase's code is proven
+    /// correct (gate green) but its deliverable wasn't committed; spawn up to
+    /// `max_grants` fresh recovery turns, each asked to commit the left-behind work
+    /// as a new commit, re-verifying the contract on disk after each. Advance on a
+    /// clean re-verify; else halt for real. The turn's intelligence is the agent's,
+    /// the verification is git + the gate — never the turn's self-report. Persists a
+    /// `RECOVERY.md` note (agent-emitted, else fact-derived) and a ledger marker row.
+    async fn repair(
+        &self,
+        facts: &ContractFacts,
+        head_before: Option<String>,
+        st: &mut LoopState,
+        tx: &UnboundedSender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let phase_id = facts.phase_id.clone();
+        let max = self.cfg.recovery.max_grants.max(1);
+        for attempt in 1..=max {
+            let _ = tx.send(SupervisorEvent::Recovering {
+                phase: phase_id.clone(),
+                mode: RecoveryMode::Repair,
+            });
+            let (summary, text) = self.run_recovery_turn(&phase_id, &facts.dirty, tx).await?;
+            // The recovery turn is a turn like any other — record it as a session.
+            sessions::record(
+                &self.cfg.sessions_path(),
+                tx,
+                &phase_id,
+                &self.cfg.agent,
+                None,
+                None,
+                Some("recovery"),
+                &summary,
+            );
+            if summary.is_error {
+                return Ok(StepResult::Halt(format!(
+                    "recovery turn for {phase_id} reported an error"
+                )));
+            }
+
+            // Re-verify the contract on disk — commit relative to the phase's start.
+            let after = worklog::parse(&self.cfg.worklog_path())?;
+            let advanced = worklog::is_done(&after, &phase_id);
+            let head_after = vcs::head(&self.cfg.repo).await?;
+            let commit_made = head_after != head_before;
+            let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
+            let wf_rel = working_folder_rel_to_repo(&self.cfg);
+            let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
+                .await?
+                .into_iter()
+                .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
+                .collect();
+            let re_facts = ContractFacts {
+                phase_id: phase_id.clone(),
+                advanced,
+                commit_made,
+                gate: gate_outcome,
+                dirty,
+                already_stalled: false,
+            };
+            let advanced_now = classify(&re_facts) == Verdict::Advanced;
+            let outcome = if advanced_now {
+                "committed"
+            } else {
+                "unresolved"
+            };
+
+            // Persist the note + a ledger marker row. RECOVERY.md and these audit
+            // writes are driver-owned and excluded from the clean-tree check, so they
+            // never affect this re-verify or the next phase's.
+            let note = build_repair_note(&phase_id, &facts.dirty, head_after.as_deref(), &text);
+            recovery::append_note(&self.cfg.recovery_path(), &note)?;
+            self.append_recovery_ledger_row(
+                &summary,
+                &re_facts,
+                head_before.clone(),
+                head_after,
+                outcome,
+            )?;
+
+            if advanced_now {
+                st.stalled_phase = None;
+                let _ = tx.send(SupervisorEvent::Log(format!(
+                    "recovered {phase_id} (repair) — committed the deliverable; advancing"
+                )));
+                return Ok(StepResult::Advanced(phase_id));
+            }
+            let _ = tx.send(SupervisorEvent::Log(format!(
+                "repair attempt {attempt}/{max} for {phase_id} did not clear the contract"
+            )));
+        }
+        Ok(StepResult::Halt(format!(
+            "repair could not resolve {phase_id} after {max} attempt(s) — halting for a human"
+        )))
+    }
+
+    /// Run one recovery turn: forward its progress and capture its `AgentText` (the
+    /// emitted note, parsed by the caller — the judge→anubis pattern). The model is
+    /// `recovery.model` over the phase `model` (the opaque passthrough); it runs
+    /// `ApproveAll` so it can commit.
+    async fn run_recovery_turn(
+        &self,
+        phase_id: &str,
+        dirty: &[String],
+        tx: &UnboundedSender<SupervisorEvent>,
+    ) -> Result<(TurnSummary, String)> {
+        let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+        let fwd = {
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let mut text = String::new();
+                while let Some(ev) = prx.recv().await {
+                    if let ProgressEvent::AgentText(t) = &ev {
+                        text.push_str(t);
+                    }
+                    let _ = tx.send(SupervisorEvent::Progress(ev));
+                }
+                text
+            })
+        };
+        let req = TurnRequest {
+            repo: self.cfg.repo.clone(),
+            agent: self.cfg.agent.clone(),
+            model: self
+                .cfg
+                .recovery
+                .model
+                .clone()
+                .or_else(|| self.cfg.model.clone()),
+            effort: self.cfg.effort.clone(),
+            prompt: recovery::repair_prompt(phase_id, dirty),
+            permission: PermissionMode::ApproveAll,
+        };
+        let summary = self.connector.run_turn(req, ptx).await?;
+        let text = fwd.await.unwrap_or_default();
+        Ok((summary, text))
+    }
+
+    /// Append a ledger row for a recovery turn, carrying the [`RecoveryMarker`]. A
+    /// distinct row from the phase's own (already appended) line — append-only — so
+    /// the recovery turn's cost and outcome are audited without rewriting history.
+    fn append_recovery_ledger_row(
+        &self,
+        summary: &TurnSummary,
+        facts: &ContractFacts,
+        head_before: Option<String>,
+        head_after: Option<String>,
+        outcome: &str,
+    ) -> Result<()> {
+        ledger::append(
+            &self.cfg.ledger_path(),
+            &RunRecord {
+                phase: facts.phase_id.clone(),
+                agent: self.cfg.agent.clone(),
+                model: summary.model.clone(),
+                session_id: summary.session_id.clone(),
+                tokens: summary.tokens,
+                context_size: summary.context_size,
+                cost_usd: summary.cost_usd,
+                gate_passed: facts.gate.passed,
+                advanced: facts.advanced,
+                commit_made: facts.commit_made,
+                head_before,
+                head_after,
+                recovery: Some(RecoveryMarker {
+                    mode: RecoveryMode::Repair,
+                    outcome: outcome.to_string(),
+                }),
+                ended_at_unix: ledger::now_unix(),
+            },
+        )
     }
 
     /// Append one phase's ledger row — the durable audit line (cost, tokens, gate,
@@ -548,13 +729,14 @@ fn working_folder_rel_to_repo(cfg: &RunConfig) -> Option<String> {
 }
 
 /// Is `path` (repo-relative, forward-slashed, as `git status` reports it) a
-/// driver-owned audit log — a `.jsonl` file *directly* inside the working folder?
-/// Those are the supervisor's own appends — `ledger.jsonl` and the `sessions.jsonl`
-/// added in ADR-0009 — written during the turn and never the agent's to commit, so
-/// they must not count as a dirty tree. The old check excluded only the ledger;
-/// `sessions.jsonl` slipping through was the literal cause of the motivating halt.
-/// A nested `.jsonl` or any non-`.jsonl` file still counts as dirty, so a genuinely
-/// uncommitted deliverable still halts.
+/// driver-owned bookkeeping file — a `.jsonl` audit log or the `RECOVERY.md` note,
+/// *directly* inside the working folder? Those are the supervisor's own appends
+/// (`ledger.jsonl`, the `sessions.jsonl` from ADR-0009, and the ADR-0010
+/// `RECOVERY.md`), written during a turn or its recovery and never the agent's to
+/// commit, so they must not count as a dirty tree (`sessions.jsonl` slipping through
+/// was the literal cause of the motivating halt; `RECOVERY.md` would re-introduce it
+/// the moment repair writes a note). A nested file or any other name still counts as
+/// dirty, so a genuinely uncommitted deliverable still halts.
 fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
     let Some(wf) = working_folder_rel else {
         return false;
@@ -563,9 +745,49 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
         .strip_prefix(wf)
         .and_then(|rest| rest.strip_prefix('/'))
     {
-        // A direct child (no further `/`) and a `.jsonl` ⇒ the driver's audit log.
-        Some(name) => !name.contains('/') && name.ends_with(".jsonl"),
+        // A direct child (no further `/`) that is a `.jsonl` audit log or RECOVERY.md.
+        Some(name) => !name.contains('/') && (name.ends_with(".jsonl") || name == "RECOVERY.md"),
         None => false,
+    }
+}
+
+/// Build a repair note: the agent's emitted JSON if it gave one, else a fact-derived
+/// note (the judge→anubis pattern — never deadlock on an unreadable turn). The
+/// pointer falls back to the new HEAD when the agent didn't supply one.
+fn build_repair_note(
+    phase_id: &str,
+    dirty: &[String],
+    new_head: Option<&str>,
+    text: &str,
+) -> recovery::RecoveryNote {
+    let (decision, why, pointer) = match recovery::parse_emitted(text) {
+        Some(e) => (
+            e.decision,
+            e.why,
+            e.pointer.or_else(|| new_head.map(str::to_string)),
+        ),
+        None => {
+            let decision = if dirty.is_empty() {
+                "committed the uncommitted deliverable".to_string()
+            } else {
+                format!(
+                    "committed the uncommitted deliverable ({})",
+                    dirty.join(", ")
+                )
+            };
+            let why =
+                "the gate was green and the phase was marked done, but a deliverable was left \
+                       in the working tree; repair committed it as a new commit"
+                    .to_string();
+            (decision, why, new_head.map(str::to_string))
+        }
+    };
+    recovery::RecoveryNote {
+        phase: phase_id.to_string(),
+        mode: RecoveryMode::Repair,
+        decision,
+        why,
+        pointer,
     }
 }
 
@@ -686,17 +908,20 @@ mod tests {
     // --- The dirty-check exclusion: which paths are the driver's own audit logs ---
 
     #[test]
-    fn driver_audit_logs_excluded_only_when_direct_jsonl_children() {
+    fn driver_audit_files_excluded_only_as_direct_children() {
         let wf = Some(".junji");
         // The driver's own appends — excluded so they never read as uncommitted work.
         assert!(is_driver_audit_log(".junji/sessions.jsonl", wf));
         assert!(is_driver_audit_log(".junji/ledger.jsonl", wf));
-        // Still dirty: a non-jsonl working file, a nested jsonl, a source file, a
-        // bare root file, and the case where the working folder can't be resolved.
+        assert!(is_driver_audit_log(".junji/RECOVERY.md", wf)); // the ADR-0010 note
+                                                                // Still dirty: a non-audit working file, a nested file, a source file, bare
+                                                                // root files, and the case where the working folder can't be resolved.
         assert!(!is_driver_audit_log(".junji/WORKLOG.md", wf));
         assert!(!is_driver_audit_log(".junji/phases/p.jsonl", wf));
+        assert!(!is_driver_audit_log(".junji/phases/RECOVERY.md", wf));
         assert!(!is_driver_audit_log("src/main.rs", wf));
         assert!(!is_driver_audit_log("sessions.jsonl", wf));
+        assert!(!is_driver_audit_log("RECOVERY.md", wf));
         assert!(!is_driver_audit_log(".junji/sessions.jsonl", None));
     }
 
@@ -704,22 +929,48 @@ mod tests {
 
     type TurnEffect = Box<dyn Fn(&Path) + Send + Sync>;
 
-    /// A connector that runs no real agent: it runs an optional side effect to
-    /// simulate the agent's work on the tree, then returns a canned summary. The
-    /// reusable seam later recovery phases drive their scenarios through.
-    struct FakeConnector {
+    /// One scripted turn: a side effect on the tree, plus optional `AgentText` to
+    /// stream (e.g. a recovery turn's emitted JSON note).
+    struct TurnBehavior {
         effect: TurnEffect,
+        text: Option<String>,
+    }
+
+    impl TurnBehavior {
+        fn effect(effect: impl Fn(&Path) + Send + Sync + 'static) -> Self {
+            Self {
+                effect: Box::new(effect),
+                text: None,
+            }
+        }
+        fn with_text(mut self, text: &str) -> Self {
+            self.text = Some(text.to_string());
+            self
+        }
+    }
+
+    /// A connector that runs no real agent: each turn runs a scripted side effect to
+    /// simulate the agent's work on the tree, optionally streams `AgentText`, then
+    /// returns a canned summary. Behaviors are consumed in order and the **last one
+    /// repeats**, so a single-behavior connector acts identically every turn (the
+    /// P0/P1 scenarios) while a multi-behavior one scripts a phase turn and then its
+    /// recovery turn(s). The reusable seam recovery phases drive their scenarios through.
+    struct FakeConnector {
+        behaviors: Vec<TurnBehavior>,
+        calls: std::sync::atomic::AtomicUsize,
     }
 
     impl FakeConnector {
         fn noop() -> Self {
-            Self {
-                effect: Box::new(|_: &Path| {}),
-            }
+            Self::scripted(vec![TurnBehavior::effect(|_: &Path| {})])
         }
         fn with_effect(effect: impl Fn(&Path) + Send + Sync + 'static) -> Self {
+            Self::scripted(vec![TurnBehavior::effect(effect)])
+        }
+        fn scripted(behaviors: Vec<TurnBehavior>) -> Self {
             Self {
-                effect: Box::new(effect),
+                behaviors,
+                calls: std::sync::atomic::AtomicUsize::new(0),
             }
         }
     }
@@ -729,9 +980,15 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            _events: UnboundedSender<ProgressEvent>,
+            events: UnboundedSender<ProgressEvent>,
         ) -> Result<TurnSummary> {
-            (self.effect)(&req.repo);
+            use std::sync::atomic::Ordering;
+            let i = self.calls.fetch_add(1, Ordering::SeqCst);
+            let b = &self.behaviors[i.min(self.behaviors.len() - 1)];
+            (b.effect)(&req.repo);
+            if let Some(t) = &b.text {
+                let _ = events.send(ProgressEvent::AgentText(t.clone()));
+            }
             Ok(TurnSummary::default())
         }
     }
@@ -803,9 +1060,13 @@ mod tests {
     #[tokio::test]
     async fn step_once_halts_when_the_agent_marks_done_without_committing() {
         let dir = setup_repo();
-        // The "agent" marks P0 done in the worklog but makes no commit.
+        // The "agent" marks P0 done in the worklog but makes no commit. With recovery
+        // OFF this is the raw contract halt; with repair on (the default) this same
+        // green-gate bookkeeping miss is instead intercepted — see the repair tests.
+        let mut cfg = cfg_in_repo(dir.path());
+        cfg.recovery.repair = false;
         let sup = Supervisor::new(
-            cfg_in_repo(dir.path()),
+            cfg,
             Box::new(FakeConnector::with_effect(|repo| {
                 let wl = repo.join(".junji/WORKLOG.md");
                 let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
@@ -852,5 +1113,109 @@ mod tests {
             repo.join(".junji/sessions.jsonl").is_file(),
             "the driver should have written its sessions log"
         );
+    }
+
+    // --- Repair (ADR-0010 P3): the green-gate bookkeeping recovery, end to end ---
+
+    /// A phase turn that does real work — marks P0 ✅ and commits a deliverable — but
+    /// leaves a second real file uncommitted: the green-gate dirty halt repair exists for.
+    fn phase_leaves_an_uncommitted_deliverable() -> TurnBehavior {
+        TurnBehavior::effect(|repo| {
+            let wl = repo.join(".junji/WORKLOG.md");
+            let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+            std::fs::write(&wl, done).unwrap();
+            std::fs::write(repo.join("committed.txt"), "shipped\n").unwrap();
+            git(repo, &["add", ".junji/WORKLOG.md", "committed.txt"]);
+            git(repo, &["commit", "-q", "-m", "P0 work"]);
+            // The slip: a genuine deliverable left in the tree, uncommitted.
+            std::fs::write(repo.join("leftover.txt"), "forgot to commit me\n").unwrap();
+        })
+    }
+
+    #[tokio::test]
+    async fn repair_commits_a_left_behind_deliverable_and_advances() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                phase_leaves_an_uncommitted_deliverable(),
+                // The recovery turn commits the leftover and emits a structured note.
+                TurnBehavior::effect(|repo| {
+                    git(repo, &["add", "-A"]);
+                    git(repo, &["commit", "-q", "-m", "recover: commit leftover"]);
+                })
+                .with_text(
+                    "{\"decision\":\"committed leftover.txt\",\"why\":\"gate green; a real deliverable\",\"pointer\":\"HEAD\"}",
+                ),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance after repair, got {r:?}"),
+        }
+        // The note was persisted, carrying the agent's emitted decision.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert!(note.contains("## P0 — repair"), "{note}");
+        assert!(note.contains("committed leftover.txt"), "{note}");
+        // The leftover really is committed now — it no longer shows as dirty.
+        let dirty = vcs::dirty_paths(&repo).await.unwrap();
+        assert!(
+            !dirty.iter().any(|p| p.contains("leftover.txt")),
+            "leftover should be committed: {dirty:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn repair_halts_when_the_re_verify_is_still_dirty() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                phase_leaves_an_uncommitted_deliverable(),
+                // A recovery turn that does NOT commit — the tree stays dirty.
+                TurnBehavior::effect(|_repo| {}),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("repair could not resolve"), "{m}"),
+            r => panic!("expected halt after a failed repair, got {r:?}"),
+        }
+        // The single attempt (max_grants default 1) was still recorded.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert_eq!(note.matches("## P0 — repair").count(), 1, "{note}");
+    }
+
+    #[tokio::test]
+    async fn repair_respects_the_max_grants_cap() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let mut cfg = cfg_in_repo(&repo);
+        cfg.recovery.max_grants = 2;
+        let sup = Supervisor::new(
+            cfg,
+            Box::new(FakeConnector::scripted(vec![
+                phase_leaves_an_uncommitted_deliverable(),
+                // Every recovery turn fails to clean the tree.
+                TurnBehavior::effect(|_repo| {}),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("2 attempt"), "{m}"),
+            r => panic!("expected halt, got {r:?}"),
+        }
+        // Exactly max_grants recovery turns ran — one note per attempt.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert_eq!(note.matches("## P0 — repair").count(), 2, "{note}");
     }
 }
