@@ -16,15 +16,20 @@ fresh window inherits._
 - **Cargo workspace lives in `driver/`**, not the repo root — `.junji/gate.sh` `cd`s into it. The `.junji/`
   working folder sits at the repo root (`/Users/matheusps/wpc/skills`).
 - **Test seam built (P0):** the contract decision is the pure `classify(&ContractFacts) -> Verdict` in
-  `supervisor.rs`; drive `step_once` in tests via the test-only `FakeConnector` (it takes an optional
-  `effect: Fn(&Path)` closure to simulate the agent's work on the tree). Reuse both for P1/P3/P5 scenarios.
-  `async-trait` is now a junji `[dev-dependency]` (needed to impl `AgentConnector` in tests).
-- **`dirty_paths` now runs unconditionally** before `classify` (a benign extra read-only `git status` on
-  halt paths) — the `Verdict` is identical to the old short-circuiting sequence.
-- **P1 owes the green-advance `step_once` test:** P0 couldn't assert a full *advance* end-to-end because the
-  driver's own `.junji/sessions.jsonl` write dirties the tree (the very P1 bug) → `classify` returns the
-  dirty-Halt. Once P1 excludes `sessions.jsonl`, add the green-advance integration test (the `FakeConnector`
-  `effect` should mark ✅ + write a deliverable + commit).
+  `supervisor.rs`; drive `step_once` in tests via the test-only `FakeConnector` (optional
+  `effect: Fn(&Path)` closure to simulate the agent's work on the tree — including committing, now proven by
+  the green-advance test). Reuse both for P3/P5 scenarios. `async-trait` is a junji `[dev-dependency]`.
+- **`dirty_paths` runs unconditionally** before `classify` (a benign extra read-only `git status` on halt
+  paths) — the `Verdict` is identical to the old short-circuiting sequence.
+- **Dirty-check seam (P1):** the `step_once` dirty filter is now
+  `.filter(|p| !is_driver_audit_log(p, working_folder_rel_to_repo(&cfg).as_deref()))` — `is_driver_audit_log`
+  is **pure** (a `.jsonl` directly inside the working folder). When P2 reshapes `Verdict` into
+  `{Remediable, Terminal}`, the dirty facts still flow in unchanged; recovery's *repair* re-verify reuses
+  this same exclusion so the driver's own logs never block a recovered commit.
+- **`init` writes a repo-root `.gitignore` (P1):** marker line `# --- junji: coding-agent & tool droppings
+  ---`; `ensure_gitignore` is idempotent on it. The init `opts()` test helper now defaults `repo` to the
+  temp working folder (was `"."`, which would write into the real cwd) — mirror that in any new init/main
+  test (relevant to P4's `--max-cost`/`--max-tokens`). P6 docs must mention the `.gitignore`.
 - **`FEEDBACK.md` is anubis's sole writer** — triage must feed the re-run through an anubis *guide*, never by
   writing `FEEDBACK.md`.
 - **Standing overrides are defaults** (branch `feat/recovery`, commit-don't-push) — confirm with the human
@@ -42,12 +47,12 @@ Pure `classify(&ContractFacts) -> Verdict` extracted from `step_once` (behavior-
 test-only `FakeConnector`. 5 pure `classify` tests + 2 `step_once` integrations; gate green. →
 `phases/phase-00-test-seam.md`.
 
-### ⬜ P1 — Companion fix: dirty check + init `.gitignore`
-Exclude **all** driver-owned `.junji/*.jsonl` from the post-phase dirty check (today only `ledger.jsonl` is
-excluded — `sessions.jsonl` is missed; the literal cause of the motivating halt), and have `junji init` write
-a `.gitignore` ignoring tool noise (`.cursor/`, …). Read: `crates/junji/src/supervisor.rs`
-(`ledger_rel_to_repo` ~469, dirty filter ~288), `vcs.rs`, `init.rs`. Verifiable: the driver's own
-`sessions.jsonl` write does not count as dirty; `init` emits the `.gitignore`. depends_on: P0.
+### ✅ P1 — Companion fix: dirty check + init `.gitignore` (2026-06-28)
+Dirty check now excludes **all** driver-owned `.junji/*.jsonl` via pure `is_driver_audit_log` +
+`working_folder_rel_to_repo` (was ledger-only; `sessions.jsonl` slipped through — the motivating halt).
+`junji init` appends a marker-guarded `.gitignore` block (`.cursor/`, `.DS_Store`) to the repo root,
+non-destructive + idempotent. P0's deferred green-advance `step_once` test now lands. Gate green (56 junji
+tests). → `phases/phase-01-dirty-check-gitignore.md`.
 
 ### ⬜ P2 — Recovery substrate (types · config · notes · audit)
 Inert data layer, no behavior wired yet: the `recovery` module; `Verdict::{Remediable(repair|triage),
