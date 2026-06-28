@@ -15,7 +15,7 @@
 //! is not committed, and on a halt we leave it for the human.
 
 use crate::config::{AnubisConfig, RunConfig};
-use crate::domain::Phase;
+use crate::domain::{Act, Phase};
 use crate::supervisor::SupervisorEvent;
 use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::{Context, Result};
@@ -43,12 +43,12 @@ pub(crate) async fn run(
     tx: &UnboundedSender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     // ── Act 1: Plan ──
-    let _ = tx.send(SupervisorEvent::Log(format!("anubis · plan {}", phase.id)));
+    let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Plan });
     let plan_summary = plan(cfg, connector, tx).await?;
     let plan_path = locate_phase_plan(cfg, phase)?;
 
     // ── Act 2: Build (anubis) ──
-    let _ = tx.send(SupervisorEvent::Log(format!("anubis · build {}", phase.id)));
+    let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Build });
     let spec = build_spec(&plan_path)?;
     let verdict = build(cfg, connector, acfg, spec, tx).await?;
     let _ = tx.send(SupervisorEvent::Log(format!(
@@ -87,7 +87,7 @@ pub(crate) async fn run(
     let _ = std::fs::remove_file(&feedback);
 
     // ── Act 3: Seal ──
-    let _ = tx.send(SupervisorEvent::Log(format!("anubis · seal {}", phase.id)));
+    let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Seal });
     let seal_summary = seal(cfg, connector, phase, tx).await?;
     // The phase's ledger row is the whole flow: Plan + every Build turn + Seal.
     Ok(ActsOutcome::Sealed(TurnSummary {
@@ -215,20 +215,21 @@ async fn build(
     Ok(verdict)
 }
 
-/// Map an anubis loop event onto the supervisor's event stream.
+/// Map an anubis loop event onto the supervisor's event stream. Each anubis
+/// concept gets a structured lifecycle variant so consumers attribute output to
+/// the live iteration instead of parsing log copy (ADR-0008).
 fn loop_event_to_supervisor(ev: anubis::LoopEvent) -> SupervisorEvent {
     match ev {
         anubis::LoopEvent::Progress(p) => SupervisorEvent::Progress(p),
         anubis::LoopEvent::IterationStarted { n, max } => {
-            SupervisorEvent::Log(format!("  anubis iteration {n}/{max}"))
+            SupervisorEvent::IterationStarted { n, max }
         }
-        anubis::LoopEvent::SensorResult(o) => SupervisorEvent::Log(format!(
-            "  sensor {}: {}",
-            o.name,
-            if o.passed { "green" } else { "red" }
-        )),
+        anubis::LoopEvent::SensorResult(o) => SupervisorEvent::SensorResult {
+            name: o.name,
+            passed: o.passed,
+        },
         anubis::LoopEvent::JudgeReviewed { blocking, nits } => {
-            SupervisorEvent::Log(format!("  judge: {blocking} blocking, {nits} nit(s)"))
+            SupervisorEvent::JudgeReviewed { blocking, nits }
         }
     }
 }

@@ -75,6 +75,14 @@ fallback is `single-turn`. Distinct from a *turn* (the connector's unit) — a f
 turns.
 _Avoid_: runner, mode, strategy
 
+**Act**:
+One of the three sub-units a phase runs as under the **anubis** flow: **Plan** (research and write the phase
+plan, then stop), **Build** (the anubis loop converges the implementation — this act *is* the anubis loop),
+and **Seal** (compact the worklog and make the one commit). An act sits between a **phase** and a **turn**:
+Plan and Seal are one turn each; Build is many (one per anubis **iteration**). The `single-turn` flow has no
+acts — the phase is a single turn.
+_Avoid_: step, stage, phase, iteration (an anubis unit, one level below an act).
+
 **Contract**:
 The on-disk invariant the supervisor checks after a phase: the phase is marked ✅, a new commit exists, and
 the gate is green. Verification trusts the contract, never the agent's self-report.
@@ -93,6 +101,8 @@ judge_model, guides). Written by `junji init`, read by `run`/`doctor`. Driver-ow
 them, and `consolidate` removes them with the rest of `.junji/`. Per-run choices (`--once`, `--headless`,
 `--allow-gated`) are deliberately *not* here — they stay launch flags.
 _Avoid_: settings, rc-file, preferences
+
+**Worklog**:
 The living `WORKLOG.md` inside the working folder: the ordered phase list with status markers and
 carry-forward decisions. The supervisor's source of truth for "what's next".
 _Avoid_: backlog, todo, log
@@ -123,6 +133,9 @@ _Avoid_: hang, deadlock, retry-loop
   the work (Claude Code, Cursor); the **model** is the *LLM that tool runs* (opus, sonnet). One agent can
   run different models; "switch the model" never means "switch the agent." "Harness" is just another word
   for the agent — not a third concept.
+- **"Step"** — not a domain term, though it's natural to reach for ("which step is it on?"). The named
+  sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, anubis **iterations**. Say
+  which one; never "step".
 
 ## Example dialogue
 

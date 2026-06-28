@@ -103,7 +103,8 @@ junji init                  # add --yes (or run with no TTY) to take defaults no
 # preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
 junji doctor
 
-# TUI (default): a live cockpit — phases · recent runs · streaming agent log
+# TUI (default): a live cockpit — phases · recent runs · an agent stream attributed
+# by phase → act → iteration (ADR-0008), with purposeful motion
 junji run
 
 # run a single phase, then exit (instead of looping to a halt)
@@ -174,6 +175,10 @@ working folder; `doctor` preflights the agent's path and auth.
 - [x] supervisor loop with contract verification + halt/stall guards
 - [x] headless runner (`--headless`)
 - [x] ratatui TUI: live phase list + agent stream + ledger pane — a read-only cockpit (`[x]`/`[q]` only)
+- [x] attributed agent stream — every line tied to its phase → **act** (Plan/Build/Seal) → iteration by a
+      colour-keyed rail + banners, the agent's prose split from anubis instrumentation (sensors/judge), the
+      live context in the pane title; purposeful tachyonfx motion (act-banner sweeps, verify/halt header
+      flash, running-row pulse) ([ADR-0008](./docs/adr/0008-attributed-tui-stream-and-effects.md))
 - [x] `init` is a config **wizard** (inquire): writes `.junji/config.yml` (+ `anubis.yml`) and a CONTEXT stub
       for `/junji begin`; `--yes`/flags/no-TTY run it non-interactively ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
 - [x] per-project config — `config.yml`/`anubis.yml` resolved flag > file > default; `--flow` replaces the

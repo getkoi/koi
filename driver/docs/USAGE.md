@@ -227,7 +227,7 @@ The driver runs it via `bash`, so the execute bit is optional.
 From your repo root (where `.junji/` lives):
 
 ```bash
-# TUI (default): a live cockpit — phases · streaming agent log
+# TUI (default): a live cockpit — phases · an agent stream attributed by act/iteration
 junji run
 
 # run a single phase, then exit
@@ -263,6 +263,11 @@ both escape hatches:
 
 The left side of the cockpit shows the **phases** over a **recent runs** pane fed
 by the ledger (outcome · cost · tokens); the header tracks cumulative cost + tokens.
+The right side is the **agent stream**, attributed by phase → **act** (Plan/Build/Seal)
+→ anubis iteration: a colour-keyed rail and banners mark each transition, the agent's
+own prose is set apart from anubis instrumentation (sensor and judge verdicts), and
+the live context shows in the pane title — `agent · P3 · BUILD · iter 2/3`
+([ADR-0008](adr/0008-attributed-tui-stream-and-effects.md)).
 
 ### What "done" means
 

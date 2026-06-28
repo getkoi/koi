@@ -11,6 +11,28 @@ pub enum PhaseStatus {
     Done,
 }
 
+/// One of the three acts a phase runs as under the `anubis` flow (ADR-0006): Plan
+/// (write the phase plan), Build (the anubis loop converges the implementation),
+/// Seal (compact the worklog + make the one commit). An act sits between a phase
+/// and a turn; the `single-turn` flow has no acts. See `CONTEXT.md` › Act.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    Plan,
+    Build,
+    Seal,
+}
+
+impl Act {
+    /// The act's display name — shared by the TUI banners and the headless printer.
+    pub fn label(self) -> &'static str {
+        match self {
+            Act::Plan => "PLAN",
+            Act::Build => "BUILD",
+            Act::Seal => "SEAL",
+        }
+    }
+}
+
 /// One phase parsed from `WORKLOG.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Phase {

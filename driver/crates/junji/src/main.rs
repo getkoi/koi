@@ -325,6 +325,14 @@ fn print_event(ev: SupervisorEvent) {
     match ev {
         SupervisorEvent::Log(m) => println!("· {m}"),
         SupervisorEvent::PhaseStarted { id, title } => println!("\n▶ {id} — {title}"),
+        SupervisorEvent::ActStarted { act } => println!("\n── {} ──", act.label()),
+        SupervisorEvent::IterationStarted { n, max } => println!("  ↻ iteration {n}/{max}"),
+        SupervisorEvent::SensorResult { name, passed } => {
+            println!("  {} sensor {name}", if passed { "✓" } else { "✗" })
+        }
+        SupervisorEvent::JudgeReviewed { blocking, nits } => {
+            println!("  ⚖ judge: {blocking} blocking, {nits} nit(s)")
+        }
         SupervisorEvent::Progress(p) => match p {
             ProgressEvent::AgentText(t) => print!("{t}"),
             ProgressEvent::ToolCall { name, .. } => println!("  ⚙ {name}"),

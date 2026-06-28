@@ -18,7 +18,8 @@ serde_json = "1"
 serde_yaml = "0.9"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-ratatui = "0.29"
+ratatui = "0.30"
+tachyonfx = "0.25" # shader-like effects for the TUI (ADR-0008); tracks ratatui 0.30
 inquire = "0.7"
 
 [dev-dependencies]
