@@ -78,6 +78,9 @@ pub(crate) async fn run(
                 session_id: None,
                 model: cfg.model.clone(),
                 tokens: sum_u64(plan_summary.tokens, verdict.tokens),
+                // The window size is a property of the model, not additive — carry the
+                // Plan turn's reading (every act runs the same coder model).
+                context_size: plan_summary.context_size,
                 cost_usd: sum_f64(plan_summary.cost_usd, verdict.cost_usd),
                 is_error: plan_summary.is_error,
             },
@@ -97,6 +100,8 @@ pub(crate) async fn run(
             sum_u64(plan_summary.tokens, verdict.tokens),
             seal_summary.tokens,
         ),
+        // The model's window size, not a sum — take any act's reading (same model).
+        context_size: seal_summary.context_size.or(plan_summary.context_size),
         cost_usd: sum_f64(
             sum_f64(plan_summary.cost_usd, verdict.cost_usd),
             seal_summary.cost_usd,

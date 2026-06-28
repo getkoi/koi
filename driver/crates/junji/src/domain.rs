@@ -67,6 +67,12 @@ pub struct RunRecord {
     /// Cumulative tokens the agent reported for the run (ACP `usage_update.used`).
     #[serde(default)]
     pub tokens: Option<u64>,
+    /// The model's context-window size in tokens — the live `usage_update.size`, else
+    /// the model's declared window. Paired with `tokens`, it's the run's context
+    /// occupancy (used / size) the sessions view draws as a bar. `#[serde(default)]`
+    /// so ledgers written before this field still parse; `None` when unknown.
+    #[serde(default)]
+    pub context_size: Option<u64>,
     pub cost_usd: Option<f64>,
     pub gate_passed: bool,
     pub advanced: bool,

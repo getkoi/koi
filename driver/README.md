@@ -123,9 +123,10 @@ junji run --flow anubis
 Developing the driver itself? Swap `junji` for `cargo run -p junji --` from inside `driver/`,
 pointing it at the repo: `cargo run -p junji -- run --working-folder ../.junji --repo ..`.
 
-**TUI keys:** `[x]` abort the in-flight phase and halt · `[q]`/`Esc` quit — two
-escape hatches, no pacing. The driver runs every phase start to finish until a
-halt condition (a 🔒 gated phase without `--allow-gated` · a stall · a red gate ·
+**TUI keys:** `[w]` window switch — cycle the body between the cockpit and a **sessions**
+view (each run's context-window usage) · `[x]` abort the in-flight phase and halt ·
+`[q]`/`Esc` quit — escape hatches, no pacing. The driver runs every phase start to finish
+until a halt condition (a 🔒 gated phase without `--allow-gated` · a stall · a red gate ·
 done); `--once` stops after a single phase.
 
 **Permissions:** the agent runs `--approve-all` by default (unattended autonomy).
@@ -142,6 +143,9 @@ ACP directly in-process; codex/gemini need a native adapter recipe added first
 shows in the TUI header (`agent · model`) and in every ledger line. A `--model`
 the agent doesn't offer **halts the phase before spending a turn**, listing what
 it does offer. The driver keeps no model list — the id passes straight through.
+`junji init` goes one better: it asks the agent for its real model menu (opening a
+no-cost session) and lets you pick one — each shown with the context window it
+exposes — instead of guessing the id.
 
 **Effort:** `--effort <level>` sets the agent's reasoning level — opaque and
 agent-supplied just like `--model` (it's ACP's `ThoughtLevel` config option); a level
@@ -178,8 +182,10 @@ working folder; `doctor` preflights the agent's path and auth.
 - [x] attributed agent stream — every line tied to its phase → **act** (Plan/Build/Seal) → iteration by a
       colour-keyed rail + banners, the agent's prose split from anubis instrumentation (sensors/judge), the
       live context in the pane title; a dedicated **live context-window gauge** strip (green→amber→red, per
-      model, eased — fills for agents that emit ACP `usage_update`); purposeful tachyonfx motion (act-banner
-      sweeps, verify/halt header flash, running-row pulse) ([ADR-0008](./docs/adr/0008-attributed-tui-stream-and-effects.md))
+      model, eased) that fills live for agents emitting ACP `usage_update` (claude) and otherwise shows the
+      model's **declared** window with an honest agent-named "no live usage" note (cursor); a **`[w]`**
+      sessions view with a per-run context bar; purposeful tachyonfx motion (act-banner sweeps, verify/halt
+      header flash, running-row pulse) ([ADR-0008](./docs/adr/0008-attributed-tui-stream-and-effects.md))
 - [x] `init` is a config **wizard** (inquire): writes `.junji/config.yml` (+ `anubis.yml`) and a CONTEXT stub
       for `/junji begin`; `--yes`/flags/no-TTY run it non-interactively ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
 - [x] per-project config — `config.yml`/`anubis.yml` resolved flag > file > default; `--flow` replaces the

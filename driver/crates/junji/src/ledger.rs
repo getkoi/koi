@@ -50,6 +50,7 @@ mod tests {
             model: Some("opus".to_string()),
             session_id: Some("s1".to_string()),
             tokens,
+            context_size: tokens.map(|_| 200_000),
             cost_usd: Some(0.01),
             gate_passed: true,
             advanced: true,
@@ -84,11 +85,13 @@ mod tests {
         assert_eq!(got.len(), 3);
         assert_eq!(got[0].phase, "P0");
         assert_eq!(got[0].tokens, Some(100));
+        assert_eq!(got[0].context_size, Some(200_000));
         assert_eq!(got[0].model.as_deref(), Some("opus"));
         assert_eq!(got[1].phase, "P1");
-        // The legacy line parsed, model defaulting to None.
+        // The legacy line parsed, model + context_size defaulting to None.
         assert_eq!(got[2].phase, "P2");
         assert_eq!(got[2].model, None);
+        assert_eq!(got[2].context_size, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

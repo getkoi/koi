@@ -23,22 +23,30 @@
 //! - **cost/tokens depend on the agent** emitting `usage_update` (standard ACP,
 //!   but optional); absent it, the ledger fields stay `None`.
 
-use crate::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
+use crate::{
+    AgentConnector, ModelInfo, ModelMenu, PermissionMode, ProgressEvent, TurnRequest, TurnSummary,
+};
 use agent_client_protocol::schema::v1::{
     ContentBlock, InitializeRequest, NewSessionRequest, PermissionOption, PermissionOptionId,
     PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
     RequestPermissionResponse, SelectedPermissionOutcome, SessionConfigId, SessionConfigKind,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOptions,
-    SessionConfigValueId, SessionId, SessionNotification, SessionUpdate,
-    SetSessionConfigOptionRequest, TextContent, ToolCallStatus, ToolKind,
+    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption,
+    SessionConfigSelectOptions, SessionConfigValueId, SessionId, SessionNotification,
+    SessionUpdate, SetSessionConfigOptionRequest, TextContent, ToolCallStatus, ToolKind,
 };
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::{AcpAgent, Agent, Client, ConnectionTo, LineDirection, Responder};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
+use std::path::Path;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
+
+/// `_meta` map alias (ACP's `Meta = serde_json::Map<String, Value>`) — kept local so
+/// the metadata parser doesn't depend on the crate's re-export path.
+type MetaMap = serde_json::Map<String, serde_json::Value>;
 
 /// Drives a coding agent over native ACP. No configuration yet; the adapter
 /// recipe is chosen per `agent` name at run time (see [`agent_command`]).
@@ -61,6 +69,9 @@ struct Acc {
     /// The running model id, read from the session's `Model` config option.
     model: Option<String>,
     tokens: Option<u64>,
+    /// The running model's context-window size: the live `usage_update.size` if the
+    /// agent streams one, else the model's *declared* window parsed at session open.
+    context_size: Option<u64>,
     cost_usd: Option<f64>,
 }
 
@@ -147,7 +158,7 @@ impl AgentConnector for NativeAcpConnector {
                 // since a model switch can change which thought levels are offered.
                 if let Some(m) = select_config(&current_options, SessionConfigOptionCategory::Model)
                 {
-                    report_model(&m.current, &c_events, &c_acc);
+                    report_model(&m.current, m.current_context, &c_events, &c_acc);
                 }
                 if let Some(after) = set_select(
                     &conn,
@@ -164,7 +175,7 @@ impl AgentConnector for NativeAcpConnector {
                     if let Some(m) =
                         select_config(&current_options, SessionConfigOptionCategory::Model)
                     {
-                        report_model(&m.current, &c_events, &c_acc);
+                        report_model(&m.current, m.current_context, &c_events, &c_acc);
                     }
                 }
                 if let Some(after) = set_select(
@@ -207,6 +218,7 @@ impl AgentConnector for NativeAcpConnector {
                 session_id: a.session_id.clone(),
                 model: a.model.clone(),
                 tokens: a.tokens,
+                context_size: a.context_size,
                 cost_usd: a.cost_usd,
                 is_error: false,
             }
@@ -226,6 +238,60 @@ impl AgentConnector for NativeAcpConnector {
         }
         Ok(summary)
     }
+}
+
+/// Open a session against `agent` and read its model menu — **no prompt is sent**, so no
+/// turn runs and nothing is charged; the session (and the adapter child) is dropped the
+/// moment the config is read. Powers the `junji init` model picker. Requires the agent
+/// installed and logged in, exactly like a run; it errors otherwise so the caller can
+/// fall back to a free-text model entry. A short timeout keeps a stuck adapter from
+/// hanging the wizard.
+pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
+    let cmd = agent_command(agent)?;
+    // session/new requires an absolute cwd.
+    let cwd = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
+    let menu = Arc::new(Mutex::new(ModelMenu::default()));
+    let m = menu.clone();
+
+    let connect = Client
+        .builder()
+        .name("junji")
+        .on_receive_notification(
+            move |_note: SessionNotification, _cx| async move {
+                Ok::<(), agent_client_protocol::Error>(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_request(
+            move |_req: RequestPermissionRequest,
+                  responder: Responder<RequestPermissionResponse>,
+                  _cx| async move {
+                // No prompt is sent, so none is expected; cancel defensively.
+                responder.respond(RequestPermissionResponse::new(
+                    RequestPermissionOutcome::Cancelled,
+                ))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .connect_with(cmd, move |conn: ConnectionTo<Agent>| async move {
+            conn.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                .block_task()
+                .await?;
+            let session = conn
+                .send_request(NewSessionRequest::new(cwd))
+                .block_task()
+                .await?;
+            *m.lock().unwrap() = model_menu(&session.config_options.unwrap_or_default());
+            Ok::<(), agent_client_protocol::Error>(())
+        });
+
+    tokio::time::timeout(Duration::from_secs(45), connect)
+        .await
+        .map_err(|_| anyhow!("listing models for `{agent}` timed out"))?
+        .map_err(|e| anyhow!("listing models for `{agent}`: {e}"))?;
+
+    let menu = menu.lock().unwrap().clone();
+    Ok(menu)
 }
 
 /// Resolve an agent name to its ACP adapter launch recipe. Scoped to claude +
@@ -258,6 +324,10 @@ struct SelectConfig {
     current: SessionConfigValueId,
     /// Every value id the agent offers for this selector.
     values: Vec<SessionConfigValueId>,
+    /// The current value's declared context window, parsed from its metadata. Only
+    /// ever populated for a Model selector (other categories carry no window);
+    /// `None` when nothing parseable is present (e.g. claude's opaque ids).
+    current_context: Option<u64>,
 }
 
 impl SelectConfig {
@@ -290,23 +360,137 @@ fn select_config(
         let SessionConfigKind::Select(select) = &opt.kind else {
             return None;
         };
-        let values = match &select.options {
-            SessionConfigSelectOptions::Ungrouped(opts) => {
-                opts.iter().map(|o| o.value.clone()).collect()
-            }
-            SessionConfigSelectOptions::Grouped(groups) => groups
-                .iter()
-                .flat_map(|g| g.options.iter().map(|o| o.value.clone()))
-                .collect(),
-            // #[non_exhaustive]: an options shape we don't know ⇒ nothing to offer.
-            _ => Vec::new(),
-        };
+        let select_options = select_options(select);
+        let values = select_options.iter().map(|o| o.value.clone()).collect();
+        let current_context = select_options
+            .iter()
+            .find(|o| o.value.0.as_ref() == select.current_value.0.as_ref())
+            .and_then(|o| {
+                model_context_window(
+                    o.value.0.as_ref(),
+                    o.description.as_deref(),
+                    o.meta.as_ref(),
+                )
+            });
         Some(SelectConfig {
             config_id: opt.id.clone(),
             current: select.current_value.clone(),
             values,
+            current_context,
         })
     })
+}
+
+/// Flatten a select's options (grouped or ungrouped) into one ref list. Returns empty
+/// for any future `#[non_exhaustive]` options shape we don't know how to read.
+fn select_options(
+    select: &agent_client_protocol::schema::v1::SessionConfigSelect,
+) -> Vec<&SessionConfigSelectOption> {
+    match &select.options {
+        SessionConfigSelectOptions::Ungrouped(opts) => opts.iter().collect(),
+        SessionConfigSelectOptions::Grouped(groups) => {
+            groups.iter().flat_map(|g| g.options.iter()).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Parse a context-window size (in tokens) from a model's metadata, trying its id, then
+/// its description, then its `_meta`. Anchored to a `context`/`window` key so a version
+/// number in the id (the `4` in `claude-4`) is never mistaken for a window size.
+fn model_context_window(
+    id: &str,
+    description: Option<&str>,
+    meta: Option<&MetaMap>,
+) -> Option<u64> {
+    window_from_pairs(id)
+        .or_else(|| description.and_then(window_from_pairs))
+        .or_else(|| meta.and_then(window_from_meta))
+}
+
+/// Read a `context=…` value from `key=value` pairs embedded in a string — the form
+/// cursor bakes into its model id (`claude-sonnet-4-6[thinking=true,context=200k]`).
+/// Splits on bracket/comma/space punctuation so unrelated pairs (`thinking=true`) and
+/// version digits are ignored. The "strip the window from the model" the picker asks for.
+fn window_from_pairs(s: &str) -> Option<u64> {
+    s.split(['[', ']', ',', ';', ' ', '(', ')', '{', '}'])
+        .filter_map(|kv| kv.split_once('='))
+        .find_map(|(k, v)| {
+            matches!(
+                k.trim().to_ascii_lowercase().as_str(),
+                "context" | "context_window" | "contextwindow" | "ctx" | "window"
+            )
+            .then(|| parse_token_count(v))
+            .flatten()
+        })
+}
+
+/// Read a context window from an `_meta` map: the first context-ish key whose value is a
+/// number (or a token-count string like `"200k"`).
+fn window_from_meta(meta: &MetaMap) -> Option<u64> {
+    const KEYS: &[&str] = &[
+        "context_window",
+        "contextWindow",
+        "context",
+        "window",
+        "context_length",
+        "contextLength",
+        "max_tokens",
+        "maxTokens",
+    ];
+    KEYS.iter().find_map(|k| {
+        let v = meta.get(*k)?;
+        v.as_u64()
+            .filter(|n| *n > 0)
+            .or_else(|| v.as_str().and_then(parse_token_count))
+    })
+}
+
+/// `200k` → 200_000, `1.5M` → 1_500_000, `128000` → 128_000. `None` for anything that
+/// isn't a positive number with an optional `k`/`m` suffix.
+fn parse_token_count(tok: &str) -> Option<u64> {
+    let tok = tok.trim();
+    let (body, mult): (&str, f64) = match tok.chars().last() {
+        Some('k') | Some('K') => (&tok[..tok.len() - 1], 1_000.0),
+        Some('m') | Some('M') => (&tok[..tok.len() - 1], 1_000_000.0),
+        _ => (tok, 1.0),
+    };
+    let n: f64 = body.trim().parse().ok()?;
+    (n > 0.0).then_some((n * mult).round() as u64)
+}
+
+/// Every model the agent offers, distilled into the agent-agnostic [`ModelMenu`] for the
+/// `init` picker — name, opaque id, and (when discoverable) its context window.
+fn model_menu(options: &[SessionConfigOption]) -> ModelMenu {
+    let Some(sc) = select_config(options, SessionConfigOptionCategory::Model) else {
+        return ModelMenu::default();
+    };
+    let opt = options.iter().find(|o| {
+        o.category.as_ref() == Some(&SessionConfigOptionCategory::Model)
+            && matches!(o.kind, SessionConfigKind::Select(_))
+    });
+    let models = opt
+        .and_then(|o| match &o.kind {
+            SessionConfigKind::Select(select) => Some(select_options(select)),
+            _ => None,
+        })
+        .unwrap_or_default()
+        .iter()
+        .map(|o| ModelInfo {
+            id: o.value.0.to_string(),
+            name: o.name.clone(),
+            description: o.description.clone(),
+            context_window: model_context_window(
+                o.value.0.as_ref(),
+                o.description.as_deref(),
+                o.meta.as_ref(),
+            ),
+        })
+        .collect();
+    ModelMenu {
+        current: Some(sc.current.0.to_string()),
+        models,
+    }
 }
 
 /// Set the Select option of `category` to `want` (if any), validating against what
@@ -352,15 +536,24 @@ async fn set_select(
     Ok(Some(resp.config_options))
 }
 
-/// Emit the running model as a [`ProgressEvent`] and record it for the summary.
+/// Emit the running model as a [`ProgressEvent`] and record it for the summary. When the
+/// model declares a context window in its metadata (`context`), emit that too as a
+/// side-band [`ProgressEvent::ContextWindow`] and seed the summary's `context_size`, so a
+/// gauge has a denominator even for an agent that never streams live `usage_update`
+/// (cursor). A later `usage_update.size` refines it (claude streams its window live).
 fn report_model(
     value: &SessionConfigValueId,
+    context: Option<u64>,
     events: &UnboundedSender<ProgressEvent>,
     acc: &Mutex<Acc>,
 ) {
     let model = value.0.to_string();
     let _ = events.send(ProgressEvent::Model(model.clone()));
     acc.lock().unwrap().model = Some(model);
+    if let Some(size) = context {
+        let _ = events.send(ProgressEvent::ContextWindow { size });
+        acc.lock().unwrap().context_size = Some(size);
+    }
 }
 
 /// Map one ACP `session/update` to a [`ProgressEvent`] (and fold usage totals
@@ -414,6 +607,8 @@ fn handle_update(update: SessionUpdate, events: &UnboundedSender<ProgressEvent>,
             {
                 let mut a = acc.lock().unwrap();
                 a.tokens = Some(u.used);
+                // Live window size overrides any declared one seeded at session open.
+                a.context_size = Some(u.size);
                 if let Some(cost) = &u.cost {
                     a.cost_usd = Some(cost.amount);
                 }
@@ -544,11 +739,91 @@ mod tests {
         ));
         // Folded into the summary for the ledger…
         assert_eq!(a.tokens, Some(18007));
+        assert_eq!(a.context_size, Some(200000)); // live window size, for the gauge denominator
         assert!((a.cost_usd.unwrap() - 0.0682).abs() < 1e-9);
         // …and forwarded live, carrying the window `size` for the gauge.
         assert!(evs
             .iter()
             .any(|e| matches!(e, ProgressEvent::Usage { used, size } if *used == 18007 && *size == 200000)));
+    }
+
+    #[test]
+    fn parses_token_counts() {
+        assert_eq!(parse_token_count("200k"), Some(200_000));
+        assert_eq!(parse_token_count("1M"), Some(1_000_000));
+        assert_eq!(parse_token_count("1.5m"), Some(1_500_000));
+        assert_eq!(parse_token_count("128000"), Some(128_000));
+        assert_eq!(parse_token_count(" 200K "), Some(200_000));
+        assert_eq!(parse_token_count("zero"), None);
+        assert_eq!(parse_token_count("0"), None);
+    }
+
+    #[test]
+    fn strips_context_window_from_model_metadata() {
+        // cursor packs the window into the id as a key=value pair.
+        assert_eq!(
+            model_context_window("claude-sonnet-4-6[thinking=true,context=200k]", None, None),
+            Some(200_000)
+        );
+        assert_eq!(
+            model_context_window("x[context=128000]", None, None),
+            Some(128_000)
+        );
+        assert_eq!(
+            model_context_window("x[context=1m]", None, None),
+            Some(1_000_000)
+        );
+        // a version number in an opaque id is NOT a window (claude's ids).
+        assert_eq!(model_context_window("claude-sonnet-4-6", None, None), None);
+        assert_eq!(model_context_window("opus", None, None), None);
+        // description and _meta fallbacks.
+        assert_eq!(
+            model_context_window("opus", Some("ctx=200k"), None),
+            Some(200_000)
+        );
+        let mut meta = MetaMap::new();
+        meta.insert("context_window".into(), serde_json::json!(200_000));
+        assert_eq!(
+            model_context_window("opus", None, Some(&meta)),
+            Some(200_000)
+        );
+    }
+
+    #[test]
+    fn model_menu_lists_ids_names_and_windows() {
+        let options = vec![SessionConfigOption::select(
+            "model",
+            "Model",
+            "claude-sonnet-4-6[context=200k]",
+            vec![
+                SessionConfigSelectOption::new(
+                    "claude-sonnet-4-6[context=200k]",
+                    "Claude Sonnet 4.6",
+                ),
+                SessionConfigSelectOption::new("opus", "Claude Opus"),
+            ],
+        )
+        .category(SessionConfigOptionCategory::Model)];
+
+        let menu = model_menu(&options);
+        assert_eq!(
+            menu.current.as_deref(),
+            Some("claude-sonnet-4-6[context=200k]")
+        );
+        assert_eq!(menu.models.len(), 2);
+        assert_eq!(menu.models[0].name, "Claude Sonnet 4.6");
+        assert_eq!(menu.models[0].context_window, Some(200_000));
+        assert_eq!(menu.models[1].id, "opus");
+        assert_eq!(menu.models[1].context_window, None);
+
+        // The current model's window is also surfaced through select_config (the runtime
+        // path that emits ProgressEvent::ContextWindow).
+        let sc = select_config(&options, SessionConfigOptionCategory::Model).unwrap();
+        assert_eq!(sc.current_context, Some(200_000));
+
+        // No Model selector ⇒ empty menu, no current.
+        assert!(model_menu(&[]).models.is_empty());
+        assert!(model_menu(&[]).current.is_none());
     }
 
     #[test]

@@ -27,8 +27,24 @@ glides rather than jumps, and reset + swept when the model switches. Its data is
 **`ProgressEvent::Usage { used, size }`**, emitted by the connector on every ACP `usage_update` (the
 notification literally titled "Context window and cost update"). The TUI treats it as **side-band**: it
 drives the gauge and never enters the attributed line stream (so it can't fragment the agent's streamed
-prose). The bar fills only for agents that actually emit `usage_update` (claude does); for those that don't
-(cursor, here), it honestly reads "awaiting usage" rather than faking a number.
+prose). The bar fills **live** only for agents that emit `usage_update` (claude does).
+
+For agents that don't (cursor), the *window size* is still recoverable: it's in the model's ACP config
+metadata — baked into the id (`…[context=200k]`) or its `description`/`_meta` — so the connector parses it and
+emits a second side-band **`ProgressEvent::ContextWindow { size }`** at session open. The gauge shows that
+window and, since "a window is declared but no live usage has streamed" is exactly "this agent reports no
+occupancy", reads an honest, agent-named note (`cursor sends no live usage · 200k`) in place of a blank bar or
+a fake 0 %. (Investigated per the request: ACP exposes **no other channel** for live occupancy — cursor
+populates neither `usage_update` nor the `_meta` side channels — so the declared window size is the most we
+can surface for it.)
+
+Two more surfaces reuse that model metadata. **`junji init`** now opens a no-cost session (no prompt, so no
+turn is spent) to **list the agent's real models** and let the user pick one — each shown with its parsed
+context window — instead of typing an opaque id; it falls back to free-text entry when the agent isn't
+installed/logged-in or exposes no model menu. And a **`[w]` window-switch** key cycles the cockpit body to a
+**sessions** view: every run (the ledger rows + the in-flight one), what it ran, when, and a per-session
+context-fill bar — the historical counterpart to the live header gauge. `[w]` joins `[x]`/`[q]`; the cockpit
+stays read-only (0004 upheld — the view switch changes nothing, it only reframes).
 
 ## Why
 
@@ -53,6 +69,14 @@ prose). The bar fills only for agents that actually emit `usage_update` (claude 
   nothing live. Surfacing it as `ProgressEvent::Usage` puts it on the **connector** axis — usage is the
   agent's own normalized telemetry, like message text or a tool call — which is the same agent-output /
   flow-lifecycle split this ADR draws for acts and iterations, just from the other side.
+- **A model picker beats an opaque id, and the window comes free with it.** The agent already advertises its
+  models over ACP (the `Model` config option carries each model's id, label, and — for some — its context
+  window). `init` was making the user type an id blind; listing the real menu lets them choose, and the *same*
+  metadata yields the declared window the gauge needs for agents that stream no live usage. One parse, two
+  payoffs (the picker and cursor's denominator), kept in the connector — the only agent-aware layer.
+- **The `[w]` sessions view is a reframe, not a control.** Per-session context occupancy is history a watcher
+  wants ("which run ran the window hot?"), but it shouldn't be crammed into the live cockpit. A view switch
+  gives that history its own full-width frame while keeping the read-only contract (0004) — it changes nothing.
 
 ## Considered options
 

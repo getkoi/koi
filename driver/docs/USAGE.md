@@ -185,7 +185,10 @@ driver expects this shape:
 From your repo root, run the wizard. It asks how the driver should run this project
 — agent, model, effort, flow, permission — and writes the answers to
 `.junji/config.yml` (plus `.junji/anubis.yml` when the flow is anubis), alongside a
-`CONTEXT.md` stub:
+`CONTEXT.md` stub. For the **model**, it queries the chosen agent for its real model
+menu (a no-cost session — no turn is spent) and lets you pick one, each shown with the
+context window it exposes, instead of typing an opaque id; if the agent isn't installed
+or logged in, it falls back to free-text entry:
 
 ```bash
 junji init                                     # interactive wizard → .junji/config.yml + a CONTEXT stub
@@ -258,6 +261,7 @@ both escape hatches:
 
 | Key | Action |
 |-----|--------|
+| `w` | window switch — cycle the body between the cockpit and the **sessions** view (press again to switch back) |
 | `x` | abort the in-flight phase — kills the agent and halts the run for inspection |
 | `q` / `Esc` | quit (kills the in-flight agent run) |
 
@@ -265,9 +269,13 @@ The left side of the cockpit shows the **phases** over a **recent runs** pane fe
 by the ledger (outcome · cost · tokens); the header tracks cumulative cost + tokens.
 Below it, a dedicated **live context-window gauge** strip — a colour-graded bar (green →
 amber → red) of the running model's occupancy (`used`/`size` tokens) that glides to
-each new reading and resets when the model switches; it fills only for agents that emit
-ACP `usage_update` (claude does; an agent that doesn't simply reads "awaiting usage").
-The right side is the **agent
+each new reading and resets when the model switches. It fills live for agents that emit
+ACP `usage_update` (claude does). For one that doesn't (cursor) the gauge still shows the
+model's **declared window** — its size parsed from the model's ACP metadata — and reads an
+honest, agent-named note (`cursor sends no live usage · 200k`) rather than a blank bar.
+Press **`w`** to switch the body to the **sessions** view: every run (the ledger plus the
+in-flight one), what it ran, when, and a per-session context-fill bar — the history behind
+the live gauge. The right side is the **agent
 stream**, attributed by phase → **act** (Plan/Build/Seal) → anubis iteration: a
 colour-keyed rail and banners mark each transition, the agent's own prose is set apart
 from anubis instrumentation (sensor and judge verdicts), and the live context shows in

@@ -310,6 +310,7 @@ impl Supervisor {
                 model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
                 tokens: summary.tokens,
+                context_size: summary.context_size,
                 cost_usd: summary.cost_usd,
                 gate_passed,
                 advanced,

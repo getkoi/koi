@@ -121,8 +121,31 @@ struct Anim {
     fx: Effect,
 }
 
+/// Which body the cockpit is showing. `[w]` cycles through them (window switch); the
+/// shared header (with the live gauge) and footer stay put across views.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum View {
+    /// The default: phases + recent runs | the attributed agent stream.
+    Cockpit,
+    /// Every session (ledger rows + the live one): what it ran, when, and a
+    /// context-fill bar — the per-session view of the window the header gauges live.
+    Sessions,
+}
+
+impl View {
+    /// The next view in the cycle — `[w]` walks this round-robin.
+    fn next(self) -> Self {
+        match self {
+            View::Cockpit => View::Sessions,
+            View::Sessions => View::Cockpit,
+        }
+    }
+}
+
 struct UiState {
     cfg: RunConfig,
+    /// Which body the cockpit shows; cycled by `[w]`.
+    view: View,
     phases: Vec<Phase>,
     ledger: Vec<RunRecord>,
     log: VecDeque<Entry>,
@@ -137,6 +160,12 @@ struct UiState {
     ctx_used: u64,
     /// The running model's context window size, in tokens (0 until the first update).
     ctx_size: u64,
+    /// The running model's *declared* window (`ProgressEvent::ContextWindow`, parsed
+    /// from the model's metadata) — the gauge denominator when the agent streams no
+    /// live usage (cursor). 0 when none was declared (claude reports its window live via
+    /// `usage_update`). `ctx_declared > 0 && !ctx_seen` is exactly "this agent gives no
+    /// live usage", which drives the honest message in place of a blank bar.
+    ctx_declared: u64,
     /// Whether any usage update has arrived for the current model — else the bar
     /// reads "awaiting usage" rather than a misleading 0%.
     ctx_seen: bool,
@@ -165,6 +194,7 @@ impl UiState {
     fn new(cfg: RunConfig) -> Self {
         let mut s = Self {
             cfg,
+            view: View::Cockpit,
             phases: Vec::new(),
             ledger: Vec::new(),
             log: VecDeque::new(),
@@ -175,6 +205,7 @@ impl UiState {
             total_tokens: 0,
             ctx_used: 0,
             ctx_size: 0,
+            ctx_declared: 0,
             ctx_seen: false,
             ctx_shown: 0.0,
             ctx_model: None,
@@ -306,10 +337,20 @@ impl UiState {
         });
     }
 
+    /// The gauge denominator: the live window size once usage has streamed, else the
+    /// model's declared window (so cursor's window still reads as a real size).
+    fn effective_size(&self) -> u64 {
+        if self.ctx_seen {
+            self.ctx_size
+        } else {
+            self.ctx_declared
+        }
+    }
+
     /// Ease the displayed context ratio toward the live target, framerate-independent
     /// (`tau` ≈ 0.18s ⇒ a snappy but smooth glide). Called once per frame from `ui`.
     fn tick_context(&mut self, dt: FxDuration) {
-        let target = ctx_ratio(self.ctx_used, self.ctx_size);
+        let target = ctx_ratio(self.ctx_used, self.effective_size());
         let k = 1.0 - (-dt.as_secs_f32() / 0.18).exp();
         self.ctx_shown += (target - self.ctx_shown) * f64::from(k);
         self.ctx_shown = self.ctx_shown.clamp(0.0, 1.0);
@@ -322,9 +363,10 @@ impl UiState {
         match &ev {
             SupervisorEvent::Progress(ProgressEvent::AgentText(_)) => self.flush_thought(),
             SupervisorEvent::Progress(ProgressEvent::Thought(_)) => self.flush_cur(),
-            // Usage is side-band telemetry — it drives the gauge and must neither
-            // flush nor appear in the agent/thought streams.
-            SupervisorEvent::Progress(ProgressEvent::Usage { .. }) => {}
+            // Usage and the declared context window are side-band telemetry — they
+            // drive the gauge and must neither flush nor appear in the streams.
+            SupervisorEvent::Progress(ProgressEvent::Usage { .. })
+            | SupervisorEvent::Progress(ProgressEvent::ContextWindow { .. }) => {}
             _ => {
                 self.flush_cur();
                 self.flush_thought();
@@ -377,6 +419,7 @@ impl UiState {
                     if self.ctx_model.as_deref() != Some(m.as_str()) {
                         self.ctx_used = 0;
                         self.ctx_size = 0;
+                        self.ctx_declared = 0;
                         self.ctx_seen = false;
                         self.ctx_shown = 0.0;
                         self.ctx_model = Some(m.clone());
@@ -398,6 +441,11 @@ impl UiState {
                             fx: fx::fade_from(C_FAIL, C_FAIL, (700, Interpolation::QuadOut)),
                         });
                     }
+                }
+                ProgressEvent::ContextWindow { size } => {
+                    // Side-band: the model's declared window — the gauge denominator for
+                    // an agent that streams no live usage (cursor). No stream line.
+                    self.ctx_declared = size;
                 }
                 ProgressEvent::Notice(n) => self.push(Entry::Notice(n)),
                 ProgressEvent::Raw(r) => {
@@ -773,14 +821,20 @@ fn short_model(m: &str) -> String {
 }
 
 /// Render the live context-window gauge into `area` (the padded interior of the
-/// context panel): the eased colour-graded bar, then `pct  used / size` (red past the
-/// alert line). Reads "awaiting usage" until the agent reports a usage_update — some
-/// agents never do, in which case it stays there (honest, not a spinner).
+/// context panel): the eased colour-graded bar, then a right-hand readout. Three states:
+/// - **live** (the agent streams `usage_update`, e.g. claude) — a coloured bar and
+///   `pct  used / size` (red past the alert line);
+/// - **declared, but no live usage** (`ctx_declared > 0 && !ctx_seen`, e.g. cursor —
+///   it exposes its window size but streams no occupancy) — a dim bar and an honest,
+///   agent-named note plus the window size, rather than a blank or a fake 0 %;
+/// - **nothing yet** — "awaiting usage" (claude before its first update, or an agent
+///   with neither).
 fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
     let shown = s.ctx_shown.clamp(0.0, 1.0);
-    let live = ctx_ratio(s.ctx_used, s.ctx_size);
+    let size = s.effective_size();
+    let live = ctx_ratio(s.ctx_used, size);
 
-    let (right, rstyle) = if s.ctx_seen && s.ctx_size > 0 {
+    let (right, rstyle, filled) = if s.ctx_seen && s.ctx_size > 0 {
         let style = if live >= CTX_ALERT {
             bold(C_FAIL)
         } else {
@@ -794,9 +848,22 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
                 fmt_tokens(s.ctx_size)
             ),
             style,
+            fg(ctx_color(shown)).add_modifier(Modifier::BOLD),
+        )
+    } else if s.ctx_declared > 0 {
+        // The model declares a window but the agent streams no live occupancy: show the
+        // window and say so, naming the agent. The fill is unknown, so the bar stays dim.
+        (
+            format!(
+                " {} sends no live usage   — / {} ",
+                s.cfg.agent,
+                fmt_tokens(s.ctx_declared)
+            ),
+            fg(C_MUTE),
+            fg(C_RULE),
         )
     } else {
-        (" awaiting usage ".to_string(), fg(C_DRIVER))
+        (" awaiting usage ".to_string(), fg(C_DRIVER), fg(C_RULE))
     };
 
     let cols = Layout::default()
@@ -813,7 +880,7 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
             // full width. An empty label suppresses LineGauge's default percent.
             .label("")
             .ratio(shown)
-            .filled_style(fg(ctx_color(shown)).add_modifier(Modifier::BOLD))
+            .filled_style(filled)
             .unfilled_style(fg(C_RULE))
             .filled_symbol("━")
             .unfilled_symbol("─"),
@@ -880,11 +947,77 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     f.render_widget(ctx_block, outer[1]);
     render_context(f, ctx_inner, s);
 
-    // ── Body: phases / ledger (left) | agent stream (right) ──
+    // ── Body: the active view (cockpit or sessions); [w] toggles between them. ──
+    let (stream_area, pulse_area) = match s.view {
+        View::Cockpit => {
+            let (stream, pulse) = render_cockpit_body(f, s, outer[2]);
+            (Some(stream), Some(pulse))
+        }
+        View::Sessions => {
+            render_sessions(f, s, outer[2]);
+            (None, None)
+        }
+    };
+
+    // ── Footer: status + escape-hatch keys + the view switch ([w]). ──
+    let other_view = match s.view {
+        View::Cockpit => "sessions",
+        View::Sessions => "cockpit",
+    };
+    let mut fspans = vec![Span::styled(
+        if s.done {
+            " done — "
+        } else {
+            " autonomous — "
+        },
+        fg(C_MUTE),
+    )];
+    fspans.extend([
+        Span::styled("[w]", bold(C_TURN)),
+        Span::styled(format!(" {other_view}  "), fg(C_MUTE)),
+    ]);
+    if !s.done {
+        fspans.extend([
+            Span::styled("[x]", bold(C_HALT)),
+            Span::styled(" stop  ", fg(C_MUTE)),
+        ]);
+    }
+    fspans.extend([
+        Span::styled("[q]", bold(C_TURN)),
+        Span::styled(" quit ", fg(C_MUTE)),
+    ]);
+    f.render_widget(
+        Paragraph::new(Line::from(fspans)).block(Block::bordered().border_style(fg(C_BORDER))),
+        outer[3],
+    );
+
+    // ── Effects: drawn last, over the rendered widgets. A pane absent in the current
+    //    view resolves to None, so its effect simply doesn't draw this frame. ──
+    for anim in &mut s.anims {
+        let area = match anim.target {
+            FxTarget::Header => Some(outer[0]),
+            FxTarget::Context => Some(outer[1]),
+            FxTarget::Stream => stream_area,
+            FxTarget::Full => Some(f.area()),
+        };
+        if let Some(area) = area {
+            anim.fx.process(dt, f.buffer_mut(), area);
+        }
+    }
+    s.anims.retain(|a| !a.fx.done());
+    if let (Some(p), Some(area)) = (&mut s.pulse, pulse_area) {
+        p.process(dt, f.buffer_mut(), area);
+    }
+}
+
+/// Render the cockpit body — phases + recent runs (left) | the attributed agent stream
+/// (right) — into `area`. Returns `(stream_area, pulse_area)` for the effects pass: the
+/// stream rect a sweep plays over, and the phase-list rect the running-row pulse filters.
+fn render_cockpit_body(f: &mut Frame, s: &UiState, area: Rect) -> (Rect, Rect) {
     let body = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
-        .split(outer[2]);
+        .split(area);
 
     let left = Layout::default()
         .direction(Direction::Vertical)
@@ -952,41 +1085,163 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         body[1],
     );
 
-    // ── Footer: status + escape-hatch keys ──
-    let footer = if s.done {
-        Line::from(vec![
-            Span::styled(" done — ", fg(C_MUTE)),
-            Span::styled("[q]", bold(C_TURN)),
-            Span::styled(" quit ", fg(C_MUTE)),
-        ])
-    } else {
-        Line::from(vec![
-            Span::styled(" autonomous — ", fg(C_MUTE)),
-            Span::styled("[x]", bold(C_HALT)),
-            Span::styled(" stop  ", fg(C_MUTE)),
-            Span::styled("[q]", bold(C_TURN)),
-            Span::styled(" quit ", fg(C_MUTE)),
-        ])
-    };
-    f.render_widget(
-        Paragraph::new(footer).block(Block::bordered().border_style(fg(C_BORDER))),
-        outer[3],
-    );
+    (body[1], left[0])
+}
 
-    // ── Effects: drawn last, over the rendered widgets ──
-    for anim in &mut s.anims {
-        let area = match anim.target {
-            FxTarget::Header => outer[0],
-            FxTarget::Context => outer[1],
-            FxTarget::Stream => body[1],
-            FxTarget::Full => f.area(),
-        };
-        anim.fx.process(dt, f.buffer_mut(), area);
+/// A human age for a past timestamp: "just now", "45s ago", "12m ago", "3h ago", "2d ago".
+fn fmt_age(secs_ago: u64) -> String {
+    match secs_ago {
+        0..=4 => "just now".to_string(),
+        5..=59 => format!("{secs_ago}s ago"),
+        60..=3599 => format!("{}m ago", secs_ago / 60),
+        3600..=86_399 => format!("{}h ago", secs_ago / 3600),
+        _ => format!("{}d ago", secs_ago / 86_400),
     }
-    s.anims.retain(|a| !a.fx.done());
-    if let Some(p) = &mut s.pulse {
-        p.process(dt, f.buffer_mut(), left[0]);
+}
+
+/// A fixed-width inline context bar as styled spans — `width` cells, the filled portion
+/// coloured by fill (green→amber→red), the remainder dim. `ratio` is clamped to `0..=1`.
+fn inline_bar(ratio: f64, width: usize) -> Vec<Span<'static>> {
+    let ratio = ratio.clamp(0.0, 1.0);
+    let filled = ((ratio * width as f64).round() as usize).min(width);
+    vec![
+        Span::styled(
+            "━".repeat(filled),
+            fg(ctx_color(ratio)).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("─".repeat(width - filled), fg(C_RULE)),
+    ]
+}
+
+/// One sessions-view row: outcome mark · age · phase — title · model · context bar · stats.
+/// `used`/`size` drive the bar (used of size). When `size` is known but `used` isn't — an
+/// agent that streams no live usage (cursor) — the bar stays dim and the stats show the
+/// window only, never a fake 0 %.
+#[allow(clippy::too_many_arguments)]
+fn session_line(
+    mark: &str,
+    mark_color: Color,
+    when: &str,
+    label: &str,
+    used: Option<u64>,
+    size: Option<u64>,
+    bar_w: usize,
+) -> Line<'static> {
+    let mut spans = vec![
+        Span::styled(format!("{mark} "), bold(mark_color)),
+        Span::styled(format!("{when:>9}  "), fg(C_DRIVER)),
+        Span::styled(format!("{label}  "), fg(C_AGENT)),
+    ];
+    match (used, size) {
+        (Some(u), Some(sz)) if sz > 0 => {
+            let ratio = ctx_ratio(u, sz);
+            spans.extend(inline_bar(ratio, bar_w));
+            let stat = if ratio >= CTX_ALERT { C_FAIL } else { C_MUTE };
+            spans.push(Span::styled(
+                format!(
+                    "  {:>3.0}% {} / {}",
+                    ratio * 100.0,
+                    fmt_tokens(u),
+                    fmt_tokens(sz)
+                ),
+                fg(stat),
+            ));
+        }
+        (_, Some(sz)) if sz > 0 => {
+            spans.extend(inline_bar(0.0, bar_w));
+            spans.push(Span::styled(
+                format!("  — / {}", fmt_tokens(sz)),
+                fg(C_DRIVER),
+            ));
+        }
+        _ => {
+            spans.extend(inline_bar(0.0, bar_w));
+            spans.push(Span::styled("  —".to_string(), fg(C_DRIVER)));
+        }
     }
+    Line::from(spans)
+}
+
+/// The sessions view: every run from the ledger plus the in-flight session, each showing
+/// what it ran (phase → title · model), when, and a context-fill bar — the per-session
+/// view of the window the header gauges live. `[w]` toggles it with the cockpit.
+fn render_sessions(f: &mut Frame, s: &UiState, area: Rect) {
+    const BAR_W: usize = 16;
+    let now = ledger::now_unix();
+    let title_of = |id: &str| {
+        s.phases
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.title.clone())
+            .unwrap_or_default()
+    };
+    let label_of = |id: &str, model: &str| {
+        let t = title_of(id);
+        if t.is_empty() {
+            format!("{id} · {model}")
+        } else {
+            format!("{id} — {t} · {model}")
+        }
+    };
+
+    let mut lines: Vec<Line> = Vec::new();
+    for r in &s.ledger {
+        let ok = r.advanced && r.commit_made && r.gate_passed;
+        let (mark, mc) = if ok { ("✔", C_DONE) } else { ("✗", C_FAIL) };
+        let when = fmt_age(now.saturating_sub(r.ended_at_unix));
+        let model = r.model.as_deref().map(short_model).unwrap_or_default();
+        lines.push(session_line(
+            mark,
+            mc,
+            &when,
+            &label_of(&r.phase, &model),
+            r.tokens,
+            r.context_size,
+            BAR_W,
+        ));
+    }
+    // The in-flight session, if a phase is running — the live window the header gauges.
+    if let Some(id) = &s.running {
+        let model = s
+            .ctx_model
+            .as_deref()
+            .or(s.model.as_deref())
+            .map(short_model)
+            .unwrap_or_default();
+        let used = s.ctx_seen.then_some(s.ctx_used);
+        let size = (s.effective_size() > 0).then(|| s.effective_size());
+        lines.push(session_line(
+            "●",
+            C_RUN,
+            "live",
+            &label_of(id, &model),
+            used,
+            size,
+            BAR_W,
+        ));
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  no sessions yet — they appear here as phases run",
+            fg(C_DRIVER),
+        )));
+    }
+
+    let inner_h = area.height.saturating_sub(2);
+    let scroll = (lines.len() as u16).saturating_sub(inner_h);
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(
+                Block::bordered()
+                    .title(Line::from(vec![
+                        Span::styled(" sessions ", bold(C_AGENT)),
+                        Span::styled("· context window per run ", fg(C_MUTE)),
+                    ]))
+                    .border_style(fg(C_BORDER)),
+            )
+            .scroll((scroll, 0)),
+        area,
+    );
 }
 
 /// Spawn a blocking thread that forwards key presses to the async loop.
@@ -1044,6 +1299,9 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                         KeyCode::Char('x') => {
                             let _ = ctrl_tx.send(Control::Abort);
                         }
+                        // Window switch: cycle the body view (cockpit ↔ sessions). The
+                        // next loop iteration redraws in the new view.
+                        KeyCode::Char('w') => state.view = state.view.next(),
                         _ => {}
                     }
                 }
@@ -1062,10 +1320,14 @@ mod tests {
     use super::*;
 
     fn test_cfg() -> RunConfig {
+        cfg_for("claude")
+    }
+
+    fn cfg_for(agent: &str) -> RunConfig {
         RunConfig {
             repo: std::path::PathBuf::from("."),
             working_folder: std::path::PathBuf::from(".junji"),
-            agent: "claude".into(),
+            agent: agent.into(),
             model: None,
             effort: None,
             allow_gated: false,
@@ -1138,6 +1400,9 @@ mod tests {
         s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
             "opus".into(),
         )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
+            size: 200_000,
+        }));
         s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
             used: 180_000,
             size: 200_000,
@@ -1149,8 +1414,137 @@ mod tests {
         assert_eq!(s.ctx_model.as_deref(), Some("sonnet"));
         assert_eq!(s.ctx_used, 0);
         assert_eq!(s.ctx_size, 0);
+        assert_eq!(s.ctx_declared, 0);
         assert!(!s.ctx_seen);
         assert_eq!(s.ctx_shown, 0.0);
+    }
+
+    #[test]
+    fn declared_window_without_live_usage() {
+        // cursor declares its window (parsed from the model id) but streams no usage.
+        let mut s = UiState::new(cfg_for("cursor"));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "claude-sonnet-4-6[context=200k]".into(),
+        )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
+            size: 200_000,
+        }));
+        // The window is known (the denominator), but no live occupancy arrived…
+        assert_eq!(s.ctx_declared, 200_000);
+        assert!(!s.ctx_seen);
+        // …so the gauge falls back to the declared window for its denominator.
+        assert_eq!(s.effective_size(), 200_000);
+    }
+
+    #[test]
+    fn gauge_names_the_agent_when_it_streams_no_usage() {
+        // A cursor frame: declared window, no usage_update — the gauge says so by name.
+        let frame = render_with(cfg_for("cursor"), 90, 12, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P1".into(),
+                title: "do it".into(),
+            });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+                "claude-sonnet-4-6[context=200k]".into(),
+            )));
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
+                size: 200_000,
+            }));
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("cursor sends no live usage"),
+            "expected the agent-named no-live-usage note\n{frame}"
+        );
+        assert!(
+            frame.contains("200.0k"),
+            "expected the declared window\n{frame}"
+        );
+    }
+
+    #[test]
+    fn view_cycles_with_w() {
+        assert_eq!(View::Cockpit.next(), View::Sessions);
+        assert_eq!(View::Sessions.next(), View::Cockpit);
+    }
+
+    #[test]
+    fn age_formats_human() {
+        assert_eq!(fmt_age(2), "just now");
+        assert_eq!(fmt_age(45), "45s ago");
+        assert_eq!(fmt_age(125), "2m ago");
+        assert_eq!(fmt_age(7200), "2h ago");
+        assert_eq!(fmt_age(172_800), "2d ago");
+    }
+
+    #[test]
+    fn inline_bar_fills_proportionally() {
+        // 0.5 of a 10-wide bar = 5 filled + 5 unfilled cells.
+        let spans = inline_bar(0.5, 10);
+        assert_eq!(spans[0].content.chars().count(), 5);
+        assert_eq!(spans[1].content.chars().count(), 5);
+        // clamped at the ends.
+        assert_eq!(inline_bar(0.0, 8)[0].content.chars().count(), 0);
+        assert_eq!(inline_bar(2.0, 8)[1].content.chars().count(), 0);
+    }
+
+    fn session_record(
+        phase: &str,
+        advanced: bool,
+        tokens: Option<u64>,
+        context_size: Option<u64>,
+        ended_at_unix: u64,
+    ) -> RunRecord {
+        RunRecord {
+            phase: phase.to_string(),
+            agent: "claude".to_string(),
+            model: Some("opus".to_string()),
+            session_id: Some("s1".to_string()),
+            tokens,
+            context_size,
+            cost_usd: Some(0.05),
+            gate_passed: advanced,
+            advanced,
+            commit_made: advanced,
+            head_before: None,
+            head_after: None,
+            ended_at_unix,
+        }
+    }
+
+    #[test]
+    fn sessions_view_lists_runs_with_context_bars() {
+        let now = ledger::now_unix();
+        let frame = render(100, 16, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P0".into(),
+                title: "scaffold".into(),
+                status: PhaseStatus::Done,
+                gated: false,
+            }];
+            s.ledger = vec![
+                // claude: used + window known ⇒ a real 60% bar.
+                session_record(
+                    "P0",
+                    true,
+                    Some(120_000),
+                    Some(200_000),
+                    now.saturating_sub(125),
+                ),
+                // cursor: window known, no usage ⇒ "— / 200.0k", no fake percentage.
+                session_record("P1", true, None, Some(200_000), now.saturating_sub(30)),
+            ];
+        });
+        eprintln!("\n{frame}");
+        for needle in ["sessions", "P0", "scaffold", "ago", "60%", "— / 200.0k"] {
+            assert!(
+                frame.contains(needle),
+                "sessions frame missing {needle:?}\n{frame}"
+            );
+        }
+        // A context bar is drawn (filled + unfilled glyphs).
+        assert!(frame.contains('━') && frame.contains('─'));
     }
 
     #[test]
@@ -1186,9 +1580,18 @@ mod tests {
     /// (including the effects pass) headlessly. `dt` is large so one-shot effects
     /// complete and reveal their content.
     fn render(width: u16, height: u16, build: impl FnOnce(&mut UiState)) -> String {
+        render_with(test_cfg(), width, height, build)
+    }
+
+    fn render_with(
+        cfg: RunConfig,
+        width: u16,
+        height: u16,
+        build: impl FnOnce(&mut UiState),
+    ) -> String {
         use ratatui::layout::Position;
         use ratatui::{backend::TestBackend, Terminal};
-        let mut state = UiState::new(test_cfg());
+        let mut state = UiState::new(cfg);
         build(&mut state);
         let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
         term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
