@@ -12,7 +12,7 @@
 //! runs the agent; git + the gate decide "done".
 
 use crate::config::RunConfig;
-use crate::domain::{Act, GateOutcome, RunRecord, SessionRecord};
+use crate::domain::{Act, GateOutcome, RecoveryMode, RunRecord, SessionRecord};
 use crate::{anubis_flow, gate, ledger, sessions, vcs, worklog};
 use acp_connector::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::Result;
@@ -72,6 +72,16 @@ pub enum SupervisorEvent {
         commit_made: bool,
         cost_usd: Option<f64>,
         tokens: Option<u64>,
+    },
+    /// A recovery turn is underway for a phase that would otherwise halt — `repair`
+    /// (commit a left-behind deliverable / tick ✅) or `triage` (adjudicate one more
+    /// anubis run). Defined here (ADR-0010) so the attributed TUI stream (ADR-0008)
+    /// can surface the last look live. The recovery dispatch (P3/P5) constructs it;
+    /// nothing in P2 does, hence `#[allow(dead_code)]` until then.
+    #[allow(dead_code)]
+    Recovering {
+        phase: String,
+        mode: RecoveryMode,
     },
     Halted(String),
     Completed,
@@ -393,6 +403,7 @@ impl Supervisor {
                 commit_made,
                 head_before,
                 head_after,
+                recovery: None,
                 ended_at_unix: ledger::now_unix(),
             },
         )
@@ -561,6 +572,7 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::RecoveryConfig;
     use acp_connector::PermissionMode;
     use async_trait::async_trait;
     use std::path::{Path, PathBuf};
@@ -577,6 +589,7 @@ mod tests {
             run_once: false,
             permission: PermissionMode::default(),
             anubis: None,
+            recovery: RecoveryConfig::default(),
         }
     }
 
@@ -765,6 +778,7 @@ mod tests {
             run_once: false,
             permission: PermissionMode::default(),
             anubis: None,
+            recovery: RecoveryConfig::default(),
         }
     }
 

@@ -21,6 +21,7 @@ mod gate;
 mod init;
 mod ledger;
 mod preflight;
+mod recovery;
 mod sessions;
 mod supervisor;
 mod tui;
@@ -369,6 +370,9 @@ fn print_event(ev: SupervisorEvent) {
             "✔ {id} verified — advanced={advanced} commit={commit_made} gate={}",
             if gate_passed { "green" } else { "red" }
         ),
+        SupervisorEvent::Recovering { phase, mode } => {
+            println!("\n↻ recovering {phase} — {} mode", mode.as_str())
+        }
         SupervisorEvent::Halted(r) => eprintln!("⚠ {r}"),
         SupervisorEvent::Completed => println!("✓ all phases done"),
     }

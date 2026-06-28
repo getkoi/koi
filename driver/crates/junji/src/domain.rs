@@ -33,6 +33,38 @@ impl Act {
     }
 }
 
+/// Which kind of recovery a would-be halt warrants (ADR-0010), split by gate
+/// state: **repair** when the gate is green and only bookkeeping is unfinished
+/// (commit a left-behind deliverable / tick ✅), **triage** when an anubis loop
+/// didn't converge (adjudicate one more bounded run). Carried by the ledger's
+/// recovery marker, the `RECOVERY.md` note, and the `Recovering` event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecoveryMode {
+    Repair,
+    Triage,
+}
+
+impl RecoveryMode {
+    /// The mode's display name — shared by the audit log, the notes, and the TUI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RecoveryMode::Repair => "repair",
+            RecoveryMode::Triage => "triage",
+        }
+    }
+}
+
+/// The recovery marker on a [`RunRecord`] (ADR-0010): present only when a recovery
+/// turn acted on the phase, recording which mode ran and how it resolved (e.g.
+/// `committed`, `granted-rerun`, `halted`). The prose *why* lives in `RECOVERY.md`;
+/// this is the structured audit field the `[w]` sessions view and tooling read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveryMarker {
+    pub mode: RecoveryMode,
+    pub outcome: String,
+}
+
 /// One phase parsed from `WORKLOG.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Phase {
@@ -83,6 +115,12 @@ pub struct RunRecord {
     /// HEAD after the phase ran — `None` if the repo still has no commits.
     #[serde(default)]
     pub head_after: Option<String>,
+    /// Set when a recovery turn acted on this phase (ADR-0010): which mode ran and
+    /// how it resolved. `#[serde(default, skip_serializing_if = "Option::is_none")]`
+    /// so pre-recovery ledgers parse and a normal (non-recovery) row serializes
+    /// byte-identically — no new key. Written by the recovery dispatch (P3/P5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<RecoveryMarker>,
     pub ended_at_unix: u64,
 }
 

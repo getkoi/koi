@@ -57,6 +57,7 @@ mod tests {
             commit_made: true,
             head_before: Some("a".to_string()),
             head_after: Some("b".to_string()),
+            recovery: None,
             ended_at_unix: 1,
         }
     }
@@ -92,6 +93,55 @@ mod tests {
         assert_eq!(got[2].phase, "P2");
         assert_eq!(got[2].model, None);
         assert_eq!(got[2].context_size, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recovery_marker_round_trips_and_is_omitted_when_absent() {
+        use crate::domain::{RecoveryMarker, RecoveryMode};
+
+        let dir = std::env::temp_dir().join(format!("junji-ledger-rec-test-{}", now_unix()));
+        let path = dir.join("ledger.jsonl");
+
+        // A recovery row carries the marker; a normal row leaves it `None`.
+        let mut recovered = rec("P3", Some(10));
+        recovered.recovery = Some(RecoveryMarker {
+            mode: RecoveryMode::Repair,
+            outcome: "committed".to_string(),
+        });
+        append(&path, &recovered).unwrap();
+        append(&path, &rec("P4", Some(20))).unwrap();
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap();
+            // A pre-recovery line (no `recovery` key) must still parse, to `None`.
+            let legacy = r#"{"phase":"P5","agent":"claude","session_id":"s","tokens":5,"cost_usd":0.02,"gate_passed":true,"advanced":true,"commit_made":true,"head_before":"a","head_after":"b","ended_at_unix":2}"#;
+            writeln!(f, "{legacy}").unwrap();
+        }
+
+        let got = read(&path);
+        assert_eq!(got.len(), 3);
+        assert_eq!(
+            got[0].recovery,
+            Some(RecoveryMarker {
+                mode: RecoveryMode::Repair,
+                outcome: "committed".to_string(),
+            })
+        );
+        assert_eq!(got[1].recovery, None);
+        assert_eq!(got[2].recovery, None);
+
+        // A non-recovery row serializes with no `recovery` key — byte-identical to a
+        // pre-recovery ledger (skip_serializing_if).
+        let line = serde_json::to_string(&rec("P6", None)).unwrap();
+        assert!(
+            !line.contains("recovery"),
+            "an absent marker must be skipped: {line}"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 
