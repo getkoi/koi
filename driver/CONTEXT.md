@@ -25,8 +25,17 @@ _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserve
 
 **Turn**:
 One prompt→stop exchange with an agent — the connector's unit of work (`TurnRequest` → `TurnSummary`). A
-junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005).
-_Avoid_: phase (junji's unit, above a turn), session, request, run.
+junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005). Each turn opens
+its own **session** (below).
+_Avoid_: phase (junji's unit, above a turn), request, run.
+
+**Session**:
+The ACP session a turn runs in — opened by `session/new`, identified by a `session_id`. In this driver a
+session is **1:1 with a turn**: every turn opens a fresh session and none are resumed, so a phase under the
+anubis flow spawns one session per act and per Build iteration (coder + judge), and a `single-turn` phase
+spawns exactly one. The **session log** (`sessions.jsonl`) and the TUI's sessions view key off it; the run
+ledger stays per-phase (ADR-0009).
+_Avoid_: turn (the unit of work the session hosts — 1:1 here, but a distinct concept), run
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
@@ -75,6 +84,14 @@ fallback is `single-turn`. Distinct from a *turn* (the connector's unit) — a f
 turns.
 _Avoid_: runner, mode, strategy
 
+**Act**:
+One of the three sub-units a phase runs as under the **anubis** flow: **Plan** (research and write the phase
+plan, then stop), **Build** (the anubis loop converges the implementation — this act *is* the anubis loop),
+and **Seal** (compact the worklog and make the one commit). An act sits between a **phase** and a **turn**:
+Plan and Seal are one turn each; Build is many (one per anubis **iteration**). The `single-turn` flow has no
+acts — the phase is a single turn.
+_Avoid_: step, stage, phase, iteration (an anubis unit, one level below an act).
+
 **Contract**:
 The on-disk invariant the supervisor checks after a phase: the phase is marked ✅, a new commit exists, and
 the gate is green. Verification trusts the contract, never the agent's self-report.
@@ -93,24 +110,39 @@ judge_model, guides). Written by `junji init`, read by `run`/`doctor`. Driver-ow
 them, and `consolidate` removes them with the rest of `.junji/`. Per-run choices (`--once`, `--headless`,
 `--allow-gated`) are deliberately *not* here — they stay launch flags.
 _Avoid_: settings, rc-file, preferences
+
+**Worklog**:
 The living `WORKLOG.md` inside the working folder: the ordered phase list with status markers and
 carry-forward decisions. The supervisor's source of truth for "what's next".
 _Avoid_: backlog, todo, log
 
 **Run ledger**:
 The append-only audit record the driver writes, one line per phase run (phase id, agent, model, session id,
-tokens, cost, gate result) — so a human can audit an unattended run afterward.
-_Avoid_: log, history
+tokens, cost, gate result) — so a human can audit an unattended run afterward. Its per-turn counterpart is
+the **session log** (`sessions.jsonl`, one line per turn/session — ADR-0009); the ledger stays one line per
+phase.
+_Avoid_: log, history, session log (its finer-grained per-turn sibling, not the ledger)
 
 **Progress event**:
-A single normalized update streamed from a connector during a turn — agent text, a tool call, a file edit
-— mapped from the agent's raw output so the TUI stays agent-agnostic.
+A single normalized update streamed from a connector during a turn — the agent's message text, its reasoning
+(a **thought**), a tool call, a file edit, a context-window **usage** update (tokens-in-context vs. the
+model's window size), or the model's **declared** context window (its size read from the model's config
+metadata at session open, for agents that stream no live usage) — mapped from the agent's raw output so the
+TUI stays agent-agnostic. Message text and thoughts stream as raw chunks a consumer coalesces into lines; the
+window updates are side-band telemetry that drive the context gauge and never enter the line stream.
 _Avoid_: message, notification, token
 
 **Stall**:
 A phase that two consecutive fresh runs both fail to advance. A stall halts the supervisor (the liveness
 guard) instead of respawning forever.
 _Avoid_: hang, deadlock, retry-loop
+
+**Theme**:
+The TUI's complete colour palette — `dark` (the default) or `light` — each carrying its own background so the
+cockpit stays legible on any terminal. The `[t]` key cycles the theme registry, cross-fading the whole palette
+smoothly to the new one. A presentation concern only: switching a theme never changes what the supervisor does
+(ADR-0004, ADR-0008).
+_Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the theme itself)
 
 ## Flagged ambiguities
 
@@ -123,6 +155,14 @@ _Avoid_: hang, deadlock, retry-loop
   the work (Claude Code, Cursor); the **model** is the *LLM that tool runs* (opus, sonnet). One agent can
   run different models; "switch the model" never means "switch the agent." "Harness" is just another word
   for the agent — not a third concept.
+- **"Step"** — not a domain term, though it's natural to reach for ("which step is it on?"). The named
+  sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, anubis **iterations**. Say
+  which one; never "step".
+- **"Turn" vs "Session"** — 1:1 in this driver, but distinct concepts. A **turn** is the unit of *work* (one
+  prompt→stop exchange); a **session** is the ACP *container* it runs in (its `session_id`). Because every
+  turn opens a fresh session, a phase fans out into many sessions — exactly what the `[w]` sessions view
+  shows, grouped under their phase (ADR-0009). Say "turn" for the work, "session" for the ACP identity the
+  view and logs record.
 
 ## Example dialogue
 

@@ -47,6 +47,65 @@ struct Resolved {
     anubis_judge: bool,
 }
 
+/// One row in the model picker — displays as the agent's label (with its context window),
+/// and carries the opaque id to write (`None` = "(agent default)", leave it unset).
+struct ModelChoice {
+    label: String,
+    id: Option<String>,
+}
+
+impl std::fmt::Display for ModelChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.label)
+    }
+}
+
+/// Compact token count for the picker label: `200k`, `1M`, `1.5M`.
+fn human_tokens(n: u64) -> String {
+    if n >= 1_000_000 && n.is_multiple_of(1_000_000) {
+        format!("{}M", n / 1_000_000)
+    } else if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{}k", n / 1_000)
+    } else {
+        n.to_string()
+    }
+}
+
+/// Build the model picker from the agent's menu: a leading "(agent default)" (unset) then
+/// each model, labelled with its context window and a "(current)" tag for the agent's
+/// default. The second value is the cursor's start index — the configured model if it's
+/// still offered, else "(agent default)". Pure, so it's unit-tested without a live agent.
+fn build_model_choices(
+    menu: &acp_connector::ModelMenu,
+    want: Option<&str>,
+) -> (Vec<ModelChoice>, usize) {
+    let mut choices = vec![ModelChoice {
+        label: "(agent default)".to_string(),
+        id: None,
+    }];
+    for m in &menu.models {
+        let win = m
+            .context_window
+            .map(|w| format!("  ·  {} ctx", human_tokens(w)))
+            .unwrap_or_default();
+        let current = if menu.current.as_deref() == Some(m.id.as_str()) {
+            "  (current)"
+        } else {
+            ""
+        };
+        choices.push(ModelChoice {
+            label: format!("{}{}{}", m.name, win, current),
+            id: Some(m.id.clone()),
+        });
+    }
+    let start = want
+        .and_then(|w| choices.iter().position(|c| c.id.as_deref() == Some(w)))
+        .unwrap_or(0);
+    (choices, start)
+}
+
 /// The placeholder written to `.junji/CONTEXT.md`. Its only jobs are to exist
 /// (marking the folder initialized) and to point a reader at `/junji begin`, which
 /// replaces it with the real skeleton.
@@ -101,7 +160,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         !opts.yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
 
     let resolved = if interactive {
-        match wizard(&defaults) {
+        match wizard(&defaults, &opts.repo).await {
             Ok(r) => r,
             Err(e) => {
                 // A clean Ctrl-C / Esc means "cancel" — not an error.
@@ -158,7 +217,7 @@ fn banner() {
 
 /// The interactive flow. Returns `Err` carrying an `InquireError` if the user
 /// cancels (the caller maps that to a clean exit).
-fn wizard(d: &Resolved) -> Result<Resolved> {
+async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
     banner();
 
     let agent = Select::new(
@@ -172,11 +231,7 @@ fn wizard(d: &Resolved) -> Result<Resolved> {
     .prompt()?
     .to_string();
 
-    let model = optional_text(
-        "Model (blank = the agent's default)",
-        d.model.as_deref().unwrap_or(""),
-        "an opaque id the agent offers, e.g. opus — run `junji doctor` to see the menu",
-    )?;
+    let model = prompt_model(&agent, d, repo).await?;
 
     let effort = optional_text(
         "Effort / reasoning level (blank = the agent's default)",
@@ -272,6 +327,49 @@ fn wizard(d: &Resolved) -> Result<Resolved> {
         return Err(InquireError::OperationCanceled.into());
     }
     Ok(resolved)
+}
+
+/// Ask for the model. When the agent can be reached, list its real models and let the
+/// user pick (the window each exposes is shown), so they choose rather than guess an
+/// opaque id. Listing opens a no-cost session — no turn is spent. Falls back to free-text
+/// entry when the agent isn't installed/logged-in or exposes no model menu, so `init`
+/// never hard-depends on a live agent.
+async fn prompt_model(agent: &str, d: &Resolved, repo: &Path) -> Result<Option<String>> {
+    println!();
+    println!(
+        "  {DIM}querying {agent} for its available models… (opens a session; no turn is spent){RESET}"
+    );
+    let menu = match acp_connector::list_models(agent, repo).await {
+        Ok(m) if !m.models.is_empty() => m,
+        Ok(_) => {
+            println!("  {DIM}{agent} exposes no model menu over ACP — enter an id by hand{RESET}");
+            return optional_text(
+                "Model (blank = the agent's default)",
+                d.model.as_deref().unwrap_or(""),
+                "an opaque id the agent offers, e.g. opus",
+            );
+        }
+        Err(e) => {
+            let why = e.to_string();
+            let why = why.lines().next().unwrap_or("unavailable");
+            println!("  {DIM}couldn't list {agent}'s models ({why}){RESET}");
+            println!("  {DIM}enter an id by hand, or run `junji doctor` to check the agent is logged in{RESET}");
+            return optional_text(
+                "Model (blank = the agent's default)",
+                d.model.as_deref().unwrap_or(""),
+                "an opaque id the agent offers, e.g. opus",
+            );
+        }
+    };
+
+    let (choices, start) = build_model_choices(&menu, d.model.as_deref());
+    let choice = Select::new("Model — pick from what the agent offers", choices)
+        .with_starting_cursor(start)
+        .with_help_message(
+            "the context window each model exposes is shown; (agent default) leaves it unset",
+        )
+        .prompt()?;
+    Ok(choice.id)
 }
 
 /// A text prompt where empty submission means "unset" (`None`).
@@ -543,5 +641,47 @@ mod tests {
         assert!(cfg.contains("flow: single-turn"));
 
         let _ = std::fs::remove_dir_all(&wf);
+    }
+
+    #[test]
+    fn human_tokens_compact() {
+        assert_eq!(human_tokens(200_000), "200k");
+        assert_eq!(human_tokens(1_000_000), "1M");
+        assert_eq!(human_tokens(1_500_000), "1.5M");
+        assert_eq!(human_tokens(512), "512");
+    }
+
+    #[test]
+    fn model_choices_label_window_and_select_default() {
+        let menu = acp_connector::ModelMenu {
+            current: Some("opus".to_string()),
+            models: vec![
+                acp_connector::ModelInfo {
+                    id: "opus".to_string(),
+                    name: "Claude Opus".to_string(),
+                    description: None,
+                    context_window: Some(200_000),
+                },
+                acp_connector::ModelInfo {
+                    id: "sonnet".to_string(),
+                    name: "Claude Sonnet".to_string(),
+                    description: None,
+                    context_window: None,
+                },
+            ],
+        };
+        // "(agent default)" + the two models.
+        let (choices, start) = build_model_choices(&menu, Some("sonnet"));
+        assert_eq!(choices.len(), 3);
+        assert!(choices[0].id.is_none());
+        // opus shows its window and a "(current)" tag.
+        assert!(choices[1].label.contains("200k"));
+        assert!(choices[1].label.contains("(current)"));
+        // the cursor starts on the configured model (sonnet, index 2).
+        assert_eq!(start, 2);
+        assert_eq!(choices[2].id.as_deref(), Some("sonnet"));
+        // an unknown configured model falls back to "(agent default)".
+        let (_c, start0) = build_model_choices(&menu, Some("haiku"));
+        assert_eq!(start0, 0);
     }
 }

@@ -156,9 +156,12 @@ fn print_event(ev: LoopEvent) {
         LoopEvent::IterationStarted { n, max } => println!("\n▶ iteration {n}/{max}"),
         LoopEvent::Progress(p) => match p {
             ProgressEvent::AgentText(t) => print!("{t}"),
+            ProgressEvent::Thought(t) => print!("{t}"),
             ProgressEvent::ToolCall { name, .. } => println!("  ⚙ {name}"),
             ProgressEvent::FileEdit { path } => println!("  ✎ {path}"),
             ProgressEvent::Model(m) => println!("  ⊙ model: {m}"),
+            ProgressEvent::Usage { used, size } => println!("  ▒ context {used}/{size} tok"),
+            ProgressEvent::ContextWindow { size } => println!("  ▒ context window {size} tok"),
             ProgressEvent::Notice(n) => println!("  … {n}"),
             ProgressEvent::Raw(r) => println!("  ? {r}"),
         },
@@ -168,6 +171,17 @@ fn print_event(ev: LoopEvent) {
         }
         LoopEvent::JudgeReviewed { blocking, nits } => {
             println!("  ⚖ judge: {blocking} blocking, {nits} nit(s)");
+        }
+        LoopEvent::TurnCompleted {
+            iter,
+            role,
+            summary,
+        } => {
+            let toks = summary
+                .tokens
+                .map(|t| format!("{t} tok"))
+                .unwrap_or_else(|| "—".into());
+            println!("  ◆ {} turn done (iter {iter}) · {toks}", role.as_str());
         }
     }
 }

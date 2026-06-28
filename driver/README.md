@@ -103,7 +103,8 @@ junji init                  # add --yes (or run with no TTY) to take defaults no
 # preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
 junji doctor
 
-# TUI (default): a live cockpit — phases · recent runs · streaming agent log
+# TUI (default): a live cockpit — phases · recent runs · an agent stream attributed
+# by phase → act → iteration (ADR-0008), with purposeful motion
 junji run
 
 # run a single phase, then exit (instead of looping to a halt)
@@ -122,9 +123,12 @@ junji run --flow anubis
 Developing the driver itself? Swap `junji` for `cargo run -p junji --` from inside `driver/`,
 pointing it at the repo: `cargo run -p junji -- run --working-folder ../.junji --repo ..`.
 
-**TUI keys:** `[x]` abort the in-flight phase and halt · `[q]`/`Esc` quit — two
-escape hatches, no pacing. The driver runs every phase start to finish until a
-halt condition (a 🔒 gated phase without `--allow-gated` · a stall · a red gate ·
+**TUI keys:** `[w]` window switch — cycle the body between the cockpit and a **sessions**
+view (every session a phase spawned — Plan/Build/Seal turns — grouped under the phase, each with its own
+context bar) · `[t]` theme — cycle the palette (dark ↔ light;
+the frame cross-fades smoothly) · `[x]` abort the in-flight phase and halt ·
+`[q]`/`Esc` quit — escape hatches and reframes, no pacing. The driver runs every phase start to finish
+until a halt condition (a 🔒 gated phase without `--allow-gated` · a stall · a red gate ·
 done); `--once` stops after a single phase.
 
 **Permissions:** the agent runs `--approve-all` by default (unattended autonomy).
@@ -141,6 +145,9 @@ ACP directly in-process; codex/gemini need a native adapter recipe added first
 shows in the TUI header (`agent · model`) and in every ledger line. A `--model`
 the agent doesn't offer **halts the phase before spending a turn**, listing what
 it does offer. The driver keeps no model list — the id passes straight through.
+`junji init` goes one better: it asks the agent for its real model menu (opening a
+no-cost session) and lets you pick one — each shown with the context window it
+exposes — instead of guessing the id.
 
 **Effort:** `--effort <level>` sets the agent's reasoning level — opaque and
 agent-supplied just like `--model` (it's ACP's `ThoughtLevel` config option); a level
@@ -174,6 +181,18 @@ working folder; `doctor` preflights the agent's path and auth.
 - [x] supervisor loop with contract verification + halt/stall guards
 - [x] headless runner (`--headless`)
 - [x] ratatui TUI: live phase list + agent stream + ledger pane — a read-only cockpit (`[x]`/`[q]` only)
+- [x] attributed agent stream — every line tied to its phase → **act** (Plan/Build/Seal) → iteration by a
+      colour-keyed rail + banners, the agent's prose split from anubis instrumentation (sensors/judge), the
+      live context in the pane title; a dedicated **live context-window gauge** strip (green→amber→red, per
+      model, eased) that fills live for agents emitting ACP `usage_update` (claude) and otherwise shows the
+      model's **declared** window with an honest agent-named "no live usage" note (cursor); a **`[w]`**
+      sessions view showing **every session** a phase spawned (Plan, each Build coder/judge iteration, Seal),
+      grouped under the phase with its own context bar, persisted per-turn to `sessions.jsonl`
+      ([ADR-0009](./docs/adr/0009-per-session-records-and-the-sessions-view.md)); a swappable **`[t]`** theme
+      (dark · light, each carrying its own background for legibility on any terminal, switched with a smooth
+      palette cross-fade); purposeful tachyonfx motion (act-banner sweeps, verify/halt header flash,
+      running-row pulse, view-switch sweep)
+      ([ADR-0008](./docs/adr/0008-attributed-tui-stream-and-effects.md))
 - [x] `init` is a config **wizard** (inquire): writes `.junji/config.yml` (+ `anubis.yml`) and a CONTEXT stub
       for `/junji begin`; `--yes`/flags/no-TTY run it non-interactively ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
 - [x] per-project config — `config.yml`/`anubis.yml` resolved flag > file > default; `--flow` replaces the

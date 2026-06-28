@@ -12,8 +12,8 @@
 //! runs the agent; git + the gate decide "done".
 
 use crate::config::RunConfig;
-use crate::domain::RunRecord;
-use crate::{anubis_flow, gate, ledger, vcs, worklog};
+use crate::domain::{Act, RunRecord, SessionRecord};
+use crate::{anubis_flow, gate, ledger, sessions, vcs, worklog};
 use acp_connector::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::Result;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -27,6 +27,13 @@ pub enum Outcome {
 }
 
 /// Events streamed to a consumer (headless printer or the TUI).
+///
+/// Two layers share this channel. **Lifecycle** events mark where the run is —
+/// `PhaseStarted`, `ActStarted`, `IterationStarted`, `SensorResult`,
+/// `JudgeReviewed`, `PhaseVerified` — and let a consumer attribute everything else
+/// to its phase → act → iteration context (ADR-0008). `Progress` carries the
+/// connector's normalized agent output (text, tool calls, file edits) — a
+/// *progress event*, deliberately distinct from a lifecycle event.
 #[derive(Debug, Clone)]
 pub enum SupervisorEvent {
     Log(String),
@@ -34,6 +41,29 @@ pub enum SupervisorEvent {
         id: String,
         title: String,
     },
+    /// A new anubis act began (Plan / Build / Seal). Only the anubis flow emits these.
+    ActStarted {
+        act: Act,
+    },
+    /// A new anubis Build iteration began (`n` of `max`). Build act only.
+    IterationStarted {
+        n: u32,
+        max: u32,
+    },
+    /// One anubis sensor's verdict for the current iteration (the gate, the judge…).
+    SensorResult {
+        name: String,
+        passed: bool,
+    },
+    /// The anubis judge reviewed this iteration: `blocking` vetoes, `nits` advisory.
+    JudgeReviewed {
+        blocking: usize,
+        nits: usize,
+    },
+    /// A turn finished and was recorded as a session — Plan / Seal / single-turn, or a
+    /// Build coder/judge turn. Carries the durable `SessionRecord` (already appended to
+    /// `sessions.jsonl`) so the TUI's sessions view shows every turn live (ADR-0009).
+    SessionRecorded(SessionRecord),
     Progress(ProgressEvent),
     PhaseVerified {
         id: String,
@@ -168,6 +198,17 @@ impl Supervisor {
             };
             let summary = self.connector.run_turn(req, ptx).await?;
             let _ = fwd.await;
+            // The single-turn flow: the phase is one turn, so one session (no act).
+            sessions::record(
+                &self.cfg.sessions_path(),
+                tx,
+                &next.id,
+                &self.cfg.agent,
+                None,
+                None,
+                None,
+                &summary,
+            );
             summary
         };
 
@@ -284,6 +325,7 @@ impl Supervisor {
                 model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
                 tokens: summary.tokens,
+                context_size: summary.context_size,
                 cost_usd: summary.cost_usd,
                 gate_passed,
                 advanced,

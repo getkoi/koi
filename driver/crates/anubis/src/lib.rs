@@ -57,7 +57,25 @@ pub struct LoopRequest {
     pub budget: Budget,
 }
 
-/// What the loop streams to a consumer (the bin's printer, or — in P5 — junji).
+/// Which turn within a Build iteration produced a summary — the coder (who edits)
+/// or the advisory judge (read-only, often a different model). Each runs as its own
+/// ACP session, so a consumer records them as separate sessions (ADR-0009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnRole {
+    Coder,
+    Judge,
+}
+
+impl TurnRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TurnRole::Coder => "coder",
+            TurnRole::Judge => "judge",
+        }
+    }
+}
+
+/// What the loop streams to a consumer (the bin's printer, or junji's flow).
 #[derive(Debug, Clone)]
 pub enum LoopEvent {
     IterationStarted {
@@ -70,6 +88,14 @@ pub enum LoopEvent {
     JudgeReviewed {
         blocking: usize,
         nits: usize,
+    },
+    /// A coder or judge turn finished — carries the turn's summary (its own session
+    /// id, model, tokens, context window, cost) so a consumer can record it as a
+    /// session. Emitted once per coder turn and once per judge turn (ADR-0009).
+    TurnCompleted {
+        iter: u32,
+        role: TurnRole,
+        summary: TurnSummary,
     },
 }
 
@@ -118,6 +144,11 @@ pub async fn run(
         let coder_summary = run_turn_forwarding(connector, coder, &events).await?;
         add_cost(&mut cost_usd, coder_summary.cost_usd);
         add_tokens(&mut tokens, coder_summary.tokens);
+        let _ = events.send(LoopEvent::TurnCompleted {
+            iter: n,
+            role: TurnRole::Coder,
+            summary: coder_summary,
+        });
 
         // Sense — computational sensors against the tree.
         let mut outcomes = Vec::with_capacity(req.sensors.len());
@@ -133,6 +164,11 @@ pub async fn run(
                 let (report, judge_summary) = run_judge(connector, j, &req, &events).await?;
                 add_cost(&mut cost_usd, judge_summary.cost_usd);
                 add_tokens(&mut tokens, judge_summary.tokens);
+                let _ = events.send(LoopEvent::TurnCompleted {
+                    iter: n,
+                    role: TurnRole::Judge,
+                    summary: judge_summary,
+                });
                 Some(report)
             }
             None => None,
