@@ -327,13 +327,16 @@ impl Supervisor {
             tokens: summary.tokens,
         });
 
-        // Gather the dirty tree (excluding the driver's own ledger, appended just
-        // above and not the agent's to commit), then let the pure contract decide.
-        let ledger_rel = ledger_rel_to_repo(&self.cfg);
+        // Gather the dirty tree, then let the pure contract decide. The driver's
+        // own `.junji/*.jsonl` audit logs — the ledger appended just above and the
+        // sessions log written mid-turn (ADR-0009) — are excluded: they are the
+        // supervisor's own bookkeeping, never the agent's to commit, so they must
+        // not read as the phase leaving work uncommitted.
+        let wf_rel = working_folder_rel_to_repo(&self.cfg);
         let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
             .await?
             .into_iter()
-            .filter(|p| ledger_rel.as_deref() != Some(p.as_str()))
+            .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
             .collect();
 
         let facts = ContractFacts {
@@ -521,16 +524,38 @@ fn consolidate_hint(cfg: &RunConfig) -> String {
     )
 }
 
-/// The ledger's path relative to the repo root (forward-slashed), so the
-/// "uncommitted changes" check can exclude the driver's own append. `None` when it
-/// can't be resolved or lives outside the repo (git won't report it then anyway).
-fn ledger_rel_to_repo(cfg: &RunConfig) -> Option<String> {
+/// The working folder's path relative to the repo root (forward-slashed), so the
+/// clean-tree check can recognize the driver's own audit logs living inside it.
+/// `None` when it can't be resolved or lives outside the repo (git won't report
+/// paths there anyway).
+fn working_folder_rel_to_repo(cfg: &RunConfig) -> Option<String> {
     let repo = std::fs::canonicalize(&cfg.repo).ok()?;
-    let ledger = std::fs::canonicalize(cfg.ledger_path()).ok()?;
-    ledger
-        .strip_prefix(&repo)
+    let wf = std::fs::canonicalize(&cfg.working_folder).ok()?;
+    wf.strip_prefix(&repo)
         .ok()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
+}
+
+/// Is `path` (repo-relative, forward-slashed, as `git status` reports it) a
+/// driver-owned audit log — a `.jsonl` file *directly* inside the working folder?
+/// Those are the supervisor's own appends — `ledger.jsonl` and the `sessions.jsonl`
+/// added in ADR-0009 — written during the turn and never the agent's to commit, so
+/// they must not count as a dirty tree. The old check excluded only the ledger;
+/// `sessions.jsonl` slipping through was the literal cause of the motivating halt.
+/// A nested `.jsonl` or any non-`.jsonl` file still counts as dirty, so a genuinely
+/// uncommitted deliverable still halts.
+fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
+    let Some(wf) = working_folder_rel else {
+        return false;
+    };
+    match path
+        .strip_prefix(wf)
+        .and_then(|rest| rest.strip_prefix('/'))
+    {
+        // A direct child (no further `/`) and a `.jsonl` ⇒ the driver's audit log.
+        Some(name) => !name.contains('/') && name.ends_with(".jsonl"),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -643,6 +668,23 @@ mod tests {
             }
             v => panic!("expected dirty halt, got {v:?}"),
         }
+    }
+
+    // --- The dirty-check exclusion: which paths are the driver's own audit logs ---
+
+    #[test]
+    fn driver_audit_logs_excluded_only_when_direct_jsonl_children() {
+        let wf = Some(".junji");
+        // The driver's own appends — excluded so they never read as uncommitted work.
+        assert!(is_driver_audit_log(".junji/sessions.jsonl", wf));
+        assert!(is_driver_audit_log(".junji/ledger.jsonl", wf));
+        // Still dirty: a non-jsonl working file, a nested jsonl, a source file, a
+        // bare root file, and the case where the working folder can't be resolved.
+        assert!(!is_driver_audit_log(".junji/WORKLOG.md", wf));
+        assert!(!is_driver_audit_log(".junji/phases/p.jsonl", wf));
+        assert!(!is_driver_audit_log("src/main.rs", wf));
+        assert!(!is_driver_audit_log("sessions.jsonl", wf));
+        assert!(!is_driver_audit_log(".junji/sessions.jsonl", None));
     }
 
     // --- The connector seam: a fake agent drives a whole step_once ---
@@ -763,5 +805,38 @@ mod tests {
             StepResult::Halt(m) => assert!(m.contains("produced no commit"), "{m}"),
             r => panic!("expected no-commit halt, got {r:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn step_once_advances_despite_the_drivers_own_audit_logs() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        // The "agent" does a real phase: mark P0 ✅, write a deliverable, commit it.
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::with_effect(|repo| {
+                let wl = repo.join(".junji/WORKLOG.md");
+                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                std::fs::write(&wl, done).unwrap();
+                std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                git(repo, &["add", "-A"]);
+                git(repo, &["commit", "-q", "-m", "P0 work"]);
+            })),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        // step_once itself writes .junji/sessions.jsonl (and ledger.jsonl) *after*
+        // the turn; the P1 fix excludes both, so the contract reads clean and the
+        // phase advances. Without the fix, sessions.jsonl trips the dirty halt.
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance, got {r:?}"),
+        }
+        // Prove the log really was written (so it was excluded, not merely absent).
+        assert!(
+            repo.join(".junji/sessions.jsonl").is_file(),
+            "the driver should have written its sessions log"
+        );
     }
 }
