@@ -32,6 +32,15 @@ pub struct RunConfig {
     /// becomes final. Always present (resolved from defaults): `repair` ships on,
     /// `triage` is opt-in.
     pub recovery: RecoveryConfig,
+    /// Run-wide cost ceiling in US dollars (`--max-cost`); `None` ⇒ unbounded (the
+    /// account balance is the only bound). A per-run launch choice, never config
+    /// (ADR-0010) — checked pre-turn against the ledger's summed `cost_usd`. The
+    /// preferred meter, since it's agent-reported.
+    pub max_cost: Option<f64>,
+    /// Run-wide token ceiling (`--max-tokens`); `None` ⇒ unbounded. The fallback
+    /// meter when the agent doesn't report cost — checked pre-turn against the
+    /// ledger's summed `tokens`.
+    pub max_tokens: Option<u64>,
 }
 
 /// Configuration for the anubis flow (Plan → Build → Seal). The driver-facing
@@ -237,6 +246,10 @@ pub struct Overrides {
     pub anubis_max_iters: Option<u32>,
     pub allow_gated: bool,
     pub run_once: bool,
+    /// Run-wide cost / token ceilings (`--max-cost` / `--max-tokens`). Per-run
+    /// launch choices, so they live here only — never in the committed file.
+    pub max_cost: Option<f64>,
+    pub max_tokens: Option<u64>,
 }
 
 /// Build a [`RunConfig`] by merging CLI overrides over `config.yml`/`anubis.yml` over
@@ -281,6 +294,10 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
             .unwrap_or_default(),
         anubis,
         recovery,
+        // Per-run launch choices (ADR-0010): straight from the flags, no file
+        // fallback — like `allow_gated` / `run_once`.
+        max_cost: cli.max_cost,
+        max_tokens: cli.max_tokens,
     })
 }
 
@@ -301,6 +318,8 @@ mod tests {
             permission: PermissionMode::ApproveAll,
             anubis: None,
             recovery: RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
         }
     }
 
@@ -326,6 +345,8 @@ mod tests {
             anubis_max_iters: None,
             allow_gated: false,
             run_once: false,
+            max_cost: None,
+            max_tokens: None,
         }
     }
 

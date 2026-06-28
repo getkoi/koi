@@ -237,6 +237,20 @@ impl Supervisor {
             return Ok(StepResult::Halt(reason));
         }
 
+        // The run-wide cost ceiling (ADR-0010), enforced *before* spending a turn:
+        // sum what the run already spent — every ledger row, recovery turns included
+        // (the ledger accumulates across the fresh process spawned per phase, so the
+        // sum is genuinely run-wide) — and halt at a phase boundary if a configured
+        // ceiling is reached. Unset ceilings impose no limit. A turn's own cost is
+        // unknowable until it runs, so a single turn may overshoot; the next phase's
+        // pre-turn check is what halts (the `max_grants` cap is the within-phase floor).
+        let spent_so_far = ledger::read(&self.cfg.ledger_path());
+        if let Some(reason) =
+            cost_ceiling_halt(&spent_so_far, self.cfg.max_cost, self.cfg.max_tokens)
+        {
+            return Ok(StepResult::Halt(reason));
+        }
+
         let head_before = vcs::head(&self.cfg.repo).await?;
         let _ = tx.send(SupervisorEvent::PhaseStarted {
             id: next.id.clone(),
@@ -704,6 +718,41 @@ fn missing_gate_halt(cfg: &RunConfig) -> Option<String> {
     })
 }
 
+/// The run-wide cost ceiling (ADR-0010), as a pure decision over the ledger rows —
+/// the I/O (reading the ledger) is the caller's, mirroring [`missing_gate_halt`].
+/// Sums the run's spend and returns a halt reason when a *configured* ceiling has
+/// been reached (`spent >= limit`), else `None`. **Cost is the preferred meter**
+/// (agent-reported, so only the rows that reported it count); **tokens are the
+/// fallback** (an approximate aggregate — the sum of each session's reported
+/// occupancy); an unset ceiling imposes no limit. Recovery rows are ordinary rows
+/// here, so their spend counts too. `>=` (reached), not `==`, so no float compare.
+fn cost_ceiling_halt(
+    rows: &[RunRecord],
+    max_cost: Option<f64>,
+    max_tokens: Option<u64>,
+) -> Option<String> {
+    if let Some(limit) = max_cost {
+        let spent: f64 = rows.iter().filter_map(|r| r.cost_usd).sum();
+        if spent >= limit {
+            return Some(format!(
+                "cost ceiling reached — the run has spent ${spent:.2}, at or above the --max-cost \
+                 ${limit:.2} ceiling; halting before the next turn (raise --max-cost to continue)"
+            ));
+        }
+    }
+    if let Some(limit) = max_tokens {
+        let spent: u64 = rows.iter().filter_map(|r| r.tokens).sum();
+        if spent >= limit {
+            return Some(format!(
+                "token ceiling reached — the run has spent {spent} tokens, at or above the \
+                 --max-tokens {limit} ceiling; halting before the next turn (raise --max-tokens \
+                 to continue)"
+            ));
+        }
+    }
+    None
+}
+
 /// The actionable next step once every phase is done. `consolidate` is now
 /// destructive (it removes the working folder), so we surface the command for a
 /// human instead of auto-running it.
@@ -812,6 +861,8 @@ mod tests {
             permission: PermissionMode::default(),
             anubis: None,
             recovery: RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
         }
     }
 
@@ -1036,6 +1087,8 @@ mod tests {
             permission: PermissionMode::default(),
             anubis: None,
             recovery: RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
         }
     }
 
@@ -1217,5 +1270,107 @@ mod tests {
         // Exactly max_grants recovery turns ran — one note per attempt.
         let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
         assert_eq!(note.matches("## P0 — repair").count(), 2, "{note}");
+    }
+
+    // --- The run-wide cost ceiling (ADR-0010 P4): summed pre-turn from the ledger ---
+
+    fn ledger_row(cost: Option<f64>, tokens: Option<u64>) -> RunRecord {
+        RunRecord {
+            phase: "P0".into(),
+            agent: "claude".into(),
+            model: None,
+            session_id: None,
+            tokens,
+            context_size: None,
+            cost_usd: cost,
+            gate_passed: true,
+            advanced: true,
+            commit_made: true,
+            head_before: None,
+            head_after: None,
+            recovery: None,
+            ended_at_unix: 0,
+        }
+    }
+
+    #[test]
+    fn unset_ceilings_impose_no_limit() {
+        // Nothing configured ⇒ never halt, however much the ledger shows spent.
+        let rows = vec![ledger_row(Some(999.0), Some(9_000_000))];
+        assert!(cost_ceiling_halt(&rows, None, None).is_none());
+    }
+
+    #[test]
+    fn cost_is_preferred_then_tokens_is_the_fallback() {
+        // A row with `None` meters contributes nothing (filter_map): $0.60 + $0.60.
+        let rows = vec![
+            ledger_row(Some(0.60), Some(400)),
+            ledger_row(None, None),
+            ledger_row(Some(0.60), Some(400)),
+        ];
+
+        // Cost: under the ceiling passes; at/over it halts with a "$" message.
+        assert!(cost_ceiling_halt(&rows, Some(2.00), None).is_none());
+        let m = cost_ceiling_halt(&rows, Some(1.00), None).expect("over the cost ceiling");
+        assert!(m.contains("cost ceiling") && m.contains("$1.20"), "{m}");
+
+        // Tokens are the fallback meter (cost unset): 400 + 400 = 800.
+        assert!(cost_ceiling_halt(&rows, None, Some(1_000)).is_none());
+        let m = cost_ceiling_halt(&rows, None, Some(800)).expect("at the token ceiling");
+        assert!(m.contains("token ceiling") && m.contains("800"), "{m}");
+
+        // Both set and cost reached ⇒ cost wins (the preferred meter).
+        let m = cost_ceiling_halt(&rows, Some(1.00), Some(9_999)).expect("cost reached first");
+        assert!(m.contains("cost ceiling"), "{m}");
+    }
+
+    #[tokio::test]
+    async fn step_once_halts_pre_turn_at_the_cost_ceiling() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let mut cfg = cfg_in_repo(&repo);
+        cfg.max_cost = Some(1.00);
+        let ledger_path = cfg.ledger_path();
+
+        // Seed the ledger past the $1.00 ceiling — one of them a recovery row, to
+        // prove recovery spend counts toward the run-wide budget ($0.60 + $0.50).
+        let mut recovered = ledger_row(Some(0.50), Some(100));
+        recovered.recovery = Some(RecoveryMarker {
+            mode: RecoveryMode::Repair,
+            outcome: "committed".into(),
+        });
+        ledger::append(&ledger_path, &ledger_row(Some(0.60), Some(100))).unwrap();
+        ledger::append(&ledger_path, &recovered).unwrap();
+        assert_eq!(ledger::read(&ledger_path).len(), 2, "two rows seeded");
+
+        // A connector that *would* advance the phase if it ever ran — so a halt here
+        // can only be the pre-turn ceiling, never a post-turn contract outcome.
+        let sup = Supervisor::new(
+            cfg,
+            Box::new(FakeConnector::with_effect(|repo| {
+                let wl = repo.join(".junji/WORKLOG.md");
+                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                std::fs::write(&wl, done).unwrap();
+                std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                git(repo, &["add", "-A"]);
+                git(repo, &["commit", "-q", "-m", "P0 work"]);
+            })),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("cost ceiling"), "{m}"),
+            r => panic!("expected a pre-turn cost-ceiling halt, got {r:?}"),
+        }
+        // Pre-turn proof: the turn never ran — the verify path always appends a
+        // ledger row, so an unchanged count means no turn; and P0 is still pending.
+        assert_eq!(
+            ledger::read(&ledger_path).len(),
+            2,
+            "no turn ⇒ no new ledger row"
+        );
+        let wl = std::fs::read_to_string(repo.join(".junji/WORKLOG.md")).unwrap();
+        assert!(wl.contains('⬜'), "the phase turn must not have run: {wl}");
     }
 }

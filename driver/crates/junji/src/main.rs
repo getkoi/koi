@@ -134,6 +134,18 @@ struct RunArgs {
     #[arg(long)]
     once: bool,
 
+    /// Run-wide cost ceiling in US dollars: halt before a phase's turn once the
+    /// run has spent this much (summed from the ledger, agent-reported). Omit for
+    /// unbounded. The preferred meter; pairs with --max-tokens as the fallback.
+    #[arg(long)]
+    max_cost: Option<f64>,
+
+    /// Run-wide token ceiling: halt before a phase's turn once the run has spent
+    /// this many tokens (summed from the ledger). Omit for unbounded. The fallback
+    /// meter when the agent doesn't report cost.
+    #[arg(long)]
+    max_tokens: Option<u64>,
+
     /// Stream plain text instead of the TUI (also implied when stdout isn't a TTY).
     #[arg(long)]
     headless: bool,
@@ -233,6 +245,8 @@ async fn main() -> Result<()> {
                 anubis_max_iters: a.anubis_max_iters,
                 allow_gated: a.allow_gated,
                 run_once: a.once,
+                max_cost: a.max_cost,
+                max_tokens: a.max_tokens,
             })?;
             let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
             if headless {
@@ -255,6 +269,8 @@ async fn main() -> Result<()> {
                 anubis_max_iters: None,
                 allow_gated: false,
                 run_once: false,
+                max_cost: None,
+                max_tokens: None,
             })?;
             doctor(cfg, a.probe).await
         }

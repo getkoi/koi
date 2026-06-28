@@ -1816,6 +1816,8 @@ mod tests {
             permission: acp_connector::PermissionMode::default(),
             anubis: None,
             recovery: crate::config::RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
         }
     }
 
