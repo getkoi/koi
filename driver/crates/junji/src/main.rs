@@ -335,6 +335,7 @@ fn print_event(ev: SupervisorEvent) {
         }
         SupervisorEvent::Progress(p) => match p {
             ProgressEvent::AgentText(t) => print!("{t}"),
+            ProgressEvent::Thought(t) => print!("{t}"),
             ProgressEvent::ToolCall { name, .. } => println!("  ⚙ {name}"),
             ProgressEvent::FileEdit { path } => println!("  ✎ {path}"),
             ProgressEvent::Model(m) => println!("  ⊙ model: {m}"),

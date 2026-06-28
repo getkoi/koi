@@ -54,6 +54,7 @@ const C_PASS: Color = Color::Rgb(74, 222, 128);
 const C_FAIL: Color = Color::Rgb(248, 113, 113);
 const C_DRIVER: Color = Color::Rgb(116, 124, 146); // driver log lines
 const C_MUTE: Color = Color::Rgb(148, 163, 184); // notices / model / secondary text
+const C_THINK: Color = Color::Rgb(129, 140, 175); // the agent's reasoning (thoughts)
 const C_RUN: Color = Color::Rgb(250, 204, 21); // the running phase row (the pulse target)
 const C_DONE: Color = Color::Rgb(74, 222, 128);
 const C_HALT: Color = Color::Rgb(248, 113, 113);
@@ -77,6 +78,7 @@ enum Entry {
         max: u32,
     },
     Agent(String),
+    Thought(String),
     Tool(String),
     File(String),
     Model(String),
@@ -130,6 +132,8 @@ struct UiState {
     done: bool,
     /// Partial agent-text line being streamed (flushed on newline / next event).
     cur: String,
+    /// Partial reasoning line being streamed — a stream separate from `cur`.
+    cur_thought: String,
     // ── live attribution context (drives the pane title) ──
     cur_phase: Option<String>,
     cur_act: Option<Act>,
@@ -155,6 +159,7 @@ impl UiState {
             total_tokens: 0,
             done: false,
             cur: String::new(),
+            cur_thought: String::new(),
             cur_phase: None,
             cur_act: None,
             cur_iter: None,
@@ -206,6 +211,29 @@ impl UiState {
         }
     }
 
+    /// Append streamed reasoning, flushing complete lines as thoughts. Blank lines
+    /// are dropped so a thought block reads as quiet prose, not lone glyphs.
+    fn accumulate_thought(&mut self, t: &str) {
+        self.cur_thought.push_str(t);
+        while let Some(i) = self.cur_thought.find('\n') {
+            let line = self.cur_thought[..i].trim_end().to_string();
+            self.cur_thought.replace_range(..=i, "");
+            if !line.is_empty() {
+                self.push(Entry::Thought(line));
+            }
+        }
+    }
+
+    /// Flush any partial thought line into the stream.
+    fn flush_thought(&mut self) {
+        if !self.cur_thought.is_empty() {
+            let line = std::mem::take(&mut self.cur_thought).trim_end().to_string();
+            if !line.is_empty() {
+                self.push(Entry::Thought(line));
+            }
+        }
+    }
+
     /// One-shot left-to-right colour sweep over the agent stream — fires when the
     /// run reaches a new act or phase, so the eye catches the transition.
     fn sweep(&mut self, tint: Color) {
@@ -243,9 +271,16 @@ impl UiState {
     }
 
     fn apply_event(&mut self, ev: SupervisorEvent) {
-        // Flush streamed agent text before any non-text event so ordering holds.
-        if !matches!(ev, SupervisorEvent::Progress(ProgressEvent::AgentText(_))) {
-            self.flush_cur();
+        // Coalesce streamed text and reasoning into flowing lines. Agent text and
+        // thoughts are separate streams: starting one flushes the other, and any
+        // non-streaming event flushes both, so arrival order is preserved.
+        match &ev {
+            SupervisorEvent::Progress(ProgressEvent::AgentText(_)) => self.flush_thought(),
+            SupervisorEvent::Progress(ProgressEvent::Thought(_)) => self.flush_cur(),
+            _ => {
+                self.flush_cur();
+                self.flush_thought();
+            }
         }
         match ev {
             SupervisorEvent::Log(m) => self.push(Entry::Driver(m)),
@@ -278,6 +313,7 @@ impl UiState {
             }
             SupervisorEvent::Progress(p) => match p {
                 ProgressEvent::AgentText(t) => self.accumulate(&t),
+                ProgressEvent::Thought(t) => self.accumulate_thought(&t),
                 ProgressEvent::ToolCall { name, detail } => {
                     let text = if detail.is_empty() {
                         name
@@ -409,6 +445,13 @@ fn entry_line(e: &Entry, act: Option<Act>) -> Line<'static> {
     };
     match e {
         Entry::Agent(t) => bar(vec![Span::styled(t.clone(), fg(C_AGENT))]),
+        Entry::Thought(t) => bar(vec![
+            Span::styled("✻ ", fg(C_THINK)),
+            Span::styled(
+                t.clone(),
+                Style::default().fg(C_THINK).add_modifier(Modifier::ITALIC),
+            ),
+        ]),
         Entry::Tool(t) => bar(vec![
             Span::styled("⚙ ", bold(C_TOOL)),
             Span::styled(t.clone(), fg(C_TOOL)),
@@ -908,6 +951,9 @@ mod tests {
                 title: "wire the gate".into(),
             });
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Thought(
+                "The gate oracle must compare stdout byte-for-byte.\n".into(),
+            )));
             s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
                 "Reading HOW-WE-WORK and drafting the plan…\n".into(),
             )));
@@ -942,8 +988,14 @@ mod tests {
             "sensor gate",
             "judge",
             "wire the gate",
+            "The gate oracle must compare",
         ] {
             assert!(frame.contains(needle), "frame missing {needle:?}\n{frame}");
         }
+        // Reasoning renders as text, never the raw 💭 emoji (the old bug).
+        assert!(
+            !frame.contains('💭'),
+            "thoughts must render as text, not 💭\n{frame}"
+        );
     }
 }

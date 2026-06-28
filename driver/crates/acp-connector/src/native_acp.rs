@@ -375,10 +375,13 @@ fn handle_update(update: SessionUpdate, events: &UnboundedSender<ProgressEvent>,
             }
         }
         SessionUpdate::AgentThoughtChunk(chunk) => {
+            // Mirror AgentMessageChunk: forward raw streaming text so the consumer
+            // coalesces it into flowing lines, rather than trimming each tiny delta
+            // into its own one-word line. The `Thought` kind carries the "this is
+            // reasoning" signal — no marker baked into the text.
             if let ContentBlock::Text(t) = chunk.content {
-                let trimmed = t.text.trim();
-                if !trimmed.is_empty() {
-                    let _ = events.send(ProgressEvent::Notice(format!("💭 {trimmed}")));
+                if !t.text.is_empty() {
+                    let _ = events.send(ProgressEvent::Thought(t.text));
                 }
             }
         }

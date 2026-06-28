@@ -156,6 +156,7 @@ fn print_event(ev: LoopEvent) {
         LoopEvent::IterationStarted { n, max } => println!("\n▶ iteration {n}/{max}"),
         LoopEvent::Progress(p) => match p {
             ProgressEvent::AgentText(t) => print!("{t}"),
+            ProgressEvent::Thought(t) => print!("{t}"),
             ProgressEvent::ToolCall { name, .. } => println!("  ⚙ {name}"),
             ProgressEvent::FileEdit { path } => println!("  ✎ {path}"),
             ProgressEvent::Model(m) => println!("  ⊙ model: {m}"),

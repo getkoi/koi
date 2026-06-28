@@ -15,6 +15,10 @@ use tokio::sync::mpsc::UnboundedSender;
 #[derive(Debug, Clone)]
 pub enum ProgressEvent {
     AgentText(String),
+    /// The agent's streaming reasoning ("thinking") — distinct from its message
+    /// text. Same streaming shape as `AgentText`: raw chunks a consumer coalesces
+    /// into flowing lines, never one fragment per line.
+    Thought(String),
     ToolCall {
         name: String,
         detail: String,

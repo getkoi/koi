@@ -113,8 +113,9 @@ tokens, cost, gate result) — so a human can audit an unattended run afterward.
 _Avoid_: log, history
 
 **Progress event**:
-A single normalized update streamed from a connector during a turn — agent text, a tool call, a file edit
-— mapped from the agent's raw output so the TUI stays agent-agnostic.
+A single normalized update streamed from a connector during a turn — the agent's message text, its reasoning
+(a **thought**), a tool call, a file edit — mapped from the agent's raw output so the TUI stays
+agent-agnostic. Message text and thoughts stream as raw chunks; a consumer coalesces them into lines.
 _Avoid_: message, notification, token
 
 **Stall**:
