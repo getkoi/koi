@@ -29,6 +29,16 @@ pub enum ProgressEvent {
     /// The model the agent is running this turn (its ACP `Model` config option),
     /// reported once the session opens. `None`-equivalent simply never fires.
     Model(String),
+    /// The session's live context-window occupancy — `used` tokens of a `size`-token
+    /// window — from the ACP `usage_update` notification, emitted repeatedly as the
+    /// turn runs. Side-band telemetry, not stream content: a consumer drives a gauge
+    /// with it and must not fold it into the agent's text. `size` is the running
+    /// model's window, so the pair is meaningful per model. Absent when the agent
+    /// emits no `usage_update` (optional in ACP).
+    Usage {
+        used: u64,
+        size: u64,
+    },
     Notice(String),
     /// A line we couldn't classify — kept for debugging the NDJSON mapping.
     Raw(String),

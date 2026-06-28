@@ -339,6 +339,7 @@ fn print_event(ev: SupervisorEvent) {
             ProgressEvent::ToolCall { name, .. } => println!("  ⚙ {name}"),
             ProgressEvent::FileEdit { path } => println!("  ✎ {path}"),
             ProgressEvent::Model(m) => println!("  ⊙ model: {m}"),
+            ProgressEvent::Usage { used, size } => println!("  ▒ context {used}/{size} tok"),
             ProgressEvent::Notice(n) => println!("  … {n}"),
             ProgressEvent::Raw(r) => println!("  ? {r}"),
         },

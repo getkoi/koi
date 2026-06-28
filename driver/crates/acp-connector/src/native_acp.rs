@@ -407,12 +407,21 @@ fn handle_update(update: SessionUpdate, events: &UnboundedSender<ProgressEvent>,
             let _ = events.send(ProgressEvent::Notice("plan updated".to_string()));
         }
         SessionUpdate::UsageUpdate(u) => {
-            let mut a = acc.lock().unwrap();
-            // `used` is the context total; the last update carries the run total.
-            a.tokens = Some(u.used);
-            if let Some(cost) = u.cost {
-                a.cost_usd = Some(cost.amount);
+            // Two consumers, one notification. Fold the totals into the summary for
+            // the ledger (`used` is the context total; the last update carries the
+            // run total), and forward the live occupancy as a side-band event so the
+            // UI can drive a context-window gauge while the turn is still running.
+            {
+                let mut a = acc.lock().unwrap();
+                a.tokens = Some(u.used);
+                if let Some(cost) = &u.cost {
+                    a.cost_usd = Some(cost.amount);
+                }
             }
+            let _ = events.send(ProgressEvent::Usage {
+                used: u.used,
+                size: u.size,
+            });
         }
         // tool_call_update without a failure, user echoes, mode/command/config
         // updates, and any future #[non_exhaustive] variants: protocol noise.
@@ -530,11 +539,16 @@ mod tests {
 
     #[test]
     fn maps_usage_cost_and_tokens() {
-        let (a, _evs) = drain(upd(
+        let (a, evs) = drain(upd(
             r#"{"sessionUpdate":"usage_update","used":18007,"size":200000,"cost":{"amount":0.0682,"currency":"USD"}}"#,
         ));
+        // Folded into the summary for the ledger…
         assert_eq!(a.tokens, Some(18007));
         assert!((a.cost_usd.unwrap() - 0.0682).abs() < 1e-9);
+        // …and forwarded live, carrying the window `size` for the gauge.
+        assert!(evs
+            .iter()
+            .any(|e| matches!(e, ProgressEvent::Usage { used, size } if *used == 18007 && *size == 200000)));
     }
 
     #[test]

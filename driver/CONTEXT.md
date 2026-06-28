@@ -114,8 +114,10 @@ _Avoid_: log, history
 
 **Progress event**:
 A single normalized update streamed from a connector during a turn — the agent's message text, its reasoning
-(a **thought**), a tool call, a file edit — mapped from the agent's raw output so the TUI stays
-agent-agnostic. Message text and thoughts stream as raw chunks; a consumer coalesces them into lines.
+(a **thought**), a tool call, a file edit, or a context-window **usage** update (tokens-in-context vs. the
+model's window size) — mapped from the agent's raw output so the TUI stays agent-agnostic. Message text and
+thoughts stream as raw chunks a consumer coalesces into lines; a usage update is side-band telemetry that
+drives the context gauge and never enters the line stream.
 _Avoid_: message, notification, token
 
 **Stall**:

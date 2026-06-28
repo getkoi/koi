@@ -20,6 +20,14 @@ only**: a new act or phase banner sweeps/fades in, a phase verify flashes green 
 running phase row pulses. Steady-state is calm. The cockpit stays **read-only** — no new
 keys, no pacing (0004 upheld); the effects are cosmetic.
 
+The header also carries a **live context-window gauge** on a second line: a colour-graded bar (green →
+amber → red as it fills) of the running model's occupancy — `used` of `size` tokens — eased toward each new
+reading so it glides rather than jumps, and reset + swept when the model switches, so the bar is always
+"this model's window". Its data is a new **`ProgressEvent::Usage { used, size }`**, emitted by the connector
+on every ACP `usage_update` (the notification literally titled "Context window and cost update"). The TUI
+treats it as **side-band**: it drives the gauge and never enters the attributed line stream (so it can't
+fragment the agent's streamed prose).
+
 ## Why
 
 - **Structured events over string-parsing.** The act / iteration / sensor / judge structure already exists in
@@ -34,7 +42,15 @@ keys, no pacing (0004 upheld); the effects are cosmetic.
   so it rides in this change rather than blocking on a separate migration.
 - **Motion is purposeful, not ambient.** A cockpit runs unattended for long stretches; continuous animation
   is fatiguing. Effects fire on transitions and state-changes — exactly the moments a watcher needs to notice
-  ("a new act started", "it went green / red") — then settle.
+  ("a new act started", "it went green / red") — then settle. The context gauge follows the same rule: its
+  only steady motion is the ease toward a new reading; it sweeps on a model switch and flashes once on
+  entering the danger zone, not continuously.
+- **Context fill is a metric a watcher acts on.** Whether the window sits at 30 % or 92 % changes whether a
+  long autonomous run is healthy. ACP already streams it (`usage_update` carries `used` *and* the window
+  `size`); the driver was capturing only `used` for the ledger and discarding `size`, so the cockpit showed
+  nothing live. Surfacing it as `ProgressEvent::Usage` puts it on the **connector** axis — usage is the
+  agent's own normalized telemetry, like message text or a tool call — which is the same agent-output /
+  flow-lifecycle split this ADR draws for acts and iterations, just from the other side.
 
 ## Considered options
 

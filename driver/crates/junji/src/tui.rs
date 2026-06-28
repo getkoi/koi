@@ -1,7 +1,8 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
-//! Layout: header (junji · agent · model · cost · status) · phases | agent stream
-//! · footer. The agent pane is **attributed** (ADR-0008): every line is tied to its
+//! Layout: header (junji · agent · model · cost · status, with a live
+//! context-window gauge beneath) · phases | agent stream · footer. The agent pane
+//! is **attributed** (ADR-0008): every line is tied to its
 //! phase → act → iteration context by a colour-keyed left rail, act/phase banners
 //! mark transitions, and per-source glyphs separate the agent's own prose from
 //! anubis instrumentation (sensors, the judge) and tool/file/driver lines. The live
@@ -27,10 +28,10 @@ use std::time::{Duration, Instant};
 
 use ratatui::{
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
-    layout::{Constraint, Direction, Layout},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, List, ListItem, Paragraph, Wrap},
+    widgets::{Block, LineGauge, List, ListItem, Paragraph, Wrap},
     Frame,
 };
 use tachyonfx::{fx, CellFilter, Duration as FxDuration, Effect, Interpolation, Motion};
@@ -108,6 +109,8 @@ enum Entry {
 #[derive(Clone, Copy)]
 enum FxTarget {
     Header,
+    /// The context-window gauge row (header's second line).
+    Context,
     Stream,
     Full,
 }
@@ -129,6 +132,19 @@ struct UiState {
     model: Option<String>,
     total_cost: f64,
     total_tokens: u64,
+    // ── live context-window gauge (per running model) ──
+    /// Tokens currently in the running model's context window (last `usage_update`).
+    ctx_used: u64,
+    /// The running model's context window size, in tokens (0 until the first update).
+    ctx_size: u64,
+    /// Whether any usage update has arrived for the current model — else the bar
+    /// reads "awaiting usage" rather than a misleading 0%.
+    ctx_seen: bool,
+    /// The displayed fill ratio, eased toward `ctx_used/ctx_size` each frame so the
+    /// bar glides instead of snapping — the animated part.
+    ctx_shown: f64,
+    /// The model the gauge is tracking; a switch resets the bar and sweeps it.
+    ctx_model: Option<String>,
     done: bool,
     /// Partial agent-text line being streamed (flushed on newline / next event).
     cur: String,
@@ -157,6 +173,11 @@ impl UiState {
             model: None,
             total_cost: 0.0,
             total_tokens: 0,
+            ctx_used: 0,
+            ctx_size: 0,
+            ctx_seen: false,
+            ctx_shown: 0.0,
+            ctx_model: None,
             done: false,
             cur: String::new(),
             cur_thought: String::new(),
@@ -270,6 +291,30 @@ impl UiState {
         );
     }
 
+    /// One-shot sweep over the context gauge — fires when the model switches, so the
+    /// bar visibly refills for the new window.
+    fn ctx_sweep(&mut self) {
+        self.anims.push(Anim {
+            target: FxTarget::Context,
+            fx: fx::sweep_in(
+                Motion::LeftToRight,
+                12,
+                0,
+                C_TURN,
+                (430, Interpolation::QuadOut),
+            ),
+        });
+    }
+
+    /// Ease the displayed context ratio toward the live target, framerate-independent
+    /// (`tau` ≈ 0.18s ⇒ a snappy but smooth glide). Called once per frame from `ui`.
+    fn tick_context(&mut self, dt: FxDuration) {
+        let target = ctx_ratio(self.ctx_used, self.ctx_size);
+        let k = 1.0 - (-dt.as_secs_f32() / 0.18).exp();
+        self.ctx_shown += (target - self.ctx_shown) * f64::from(k);
+        self.ctx_shown = self.ctx_shown.clamp(0.0, 1.0);
+    }
+
     fn apply_event(&mut self, ev: SupervisorEvent) {
         // Coalesce streamed text and reasoning into flowing lines. Agent text and
         // thoughts are separate streams: starting one flushes the other, and any
@@ -277,6 +322,9 @@ impl UiState {
         match &ev {
             SupervisorEvent::Progress(ProgressEvent::AgentText(_)) => self.flush_thought(),
             SupervisorEvent::Progress(ProgressEvent::Thought(_)) => self.flush_cur(),
+            // Usage is side-band telemetry — it drives the gauge and must neither
+            // flush nor appear in the agent/thought streams.
+            SupervisorEvent::Progress(ProgressEvent::Usage { .. }) => {}
             _ => {
                 self.flush_cur();
                 self.flush_thought();
@@ -324,8 +372,32 @@ impl UiState {
                 }
                 ProgressEvent::FileEdit { path } => self.push(Entry::File(path)),
                 ProgressEvent::Model(m) => {
+                    // A model switch (e.g. opus coder → sonnet judge) starts a fresh
+                    // context window: reset the gauge and sweep it so the change reads.
+                    if self.ctx_model.as_deref() != Some(m.as_str()) {
+                        self.ctx_used = 0;
+                        self.ctx_size = 0;
+                        self.ctx_seen = false;
+                        self.ctx_shown = 0.0;
+                        self.ctx_model = Some(m.clone());
+                        self.ctx_sweep();
+                    }
                     self.model = Some(m.clone());
                     self.push(Entry::Model(m));
+                }
+                ProgressEvent::Usage { used, size } => {
+                    // Side-band: update the gauge, never push a stream line. Flash once
+                    // when the fill first crosses into the danger zone.
+                    let before = ctx_ratio(self.ctx_used, self.ctx_size);
+                    self.ctx_used = used;
+                    self.ctx_size = size;
+                    self.ctx_seen = true;
+                    if before < CTX_ALERT && ctx_ratio(used, size) >= CTX_ALERT {
+                        self.anims.push(Anim {
+                            target: FxTarget::Context,
+                            fx: fx::fade_from(C_FAIL, C_FAIL, (700, Interpolation::QuadOut)),
+                        });
+                    }
                 }
                 ProgressEvent::Notice(n) => self.push(Entry::Notice(n)),
                 ProgressEvent::Raw(r) => {
@@ -425,6 +497,38 @@ fn fmt_tokens(n: u64) -> String {
         n if n >= 1_000_000 => format!("{:.1}M", n as f64 / 1_000_000.0),
         n if n >= 1_000 => format!("{:.1}k", n as f64 / 1_000.0),
         n => n.to_string(),
+    }
+}
+
+/// Context fill ratios where the gauge turns watchful (amber) and urgent (red).
+const CTX_WARN: f64 = 0.70;
+const CTX_ALERT: f64 = 0.85;
+
+/// Context fill ratio, clamped to `0..=1` (LineGauge panics outside it). `0` when no
+/// window size is known yet.
+fn ctx_ratio(used: u64, size: u64) -> f64 {
+    if size == 0 {
+        0.0
+    } else {
+        (used as f64 / size as f64).clamp(0.0, 1.0)
+    }
+}
+
+/// The "fuller is hotter" degrade: green → amber → red across the fill ratio, so the
+/// bar's colour alone reads how close the window is to full.
+fn ctx_color(ratio: f64) -> Color {
+    let lerp = |a: (u8, u8, u8), b: (u8, u8, u8), t: f64| {
+        let t = t.clamp(0.0, 1.0) as f32;
+        let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        Color::Rgb(f(a.0, b.0), f(a.1, b.1), f(a.2, b.2))
+    };
+    let green = (74, 222, 128);
+    let amber = (251, 191, 36);
+    let red = (248, 113, 113);
+    if ratio < CTX_WARN {
+        lerp(green, amber, ratio / CTX_WARN)
+    } else {
+        lerp(amber, red, (ratio - CTX_WARN) / (1.0 - CTX_WARN))
     }
 }
 
@@ -651,17 +755,81 @@ fn ledger_line(r: &RunRecord) -> Line<'static> {
     ])
 }
 
+/// Render the live context-window gauge into a one-line `area`: a `ctx · model`
+/// label, the eased colour-graded bar, then `pct  used/size` (red past the alert
+/// line). Reads "awaiting usage" before the agent reports any usage_update.
+fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
+    let model = s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—");
+    let label = format!("ctx · {model} ");
+    let shown = s.ctx_shown.clamp(0.0, 1.0);
+    let live = ctx_ratio(s.ctx_used, s.ctx_size);
+
+    let (right, rstyle) = if s.ctx_seen && s.ctx_size > 0 {
+        let style = if live >= CTX_ALERT {
+            bold(C_FAIL)
+        } else {
+            fg(C_MUTE)
+        };
+        (
+            format!(
+                "{:>3.0}%  {}/{} ",
+                live * 100.0,
+                fmt_tokens(s.ctx_used),
+                fmt_tokens(s.ctx_size)
+            ),
+            style,
+        )
+    } else {
+        ("— awaiting usage ".to_string(), fg(C_DRIVER))
+    };
+
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(10),
+            Constraint::Length(right.chars().count() as u16),
+        ])
+        .split(area);
+
+    f.render_widget(
+        LineGauge::default()
+            .label(Span::styled(label, fg(C_MUTE)))
+            .ratio(shown)
+            .filled_style(fg(ctx_color(shown)).add_modifier(Modifier::BOLD))
+            .unfilled_style(fg(C_RULE))
+            .filled_symbol("━")
+            .unfilled_symbol("─"),
+        cols[0],
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(right, rstyle))),
+        cols[1],
+    );
+}
+
 fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
+    // Advance the context-gauge glide before laying anything out.
+    s.tick_context(dt);
+
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(4),
             Constraint::Min(0),
             Constraint::Length(3),
         ])
         .split(f.area());
 
-    // ── Header: gradient wordmark + segmented status ──
+    // ── Header: a bordered instrument strip — wordmark/status on the first line, the
+    //    live context-window gauge on the second. Render the block, then its rows. ──
+    let header_block = Block::bordered().border_style(fg(C_BORDER));
+    let header_inner = header_block.inner(outer[0]);
+    f.render_widget(header_block, outer[0]);
+    let header_rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1)])
+        .split(header_inner);
+
     let model = s.model.as_deref().unwrap_or("—");
     let status_color = if s.done {
         C_DONE
@@ -679,14 +847,13 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         Span::styled("  │ ", fg(C_RULE)),
         Span::styled(format!("${:.4}", s.total_cost), fg(C_SEAL)),
         Span::styled("  │ ", fg(C_RULE)),
-        Span::styled(format!("{} tok", fmt_tokens(s.total_tokens)), fg(C_TOOL)),
+        // Σ = cumulative tokens spent this run (the gauge below shows *live* context).
+        Span::styled(format!("Σ {} tok", fmt_tokens(s.total_tokens)), fg(C_TOOL)),
         Span::styled("  │ ", fg(C_RULE)),
         Span::styled(s.status.clone(), bold(status_color)),
     ]);
-    f.render_widget(
-        Paragraph::new(Line::from(hspans)).block(Block::bordered().border_style(fg(C_BORDER))),
-        outer[0],
-    );
+    f.render_widget(Paragraph::new(Line::from(hspans)), header_rows[0]);
+    render_context(f, header_rows[1], s);
 
     // ── Body: phases / ledger (left) | agent stream (right) ──
     let body = Layout::default()
@@ -785,6 +952,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     for anim in &mut s.anims {
         let area = match anim.target {
             FxTarget::Header => outer[0],
+            FxTarget::Context => header_rows[1],
             FxTarget::Stream => body[1],
             FxTarget::Full => f.area(),
         };
@@ -891,6 +1059,61 @@ mod tests {
     }
 
     #[test]
+    fn context_ratio_clamps_to_unit() {
+        assert_eq!(ctx_ratio(0, 0), 0.0); // no window known yet
+        assert_eq!(ctx_ratio(100, 200), 0.5);
+        assert_eq!(ctx_ratio(300, 200), 1.0); // never exceeds full — LineGauge would panic
+    }
+
+    #[test]
+    fn context_colour_degrades_green_to_red() {
+        assert_eq!(ctx_color(0.0), Color::Rgb(74, 222, 128)); // green when near-empty
+        assert_eq!(ctx_color(CTX_WARN), Color::Rgb(251, 191, 36)); // amber at the warn line
+        assert_eq!(ctx_color(1.0), Color::Rgb(248, 113, 113)); // red when full
+    }
+
+    #[test]
+    fn usage_drives_the_gauge_off_stream() {
+        let mut s = UiState::new(test_cfg());
+        s.log.clear();
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "opus".into(),
+        )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            used: 120_000,
+            size: 200_000,
+        }));
+        // The gauge tracks the live window…
+        assert_eq!(s.ctx_used, 120_000);
+        assert_eq!(s.ctx_size, 200_000);
+        assert!(s.ctx_seen);
+        assert_eq!(s.ctx_model.as_deref(), Some("opus"));
+        // …and usage never becomes a stream line (only the model entry was pushed).
+        assert_eq!(s.log.len(), 1);
+    }
+
+    #[test]
+    fn model_switch_resets_the_gauge() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "opus".into(),
+        )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            used: 180_000,
+            size: 200_000,
+        }));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "sonnet".into(),
+        )));
+        // A new model means a fresh window: the bar starts over.
+        assert_eq!(s.ctx_model.as_deref(), Some("sonnet"));
+        assert_eq!(s.ctx_used, 0);
+        assert_eq!(s.ctx_size, 0);
+        assert!(!s.ctx_seen);
+        assert_eq!(s.ctx_shown, 0.0);
+    }
+
+    #[test]
     fn rail_colour_tracks_the_act() {
         assert_eq!(act_color(None), C_TURN);
         assert_eq!(act_color(Some(Act::Plan)), C_PLAN);
@@ -950,6 +1173,13 @@ mod tests {
                 id: "P3".into(),
                 title: "wire the gate".into(),
             });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+                "opus".into(),
+            )));
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+                used: 124_000,
+                size: 200_000,
+            }));
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
             s.apply_event(SupervisorEvent::Progress(ProgressEvent::Thought(
                 "The gate oracle must compare stdout byte-for-byte.\n".into(),
@@ -989,6 +1219,8 @@ mod tests {
             "judge",
             "wire the gate",
             "The gate oracle must compare",
+            "ctx", // the live context-window gauge label
+            "62%", // 124k / 200k of the window, rendered in the gauge stats
         ] {
             assert!(frame.contains(needle), "frame missing {needle:?}\n{frame}");
         }
