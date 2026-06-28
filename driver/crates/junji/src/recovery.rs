@@ -1,8 +1,9 @@
 //! Recovery substrate (ADR-0010) — the types, notes, and helpers the recovery
-//! dispatch uses. P3 wires **repair** (`repairable`, `repair_prompt`,
-//! `parse_emitted`, and the `RECOVERY.md` writer go live); P5 wires **triage** (and
-//! the `Recoverability` classifier). junji is a binary crate, so the one item still
-//! unused until P5 carries an item-level `#[allow(dead_code)]`.
+//! dispatch uses. **Repair** (the green-gate mode): `repairable`, `repair_prompt`,
+//! `parse_emitted`. **Triage** (the anubis-non-converged mode): `triage_prompt`,
+//! `parse_triage`, and the pure conservative `triage_step`. Both persist a
+//! [`RecoveryNote`] to `RECOVERY.md` (the judge→anubis pattern: the turn emits, the
+//! supervisor records).
 
 use crate::domain::RecoveryMode;
 use anyhow::{Context, Result};
@@ -73,18 +74,84 @@ pub fn parse_emitted(text: &str) -> Option<EmittedNote> {
     serde_json::from_str::<EmittedNote>(&text[lb..=rb]).ok()
 }
 
-/// The recovery classification of a would-be halt (ADR-0010). A type *distinct*
-/// from the contract `supervisor::Verdict` (which stays `{Advanced, Retry, Halt}`):
-/// this captures only the middle "recover" branch the classifier adds — `Clean` and
-/// `Terminal` already map to `Verdict::Advanced`/`Verdict::Halt`. P3's repair uses a
-/// `bool` predicate ([`repairable`]); P5 folds repair + triage into this.
-#[allow(dead_code)] // the Remediable/Terminal split is consumed when triage lands (P5)
+/// The scoped prompt for a triage adjudication turn (ADR-0010): the anubis Build loop
+/// did not converge. The turn reads `FEEDBACK.md`, diagnoses *why*, and decides
+/// whether the evidence justifies ONE more bounded run. It is **read-only** — it must
+/// not touch code (that is anubis's job); it only emits a JSON decision the supervisor
+/// acts on (the judge→anubis pattern).
+pub fn triage_prompt(phase_id: &str, feedback_path: &Path) -> String {
+    format!(
+        "Phase {phase_id}'s anubis self-correction loop did NOT converge — its verification gate is still \
+         red. The loop's own notes are in {fb}.\n\n\
+         You are TRIAGING, not fixing: do NOT edit code, run the build, or change any file. Read {fb} and the \
+         relevant source, diagnose *why* the loop stalled, and decide ONE thing — is there concrete evidence \
+         that one more bounded anubis run, steered by your diagnosis, would converge?\n\n\
+         Be conservative: only grant if you can point to a specific, addressable cause (a missing fixture, a \
+         wrong assumption the feedback reveals, a step the coder kept skipping). If it's unclear, ambiguous, \
+         or looks like a genuine spec/design gap, do NOT grant — a human should look.\n\n\
+         Emit a single-line JSON object and nothing after it:\n\
+         {{\"grant\": <true|false>, \"diagnosis\": \"<why it stalled, one sentence>\", \"guide\": \"<if \
+         granting: the concrete steer for the next run; else null>\"}}",
+        fb = feedback_path.display(),
+    )
+}
+
+/// A triage adjudication turn's emitted decision (ADR-0010), parsed from its output.
+/// `grant` is the conservative gate — only an explicit `true` earns one more run; the
+/// `diagnosis` is recorded either way, and `guide` is the steer injected into the
+/// granted run (falling back to the diagnosis when absent).
+#[derive(Debug, Clone, Deserialize)]
+pub struct TriageDecision {
+    pub grant: bool,
+    pub diagnosis: String,
+    #[serde(default)]
+    pub guide: Option<String>,
+}
+
+/// Parse a triage turn's emitted JSON decision — the span from the first `{` to the
+/// last `}` (mirrors [`parse_emitted`]). `None` when nothing parses, which
+/// [`triage_step`] treats as a halt (never grant on an unreadable turn).
+pub fn parse_triage(text: &str) -> Option<TriageDecision> {
+    let lb = text.find('{')?;
+    let rb = text.rfind('}')?;
+    if rb <= lb {
+        return None;
+    }
+    serde_json::from_str::<TriageDecision>(&text[lb..=rb]).ok()
+}
+
+/// What triage does this attempt — the pure, conservative decision (ADR-0010), with
+/// no I/O. `Grant` re-enters one bounded anubis run steered by `guide`; `Halt` ends
+/// the run with `diagnosis` written to `RECOVERY.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Recoverability {
-    /// Remediable by one bounded recovery turn in the given mode.
-    Remediable(RecoveryMode),
-    /// Not remediable — the halt stands.
-    Terminal,
+pub enum TriageStep {
+    Grant { guide: String, diagnosis: String },
+    Halt { diagnosis: String },
+}
+
+/// Decide a triage attempt conservatively. The **cost ceiling overrides everything**
+/// (a reached budget halts even a would-be grant); otherwise grant ONE more run *only*
+/// on an explicit `grant: true`, else halt with the diagnosis. An unreadable decision
+/// (`None`) halts — triage never grants on ambiguity. The `max_grants` cap is the
+/// caller's loop bound, not modeled here.
+pub fn triage_step(ceiling: Option<&str>, decision: Option<&TriageDecision>) -> TriageStep {
+    if let Some(reason) = ceiling {
+        return TriageStep::Halt {
+            diagnosis: reason.to_string(),
+        };
+    }
+    match decision {
+        Some(d) if d.grant => TriageStep::Grant {
+            guide: d.guide.clone().unwrap_or_else(|| d.diagnosis.clone()),
+            diagnosis: d.diagnosis.clone(),
+        },
+        Some(d) => TriageStep::Halt {
+            diagnosis: d.diagnosis.clone(),
+        },
+        None => TriageStep::Halt {
+            diagnosis: "triage could not read a decision from the recovery turn".to_string(),
+        },
+    }
 }
 
 /// The structured result a recovery turn emits, which the supervisor persists to
@@ -194,6 +261,76 @@ mod tests {
         // Garbage ⇒ None (the supervisor then falls back to a fact-derived note).
         assert!(parse_emitted("no json here").is_none());
         assert!(parse_emitted("").is_none());
+    }
+
+    #[test]
+    fn parse_triage_reads_grant_decline_or_none() {
+        let g = parse_triage(
+            "Diagnosis done. {\"grant\":true,\"diagnosis\":\"missing fixture\",\"guide\":\"add tests/data/x.json\"}",
+        )
+        .expect("a decision");
+        assert!(g.grant);
+        assert_eq!(g.diagnosis, "missing fixture");
+        assert_eq!(g.guide.as_deref(), Some("add tests/data/x.json"));
+        // guide is optional; a decline parses too.
+        let d = parse_triage("{\"grant\":false,\"diagnosis\":\"looks like a spec gap\"}")
+            .expect("a decision");
+        assert!(!d.grant);
+        assert_eq!(d.guide, None);
+        // Unreadable ⇒ None (treated as a halt by triage_step).
+        assert!(parse_triage("no json").is_none());
+    }
+
+    #[test]
+    fn triage_step_is_conservative_and_the_ceiling_overrides() {
+        let grant = TriageDecision {
+            grant: true,
+            diagnosis: "missing fixture".into(),
+            guide: Some("add the fixture".into()),
+        };
+        let decline = TriageDecision {
+            grant: false,
+            diagnosis: "spec gap".into(),
+            guide: None,
+        };
+
+        // An explicit grant ⇒ Grant, carrying the guide.
+        assert_eq!(
+            triage_step(None, Some(&grant)),
+            TriageStep::Grant {
+                guide: "add the fixture".into(),
+                diagnosis: "missing fixture".into(),
+            }
+        );
+        // A guide-less grant falls back to the diagnosis as the steer.
+        assert_eq!(
+            triage_step(
+                None,
+                Some(&TriageDecision {
+                    guide: None,
+                    ..grant.clone()
+                })
+            ),
+            TriageStep::Grant {
+                guide: "missing fixture".into(),
+                diagnosis: "missing fixture".into(),
+            }
+        );
+        // Decline and unreadable both halt with a diagnosis — never grant on ambiguity.
+        assert_eq!(
+            triage_step(None, Some(&decline)),
+            TriageStep::Halt {
+                diagnosis: "spec gap".into()
+            }
+        );
+        assert!(matches!(triage_step(None, None), TriageStep::Halt { .. }));
+        // The ceiling overrides even an explicit grant.
+        assert_eq!(
+            triage_step(Some("cost ceiling reached"), Some(&grant)),
+            TriageStep::Halt {
+                diagnosis: "cost ceiling reached".into()
+            }
+        );
     }
 
     fn note(phase: &str, mode: RecoveryMode, pointer: Option<&str>) -> RecoveryNote {

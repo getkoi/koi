@@ -12,7 +12,9 @@
 //! runs the agent; git + the gate decide "done".
 
 use crate::config::RunConfig;
-use crate::domain::{Act, GateOutcome, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord};
+use crate::domain::{
+    Act, GateOutcome, Phase, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord,
+};
 use crate::{anubis_flow, gate, ledger, recovery, sessions, vcs, worklog};
 use acp_connector::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::Result;
@@ -76,9 +78,7 @@ pub enum SupervisorEvent {
     /// A recovery turn is underway for a phase that would otherwise halt — `repair`
     /// (commit a left-behind deliverable / tick ✅) or `triage` (adjudicate one more
     /// anubis run). Defined here (ADR-0010) so the attributed TUI stream (ADR-0008)
-    /// can surface the last look live. The recovery dispatch (P3/P5) constructs it;
-    /// nothing in P2 does, hence `#[allow(dead_code)]` until then.
-    #[allow(dead_code)]
+    /// can surface the last look live. Constructed by both recovery modes.
     Recovering {
         phase: String,
         mode: RecoveryMode,
@@ -277,9 +277,16 @@ impl Supervisor {
                         false,
                         advanced,
                         commit_made,
-                        head_before,
+                        head_before.clone(),
                         head_after,
                     )?;
+                    // The last look before an anubis halt (ADR-0010): with triage on,
+                    // adjudicate whether one more bounded run is warranted before the
+                    // halt stands. Conservative — only an explicit grant proceeds, and
+                    // the gate (not anubis) still decides done.
+                    if self.cfg.recovery.triage {
+                        return self.triage(&next, head_before, st, tx).await;
+                    }
                     return Ok(StepResult::Halt(reason));
                 }
             }
@@ -418,7 +425,13 @@ impl Supervisor {
                 phase: phase_id.clone(),
                 mode: RecoveryMode::Repair,
             });
-            let (summary, text) = self.run_recovery_turn(&phase_id, &facts.dirty, tx).await?;
+            let (summary, text) = self
+                .run_recovery_turn(
+                    recovery::repair_prompt(&phase_id, &facts.dirty),
+                    PermissionMode::ApproveAll,
+                    tx,
+                )
+                .await?;
             // The recovery turn is a turn like any other — record it as a session.
             sessions::record(
                 &self.cfg.sessions_path(),
@@ -473,6 +486,7 @@ impl Supervisor {
                 &re_facts,
                 head_before.clone(),
                 head_after,
+                RecoveryMode::Repair,
                 outcome,
             )?;
 
@@ -492,14 +506,194 @@ impl Supervisor {
         )))
     }
 
+    /// Triage: the anubis-non-converged recovery mode (ADR-0010). The Build loop ran
+    /// out of budget with the gate still red; spawn up to `max_grants` **read-only**
+    /// adjudication turns, each diagnosing `FEEDBACK.md` and deciding — conservatively
+    /// — whether one more bounded anubis run is warranted. A grant re-enters Build →
+    /// Seal steered by the diagnosis (a `Guide::Inline`) and re-verifies the contract
+    /// on disk; a decline (or an unreadable turn, or a reached cost ceiling) halts with
+    /// the diagnosis in `RECOVERY.md`. Triage never edits code and never declares done
+    /// — only the gate (via [`classify`]) does. Mirrors [`Supervisor::repair`].
+    async fn triage(
+        &self,
+        phase: &Phase,
+        head_before: Option<String>,
+        st: &mut LoopState,
+        tx: &UnboundedSender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let phase_id = phase.id.clone();
+        let acfg = self
+            .cfg
+            .anubis
+            .clone()
+            .expect("triage runs only under the anubis flow (the BuildHalted path)");
+        let feedback = self.cfg.feedback_path();
+        let max = self.cfg.recovery.max_grants.max(1);
+
+        for attempt in 1..=max {
+            let _ = tx.send(SupervisorEvent::Recovering {
+                phase: phase_id.clone(),
+                mode: RecoveryMode::Triage,
+            });
+            // Read-only: triage adjudicates, it must not touch code (that is anubis's).
+            let (summary, text) = self
+                .run_recovery_turn(
+                    recovery::triage_prompt(&phase_id, &feedback),
+                    PermissionMode::ApproveReads,
+                    tx,
+                )
+                .await?;
+            sessions::record(
+                &self.cfg.sessions_path(),
+                tx,
+                &phase_id,
+                &self.cfg.agent,
+                None,
+                None,
+                Some("recovery"),
+                &summary,
+            );
+            if summary.is_error {
+                return Ok(StepResult::Halt(format!(
+                    "triage turn for {phase_id} reported an error"
+                )));
+            }
+
+            // The granted run is past `step_once`'s pre-turn ceiling check, so triage
+            // re-enforces the budget itself (the ledger already carries the failed
+            // Build's cost). A reached ceiling overrides any grant.
+            let ceiling = cost_ceiling_halt(
+                &ledger::read(&self.cfg.ledger_path()),
+                self.cfg.max_cost,
+                self.cfg.max_tokens,
+            );
+            let decision = recovery::parse_triage(&text);
+
+            match recovery::triage_step(ceiling.as_deref(), decision.as_ref()) {
+                recovery::TriageStep::Halt { diagnosis } => {
+                    let note = recovery::RecoveryNote {
+                        phase: phase_id.clone(),
+                        mode: RecoveryMode::Triage,
+                        decision: "halted — declined to grant another anubis run".to_string(),
+                        why: diagnosis.clone(),
+                        pointer: Some(feedback.display().to_string()),
+                    };
+                    recovery::append_note(&self.cfg.recovery_path(), &note)?;
+                    // The adjudication turn was read-only, so the contract is unchanged
+                    // from the Build halt: not advanced, no commit, gate red.
+                    let facts = ContractFacts {
+                        phase_id: phase_id.clone(),
+                        advanced: false,
+                        commit_made: false,
+                        gate: GateOutcome {
+                            passed: false,
+                            code: None,
+                            output_tail: String::new(),
+                        },
+                        dirty: Vec::new(),
+                        already_stalled: false,
+                    };
+                    self.append_recovery_ledger_row(
+                        &summary,
+                        &facts,
+                        head_before.clone(),
+                        head_before.clone(),
+                        RecoveryMode::Triage,
+                        "halted",
+                    )?;
+                    return Ok(StepResult::Halt(format!(
+                        "triage halted {phase_id}: {diagnosis}"
+                    )));
+                }
+                recovery::TriageStep::Grant { guide, diagnosis } => {
+                    let note = recovery::RecoveryNote {
+                        phase: phase_id.clone(),
+                        mode: RecoveryMode::Triage,
+                        decision: format!(
+                            "granted one more bounded anubis run (grant {attempt}/{max})"
+                        ),
+                        why: diagnosis,
+                        pointer: Some(feedback.display().to_string()),
+                    };
+                    recovery::append_note(&self.cfg.recovery_path(), &note)?;
+
+                    // Re-enter Build → Seal steered by the diagnosis. Whatever anubis
+                    // reports, the contract is re-checked on disk below — `converged`
+                    // is never "done".
+                    let acts = anubis_flow::rerun_with_guide(
+                        &self.cfg,
+                        self.connector.as_ref(),
+                        phase,
+                        &acfg,
+                        guide,
+                        tx,
+                    )
+                    .await?;
+
+                    let after = worklog::parse(&self.cfg.worklog_path())?;
+                    let advanced = worklog::is_done(&after, &phase_id);
+                    let head_after = vcs::head(&self.cfg.repo).await?;
+                    let commit_made = head_after != head_before;
+                    let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
+                    let wf_rel = working_folder_rel_to_repo(&self.cfg);
+                    let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
+                        .await?
+                        .into_iter()
+                        .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
+                        .collect();
+                    let re_facts = ContractFacts {
+                        phase_id: phase_id.clone(),
+                        advanced,
+                        commit_made,
+                        gate: gate_outcome,
+                        dirty,
+                        already_stalled: false,
+                    };
+                    let advanced_now = classify(&re_facts) == Verdict::Advanced;
+                    let outcome = if advanced_now {
+                        "advanced"
+                    } else {
+                        "unresolved"
+                    };
+                    // One ledger row for the grant: adjudication + the re-run's spend.
+                    let combined = merge_summaries(&summary, acts.summary());
+                    self.append_recovery_ledger_row(
+                        &combined,
+                        &re_facts,
+                        head_before.clone(),
+                        head_after,
+                        RecoveryMode::Triage,
+                        outcome,
+                    )?;
+
+                    if advanced_now {
+                        st.stalled_phase = None;
+                        let _ = tx.send(SupervisorEvent::Log(format!(
+                            "recovered {phase_id} (triage) — steered anubis to convergence; advancing"
+                        )));
+                        return Ok(StepResult::Advanced(phase_id));
+                    }
+                    let _ = tx.send(SupervisorEvent::Log(format!(
+                        "triage grant {attempt}/{max} for {phase_id} did not converge"
+                    )));
+                }
+            }
+        }
+        Ok(StepResult::Halt(format!(
+            "triage could not resolve {phase_id} after {max} grant(s) — halting; the diagnosis is in {}",
+            self.cfg.recovery_path().display()
+        )))
+    }
+
     /// Run one recovery turn: forward its progress and capture its `AgentText` (the
-    /// emitted note, parsed by the caller — the judge→anubis pattern). The model is
-    /// `recovery.model` over the phase `model` (the opaque passthrough); it runs
-    /// `ApproveAll` so it can commit.
+    /// emitted note/decision, parsed by the caller — the judge→anubis pattern). The
+    /// model is `recovery.model` over the phase `model` (the opaque passthrough). The
+    /// `permission` is the caller's: repair runs `ApproveAll` so it can commit; triage
+    /// runs `ApproveReads` so it cannot touch code (it only adjudicates).
     async fn run_recovery_turn(
         &self,
-        phase_id: &str,
-        dirty: &[String],
+        prompt: String,
+        permission: PermissionMode,
         tx: &UnboundedSender<SupervisorEvent>,
     ) -> Result<(TurnSummary, String)> {
         let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
@@ -526,23 +720,25 @@ impl Supervisor {
                 .clone()
                 .or_else(|| self.cfg.model.clone()),
             effort: self.cfg.effort.clone(),
-            prompt: recovery::repair_prompt(phase_id, dirty),
-            permission: PermissionMode::ApproveAll,
+            prompt,
+            permission,
         };
         let summary = self.connector.run_turn(req, ptx).await?;
         let text = fwd.await.unwrap_or_default();
         Ok((summary, text))
     }
 
-    /// Append a ledger row for a recovery turn, carrying the [`RecoveryMarker`]. A
-    /// distinct row from the phase's own (already appended) line — append-only — so
-    /// the recovery turn's cost and outcome are audited without rewriting history.
+    /// Append a ledger row for a recovery turn, carrying the [`RecoveryMarker`] in the
+    /// given `mode` (repair / triage). A distinct row from the phase's own (already
+    /// appended) line — append-only — so the recovery turn's cost and outcome are
+    /// audited without rewriting history.
     fn append_recovery_ledger_row(
         &self,
         summary: &TurnSummary,
         facts: &ContractFacts,
         head_before: Option<String>,
         head_after: Option<String>,
+        mode: RecoveryMode,
         outcome: &str,
     ) -> Result<()> {
         ledger::append(
@@ -561,7 +757,7 @@ impl Supervisor {
                 head_before,
                 head_after,
                 recovery: Some(RecoveryMarker {
-                    mode: RecoveryMode::Repair,
+                    mode,
                     outcome: outcome.to_string(),
                 }),
                 ended_at_unix: ledger::now_unix(),
@@ -837,6 +1033,29 @@ fn build_repair_note(
         decision,
         why,
         pointer,
+    }
+}
+
+/// Sum two turn summaries' cost/tokens into one ledger row — triage's adjudication
+/// turn plus its granted re-run. `None` + `None` stays `None` (nothing reported is not
+/// a real zero); the model/session/window come from the first (the adjudication turn),
+/// and the window size is a model property, never summed.
+fn merge_summaries(a: &TurnSummary, b: &TurnSummary) -> TurnSummary {
+    let sum_u = |x: Option<u64>, y: Option<u64>| match (x, y) {
+        (None, None) => None,
+        _ => Some(x.unwrap_or(0) + y.unwrap_or(0)),
+    };
+    let sum_f = |x: Option<f64>, y: Option<f64>| match (x, y) {
+        (None, None) => None,
+        _ => Some(x.unwrap_or(0.0) + y.unwrap_or(0.0)),
+    };
+    TurnSummary {
+        session_id: a.session_id.clone(),
+        model: a.model.clone().or_else(|| b.model.clone()),
+        tokens: sum_u(a.tokens, b.tokens),
+        context_size: a.context_size.or(b.context_size),
+        cost_usd: sum_f(a.cost_usd, b.cost_usd),
+        is_error: a.is_error || b.is_error,
     }
 }
 
@@ -1372,5 +1591,158 @@ mod tests {
         );
         let wl = std::fs::read_to_string(repo.join(".junji/WORKLOG.md")).unwrap();
         assert!(wl.contains('⬜'), "the phase turn must not have run: {wl}");
+    }
+
+    // --- Triage (ADR-0010 P5): the anubis-non-converged recovery, end to end ---
+
+    /// A temp repo set up for the anubis flow: a committed `.junji/` with a pending
+    /// P0, a pre-written phase plan (so the re-run can locate it), and the given gate.
+    fn setup_anubis_repo(gate_body: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "-q"]);
+        let wf = repo.join(".junji");
+        std::fs::create_dir_all(wf.join("phases")).unwrap();
+        std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
+        std::fs::write(
+            wf.join("phases/phase-00-test.md"),
+            "# Phase 00 — Test\n\nImplement P0.\n",
+        )
+        .unwrap();
+        std::fs::write(wf.join("gate.sh"), gate_body).unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", "init"]);
+        dir
+    }
+
+    /// `cfg_in_repo` under the anubis flow (1 iteration, no judge) with triage on.
+    fn anubis_cfg(repo: &Path) -> RunConfig {
+        let mut cfg = cfg_in_repo(repo);
+        cfg.anubis = Some(crate::config::AnubisConfig {
+            max_iters: 1,
+            judge: false,
+            judge_model: None,
+            guides: vec![],
+        });
+        cfg.recovery.triage = true;
+        cfg
+    }
+
+    #[tokio::test]
+    async fn triage_halts_with_a_diagnosis_when_it_declines() {
+        // An always-red gate ⇒ anubis never converges ⇒ BuildHalted ⇒ triage.
+        let dir = setup_anubis_repo("#!/usr/bin/env bash\nexit 1\n");
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            anubis_cfg(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan (the plan file already exists)
+                TurnBehavior::effect(|_| {}), // Build coder — stays red
+                // Triage adjudication: conservatively declines.
+                TurnBehavior::effect(|_| {}).with_text(
+                    "{\"grant\":false,\"diagnosis\":\"the failing assertion needs a fixture that does not exist yet\"}",
+                ),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => {
+                assert!(m.contains("triage halted"), "{m}");
+                assert!(m.contains("fixture"), "{m}");
+            }
+            r => panic!("expected a triage halt, got {r:?}"),
+        }
+        // The diagnosis is recorded; the phase did not advance.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert!(note.contains("## P0 — triage"), "{note}");
+        assert!(note.contains("declined"), "{note}");
+        let wl = std::fs::read_to_string(repo.join(".junji/WORKLOG.md")).unwrap();
+        assert!(wl.contains('⬜'), "phase must not have advanced: {wl}");
+    }
+
+    #[tokio::test]
+    async fn triage_grants_one_steered_rerun_then_advances() {
+        // The gate is red until a `marker` file exists — the *re-run* coder writes it.
+        let dir = setup_anubis_repo("#!/usr/bin/env bash\ntest -f marker\n");
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            anubis_cfg(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan
+                TurnBehavior::effect(|_| {}), // first Build coder — no marker, gate red
+                // Triage grants, steered by a guide.
+                TurnBehavior::effect(|_| {}).with_text(
+                    "{\"grant\":true,\"diagnosis\":\"the coder never created the marker\",\"guide\":\"create the marker file\"}",
+                ),
+                // Granted re-run's Build coder — creates the marker, so the gate goes green.
+                TurnBehavior::effect(|repo| {
+                    std::fs::write(repo.join("marker"), "x\n").unwrap();
+                }),
+                // Seal — mark P0 ✅ and commit everything the phase produced.
+                TurnBehavior::effect(|repo| {
+                    let wl = repo.join(".junji/WORKLOG.md");
+                    let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                    std::fs::write(&wl, done).unwrap();
+                    git(repo, &["add", "-A"]);
+                    git(repo, &["commit", "-q", "-m", "P0 via triage"]);
+                }),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance after a granted triage re-run, got {r:?}"),
+        }
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert!(note.contains("## P0 — triage"), "{note}");
+        assert!(
+            note.contains("granted one more bounded anubis run"),
+            "{note}"
+        );
+        // The deliverable really is committed — the gate is green and the tree clean.
+        let dirty = vcs::dirty_paths(&repo).await.unwrap();
+        assert!(
+            !dirty.iter().any(|p| p.contains("marker")),
+            "marker should be committed: {dirty:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn triage_grants_at_most_max_grants_then_halts() {
+        // Always red: the granted re-run also fails, and max_grants (default 1) caps it.
+        let dir = setup_anubis_repo("#!/usr/bin/env bash\nexit 1\n");
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            anubis_cfg(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan
+                TurnBehavior::effect(|_| {}), // first Build coder — red
+                TurnBehavior::effect(|_| {}).with_text(
+                    "{\"grant\":true,\"diagnosis\":\"looks fixable\",\"guide\":\"try X\"}",
+                ),
+                TurnBehavior::effect(|_| {}), // granted re-run Build coder — still red
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => {
+                assert!(m.contains("could not resolve"), "{m}");
+                assert!(m.contains("1 grant"), "{m}");
+            }
+            r => panic!("expected a cap halt, got {r:?}"),
+        }
+        // Exactly one grant was recorded — the cap held.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert_eq!(
+            note.matches("granted one more bounded anubis run").count(),
+            1,
+            "{note}"
+        );
     }
 }

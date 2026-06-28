@@ -35,7 +35,20 @@ pub(crate) enum ActsOutcome {
     },
 }
 
-/// Run Plan → Build → Seal for `phase`.
+impl ActsOutcome {
+    /// The aggregate turn summary either variant carries — the Build-halt cost, or the
+    /// full Plan+Build+Seal. Lets a caller record what the flow spent without matching.
+    pub(crate) fn summary(&self) -> &TurnSummary {
+        match self {
+            ActsOutcome::Sealed(s) => s,
+            ActsOutcome::BuildHalted { summary, .. } => summary,
+        }
+    }
+}
+
+/// Run Plan → Build → Seal for `phase`. Plan writes the phase plan, then
+/// [`build_and_seal`] converges + commits, folding the Plan act's cost into the
+/// ledger summary.
 pub(crate) async fn run(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
@@ -56,12 +69,55 @@ pub(crate) async fn run(
         None,
         &plan_summary,
     );
+    // ── Acts 2–3: Build → Seal, folding the Plan cost in, no extra guides. ──
+    build_and_seal(cfg, connector, phase, acfg, &plan_summary, &[], tx).await
+}
+
+/// Re-enter Build → Seal for an already-planned phase, steered by `inline_guide`
+/// (ADR-0010 triage's granted run). The first pass's phase plan is the spec, so no
+/// Plan act runs and no prior cost is folded — the returned `ActsOutcome` carries only
+/// this run's Build (+ Seal) spend. A `Sealed` here means anubis *converged*; whether
+/// the phase is *done* stays the supervisor's on-disk call (the gate, never `converged`).
+pub(crate) async fn rerun_with_guide(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    phase: &Phase,
+    acfg: &AnubisConfig,
+    inline_guide: String,
+    tx: &UnboundedSender<SupervisorEvent>,
+) -> Result<ActsOutcome> {
+    build_and_seal(
+        cfg,
+        connector,
+        phase,
+        acfg,
+        &TurnSummary::default(),
+        &[anubis::Guide::Inline(inline_guide)],
+        tx,
+    )
+    .await
+}
+
+/// Acts 2–3 (Build → Seal) for an already-planned phase. `carried` is cost already
+/// spent to fold into the ledger summary (the Plan act for the first pass; an empty
+/// summary for a triage re-run); `extra_guides` are appended to the project's standing
+/// guides (triage injects its diagnosis here). Non-convergence returns `BuildHalted`
+/// before Seal, leaving `FEEDBACK.md` in place for the human (or for triage to read).
+async fn build_and_seal(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    phase: &Phase,
+    acfg: &AnubisConfig,
+    carried: &TurnSummary,
+    extra_guides: &[anubis::Guide],
+    tx: &UnboundedSender<SupervisorEvent>,
+) -> Result<ActsOutcome> {
     let plan_path = locate_phase_plan(cfg, phase)?;
 
     // ── Act 2: Build (anubis) ──
     let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Build });
     let spec = build_spec(&plan_path)?;
-    let verdict = build(cfg, connector, acfg, phase, spec, tx).await?;
+    let verdict = build(cfg, connector, acfg, phase, spec, extra_guides, tx).await?;
     let _ = tx.send(SupervisorEvent::Log(format!(
         "anubis {} after {} iteration(s)",
         if verdict.converged {
@@ -74,7 +130,7 @@ pub(crate) async fn run(
 
     // The feedback thread lives in the working folder (.junji/), with the rest of
     // the project's durable memory — not loose at the repo root.
-    let feedback = cfg.working_folder.join("FEEDBACK.md");
+    let feedback = cfg.feedback_path();
     if !verdict.converged {
         // Leave FEEDBACK.md in place — it's where the human looks to see where it stuck.
         return Ok(ActsOutcome::BuildHalted {
@@ -84,16 +140,17 @@ pub(crate) async fn run(
                 verdict.iterations,
                 feedback.display()
             ),
-            // Plan + every Build turn spent real cost; carry it up for the ledger.
+            // Carried (Plan, or nothing for a re-run) + every Build turn spent real
+            // cost; carry it up for the ledger.
             summary: TurnSummary {
                 session_id: None,
                 model: cfg.model.clone(),
-                tokens: sum_u64(plan_summary.tokens, verdict.tokens),
+                tokens: sum_u64(carried.tokens, verdict.tokens),
                 // The window size is a property of the model, not additive — carry the
-                // Plan turn's reading (every act runs the same coder model).
-                context_size: plan_summary.context_size,
-                cost_usd: sum_f64(plan_summary.cost_usd, verdict.cost_usd),
-                is_error: plan_summary.is_error,
+                // carried reading (every act runs the same coder model).
+                context_size: carried.context_size,
+                cost_usd: sum_f64(carried.cost_usd, verdict.cost_usd),
+                is_error: carried.is_error,
             },
         });
     }
@@ -113,21 +170,18 @@ pub(crate) async fn run(
         None,
         &seal_summary,
     );
-    // The phase's ledger row is the whole flow: Plan + every Build turn + Seal.
+    // The phase's ledger row is the whole flow: carried + every Build turn + Seal.
     Ok(ActsOutcome::Sealed(TurnSummary {
         session_id: seal_summary.session_id.clone(),
         model: seal_summary.model.clone().or_else(|| cfg.model.clone()),
-        tokens: sum_u64(
-            sum_u64(plan_summary.tokens, verdict.tokens),
-            seal_summary.tokens,
-        ),
+        tokens: sum_u64(sum_u64(carried.tokens, verdict.tokens), seal_summary.tokens),
         // The model's window size, not a sum — take any act's reading (same model).
-        context_size: seal_summary.context_size.or(plan_summary.context_size),
+        context_size: seal_summary.context_size.or(carried.context_size),
         cost_usd: sum_f64(
-            sum_f64(plan_summary.cost_usd, verdict.cost_usd),
+            sum_f64(carried.cost_usd, verdict.cost_usd),
             seal_summary.cost_usd,
         ),
-        is_error: plan_summary.is_error || seal_summary.is_error,
+        is_error: carried.is_error || seal_summary.is_error,
     }))
 }
 
@@ -186,6 +240,7 @@ async fn build(
     acfg: &AnubisConfig,
     phase: &Phase,
     spec: String,
+    extra_guides: &[anubis::Guide],
     tx: &UnboundedSender<SupervisorEvent>,
 ) -> Result<anubis::Verdict> {
     let gate = abs(cfg.gate_script());
@@ -206,6 +261,8 @@ async fn build(
             .filter(|p| p.is_file())
             .map(|p| anubis::Guide::File(abs(p.clone()))),
     );
+    // Caller-supplied guides (triage injects its diagnosis as an inline steer).
+    guides.extend(extra_guides.iter().cloned());
     // The judge stays advisory-only — its authority is junji's contract, not config;
     // anubis.yml only toggles whether it runs and which model it reviews with.
     let judge = acfg.judge.then(|| anubis::Judge {

@@ -67,8 +67,7 @@ pub struct AnubisConfig {
 #[derive(Debug, Clone)]
 pub struct RecoveryConfig {
     pub repair: bool,
-    /// Opt-in (ADR-0010). Read by triage in P5; until then nothing live reads it.
-    #[allow(dead_code)]
+    /// Opt-in (ADR-0010). Gates the triage path in `step_once`'s BuildHalted arm.
     pub triage: bool,
     pub model: Option<String>,
     pub max_grants: u32,
@@ -118,6 +117,12 @@ impl RunConfig {
     /// recovery event. Excluded from the clean-tree check like the audit logs.
     pub fn recovery_path(&self) -> PathBuf {
         self.working_folder.join("RECOVERY.md")
+    }
+
+    /// The anubis feedback thread, in the working folder (`anubis` is its sole
+    /// writer). Triage points its read-only adjudication turn at this path (ADR-0010).
+    pub fn feedback_path(&self) -> PathBuf {
+        self.working_folder.join("FEEDBACK.md")
     }
 
     /// The prompt handed to the agent for "do the next task". Uses an absolute
