@@ -1,6 +1,6 @@
 # Recovery (junji driver) worklog
 
-**Next action:** `/junji next`
+**Next action:** `/junji consolidate`
 
 See `CONTEXT.md` (orientation/decisions/verification bar), `PLAN.md` (the strategy), and `HOW-WE-WORK.md`
 (the "do the next task" protocol). **Living document — compacted as phases complete.**
@@ -86,16 +86,18 @@ fresh window inherits._
   pre-turn gate); `triage_step` makes a reached ceiling override a grant.
 - **`FEEDBACK.md` is anubis's sole writer (honored):** triage injects its diagnosis as an
   `anubis::Guide::Inline` (no file written) and persists only to `RECOVERY.md` — it never writes `FEEDBACK.md`.
-- **P6 (docs in lockstep) — the as-built deltas to reflect:** (1) **recovery exists** — two modes: *repair*
-  (default-on, green-gate bookkeeping miss) and *triage* (opt-in, anubis non-converged); the `recovery:`
-  config block (`repair`/`triage`/`model`/`max_grants`) + the `--max-cost`/`--max-tokens` launch flags; (2)
-  **new halt reasons** for `autonomous-driver.md`: "cost/token ceiling reached" (pre-turn) and triage's
-  "halted — declined" / "could not resolve after N grant(s)"; (3) **working-folder list** (`SKILL.md`) gains
-  `RECOVERY.md` (driver-owned, append-only, removed by `consolidate`) — and `FEEDBACK.md` under the anubis
-  flow; (4) the **default-behavior change** (marked-✅-no-commit + green gate is now *repairable*, not an
-  instant halt; `recovery.repair=false` restores the old halt); (5) the **`.gitignore`** `init` writes (P1).
-  Targets: `skills/junji/references/autonomous-driver.md`, `skills/junji/SKILL.md`, `driver/README.md`,
-  `driver/docs/USAGE.md`, config reference. (ADR-0010 itself is finalized by `consolidate`, not P6.)
+- **Docs in lockstep (P6, done):** all five deltas landed in `SKILL.md`, `references/autonomous-driver.md`,
+  `driver/README.md`, `driver/docs/USAGE.md` — recovery (both modes), the `recovery:` config block, the
+  `--max-cost`/`--max-tokens` ceiling (halt strings quoted verbatim), `RECOVERY.md`/`FEEDBACK.md`, the
+  marked-✅-no-commit default change, and the `init` `.gitignore`. Recovery had been documented nowhere.
+- **`consolidate` is next (the final verb) — what it finalizes:** the deliverable is the **as-built
+  ADR-0010** at `driver/docs/adr/0010-recovery-last-look-before-halt.md` — do **not** write a new file;
+  reconcile its **Consequences** with what actually shipped, fold the per-phase Outcome findings (the P0–P5
+  bullets above are the phase-by-phase raw material) into Consequences/design-notes, and note it
+  *implemented*. Render in CONTEXT › Deliverable spec model's outline verbatim (Decision · Context · Why ·
+  Considered options · Consequences). Then `git add` the finalized ADR and `git rm -r .junji/` in a **single
+  commit**. Standing overrides hold: branch `feat/recovery`, commit locally, **do not push** (the human
+  pushes / opens the PR).
 - **Standing overrides are defaults** (branch `feat/recovery`, commit-don't-push) — confirm with the human
   before an unattended run if push behavior matters.
 
@@ -149,8 +151,11 @@ re-verified on disk by `classify`, never trusting `converged`) or **halts** with
 `RECOVERY.md`. `anubis_flow::run` split into Plan + behavior-preserving `build_and_seal`. `Recoverability`
 removed; all `#[allow(dead_code)]` gone. Gate green (75 junji tests). → `phases/phase-05-triage-mode.md`.
 
-### ⬜ P6 — Docs in lockstep
-Update the prose ADR-0010 lists: `skills/junji/references/autonomous-driver.md` (halt conditions + recovery),
-`skills/junji/SKILL.md` (working-folder list gains `RECOVERY.md`; note recovery), `driver/README.md`,
-`driver/docs/USAGE.md`, and the config reference. (`consolidate` later finalizes ADR-0010 itself.) Verifiable:
-docs match shipped behavior; the gate stays green. depends_on: P0–P5.
+### ✅ P6 — Docs in lockstep (2026-06-28)
+Brought the human-facing prose into lockstep with shipped recovery (which was documented **nowhere**).
+`SKILL.md` (driver-owned `RECOVERY.md`/`FEEDBACK.md` in the working-folder note; a recovery pointer in the
+Autonomous-driver section), `references/autonomous-driver.md` (a new Recovery section + the safety envelope:
+the honest broken-contract caveat, the pre-turn cost-ceiling halt, triage's two halts — all quoting the
+shipped strings), and `driver/README.md` + `driver/docs/USAGE.md` (a Recovery subsection, the `recovery:`
+config block, the `--max-cost`/`--max-tokens` ceiling, the `init` `.gitignore`, troubleshooting rows). Pure
+markdown ⇒ gate green & **unchanged** (75 junji tests). → `phases/phase-06-docs-lockstep.md`.
