@@ -1,8 +1,9 @@
 # 0010 — Recovery: an intelligent last look before a halt becomes final
 
-Status: accepted — depends on [0004](0004-autonomous-by-default.md) (the halt model) and
-[0006](0006-anubis-self-correction-harness.md) (the anubis loop + budget); glossary in
-[`driver/CONTEXT.md`](../../CONTEXT.md) (the *Recovery* term + its three ambiguity guards).
+Status: accepted — **implemented** on `feat/recovery` across seven phases (P0–P6, 2026-06-28). Depends on
+[0004](0004-autonomous-by-default.md) (the halt model) and [0006](0006-anubis-self-correction-harness.md)
+(the anubis loop + budget); glossary in [`driver/CONTEXT.md`](../../CONTEXT.md) (the *Recovery* term + its
+three ambiguity guards).
 
 ## Decision
 
@@ -84,35 +85,74 @@ gate rejects.
 
 ## Consequences
 
-- **`step_once` refactor.** The five scattered `return Halt` sites collapse into one **classify → delegate →
-  verify** seam. Recovery is **supervisor-level and orthogonal to `flow`**; `triage` is a no-op under
-  `single-turn` (no loop to extend) and engages only under `flow: anubis`.
-- **New `recovery:` block in `config.yml`** (per-project): `repair` (default `true`), `triage` (default
-  `false`), `model` (opaque, default = phase model), `max_grants` (default `1`). Recovery is flow-independent,
-  so it cannot live in `anubis.yml`.
-- **New launch flags `--max-cost` (USD) / `--max-tokens`** — promotes the optional budget-guard footnote in
-  `autonomous-driver.md` to a first-class, *run-wide* ceiling (all spend, recovery included). A per-run choice,
-  so a flag not config, matching `--allow-gated`. Checked **pre-turn**; halt-with-note when the next turn would
-  exceed it. USD is agent-reported, so it is enforceable only for agents that report cost — tokens are the
-  fallback, and the count cap is the floor when neither is available.
-- **New `RECOVERY.md`** — driver-owned, append-only, one prose entry per recovery event (phase id, mode,
-  decision, the *why*, and a pointer: commit SHA for repair, `FEEDBACK.md` state for triage). The agent
-  **emits** the note as structured result; the **supervisor persists** it (the judge→anubis pattern). Removed
-  at `consolidate`; preserved in git history.
-- **Audit wiring.** The ledger row gains a `recovery: {mode, outcome}` marker; the recovery turn is recorded in
-  `sessions.jsonl` like any turn, so the `[w]` sessions view shows it. A new
-  `SupervisorEvent::Recovering` surfaces it live in the TUI (attributed stream,
-  [0008](0008-attributed-tui-stream-and-effects.md)).
-- **Companion bug fix (required, ships with this).** The dirty check excludes **all** driver-owned
-  `.junji/*.jsonl` (today only `ledger.jsonl` is excluded — `sessions.jsonl`, added in
-  [0009](0009-per-session-records-and-the-sessions-view.md), was missed), and `junji init` lays down a
-  `.gitignore` for tool noise (`.cursor/`, …). With these alone the motivating halt never fires; recovery then
-  handles only the genuine uncommitted-deliverable slip.
-- **Failure of recovery is terminal.** One repair attempt; if re-verification still fails, halt for real. One
-  triage grant (`max_grants`); when spent, halt with the diagnosis.
-- **Invariants unchanged.** "done" = ✅ + commit + gate green, decided by git and the gate. Recovery extends
-  budget but never grants done. The supervisor stays thin — the intelligence is in the recovery turn, the
-  verification is on disk.
-- **Docs to update in lockstep when implemented:** `references/autonomous-driver.md` (halt conditions +
-  recovery), `skills/junji/SKILL.md` (working-folder file list gains `RECOVERY.md`), `driver/README.md` +
-  `docs/USAGE.md`, and the config reference.
+Built on `feat/recovery` in **seven independently-verified phases (P0–P6)**, each gated by `cargo fmt --all --
+--check` · `cargo clippy --all-targets --all-features -- -D warnings` · `cargo test --workspace` (final suite:
+75 junji + 24 anubis + 11 acp-connector tests). What shipped, reconciled with the design:
+
+- **The verification seam (P0).** The post-turn contract check was extracted from `step_once` into a **pure**
+  `classify(&ContractFacts) -> Verdict {Advanced | Retry | Halt}` — behavior-preserving (exact check order and
+  halt messages), and the property that makes the whole feature deterministically testable. Recovery hangs off
+  the `Halt` arm (repair) and the anubis `BuildHalted` arm (triage). The designed three-way `Recoverability`
+  enum was **built inert (P2) then removed (P5)** as unused scaffolding: repair is gated by a pure bool
+  predicate `recovery::repairable(&facts)` and triage by the `recovery.triage` flag — together with the two
+  arms these cover the classification without a dedicated type, and nothing depended on the enum.
+- **Recovery is supervisor-level and orthogonal to `flow`.** *repair* (P3, default-on) handles a green-gate
+  bookkeeping miss; *triage* (P5, opt-in) handles anubis non-convergence and is a no-op under `single-turn`.
+  Both run a `1..=max_grants` loop: emit `SupervisorEvent::Recovering` → spawn one scoped agent turn →
+  **re-verify the contract on disk via the same `classify`** (never the agent's self-report, never anubis's
+  `converged`) → persist a note + a ledger row → advance or halt. repair's turn runs `ApproveAll` and commits a
+  genuine deliverable (a **new commit**, never `--amend`); triage's turn runs **read-only** (`ApproveReads`),
+  reads `FEEDBACK.md`, and — conservatively, only on an explicit grant — hands its diagnosis to one more
+  bounded anubis run as a `Guide::Inline` (it never writes `FEEDBACK.md`). To reuse Build→Seal for the granted
+  re-run, `anubis_flow::run` was split into Plan + a behavior-preserving `build_and_seal`, which also gave the
+  anubis flow its first end-to-end test coverage.
+- **`recovery:` block in `config.yml` (P2).** `RecoveryConfig { repair: true, triage: false, model: <opaque,
+  default = phase model>, max_grants: 1 }`, parsed from a `deny_unknown_fields` file form. Flow-independent, so
+  not in `anubis.yml` — as the design argued.
+- **Run-wide cost ceiling: `--max-cost` (USD) / `--max-tokens` (P4).** Per-run launch flags (never config),
+  threaded `RunArgs → Overrides → RunConfig` to match `--allow-gated`/`--once`. A pure `cost_ceiling_halt` sums
+  the ledger (recovery rows included) and halts **pre-turn** once spend ≥ the ceiling; cost is the preferred
+  meter, tokens the fallback, both unset ⇒ unbounded. As-built honesty: enforcement is at **phase boundaries**
+  — the check is pre-turn against already-recorded spend, so a single turn can overshoot and the *next*
+  pre-turn check halts; tokens is approximate (the sum of each session's reported `usage_update.used`), cost is
+  precise. `max_grants` (default 1) remains the only within-phase floor.
+- **`RECOVERY.md` (P2 writer, first written by repair in P3).** Driver-owned, append-only, header-once,
+  **timestamp-free** (the ledger marker carries the time): one `## <phase> — <mode>` block per event with the
+  decision, the *why*, and a pointer. The agent **emits** the note as a structured JSON result; the
+  **supervisor persists** it (the judge→anubis pattern). Removed at `consolidate`; preserved in git history.
+- **Audit wiring (P2/P3).** `RunRecord.recovery: Option<RecoveryMarker {mode, outcome}>` with serde
+  `skip_serializing_if`, so a non-recovery row is **byte-identical** to a pre-recovery ledger and legacy rows
+  parse to `None`; the recovery turn is recorded in `sessions.jsonl` like any turn (so the `[w]` sessions view
+  shows it); `SupervisorEvent::Recovering` surfaces it live in the attributed TUI stream
+  ([0008](0008-attributed-tui-stream-and-effects.md)).
+- **Companion bug fix (P1) — the actual cause of the motivating halt.** A pure `is_driver_audit_log(path,
+  wf_rel)` now excludes **every** `.junji/*.jsonl` direct child — both `ledger.jsonl` and the `sessions.jsonl`
+  the old ledger-only check missed ([0009](0009-per-session-records-and-the-sessions-view.md)), broadened in P3
+  to also exclude `RECOVERY.md`; a nested or non-`.jsonl` path still counts as dirty, so a real uncommitted
+  deliverable still halts. `junji init` appends a marker-guarded block to the repo-root `.gitignore` (`.cursor/`,
+  `.DS_Store`) — non-destructive and idempotent. With this fix alone the motivating halt never fires; recovery
+  then handles only the genuine uncommitted-deliverable slip.
+- **Failure of recovery is terminal (as designed).** repair: `1..=max_grants`, then `repair could not resolve
+  <phase> after N attempt(s) — halting for a human`. triage: a declined/unreadable decision halts `triage
+  halted <phase>: <diagnosis>`, an exhausted cap halts `triage could not resolve <phase> after N grant(s) —
+  halting; the diagnosis is in RECOVERY.md`. A reached cost ceiling overrides a grant.
+- **Default-behavior change (worth calling out).** With repair on by default, the previously-terminal halt
+  "marked ✅ + green gate + no commit / dirty deliverable" is now a **repairable** case the driver attempts
+  before halting. `recovery.repair: false` restores the old unconditional halt (pinned by a test).
+- **Invariants preserved.** "done" = ✅ + a new commit + gate green, decided by git and the gate — never the
+  agent, never anubis's `converged`. Recovery extends budget but never grants "done". The supervisor stays thin
+  — the intelligence is in the recovery turn, the verification is on disk.
+- **Docs updated in lockstep (P6).** `references/autonomous-driver.md` (a Recovery section + the corrected
+  safety envelope), `skills/junji/SKILL.md` (the driver-owned-file note + a recovery pointer), `driver/README.md`,
+  and `driver/docs/USAGE.md` (Recovery + cost-ceiling subsections, the `recovery:` block, the `init` `.gitignore`,
+  troubleshooting rows).
+
+**Design notes & gotchas.** junji is a **binary** crate (no `lib.rs`), so unused `pub` items fail `clippy -D
+warnings` and derived `Clone`/`Debug` do **not** count as field reads — the inert P2 layer needed four
+documented `#[allow(dead_code)]`; P3 tightened to two; P5 cleared both, so **none remain**. `dirty_paths` runs
+unconditionally before `classify` (a benign extra read-only `git status` on halt paths; the `Verdict` is
+identical to the old short-circuiting sequence). Recovery's re-verification reuses the *same* `classify` the
+normal path uses, so there is exactly one definition of "done". The feature is covered end-to-end by
+deterministic tests — the pure `classify` plus a scripted `FakeConnector` (behaviors consumed in order, last
+repeats) — with no real agent spawned; the triage integrations flip a `test -f marker` bash gate red→green to
+exercise steered convergence.
