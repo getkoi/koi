@@ -262,10 +262,12 @@ both escape hatches:
 | `q` / `Esc` | quit (kills the in-flight agent run) |
 
 The left side of the cockpit shows the **phases** over a **recent runs** pane fed
-by the ledger (outcome · cost · tokens); the header tracks cumulative cost + tokens
-and, on a second line, a **live context-window gauge** — a colour-graded bar (green →
+by the ledger (outcome · cost · tokens); the header tracks cumulative cost + tokens.
+Below it, a dedicated **live context-window gauge** strip — a colour-graded bar (green →
 amber → red) of the running model's occupancy (`used`/`size` tokens) that glides to
-each new reading and resets when the model switches. The right side is the **agent
+each new reading and resets when the model switches; it fills only for agents that emit
+ACP `usage_update` (claude does; an agent that doesn't simply reads "awaiting usage").
+The right side is the **agent
 stream**, attributed by phase → **act** (Plan/Build/Seal) → anubis iteration: a
 colour-keyed rail and banners mark each transition, the agent's own prose is set apart
 from anubis instrumentation (sensor and judge verdicts), and the live context shows in

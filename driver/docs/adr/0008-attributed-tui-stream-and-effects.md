@@ -20,13 +20,15 @@ only**: a new act or phase banner sweeps/fades in, a phase verify flashes green 
 running phase row pulses. Steady-state is calm. The cockpit stays **read-only** — no new
 keys, no pacing (0004 upheld); the effects are cosmetic.
 
-The header also carries a **live context-window gauge** on a second line: a colour-graded bar (green →
-amber → red as it fills) of the running model's occupancy — `used` of `size` tokens — eased toward each new
-reading so it glides rather than jumps, and reset + swept when the model switches, so the bar is always
-"this model's window". Its data is a new **`ProgressEvent::Usage { used, size }`**, emitted by the connector
-on every ACP `usage_update` (the notification literally titled "Context window and cost update"). The TUI
-treats it as **side-band**: it drives the gauge and never enters the attributed line stream (so it can't
-fragment the agent's streamed prose).
+Below the header sits a **live context-window gauge** in its own bordered strip (titled with the model it
+tracks, so it reads "this model's window" and has room to breathe): a colour-graded bar (green → amber → red
+as it fills) of the running model's occupancy — `used` of `size` tokens — eased toward each new reading so it
+glides rather than jumps, and reset + swept when the model switches. Its data is a new
+**`ProgressEvent::Usage { used, size }`**, emitted by the connector on every ACP `usage_update` (the
+notification literally titled "Context window and cost update"). The TUI treats it as **side-band**: it
+drives the gauge and never enters the attributed line stream (so it can't fragment the agent's streamed
+prose). The bar fills only for agents that actually emit `usage_update` (claude does); for those that don't
+(cursor, here), it honestly reads "awaiting usage" rather than faking a number.
 
 ## Why
 

@@ -1,7 +1,7 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
-//! Layout: header (junji · agent · model · cost · status, with a live
-//! context-window gauge beneath) · phases | agent stream · footer. The agent pane
+//! Layout: header (junji · agent · model · cost · status) · a live context-window
+//! gauge strip · phases | agent stream · footer. The agent pane
 //! is **attributed** (ADR-0008): every line is tied to its
 //! phase → act → iteration context by a colour-keyed left rail, act/phase banners
 //! mark transitions, and per-source glyphs separate the agent's own prose from
@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::{
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Direction, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, LineGauge, List, ListItem, Paragraph, Wrap},
@@ -109,7 +109,7 @@ enum Entry {
 #[derive(Clone, Copy)]
 enum FxTarget {
     Header,
-    /// The context-window gauge row (header's second line).
+    /// The context-window gauge strip (its own panel below the header).
     Context,
     Stream,
     Full,
@@ -755,12 +755,28 @@ fn ledger_line(r: &RunRecord) -> Line<'static> {
     ])
 }
 
-/// Render the live context-window gauge into a one-line `area`: a `ctx · model`
-/// label, the eased colour-graded bar, then `pct  used/size` (red past the alert
-/// line). Reads "awaiting usage" before the agent reports any usage_update.
+/// A compact, display-only model label for the gauge title. Opaque ids can be long
+/// (`claude-sonnet-4-6[thinking=true,context=200k,…]`); show the bare name before any
+/// `[config]` suffix, then hard-cap with an ellipsis. Cosmetic only — the full id
+/// stays opaque everywhere it matters (header, ledger, config, the stream).
+fn short_model(m: &str) -> String {
+    const CAP: usize = 28;
+    let base = m.split('[').next().unwrap_or(m).trim();
+    let chars: Vec<char> = base.chars().collect();
+    if chars.len() <= CAP {
+        base.to_string()
+    } else {
+        let mut s: String = chars[..CAP.saturating_sub(1)].iter().collect();
+        s.push('…');
+        s
+    }
+}
+
+/// Render the live context-window gauge into `area` (the padded interior of the
+/// context panel): the eased colour-graded bar, then `pct  used / size` (red past the
+/// alert line). Reads "awaiting usage" until the agent reports a usage_update — some
+/// agents never do, in which case it stays there (honest, not a spinner).
 fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
-    let model = s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—");
-    let label = format!("ctx · {model} ");
     let shown = s.ctx_shown.clamp(0.0, 1.0);
     let live = ctx_ratio(s.ctx_used, s.ctx_size);
 
@@ -772,7 +788,7 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
         };
         (
             format!(
-                "{:>3.0}%  {}/{} ",
+                " {:>3.0}%   {} / {} ",
                 live * 100.0,
                 fmt_tokens(s.ctx_used),
                 fmt_tokens(s.ctx_size)
@@ -780,7 +796,7 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
             style,
         )
     } else {
-        ("— awaiting usage ".to_string(), fg(C_DRIVER))
+        (" awaiting usage ".to_string(), fg(C_DRIVER))
     };
 
     let cols = Layout::default()
@@ -793,7 +809,9 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState) {
 
     f.render_widget(
         LineGauge::default()
-            .label(Span::styled(label, fg(C_MUTE)))
+            // No left label — the model lives in the panel title; the bar spans the
+            // full width. An empty label suppresses LineGauge's default percent.
+            .label("")
             .ratio(shown)
             .filled_style(fg(ctx_color(shown)).add_modifier(Modifier::BOLD))
             .unfilled_style(fg(C_RULE))
@@ -814,22 +832,14 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(4),
-            Constraint::Min(0),
-            Constraint::Length(3),
+            Constraint::Length(3), // header
+            Constraint::Length(3), // context-window gauge strip
+            Constraint::Min(0),    // body
+            Constraint::Length(3), // footer
         ])
         .split(f.area());
 
-    // ── Header: a bordered instrument strip — wordmark/status on the first line, the
-    //    live context-window gauge on the second. Render the block, then its rows. ──
-    let header_block = Block::bordered().border_style(fg(C_BORDER));
-    let header_inner = header_block.inner(outer[0]);
-    f.render_widget(header_block, outer[0]);
-    let header_rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Length(1)])
-        .split(header_inner);
-
+    // ── Header: gradient wordmark + segmented status ──
     let model = s.model.as_deref().unwrap_or("—");
     let status_color = if s.done {
         C_DONE
@@ -852,14 +862,29 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         Span::styled("  │ ", fg(C_RULE)),
         Span::styled(s.status.clone(), bold(status_color)),
     ]);
-    f.render_widget(Paragraph::new(Line::from(hspans)), header_rows[0]);
-    render_context(f, header_rows[1], s);
+    f.render_widget(
+        Paragraph::new(Line::from(hspans)).block(Block::bordered().border_style(fg(C_BORDER))),
+        outer[0],
+    );
+
+    // ── Context-window gauge: its own padded strip, titled with the model it tracks
+    //    so the bar reads as "this model's window" and has room to breathe. ──
+    let ctx_model = short_model(s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—"));
+    let ctx_block = Block::bordered()
+        .title(Line::from(vec![
+            Span::styled(" context ", bold(C_AGENT)),
+            Span::styled(format!("· {ctx_model} "), fg(C_MUTE)),
+        ]))
+        .border_style(fg(C_BORDER));
+    let ctx_inner = ctx_block.inner(outer[1]).inner(Margin::new(1, 0));
+    f.render_widget(ctx_block, outer[1]);
+    render_context(f, ctx_inner, s);
 
     // ── Body: phases / ledger (left) | agent stream (right) ──
     let body = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
-        .split(outer[1]);
+        .split(outer[2]);
 
     let left = Layout::default()
         .direction(Direction::Vertical)
@@ -945,14 +970,14 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     };
     f.render_widget(
         Paragraph::new(footer).block(Block::bordered().border_style(fg(C_BORDER))),
-        outer[2],
+        outer[3],
     );
 
     // ── Effects: drawn last, over the rendered widgets ──
     for anim in &mut s.anims {
         let area = match anim.target {
             FxTarget::Header => outer[0],
-            FxTarget::Context => header_rows[1],
+            FxTarget::Context => outer[1],
             FxTarget::Stream => body[1],
             FxTarget::Full => f.area(),
         };
@@ -1070,6 +1095,21 @@ mod tests {
         assert_eq!(ctx_color(0.0), Color::Rgb(74, 222, 128)); // green when near-empty
         assert_eq!(ctx_color(CTX_WARN), Color::Rgb(251, 191, 36)); // amber at the warn line
         assert_eq!(ctx_color(1.0), Color::Rgb(248, 113, 113)); // red when full
+    }
+
+    #[test]
+    fn short_model_strips_config_and_caps() {
+        // cursor packs config into the id — the gauge title shows just the bare name.
+        assert_eq!(
+            short_model("claude-sonnet-4-6[thinking=true,context=200k,effort=medium]"),
+            "claude-sonnet-4-6"
+        );
+        // a short id passes through untouched.
+        assert_eq!(short_model("opus"), "opus");
+        // a pathologically long bare id is capped with an ellipsis.
+        let out = short_model(&"a".repeat(40));
+        assert!(out.chars().count() <= 28);
+        assert!(out.ends_with('…'));
     }
 
     #[test]
@@ -1219,8 +1259,8 @@ mod tests {
             "judge",
             "wire the gate",
             "The gate oracle must compare",
-            "ctx", // the live context-window gauge label
-            "62%", // 124k / 200k of the window, rendered in the gauge stats
+            "context", // the live context-window gauge panel title
+            "62%",     // 124k / 200k of the window, rendered in the gauge stats
         ] {
             assert!(frame.contains(needle), "frame missing {needle:?}\n{frame}");
         }
