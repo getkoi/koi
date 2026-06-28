@@ -177,7 +177,8 @@ driver expects this shape:
 ├── config.yml          # driver settings: agent, model, effort, flow, permission (junji init writes this)
 ├── anubis.yml          # anubis-flow tuning, only when flow: anubis (junji init writes this)
 ├── gate.sh             # the verification gate — exit 0 ⇒ phase passed (you write this)
-└── ledger.jsonl        # the run ledger — the driver appends here (auto-created)
+├── ledger.jsonl        # the run ledger — the driver appends here (auto-created)
+└── RECOVERY.md         # recovery-mode notes — append-only, written only if recovery fires (auto-created)
 ```
 
 ### `junji init` — configure a new project
@@ -199,7 +200,9 @@ junji init --agent cursor --flow single-turn   # or pre-set any field with a fla
 
 `init` writes **only driver-owned files** — it never lays the markdown skeleton
 (that's `/junji begin`, which also surveys the repo) and never overwrites a
-`CONTEXT.md` you've filled in or a live `WORKLOG.md`. Re-running on an existing
+`CONTEXT.md` you've filled in or a live `WORKLOG.md`. It also appends a
+marker-guarded block to the repo-root `.gitignore` for coding-agent tool noise
+(`.cursor/`, `.DS_Store`) — non-destructive and idempotent. Re-running on an existing
 project is a **reconfigure**: it loads the current `config.yml` as the wizard's
 defaults and rewrites only the config. Run it inside a git repo — `.junji/` is
 committed durable memory.
@@ -320,6 +323,49 @@ check above is unchanged. Tune it in `.junji/anubis.yml` (`max_iters`, `judge`,
 junji run --flow anubis --anubis-max-iters 3
 ```
 
+### Recovery — a last look before halt
+
+A *remediable* post-phase halt — a deliverable left uncommitted, or an anubis Build
+that ran out of budget — can be resolved by **one bounded, re-verified agent turn**
+instead of stopping for you
+([ADR-0010](./adr/0010-recovery-last-look-before-halt.md)). It never relaxes the
+contract: only the gate + git say "done."
+
+- **repair** (on by default) — the gate is **green** but the work wasn't committed
+  (marked `✅` with no commit, or a dirty tree). A scoped turn commits it, then the
+  contract is re-verified on disk. This used to halt as "marked done but produced no
+  commit."
+- **triage** (opt-in) — the anubis Build **didn't converge**. A read-only turn reads
+  `FEEDBACK.md` and grants **one** more steered anubis run, or halts with a
+  diagnosis. It never writes `FEEDBACK.md` and never declares done.
+
+Both are conservative and bounded by `max_grants` (default 1). Each leaves an
+append-only `RECOVERY.md` note and a ledger row; `consolidate` removes it with the
+rest of `.junji/`. Tune in a `recovery:` block in `config.yml` (`recovery.repair:
+false` restores the old unconditional halt):
+
+```yaml
+recovery:
+  repair: true      # commit a left-behind deliverable when the gate is green (default on)
+  triage: false     # grant one steered anubis re-run on non-convergence (opt-in)
+  model:            # opaque pass-through; omitted ⇒ reuse the phase model
+  max_grants: 1     # hard cap on recovery turns per phase
+```
+
+#### Cost ceiling (`--max-cost` / `--max-tokens`)
+
+A run-wide budget guard — a per-run launch choice, not config. Before each phase's
+turn the driver sums the ledger and halts pre-turn once spend reaches the ceiling:
+
+```bash
+junji run --max-cost 5.00        # halt before the next turn once the run has spent ≥ $5.00
+junji run --max-tokens 2000000   # the fallback meter when the agent doesn't report cost
+```
+
+Cost is the preferred meter (precise, agent-reported); tokens are the fallback. Both
+unset ⇒ unbounded. The halt reads `cost ceiling reached — the run has spent $X, at or
+above the --max-cost $Y ceiling …` — raise the flag (or omit it) to continue.
+
 ---
 
 ## Permissions
@@ -370,10 +416,12 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 | `spawning claude adapter…` / `spawning cursor-agent…` | the agent or Node isn't on PATH | install the agent (e.g. `cursor-agent`) or Node; re-run `doctor` |
 | halts immediately, agent "reported an error" | not logged in (`--auth-policy fail`) | `claude auth login`; confirm with `doctor --probe` |
 | every phase halts **gate red** | `gate.sh` missing (fails closed) or genuinely failing | add/fix `gate.sh`; run it by hand to see why |
-| `marked done but produced no commit` | agent edited but didn't commit | the phase playbook (`HOW-WE-WORK.md`) must tell the agent to commit |
+| `marked done but produced no commit` | agent edited but didn't commit | with the gate green, repair (default on) commits it automatically — you see this halt only if `recovery.repair: false` or the gate is red; then the phase playbook (`HOW-WE-WORK.md`) must commit, or fix the gate |
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
 | halts at a 🔒 phase | gated — won't auto-run unattended | review it, then relaunch with `--allow-gated` to proceed through gated phases |
 | `doctor` says working folder not found | no `.junji/` here — wrong dir, or not scaffolded | run from your repo root, or `junji init` then `/junji begin` |
+| halts `cost ceiling reached` / `token ceiling reached` | the run hit `--max-cost` / `--max-tokens` | expected — raise the flag (or omit it) to continue |
+| `triage halted …` / `triage could not resolve …` | triage (opt-in) couldn't steer anubis to green | read the diagnosis in `RECOVERY.md`; fix the phase plan or gate, then re-run |
 
 When in doubt, run `doctor` (add `--probe`) — it turns most of the above into a
 single actionable line.
