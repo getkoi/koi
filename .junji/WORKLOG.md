@@ -58,6 +58,18 @@ fresh window inherits._
   ---`; `ensure_gitignore` is idempotent on it. The init `opts()` test helper now defaults `repo` to the
   temp working folder (was `"."`, which would write into the real cwd) — mirror that in any new init/main
   test (relevant to P4's `--max-cost`/`--max-tokens`). P6 docs must mention the `.gitignore`.
+- **Cost ceiling wired (P4) — P5 triage must honor it too:** pure free fn `cost_ceiling_halt(&[RunRecord],
+  Option<f64>, Option<u64>) -> Option<String>` in `supervisor.rs` (parallel to `missing_gate_halt`); sums
+  ledger `cost_usd`/`tokens` (**recovery rows count**), halts on `spent >= limit`. **Cost is the preferred
+  meter; tokens the fallback** (approximate — the sum of each session's `usage_update.used`; cost is precise).
+  Both unset ⇒ unbounded. `step_once` reads the ledger and checks it **pre-turn** (after `missing_gate_halt`,
+  before `head_before`), so enforcement is at **phase boundaries**: a turn can overshoot by one and the *next*
+  pre-turn check halts (the `max_grants` cap is the within-phase floor). Flags `--max-cost`/`--max-tokens` on
+  `RunArgs → Overrides → RunConfig` are **per-run launch choices, never `config.yml`** (`doctor` passes
+  `None`). **P5:** the granted triage re-run runs *inside* a `step_once` (the anubis `BuildHalted` path), past
+  the pre-turn gate — so triage must call `cost_ceiling_halt` itself before granting (CONTEXT: "never exceeds
+  `max_grants` or the cost ceiling"). **P6:** docs gain the two flags + the new "cost/token ceiling reached"
+  halt condition.
 - **`FEEDBACK.md` is anubis's sole writer** — triage must feed the re-run through an anubis *guide*, never by
   writing `FEEDBACK.md`.
 - **Standing overrides are defaults** (branch `feat/recovery`, commit-don't-push) — confirm with the human
@@ -97,11 +109,12 @@ tests). → `phases/phase-02-recovery-substrate.md`.
 then advances or halts. `is_driver_audit_log` broadened to exclude `RECOVERY.md`. Gate green (67 junji
 tests). → `phases/phase-03-repair-mode.md`.
 
-### ⬜ P4 — Cost ceiling (`--max-cost` / `--max-tokens`)
-Run-wide, optional launch flags; sum cost/tokens across the run (from the ledger) and **pre-turn** halt with a
-note when the next turn would exceed the ceiling; unset = unbounded (the account balance is the bound). Read:
-`main.rs` (flags), `supervisor.rs` (the loop / pre-turn check), `ledger.rs` (cost). Verifiable: a run halts
-pre-turn at the ceiling; unset imposes no limit. depends_on: P0.
+### ✅ P4 — Cost ceiling (`--max-cost` / `--max-tokens`) (2026-06-28)
+Run-wide budget guard. `--max-cost`/`--max-tokens` flow `RunArgs → Overrides → RunConfig` (per-run, never
+config; `doctor` passes `None`). Pure `cost_ceiling_halt(rows, max_cost, max_tokens)` sums every ledger row's
+`cost_usd`/`tokens` (recovery rows included); `step_once` calls it **pre-turn** (right after
+`missing_gate_halt`), halting on `spent >= limit`. Cost preferred, tokens fallback, unset = unbounded. Gate
+green (70 junji tests). → `phases/phase-04-cost-ceiling.md`.
 
 ### ⬜ P5 — Triage mode (opt-in) + surface it
 Wire the anubis `BuildHalted` path → triage: a recovery turn reads `FEEDBACK.md`, emits a diagnosis +
