@@ -15,42 +15,45 @@ fresh window inherits._
 
 - **Cargo workspace lives in `driver/`**, not the repo root — `.junji/gate.sh` `cd`s into it. The `.junji/`
   working folder sits at the repo root (`/Users/matheusps/wpc/skills`).
-- **Test seam built (P0):** the contract decision is the pure `classify(&ContractFacts) -> Verdict` in
-  `supervisor.rs`; drive `step_once` in tests via the test-only `FakeConnector` (optional
-  `effect: Fn(&Path)` closure to simulate the agent's work on the tree — including committing, now proven by
-  the green-advance test). Reuse both for P3/P5 scenarios. `async-trait` is a junji `[dev-dependency]`.
+- **Test seam (P0):** the contract decision is the pure `classify(&ContractFacts) -> Verdict` in
+  `supervisor.rs`; drive `step_once` in tests via the test-only `FakeConnector` (now a scripted sequence —
+  see the repair entry). `async-trait` is a junji `[dev-dependency]`.
 - **`dirty_paths` runs unconditionally** before `classify` (a benign extra read-only `git status` on halt
   paths) — the `Verdict` is identical to the old short-circuiting sequence.
-- **Dirty-check seam (P1):** the `step_once` dirty filter is now
+- **Dirty-check seam (P1, broadened P3):** the `step_once`/repair dirty filter is
   `.filter(|p| !is_driver_audit_log(p, working_folder_rel_to_repo(&cfg).as_deref()))` — `is_driver_audit_log`
-  is **pure** (a `.jsonl` directly inside the working folder). The contract `Verdict {Advanced, Retry, Halt}`
-  is **unchanged** (P2 added a *separate* `recovery::Recoverability {Remediable, Terminal}`, not a reshape);
-  P3's repair re-verify reuses this same dirty exclusion so the driver's own logs never block a recovered
-  commit.
-- **Recovery substrate landed inert (P2)** — the vocabulary P3/P5 wire, no behavior:
-  - **Types:** `domain::RecoveryMode {Repair,Triage}` (`Copy`, `as_str()`); `domain::RecoveryMarker {mode,
-    outcome}` on `RunRecord.recovery: Option<_>` (serde `default` + `skip_serializing_if` → non-recovery rows
-    serialize unchanged, legacy rows parse); `recovery::Recoverability {Remediable(RecoveryMode), Terminal}`
-    (classification of a would-be halt — a NEW type, **not** the contract `Verdict`); `recovery::RecoveryNote
-    {phase, mode, decision, why, pointer}` + `recovery::append_note(path, &note)` (append-only `RECOVERY.md`,
-    header-once, dependency-free; **timestamp-free** — the ledger marker carries the time).
-  - **Config:** `RunConfig.recovery: RecoveryConfig {repair:bool, triage:bool, model:Option<String>,
-    max_grants:u32}`; `Default` = repair-on / triage-off / max_grants-1; `model` `None ⇒ reuse phase model`
-    (opaque, mirrors `AnubisConfig::judge_model`). File form `RecoveryFileConfig` (`deny_unknown_fields`) on
-    `ProjectConfig`, resolved per-field in `config::resolve`.
-  - **Event:** `SupervisorEvent::Recovering {phase, mode}` — consumer arms exist in `main.rs`/`tui.rs`, **not
-    emitted** in P2 (the `tui.rs` `match &ev` already had a `_ => {}`, so only the second match + headless
-    printer needed arms).
-- **`#[allow(dead_code)]` discipline (P2):** junji is a **binary** crate → unused `pub` items fail
-  `clippy -D warnings`. Inert items carry documented allows at **four** spots: the `recovery` module
-  (module-level `#![allow]`), `config::RecoveryConfig` (struct), `RunConfig.recovery` (**field** — the struct
-  allow does NOT cover the holding field; clippy notes derived `Clone`/`Debug` don't count as reads), and the
-  `Recovering` **variant**. `domain.rs` needs none (round-trips through the live ledger). **P3/P5 remove each
-  allow as that item goes live** (clippy won't flag a now-needless allow, but tidy it).
-- **Deferred from P2 → P3:** `RunConfig::recovery_path()` (`working_folder/RECOVERY.md`) — would have been
-  dead in P2, so the writer test joins the path inline. P3 adds it, maps `classify`'s `Halt` + facts →
-  `Recoverability`, spawns the repair turn, persists a `RecoveryMarker` (replace the `recovery: None` in
-  `Supervisor::append_ledger`) + a `RecoveryNote`, and emits `Recovering`.
+  is **pure**: a `.jsonl` **or `RECOVERY.md`** directly inside the working folder. The contract `Verdict
+  {Advanced, Retry, Halt}` is **unchanged** (recovery added a *separate* `recovery::Recoverability`).
+- **Recovery types & config (P2):** `domain::RecoveryMode {Repair,Triage}` (`Copy`, `as_str()`);
+  `domain::RecoveryMarker {mode, outcome}` on `RunRecord.recovery: Option<_>` (serde `default` +
+  `skip_serializing_if` → non-recovery rows unchanged); `recovery::RecoveryNote {phase, mode, decision, why,
+  pointer}` + `append_note` (append-only `RECOVERY.md`, header-once, **timestamp-free** — the ledger marker
+  carries time); `recovery::Recoverability {Remediable(RecoveryMode), Terminal}` — still **unused** (P5 folds
+  repair+triage into it). Config: `RunConfig.recovery: RecoveryConfig {repair, triage, model:Option,
+  max_grants}` (`Default` repair-on/triage-off/max_grants-1; `model None ⇒ reuse phase model`, opaque);
+  `RecoveryFileConfig` (`deny_unknown_fields`); `RunConfig::recovery_path()` → `.junji/RECOVERY.md`.
+- **Repair wired (P3) — P5 mirrors this shape for triage:** `step_once`'s `Halt` arm → `Supervisor::repair`
+  when `recovery.repair && recovery::repairable(facts)` (= `gate.passed && advanced && (!commit_made ||
+  !dirty.is_empty())`). Loop `1..=max_grants`: emit `Recovering` → `run_recovery_turn` (scoped
+  `repair_prompt`; **captures `AgentText`**; model = `recovery.model` over phase model; `ApproveAll`) →
+  `sessions::record(role "recovery")` → re-verify on disk (HEAD vs the **phase's** `head_before`; reuse
+  `classify`) → persist `build_repair_note` (`parse_emitted` JSON, fact fallback) via `append_note` +
+  `append_recovery_ledger_row` (a **separate** ledger row carrying `RecoveryMarker`) → `Advanced` or
+  loop/`Halt`.
+- **`RECOVERY.md` excluded from the clean-tree check (P3):** the driver-owned audit files (`ledger.jsonl`,
+  `sessions.jsonl`, `RECOVERY.md`) all rely on the agent's `git add -A` to become tracked, then
+  `consolidate`'s `git rm -r .junji/` removes them — so persisting a note never dirties a re-verify.
+- **Default-behavior change (P3) — flag for P6 / ADR Consequences:** repair-on-by-default turns the old
+  terminal halt "marked ✅ + no commit, green gate" into a *repairable* case (it's in the remediable set), so
+  `step_once` attempts repair there now. `recovery.repair=false` restores the old halt (the P0 no-commit test
+  pins this with the flag off).
+- **`FakeConnector` is a scripted sequence (P3):** `FakeConnector::scripted(vec![TurnBehavior::effect(..)
+  .with_text(json), ..])` — behaviors consumed in order, **last repeats**; one `step_once` scripts the phase
+  turn then the recovery turn(s). `noop`/`with_effect` = a single repeated behavior (P0/P1 unchanged). **P5
+  triage tests reuse this** (script a Build-halt turn then a triage turn).
+- **`#[allow(dead_code)]` now: just two (P3 tightened from four).** `recovery::Recoverability` (item-level)
+  and `RecoveryConfig.triage` (field-level) — **both go live in P5 (triage); drop them then.** junji is a
+  binary crate, so unused `pub` items fail `clippy -D warnings`; derived `Clone`/`Debug` don't count as reads.
 - **`init` writes a repo-root `.gitignore` (P1):** marker line `# --- junji: coding-agent & tool droppings
   ---`; `ensure_gitignore` is idempotent on it. The init `opts()` test helper now defaults `repo` to the
   temp working folder (was `"."`, which would write into the real cwd) — mirror that in any new init/main
@@ -86,13 +89,13 @@ Terminal}`, `RecoveryNote`, append-only `RECOVERY.md` writer); the `recovery:` c
 repair-on/triage-off/max_grants-1, opaque `model`); `SupervisorEvent::Recovering`. Gate green (62 junji
 tests). → `phases/phase-02-recovery-substrate.md`.
 
-### ⬜ P3 — Repair mode (default-on) + surface it
-Wire `classify → repair`: on a green-gate bookkeeping miss, spawn ONE fresh recovery turn (scoped prompt —
-commit the deliverable / tick ✅; never stage tooling/driver files), re-verify the contract on disk, commit
-via a **new commit** (never `--amend`), honor the count cap, persist the `RECOVERY.md` note + ledger marker,
-and emit/render `Recovering` in the TUI. Read: `supervisor.rs`, `vcs.rs`, `tui.rs`. Verifiable (FakeConnector):
-an uncommitted-deliverable phase recovers and advances; a still-dirty re-verify halts; the cap is respected;
-the note is written. depends_on: P1, P2.
+### ✅ P3 — Repair mode (default-on) + surface it (2026-06-28)
+`step_once`'s `Halt` arm now calls `Supervisor::repair` when `recovery.repair && recovery::repairable(facts)`
+(a green-gate bookkeeping miss): a `1..=max_grants` loop emits `Recovering`, spawns a scoped recovery turn
+(captures `AgentText`; model = `recovery.model` over the phase model), re-verifies on disk (reuses
+`classify`), persists a `RECOVERY.md` note (`parse_emitted`, fact fallback) + a `RecoveryMarker` ledger row,
+then advances or halts. `is_driver_audit_log` broadened to exclude `RECOVERY.md`. Gate green (67 junji
+tests). → `phases/phase-03-repair-mode.md`.
 
 ### ⬜ P4 — Cost ceiling (`--max-cost` / `--max-tokens`)
 Run-wide, optional launch flags; sum cost/tokens across the run (from the ledger) and **pre-turn** halt with a
