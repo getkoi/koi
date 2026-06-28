@@ -12,7 +12,7 @@
 //! runs the agent; git + the gate decide "done".
 
 use crate::config::RunConfig;
-use crate::domain::{Act, RunRecord, SessionRecord};
+use crate::domain::{Act, GateOutcome, RunRecord, SessionRecord};
 use crate::{anubis_flow, gate, ledger, sessions, vcs, worklog};
 use acp_connector::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
 use anyhow::Result;
@@ -93,6 +93,7 @@ pub struct LoopState {
 }
 
 /// Result of one `step_once`.
+#[derive(Debug)]
 pub enum StepResult {
     Advanced(String),
     /// Not marked done, but retryable once in a fresh run.
@@ -105,6 +106,87 @@ pub enum StepResult {
     Complete,
     /// Broken contract or exhausted retry — needs a human.
     Halt(String),
+}
+
+/// The on-disk facts gathered after a phase's turn — the raw material the
+/// contract check reasons over. Pure data: no I/O, no agent, no clock. The
+/// supervisor gathers these (git + worklog + gate), then [`classify`] turns
+/// them into a [`Verdict`]. Keeping the decision pure is what makes the contract
+/// testable without spawning an agent — the seam the recovery work builds on.
+#[derive(Debug)]
+pub struct ContractFacts {
+    pub phase_id: String,
+    /// Phase marked ✅ in the worklog after the turn.
+    pub advanced: bool,
+    /// HEAD advanced — a new commit exists.
+    pub commit_made: bool,
+    /// The gate's verdict for this phase.
+    pub gate: GateOutcome,
+    /// Repo-relative dirty paths, already filtered of driver-owned audit files.
+    pub dirty: Vec<String>,
+    /// This phase already failed to advance once in a prior fresh run (the
+    /// liveness/stall guard's memory).
+    pub already_stalled: bool,
+}
+
+/// The contract verdict for a finished phase — the pure outcome of [`classify`],
+/// which the supervisor maps back to a [`StepResult`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Contract satisfied — the phase is done.
+    Advanced,
+    /// Not marked done on its first run — retry once in a fresh window.
+    Retry,
+    /// Broken contract (or exhausted retry) — halt with this reason.
+    Halt(String),
+}
+
+/// Decide a phase's fate from the on-disk facts — the contract, as a pure
+/// function. The check order is load-bearing and mirrors the historical
+/// sequence: progress (with the one-retry stall guard) → commit → gate → clean
+/// tree. Every non-`Advanced` outcome is a halt or a single retry; nothing here
+/// trusts the agent's self-report.
+pub fn classify(f: &ContractFacts) -> Verdict {
+    if !f.advanced {
+        // Liveness guard: the first miss retries once in a fresh run; a second
+        // consecutive miss on the same phase is a stall.
+        return if f.already_stalled {
+            Verdict::Halt(format!("phase {} made no progress in 2 runs", f.phase_id))
+        } else {
+            Verdict::Retry
+        };
+    }
+    if !f.commit_made {
+        return Verdict::Halt(format!(
+            "phase {} marked done but produced no commit",
+            f.phase_id
+        ));
+    }
+    if !f.gate.passed {
+        let last = f
+            .gate
+            .output_tail
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("");
+        return Verdict::Halt(format!(
+            "gate red after phase {} (exit {:?}): {last}",
+            f.phase_id, f.gate.code
+        ));
+    }
+    if !f.dirty.is_empty() {
+        // The deliverable must be *committed*, not merely present in the working
+        // tree — a commit that omits it still satisfies commit_made and a green
+        // gate (the gate reads the tree).
+        return Verdict::Halt(format!(
+            "phase {} left uncommitted changes ({}) — the work must be committed, \
+             not left in the working tree",
+            f.phase_id,
+            f.dirty.join(", ")
+        ));
+    }
+    Verdict::Advanced
 }
 
 pub struct Supervisor {
@@ -245,62 +327,38 @@ impl Supervisor {
             tokens: summary.tokens,
         });
 
-        if !advanced {
-            // Liveness guard: one retry in a fresh run, then halt.
-            if st.stalled_phase.as_deref() == Some(next.id.as_str()) {
-                return Ok(StepResult::Halt(format!(
-                    "phase {} made no progress in 2 runs",
-                    next.id
-                )));
-            }
-            st.stalled_phase = Some(next.id.clone());
-            let _ = tx.send(SupervisorEvent::Log(format!(
-                "phase {} not marked done; retrying once in a fresh run",
-                next.id
-            )));
-            return Ok(StepResult::Retry);
-        }
-        st.stalled_phase = None;
-
-        if !commit_made {
-            return Ok(StepResult::Halt(format!(
-                "phase {} marked done but produced no commit",
-                next.id
-            )));
-        }
-        if !gate_outcome.passed {
-            let last = gate_outcome
-                .output_tail
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("");
-            return Ok(StepResult::Halt(format!(
-                "gate red after phase {} (exit {:?}): {last}",
-                next.id, gate_outcome.code
-            )));
-        }
-
-        // The deliverable must be *committed*, not merely present in the working
-        // tree — otherwise a commit that omits it still satisfies commit_made and a
-        // green gate (the gate reads the tree). Exclude the driver's own ledger,
-        // which is appended above and is not the agent's to commit.
+        // Gather the dirty tree (excluding the driver's own ledger, appended just
+        // above and not the agent's to commit), then let the pure contract decide.
         let ledger_rel = ledger_rel_to_repo(&self.cfg);
         let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
             .await?
             .into_iter()
             .filter(|p| ledger_rel.as_deref() != Some(p.as_str()))
             .collect();
-        if !dirty.is_empty() {
-            return Ok(StepResult::Halt(format!(
-                "phase {} left uncommitted changes ({}) — the work must be committed, \
-                 not left in the working tree",
-                next.id,
-                dirty.join(", ")
-            )));
-        }
 
-        Ok(StepResult::Advanced(next.id))
+        let facts = ContractFacts {
+            phase_id: next.id.clone(),
+            advanced,
+            commit_made,
+            gate: gate_outcome,
+            dirty,
+            already_stalled: st.stalled_phase.as_deref() == Some(next.id.as_str()),
+        };
+        match classify(&facts) {
+            Verdict::Advanced => {
+                st.stalled_phase = None;
+                Ok(StepResult::Advanced(next.id))
+            }
+            Verdict::Retry => {
+                st.stalled_phase = Some(next.id.clone());
+                let _ = tx.send(SupervisorEvent::Log(format!(
+                    "phase {} not marked done; retrying once in a fresh run",
+                    next.id
+                )));
+                Ok(StepResult::Retry)
+            }
+            Verdict::Halt(reason) => Ok(StepResult::Halt(reason)),
+        }
     }
 
     /// Append one phase's ledger row — the durable audit line (cost, tokens, gate,
@@ -479,7 +537,9 @@ fn ledger_rel_to_repo(cfg: &RunConfig) -> Option<String> {
 mod tests {
     use super::*;
     use acp_connector::PermissionMode;
-    use std::path::PathBuf;
+    use async_trait::async_trait;
+    use std::path::{Path, PathBuf};
+    use std::process::Stdio;
 
     fn cfg_with_working_folder(working_folder: PathBuf) -> RunConfig {
         RunConfig {
@@ -511,5 +571,197 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("gate.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
         assert!(missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf())).is_none());
+    }
+
+    // --- The contract, decided purely: classify() across every branch ---
+
+    fn facts(
+        advanced: bool,
+        commit_made: bool,
+        gate_passed: bool,
+        dirty: &[&str],
+    ) -> ContractFacts {
+        ContractFacts {
+            phase_id: "P0".into(),
+            advanced,
+            commit_made,
+            gate: GateOutcome {
+                passed: gate_passed,
+                code: Some(if gate_passed { 0 } else { 1 }),
+                output_tail: if gate_passed {
+                    String::new()
+                } else {
+                    "boom\n".into()
+                },
+            },
+            dirty: dirty.iter().map(|s| s.to_string()).collect(),
+            already_stalled: false,
+        }
+    }
+
+    #[test]
+    fn classify_advances_on_a_clean_green_contract() {
+        assert_eq!(classify(&facts(true, true, true, &[])), Verdict::Advanced);
+    }
+
+    #[test]
+    fn classify_retries_a_first_miss_then_halts_on_repeat() {
+        let mut f = facts(false, false, true, &[]);
+        assert_eq!(classify(&f), Verdict::Retry);
+        f.already_stalled = true;
+        match classify(&f) {
+            Verdict::Halt(m) => assert!(m.contains("made no progress in 2 runs"), "{m}"),
+            v => panic!("expected stall halt, got {v:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_halts_when_marked_done_without_a_commit() {
+        match classify(&facts(true, false, true, &[])) {
+            Verdict::Halt(m) => assert!(m.contains("produced no commit"), "{m}"),
+            v => panic!("expected no-commit halt, got {v:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_halts_on_a_red_gate_with_the_last_line() {
+        match classify(&facts(true, true, false, &[])) {
+            Verdict::Halt(m) => {
+                assert!(m.contains("gate red after phase P0"), "{m}");
+                assert!(m.contains("boom"), "{m}");
+            }
+            v => panic!("expected gate-red halt, got {v:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_halts_on_a_dirty_tree_listing_the_paths() {
+        match classify(&facts(true, true, true, &["README.md", "src/x.rs"])) {
+            Verdict::Halt(m) => {
+                assert!(m.contains("left uncommitted changes"), "{m}");
+                assert!(m.contains("README.md") && m.contains("src/x.rs"), "{m}");
+            }
+            v => panic!("expected dirty halt, got {v:?}"),
+        }
+    }
+
+    // --- The connector seam: a fake agent drives a whole step_once ---
+
+    type TurnEffect = Box<dyn Fn(&Path) + Send + Sync>;
+
+    /// A connector that runs no real agent: it runs an optional side effect to
+    /// simulate the agent's work on the tree, then returns a canned summary. The
+    /// reusable seam later recovery phases drive their scenarios through.
+    struct FakeConnector {
+        effect: TurnEffect,
+    }
+
+    impl FakeConnector {
+        fn noop() -> Self {
+            Self {
+                effect: Box::new(|_: &Path| {}),
+            }
+        }
+        fn with_effect(effect: impl Fn(&Path) + Send + Sync + 'static) -> Self {
+            Self {
+                effect: Box::new(effect),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl AgentConnector for FakeConnector {
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            _events: UnboundedSender<ProgressEvent>,
+        ) -> Result<TurnSummary> {
+            (self.effect)(&req.repo);
+            Ok(TurnSummary::default())
+        }
+    }
+
+    fn git(repo: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(repo)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?} failed");
+    }
+
+    /// A temp git repo with a committed `.junji/` working folder holding one
+    /// pending phase and a passing gate. Keep the returned TempDir alive.
+    fn setup_repo() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "-q"]);
+        let wf = repo.join(".junji");
+        std::fs::create_dir_all(&wf).unwrap();
+        std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
+        std::fs::write(wf.join("gate.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", "init"]);
+        dir
+    }
+
+    fn cfg_in_repo(repo: &Path) -> RunConfig {
+        RunConfig {
+            repo: repo.to_path_buf(),
+            working_folder: repo.join(".junji"),
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            allow_gated: false,
+            run_once: false,
+            permission: PermissionMode::default(),
+            anubis: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn step_once_drives_through_classify_retry_then_stall() {
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::noop()));
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        // A no-op turn leaves P0 pending → first run retries, second run stalls.
+        assert!(matches!(
+            sup.step_once(&mut st, false, &tx).await.unwrap(),
+            StepResult::Retry
+        ));
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("made no progress in 2 runs"), "{m}"),
+            r => panic!("expected stall halt, got {r:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn step_once_halts_when_the_agent_marks_done_without_committing() {
+        let dir = setup_repo();
+        // The "agent" marks P0 done in the worklog but makes no commit.
+        let sup = Supervisor::new(
+            cfg_in_repo(dir.path()),
+            Box::new(FakeConnector::with_effect(|repo| {
+                let wl = repo.join(".junji/WORKLOG.md");
+                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                std::fs::write(&wl, done).unwrap();
+            })),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("produced no commit"), "{m}"),
+            r => panic!("expected no-commit halt, got {r:?}"),
+        }
     }
 }
