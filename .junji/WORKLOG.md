@@ -28,18 +28,30 @@ fresh window inherits._
   `domain::RecoveryMarker {mode, outcome}` on `RunRecord.recovery: Option<_>` (serde `default` +
   `skip_serializing_if` → non-recovery rows unchanged); `recovery::RecoveryNote {phase, mode, decision, why,
   pointer}` + `append_note` (append-only `RECOVERY.md`, header-once, **timestamp-free** — the ledger marker
-  carries time); `recovery::Recoverability {Remediable(RecoveryMode), Terminal}` — still **unused** (P5 folds
-  repair+triage into it). Config: `RunConfig.recovery: RecoveryConfig {repair, triage, model:Option,
-  max_grants}` (`Default` repair-on/triage-off/max_grants-1; `model None ⇒ reuse phase model`, opaque);
-  `RecoveryFileConfig` (`deny_unknown_fields`); `RunConfig::recovery_path()` → `.junji/RECOVERY.md`.
-- **Repair wired (P3) — P5 mirrors this shape for triage:** `step_once`'s `Halt` arm → `Supervisor::repair`
-  when `recovery.repair && recovery::repairable(facts)` (= `gate.passed && advanced && (!commit_made ||
-  !dirty.is_empty())`). Loop `1..=max_grants`: emit `Recovering` → `run_recovery_turn` (scoped
-  `repair_prompt`; **captures `AgentText`**; model = `recovery.model` over phase model; `ApproveAll`) →
-  `sessions::record(role "recovery")` → re-verify on disk (HEAD vs the **phase's** `head_before`; reuse
-  `classify`) → persist `build_repair_note` (`parse_emitted` JSON, fact fallback) via `append_note` +
-  `append_recovery_ledger_row` (a **separate** ledger row carrying `RecoveryMarker`) → `Advanced` or
-  loop/`Halt`.
+  carries time). Config: `RunConfig.recovery: RecoveryConfig {repair, triage, model:Option, max_grants}`
+  (`Default` repair-on/triage-off/max_grants-1; `model None ⇒ reuse phase model`, opaque); `RecoveryFileConfig`
+  (`deny_unknown_fields`); `RunConfig::recovery_path()` → `.junji/RECOVERY.md`,
+  `RunConfig::feedback_path()` → `.junji/FEEDBACK.md` (P5).
+- **Repair wired (P3):** `step_once`'s `Halt` arm → `Supervisor::repair` when `recovery.repair &&
+  recovery::repairable(facts)` (= `gate.passed && advanced && (!commit_made || !dirty.is_empty())`). Loop
+  `1..=max_grants`: emit `Recovering` → `run_recovery_turn(repair_prompt, ApproveAll)` (**captures
+  `AgentText`**; model = `recovery.model` over phase model) → `sessions::record(role "recovery")` → re-verify
+  on disk (HEAD vs the **phase's** `head_before`; reuse `classify`) → persist `build_repair_note`
+  (`parse_emitted` JSON, fact fallback) via `append_note` + `append_recovery_ledger_row(.., mode, outcome)` (a
+  **separate** ledger row carrying `RecoveryMarker`) → `Advanced` or loop/`Halt`. `run_recovery_turn(prompt,
+  permission)` and `append_recovery_ledger_row(.., mode, ..)` were generalized in P5 so triage reuses them.
+- **Triage wired (P5) — the anubis twin of repair:** `step_once`'s `BuildHalted` arm (after recording the
+  failed Build's ledger row) → `Supervisor::triage` when `recovery.triage`. Loop `1..=max_grants`: emit
+  `Recovering{Triage}` → `run_recovery_turn(triage_prompt, **ApproveReads**)` (read-only — triage never
+  touches code) → re-check the ceiling (`cost_ceiling_halt`; the grant is past `step_once`'s pre-turn gate) →
+  pure `recovery::triage_step(ceiling, parse_triage(text))` → **Grant** `{guide,diagnosis}` ⇒
+  `anubis_flow::rerun_with_guide` (Build→Seal with the diagnosis as a `anubis::Guide::Inline`) then **re-verify
+  on disk** (`classify`, never anubis's `converged`); **Halt** ⇒ diagnosis to `RECOVERY.md`. Each attempt
+  persists a `## P — triage` note + a `RecoveryMarker{Triage,…}` ledger row (`merge_summaries` folds
+  adjudication + re-run cost). `anubis_flow::run` was split into `run` (Plan) + behavior-preserving
+  `build_and_seal(carried_cost, extra_guides)`; `rerun_with_guide` passes an empty carried summary so no
+  phantom Plan cost is folded. **Conservative**: only an explicit `grant:true` proceeds; decline/unreadable/
+  ceiling all halt-with-diagnosis.
 - **`RECOVERY.md` excluded from the clean-tree check (P3):** the driver-owned audit files (`ledger.jsonl`,
   `sessions.jsonl`, `RECOVERY.md`) all rely on the agent's `git add -A` to become tracked, then
   `consolidate`'s `git rm -r .junji/` removes them — so persisting a note never dirties a re-verify.
@@ -48,12 +60,16 @@ fresh window inherits._
   `step_once` attempts repair there now. `recovery.repair=false` restores the old halt (the P0 no-commit test
   pins this with the flag off).
 - **`FakeConnector` is a scripted sequence (P3):** `FakeConnector::scripted(vec![TurnBehavior::effect(..)
-  .with_text(json), ..])` — behaviors consumed in order, **last repeats**; one `step_once` scripts the phase
-  turn then the recovery turn(s). `noop`/`with_effect` = a single repeated behavior (P0/P1 unchanged). **P5
-  triage tests reuse this** (script a Build-halt turn then a triage turn).
-- **`#[allow(dead_code)]` now: just two (P3 tightened from four).** `recovery::Recoverability` (item-level)
-  and `RecoveryConfig.triage` (field-level) — **both go live in P5 (triage); drop them then.** junji is a
-  binary crate, so unused `pub` items fail `clippy -D warnings`; derived `Clone`/`Debug` don't count as reads.
+  .with_text(json), ..])` — behaviors consumed in order, **last repeats**. `noop`/`with_effect` = a single
+  repeated behavior (P0/P1 unchanged). **P5's triage tests drive the full anubis flow through it** —
+  Plan→Build→triage→re-run→Seal, the anubis flow's *first* end-to-end coverage; a `#!/usr/bin/env bash\ntest
+  -f marker` gate flips red→green to exercise steered convergence (`setup_anubis_repo` + `anubis_cfg` helpers).
+- **`#[allow(dead_code)]`: none remain (P5).** P3 tightened four→two; P5 cleared both — `Recoverability` was
+  **removed** (unused scaffolding the ADR never committed to; repair's bool predicate + triage's flag + the
+  `BuildHalted` branch cover classification), `RecoveryConfig.triage` went live, and the stale allow on
+  `SupervisorEvent::Recovering` was dropped (repair has constructed it since P3). _(Still true for any future
+  inert item: junji is a binary crate, so unused `pub` items fail `clippy -D warnings`; derived
+  `Clone`/`Debug` don't count as reads.)_
 - **`init` writes a repo-root `.gitignore` (P1):** marker line `# --- junji: coding-agent & tool droppings
   ---`; `ensure_gitignore` is idempotent on it. The init `opts()` test helper now defaults `repo` to the
   temp working folder (was `"."`, which would write into the real cwd) — mirror that in any new init/main
@@ -66,12 +82,20 @@ fresh window inherits._
   before `head_before`), so enforcement is at **phase boundaries**: a turn can overshoot by one and the *next*
   pre-turn check halts (the `max_grants` cap is the within-phase floor). Flags `--max-cost`/`--max-tokens` on
   `RunArgs → Overrides → RunConfig` are **per-run launch choices, never `config.yml`** (`doctor` passes
-  `None`). **P5:** the granted triage re-run runs *inside* a `step_once` (the anubis `BuildHalted` path), past
-  the pre-turn gate — so triage must call `cost_ceiling_halt` itself before granting (CONTEXT: "never exceeds
-  `max_grants` or the cost ceiling"). **P6:** docs gain the two flags + the new "cost/token ceiling reached"
-  halt condition.
-- **`FEEDBACK.md` is anubis's sole writer** — triage must feed the re-run through an anubis *guide*, never by
-  writing `FEEDBACK.md`.
+  `None`). Triage (P5) re-checks `cost_ceiling_halt` itself before each grant (the grant is past `step_once`'s
+  pre-turn gate); `triage_step` makes a reached ceiling override a grant.
+- **`FEEDBACK.md` is anubis's sole writer (honored):** triage injects its diagnosis as an
+  `anubis::Guide::Inline` (no file written) and persists only to `RECOVERY.md` — it never writes `FEEDBACK.md`.
+- **P6 (docs in lockstep) — the as-built deltas to reflect:** (1) **recovery exists** — two modes: *repair*
+  (default-on, green-gate bookkeeping miss) and *triage* (opt-in, anubis non-converged); the `recovery:`
+  config block (`repair`/`triage`/`model`/`max_grants`) + the `--max-cost`/`--max-tokens` launch flags; (2)
+  **new halt reasons** for `autonomous-driver.md`: "cost/token ceiling reached" (pre-turn) and triage's
+  "halted — declined" / "could not resolve after N grant(s)"; (3) **working-folder list** (`SKILL.md`) gains
+  `RECOVERY.md` (driver-owned, append-only, removed by `consolidate`) — and `FEEDBACK.md` under the anubis
+  flow; (4) the **default-behavior change** (marked-✅-no-commit + green gate is now *repairable*, not an
+  instant halt; `recovery.repair=false` restores the old halt); (5) the **`.gitignore`** `init` writes (P1).
+  Targets: `skills/junji/references/autonomous-driver.md`, `skills/junji/SKILL.md`, `driver/README.md`,
+  `driver/docs/USAGE.md`, config reference. (ADR-0010 itself is finalized by `consolidate`, not P6.)
 - **Standing overrides are defaults** (branch `feat/recovery`, commit-don't-push) — confirm with the human
   before an unattended run if push behavior matters.
 
@@ -116,14 +140,14 @@ config; `doctor` passes `None`). Pure `cost_ceiling_halt(rows, max_cost, max_tok
 `missing_gate_halt`), halting on `spent >= limit`. Cost preferred, tokens fallback, unset = unbounded. Gate
 green (70 junji tests). → `phases/phase-04-cost-ceiling.md`.
 
-### ⬜ P5 — Triage mode (opt-in) + surface it
-Wire the anubis `BuildHalted` path → triage: a recovery turn reads `FEEDBACK.md`, emits a diagnosis +
-decision; on concrete convergence evidence grant ONE more bounded anubis run with the diagnosis injected as an
-anubis **guide** (re-enter Build, decrement `max_grants`), else halt **with the diagnosis** written to
-`RECOVERY.md`. Conservative by default; never writes `FEEDBACK.md`; never exceeds `max_grants` or the cost
-ceiling; never declares done. Read: `anubis_flow.rs` (`BuildHalted` ~158–177), `crates/anubis` (guides,
-`Verdict`), `supervisor.rs`. Verifiable (FakeConnector + simulated non-converge): one steered re-run or a
-diagnosed halt; cap + ceiling enforced. depends_on: P2, P3, P4.
+### ✅ P5 — Triage mode (opt-in) + surface it (2026-06-28)
+`step_once`'s `BuildHalted` arm now calls `Supervisor::triage` when `recovery.triage` is on: a
+`1..=max_grants` loop runs a **read-only** adjudication turn (reads `FEEDBACK.md`, emits
+`{grant,diagnosis,guide}`), re-checks the cost ceiling, then conservatively (`recovery::triage_step`) either
+**grants** one bounded re-run (`anubis_flow::rerun_with_guide` — Build→Seal steered by a `Guide::Inline`,
+re-verified on disk by `classify`, never trusting `converged`) or **halts** with the diagnosis in
+`RECOVERY.md`. `anubis_flow::run` split into Plan + behavior-preserving `build_and_seal`. `Recoverability`
+removed; all `#[allow(dead_code)]` gone. Gate green (75 junji tests). → `phases/phase-05-triage-mode.md`.
 
 ### ⬜ P6 — Docs in lockstep
 Update the prose ADR-0010 lists: `skills/junji/references/autonomous-driver.md` (halt conditions + recovery),
