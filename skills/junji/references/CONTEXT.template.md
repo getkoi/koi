@@ -10,6 +10,23 @@
 knows what it's working on without opening anything else. The full story (problem, approach, reasoning,
 success criteria) lives in `PLAN.md`; this is just the at-a-glance.>
 
+## Language
+
+The project's **ubiquitous language** — the few terms whose precise meaning the work hinges on, inferred from
+this repo and sharpened during grilling. A glossary, **not** a spec: devoid of implementation detail. `begin`
+pre-lists the raw candidate names it reads off the code (marked as guesses); `plan`/`grill` canonicalize each
+— pick the term, define it, list the aliases to avoid so the vocabulary never drifts. Keep this distinct from
+**Locked decisions** below: this section names *terms*, that one records *choices*.
+
+**<Canonical term>**:
+<One or two lines in the project's real domain terms — and, where it matters, how it differs from a
+neighbouring term.>
+_Avoid_: <the tempting-but-wrong synonyms this term replaces>
+
+**<Canonical term>**:
+<Definition.>
+_Avoid_: <aliases>
+
 ## Locked decisions
 
 The settled choices from grilling, in **binding fact-form** — each a decision later phases must not

@@ -155,8 +155,8 @@ promotes the load-bearing facts into `CONTEXT.md`, including the single most imp
 
 The same relentless interview `plan` runs, available any time the plan feels soft or terms are fuzzy. It
 asks **one question at a time**, recommends an answer for each, and explores the code instead of asking when
-it can. New decisions land in PLAN (rationale) and CONTEXT (binding fact) immediately. *(Inspired by the
-`grill-with-docs` skill.)*
+it can. New terms land in CONTEXT › Language (the glossary), and new decisions in PLAN (rationale) and
+CONTEXT (binding fact), immediately. *(junji's own grill-with-docs method — `references/grilling.md`.)*
 
 ### `refine` — break the plan into phases
 

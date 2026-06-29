@@ -1,5 +1,5 @@
-//! The supervisor — the §9 control loop, factored so both the headless runner
-//! and the TUI drive the same per-phase logic (`step_once`).
+//! The supervisor — junji's autonomous-driver control loop, factored so both the
+//! headless runner and the TUI drive the same per-phase logic (`step_once`).
 //!
 //! `step_once` runs exactly one pending phase and verifies the on-disk contract
 //! (phase ✅ + new commit + gate green + a clean tree). The run is autonomous: `run` (headless)

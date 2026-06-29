@@ -19,7 +19,7 @@ license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Junji execution
@@ -110,6 +110,9 @@ facts; it does not decide. It is **idempotent**: safe whether `.junji/` is missi
 3. **Survey the repo and fill only the *observable* `CONTEXT.md` sections** — facts you can read off the
    codebase without choosing a strategy. Leave every `<…>` that encodes a *decision* for `plan`:
    - **What this is** — a one-line orientation (name, language, what the repo appears to do).
+   - **Language** — pre-list the raw candidate terms you read off the code (core entities, types, recurring
+     names), **marked as guesses**. Don't canonicalize — picking the term, writing `_Avoid_` aliases, and
+     resolving conflicts is grilling's job (`plan`/`grill`).
    - **File map** — the source dirs/files that exist and the obvious boundaries; mark anything that's a guess.
    - **Toolchain** — the detected build / test / lint commands (raw material `plan` shapes into the bar — do
      *not* set the bar here).
@@ -134,8 +137,9 @@ pass. **This is where the load-bearing decisions are made.** Writes `PLAN.md` an
    Form a position *before* grilling it.
 3. **Grill.** Stress-test scope, terminology, and approach against the actual domain — challenge each choice
    ("why this, not that?"), surface hidden assumptions, sharpen vague terms into the codebase's real
-   vocabulary. Run the `grill` verb's method inline (or invoke a `grill-with-docs` skill if the repo has
-   one). The output of grilling is the set of **locked decisions**.
+   vocabulary. Run junji's own grilling method inline — **`references/grilling.md`** (the `grill` verb runs
+   the same method standalone). The output is the set of **locked decisions** plus a sharpened
+   **`CONTEXT.md › Language`** glossary.
 4. **Define the verification bar (do this carefully — it is load-bearing).** Decide the objective,
    automatable gate that proves a phase is correct (see CONTEXT template › Verification bar). It must be
    commands that exit 0, never a judgment call. Strongly prefer a **differential or golden-output oracle**
@@ -151,8 +155,10 @@ pass. **This is where the load-bearing decisions are made.** Writes `PLAN.md` an
 6. **Write `PLAN.md`** from `references/PLAN.template.md`: problem/request, chosen approach, reasoning &
    alternatives, key decisions **with rationale**, success criteria. This is the human north-star.
 7. **Promote into `CONTEXT.md`, and materialize the gate.** Fill the skeleton `begin` left: the one-line
-   orientation, locked decisions (terse fact-form), verification bar, file map, deliverable spec model,
-   standing overrides, code style. CONTEXT is now self-sufficient for execution — a `next` window never needs
+   orientation, the **Language** glossary (canonicalize begin's raw candidate terms — pick each canonical
+   term, add `_Avoid_` aliases, resolve conflicts), locked decisions (terse fact-form), verification bar,
+   file map, deliverable spec model, standing overrides, code style. CONTEXT is now self-sufficient for
+   execution — a `next` window never needs
    to open `PLAN.md`. Then write the bar in runnable form to `.junji/gate.sh` from
    `references/gate.template.sh` — replace each `<placeholder>` with the real command (`exit 0 ⇒ pass`) and
    `chmod +x` it. **`CONTEXT.md › Verification bar` and `gate.sh` must stay in lockstep** — they are the same
@@ -166,15 +172,17 @@ pass. **This is where the load-bearing decisions are made.** Writes `PLAN.md` an
 ## Verb: `grill` — an extra grilling pass on demand
 
 Re-open the plan and sharpen it. Same method `plan` uses in its step 3, runnable standalone whenever the plan
-feels soft, scope is fuzzy, or terminology is drifting. Adapted from the `grill-with-docs` method.
+feels soft, scope is fuzzy, or terminology is drifting. The full method is **`references/grilling.md`** —
+junji's own grill-with-docs (a relentless interview that builds the domain model as it goes).
 
 **Requires `PLAN.md` to exist** — run `plan` first; if it doesn't, say so and stop.
 
 - **Interview one question at a time.** Walk the design tree, resolving dependencies between decisions one by
   one. For each question give your **recommended answer**; wait for the reply before the next.
 - **Explore instead of asking.** If a question can be answered by reading the codebase, read it.
-- **Challenge terminology.** When a term is vague or overloaded, propose the precise canonical one and check
-  it against the code. Sharpen it into the project's real vocabulary.
+- **Build the glossary.** When a term is vague or overloaded, propose the precise canonical one, check it
+  against the code, and write it into `CONTEXT.md › Language` (`**Term**:` / definition / `_Avoid_:` aliases)
+  right then. Terms are the glossary; choices are locked decisions — keep them apart.
 - **Stress-test with scenarios.** Invent concrete edge cases that force precision about the boundaries
   between concepts.
 - **Crystallize as you go.** When a decision settles, write its rationale into `PLAN.md › Key decisions` and

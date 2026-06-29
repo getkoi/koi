@@ -2,8 +2,8 @@
 
 A thin supervisor that runs a [junji](../skills/junji/SKILL.md) project's phases
 through a coding agent and verifies each one **on disk** — never trusting the
-agent's self-report. It is the runnable implementation of §9 of the
-[junji execution framework](../docs/junji-execution-framework.md).
+agent's self-report. It is the runnable implementation of junji's
+[autonomous driver](../skills/junji/references/autonomous-driver.md).
 
 > Lives at the repo root, outside `skills/`, so it is not published as a skill.
 
