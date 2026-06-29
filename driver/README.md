@@ -76,6 +76,37 @@ its own `anubis` binary you can run on **any** repo, junji or not:
 anubis run --repo . --spec task.md --sensor 'bash scripts/golden.sh' --judge --max-iters 3
 ```
 
+## Recovery (a last look before halt)
+
+A *remediable* post-phase halt can be resolved by **one bounded, re-verified agent
+turn** instead of stopping for a human
+([ADR-0010](./docs/adr/0010-recovery-last-look-before-halt.md)). Recovery is
+supervisor-level, orthogonal to the flow, and never relaxes the contract — it may
+extend budget, but **only the gate + git say "done."** Two modes, by gate state:
+
+- **repair** (on by default) — gate **green**, deliverable left uncommitted (marked
+  `✅` with no commit, or a dirty tree): a scoped turn commits it (a new commit,
+  never `--amend`), then the contract is re-verified on disk. This is the halt that
+  used to read "marked done but produced no commit."
+- **triage** (opt-in) — anubis Build **didn't converge**: a read-only turn reads
+  `FEEDBACK.md` and grants **one** more steered anubis run (diagnosis injected as a
+  guide) or halts with a diagnosis. Never writes `FEEDBACK.md`; never declares done.
+
+Both are conservative, bounded by `max_grants` (default 1) and an optional run-wide
+cost ceiling (`--max-cost <usd>` / `--max-tokens <n>`, summed from the ledger and
+checked pre-turn), and leave an append-only `RECOVERY.md` note + a ledger row. Tune
+in a `recovery:` block in `config.yml`:
+
+```yaml
+recovery:
+  repair: true      # commit a left-behind deliverable when the gate is green (default on)
+  triage: false     # grant one steered anubis re-run on non-convergence (opt-in)
+  model:            # opaque pass-through; omitted ⇒ reuse the phase model
+  max_grants: 1     # hard cap on recovery turns per phase
+```
+
+`recovery.repair: false` restores the old unconditional halt.
+
 ## Install
 
 Install the `junji` binary globally — a release build into `~/.cargo/bin`
@@ -160,9 +191,11 @@ default.
 
 **Config (`config.yml`):** `junji init` writes `.junji/config.yml` (`agent`, `model`,
 `effort`, `flow`, `permission`) and, for the anubis flow, `.junji/anubis.yml`
-(`max_iters`, `judge`, `judge_model`, `guides`). `run` and `doctor` read them;
-precedence is **flag > `config.yml` > built-in default**. Per-run choices (`--once`,
-`--headless`, `--allow-gated`) are flags only, never persisted
+(`max_iters`, `judge`, `judge_model`, `guides`). An optional `recovery:` block
+(`repair`, `triage`, `model`, `max_grants` — see "Recovery") tunes the last-look
+behavior. `run` and `doctor` read them; precedence is **flag > `config.yml` >
+built-in default**. Per-run choices (`--once`, `--headless`, `--allow-gated`,
+`--max-cost`, `--max-tokens`) are flags only, never persisted
 ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)).
 
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
@@ -211,5 +244,10 @@ working folder; `doctor` preflights the agent's path and auth.
       [ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md))
 - [x] `native_acp` smoke-validated end-to-end against real `cursor-agent acp` and
       `@agentclientprotocol/claude-agent-acp` (text + stop + session id; cost/tokens for claude)
+- [x] recovery — a last look before halt: **repair** (default-on; commits a left-behind deliverable when the
+      gate is green) + **triage** (opt-in; grants one steered anubis re-run on non-convergence, re-verified on
+      disk, never trusting `converged`); a `recovery:` config block, an append-only `RECOVERY.md`, and a
+      run-wide `--max-cost`/`--max-tokens` cost ceiling checked pre-turn
+      ([ADR-0010](./docs/adr/0010-recovery-last-look-before-halt.md))
 - [ ] full *phase* run (real edits + gate green) on a real junji project — validation, not code
 ```

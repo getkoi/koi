@@ -137,6 +137,18 @@ A phase that two consecutive fresh runs both fail to advance. A stall halts the 
 guard) instead of respawning forever.
 _Avoid_: hang, deadlock, retry-loop
 
+**Recovery**:
+The supervisor's intelligent *last look* before a halt becomes final. On a **remediable** verdict it spawns
+one fresh agent **turn** and re-verifies the **contract** on disk; on a **terminal** verdict it halts. Two
+modes, split by gate state: **repair** (gate green — the turn commits a left-behind deliverable or ticks ✅;
+it acts on the tree) and **triage** (anubis non-converged — the turn reads `FEEDBACK.md` and decides
+extend-vs-halt; it adjudicates continuation and never touches code). Conservative by default: it halts with a
+written diagnosis unless concrete evidence warrants another attempt. Bounded by a **count cap** (default one
+grant) and the run's optional **cost ceiling**; it may extend the budget but **never declares "done"** — only
+the gate does, so the supervisor stays thin and the intelligence stays in the agent.
+_Avoid_: fix-agent (triage fixes nothing), retry (blind; recovery is targeted), self-heal, repair (one of its
+two modes, not the whole concept).
+
 **Theme**:
 The TUI's complete colour palette — `dark` (the default) or `light` — each carrying its own background so the
 cockpit stays legible on any terminal. The `[t]` key cycles the theme registry, cross-fading the whole palette
@@ -163,6 +175,16 @@ _Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the t
   turn opens a fresh session, a phase fans out into many sessions — exactly what the `[w]` sessions view
   shows, grouped under their phase (ADR-0009). Say "turn" for the work, "session" for the ACP identity the
   view and logs record.
+- **"Recovery" vs "Stall"** — a **stall** is a *blind* liveness re-run when a phase makes no progress across
+  two fresh runs; **recovery** is a *targeted* intervention on a *classified* contract violation. Recovery's
+  *repair* mode pre-empts the stall for a green-gate phase that only failed bookkeeping; the stall still owns
+  the no-progress case. Never call a recovery a retry.
+- **"Recovery" vs "anubis loop"** — recovery's *triage* mode sits *above* a loop: it decides whether to grant
+  another bounded run; it is not an **iteration** within one. *Repair* is outside anubis entirely —
+  post-gate-green bookkeeping.
+- **"Recovery" vs "Judge"** — the **judge** vetoes within a single Build **iteration**'s diff; **triage**
+  adjudicates the whole halted loop's outcome, after Build. Both are conservative-only: neither can grant
+  "done".
 
 ## Example dialogue
 

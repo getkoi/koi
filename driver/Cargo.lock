@@ -1175,6 +1175,7 @@ dependencies = [
  "acp-connector",
  "anubis",
  "anyhow",
+ "async-trait",
  "clap",
  "inquire",
  "ratatui",

@@ -28,6 +28,19 @@ pub struct RunConfig {
     pub permission: PermissionMode,
     /// Opt-in 3-act flow (ADR-0006); `None` ⇒ the default single-turn flow.
     pub anubis: Option<AnubisConfig>,
+    /// Recovery settings (ADR-0010) — the intelligent last look before a halt
+    /// becomes final. Always present (resolved from defaults): `repair` ships on,
+    /// `triage` is opt-in.
+    pub recovery: RecoveryConfig,
+    /// Run-wide cost ceiling in US dollars (`--max-cost`); `None` ⇒ unbounded (the
+    /// account balance is the only bound). A per-run launch choice, never config
+    /// (ADR-0010) — checked pre-turn against the ledger's summed `cost_usd`. The
+    /// preferred meter, since it's agent-reported.
+    pub max_cost: Option<f64>,
+    /// Run-wide token ceiling (`--max-tokens`); `None` ⇒ unbounded. The fallback
+    /// meter when the agent doesn't report cost — checked pre-turn against the
+    /// ledger's summed `tokens`.
+    pub max_tokens: Option<u64>,
 }
 
 /// Configuration for the anubis flow (Plan → Build → Seal). The driver-facing
@@ -43,6 +56,34 @@ pub struct AnubisConfig {
     pub judge_model: Option<String>,
     /// Feedforward guide files the coder reads first (besides CONTEXT/HOW-WE-WORK).
     pub guides: Vec<PathBuf>,
+}
+
+/// Resolved recovery settings (ADR-0010). `repair` commits a left-behind deliverable
+/// under a green gate (on by default, wired in P3); `triage` adjudicates one more
+/// bounded anubis run on non-convergence (opt-in, P5). `model` is an opaque
+/// passthrough — `None` ⇒ the recovery turn reuses the phase `model` (the driver
+/// never names or ranks models), mirroring [`AnubisConfig::judge_model`].
+/// `max_grants` is the structural count cap.
+#[derive(Debug, Clone)]
+pub struct RecoveryConfig {
+    pub repair: bool,
+    /// Opt-in (ADR-0010). Gates the triage path in `step_once`'s BuildHalted arm.
+    pub triage: bool,
+    pub model: Option<String>,
+    pub max_grants: u32,
+}
+
+impl Default for RecoveryConfig {
+    fn default() -> Self {
+        // The ADR-0010 rollout defaults — repair on, triage off, one grant. A hand
+        // impl because `repair` must be `true`, not the derived bool default.
+        Self {
+            repair: true,
+            triage: false,
+            model: None,
+            max_grants: 1,
+        }
+    }
 }
 
 impl RunConfig {
@@ -70,6 +111,18 @@ impl RunConfig {
     /// The session log — the per-turn counterpart to the per-phase ledger (ADR-0009).
     pub fn sessions_path(&self) -> PathBuf {
         self.working_folder.join("sessions.jsonl")
+    }
+
+    /// The recovery log (ADR-0010) — driver-owned, append-only prose, one entry per
+    /// recovery event. Excluded from the clean-tree check like the audit logs.
+    pub fn recovery_path(&self) -> PathBuf {
+        self.working_folder.join("RECOVERY.md")
+    }
+
+    /// The anubis feedback thread, in the working folder (`anubis` is its sole
+    /// writer). Triage points its read-only adjudication turn at this path (ADR-0010).
+    pub fn feedback_path(&self) -> PathBuf {
+        self.working_folder.join("FEEDBACK.md")
     }
 
     /// The prompt handed to the agent for "do the next task". Uses an absolute
@@ -131,6 +184,20 @@ pub struct ProjectConfig {
     pub effort: Option<String>,
     pub flow: Option<Flow>,
     pub permission: Option<PermissionChoice>,
+    pub recovery: Option<RecoveryFileConfig>,
+}
+
+/// The `recovery:` block in `config.yml` (ADR-0010) — every field optional, falling
+/// back through [`resolve`] to [`RecoveryConfig::default`]. Recovery is
+/// flow-independent (single-turn phases leave dirty trees too), so it lives in
+/// `config.yml`, never `anubis.yml`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryFileConfig {
+    pub repair: Option<bool>,
+    pub triage: Option<bool>,
+    pub model: Option<String>,
+    pub max_grants: Option<u32>,
 }
 
 /// `.junji/anubis.yml` — the safe anubis tuning surface (ADR-0007). The sensor (the
@@ -184,6 +251,10 @@ pub struct Overrides {
     pub anubis_max_iters: Option<u32>,
     pub allow_gated: bool,
     pub run_once: bool,
+    /// Run-wide cost / token ceilings (`--max-cost` / `--max-tokens`). Per-run
+    /// launch choices, so they live here only — never in the committed file.
+    pub max_cost: Option<f64>,
+    pub max_tokens: Option<u64>,
 }
 
 /// Build a [`RunConfig`] by merging CLI overrides over `config.yml`/`anubis.yml` over
@@ -204,6 +275,16 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
             })
         }
     };
+    // Recovery (ADR-0010): each field from the file over the rollout defaults.
+    // Flow-independent, so it is read regardless of `flow`.
+    let rf = proj.recovery.unwrap_or_default();
+    let rd = RecoveryConfig::default();
+    let recovery = RecoveryConfig {
+        repair: rf.repair.unwrap_or(rd.repair),
+        triage: rf.triage.unwrap_or(rd.triage),
+        model: rf.model,
+        max_grants: rf.max_grants.unwrap_or(rd.max_grants),
+    };
     Ok(RunConfig {
         repo: cli.repo,
         working_folder: cli.working_folder,
@@ -217,6 +298,11 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
             .or(proj.permission.map(Into::into))
             .unwrap_or_default(),
         anubis,
+        recovery,
+        // Per-run launch choices (ADR-0010): straight from the flags, no file
+        // fallback — like `allow_gated` / `run_once`.
+        max_cost: cli.max_cost,
+        max_tokens: cli.max_tokens,
     })
 }
 
@@ -236,6 +322,9 @@ mod tests {
             run_once: false,
             permission: PermissionMode::ApproveAll,
             anubis: None,
+            recovery: RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
         }
     }
 
@@ -245,5 +334,75 @@ mod tests {
         let p = cfg(true).next_task_prompt();
         assert!(p.contains("do the next task"));
         assert!(p.contains("pre-authorized"));
+    }
+
+    // --- The `recovery:` config block (ADR-0010) ---
+
+    fn overrides_in(working_folder: PathBuf) -> Overrides {
+        Overrides {
+            repo: PathBuf::from("."),
+            working_folder,
+            agent: None,
+            model: None,
+            effort: None,
+            flow: None,
+            permission: None,
+            anubis_max_iters: None,
+            allow_gated: false,
+            run_once: false,
+            max_cost: None,
+            max_tokens: None,
+        }
+    }
+
+    #[test]
+    fn recovery_block_parses_every_field() {
+        let proj: ProjectConfig = serde_yaml::from_str(
+            "recovery:\n  repair: false\n  triage: true\n  model: opus\n  max_grants: 2\n",
+        )
+        .unwrap();
+        let r = proj.recovery.expect("a recovery block");
+        assert_eq!(r.repair, Some(false));
+        assert_eq!(r.triage, Some(true));
+        assert_eq!(r.model.as_deref(), Some("opus"));
+        assert_eq!(r.max_grants, Some(2));
+    }
+
+    #[test]
+    fn recovery_block_rejects_an_unknown_field() {
+        // `deny_unknown_fields` catches a typo'd sub-key, matching the strictness of
+        // the other config blocks.
+        let parsed = serde_yaml::from_str::<ProjectConfig>("recovery:\n  bogus: 1\n");
+        assert!(parsed.is_err(), "a typo'd recovery key must be rejected");
+    }
+
+    #[test]
+    fn resolve_defaults_recovery_when_no_config() {
+        // No config.yml ⇒ the rollout defaults: repair on, triage off, one grant.
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert!(cfg.recovery.repair);
+        assert!(!cfg.recovery.triage);
+        assert_eq!(cfg.recovery.max_grants, 1);
+        assert_eq!(cfg.recovery.model, None);
+    }
+
+    #[test]
+    fn resolve_reads_a_partial_recovery_block_and_defaults_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "recovery:\n  triage: true\n  max_grants: 3\n  model: opus\n",
+        )
+        .unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert!(cfg.recovery.repair, "repair defaults on when unspecified");
+        assert!(cfg.recovery.triage, "triage from the file");
+        assert_eq!(cfg.recovery.max_grants, 3, "max_grants from the file");
+        assert_eq!(
+            cfg.recovery.model.as_deref(),
+            Some("opus"),
+            "model is an opaque passthrough"
+        );
     }
 }

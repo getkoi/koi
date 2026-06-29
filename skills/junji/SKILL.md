@@ -53,8 +53,9 @@ spawn a fresh process per phase (see "Autonomous driver" below).
 removes `.junji/`.
 
 The optional `junji` CLI also keeps **driver-owned** files here — `config.yml`/`anubis.yml` (written by
-`junji init`; agent, model, effort, flow, permission) and `ledger.jsonl` (the run audit log). The skill never
-reads or writes those. `gate.sh` is the exception: it is **skill-authored** — `plan` writes it from
+`junji init`; agent, model, effort, flow, permission), `ledger.jsonl` (the run audit log), and, when the
+driver's recovery mode fires, an append-only `RECOVERY.md` (its notes) plus `FEEDBACK.md` (the anubis-flow
+artifact triage reads). The skill never reads or writes those. `gate.sh` is the exception: it is **skill-authored** — `plan` writes it from
 CONTEXT.md › Verification bar (the driver and `next` only *run* it). `consolidate` removes all of these with
 everything else.
 
@@ -291,6 +292,13 @@ it asks the agent for the *planning* steps only (1–3 — write the phase plan,
 self-correction loop converges the *implementation* (steps 4–5) against the gate plus an advisory review
 judge, then it asks the agent for the *completion* steps (6–7 — compact the worklog + commit). The on-disk
 contract is unchanged. See `references/autonomous-driver.md`.
+
+**Optional recovery (a last look before halt).** The driver can intercept a *remediable* halt with one
+bounded, re-verified agent turn instead of stopping for a human: **repair** (on by default) commits a
+left-behind deliverable when the gate is already green; **triage** (opt-in) grants one more steered anubis run
+when the build didn't converge. Recovery extends budget, never grants "done" — the gate and git stay the sole
+arbiter. It is configured in a `recovery:` block and bounded by `max_grants` plus a `--max-cost`/`--max-tokens`
+ceiling. See `references/autonomous-driver.md`.
 
 ## Rules
 

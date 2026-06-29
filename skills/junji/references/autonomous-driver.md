@@ -51,11 +51,17 @@ is the single highest-leverage decision for unattended runs.
 - **Complete:** no `⬜` phases remain → run `consolidate`, exit 0.
 - **Halt for human (not a failure):** the next phase is `🔒 gated` and the run was not pre-authorized
   (`--allow-gated`).
-- **Halt on broken contract:** phase didn't mark itself `✅`; or marked done with no commit; or the gate
-  re-run is red. Never paper over a violated on-disk invariant.
+- **Halt on broken contract:** phase didn't mark itself `✅`; or the gate re-run is red; or the work is left
+  uncommitted / the tree is dirty. Never paper over a violated on-disk invariant. *Exception:* when the gate
+  is **green** but a deliverable was left uncommitted (marked `✅` with no new commit, or a dirty tree),
+  **repair** (see "Recovery", on by default) attempts to commit it first and only halts if the re-verify
+  still fails — set `recovery.repair: false` to restore the unconditional halt.
 - **Liveness guard:** if two consecutive fresh windows fail to advance the *same* phase, halt — don't
   burn tokens respawning a stuck phase.
-- **Budget guard (optional):** sum `total_cost_usd` from each run's JSON output; halt past a ceiling.
+- **Budget guard (cost ceiling):** with `--max-cost <usd>` or `--max-tokens <n>`, the driver sums the ledger
+  **before each phase's turn** and halts pre-turn once spend ≥ the ceiling — `cost ceiling reached — the run
+  has spent $X, at or above the --max-cost $Y ceiling …`. Cost is the preferred meter (precise,
+  agent-reported); tokens are the fallback. Both unset ⇒ unbounded.
 
 Run on the project's dedicated branch (honoring the push policy in `CONTEXT.md › Standing overrides`);
 optionally a git worktree per run for isolation. Keep a **run ledger** (one line per phase: phase id,
@@ -80,3 +86,36 @@ The Rust driver can run each phase as a **3-act flow** (`--flow anubis`) instead
 anubis is a separate, junji-agnostic component (it also runs standalone on any repo); the driver wires the
 phase plan in as its spec and the verification bar in as its authoritative sensor. See the driver's ADR-0006
 and `crates/anubis/CONTEXT.md`.
+
+## Optional: recovery (a last look before halt)
+
+A *remediable* halt — one a careful human would fix in seconds rather than abandon the run over — can instead
+be resolved by **one bounded, re-verified agent turn**. Recovery is supervisor-level and orthogonal to the
+flow; it engages only on the remediable set and never relaxes the contract. Two modes, by gate state:
+
+- **repair** (on by default) — the gate is **green** but a deliverable was left uncommitted (marked `✅` with
+  no new commit, or a dirty tree). A scoped turn commits it (a **new** commit, never `--amend`), then the
+  contract is **re-verified on disk**. This is the case that used to halt as "marked done but produced no
+  commit"; it is now repaired first.
+- **triage** (opt-in) — the anubis Build **didn't converge** (it left `FEEDBACK.md` behind). A **read-only**
+  adjudication turn reads `FEEDBACK.md` and either grants **one** more steered anubis run (the diagnosis
+  injected as an anubis *guide* — triage never writes `FEEDBACK.md`) or halts with a diagnosis. The granted
+  re-run is re-verified by the gate on disk: triage **extends budget, never declares "done."**
+
+Both are conservative (halt-with-diagnosis unless there's concrete convergence evidence), bounded by
+`max_grants` (default 1) and the cost ceiling above, and leave an append-only `RECOVERY.md` note plus a ledger
+row. When triage can't resolve a phase it halts — `triage halted <phase>: <diagnosis>` (it declined to grant)
+or `triage could not resolve <phase> after N grant(s) — halting; the diagnosis is in RECOVERY.md`.
+
+Config — a `recovery:` block in `config.yml` (flow-independent):
+
+```yaml
+recovery:
+  repair: true        # mode 1: commit a left-behind deliverable when the gate is green (default on)
+  triage: false       # mode 2: grant one steered anubis re-run on non-convergence (opt-in)
+  model:              # opaque pass-through; omitted ⇒ reuse the phase model
+  max_grants: 1       # hard cap on recovery turns per phase
+```
+
+`recovery.repair: false` restores the old unconditional halt. The cost ceiling is set per run with
+`--max-cost` / `--max-tokens` (a launch choice, never `config.yml`). See the driver's ADR-0010.

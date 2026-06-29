@@ -182,8 +182,15 @@ pub async fn run(opts: InitOptions) -> Result<()> {
 
     write_config(&working_folder, &resolved)?;
     write_context_stub_if_absent(&working_folder)?;
+    let wrote_gitignore = ensure_gitignore(&opts.repo)?;
 
     report(&working_folder, &resolved);
+    if wrote_gitignore {
+        println!(
+            "  wrote {} (ignore coding-agent / tool droppings)",
+            opts.repo.join(".gitignore").display()
+        );
+    }
     if !is_git_repo(&opts.repo).await {
         println!("  note: not inside a git repo — `.junji/` is committed durable memory; `git init` first");
     }
@@ -494,6 +501,44 @@ fn write_context_stub_if_absent(working_folder: &Path) -> Result<()> {
     std::fs::write(&path, CONTEXT_STUB).with_context(|| format!("writing {}", path.display()))
 }
 
+/// The marker line we grep for to keep [`ensure_gitignore`] idempotent across
+/// reconfigure runs.
+const GITIGNORE_MARKER: &str = "# --- junji: coding-agent & tool droppings ---";
+
+/// The repo-root `.gitignore` block `init` manages: external coding-agent / tool
+/// droppings that would otherwise dirty the working tree and trip junji's
+/// post-phase clean-tree check (the `.cursor/` in the motivating halt). The
+/// driver's own `.junji/*.jsonl` audit logs are deliberately NOT listed — the
+/// supervisor's dirty-check excludes them, and they must stay *tracked* so
+/// `consolidate`'s `git rm -r .junji/` removes them.
+const GITIGNORE_BLOCK: &str = "# --- junji: coding-agent & tool droppings ---
+# Written by `junji init`. These dirty the tree but are never part of a phase's
+# deliverable; leaving them tripped junji's post-phase clean-tree check. Edit freely.
+.cursor/
+.DS_Store
+";
+
+/// Ensure the repo-root `.gitignore` carries our managed block. Non-destructive
+/// (an existing `.gitignore` keeps its entries; we append) and idempotent (the
+/// marker makes a reconfigure re-run a no-op). Returns whether it wrote.
+fn ensure_gitignore(repo: &Path) -> Result<bool> {
+    let path = repo.join(".gitignore");
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    if existing.contains(GITIGNORE_MARKER) {
+        return Ok(false);
+    }
+    let mut out = existing;
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n'); // don't glue our block onto the user's last line
+    }
+    if !out.is_empty() {
+        out.push('\n'); // a blank line separating our block from theirs
+    }
+    out.push_str(GITIGNORE_BLOCK);
+    std::fs::write(&path, &out).with_context(|| format!("writing {}", path.display()))?;
+    Ok(true)
+}
+
 fn report(working_folder: &Path, r: &Resolved) {
     let live = working_folder.join("WORKLOG.md").is_file();
     if live {
@@ -557,8 +602,11 @@ mod tests {
 
     fn opts(working_folder: PathBuf) -> InitOptions {
         InitOptions {
+            // `repo` defaults to the working folder itself so `ensure_gitignore`
+            // writes into the per-test temp dir, never the real cwd. Tests that
+            // exercise the `.gitignore` set `repo` to a proper temp repo.
+            repo: working_folder.clone(),
             working_folder,
-            repo: PathBuf::from("."),
             yes: true, // non-interactive: no prompts in tests
             agent: None,
             model: None,
@@ -683,5 +731,50 @@ mod tests {
         // an unknown configured model falls back to "(agent default)".
         let (_c, start0) = build_model_choices(&menu, Some("haiku"));
         assert_eq!(start0, 0);
+    }
+
+    #[tokio::test]
+    async fn init_writes_a_repo_root_gitignore_for_tool_noise() {
+        let repo = scratch("gi-new");
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        let mut o = opts(repo.join(".junji"));
+        o.repo = repo.clone();
+
+        run(o).await.unwrap();
+
+        let gi = std::fs::read_to_string(repo.join(".gitignore")).unwrap();
+        assert!(
+            gi.contains(".cursor/"),
+            "should ignore cursor droppings: {gi}"
+        );
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn init_gitignore_preserves_existing_and_is_idempotent() {
+        let repo = scratch("gi-idem");
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+
+        // Two runs (init, then a reconfigure) must not duplicate the block.
+        let mut first = opts(repo.join(".junji"));
+        first.repo = repo.clone();
+        run(first).await.unwrap();
+        let mut second = opts(repo.join(".junji"));
+        second.repo = repo.clone();
+        run(second).await.unwrap();
+
+        let gi = std::fs::read_to_string(repo.join(".gitignore")).unwrap();
+        assert!(gi.contains("target/"), "preserves the user's entries: {gi}");
+        assert_eq!(
+            gi.matches(".cursor/").count(),
+            1,
+            "a reconfigure re-run must not duplicate the block: {gi}"
+        );
+
+        let _ = std::fs::remove_dir_all(&repo);
     }
 }

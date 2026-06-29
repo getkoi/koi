@@ -748,6 +748,14 @@ impl UiState {
                     commit: commit_made,
                 });
             }
+            SupervisorEvent::Recovering { phase, mode } => {
+                // Defined in P2, emitted in P3/P5. Minimal render for now — a driver
+                // line; the attributed last-look rendering is P3's "surface it" work.
+                self.push(Entry::Driver(format!(
+                    "↻ recovering {phase} — {} mode",
+                    mode.as_str()
+                )));
+            }
             SupervisorEvent::Halted(r) => {
                 self.running = None;
                 self.pulse = None;
@@ -1807,6 +1815,9 @@ mod tests {
             run_once: false,
             permission: acp_connector::PermissionMode::default(),
             anubis: None,
+            recovery: crate::config::RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
         }
     }
 
@@ -1981,6 +1992,7 @@ mod tests {
             commit_made: advanced,
             head_before: None,
             head_after: None,
+            recovery: None,
             ended_at_unix,
         }
     }
