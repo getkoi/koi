@@ -3,11 +3,12 @@ name: junji
 description: >-
   Junji execution framework for long, multi-session engineering projects (ports, migrations, large
   refactors, greenfield builds): drive a big effort across disposable context windows using an on-disk
-  working folder (.junji/) as durable memory. Six verbs. `begin` scaffolds the working folder
+  working folder (.junji/) as durable memory. Seven verbs. `begin` scaffolds the working folder
   (CONTEXT/HOW-WE-WORK/WORKLOG/phases) and surveys the repo for observable facts — no decisions. `plan` turns a source doc —
   RFC/ADR/PRD/idea — into PLAN.md after a reasoning + grilling pass, and promotes the verification bar and
   locked decisions into CONTEXT.md. `grill` runs an extra standalone grilling pass on demand to sharpen the
-  plan. `refine` decomposes PLAN.md into the ordered phase list (and later re-sizes / splits / merges /
+  plan. `research` does ideation-time web research on an external tool and writes a cited comparison doc to
+  `.junji/researches/` — an on-demand pass like `grill`, no pipeline advance. `refine` decomposes PLAN.md into the ordered phase list (and later re-sizes / splits / merges /
   reorders it) — markdown only, no code. `next` runs ONE full phase end to end (research → write phase plan →
   implement → verify → compact the worklog → commit) — the per-phase loop a human or an autonomous driver
   calls repeatedly. `consolidate` collapses the working folder into one repo-native spec named for what was
@@ -46,6 +47,7 @@ spawn a fresh process per phase (see "Autonomous driver" below).
   HOW-WE-WORK.md   STABLE — the per-phase protocol a fresh window follows (copied verbatim by begin)
   WORKLOG.md       LIVING — Next-action pointer + phase list + status + "Carry-forward decisions"; compacted
   phases/          APPEND — one plan per phase (phase-00-*.md, …), gains an Outcome section on completion
+  researches/      APPEND — one cited tool-comparison per `research` run; findings fold into the spec, raw docs dropped by consolidate
 ```
 
 `.junji/` is **git-committed** durable memory (not scratch) — one junji project per repo, at the fixed path
@@ -76,13 +78,15 @@ Two senses of "compact" — keep them separate:
 
 ## Dispatch
 
-Parse the first argument as the verb: `begin` | `plan` | `grill` | `refine` | `next` | `consolidate`.
+Parse the first argument as the verb: `begin` | `plan` | `grill` | `research` | `refine` | `next` | `consolidate`.
 - No verb and `.junji/` is absent, or holds only an `init` stub (no `WORKLOG.md` yet) → run **`begin`**.
 - No verb but the user said "do the next task" (or similar) → run **`next`**.
 - No verb otherwise → read `WORKLOG.md › Next action` and run (or confirm) the verb it names. That pointer is
   the on-disk source of truth for "what's the next step"; it advances `begin → plan → refine → next … →
   consolidate` as the project moves.
-- Ambiguous → ask which verb in one line, listing the six.
+- Verb `research <question>` (or "research X") → run **`research`** — an on-demand pass; needs `begin` first;
+  it doesn't move the `Next action` pointer.
+- Ambiguous → ask which verb in one line, listing the seven.
 
 The working folder is always `.junji/` at the repo root — one junji project per repo, so there is nothing to
 disambiguate. `begin` may run after an external `junji init` (the CLI writes the driver's `config.yml` and a
@@ -138,8 +142,9 @@ pass. **This is where the load-bearing decisions are made.** Writes `PLAN.md` an
 3. **Grill.** Stress-test scope, terminology, and approach against the actual domain — challenge each choice
    ("why this, not that?"), surface hidden assumptions, sharpen vague terms into the codebase's real
    vocabulary. Run junji's own grilling method inline — **`references/grilling.md`** (the `grill` verb runs
-   the same method standalone). The output is the set of **locked decisions** plus a sharpened
-   **`CONTEXT.md › Language`** glossary.
+   the same method standalone). When an external tool/library comes up and the choice isn't settled, **offer**
+   to `research` it (never auto-run) — its conclusion becomes a locked decision. The output is the set of
+   **locked decisions** plus a sharpened **`CONTEXT.md › Language`** glossary.
 4. **Define the verification bar (do this carefully — it is load-bearing).** Decide the objective,
    automatable gate that proves a phase is correct (see CONTEXT template › Verification bar). It must be
    commands that exit 0, never a judgment call. Strongly prefer a **differential or golden-output oracle**
@@ -185,12 +190,40 @@ junji's own grill-with-docs (a relentless interview that builds the domain model
   right then. Terms are the glossary; choices are locked decisions — keep them apart.
 - **Stress-test with scenarios.** Invent concrete edge cases that force precision about the boundaries
   between concepts.
+- **Offer research, don't assume.** When an external tool/library is mentioned and the decision is open,
+  offer to run `research` on it (the `research` verb) — never auto-fire. Fold the conclusion in as a locked
+  decision.
 - **Crystallize as you go.** When a decision settles, write its rationale into `PLAN.md › Key decisions` and
   promote the binding fact into `CONTEXT.md › Locked decisions` right then — don't batch. If it reframes a
   goal, also record the directive under CONTEXT › Standing overrides. If it changes the verification bar,
   update `.junji/gate.sh` in the same breath — the script and `CONTEXT.md › Verification bar` move together.
 
 `grill` doesn't move the `Next action` pointer — it sharpens whatever stage you're already in.
+
+---
+
+## Verb: `research` — web-research an external tool on demand (doesn't move the pointer)
+
+Ideation-time tool selection: given an external tool/library/service, produce a **cited, decision-oriented
+comparison doc** answering "does this solve our problem, and what are the alternatives?" A peer of `grill` —
+runnable whenever you're weighing an external dependency, typically **before or during `plan`**.
+
+**Requires `begin`** (it writes into `.junji/`). If `.junji/` is absent, say so and stop — for tool research
+with no junji project, run the researcher capability standalone instead (it ships inside this skill,
+`references/researcher.md`).
+
+1. **Frame the question.** Sharpen the prompt (e.g. "research apollo solves caching") into a precise research
+   question plus the decision it informs. If it's vague, ask one clarifying line.
+2. **Delegate to a research capability — follow `references/researcher.md`.** *Prefer* a host subagent (keeps
+   the research out of the planning window); *escalate* to the `deep-research` skill for genuinely deep,
+   multi-source questions; *fall back* to inline web search. junji requires only the artifact + this trigger,
+   never a specific tool — so the verb works on any host.
+3. **Write the doc** to `.junji/researches/<slug>.md` from the template in `references/researcher.md`:
+   question, candidates, criteria, evidence **with citations**, recommendation, caveats.
+4. **Surface the conclusion as a candidate decision.** Report the recommendation in a line or two. When it
+   settles a choice, promote it — rationale → `PLAN.md › Key decisions`, binding fact → `CONTEXT.md › Locked
+   decisions`, with the research doc as the citation. **Don't move `Next action`** — `research` sharpens the
+   stage you're in, exactly like `grill`.
 
 ---
 
@@ -262,22 +295,22 @@ archaeology now, not the working tree.
 
 1. **Guard.** Refuse to run unless **every phase is `✅`** — never collapse a live project. (A `🔒 gated`
    terminal phase must already have run on human go-ahead, or been explicitly waived.)
-2. **Read** every `phases/phase-*.md` (especially **Outcome** sections), `WORKLOG.md › Carry-forward
-   decisions`, `PLAN.md` (the original problem + rationale), and `CONTEXT.md` — including **CONTEXT ›
-   Deliverable spec model**.
+2. **Read** every `phases/phase-*.md` (especially **Outcome** sections), any `researches/*.md`,
+   `WORKLOG.md › Carry-forward decisions`, `PLAN.md` (the original problem + rationale), and `CONTEXT.md` —
+   including **CONTEXT › Deliverable spec model**.
 3. **Render in the repo's spec model.** Produce the document in the **section outline recorded in CONTEXT ›
    Deliverable spec model, verbatim** (that inlined outline is authoritative — follow it even if the
    referenced skill or exemplar isn't loaded). Map the material into those sections: **what the system is**
    + the **locked decisions** (now settled facts); a **concise phase-by-phase story** of what each phase
    delivered and its key findings (**dropping** risks-that-didn't-fire, scaffolding, and acceptance
-   checklists); the **carry-forward decisions** folded into a design-notes/gotchas section. Reads like
-   documentation, not a diff log. _(No model recorded — an older project? Fall back to a plain narrative in
+   checklists); the **carry-forward decisions** and any **`researches/` findings** folded into a
+   design-notes/gotchas section. Reads like documentation, not a diff log. _(No model recorded — an older project? Fall back to a plain narrative in
    that same shape.)_
 4. **Write to the model's home** — the location + filename from CONTEXT › Deliverable spec model (the
    repo's native spec home if it has one, else `specs/`), **named for what was delivered, never
    `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
 5. **Collapse the folder.** `git add` the new spec, then `git rm -r .junji/` (PLAN, CONTEXT, `gate.sh`,
-   HOW-WE-WORK, WORKLOG, phases, and any driver-owned `config.yml`/`anubis.yml`/`ledger.jsonl` — all of it,
+   HOW-WE-WORK, WORKLOG, phases, researches, and any driver-owned `config.yml`/`anubis.yml`/`ledger.jsonl` — all of it,
    including the `Next action` pointer) in a **single commit**. The deliverable is the only survivor in the
    working tree.
 6. **Report** the new file's path and confirm the working folder was collapsed into it.
@@ -310,9 +343,9 @@ ceiling. See `references/autonomous-driver.md`.
 
 ## Rules
 
-- Stages don't collapse: `begin` scaffolds + surveys (gathers facts, decides nothing), `plan`/`grill` think,
-  `refine` shapes the phase list, `next` executes one phase. The `Next action` pointer in WORKLOG tracks
-  where you are.
+- Stages don't collapse: `begin` scaffolds + surveys (gathers facts, decides nothing), `plan` thinks,
+  `refine` shapes the phase list, `next` executes one phase; `grill` and `research` are on-demand passes that
+  sharpen without advancing the pointer. The `Next action` pointer in WORKLOG tracks where you are.
 - One phase per `next`. Junji, not batched. Never start the following phase.
 - `PLAN.md`, `CONTEXT.md`, and `HOW-WE-WORK.md` are stable (PLAN/CONTEXT move only when a decision changes,
   via `plan`/`grill`/`refine`); churn lives in `WORKLOG.md` (compacted) and `phases/`.
