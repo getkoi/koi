@@ -1,9 +1,9 @@
 # Researcher — ideation-time tool-selection research
 
 The portable core behind junji's `research` verb and the `plan`/`grill` research *offer*. It is the **single
-source of truth** for that behavior: the `research` verb follows it inline, and the install-time emitter
-(`driver/install.sh`) compiles it into a host-native subagent wrapper (e.g. Claude Code's
-`~/.claude/agents/researcher.md`). Keep this file authoritative — regenerate wrappers after editing it.
+source of truth** for that behavior: the `research` verb follows it inline, and the `junji setup` command
+compiles it into a project-level host-native subagent (Claude Code's `<repo>/.claude/agents/researcher.md`).
+Keep this file authoritative — re-run `junji setup` to regenerate after editing it.
 
 ## What it does
 

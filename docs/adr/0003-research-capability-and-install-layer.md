@@ -27,14 +27,13 @@ the alternatives" — producing a cited, decision-oriented comparison doc. Concr
   rest of `.junji/` (the same build-log treatment `phases/` gets).
 - **Project-*less* research is the skill's job, not the verb's.** Comparing tools before committing to a
   junji project is the portable researcher *capability* running standalone — the verb stays project-scoped.
-- **A new install layer delivers the optional subagent wrapper.** A subagent is **host-specific** (Claude
-  Code: `.claude/agents/<name>.md`; no cross-harness format exists) and **long-lived, user-global tooling** —
-  *not* project memory. So it is installed opt-in at **`~/.claude/agents/researcher.md`** by an
-  **install-time step**, never written into the target repo and never touched by `consolidate`. Delivery is
-  **two-tier**: the portable researcher ships inside junji via `npx skills add` and runs **inline for
-  everyone** (the floor); the **subagent upgrade** (context isolation) is opt-in. The installer is **S1 now**
-  — extend the driver's `install.sh` — built as a **standalone, harness-keyed emitter** so it lifts into a
-  universal **`junji setup` (S2)** later without rework.
+- **A dedicated CLI command delivers the optional subagent.** A subagent is **host-specific** (Claude Code:
+  `.claude/agents/<name>.md`; no cross-harness format exists). It is **project-level host tooling**, installed
+  by a new **`junji setup`** subcommand at **`<repo>/.claude/agents/researcher.md`** — committed with the repo
+  (so teammates get it) yet *outside* `.junji/`, so `consolidate` never touches it. Delivery is **two-tier**:
+  the portable researcher ships inside junji via `npx skills add` and runs **inline for everyone** (the
+  floor); the **subagent upgrade** (context isolation) is opt-in via `junji setup`. Harness-keyed — Claude
+  Code today, structured so other harnesses slot in if they gain a spawnable-subagent format.
 
 ## Context
 
@@ -51,9 +50,11 @@ deletes**, the wrong lifetime for tooling meant to outlive the project.
   the artifact + trigger keeps it portable; a subagent is a per-host *optimization*, not the contract.
 - **Reuse over rebuild.** A `deep-research` skill and host Agent tools already exist — the researcher
   orchestrates them rather than reinventing a research engine.
-- **Lifetime drives location.** Long-lived tooling → user-global install layer; short-lived project input →
-  `.junji/`. This is why the wrapper is *not* in `junji init`, whose outputs `consolidate` removes
-  ([driver ADR-0007](../../driver/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)).
+- **Project tooling, not project memory.** The subagent is installed by its own `junji setup` command into
+  `<repo>/.claude/agents/` — committed and shared, but *outside* `.junji/`, so `consolidate` leaves it. It is
+  deliberately **not** in `junji init`, whose `.junji/` outputs `consolidate` removes
+  ([driver ADR-0007](../../driver/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)) — the wrong
+  lifetime — and **not** in `install.sh`, which installs the binary, not per-project files.
 - **Research is advisory; the gate stays the sole arbiter.** A research informs a *human-owned* decision and
   never certifies correctness. That keeps the disposable-context trust model intact — the same principle that
   makes the anubis judge advisory-only.
@@ -72,6 +73,11 @@ deletes**, the wrong lifetime for tooling meant to outlive the project.
   wrong lifetime for tooling that must survive the project.
 - **Bundle the subagent in the plugin for `npx skills add`** — rejected: the `skills` CLI installs skills
   only ([scripts/link-skills.sh](../../scripts/link-skills.sh)); Claude Code would never discover it.
+- **Install it from `install.sh`, user-global at `~/.claude/agents/`** — rejected (revised from the first
+  draft): `install.sh` installs the *binary*, not per-project files, and a user-global wrapper is decoupled
+  from the repo it serves. A dedicated **`junji setup`** subcommand is project-scoped (parallels
+  `init`/`run`/`doctor`), writes into the repo's `.claude/agents/` (shareable via commit), and keeps the
+  binary installer doing one thing.
 - **Let research docs survive `consolidate`** — rejected as the default: by consolidate time each conclusion
   is already a locked decision; the raw doc is build-log. (Surviving research = the project-less skill writing
   to a long-lived spot.)
@@ -83,9 +89,10 @@ deletes**, the wrong lifetime for tooling meant to outlive the project.
   `consolidate` enumerate `.junji/researches/` among folded-then-dropped material.
 - **New file:** `skills/junji/references/researcher.md` — the portable researcher brief + comparison-doc
   output template (the single source of truth the install emitter compiles from).
-- **Driver (`install.sh`):** add an opt-in, harness-keyed emitter that writes `~/.claude/agents/researcher.md`
-  (Claude Code today; registry open for future harnesses that gain a spawnable-subagent format). `doctor` may
-  report wrapper presence.
+- **Driver:** a new `junji setup` subcommand (`crates/junji/src/setup.rs` + `main.rs`) writes
+  `<repo>/.claude/agents/researcher.md` (Claude Code today; harness-keyed). Idempotent — it refreshes a
+  junji-generated file but never clobbers a hand-written one; running the command *is* the opt-in (no prompt).
+  `install.sh` is unchanged (binary install only).
 - **Delivery:** skill-only users get the **inline floor** immediately; the **subagent upgrade** reaches driver
   users now and everyone once S2 (`junji setup`) ships.
 - **Glossary:** `CONTEXT.md` gained **Subagent** (host-specific; contrast with the portable **Skill**).

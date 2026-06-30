@@ -1,7 +1,7 @@
 //! junji — thin supervisor that runs a junji project's phases through a coding
 //! agent (over ACP), verifying each on disk.
 //!
-//! Three subcommands:
+//! Four subcommands:
 //!   `init`   — a config **wizard**: write the driver's per-project config
 //!              (`.junji/config.yml`, and `anubis.yml` when the flow is anubis) plus
 //!              a `CONTEXT.md` stub for the `begin` skill to fill (ADR-0007). Lays no
@@ -10,6 +10,8 @@
 //!              streams plain text instead (for CI / logging).
 //!   `doctor` — preflight the environment (tools, git, working folder, gate, config,
 //!              auth) before spending an agent turn; `--probe` confirms auth live.
+//!   `setup`  — install junji's host-native helper agents into the project (today:
+//!              the researcher subagent for Claude Code, at `.claude/agents/`).
 //!
 //! Settings layer flag > `.junji/config.yml` > built-in default (`config::resolve`).
 //! Per-run choices (`--once`, `--headless`, `--allow-gated`) are flags only.
@@ -23,6 +25,7 @@ mod ledger;
 mod preflight;
 mod recovery;
 mod sessions;
+mod setup;
 mod supervisor;
 mod tui;
 mod vcs;
@@ -53,6 +56,8 @@ enum Command {
     Run(RunArgs),
     /// Check the environment is ready before running (tools, auth, files, config).
     Doctor(DoctorArgs),
+    /// Install junji's host-native helper agents into the project (the researcher subagent).
+    Setup(SetupArgs),
 }
 
 #[derive(Args, Debug)]
@@ -215,6 +220,13 @@ struct DoctorArgs {
     probe: bool,
 }
 
+#[derive(Args, Debug)]
+struct SetupArgs {
+    /// Repo to install the helper agents into (defaults to current dir).
+    #[arg(long, default_value = ".")]
+    repo: PathBuf,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().command {
@@ -274,6 +286,7 @@ async fn main() -> Result<()> {
             })?;
             doctor(cfg, a.probe).await
         }
+        Command::Setup(a) => setup::run(setup::SetupOptions { repo: a.repo }),
     }
 }
 

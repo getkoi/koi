@@ -207,6 +207,24 @@ project is a **reconfigure**: it loads the current `config.yml` as the wizard's
 defaults and rewrites only the config. Run it inside a git repo — `.junji/` is
 committed durable memory.
 
+### `junji setup` — install the researcher subagent (optional)
+
+`/junji research` does ideation-time tool research; under Claude Code it can run in
+an **isolated subagent** so the comparison doesn't crowd the planning window. `junji
+setup` installs that subagent into the project:
+
+```bash
+junji setup            # writes <repo>/.claude/agents/researcher.md
+```
+
+It's **project-level host tooling**: committed with the repo (so teammates get it),
+but *outside* `.junji/`, so `consolidate` never removes it. Running the command is
+the opt-in — there's no prompt. It's idempotent (a re-run refreshes the generated
+file) and safe (a hand-written `researcher.md` of the same name is left untouched).
+Without it, the researcher still works **inline** during `plan` / `grill` /
+`research`. Claude Code is the only harness with a spawnable subagent today; others
+fall back to inline.
+
 ### The gate (`gate.sh`)
 
 The driver needs a **machine-runnable** verdict on "is this phase actually done."
