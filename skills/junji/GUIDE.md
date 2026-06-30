@@ -38,7 +38,8 @@ for every phase without losing the plot.
 ```
   init ─► begin ─► plan ─► refine ─► next ↺ ─► consolidate
                     ▲
-                    └─ grill   (extra sharpening, any time)
+                    ├─ grill      (extra sharpening, any time)
+                    └─ research   (cite a tool choice, any time)
 ```
 
 | Step | You run | What happens | Touches code? |
@@ -47,6 +48,7 @@ for every phase without losing the plot.
 | 1 | `/junji begin` | Scaffold the working files **+ survey the repo** — no decisions | no |
 | 2 | `/junji plan` | Reason + grill → write **PLAN.md**, define the test bar | no |
 | ↻ | `/junji grill` | Sharpen the plan whenever it feels soft | no |
+| ↻ | `/junji research` | Web-research an external tool → a cited comparison | no |
 | 3 | `/junji refine` | Break PLAN.md into an ordered **phase list** | no |
 | 4 | `/junji next` | Run **one** phase end-to-end — repeat until done | **yes** |
 | 5 | `/junji consolidate` | Collapse the folder into one clean spec | no |
@@ -111,7 +113,7 @@ This split is the heart of junji. Get it and the rest is easy.
 
 ---
 
-## 5. The six verbs, one at a time
+## 5. The seven verbs, one at a time
 
 A running example threads through all of them:
 
@@ -157,6 +159,16 @@ The same relentless interview `plan` runs, available any time the plan feels sof
 asks **one question at a time**, recommends an answer for each, and explores the code instead of asking when
 it can. New terms land in CONTEXT › Language (the glossary), and new decisions in PLAN (rationale) and
 CONTEXT (binding fact), immediately. *(junji's own grill-with-docs method — `references/grilling.md`.)*
+
+### `research` — cite a tool choice on demand
+
+A peer of `grill`, for when an external tool or library enters the picture: *"does Apollo actually solve our
+caching problem, and what are the alternatives?"* It runs the web research and writes a **cited,
+decision-oriented comparison** to `.junji/researches/`, so the choice rests on evidence, not vibes. Run it
+explicitly — `/junji research apollo caching` — or let `plan`/`grill` **offer** it when a tool comes up (never
+auto-fired). The recommendation becomes a locked decision in PLAN/CONTEXT, with the doc as its citation, and —
+like `grill` — it **doesn't move the `Next action` pointer**. *(Needs `begin` first; the portable researcher
+core is `references/researcher.md`, and under Claude Code it can run in an isolated subagent.)*
 
 ### `refine` — break the plan into phases
 
@@ -258,6 +270,7 @@ highest-leverage decision you make.
    "Where do I start?"          → junji init,  then  /junji begin
    "What are we even doing?"    → /junji plan   (writes PLAN.md)
    "This plan feels shaky."     → /junji grill
+   "Is tool X the right call?"  → /junji research X
    "Turn the plan into tasks."  → /junji refine
    "Do the next task."          → /junji next
    "We're done — clean it up."  → /junji consolidate
@@ -269,6 +282,7 @@ highest-leverage decision you make.
 | `begin` | scaffold the folder + survey the repo | no | once, at the start |
 | `plan` | think + grill → PLAN.md + the test bar | no | once, after begin |
 | `grill` | sharpen the plan | no | any time |
+| `research` | web-research a tool → cited comparison | no | any time |
 | `refine` | plan → ordered phases | no | after plan; again to reshape |
 | `next` | run one phase end-to-end | **yes** | repeatedly, until done |
 | `consolidate` | collapse to one spec | no | once, at the very end |
@@ -277,7 +291,7 @@ highest-leverage decision you make.
 
 ### A few rules worth remembering
 
-- **Stages don't collapse.** `begin` gathers facts (decides nothing) · `plan`/`grill` think · `refine` shapes · `next`
+- **Stages don't collapse.** `begin` gathers facts (decides nothing) · `plan` thinks · `grill`/`research` sharpen on demand · `refine` shapes · `next`
   executes. The `Next action` pointer always tells you where you are.
 - **Markdown is cheap; code is expensive.** Get the plan right *before* `next` ever runs.
 - **The gate is sacred.** Never weaken a test to go green.

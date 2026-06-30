@@ -19,8 +19,8 @@ dotted red = non-convergence.
 
 ## 1. Junji today
 
-A human runs `begin → plan → refine` (markdown only); `next` runs one phase at a
-time — looped by a human or a thin driver — until every phase is ✅, then
+A human runs `begin → plan → refine` (markdown only; `grill` and `research` sharpen on demand); `next` runs
+one phase at a time — looped by a human or a thin driver — until every phase is ✅, then
 `consolidate` collapses the working folder into one spec. Everything reads and
 writes `.junji/`.
 
@@ -30,6 +30,7 @@ flowchart TB
         begin["begin<br/>scaffold + survey · no decisions"]
         plan["plan<br/>reason · grill · define the bar"]
         grill["grill<br/>sharpen, any time"]
+        research["research<br/>cite a tool choice, any time"]
         refine["refine<br/>→ ordered phase list"]
     end
 
@@ -41,7 +42,7 @@ flowchart TB
     consolidate["consolidate<br/>collapse → one spec"]
     spec(["✓ deliverable spec"])
     halt["HALT → human<br/>gated · broken · stall · budget"]
-    store["·junji/ — durable memory · git<br/>PLAN · CONTEXT · gate.sh · HOW-WE-WORK · WORKLOG · phases/"]
+    store["·junji/ — durable memory · git<br/>PLAN · CONTEXT · gate.sh · HOW-WE-WORK · WORKLOG · phases/ · researches/"]
 
     begin --> plan
     plan <-->|"grill ↺"| grill
@@ -54,13 +55,14 @@ flowchart TB
     consolidate --> spec
     store -.->|"rehydrated each window"| next
     store -.->|"read / write"| plan
+    plan <-->|"research ↺"| research
 
     classDef nTerminal fill:#C8E6D0,stroke:#9CC4A8,color:#0A0A0A;
     classDef nHalt fill:#FCEDED,stroke:#F5C2C2,color:#0A0A0A;
     classDef nPlain fill:#FFFFFF,stroke:#D6D6D6,color:#0A0A0A;
     class spec nTerminal;
     class halt nHalt;
-    class begin,plan,grill,refine,next,gate,consolidate,store nPlain;
+    class begin,plan,grill,research,refine,next,gate,consolidate,store nPlain;
 
     linkStyle 5 stroke:#9CC4A8,stroke-width:2px;
     linkStyle 7 stroke:#C84B4B,stroke-width:1.5px;

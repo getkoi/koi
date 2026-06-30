@@ -258,7 +258,7 @@
 
   <section class="reveal">
     <p class="sec-k">// the pipeline</p>
-    <h2 class="sec-h">Six verbs, one direction.</h2>
+    <h2 class="sec-h">Seven verbs, one direction.</h2>
     <p class="sec-p">Step through the flow — watch the <code>.junji/</code> folder fill up, and the <code>Next action</code> pointer advance, at every verb. Only <b style="color:var(--ink);font-weight:500">next</b> ever writes code; everything before it is cheap, redoable markdown.</p>
 
     <div class="stepper" id="stepper" role="tablist" aria-label="junji pipeline"></div>
@@ -272,7 +272,7 @@
 
     <div class="panel">
       <div class="card">
-        <div class="verb-h"><span class="v" id="v-verb">/junji begin</span><span class="pip" id="v-pip">step 1 of 6</span></div>
+        <div class="verb-h"><span class="v" id="v-verb">/junji begin</span><span class="pip" id="v-pip">step 1 of 5</span></div>
         <p class="tag" id="v-tag"></p>
         <dl class="kv">
           <dt>reads</dt><dd class="mono" id="v-reads"></dd>
@@ -364,6 +364,7 @@
       <div class="crow"><span class="v">begin</span><span class="d">scaffold the folder + survey the repo — no decisions</span><span class="c no">no code</span></div>
       <div class="crow"><span class="v">plan</span><span class="d">think + grill → PLAN.md and the test bar</span><span class="c no">no code</span></div>
       <div class="crow"><span class="v">grill</span><span class="d">sharpen a soft plan, any time</span><span class="c no">no code</span></div>
+      <div class="crow"><span class="v">research</span><span class="d">web-research an external tool → a cited comparison, any time</span><span class="c no">no code</span></div>
       <div class="crow"><span class="v">refine</span><span class="d">turn the plan into ordered phases</span><span class="c no">no code</span></div>
       <div class="crow"><span class="v">next</span><span class="d">run one phase, start to finish — repeat</span><span class="c yes">writes code</span></div>
       <div class="crow"><span class="v">consolidate</span><span class="d">collapse it all into one clean spec</span><span class="c no">no code</span></div>
@@ -393,7 +394,7 @@
       st:{plan:["—","x","absent"],context:["skeleton","n","present"],how:["ready","d","present"],worklog:["empty","n","present"],phases:["empty","n","present"],spec:["—","x","absent"]}},
     {verb:"/junji plan", icon:"✦", nm:"plan", tag:"Read the source, reason, grill the assumptions, define the verification bar.",
       reads:"your source doc + the codebase", writes:"PLAN.md, and fills CONTEXT.md", then:"/junji refine",
-      note:"/junji grill sharpens this plan any time",
+      note:"/junji grill sharpens it · /junji research cites a tool choice — any time",
       st:{plan:["written","a","present"],context:["filled","a","present"],how:["ready","d","present"],worklog:["pointer","n","present"],phases:["empty","n","present"],spec:["—","x","absent"]}},
     {verb:"/junji refine", icon:"≡", nm:"refine", tag:"Break PLAN.md into an ordered, independently-verifiable phase list.",
       reads:"PLAN.md + CONTEXT.md", writes:"the phase list in WORKLOG.md", then:"/junji next",
