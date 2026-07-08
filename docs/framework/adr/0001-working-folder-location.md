@@ -3,7 +3,7 @@
 Status: superseded by [ADR-0002](0002-single-working-folder.md)
 
 > Framework-level ADR. The driver has its own context-scoped ADRs under
-> [`driver/docs/adr/`](../../driver/docs/adr); this one governs the on-disk convention both the skill and
+> [`docs/adr/`](../../adr); this one governs the on-disk convention both the skill and
 > the driver share.
 
 ## Decision

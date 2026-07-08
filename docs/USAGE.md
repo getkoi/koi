@@ -52,8 +52,8 @@ Install the CLI once so `junji` is on your PATH:
 `junji` binary in `~/.cargo/bin` (normally already on PATH), so you can run it
 from any directory. Re-run it to upgrade; `cargo uninstall junji` removes it.
 
-- **Develop without installing:** use `cargo run -p junji --` from inside `driver/`, pointing it at
-  the repo: `cargo run -p junji -- doctor --working-folder ../.junji --repo ..`.
+- **Develop without installing:** run `cargo run -p junji --` from the repo root — it defaults the
+  working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p junji -- doctor`.
 - **Prefer a system path?** `cargo build --release`, then
   `sudo install -m 0755 target/release/junji /usr/local/bin/`.
 
@@ -164,7 +164,7 @@ fails closed, so every phase halts red). Add `--probe` to also confirm auth live
 The driver (`run` / `doctor`) reads a **junji working folder** — it does not
 create the skeleton. Two steps stand it up: **`junji init`** runs a config wizard
 that writes `.junji/config.yml` (+ a `CONTEXT.md` stub), then the
-[`junji`](../../skills/junji/SKILL.md) skill fills it in — `/junji begin` writes the
+[`junji`](../skills/junji/SKILL.md) skill fills it in — `/junji begin` writes the
 real files and surveys the repo, `/junji plan` → `/junji refine` populate them. The
 driver expects this shape:
 
@@ -249,8 +249,8 @@ junji run --headless
 junji run --flow anubis
 ```
 
-Developing the driver itself? Swap `junji` for `cargo run -p junji --` from inside `driver/`,
-pointing it at the repo: `cargo run -p junji -- run --working-folder ../.junji --repo ..`.
+Developing the driver itself? Swap `junji` for `cargo run -p junji --` from the repo root — it
+defaults the working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p junji -- run`.
 
 **The driver is autonomous** — it runs every phase start to finish, no keypresses,
 until a halt condition: a 🔒 gated phase (without `--allow-gated`), a stall, a red

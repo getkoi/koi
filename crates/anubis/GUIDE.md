@@ -232,4 +232,4 @@ command line is exactly what runs inside a phase.
 - **The gate alone says "yes."** Only authoritative computational sensors grant convergence.
 - **The judge only subtracts.** It can veto and explain, never approve or bypass.
 - **State lives on disk.** Every iteration is a fresh, memoryless turn that rehydrates from the tree +
-  `FEEDBACK.md` + spec — the same principle that makes [junji](../../../skills/junji/GUIDE.md) work.
+  `FEEDBACK.md` + spec — the same principle that makes [junji](../../skills/junji/GUIDE.md) work.

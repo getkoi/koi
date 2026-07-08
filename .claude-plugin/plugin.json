@@ -1,9 +1,6 @@
 {
-  "name": "matheusps-skills",
+  "name": "matheusps-junji",
   "skills": [
-    "./skills/pr-feedback",
-    "./skills/junji",
-    "./skills/write-a-skill",
-    "./skills/example-skill"
+    "./skills/junji"
   ]
 }
