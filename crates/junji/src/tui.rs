@@ -1,5 +1,10 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
+//! On startup the **Ember Sentinel** — junji's armored-samurai mascot ([`mascot`]) —
+//! coalesces out of the void as a title card, holds for a beat, then dissolves into
+//! the cockpit as it materializes in (any key skips it). It's the one purely-brand
+//! flourish; the cockpit itself stays a calm, read-only instrument.
+//!
 //! Layout: header (junji · agent · model · cost · status) · a live context-window
 //! gauge strip · phases | agent stream · footer. The agent pane
 //! is **attributed** (ADR-0008): every line is tied to its
@@ -20,6 +25,7 @@
 
 use crate::config::RunConfig;
 use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
+use crate::mascot::{self, SentinelMascot};
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
 use crate::{ledger, sessions, worklog};
 use acp_connector::{AgentConnector, ProgressEvent};
@@ -31,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::{
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
-    layout::{Constraint, Direction, Layout, Margin, Rect},
+    layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, LineGauge, List, ListItem, Paragraph, Wrap},
@@ -41,6 +47,10 @@ use tachyonfx::{fx, CellFilter, Duration as FxDuration, Effect, Interpolation, M
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 const LOG_CAP: usize = 1000;
+
+/// How long the Ember Sentinel title card holds before dissolving into the cockpit.
+/// Long enough to register the guardian, short enough not to tax a tool run often.
+const SPLASH_MS: u64 = 2100;
 
 // ── Theming ──────────────────────────────────────────────────────────────────
 // Every colour the cockpit draws lives in a `Theme`. The two visual axes the UI
@@ -384,6 +394,10 @@ struct UiState {
     anims: Vec<Anim>,
     /// The running-phase "breathing" pulse — present only while a phase runs.
     pulse: Option<Effect>,
+    /// While `Some`, the Ember Sentinel title card owns the frame until this deadline
+    /// (or the first key). Armed by [`UiState::arm_intro`] from `run`, so the headless
+    /// render paths and tests — which construct state directly — never see it.
+    splash: Option<Instant>,
     last_draw: Instant,
 }
 
@@ -422,12 +436,41 @@ impl UiState {
                 fx: fx::coalesce((650, Interpolation::QuadOut)),
             }],
             pulse: None,
+            splash: None,
             last_draw: Instant::now(),
         };
         s.refresh_phases();
         s.refresh_ledger();
         s.refresh_sessions();
         s
+    }
+
+    /// Raise the Ember Sentinel title card for the intro. Called only from `run` (the
+    /// live path), so the coalesce already queued in `new` plays *over the guardian*
+    /// first; when the card lifts, a fresh coalesce brings the cockpit in.
+    fn arm_intro(&mut self) {
+        self.splash = Some(Instant::now() + Duration::from_millis(SPLASH_MS));
+    }
+
+    /// Retire the title card once its beat has passed, materializing the cockpit in.
+    fn tick_splash(&mut self) {
+        if self
+            .splash
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.end_splash();
+        }
+    }
+
+    /// Dismiss the title card now (deadline reached, or a key pressed) and hand off to
+    /// the cockpit with its own coalesce — the guardian recedes as the instrument wakes.
+    fn end_splash(&mut self) {
+        if self.splash.take().is_some() {
+            self.anims.push(Anim {
+                target: FxTarget::Full,
+                fx: fx::coalesce((550, Interpolation::QuadOut)),
+            });
+        }
     }
 
     fn refresh_phases(&mut self) {
@@ -1188,6 +1231,15 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     s.tick_theme(dt);
     let th = s.theme();
 
+    // The Ember Sentinel title card owns the frame during the intro; once it lifts, the
+    // cockpit takes over. Only ever armed on the live path (`run`), so headless renders
+    // and tests fall straight through to the cockpit.
+    s.tick_splash();
+    if s.splash.is_some() {
+        render_sentinel_splash(f, s, &th, dt);
+        return;
+    }
+
     // Paint the theme's background across the whole frame first; every panel draws over
     // it with transparent (fg-only) styling, so the cockpit is self-contained and stays
     // legible on any terminal — light or dark — instead of inheriting the terminal's bg.
@@ -1308,6 +1360,69 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     s.anims.retain(|a| !a.fx.done());
     if let (Some(p), Some(area)) = (&mut s.pulse, pulse_area) {
         p.process(dt, f.buffer_mut(), area);
+    }
+}
+
+/// Draw the intro title card and play the one intro effect over it. The void ground is
+/// painted regardless of the active theme, so the guardian reads even mid theme-fade;
+/// event-driven sweeps queued during the beat wait and animate in with the cockpit.
+fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, th: &Theme, dt: FxDuration) {
+    let full = f.area();
+    f.render_widget(
+        Block::default().style(Style::default().bg(mascot::VOID)),
+        full,
+    );
+    render_sentinel_card(f, full, th);
+    for anim in &mut s.anims {
+        if matches!(anim.target, FxTarget::Full) {
+            anim.fx.process(dt, f.buffer_mut(), full);
+        }
+    }
+    s.anims.retain(|a| !a.fx.done());
+}
+
+/// The Ember Sentinel centered on the void, with the wordmark and a hairline tagline
+/// beneath. Clips gracefully in a cramped terminal — the figure draws from the top-left
+/// of its slot and shows only what fits, and the captions skip when there's no room.
+fn render_sentinel_card(f: &mut Frame, area: Rect, th: &Theme) {
+    let (mw, mh) = (SentinelMascot::WIDTH, SentinelMascot::HEIGHT);
+    // Center the figure + wordmark + tagline stack in the frame.
+    let stack_h = mh + 3;
+    let top = area.y + area.height.saturating_sub(stack_h) / 2;
+    let mx = area.x + area.width.saturating_sub(mw) / 2;
+    f.render_widget(
+        SentinelMascot::new(),
+        Rect {
+            x: mx,
+            y: top,
+            width: mw.min(area.width),
+            height: mh.min(area.height),
+        },
+    );
+
+    let caption = |line: Line<'static>| Paragraph::new(line).alignment(Alignment::Center);
+    let row = |y: u16| Rect {
+        x: area.x,
+        y,
+        width: area.width,
+        height: 1,
+    };
+    let (wm_y, tag_y) = (top + mh + 1, top + mh + 2);
+    if wm_y < area.bottom() {
+        let wm = Line::from(gradient_spans(
+            "j u n j i",
+            mascot::EMBER,
+            mascot::EMBER_CORE,
+            Modifier::BOLD,
+        ));
+        f.render_widget(caption(wm), row(wm_y));
+    }
+    if tag_y < area.bottom() {
+        let tag = Line::from(Span::styled(
+            "the ember sentinel stands watch",
+            fg(th.mute).add_modifier(Modifier::DIM),
+        ));
+        f.render_widget(caption(tag), row(tag_y));
     }
 }
 
@@ -1750,6 +1865,8 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
 
     let mut terminal = ratatui::init();
     let mut state = UiState::new(cfg);
+    // Raise the Ember Sentinel intro (live path only — never in headless/tests).
+    state.arm_intro();
     // ~30fps so effects animate smoothly even when no events arrive.
     let mut tick = tokio::time::interval(Duration::from_millis(33));
 
@@ -1765,6 +1882,13 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
             Some(ev) = ev_rx.recv() => state.apply_event(ev),
             Some(Event::Key(k)) = key_rx.recv() => {
                 if k.kind == KeyEventKind::Press {
+                    // During the intro, any key but quit skips the sentinel to the cockpit.
+                    if state.splash.is_some()
+                        && !matches!(k.code, KeyCode::Char('q') | KeyCode::Esc)
+                    {
+                        state.end_splash();
+                        continue;
+                    }
                     match k.code {
                         KeyCode::Char('q') | KeyCode::Esc => {
                             let _ = ctrl_tx.send(Control::Quit);
@@ -2238,6 +2362,32 @@ mod tests {
     }
 
     #[test]
+    fn intro_is_off_by_default_and_armed_only_explicitly() {
+        // The headless/test path constructs state directly and must never see the card.
+        let mut s = UiState::new(test_cfg());
+        assert!(s.splash.is_none(), "no intro unless `run` arms it");
+        s.arm_intro();
+        assert!(s.splash.is_some(), "arm_intro raises the title card");
+    }
+
+    #[test]
+    fn ending_the_splash_hands_off_to_a_cockpit_coalesce() {
+        let mut s = UiState::new(test_cfg());
+        s.arm_intro();
+        s.anims.clear(); // drop the intro coalesce queued by `new`
+        s.end_splash();
+        assert!(s.splash.is_none(), "the card lifts");
+        assert!(
+            matches!(s.anims.last(), Some(a) if matches!(a.target, FxTarget::Full)),
+            "the cockpit materializes in with a full-frame coalesce"
+        );
+        // Idempotent: a second dismissal (deadline after a key) adds nothing.
+        let n = s.anims.len();
+        s.end_splash();
+        assert_eq!(s.anims.len(), n);
+    }
+
+    #[test]
     fn light_theme_paints_a_light_ground_and_dark_text() {
         use ratatui::layout::Position;
         use ratatui::{backend::TestBackend, Terminal};
@@ -2387,5 +2537,54 @@ mod tests {
             !frame.contains('💭'),
             "thoughts must render as text, not 💭\n{frame}"
         );
+    }
+
+    #[test]
+    fn intro_shows_the_sentinel_and_holds_back_the_cockpit() {
+        use ratatui::layout::Position;
+        use ratatui::style::Color;
+        use ratatui::{backend::TestBackend, Terminal};
+        let (w, h) = (60u16, 30u16);
+        let mut state = UiState::new(test_cfg());
+        state.arm_intro(); // deadline is ~2.1s out, so one immediate frame is the card
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
+            .unwrap();
+        let buf = term.backend().buffer();
+
+        let mut text = String::new();
+        let mut half_blocks = 0usize;
+        let mut ember = false;
+        for y in 0..h {
+            for x in 0..w {
+                if let Some(c) = buf.cell(Position::new(x, y)) {
+                    text.push_str(c.symbol());
+                    if c.symbol() == "▀" || c.symbol() == "▄" {
+                        half_blocks += 1;
+                    }
+                    // The ember eyes — the mascot's signature glow.
+                    if matches!(c.fg, Color::Rgb(255, 120, 82))
+                        || matches!(c.bg, Color::Rgb(255, 120, 82))
+                    {
+                        ember = true;
+                    }
+                }
+            }
+        }
+        eprintln!("\n{text}");
+        assert!(half_blocks > 100, "the figure renders in half blocks");
+        assert!(ember, "the sentinel's ember eyes must glow");
+        assert!(text.contains("j u n j i"), "the wordmark sits below");
+        assert!(
+            text.contains("the ember sentinel stands watch"),
+            "the tagline sits below"
+        );
+        // The cockpit is held back — none of its chrome shows during the intro.
+        for chrome in ["phases", "context", "autonomous"] {
+            assert!(
+                !text.contains(chrome),
+                "cockpit chrome {chrome:?} must not show during the intro\n{text}"
+            );
+        }
     }
 }

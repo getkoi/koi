@@ -20,6 +20,7 @@ mod domain;
 mod gate;
 mod init;
 mod ledger;
+mod mascot;
 mod preflight;
 mod recovery;
 mod sessions;
