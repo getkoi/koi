@@ -1,0 +1,164 @@
+---
+---
+
+<section id="autopilot" aria-labelledby="auto-h">
+  <div class="wrap reveal">
+    <p class="kicker">on autopilot</p>
+    <h2 class="sec-h" id="auto-h">A robot can loop next — safely.</h2>
+    <p class="sec-p">
+      Because state lives on disk and each phase enforces its own contract, a thin
+      driver can run the whole project unattended. It carries no smarts — the
+      verification oracle does the real QA — and it halts at any
+      <span class="lock">🔒 gated</span> phase to wait for a human.
+    </p>
+
+    <div class="auto">
+      <div class="flow panel" aria-label="the driver loop">
+        <div class="ln"><span class="tok ember">spawn</span> fresh: <code>claude -p "do the next task"</code></div>
+        <div class="pipe" aria-hidden="true">│</div>
+        <div class="ln">run <span class="tok ember">one</span> phase &nbsp;<code>(next)</code></div>
+        <div class="pipe" aria-hidden="true">│</div>
+        <div class="ln">verify <strong>on disk</strong>:</div>
+        <div class="checks">
+          <span class="chk">✓ phase done</span>
+          <span class="chk">✓ new commit</span>
+          <span class="chk">✓ gate green</span>
+        </div>
+        <div class="pipe branch" aria-hidden="true">│ &nbsp;┌── any fail / 🔒 gated ─►</div>
+        <div class="ln">
+          more phases? ─yes─► loop
+          <span class="tok amber halt">└─► halt for a human</span>
+        </div>
+        <div class="pipe" aria-hidden="true">│ no</div>
+        <div class="ln"><span class="tok ember">consolidate</span> → one clean spec</div>
+      </div>
+
+      <aside class="say">
+        <p>
+          The single highest-leverage decision you make is the
+          <strong>verification bar</strong>, defined back in <code>plan</code>. A
+          differential oracle — run the old and new side by side and diff — is what
+          makes unattended runs trustworthy.
+        </p>
+        <p class="sentinel">
+          <span class="eye" aria-hidden="true"></span>
+          <span class="tx">
+            The sentinel <strong>is</strong> the gate. It never takes the agent’s word
+            for “done” — only what it can prove on disk.
+          </span>
+        </p>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<style>
+  .lock {
+    color: var(--amber);
+    white-space: nowrap;
+  }
+
+  .auto {
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .flow {
+    padding: 24px;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.9;
+    color: var(--fog);
+  }
+  .flow code {
+    color: var(--bone);
+  }
+  .flow strong {
+    color: var(--bone);
+    font-weight: 500;
+  }
+  .flow .pipe {
+    color: var(--steel);
+  }
+  .flow .branch {
+    color: var(--fog);
+  }
+  .tok {
+    font-weight: 500;
+  }
+  .tok.ember {
+    color: var(--ember);
+  }
+  .tok.amber {
+    color: var(--amber);
+  }
+  .tok.halt {
+    display: inline-block;
+  }
+  .checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0;
+  }
+  .chk {
+    color: var(--jade);
+    background: var(--jade-soft);
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+  }
+
+  .say {
+    padding: 8px 4px;
+  }
+  .say p {
+    color: var(--fog);
+    font-size: 1rem;
+    margin: 0 0 18px;
+  }
+  .say strong {
+    color: var(--bone);
+    font-weight: 500;
+  }
+  .say code {
+    color: var(--ember);
+  }
+  .sentinel {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 18px;
+    background: var(--ember-soft);
+    border: 1px solid var(--ember-line);
+    border-radius: var(--radius);
+    margin: 0 !important;
+  }
+  .sentinel .eye {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-top: 5px;
+    border-radius: 1px;
+    background: var(--ember);
+    box-shadow: var(--glow-ember);
+    animation: pulse 3.4s var(--ease-out) infinite;
+  }
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 0.65;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .auto {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

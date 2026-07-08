@@ -1,0 +1,474 @@
+---
+const STEPS = [
+  {
+    verb: "junji init",
+    glyph: "⌘",
+    nm: "init",
+    tag: "A config wizard — writes config.yml from your CLI.",
+    reads: "—",
+    writes: "config.yml (+ a CONTEXT stub)",
+    then: "/junji begin",
+    note: "",
+    code: false,
+    st: { plan: ["—", "n", "absent"], context: ["stub", "n", "present"], how: ["—", "n", "absent"], worklog: ["—", "n", "absent"], phases: ["—", "n", "absent"], spec: ["—", "n", "absent"] },
+  },
+  {
+    verb: "/junji begin",
+    glyph: "+",
+    nm: "begin",
+    tag: "Lay down the files + survey the repo. Gathers facts, decides nothing.",
+    reads: "the repo",
+    writes: "HOW-WE-WORK · CONTEXT (skeleton + facts) · WORKLOG · phases/",
+    then: "/junji plan",
+    note: "",
+    code: false,
+    st: { plan: ["—", "n", "absent"], context: ["skeleton", "n", "present"], how: ["ready", "d", "present"], worklog: ["empty", "n", "present"], phases: ["empty", "n", "present"], spec: ["—", "n", "absent"] },
+  },
+  {
+    verb: "/junji plan",
+    glyph: "✦",
+    nm: "plan",
+    tag: "Read the source, reason, grill the assumptions, define the verification bar.",
+    reads: "your source doc + the codebase",
+    writes: "PLAN.md, and fills CONTEXT.md",
+    then: "/junji refine",
+    note: "/junji grill sharpens this plan any time",
+    code: false,
+    st: { plan: ["written", "a", "present"], context: ["filled", "a", "present"], how: ["ready", "d", "present"], worklog: ["pointer", "n", "present"], phases: ["empty", "n", "present"], spec: ["—", "n", "absent"] },
+  },
+  {
+    verb: "/junji refine",
+    glyph: "≡",
+    nm: "refine",
+    tag: "Break PLAN.md into an ordered, independently-verifiable phase list.",
+    reads: "PLAN.md + CONTEXT.md",
+    writes: "the phase list in WORKLOG.md",
+    then: "/junji next",
+    note: "",
+    code: false,
+    st: { plan: ["filled", "n", "present"], context: ["filled", "n", "present"], how: ["ready", "d", "present"], worklog: ["phase list", "a", "present"], phases: ["empty", "n", "present"], spec: ["—", "n", "absent"] },
+  },
+  {
+    verb: "/junji next",
+    glyph: "↻",
+    nm: "next",
+    tag: "Run one phase end to end — research, implement, verify, commit. Then stop.",
+    reads: "CONTEXT.md + WORKLOG.md",
+    writes: "a phase plan, the code, one commit",
+    then: "/junji next · then consolidate",
+    note: "the only verb that writes code",
+    code: true,
+    st: { plan: ["filled", "n", "present"], context: ["filled", "n", "present"], how: ["ready", "d", "present"], worklog: ["1 of 3 done", "a", "present"], phases: ["building", "a", "present"], spec: ["—", "n", "absent"] },
+  },
+  {
+    verb: "/junji consolidate",
+    glyph: "◆",
+    nm: "consolidate",
+    tag: "Rewrite the build log as the doc a future reader wants. Then delete .junji/.",
+    reads: "the whole .junji/ folder",
+    writes: "one repo-native spec; removes .junji/",
+    then: "— done —",
+    note: "",
+    code: false,
+    st: { plan: ["—", "n", "removed"], context: ["—", "n", "removed"], how: ["—", "n", "removed"], worklog: ["—", "n", "removed"], phases: ["—", "n", "removed"], spec: ["delivered", "d", "present"] },
+  },
+];
+
+const FILES = [
+  ["plan", "PLAN.md"],
+  ["context", "CONTEXT.md"],
+  ["how", "HOW-WE-WORK.md"],
+  ["worklog", "WORKLOG.md"],
+  ["phases", "phases/"],
+  ["spec", "the delivered spec"],
+];
+---
+
+<section id="pipeline" aria-labelledby="pipe-h">
+  <div class="wrap reveal">
+    <p class="kicker">the pipeline</p>
+    <h2 class="sec-h" id="pipe-h">Six verbs, one direction.</h2>
+    <p class="sec-p">
+      Step through the flow — watch the <code>.junji/</code> folder fill up, and the
+      <strong>next action</strong> pointer advance, at every verb. Only
+      <strong>next</strong> ever writes code; everything before it is cheap, redoable
+      markdown.
+    </p>
+
+    <ol class="path" id="path" role="tablist" aria-label="junji pipeline verbs">
+      {
+        STEPS.map((s, i) => (
+          <li>
+            <button
+              class="stone"
+              role="tab"
+              data-i={i}
+              aria-selected={i === 0 ? "true" : "false"}
+              aria-label={s.verb}
+            >
+              <span class="glyph pixel" aria-hidden="true">{s.glyph}</span>
+              <span class="nm mono">{s.nm}</span>
+            </button>
+          </li>
+        ))
+      }
+    </ol>
+
+    <div class="controls">
+      <button class="btn btn-mono" id="p-prev" aria-label="Previous verb">← prev</button>
+      <button class="btn btn-mono" id="p-next" aria-label="Next verb">next →</button>
+      <button class="btn btn-mono" id="p-play" aria-label="Auto-play the pipeline">▶ play</button>
+      <span class="pointer mono">next action&nbsp; <b id="p-ptr">/junji begin</b></span>
+    </div>
+
+    <div class="grid">
+      <div class="detail panel" aria-live="polite">
+        <div class="vhead">
+          <span class="verb pixel" id="v-verb">junji init</span>
+          <span class="pip mono" id="v-pip">step 1 of 6</span>
+        </div>
+        <p class="tag" id="v-tag">{STEPS[0].tag}</p>
+        <dl class="kv">
+          <dt class="mono">reads</dt>
+          <dd class="mono" id="v-reads">{STEPS[0].reads}</dd>
+          <dt class="mono">writes</dt>
+          <dd class="mono" id="v-writes">{STEPS[0].writes}</dd>
+          <dt class="mono">then</dt>
+          <dd class="mono" id="v-then">{STEPS[0].then}</dd>
+        </dl>
+        <p class="note mono" id="v-note" hidden><span aria-hidden="true">✶</span> <span id="v-note-tx"></span></p>
+      </div>
+
+      <div class="tree panel">
+        <p class="tree-h mono"><b>.junji/</b> — the working folder</p>
+        <div id="tree">
+          {
+            FILES.map(([key, name]) => (
+              <div class="frow" data-file={key}>
+                <span class="fname mono">{name}</span>
+                <span class="badge" data-k="">—</span>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .path {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+    margin: 8px 0 0;
+    padding: 0;
+    position: relative;
+  }
+  .path::before {
+    content: "";
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    top: 30px;
+    height: 2px;
+    background: repeating-linear-gradient(
+      to right,
+      var(--steel) 0 6px,
+      transparent 6px 12px
+    );
+    z-index: 0;
+  }
+  .path li {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+  }
+  .stone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: var(--fog);
+    cursor: pointer;
+    transition: color 0.25s ease;
+  }
+  .stone .glyph {
+    width: 60px;
+    height: 60px;
+    display: grid;
+    place-items: center;
+    font-size: 1.4rem;
+    color: var(--fog);
+    background: var(--obsidian);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    transition:
+      transform 0.28s var(--ease-out),
+      border-color 0.25s ease,
+      background 0.25s ease,
+      box-shadow 0.35s ease,
+      color 0.25s ease;
+  }
+  .stone .nm {
+    font-size: 0.78rem;
+  }
+  .stone:hover .glyph {
+    border-color: var(--steel);
+    transform: translateY(-2px);
+    color: var(--bone);
+  }
+  .stone[data-state="done"] {
+    color: var(--fog);
+  }
+  .stone[data-state="done"] .glyph {
+    color: var(--jade);
+    border-color: color-mix(in srgb, var(--jade) 40%, var(--line));
+  }
+  .stone[aria-selected="true"] {
+    color: var(--ember);
+  }
+  .stone[aria-selected="true"] .glyph {
+    color: var(--ember);
+    background: var(--ember-soft);
+    border-color: var(--ember);
+    box-shadow: var(--glow-ember);
+    transform: translateY(-3px) scale(1.05);
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 30px 0 22px;
+    flex-wrap: wrap;
+  }
+  .pointer {
+    margin-left: auto;
+    font-size: 0.85rem;
+    color: var(--fog);
+  }
+  .pointer b {
+    color: var(--ember);
+    font-weight: 500;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 16px;
+  }
+  .panel {
+    padding: 24px;
+  }
+
+  .vhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .vhead .verb {
+    font-size: 1.15rem;
+    color: var(--ember);
+  }
+  .vhead .pip {
+    font-size: 0.74rem;
+    color: var(--fog);
+    border: 1px solid var(--line);
+    padding: 3px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .tag {
+    color: var(--fog);
+    margin: 0 0 20px;
+    min-height: 3.1em;
+  }
+  .kv {
+    display: grid;
+    grid-template-columns: 66px 1fr;
+    gap: 8px 14px;
+    margin: 0;
+  }
+  .kv dt {
+    font-size: 0.74rem;
+    color: var(--fog);
+    padding-top: 2px;
+  }
+  .kv dd {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--bone);
+  }
+  .note {
+    margin: 18px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 0.8rem;
+    color: var(--fog);
+  }
+  .note span[aria-hidden] {
+    color: var(--ember);
+  }
+
+  .tree-h {
+    font-size: 0.82rem;
+    color: var(--fog);
+    margin: 0 0 14px;
+  }
+  .tree-h b {
+    color: var(--ember);
+    font-weight: 500;
+  }
+  .frow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    transition: opacity 0.4s ease;
+  }
+  .frow:first-child {
+    border-top: 0;
+  }
+  .fname {
+    font-size: 0.84rem;
+    color: var(--bone);
+  }
+  .frow[data-present="absent"] {
+    opacity: 0.32;
+  }
+  .frow[data-present="removed"] {
+    opacity: 0.34;
+  }
+  .frow[data-present="removed"] .fname {
+    text-decoration: line-through;
+  }
+
+  @media (max-width: 760px) {
+    .path {
+      gap: 3px;
+    }
+    .path::before {
+      top: 22px;
+    }
+    .stone .glyph {
+      width: 44px;
+      height: 44px;
+      font-size: 1.1rem;
+    }
+    .stone .nm {
+      font-size: 0.62rem;
+    }
+    .grid {
+      grid-template-columns: 1fr;
+    }
+    .pointer {
+      margin-left: 0;
+      width: 100%;
+    }
+  }
+</style>
+
+<script define:vars={{ STEPS, FILES }}>
+  (function () {
+    const KMAP = { a: "ember", d: "jade", n: "" };
+    let i = 0;
+    let timer = null;
+
+    const stones = Array.from(document.querySelectorAll("#path .stone"));
+    const rows = {};
+    FILES.forEach(([key]) => {
+      const row = document.querySelector(`.frow[data-file="${key}"]`);
+      if (row) rows[key] = { row, badge: row.querySelector(".badge") };
+    });
+
+    const el = {
+      verb: document.getElementById("v-verb"),
+      pip: document.getElementById("v-pip"),
+      tag: document.getElementById("v-tag"),
+      reads: document.getElementById("v-reads"),
+      writes: document.getElementById("v-writes"),
+      then: document.getElementById("v-then"),
+      note: document.getElementById("v-note"),
+      noteTx: document.getElementById("v-note-tx"),
+      ptr: document.getElementById("p-ptr"),
+    };
+    const playBtn = document.getElementById("p-play");
+
+    function render() {
+      const s = STEPS[i];
+      stones.forEach((n, k) => {
+        n.setAttribute("aria-selected", k === i ? "true" : "false");
+        n.setAttribute("data-state", k < i ? "done" : k === i ? "cur" : "todo");
+      });
+      el.verb.textContent = s.verb;
+      el.pip.textContent = "step " + (i + 1) + " of " + STEPS.length;
+      el.tag.textContent = s.tag;
+      el.reads.textContent = s.reads;
+      el.writes.textContent = s.writes;
+      el.then.textContent = s.then;
+      el.ptr.textContent = s.then;
+      if (s.note) {
+        el.note.hidden = false;
+        el.noteTx.textContent = s.note;
+      } else {
+        el.note.hidden = true;
+      }
+      FILES.forEach(([key]) => {
+        const d = s.st[key];
+        const r = rows[key];
+        if (!r) return;
+        r.row.setAttribute("data-present", d[2]);
+        r.badge.textContent = d[0];
+        r.badge.setAttribute("data-k", KMAP[d[1]] || "");
+      });
+    }
+
+    function go(n) {
+      i = (n + STEPS.length) % STEPS.length;
+      render();
+    }
+    function stop() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+        playBtn.textContent = "▶ play";
+      }
+    }
+
+    stones.forEach((b, k) =>
+      b.addEventListener("click", () => {
+        stop();
+        go(k);
+      })
+    );
+    document.getElementById("p-prev").addEventListener("click", () => {
+      stop();
+      go(i - 1);
+    });
+    document.getElementById("p-next").addEventListener("click", () => {
+      stop();
+      go(i + 1);
+    });
+    playBtn.addEventListener("click", () => {
+      if (timer) {
+        stop();
+        return;
+      }
+      playBtn.textContent = "❚❚ pause";
+      timer = setInterval(() => go(i + 1), 2400);
+    });
+
+    render();
+  })();
+</script>

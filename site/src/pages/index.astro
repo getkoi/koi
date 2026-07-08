@@ -1,0 +1,50 @@
+---
+import Base from "../layouts/Base.astro";
+import Header from "../components/Header.astro";
+import Hero from "../components/Hero.astro";
+import OneIdea from "../components/OneIdea.astro";
+import Pipeline from "../components/Pipeline.astro";
+import MentalModel from "../components/MentalModel.astro";
+import InsideNext from "../components/InsideNext.astro";
+import Autopilot from "../components/Autopilot.astro";
+import Install from "../components/Install.astro";
+import Footer from "../components/Footer.astro";
+---
+
+<Base>
+  <Header />
+  <main id="main">
+    <Hero />
+    <OneIdea />
+    <Pipeline />
+    <MentalModel />
+    <InsideNext />
+    <Autopilot />
+    <Install />
+  </main>
+  <Footer />
+</Base>
+
+<script>
+  // Reveal-on-scroll: enhances an already-visible default. Content is visible
+  // without JS; this only adds the entrance for capable, motion-allowing clients.
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const items = document.querySelectorAll<HTMLElement>(".reveal");
+
+  if (reduce || !("IntersectionObserver" in window)) {
+    items.forEach((el) => el.classList.add("in"));
+  } else {
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("in");
+            io.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.14 }
+    );
+    items.forEach((el) => io.observe(el));
+  }
+</script>

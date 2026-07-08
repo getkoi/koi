@@ -25,6 +25,7 @@ context windows — in two halves:
 - [`docs/`](docs/) — `USAGE.md` and decision records:
   - `docs/adr/` — **driver** ADRs (0001–0010).
   - `docs/framework/adr/` — **framework** ADRs: the shared skill+driver on-disk convention.
+- [`site/`](site/) — the marketing landing page (Astro static site). See **Design context** below.
 - [`CONTEXT.md`](CONTEXT.md) — the project's domain glossary. Start here for terminology.
 
 ## Build, test, lint
@@ -39,6 +40,23 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 `./install.sh` release-builds and installs the `junji` binary into `~/.cargo/bin`.
+
+The landing page in [`site/`](site/) is a separate Astro project: `cd site && npm install`, then
+`npm run dev` (preview) or `npm run build` (static output to `site/dist/`).
+
+## Design context
+
+Before touching any UI in [`site/`](site/), read the two root design docs — every visual decision
+traces back to them:
+
+- [`PRODUCT.md`](PRODUCT.md) — strategic: register, target users, brand personality
+  (an esoteric, exacting Japanese pixel-art game world — the "Ember Sentinel"), anti-references,
+  and the design principles that earn a developer's trust.
+- [`DESIGN.md`](DESIGN.md) — visual system: the ember/void/lacquer palette, the
+  DotGothic16 + Zen Kaku Gothic New + JetBrains Mono type stack, emissive (no soft-shadow)
+  elevation, and the do/don't rules. Reference mood anchor: `.impeccable/refs/ember-sentinel.png`.
+
+Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallbacks.
 
 ## Conventions
 

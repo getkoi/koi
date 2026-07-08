@@ -1,0 +1,79 @@
+---
+---
+
+<footer>
+  <div class="wrap">
+    <div class="top">
+      <a class="brand" href="#top">
+        <span class="name">junji</span>
+        <span class="kanji pixel" aria-hidden="true">順次</span>
+      </a>
+      <nav class="links" aria-label="Footer">
+        <a href="https://github.com/matheusps/junji/blob/main/skills/junji/SKILL.md">SKILL.md</a>
+        <a href="https://github.com/matheusps/junji/blob/main/skills/junji/GUIDE.md">GUIDE.md</a>
+        <a href="https://github.com/matheusps/junji/blob/main/crates/anubis/guide.html">anubis ☥</a>
+        <a href="https://github.com/matheusps/junji">GitHub ↗</a>
+      </nav>
+    </div>
+    <p class="fine">
+      junji is project-agnostic — everything project-specific lives in the
+      <code>.junji/</code> folder it manages, never in the skill itself.
+    </p>
+  </div>
+</footer>
+
+<style>
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 44px 0 72px;
+    margin-top: 20px;
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 20px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 9px;
+    text-decoration: none;
+  }
+  .brand .name {
+    font-weight: 700;
+    font-size: 1.1rem;
+    letter-spacing: -0.03em;
+    color: var(--bone);
+  }
+  .brand .kanji {
+    font-size: 0.9rem;
+    color: var(--ember);
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 24px;
+  }
+  .links a {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    color: var(--fog);
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
+  .links a:hover {
+    color: var(--ember);
+  }
+  .fine {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--fog);
+    max-width: 60ch;
+  }
+  .fine code {
+    color: var(--fog);
+  }
+</style>

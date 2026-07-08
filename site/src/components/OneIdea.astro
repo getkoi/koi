@@ -1,0 +1,136 @@
+---
+const windows = [
+  { t: "window A", s: "phase 0 · then gone" },
+  { t: "window B", s: "phase 1 · then gone" },
+  { t: "window C", s: "phase 2 · then gone" },
+];
+const files = ["PLAN", "CONTEXT", "HOW-WE-WORK", "WORKLOG", "phases/"];
+---
+
+<section id="idea" aria-labelledby="idea-h">
+  <div class="wrap reveal">
+    <p class="kicker">the one idea</p>
+    <h2 class="sec-h" id="idea-h">Windows are disposable. The folder is forever.</h2>
+    <p class="sec-p">
+      A session can be thrown away and rebuilt at any moment, because rehydrating it is
+      just reading <code>.junji/</code>. That is what lets the work survive compaction —
+      and lets a robot driver spawn a fresh process per phase without losing the plot.
+    </p>
+
+    <div class="diagram">
+      <div class="windows" aria-hidden="true">
+        {
+          windows.map((w, i) => (
+            <div class="win" style={`--i:${i}`}>
+              <span class="dot" />
+              <span class="t mono">{w.t}</span>
+              <span class="s">{w.s}</span>
+            </div>
+          ))
+        }
+      </div>
+
+      <div class="flow" aria-hidden="true">
+        <span>↓</span><span>↓</span><span>↓</span>
+      </div>
+
+      <div class="disk panel">
+        <p class="lbl mono">.junji/ — durable memory on disk</p>
+        <ul class="files">
+          {files.map((f) => <li class="mono">{f}</li>)}
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .diagram {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    max-width: 640px;
+  }
+
+  .windows {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    width: 100%;
+  }
+  .win {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 16px 10px;
+    background: var(--obsidian);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    text-align: center;
+    animation: blink 4.5s ease-in-out infinite;
+    animation-delay: calc(var(--i) * 0.6s);
+  }
+  .win .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 1px;
+    background: var(--steel);
+  }
+  .win .t {
+    font-size: 0.82rem;
+    color: var(--bone);
+  }
+  .win .s {
+    font-size: 0.72rem;
+    color: var(--fog);
+  }
+  @keyframes blink {
+    0%,
+    100% {
+      opacity: 0.4;
+    }
+    45% {
+      opacity: 1;
+    }
+  }
+
+  .flow {
+    display: flex;
+    gap: clamp(60px, 20vw, 150px);
+    color: var(--steel);
+    font-family: var(--font-mono);
+    font-size: 1.1rem;
+  }
+
+  .disk {
+    width: 100%;
+    padding: 22px 20px;
+    border-color: var(--ember-line);
+    box-shadow: var(--glow-ember);
+    text-align: center;
+  }
+  .disk .lbl {
+    font-size: 0.82rem;
+    color: var(--ember);
+    margin: 0 0 12px;
+  }
+  .files {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 10px;
+  }
+  .files li {
+    font-size: 0.8rem;
+    color: var(--fog);
+    background: var(--charcoal);
+    border: 1px solid var(--line);
+    padding: 5px 11px;
+    border-radius: var(--radius);
+  }
+</style>
