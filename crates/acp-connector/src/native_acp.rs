@@ -396,15 +396,18 @@ fn select_options(
 }
 
 /// Parse a context-window size (in tokens) from a model's metadata, trying its id, then
-/// its description, then its `_meta`. Anchored to a `context`/`window` key so a version
-/// number in the id (the `4` in `claude-4`) is never mistaken for a window size.
+/// its description, then its `_meta`. Prefers an explicit `context=…` pair (cursor), then
+/// a bare bracket suffix like `opus[1m]` (claude), then `_meta`. A version digit in the
+/// bare id (the `4` in `claude-4`) is never mistaken for a window size.
 fn model_context_window(
     id: &str,
     description: Option<&str>,
     meta: Option<&MetaMap>,
 ) -> Option<u64> {
     window_from_pairs(id)
+        .or_else(|| window_from_bracket_suffix(id))
         .or_else(|| description.and_then(window_from_pairs))
+        .or_else(|| description.and_then(window_from_bracket_suffix))
         .or_else(|| meta.and_then(window_from_meta))
 }
 
@@ -423,6 +426,23 @@ fn window_from_pairs(s: &str) -> Option<u64> {
             .then(|| parse_token_count(v))
             .flatten()
         })
+}
+
+/// Claude-style window baked into the id as a bare bracket suffix: `opus[1m]`,
+/// `sonnet[200k]`. Only the *last* `[…]` segment is considered, and only when it is a
+/// lone token-count (no `=`), so `name[thinking=true]` and bare versioned ids stay None.
+fn window_from_bracket_suffix(s: &str) -> Option<u64> {
+    let start = s.rfind('[')?;
+    let end = s[start + 1..].find(']')? + start + 1;
+    let inner = s[start + 1..end].trim();
+    if inner.is_empty() || inner.contains('=') {
+        return None;
+    }
+    // A multi-token bracket (`1m,thinking`) is not a bare window suffix.
+    if inner.contains(',') || inner.contains(';') || inner.contains(' ') {
+        return None;
+    }
+    parse_token_count(inner)
 }
 
 /// Read a context window from an `_meta` map: the first context-ish key whose value is a
@@ -773,9 +793,24 @@ mod tests {
             model_context_window("x[context=1m]", None, None),
             Some(1_000_000)
         );
+        // claude packs the window as a bare bracket suffix on the opaque id.
+        assert_eq!(
+            model_context_window("opus[1m]", None, None),
+            Some(1_000_000)
+        );
+        assert_eq!(
+            model_context_window("sonnet[200k]", None, None),
+            Some(200_000)
+        );
+        assert_eq!(
+            model_context_window("sonnet[1m]", None, None),
+            Some(1_000_000)
+        );
         // a version number in an opaque id is NOT a window (claude's ids).
         assert_eq!(model_context_window("claude-sonnet-4-6", None, None), None);
         assert_eq!(model_context_window("opus", None, None), None);
+        // bracketed non-window config must not be mistaken for a size.
+        assert_eq!(model_context_window("x[thinking=true]", None, None), None);
         // description and _meta fallbacks.
         assert_eq!(
             model_context_window("opus", Some("ctx=200k"), None),

@@ -18,10 +18,11 @@
 //! breathes. Steady-state is calm. The whole palette is a swappable [`Theme`]
 //! (dark default · light) carrying its own background, so the cockpit stays legible
 //! on any terminal. Keys: [w] switch the body view (cockpit ↔ sessions) · [t] cycle
-//! the theme (the palette cross-fades smoothly) · [x] abort the in-flight phase and
-//! halt · [q]/Esc quit — escape hatches and reframes only (ADR-0004); the run is
-//! autonomous, with no pacing. The UI is just another `SupervisorEvent` consumer;
-//! the supervisor runs in a `drive` task.
+//! the theme (the palette cross-fades smoothly) · ↑/↓/PgUp/PgDn scroll the agent
+//! stream · [x] abort the in-flight phase and halt · [q]/Esc ask to quit (confirm
+//! in a popup) — escape hatches and reframes only (ADR-0004); the run is autonomous,
+//! with no pacing. The UI is just another `SupervisorEvent` consumer; the supervisor
+//! runs in a `drive` task.
 
 use crate::config::RunConfig;
 use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
@@ -40,7 +41,10 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, LineGauge, List, ListItem, Paragraph, Wrap},
+    widgets::{
+        Block, Clear, LineGauge, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
+        ScrollbarState, Wrap,
+    },
     Frame,
 };
 use tachyonfx::{fx, CellFilter, Duration as FxDuration, Effect, Interpolation, Motion};
@@ -398,6 +402,16 @@ struct UiState {
     /// (or the first key). Armed by [`UiState::arm_intro`] from `run`, so the headless
     /// render paths and tests — which construct state directly — never see it.
     splash: Option<Instant>,
+    /// Top-line offset into the agent stream. When [`Self::stream_follow`] is set, the
+    /// render path pins this to the bottom each frame; otherwise ↑/↓/PgUp/PgDn move it.
+    stream_scroll: u16,
+    /// Stick to the newest stream lines. Cleared when the user scrolls up; re-armed
+    /// when they reach the bottom again.
+    stream_follow: bool,
+    /// Last drawn stream viewport height (inner rows) — page-scroll uses this.
+    stream_viewport_h: u16,
+    /// Quit confirmation popup is open — `y` quits, `n`/`Esc` cancels; other keys idle.
+    quit_confirm: bool,
     last_draw: Instant,
 }
 
@@ -437,12 +451,29 @@ impl UiState {
             }],
             pulse: None,
             splash: None,
+            stream_scroll: 0,
+            stream_follow: true,
+            stream_viewport_h: 20,
+            quit_confirm: false,
             last_draw: Instant::now(),
         };
         s.refresh_phases();
         s.refresh_ledger();
         s.refresh_sessions();
         s
+    }
+
+    /// Scroll the agent stream by `delta` lines (negative = up). Leaving the bottom
+    /// clears follow; landing on the bottom re-arms it. No-op outside the cockpit.
+    fn scroll_stream(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let n_lines = stream_line_count(self);
+        let max = n_lines.saturating_sub(self.stream_viewport_h as usize) as u16;
+        let next = (i32::from(self.stream_scroll) + delta).clamp(0, i32::from(max)) as u16;
+        self.stream_scroll = next;
+        self.stream_follow = next >= max;
     }
 
     /// Raise the Ember Sentinel title card for the intro. Called only from `run` (the
@@ -1053,6 +1084,15 @@ fn iter_banner(th: &Theme, n: u32, max: u32, act: Option<Act>, width: usize) -> 
     ])
 }
 
+/// Line count the agent stream would render at a typical pane width — used by
+/// scroll-key handling before the next draw knows the exact width.
+fn stream_line_count(s: &UiState) -> usize {
+    // Width only affects wrap; banners/entries are one logical line each for scroll
+    // purposes when wrap is off for attribution. Match the render path's wrap=false
+    // count by building at a generous width so wrap never splits.
+    build_stream(&DARK, s, 200).len()
+}
+
 /// Build the full set of stream lines, folding the rail/act context as we go and
 /// expanding banners with a blank line of separation above them.
 fn build_stream(th: &Theme, s: &UiState, width: usize) -> Vec<Line<'static>> {
@@ -1328,6 +1368,12 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         Span::styled("[t]", bold(th.turn)),
         Span::styled(format!(" {next_theme}  "), fg(th.mute)),
     ]);
+    if s.view == View::Cockpit {
+        fspans.extend([
+            Span::styled("↑↓", bold(th.turn)),
+            Span::styled(" scroll  ", fg(th.mute)),
+        ]);
+    }
     if !s.done {
         fspans.extend([
             Span::styled("[x]", bold(th.halt)),
@@ -1361,6 +1407,35 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     if let (Some(p), Some(area)) = (&mut s.pulse, pulse_area) {
         p.process(dt, f.buffer_mut(), area);
     }
+
+    // Quit confirmation sits above everything else (Clear + bordered prompt).
+    if s.quit_confirm {
+        render_quit_popup(f, &th);
+    }
+}
+
+/// Centered quit-confirm dialog — Clear the region, then a bordered prompt.
+fn render_quit_popup(f: &mut Frame, th: &Theme) {
+    let area = f
+        .area()
+        .centered(Constraint::Length(42), Constraint::Length(5));
+    f.render_widget(Clear, area);
+    let body = Line::from(vec![
+        Span::styled(" leave the run?  ", fg(th.agent)),
+        Span::styled("[y]", bold(th.halt)),
+        Span::styled(" yes  ", fg(th.mute)),
+        Span::styled("[n]", bold(th.turn)),
+        Span::styled(" cancel ", fg(th.mute)),
+    ]);
+    f.render_widget(
+        Paragraph::new(body).alignment(Alignment::Center).block(
+            Block::bordered()
+                .title(Span::styled(" quit ", bold(th.halt)))
+                .border_style(fg(th.halt))
+                .style(Style::default().bg(th.bg)),
+        ),
+        area,
+    );
 }
 
 /// Draw the intro title card and play the one intro effect over it. The void ground is
@@ -1429,7 +1504,7 @@ fn render_sentinel_card(f: &mut Frame, area: Rect, th: &Theme) {
 /// Render the cockpit body — phases + recent runs (left) | the attributed agent stream
 /// (right) — into `area`. Returns `(stream_area, pulse_area)` for the effects pass: the
 /// stream rect a sweep plays over, and the phase-list rect the running-row pulse filters.
-fn render_cockpit_body(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) -> (Rect, Rect) {
+fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -> (Rect, Rect) {
     let body = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
@@ -1484,22 +1559,46 @@ fn render_cockpit_body(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) -> (R
         left[1],
     );
 
-    // Agent stream — attributed lines, scrolled to the bottom.
+    // Agent stream — attributed lines, with a vertical scrollbar. Follow pins to the
+    // bottom; otherwise the user's scroll offset is clamped to the content.
     let stream_w = body[1].width.saturating_sub(2) as usize;
     let lines = build_stream(th, s, stream_w);
+    let n_lines = lines.len();
     let inner_h = body[1].height.saturating_sub(2);
-    let scroll = (lines.len() as u16).saturating_sub(inner_h);
+    s.stream_viewport_h = inner_h;
+    let max_scroll = (n_lines as u16).saturating_sub(inner_h);
+    if s.stream_follow {
+        s.stream_scroll = max_scroll;
+    } else {
+        s.stream_scroll = s.stream_scroll.min(max_scroll);
+    }
+    let scroll = s.stream_scroll;
+    let block = Block::bordered()
+        .title(stream_title(th, s))
+        .border_style(fg(th.border));
+    let inner = block.inner(body[1]);
     f.render_widget(
         Paragraph::new(lines)
-            .block(
-                Block::bordered()
-                    .title(stream_title(th, s))
-                    .border_style(fg(th.border)),
-            )
+            .block(block)
             .wrap(Wrap { trim: false })
             .scroll((scroll, 0)),
         body[1],
     );
+    // Thumb only when content overflows the viewport.
+    if max_scroll > 0 {
+        let mut sb_state = ScrollbarState::new(n_lines)
+            .position(scroll as usize)
+            .viewport_content_length(inner_h as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓"))
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            inner,
+            &mut sb_state,
+        );
+    }
 
     (body[1], left[0])
 }
@@ -1889,10 +1988,26 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                         state.end_splash();
                         continue;
                     }
+                    // Quit popup owns the keyboard while open.
+                    if state.quit_confirm {
+                        match k.code {
+                            KeyCode::Char('y') | KeyCode::Char('Y') => {
+                                let _ = ctrl_tx.send(Control::Quit);
+                                break 'main Ok(());
+                            }
+                            KeyCode::Char('n')
+                            | KeyCode::Char('N')
+                            | KeyCode::Esc
+                            | KeyCode::Char('q') => {
+                                state.quit_confirm = false;
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
                     match k.code {
                         KeyCode::Char('q') | KeyCode::Esc => {
-                            let _ = ctrl_tx.send(Control::Quit);
-                            break 'main Ok(());
+                            state.quit_confirm = true;
                         }
                         KeyCode::Char('x') => {
                             let _ = ctrl_tx.send(Control::Abort);
@@ -1907,6 +2022,16 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                         // Theme switch: cycle the palette; the whole frame cross-fades
                         // smoothly toward the new theme (see `switch_theme`).
                         KeyCode::Char('t') => state.switch_theme(),
+                        KeyCode::Up => state.scroll_stream(-1),
+                        KeyCode::Down => state.scroll_stream(1),
+                        KeyCode::PageUp => {
+                            let page = i32::from(state.stream_viewport_h).max(1);
+                            state.scroll_stream(-page);
+                        }
+                        KeyCode::PageDown => {
+                            let page = i32::from(state.stream_viewport_h).max(1);
+                            state.scroll_stream(page);
+                        }
                         _ => {}
                     }
                 }
@@ -2129,13 +2254,25 @@ mod tests {
         tokens: Option<u64>,
         context_size: Option<u64>,
     ) -> SessionRecord {
+        sess_model(phase, act, iter, role, "opus", tokens, context_size)
+    }
+
+    fn sess_model(
+        phase: &str,
+        act: Option<Act>,
+        iter: Option<u32>,
+        role: Option<&str>,
+        model: &str,
+        tokens: Option<u64>,
+        context_size: Option<u64>,
+    ) -> SessionRecord {
         SessionRecord {
             phase: phase.to_string(),
             act,
             iter,
             role: role.map(str::to_string),
             agent: "claude".to_string(),
-            model: Some("opus".to_string()),
+            model: Some(model.to_string()),
             session_id: Some("s".to_string()),
             tokens,
             context_size,
@@ -2359,6 +2496,144 @@ mod tests {
         s.body_sweep(s.target_theme().turn);
         assert_eq!(s.anims.len(), before + 1);
         assert!(matches!(s.anims.last().unwrap().target, FxTarget::Body));
+    }
+
+    #[test]
+    fn stream_scroll_clears_follow_and_rearms_at_bottom() {
+        let mut s = UiState::new(test_cfg());
+        for i in 0..40 {
+            s.push(Entry::Agent(format!("line {i}")));
+        }
+        s.stream_viewport_h = 10;
+        assert!(s.stream_follow);
+        // Pin as if a frame had followed to the bottom.
+        let max = stream_line_count(&s).saturating_sub(10) as u16;
+        s.stream_scroll = max;
+        s.scroll_stream(-5);
+        assert!(!s.stream_follow, "scrolling up leaves follow");
+        assert_eq!(s.stream_scroll, max.saturating_sub(5));
+        // Overshoot past the bottom — clamp and re-arm follow.
+        s.scroll_stream(100);
+        assert_eq!(s.stream_scroll, max);
+        assert!(s.stream_follow, "reaching the bottom re-arms follow");
+    }
+
+    #[test]
+    fn stream_scroll_clamps_to_content() {
+        let mut s = UiState::new(test_cfg());
+        s.push(Entry::Agent("only one".into()));
+        s.stream_viewport_h = 20;
+        s.stream_follow = false;
+        s.stream_scroll = 99;
+        s.scroll_stream(0);
+        assert_eq!(s.stream_scroll, 0, "empty overflow clamps to 0");
+        assert!(s.stream_follow, "already at bottom ⇒ follow");
+    }
+
+    #[test]
+    fn quit_confirm_toggles_without_side_effects() {
+        let mut s = UiState::new(test_cfg());
+        assert!(!s.quit_confirm);
+        s.quit_confirm = true;
+        assert!(s.quit_confirm);
+        s.quit_confirm = false;
+        assert!(!s.quit_confirm);
+        // Scroll keys must idle while the popup is open.
+        for i in 0..30 {
+            s.push(Entry::Agent(format!("l{i}")));
+        }
+        s.stream_viewport_h = 5;
+        s.stream_scroll = 10;
+        s.stream_follow = false;
+        s.quit_confirm = true;
+        s.scroll_stream(-3);
+        assert_eq!(s.stream_scroll, 10, "scroll ignored while confirming quit");
+        assert!(!s.stream_follow);
+    }
+
+    #[test]
+    fn sessions_view_shows_recorded_model_and_window() {
+        // A turn recorded with the ACP-reported id + its 1M window must render those
+        // values — not invent a different size, and not invent a bar when size is None.
+        let frame = render(110, 14, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P1".into(),
+                title: "ship it".into(),
+                status: PhaseStatus::Done,
+                gated: false,
+            }];
+            s.ledger = vec![ledger_record(
+                "P1",
+                true,
+                Some(500_000),
+                Some(1_000_000),
+                ledger::now_unix(),
+            )];
+            s.sessions = vec![sess_model(
+                "P1",
+                None,
+                None,
+                None,
+                "opus[1m]",
+                Some(500_000),
+                Some(1_000_000),
+            )];
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("opus"),
+            "expected the recorded model (short form)\n{frame}"
+        );
+        assert!(
+            frame.contains("1.0M") || frame.contains("50%"),
+            "expected the recorded 1M window / occupancy\n{frame}"
+        );
+
+        let bare = render(110, 14, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P2".into(),
+                title: "unknown window".into(),
+                status: PhaseStatus::Done,
+                gated: false,
+            }];
+            s.sessions = vec![sess_model(
+                "P2",
+                None,
+                None,
+                None,
+                "haiku",
+                Some(12_000),
+                None,
+            )];
+        });
+        eprintln!("\n{bare}");
+        assert!(
+            bare.contains("haiku"),
+            "expected the recorded model\n{bare}"
+        );
+        // No invented denominator when context_size is absent — only the dim "—"
+        // occupancy placeholder from ctx_bar_spans.
+        assert!(
+            !bare.contains("200.0k") && !bare.contains("1.0M"),
+            "must not invent a window size when context_size is None\n{bare}"
+        );
+    }
+
+    #[test]
+    fn quit_popup_renders_when_confirming() {
+        let frame = render(80, 20, |s| {
+            s.quit_confirm = true;
+        });
+        eprintln!("\n{frame}");
+        assert!(frame.contains("quit"), "popup title missing\n{frame}");
+        assert!(
+            frame.contains("leave the run?"),
+            "popup body missing\n{frame}"
+        );
+        assert!(frame.contains("[y]"), "confirm key missing\n{frame}");
+        assert!(frame.contains("[n]"), "cancel key missing\n{frame}");
     }
 
     #[test]
