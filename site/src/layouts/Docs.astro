@@ -1,0 +1,43 @@
+---
+import Base from "./Base.astro";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import DocsNav from "../components/DocsNav.astro";
+import DocsToc from "../components/DocsToc.astro";
+import type { DocSlug } from "../docs/registry";
+import type { TocItem } from "../lib/loadDoc";
+import "../styles/docs.css";
+
+interface Props {
+  title: string;
+  description: string;
+  current?: DocSlug | "home";
+  toc?: TocItem[];
+  /** When true, show three-column layout if toc is present. */
+  hasToc?: boolean;
+}
+
+const {
+  title,
+  description,
+  current = "home",
+  toc = [],
+  hasToc = toc.length > 2,
+} = Astro.props;
+
+const pageTitle = title.includes("junji") ? title : `${title} — junji`;
+---
+
+<Base title={pageTitle} description={description}>
+  <Header homeAnchors />
+  <main id="main">
+    <div class="docs-shell" data-has-toc={hasToc ? "true" : "false"}>
+      <DocsNav current={current} />
+      <div class="docs-main">
+        <slot />
+      </div>
+      {hasToc && <DocsToc items={toc} />}
+    </div>
+  </main>
+  <Footer />
+</Base>

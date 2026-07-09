@@ -1,0 +1,48 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import DocsProse from "../../components/DocsProse.astro";
+import { GH_BLOB, type DocSlug } from "../../docs/registry";
+import { allDocSlugs, loadDoc } from "../../lib/loadDoc";
+
+export function getStaticPaths() {
+  return allDocSlugs().map((slug) => ({ params: { slug } }));
+}
+
+const slug = Astro.params.slug as DocSlug;
+const { entry, html, toc } = loadDoc(slug);
+
+const banner =
+  slug === "anubis"
+    ? {
+        text: "Prefer the interactive walkthrough?",
+        href: "/anubis",
+        label: "open /anubis →",
+      }
+    : null;
+---
+
+<Docs
+  title={entry.title}
+  description={entry.description}
+  current={entry.slug}
+  toc={toc}
+>
+  {
+    banner && (
+      <p class="docs-banner">
+        <span>{banner.text}</span>
+        <a href={banner.href}>{banner.label}</a>
+      </p>
+    )
+  }
+  <p class="docs-kicker">{entry.navLabel.toLowerCase()}</p>
+  <h1 class="docs-page-title pixel">{entry.title}</h1>
+  <p class="docs-lede">{entry.description}</p>
+  <p class="docs-source">
+    source:{" "}
+    <a href={`${GH_BLOB}/${entry.repoPath}`} target="_blank" rel="noopener">
+      {entry.repoPath}
+    </a>
+  </p>
+  <DocsProse html={html} />
+</Docs>

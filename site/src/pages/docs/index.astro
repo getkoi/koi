@@ -1,0 +1,33 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import { DOCS } from "../../docs/registry";
+---
+
+<Docs
+  title="Docs"
+  description="Setup, the method guide, and the anubis guide — rendered from the same markdown that lives in the repo."
+  current="home"
+  hasToc={false}
+>
+  <div class="docs-home">
+    <p class="docs-kicker">docs</p>
+    <h1 class="docs-page-title pixel">Documentation</h1>
+    <p class="docs-home-lede">
+      The same guides that live in the repository, rendered here for reading. Start with setup, then
+      the method — or jump to anubis if you already know the loop.
+    </p>
+    <ul class="docs-card-list">
+      {
+        DOCS.map((d) => (
+          <li>
+            <a class="docs-card" href={`/docs/${d.slug}`}>
+              <p class="docs-card-label">{d.navLabel}</p>
+              <h2 class="docs-card-title">{d.title}</h2>
+              <p class="docs-card-desc">{d.description}</p>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Docs>

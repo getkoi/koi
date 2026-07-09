@@ -1,0 +1,27 @@
+---
+import type { TocItem } from "../lib/loadDoc";
+
+interface Props {
+  items: TocItem[];
+}
+
+const { items } = Astro.props;
+const filtered = items.filter((i) => i.level === 2 || i.level === 3);
+---
+
+{
+  filtered.length > 2 && (
+    <nav class="docs-toc" aria-label="On this page">
+      <p class="docs-toc-label">On this page</p>
+      <ul>
+        {filtered.map((item) => (
+          <li>
+            <a href={`#${item.id}`} data-level={item.level}>
+              {item.text}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}

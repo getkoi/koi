@@ -1,0 +1,59 @@
+---
+import { DOCS, type DocSlug } from "../docs/registry";
+
+interface Props {
+  current?: DocSlug | "home";
+}
+
+const { current = "home" } = Astro.props;
+---
+
+<nav class="docs-nav docs-nav-desktop" aria-label="Documentation">
+  <p class="docs-nav-label">Docs</p>
+  <ul>
+    <li>
+      <a href="/docs" aria-current={current === "home" ? "page" : undefined}>Overview</a>
+    </li>
+    {
+      DOCS.map((d) => (
+        <li>
+          <a href={`/docs/${d.slug}`} aria-current={current === d.slug ? "page" : undefined}>
+            {d.navLabel}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</nav>
+
+<details class="docs-nav-mobile">
+  <summary>
+    {
+      current === "home"
+        ? "Overview"
+        : (DOCS.find((d) => d.slug === current)?.navLabel ?? "Docs")
+    }
+    {" · menu"}
+  </summary>
+  <div class="docs-nav-inner">
+    <nav class="docs-nav" aria-label="Documentation">
+      <ul>
+        <li>
+          <a href="/docs" aria-current={current === "home" ? "page" : undefined}>Overview</a>
+        </li>
+        {
+          DOCS.map((d) => (
+            <li>
+              <a
+                href={`/docs/${d.slug}`}
+                aria-current={current === d.slug ? "page" : undefined}
+              >
+                {d.navLabel}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </div>
+</details>

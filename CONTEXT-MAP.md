@@ -20,9 +20,9 @@ below keeps its own ubiquitous language; this map ties them together.
   agent-facing ACP port shared by the Driver and Anubis. Its vocabulary (Connector, Turn, Session, ACP
   adapter, Agent, Model, Effort, Progress event) is defined in the **Driver** glossary and shared from
   there — it is not duplicated into a separate file.
-- **Site** (supporting, no glossary) — [`site/`](./site/), the Astro marketing page. Its language is
-  product and brand, defined in [`PRODUCT.md`](./PRODUCT.md) and [`DESIGN.md`](./DESIGN.md), not a domain
-  glossary.
+- **Site** (supporting, no glossary) — [`site/`](./site/), the Astro marketing page plus the `/docs`
+  reading room that renders in-repo guides. Its language is product and brand, defined in
+  [`PRODUCT.md`](./PRODUCT.md) and [`DESIGN.md`](./DESIGN.md), not a domain glossary.
 
 ## Relationships
 
@@ -33,8 +33,9 @@ below keeps its own ubiquitous language; this map ties them together.
   Anubis is junji-agnostic; its **verdict** feeds — never replaces — the driver's **contract**.
 - **Driver ↔ ACP Connector** and **Anubis ↔ ACP Connector**: both reach coding agents through the same
   `acp-connector` port (the shared kernel), one **turn** at a time.
-- **Site → Method + Driver**: the site markets both halves; it consumes the product/brand language only,
-  not the domain glossaries.
+- **Site → Method + Driver**: the site markets both halves and publishes their written guides under
+  `/docs` (markdown remains the source of truth); it consumes the product/brand language only, not
+  the domain glossaries.
 
 ### Shared vocabulary across contexts
 
