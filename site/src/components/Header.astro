@@ -1,17 +1,28 @@
 ---
+interface Props {
+  /** When true, landing-page anchors point at `/#…` instead of `#…`. */
+  homeAnchors?: boolean;
+}
+
+const { homeAnchors = false } = Astro.props;
+const home = homeAnchors ? "/" : "#top";
+const pipeline = homeAnchors ? "/#pipeline" : "#pipeline";
+const next = homeAnchors ? "/#next" : "#next";
+const install = homeAnchors ? "/#install" : "#install";
 ---
 
 <header id="site-header">
   <div class="wrap nav">
-    <a class="brand" href="#top" aria-label="junji — home">
+    <a class="brand" href={home} aria-label="junji — home">
       <span class="name">junji</span>
       <span class="kanji pixel" aria-hidden="true">順次</span>
     </a>
 
     <nav class="links" aria-label="Primary">
-      <a href="#pipeline">pipeline</a>
-      <a href="#next">the loop</a>
-      <a href="#install">install</a>
+      <a href={pipeline}>pipeline</a>
+      <a href={next}>the loop</a>
+      <a href={install}>install</a>
+      <a href="/anubis">anubis</a>
       <a
         class="gh"
         href="https://github.com/matheusps/junji"

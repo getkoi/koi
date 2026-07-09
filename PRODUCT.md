@@ -25,11 +25,12 @@ junji drives long, multi-session engineering projects across disposable context 
 becomes an ordered list of small, independently-verifiable phases, and every phase is verified *on
 disk* (a passing gate + a real commit), never trusted from the agent's self-report.
 
-This surface is the **landing page** — a new, standalone marketing page, distinct from the existing
-interactive guides (`skills/junji/guide.html`, `crates/anubis/guide.html`), which stay as clean
-technical explainers. Success is a skeptical evaluator leaving convinced junji is rigorous enough to
-bet a real project on, and reaching for `npx skills add matheusps/junji` or `./install.sh`. Not
-sign-ups, not a mailing list — earned technical trust, and the install.
+This surface is the **landing page** plus the interactive anubis guide at `/anubis` — both live in
+`site/` under the Ember Sentinel design system. Written technical explainers stay in-repo as
+markdown (`skills/junji/GUIDE.md`, `crates/anubis/GUIDE.md`). Success is a skeptical evaluator
+leaving convinced junji is rigorous enough to bet a real project on, and reaching for
+`npx skills add matheusps/junji` or `./install.sh`. Not sign-ups, not a mailing list — earned
+technical trust, and the install.
 
 ## Brand Personality
 

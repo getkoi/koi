@@ -6,6 +6,7 @@
 It is the **self-correction harness**: junji-agnostic, callable on any repo, and deliberately *thin* — all
 engineering intelligence lives in the agent and the judge, never in anubis. For the precise vocabulary, see
 [CONTEXT.md](CONTEXT.md); for the why, [ADR-0006](../junji/docs/adr/0006-anubis-self-correction-harness.md).
+Prefer the interactive walkthrough on the site at `/anubis` (`site/` — `npm run dev` from that folder).
 
 ---
 
