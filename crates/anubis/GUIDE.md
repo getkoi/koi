@@ -5,7 +5,7 @@
 
 It is the **self-correction harness**: junji-agnostic, callable on any repo, and deliberately *thin* — all
 engineering intelligence lives in the agent and the judge, never in anubis. For the precise vocabulary, see
-[CONTEXT.md](CONTEXT.md); for the why, [ADR-0006](../../docs/adr/0006-anubis-self-correction-harness.md).
+[CONTEXT.md](CONTEXT.md); for the why, [ADR-0006](../junji/docs/adr/0006-anubis-self-correction-harness.md).
 
 ---
 
@@ -164,7 +164,7 @@ would be green but convergence vetoed — another pass. If neither cleared by `-
 
 By default, a junji phase is a single agent turn. With `--flow anubis` (or `flow: anubis` in `config.yml`),
 junji re-splits `next` into three acts and hands the middle to anubis
-([ADR-0006](../../docs/adr/0006-anubis-self-correction-harness.md)):
+([ADR-0006](../junji/docs/adr/0006-anubis-self-correction-harness.md)):
 
 ```
    junji run --flow anubis

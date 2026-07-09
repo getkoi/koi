@@ -2,7 +2,7 @@
 
 Status: accepted — **implemented** on `feat/recovery` across seven phases (P0–P6, 2026-06-28). Depends on
 [0004](0004-autonomous-by-default.md) (the halt model) and [0006](0006-anubis-self-correction-harness.md)
-(the anubis loop + budget); glossary in [`driver/CONTEXT.md`](../../CONTEXT.md) (the *Recovery* term + its
+(the anubis loop + budget); glossary in [`CONTEXT.md`](../../CONTEXT.md) (the *Recovery* term + its
 three ambiguity guards).
 
 ## Decision

@@ -18,15 +18,19 @@ context windows — in two halves:
 ## Where things live
 
 - [`crates/`](crates/) — the Rust workspace:
-  - `crates/junji/` — the `junji` binary (supervisor + TUI).
+  - `crates/junji/` — the `junji` binary (supervisor + TUI), the **driver** glossary
+    ([`CONTEXT.md`](crates/junji/CONTEXT.md)), and the driver's context ADRs (`docs/adr/`, 0001–0010).
   - `crates/anubis/` — the `anubis` self-correction loop (own binary + [`CONTEXT.md`](crates/anubis/CONTEXT.md)).
   - `crates/acp-connector/` — the agent-facing ACP connector.
-- [`skills/junji/`](skills/junji/) — the exported skill: method spec (`SKILL.md`), templates, `GUIDE.md`.
-- [`docs/`](docs/) — `USAGE.md` and decision records:
-  - `docs/adr/` — **driver** ADRs (0001–0010).
-  - `docs/framework/adr/` — **framework** ADRs: the shared skill+driver on-disk convention.
+- [`skills/junji/`](skills/junji/) — the exported skill: method spec (`SKILL.md`), method glossary
+  ([`CONTEXT.md`](skills/junji/CONTEXT.md)), templates, `GUIDE.md`.
+- [`docs/`](docs/) — `USAGE.md` and **system-wide** decision records:
+  - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
 - [`site/`](site/) — the marketing landing page (Astro static site). See **Design context** below.
-- [`CONTEXT.md`](CONTEXT.md) — the project's domain glossary. Start here for terminology.
+- [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
+  maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/junji/CONTEXT.md), method →
+  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md), anubis →
+  [`crates/anubis/CONTEXT.md`](crates/anubis/CONTEXT.md).
 
 ## Build, test, lint
 
@@ -64,6 +68,6 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   `skills/junji/` folder, the `skills` array in
   [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), and the README. Run
   `bash scripts/link-skills.sh` to symlink it into `~/.claude/skills` for local testing.
-- **Decisions are ADRs.** A decision that changes driver behavior → `docs/adr/`; a decision about the
-  shared on-disk convention (method + driver) → `docs/framework/adr/`.
+- **Decisions are ADRs.** A decision that changes driver behavior → `crates/junji/docs/adr/`; a
+  system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`.
 - **The working folder.** `.junji/` is git-committed durable memory — deliberately *not* ignored.

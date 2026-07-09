@@ -45,7 +45,7 @@ CLIs mean N bespoke integrations.
 - **Auth becomes the agent's, not the driver's.** acpx reuses the agent's own stored credentials
   (`claude auth login` / `ANTHROPIC_API_KEY`, or the equivalent for codex/cursor/gemini); the driver invokes
   acpx with `--auth-policy fail` so unattended runs fail fast instead of hanging on a login prompt.
-  `junji doctor --probe` verifies this end-to-end. See [USAGE.md](../USAGE.md).
+  `junji doctor --probe` verifies this end-to-end. See [USAGE.md](../../../../docs/USAGE.md).
 - Because acpx sits behind `AgentConnector`, a native `HeadlessClaudeConnector` (single binary, no Node)
   can be added later without touching the supervisor — relevant only if headless-server autonomy is ever
   required (see deployment decision: dev-machine TUI for now).

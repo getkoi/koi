@@ -2,7 +2,7 @@
 
 A practical guide: install it, **log in**, point it at a junji project, and run.
 For *what it is* and *why*, see [`../README.md`](../README.md), the
-[glossary](../CONTEXT.md), and [ADR-0001](./adr/0001-acpx-connector.md).
+[glossary](../crates/junji/CONTEXT.md), and [ADR-0001](../crates/junji/docs/adr/0001-acpx-connector.md).
 
 > **Connector (ADR-0002, ADR-0003):** the driver speaks ACP directly via the native
 > connector — the only one. For `claude` and `cursor` you just need the agent
@@ -35,8 +35,8 @@ If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#runn
 > The driver is written in Rust. It still needs Node for the **Claude** adapter
 > (`npx @agentclientprotocol/claude-agent-acp`, fetched on first use); Cursor serves
 > ACP natively via `cursor-agent acp` with no Node — see
-> [ADR-0002](./adr/0002-native-acp-connector.md) and
-> [ADR-0003](./adr/0003-remove-acpx-single-native-connector.md).
+> [ADR-0002](../crates/junji/docs/adr/0002-native-acp-connector.md) and
+> [ADR-0003](../crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md).
 
 ---
 
@@ -103,7 +103,7 @@ junji doctor --probe
 The native connector drives `claude` (default) and `cursor` — select with
 `--agent <name>`. Each authenticates with **its own** CLI (`claude auth login`,
 `cursor` login), exactly as above but for that tool. codex/gemini need a native
-adapter recipe added first ([ADR-0003](./adr/0003-remove-acpx-single-native-connector.md)).
+adapter recipe added first ([ADR-0003](../crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md)).
 
 ### Choosing a model
 
@@ -282,12 +282,12 @@ Press **`w`** to switch the body to the **sessions** view: **every session** a p
 model and a coherent context-fill bar (a fresh session is a fresh window, so used/size pair
 honestly). The running phase's rows fill in live as each turn completes; a `single-turn`
 phase collapses to one row. It's persisted per-turn to `sessions.jsonl`, the history behind
-the live gauge ([ADR-0009](adr/0009-per-session-records-and-the-sessions-view.md)). The right side is the **agent
+the live gauge ([ADR-0009](../crates/junji/docs/adr/0009-per-session-records-and-the-sessions-view.md)). The right side is the **agent
 stream**, attributed by phase → **act** (Plan/Build/Seal) → anubis iteration: a
 colour-keyed rail and banners mark each transition, the agent's own prose is set apart
 from anubis instrumentation (sensor and judge verdicts), and the live context shows in
 the pane title — `agent · P3 · BUILD · iter 2/3`
-([ADR-0008](adr/0008-attributed-tui-stream-and-effects.md)).
+([ADR-0008](../crates/junji/docs/adr/0008-attributed-tui-stream-and-effects.md)).
 
 The whole palette is a swappable **theme** — **dark** (the default) and **light** — that
 carries its own background, so the cockpit stays legible on any terminal instead of
@@ -295,7 +295,7 @@ inheriting the terminal's. Press **`t`** to cycle it: the entire frame cross-fad
 smoothly to the new palette (colours ease, they don't snap), and the footer names the next
 theme (`[t] light`). Both themes are tuned for contrast; act-banner ink flips light/dark by
 the pill's luminance so labels stay readable. Adding a theme is a one-line registry entry
-in the TUI — see [ADR-0008](adr/0008-attributed-tui-stream-and-effects.md).
+in the TUI — see [ADR-0008](../crates/junji/docs/adr/0008-attributed-tui-stream-and-effects.md).
 
 ### What "done" means
 
@@ -317,7 +317,7 @@ worklog and makes the one commit). If anubis can't converge, the run **halts bef
 Seal** and leaves `FEEDBACK.md` in the repo for you to read. The on-disk contract
 check above is unchanged. Tune it in `.junji/anubis.yml` (`max_iters`, `judge`,
 `judge_model`, `guides`). Full detail in the [README](../README.md) and
-[ADR-0006](./adr/0006-anubis-self-correction-harness.md).
+[ADR-0006](../crates/junji/docs/adr/0006-anubis-self-correction-harness.md).
 
 ```bash
 junji run --flow anubis --anubis-max-iters 3
@@ -328,7 +328,7 @@ junji run --flow anubis --anubis-max-iters 3
 A *remediable* post-phase halt — a deliverable left uncommitted, or an anubis Build
 that ran out of budget — can be resolved by **one bounded, re-verified agent turn**
 instead of stopping for you
-([ADR-0010](./adr/0010-recovery-last-look-before-halt.md)). It never relaxes the
+([ADR-0010](../crates/junji/docs/adr/0010-recovery-last-look-before-halt.md)). It never relaxes the
 contract: only the gate + git say "done."
 
 - **repair** (on by default) — the gate is **green** but the work wasn't committed
@@ -383,7 +383,7 @@ the agent may do:
 Because the driver is headless, anything that would need an interactive prompt is
 denied rather than left hanging. Fine-grained per-tool policy (the old
 `--policy-file`) was removed with acpx and is a future native feature
-([ADR-0003](./adr/0003-remove-acpx-single-native-connector.md)).
+([ADR-0003](../crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md)).
 
 ## The run ledger
 

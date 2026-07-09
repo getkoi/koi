@@ -6,8 +6,12 @@ verifies each against an objective gate, and surfaces the whole run in a termina
 orchestrator — all engineering intelligence lives in the agent and the working folder, never in the
 driver.
 
-> The **method's** own vocabulary (verbs, working folder, phases as the agent sees them) lives in
-> [`skills/junji/SKILL.md`](skills/junji/SKILL.md) and its templates.
+> **Multi-context repo.** [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md) is the entry point — it lists every
+> context and how they relate. This file is the **driver** context. The **method's** own vocabulary (verbs,
+> working folder, phases as the agent runs them) lives in
+> [`skills/junji/CONTEXT.md`](../../skills/junji/CONTEXT.md) (fuller reference:
+> [`skills/junji/SKILL.md`](../../skills/junji/SKILL.md) and its templates); **anubis**'s in
+> [`crates/anubis/CONTEXT.md`](../anubis/CONTEXT.md).
 
 ## Language
 

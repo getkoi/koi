@@ -20,8 +20,8 @@ Per phase, the supervisor: reads the worklog → picks the first `⬜ pending`
 phase (halts on `🔒 gated`) → runs it through a connector → verifies the
 **contract** (phase now `✅` + a new commit + the gate exits 0 + no uncommitted
 changes remain) → appends a
-ledger line → continues (auto) or stops (step). See [`CONTEXT.md`](./CONTEXT.md)
-for the glossary and [`docs/adr/`](./docs/adr) for decisions.
+ledger line → continues (auto) or stops (step). See [`CONTEXT.md`](./crates/junji/CONTEXT.md)
+for the glossary and [`crates/junji/docs/adr/`](./crates/junji/docs/adr) for decisions.
 
 ## Architecture
 
@@ -38,12 +38,12 @@ main → Supervisor ──(SupervisorEvent)──▶ consumer (headless printer 
 
 The connector is the only agent-aware code; it lives in its own `acp-connector`
 workspace crate, shared by the supervisor and anubis
-([ADR-0005](./docs/adr/0005-workspace-split-extract-acp-connector.md)). One
+([ADR-0005](./crates/junji/docs/adr/0005-workspace-split-extract-acp-connector.md)). One
 implementation sits behind the trait — `native_acp`: the driver *is* the ACP
 client, via the `agent-client-protocol` crate
-([ADR-0002](./docs/adr/0002-native-acp-connector.md)). It drives `claude` and
+([ADR-0002](./crates/junji/docs/adr/0002-native-acp-connector.md)). It drives `claude` and
 `cursor`. The earlier acpx connector was removed once native covered the workflow
-([ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md)); the trait
+([ADR-0003](./crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md)); the trait
 stays so another connector can slot in without touching the supervisor.
 
 ## The gate contract
@@ -63,7 +63,7 @@ oracle). If it is absent, the gate fails closed.
 The per-phase **flow** is `single-turn` (one agent turn) or `anubis`. With
 `--flow anubis` — or `flow: anubis` in `config.yml`, which is the default a new
 project's `junji init` writes — the supervisor runs a **3-act self-correction loop**
-per phase ([ADR-0006](./docs/adr/0006-anubis-self-correction-harness.md)):
+per phase ([ADR-0006](./crates/junji/docs/adr/0006-anubis-self-correction-harness.md)):
 
 - **Plan** — the agent writes the phase plan (`phases/phase-NN-*.md`) and stops
   before implementing.
@@ -76,7 +76,7 @@ per phase ([ADR-0006](./docs/adr/0006-anubis-self-correction-harness.md)):
 
 `not-converged` halts before Seal; the on-disk contract check is unchanged and
 stays the arbiter. anubis is a standalone workspace crate
-([ADR-0005](./docs/adr/0005-workspace-split-extract-acp-connector.md)) and ships
+([ADR-0005](./crates/junji/docs/adr/0005-workspace-split-extract-acp-connector.md)) and ships
 its own `anubis` binary you can run on **any** repo, junji or not:
 
 ```bash
@@ -87,7 +87,7 @@ anubis run --repo . --spec task.md --sensor 'bash scripts/golden.sh' --judge --m
 
 A *remediable* post-phase halt can be resolved by **one bounded, re-verified agent
 turn** instead of stopping for a human
-([ADR-0010](./docs/adr/0010-recovery-last-look-before-halt.md)). Recovery is
+([ADR-0010](./crates/junji/docs/adr/0010-recovery-last-look-before-halt.md)). Recovery is
 supervisor-level, orthogonal to the flow, and never relaxes the contract — it may
 extend budget, but **only the gate + git say "done."** Two modes, by gate state:
 
@@ -172,11 +172,11 @@ done); `--once` stops after a single phase.
 **Permissions:** the agent runs `--approve-all` by default (unattended autonomy).
 Restrict it with `--permission approve-reads|deny-all`. (Fine-grained per-tool
 policy is a future native feature — see
-[ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md).)
+[ADR-0003](./crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md).)
 
 **Agents:** `--agent claude` (default) or `--agent cursor`. The connector speaks
 ACP directly in-process; codex/gemini need a native adapter recipe added first
-([ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md)).
+([ADR-0003](./crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md)).
 
 **Model:** `--model <id>` picks the LLM the agent runs — an opaque id (e.g.
 `opus`); omit it for the agent's default. The model the session actually runs
@@ -203,7 +203,7 @@ default.
 behavior. `run` and `doctor` read them; precedence is **flag > `config.yml` >
 built-in default**. Per-run choices (`--once`, `--headless`, `--allow-gated`,
 `--max-cost`, `--max-tokens`) are flags only, never persisted
-([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)).
+([ADR-0007](./crates/junji/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)).
 
 **Logging in:** there's no separate driver login — the driver drives an *agent*,
 so you log the agent in and the connector reuses it (`claude auth login`, or
@@ -228,15 +228,15 @@ working folder; `doctor` preflights the agent's path and auth.
       model's **declared** window with an honest agent-named "no live usage" note (cursor); a **`[w]`**
       sessions view showing **every session** a phase spawned (Plan, each Build coder/judge iteration, Seal),
       grouped under the phase with its own context bar, persisted per-turn to `sessions.jsonl`
-      ([ADR-0009](./docs/adr/0009-per-session-records-and-the-sessions-view.md)); a swappable **`[t]`** theme
+      ([ADR-0009](./crates/junji/docs/adr/0009-per-session-records-and-the-sessions-view.md)); a swappable **`[t]`** theme
       (dark · light, each carrying its own background for legibility on any terminal, switched with a smooth
       palette cross-fade); purposeful tachyonfx motion (act-banner sweeps, verify/halt header flash,
       running-row pulse, view-switch sweep)
-      ([ADR-0008](./docs/adr/0008-attributed-tui-stream-and-effects.md))
+      ([ADR-0008](./crates/junji/docs/adr/0008-attributed-tui-stream-and-effects.md))
 - [x] `init` is a config **wizard** (inquire): writes `.junji/config.yml` (+ `anubis.yml`) and a CONTEXT stub
-      for `/junji begin`; `--yes`/flags/no-TTY run it non-interactively ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
+      for `/junji begin`; `--yes`/flags/no-TTY run it non-interactively ([ADR-0007](./crates/junji/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
 - [x] per-project config — `config.yml`/`anubis.yml` resolved flag > file > default; `--flow` replaces the
-      `--anubis` boolean; `--effort` added (ACP `ThoughtLevel`, opaque like `--model`) ([ADR-0007](./docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
+      `--anubis` boolean; `--effort` added (ACP `ThoughtLevel`, opaque like `--model`) ([ADR-0007](./crates/junji/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
 - [x] `doctor` preflight (tools · git · working folder · config · gate · auth) + `--probe` live auth check
 - [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
 - [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)
@@ -245,16 +245,16 @@ working folder; `doctor` preflights the agent's path and auth.
       read/set via the ACP `Model` session-config option; unhonorable `--model` halts pre-turn
 - [x] actionable `consolidate` hint on Complete (won't auto-run the now-destructive collapse)
 - [x] autonomous by default — interactive pacing + gated approval removed; `--allow-gated` / `--once`
-      flags, escape-hatch-only TUI ([ADR-0004](./docs/adr/0004-autonomous-by-default.md))
+      flags, escape-hatch-only TUI ([ADR-0004](./crates/junji/docs/adr/0004-autonomous-by-default.md))
 - [x] native ACP connector via the `agent-client-protocol` crate — claude + cursor; **the sole connector**
-      since acpx was removed ([ADR-0002](./docs/adr/0002-native-acp-connector.md),
-      [ADR-0003](./docs/adr/0003-remove-acpx-single-native-connector.md))
+      since acpx was removed ([ADR-0002](./crates/junji/docs/adr/0002-native-acp-connector.md),
+      [ADR-0003](./crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md))
 - [x] `native_acp` smoke-validated end-to-end against real `cursor-agent acp` and
       `@agentclientprotocol/claude-agent-acp` (text + stop + session id; cost/tokens for claude)
 - [x] recovery — a last look before halt: **repair** (default-on; commits a left-behind deliverable when the
       gate is green) + **triage** (opt-in; grants one steered anubis re-run on non-convergence, re-verified on
       disk, never trusting `converged`); a `recovery:` config block, an append-only `RECOVERY.md`, and a
       run-wide `--max-cost`/`--max-tokens` cost ceiling checked pre-turn
-      ([ADR-0010](./docs/adr/0010-recovery-last-look-before-halt.md))
+      ([ADR-0010](./crates/junji/docs/adr/0010-recovery-last-look-before-halt.md))
 - [ ] full *phase* run (real edits + gate green) on a real junji project — validation, not code
 ```
