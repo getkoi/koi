@@ -143,6 +143,14 @@ const petals = Array.from({ length: count }, (_, i) => {
       transform: translate(var(--amp), calc(var(--lift) * -1)) rotate(var(--r1));
     }
   }
+  /* Day hour: petals stay as warm craft, dialed back so they don't wash the stone */
+  :global([data-theme="light"]) .sakura:not(.front) .petal {
+    filter: saturate(0.85);
+  }
+  :global([data-theme="light"]) .sakura.front .petal {
+    opacity: 0.55;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .sakura {
       display: none;

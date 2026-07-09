@@ -14,9 +14,9 @@
 
     <div class="auto">
       <div class="flow panel" aria-label="the driver loop">
-        <div class="ln"><span class="tok ember">spawn</span> fresh: <code>claude -p "do the next task"</code></div>
+        <div class="ln"><span class="tok heat">spawn</span> fresh: <code>claude -p "do the next task"</code></div>
         <div class="pipe" aria-hidden="true">│</div>
-        <div class="ln">run <span class="tok ember">one</span> phase &nbsp;<code>(next)</code></div>
+        <div class="ln">run <span class="tok heat">one</span> phase &nbsp;<code>(next)</code></div>
         <div class="pipe" aria-hidden="true">│</div>
         <div class="ln">verify <strong>on disk</strong>:</div>
         <div class="checks">
@@ -30,7 +30,7 @@
           <span class="tok amber halt">└─► halt for a human</span>
         </div>
         <div class="pipe" aria-hidden="true">│ no</div>
-        <div class="ln"><span class="tok ember">consolidate</span> → one clean spec</div>
+        <div class="ln"><span class="tok heat">consolidate</span> → one clean spec</div>
       </div>
 
       <aside class="say">
@@ -88,8 +88,8 @@
   .tok {
     font-weight: 500;
   }
-  .tok.ember {
-    color: var(--ember);
+  .tok.heat {
+    color: var(--heat);
   }
   .tok.amber {
     color: var(--amber);
@@ -124,15 +124,15 @@
     font-weight: 500;
   }
   .say code {
-    color: var(--ember);
+    color: var(--heat);
   }
   .sentinel {
     display: flex;
     align-items: flex-start;
     gap: 12px;
     padding: 16px 18px;
-    background: var(--ember-soft);
-    border: 1px solid var(--ember-line);
+    background: var(--heat-soft);
+    border: 1px solid var(--heat-line);
     border-radius: var(--radius);
     margin: 0 !important;
   }
@@ -142,8 +142,8 @@
     height: 12px;
     margin-top: 5px;
     border-radius: 1px;
-    background: var(--ember);
-    box-shadow: var(--glow-ember);
+    background: var(--heat);
+    box-shadow: var(--glow-heat);
     animation: pulse 3.4s var(--ease-out) infinite;
   }
   @keyframes pulse {

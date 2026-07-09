@@ -232,13 +232,13 @@ const FILES = [
     border-color: color-mix(in srgb, var(--jade) 40%, var(--line));
   }
   .stone[aria-selected="true"] {
-    color: var(--ember);
+    color: var(--heat);
   }
   .stone[aria-selected="true"] .glyph {
-    color: var(--ember);
-    background: var(--ember-soft);
-    border-color: var(--ember);
-    box-shadow: var(--glow-ember);
+    color: var(--heat);
+    background: var(--heat-soft);
+    border-color: var(--heat);
+    box-shadow: var(--glow-heat);
     transform: translateY(-3px) scale(1.05);
   }
 
@@ -255,7 +255,7 @@ const FILES = [
     color: var(--fog);
   }
   .pointer b {
-    color: var(--ember);
+    color: var(--heat);
     font-weight: 500;
   }
 
@@ -277,7 +277,7 @@ const FILES = [
   }
   .vhead .verb {
     font-size: 1.15rem;
-    color: var(--ember);
+    color: var(--heat);
   }
   .vhead .pip {
     font-size: 0.74rem;
@@ -316,7 +316,7 @@ const FILES = [
     color: var(--fog);
   }
   .note span[aria-hidden] {
-    color: var(--ember);
+    color: var(--heat);
   }
 
   .tree-h {
@@ -325,7 +325,7 @@ const FILES = [
     margin: 0 0 14px;
   }
   .tree-h b {
-    color: var(--ember);
+    color: var(--heat);
     font-weight: 500;
   }
   .frow {
@@ -381,7 +381,7 @@ const FILES = [
 
 <script define:vars={{ STEPS, FILES }}>
   (function () {
-    const KMAP = { a: "ember", d: "jade", n: "" };
+    const KMAP = { a: "heat", d: "jade", n: "" };
     let i = 0;
     let timer = null;
 

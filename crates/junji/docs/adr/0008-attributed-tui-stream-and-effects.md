@@ -111,10 +111,10 @@ read-only contract (0004) holds.
 - **Make the new events `ProgressEvent` variants** — rejected: `ProgressEvent` is the connector's normalized
   agent output ([0005](0005-workspace-split-extract-acp-connector.md)); acts and iterations are flow
   lifecycle, one level above the connector. Keeping them on `SupervisorEvent` preserves that boundary.
-- **Inherit the terminal background / auto-detect light vs. dark** — rejected: inheriting the ground is what
-  washed the dark palette out on a light terminal, and background detection is unreliable and unportable across
-  terminals. A self-contained theme with an explicit painted ground is predictable, and a `[t]` toggle is
-  honest about leaving the choice to the user.
+- **Inherit the terminal background / auto-detect light vs. dark** — rejected for *inheriting*
+  the ground (that washed the dark palette out on a light terminal). Best-effort OSC detect for
+  the *initial hour only* was later accepted in [0011](0011-tui-ember-iris-hours.md); painted
+  `bg` + `[t]` remain. A self-contained theme with an explicit painted ground is still the rule.
 - **Persist the chosen theme to `config.yml`** — deferred, not rejected: the theme is a per-session view
   preference, not project config (0007's `config.yml` is the *run's* settings — agent/model/flow). It can
-  graduate to a stored UI preference later; for now `[t]` defaults to dark each launch.
+  graduate to a stored UI preference later; for now the launch default is Ember (or OSC / `--theme`).

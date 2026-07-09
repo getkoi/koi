@@ -1,4 +1,4 @@
-/* Docs reading room — Ember Sentinel tokens, quieter than the landing page. */
+/* Docs reading room — The Sentinel tokens, quieter than the landing page. */
 
 .docs-shell {
   --docs-sidebar: 220px;
@@ -66,8 +66,8 @@
 }
 
 .docs-nav a[aria-current="page"] {
-  color: var(--ember);
-  background: var(--ember-soft);
+  color: var(--heat);
+  background: var(--heat-soft);
   border-color: transparent;
 }
 
@@ -125,7 +125,7 @@
 }
 
 .docs-banner a {
-  color: var(--ember);
+  color: var(--heat);
   text-decoration: none;
   font-family: var(--font-mono);
   font-size: 0.82rem;
@@ -139,7 +139,7 @@
   font-family: var(--font-mono);
   font-size: 0.78rem;
   letter-spacing: 0.06em;
-  color: var(--ember);
+  color: var(--heat);
   margin: 0 0 10px;
 }
 
@@ -178,7 +178,7 @@
 }
 
 .docs-source a:hover {
-  color: var(--ember);
+  color: var(--heat);
 }
 
 /* ---- prose ---- */
@@ -245,14 +245,14 @@
 }
 
 .docs-prose a {
-  color: var(--ember);
+  color: var(--heat);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 
 .docs-prose a:hover {
-  color: var(--ember-core);
+  color: var(--heat-core);
 }
 
 .docs-prose strong {
@@ -267,8 +267,8 @@
 .docs-prose blockquote {
   margin: 0 0 1.3em;
   padding: 14px 18px;
-  background: var(--ember-soft);
-  border: 1px solid var(--ember-line);
+  background: var(--heat-soft);
+  border: 1px solid var(--heat-line);
   border-radius: var(--radius);
   color: var(--fog);
 }
@@ -462,14 +462,14 @@
 }
 
 .docs-card:hover {
-  border-color: var(--ember-line);
+  border-color: var(--heat-line);
   background: var(--charcoal);
 }
 
 .docs-card-label {
   font-family: var(--font-mono);
   font-size: 0.78rem;
-  color: var(--ember);
+  color: var(--heat);
   margin: 0 0 6px;
 }
 

@@ -158,11 +158,14 @@ _Avoid_: fix-agent (triage fixes nothing), retry (blind; recovery is targeted), 
 two modes, not the whole concept).
 
 **Theme**:
-The TUI's complete colour palette — `dark` (the default) or `light` — each carrying its own background so the
-cockpit stays legible on any terminal. The `[t]` key cycles the theme registry, cross-fading the whole palette
-smoothly to the new one. A presentation concern only: switching a theme never changes what the supervisor does
-(ADR-0004, ADR-0008).
-_Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the theme itself)
+The TUI's complete colour palette — **Ember** (night, the default) or **Iris** (day) — each
+carrying its own background so the cockpit stays legible on any terminal. The initial hour
+follows `--theme` / `JUNJI_THEME`, else a best-effort terminal light/dark query, else Ember
+(ADR-0011). The `[t]` key cycles the theme registry, cross-fading the whole palette smoothly
+to the new one. A presentation concern only: switching a theme never changes what the
+supervisor does (ADR-0004, ADR-0008).
+_Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the theme itself);
+dark/light as theme names (say Ember / Iris)
 
 ## Flagged ambiguities
 

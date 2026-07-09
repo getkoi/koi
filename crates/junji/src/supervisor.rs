@@ -1082,6 +1082,7 @@ mod tests {
             recovery: RecoveryConfig::default(),
             max_cost: None,
             max_tokens: None,
+            theme: None,
         }
     }
 
@@ -1308,6 +1309,7 @@ mod tests {
             recovery: RecoveryConfig::default(),
             max_cost: None,
             max_tokens: None,
+            theme: None,
         }
     }
 

@@ -16,7 +16,7 @@
 //! Motion is purposeful, via tachyonfx: a new act/phase banner sweeps in, a phase
 //! verify flashes the header green and a halt flashes it red, the running phase row
 //! breathes. Steady-state is calm. The whole palette is a swappable [`Theme`]
-//! (dark default · light) carrying its own background, so the cockpit stays legible
+//! (ember night · iris day) carrying its own background, so the cockpit stays legible
 //! on any terminal. Keys: [w] switch the body view (cockpit ↔ sessions) · [t] cycle
 //! the theme (the palette cross-fades smoothly) · ↑/↓/PgUp/PgDn scroll the agent
 //! stream · [x] abort the in-flight phase and halt · [q]/Esc ask to quit (confirm
@@ -24,7 +24,7 @@
 //! with no pacing. The UI is just another `SupervisorEvent` consumer; the supervisor
 //! runs in a `drive` task.
 
-use crate::config::RunConfig;
+use crate::config::{RunConfig, ThemeHour};
 use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
 use crate::mascot::{self, SentinelMascot};
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
@@ -72,7 +72,7 @@ const SPLASH_MS: u64 = 2100;
 /// interpolated cheaply each frame during a `[t]` switch.
 #[derive(Clone, Copy)]
 struct Theme {
-    /// Shown in the footer hint (`[t] light`) so the next theme is named.
+    /// Shown in the footer hint (`[t] iris`) so the next theme is named.
     name: &'static str,
     /// The whole-frame background — painted once so the theme is self-contained.
     bg: Color,
@@ -111,71 +111,103 @@ struct Theme {
     pulse_l: f32,
 }
 
-/// Dark — the default. Bright, saturated foregrounds on a near-black ground.
-const DARK: Theme = Theme {
-    name: "dark",
-    bg: Color::Rgb(17, 18, 28),
-    plan: Color::Rgb(96, 165, 250),
-    build: Color::Rgb(251, 191, 36),
-    seal: Color::Rgb(52, 211, 153),
-    turn: Color::Rgb(34, 211, 238),
-    agent: Color::Rgb(226, 232, 240),
-    tool: Color::Rgb(56, 189, 248),
-    file: Color::Rgb(74, 222, 128),
-    anubis: Color::Rgb(192, 132, 252),
-    think: Color::Rgb(129, 140, 175),
-    pass: Color::Rgb(74, 222, 128),
+/// Ember — night hour. Near-black void, orange heat as the scarce accent (DESIGN.md).
+const EMBER: Theme = Theme {
+    name: "ember",
+    bg: Color::Rgb(14, 15, 18),       // void
+    plan: Color::Rgb(120, 150, 210),  // cool steel-blue (act axis, not heat)
+    build: Color::Rgb(233, 180, 76),  // amber — mechanics / caution
+    seal: Color::Rgb(79, 214, 166),   // jade
+    turn: Color::Rgb(255, 92, 70),    // heat
+    agent: Color::Rgb(236, 234, 228), // bone
+    tool: Color::Rgb(120, 170, 220),
+    file: Color::Rgb(79, 214, 166),
+    anubis: Color::Rgb(180, 140, 220), // soft violet — judge, not iris heat
+    think: Color::Rgb(90, 93, 100),    // ash
+    pass: Color::Rgb(79, 214, 166),    // jade
     fail: Color::Rgb(248, 113, 113),
-    run: Color::Rgb(250, 204, 21),
-    done: Color::Rgb(74, 222, 128),
+    run: Color::Rgb(233, 180, 76), // amber
+    done: Color::Rgb(79, 214, 166),
     halt: Color::Rgb(248, 113, 113),
-    driver: Color::Rgb(116, 124, 146),
-    mute: Color::Rgb(148, 163, 184),
-    rule: Color::Rgb(68, 71, 90),
-    border: Color::Rgb(88, 91, 112),
-    gauge_lo: (74, 222, 128),
-    gauge_mid: (251, 191, 36),
+    driver: Color::Rgb(90, 93, 100), // ash
+    mute: Color::Rgb(163, 169, 178), // fog
+    rule: Color::Rgb(61, 64, 70),    // steel
+    border: Color::Rgb(61, 64, 70),
+    gauge_lo: (79, 214, 166),
+    gauge_mid: (233, 180, 76),
     gauge_hi: (248, 113, 113),
-    grad_a: (34, 211, 238),
-    grad_b: (167, 139, 250),
-    pulse_l: 45.0, // lighten the run row — a glow on the dark ground
+    grad_a: (255, 92, 70),   // heat
+    grad_b: (255, 154, 126), // heat-core
+    pulse_l: 45.0,
 };
 
-/// Light — deep, saturated foregrounds (≈AA contrast) on a soft off-white ground,
-/// so the same cockpit reads cleanly on a light terminal instead of washing out.
-const LIGHT: Theme = Theme {
-    name: "light",
-    bg: Color::Rgb(247, 248, 250),
-    plan: Color::Rgb(37, 99, 235),    // blue-600
-    build: Color::Rgb(217, 119, 6),   // amber-600
-    seal: Color::Rgb(4, 120, 87),     // emerald-700
-    turn: Color::Rgb(14, 116, 144),   // cyan-700
-    agent: Color::Rgb(15, 23, 42),    // slate-900 — near-black primary text
-    tool: Color::Rgb(3, 105, 161),    // sky-700
-    file: Color::Rgb(21, 128, 61),    // green-700
-    anubis: Color::Rgb(109, 40, 217), // violet-700
-    think: Color::Rgb(71, 85, 105),   // slate-600 — quiet but legible
-    pass: Color::Rgb(21, 128, 61),
-    fail: Color::Rgb(220, 38, 38), // red-600
-    run: Color::Rgb(180, 83, 9),   // amber-800 — a warm, dark "active" row
-    done: Color::Rgb(21, 128, 61),
-    halt: Color::Rgb(220, 38, 38),
-    driver: Color::Rgb(100, 116, 139), // slate-500
-    mute: Color::Rgb(71, 85, 105),     // slate-600
-    rule: Color::Rgb(203, 213, 225),   // slate-300 — dim fills / track
-    border: Color::Rgb(148, 163, 184), // slate-400
-    gauge_lo: (22, 163, 74),           // deeper greens/ambers/reds read on white
-    gauge_mid: (217, 119, 6),
-    gauge_hi: (220, 38, 38),
-    grad_a: (37, 99, 235),
-    grad_b: (124, 58, 237),
-    // Darken (not lighten) the run row, and gently: on a light ground a lightening breath
-    // washes the amber text out toward white. A small negative deepens it instead.
+/// Iris — day hour. Cool stone courtyard, violet heat (DESIGN.md).
+const IRIS: Theme = Theme {
+    name: "iris",
+    bg: Color::Rgb(244, 243, 248), // day-void
+    plan: Color::Rgb(55, 90, 160),
+    build: Color::Rgb(200, 130, 20), // day amber (bright enough for dark ink)
+    seal: Color::Rgb(31, 157, 110),  // day jade
+    turn: Color::Rgb(123, 92, 255),  // iris heat
+    agent: Color::Rgb(26, 24, 32),   // day-bone
+    tool: Color::Rgb(40, 100, 160),
+    file: Color::Rgb(31, 157, 110),
+    anubis: Color::Rgb(90, 50, 180),
+    think: Color::Rgb(122, 119, 133), // day-ash
+    pass: Color::Rgb(31, 157, 110),
+    fail: Color::Rgb(185, 40, 40),
+    run: Color::Rgb(200, 130, 20),
+    done: Color::Rgb(31, 157, 110),
+    halt: Color::Rgb(185, 40, 40),
+    driver: Color::Rgb(122, 119, 133),
+    mute: Color::Rgb(92, 89, 104),   // day-fog
+    rule: Color::Rgb(196, 193, 206), // day-steel
+    border: Color::Rgb(196, 193, 206),
+    gauge_lo: (31, 157, 110),
+    gauge_mid: (200, 130, 20),
+    gauge_hi: (185, 40, 40),
+    grad_a: (123, 92, 255),  // iris heat
+    grad_b: (168, 148, 255), // iris heat-core
     pulse_l: -16.0,
 };
 
 /// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
-const THEMES: &[Theme] = &[DARK, LIGHT];
+const THEMES: &[Theme] = &[EMBER, IRIS];
+
+fn theme_idx_for(hour: ThemeHour) -> usize {
+    match hour {
+        ThemeHour::Ember => 0,
+        ThemeHour::Iris => 1,
+    }
+}
+
+fn hour_for_idx(idx: usize) -> ThemeHour {
+    if idx % THEMES.len() == 1 {
+        ThemeHour::Iris
+    } else {
+        ThemeHour::Ember
+    }
+}
+
+/// Resolve the initial cockpit hour: explicit override → OSC detect → Ember.
+/// Must run **before** `ratatui::init` and the input thread (ADR-0011).
+pub fn resolve_theme_hour(override_hour: Option<ThemeHour>) -> ThemeHour {
+    if let Some(h) = override_hour {
+        return h;
+    }
+    detect_terminal_hour()
+}
+
+fn detect_terminal_hour() -> ThemeHour {
+    use std::io::IsTerminal;
+    if !std::io::stdout().is_terminal() {
+        return ThemeHour::Ember;
+    }
+    match terminal_colorsaurus::theme_mode(terminal_colorsaurus::QueryOptions::default()) {
+        Ok(terminal_colorsaurus::ThemeMode::Light) => ThemeHour::Iris,
+        Ok(terminal_colorsaurus::ThemeMode::Dark) | Err(_) => ThemeHour::Ember,
+    }
+}
 
 /// A legible ink (near-black or near-white) for text set *on* a coloured pill —
 /// chosen by the pill colour's relative luminance, so an act banner stays readable
@@ -221,7 +253,7 @@ fn lerp_color(a: Color, b: Color, t: f32) -> Color {
 }
 
 /// Interpolate a whole palette `from → to` at `t ∈ 0..=1`. Drives the smooth
-/// `[t]` cross-fade: every colour eases, so dark↔light glides rather than snaps.
+/// `[t]` cross-fade: every colour eases, so ember↔iris glides rather than snaps.
 fn lerp_theme(from: &Theme, to: &Theme, t: f32) -> Theme {
     let c = |a, b| lerp_color(a, b, t);
     let r = |a, b| lerp_rgb(a, b, t);
@@ -417,11 +449,13 @@ struct UiState {
 
 impl UiState {
     fn new(cfg: RunConfig) -> Self {
+        // Prefer an already-resolved hour (from `run`); default Ember in tests / headless.
+        let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Ember));
         let mut s = Self {
             cfg,
             view: View::Cockpit,
-            theme_idx: 0,
-            theme_prev: THEMES[0],
+            theme_idx,
+            theme_prev: THEMES[theme_idx],
             theme_t: 1.0,
             phases: Vec::new(),
             ledger: Vec::new(),
@@ -1090,7 +1124,7 @@ fn stream_line_count(s: &UiState) -> usize {
     // Width only affects wrap; banners/entries are one logical line each for scroll
     // purposes when wrap is off for attribution. Match the render path's wrap=false
     // count by building at a generous width so wrap never splits.
-    build_stream(&DARK, s, 200).len()
+    build_stream(&EMBER, s, 200).len()
 }
 
 /// Build the full set of stream lines, folding the rail/act context as we go and
@@ -1438,16 +1472,17 @@ fn render_quit_popup(f: &mut Frame, th: &Theme) {
     );
 }
 
-/// Draw the intro title card and play the one intro effect over it. The void ground is
-/// painted regardless of the active theme, so the guardian reads even mid theme-fade;
-/// event-driven sweeps queued during the beat wait and animate in with the cockpit.
+/// Draw the intro title card and play the one intro effect over it. The void ground
+/// follows the active hour (Ember night / Iris day); event-driven sweeps queued during
+/// the beat wait and animate in with the cockpit.
 fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, th: &Theme, dt: FxDuration) {
     let full = f.area();
+    let hour = hour_for_idx(s.theme_idx);
     f.render_widget(
-        Block::default().style(Style::default().bg(mascot::VOID)),
+        Block::default().style(Style::default().bg(mascot::void_for(hour))),
         full,
     );
-    render_sentinel_card(f, full, th);
+    render_sentinel_card(f, full, th, hour);
     for anim in &mut s.anims {
         if matches!(anim.target, FxTarget::Full) {
             anim.fx.process(dt, f.buffer_mut(), full);
@@ -1456,17 +1491,17 @@ fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, th: &Theme, dt: FxDura
     s.anims.retain(|a| !a.fx.done());
 }
 
-/// The Ember Sentinel centered on the void, with the wordmark and a hairline tagline
+/// The Sentinel centered on the hour's void, with the wordmark and a hairline tagline
 /// beneath. Clips gracefully in a cramped terminal — the figure draws from the top-left
 /// of its slot and shows only what fits, and the captions skip when there's no room.
-fn render_sentinel_card(f: &mut Frame, area: Rect, th: &Theme) {
+fn render_sentinel_card(f: &mut Frame, area: Rect, th: &Theme, hour: ThemeHour) {
     let (mw, mh) = (SentinelMascot::WIDTH, SentinelMascot::HEIGHT);
     // Center the figure + wordmark + tagline stack in the frame.
     let stack_h = mh + 3;
     let top = area.y + area.height.saturating_sub(stack_h) / 2;
     let mx = area.x + area.width.saturating_sub(mw) / 2;
     f.render_widget(
-        SentinelMascot::new(),
+        SentinelMascot::new(hour),
         Rect {
             x: mx,
             y: top,
@@ -1484,17 +1519,13 @@ fn render_sentinel_card(f: &mut Frame, area: Rect, th: &Theme) {
     };
     let (wm_y, tag_y) = (top + mh + 1, top + mh + 2);
     if wm_y < area.bottom() {
-        let wm = Line::from(gradient_spans(
-            "j u n j i",
-            mascot::EMBER,
-            mascot::EMBER_CORE,
-            Modifier::BOLD,
-        ));
+        let (ga, gb) = mascot::heat_gradient(hour);
+        let wm = Line::from(gradient_spans("j u n j i", ga, gb, Modifier::BOLD));
         f.render_widget(caption(wm), row(wm_y));
     }
     if tag_y < area.bottom() {
         let tag = Line::from(Span::styled(
-            "the ember sentinel stands watch",
+            "the sentinel stands watch",
             fg(th.mute).add_modifier(Modifier::DIM),
         ));
         f.render_widget(caption(tag), row(tag_y));
@@ -1952,6 +1983,12 @@ fn spawn_input(key_tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
 }
 
 pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
+    // Resolve the hour *before* ratatui init / the input thread so OSC replies
+    // don't race with key events (ADR-0011).
+    let hour = resolve_theme_hour(cfg.theme);
+    let mut cfg = cfg;
+    cfg.theme = Some(hour);
+
     let sup = Supervisor::new(cfg.clone(), connector);
 
     let (ev_tx, mut ev_rx) = unbounded_channel::<SupervisorEvent>();
@@ -1964,7 +2001,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
 
     let mut terminal = ratatui::init();
     let mut state = UiState::new(cfg);
-    // Raise the Ember Sentinel intro (live path only — never in headless/tests).
+    // Raise the Sentinel intro (live path only — never in headless/tests).
     state.arm_intro();
     // ~30fps so effects animate smoothly even when no events arrive.
     let mut tick = tokio::time::interval(Duration::from_millis(33));
@@ -2021,7 +2058,12 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                         }
                         // Theme switch: cycle the palette; the whole frame cross-fades
                         // smoothly toward the new theme (see `switch_theme`).
-                        KeyCode::Char('t') => state.switch_theme(),
+                        KeyCode::Char('t') => {
+                            if state.splash.is_some() {
+                                state.end_splash();
+                            }
+                            state.switch_theme();
+                        }
                         KeyCode::Up => state.scroll_stream(-1),
                         KeyCode::Down => state.scroll_stream(1),
                         KeyCode::PageUp => {
@@ -2067,6 +2109,7 @@ mod tests {
             recovery: crate::config::RecoveryConfig::default(),
             max_cost: None,
             max_tokens: None,
+            theme: None,
         }
     }
 
@@ -2087,9 +2130,18 @@ mod tests {
 
     #[test]
     fn context_colour_degrades_green_to_red() {
-        assert_eq!(ctx_color(&DARK, 0.0), Color::Rgb(74, 222, 128)); // green when near-empty
-        assert_eq!(ctx_color(&DARK, CTX_WARN), Color::Rgb(251, 191, 36)); // amber at the warn line
-        assert_eq!(ctx_color(&DARK, 1.0), Color::Rgb(248, 113, 113)); // red when full
+        assert_eq!(
+            ctx_color(&EMBER, 0.0),
+            Color::Rgb(EMBER.gauge_lo.0, EMBER.gauge_lo.1, EMBER.gauge_lo.2)
+        );
+        assert_eq!(
+            ctx_color(&EMBER, CTX_WARN),
+            Color::Rgb(EMBER.gauge_mid.0, EMBER.gauge_mid.1, EMBER.gauge_mid.2)
+        );
+        assert_eq!(
+            ctx_color(&EMBER, 1.0),
+            Color::Rgb(EMBER.gauge_hi.0, EMBER.gauge_hi.1, EMBER.gauge_hi.2)
+        );
     }
 
     #[test]
@@ -2213,12 +2265,12 @@ mod tests {
     #[test]
     fn inline_bar_fills_proportionally() {
         // 0.5 of a 10-wide bar = 5 filled + 5 unfilled cells.
-        let spans = inline_bar(&DARK, 0.5, 10);
+        let spans = inline_bar(&EMBER, 0.5, 10);
         assert_eq!(spans[0].content.chars().count(), 5);
         assert_eq!(spans[1].content.chars().count(), 5);
         // clamped at the ends.
-        assert_eq!(inline_bar(&DARK, 0.0, 8)[0].content.chars().count(), 0);
-        assert_eq!(inline_bar(&DARK, 2.0, 8)[1].content.chars().count(), 0);
+        assert_eq!(inline_bar(&EMBER, 0.0, 8)[0].content.chars().count(), 0);
+        assert_eq!(inline_bar(&EMBER, 2.0, 8)[1].content.chars().count(), 0);
     }
 
     fn ledger_record(
@@ -2427,15 +2479,15 @@ mod tests {
 
     #[test]
     fn rail_colour_tracks_the_act() {
-        assert_eq!(act_color(&DARK, None), DARK.turn);
-        assert_eq!(act_color(&DARK, Some(Act::Plan)), DARK.plan);
-        assert_eq!(act_color(&DARK, Some(Act::Build)), DARK.build);
-        assert_eq!(act_color(&DARK, Some(Act::Seal)), DARK.seal);
+        assert_eq!(act_color(&EMBER, None), EMBER.turn);
+        assert_eq!(act_color(&EMBER, Some(Act::Plan)), EMBER.plan);
+        assert_eq!(act_color(&EMBER, Some(Act::Build)), EMBER.build);
+        assert_eq!(act_color(&EMBER, Some(Act::Seal)), EMBER.seal);
     }
 
     #[test]
     fn gradient_spans_one_per_char() {
-        let spans = gradient_spans("junji", DARK.grad_a, DARK.grad_b, Modifier::BOLD);
+        let spans = gradient_spans("junji", EMBER.grad_a, EMBER.grad_b, Modifier::BOLD);
         assert_eq!(spans.len(), 5);
     }
 
@@ -2443,28 +2495,28 @@ mod tests {
     fn theme_cycles_through_the_registry_with_t() {
         let mut s = UiState::new(test_cfg());
         assert_eq!(s.theme_idx, 0);
-        assert_eq!(s.target_theme().name, "dark"); // default
+        assert_eq!(s.target_theme().name, "ember"); // default
         s.switch_theme();
-        assert_eq!(s.target_theme().name, "light");
+        assert_eq!(s.target_theme().name, "iris");
         s.switch_theme(); // wraps back to the first theme
         assert_eq!(s.theme_idx, 0);
-        assert_eq!(s.target_theme().name, "dark");
+        assert_eq!(s.target_theme().name, "ember");
     }
 
     #[test]
     fn theme_switch_eases_then_settles_on_the_target() {
         let mut s = UiState::new(test_cfg());
-        s.switch_theme(); // dark → light
+        s.switch_theme(); // ember → iris
         assert_eq!(s.theme_t, 0.0); // the cross-fade starts at the origin…
                                     // …mid-fade the rendered palette sits strictly between the two backgrounds…
         s.tick_theme(FxDuration::from_millis(120));
         assert!(s.theme_t > 0.0 && s.theme_t < 1.0);
-        assert_ne!(s.theme().bg, DARK.bg);
-        assert_ne!(s.theme().bg, LIGHT.bg);
+        assert_ne!(s.theme().bg, EMBER.bg);
+        assert_ne!(s.theme().bg, IRIS.bg);
         // …and a long-enough tick settles exactly on the target theme.
         s.tick_theme(FxDuration::from_millis(2000));
         assert_eq!(s.theme_t, 1.0);
-        assert_eq!(s.theme().bg, LIGHT.bg);
+        assert_eq!(s.theme().bg, IRIS.bg);
     }
 
     #[test]
@@ -2472,16 +2524,16 @@ mod tests {
         // Bright pills (dark theme) take near-black ink; amber stays dark-ink even in
         // the light theme (its luminance is high); the light theme's blue pill flips to
         // near-white ink. So an act banner is always readable, whatever the palette.
-        assert_eq!(readable_ink(DARK.build), Color::Rgb(17, 18, 28));
-        assert_eq!(readable_ink(LIGHT.build), Color::Rgb(17, 18, 28));
-        assert_eq!(readable_ink(LIGHT.plan), Color::Rgb(247, 248, 250));
+        assert_eq!(readable_ink(EMBER.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(IRIS.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(IRIS.plan), Color::Rgb(247, 248, 250));
     }
 
     #[test]
     fn pulse_breath_stays_legible_per_theme() {
         // The running-row breath lightens on the dark ground (a glow) but darkens on the
         // light one — a lightening breath would wash the amber run text out toward white.
-        let (dark, light) = (DARK.pulse_l, LIGHT.pulse_l);
+        let (dark, light) = (EMBER.pulse_l, IRIS.pulse_l);
         assert!(dark > 0.0, "dark breath should lighten");
         assert!(light < 0.0, "light breath should darken, not wash out");
         // …and the light breath is gentler than the dark one.
@@ -2663,28 +2715,28 @@ mod tests {
     }
 
     #[test]
-    fn light_theme_paints_a_light_ground_and_dark_text() {
+    fn iris_theme_paints_a_light_ground_and_dark_text() {
         use ratatui::layout::Position;
         use ratatui::{backend::TestBackend, Terminal};
         let (w, h) = (70u16, 16u16);
         let mut state = UiState::new(test_cfg());
-        state.switch_theme(); // → light
-        state.theme_t = 1.0; // settle the cross-fade so the palette is exactly LIGHT
+        state.switch_theme(); // → iris
+        state.theme_t = 1.0; // settle the cross-fade so the palette is exactly IRIS
         state.apply_event(SupervisorEvent::PhaseStarted {
             id: "P1".into(),
             title: "make it pretty".into(),
         });
         state.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
-            "Designing the light theme.\n".into(),
+            "Designing the iris theme.\n".into(),
         )));
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
         term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
             .unwrap();
         let buf = term.backend().buffer();
-        // The light ground is painted across the frame (the dark palette never makes it).
+        // The iris ground is painted across the frame (the ember palette never makes it).
         let painted_light = (0..h)
-            .any(|y| (0..w).any(|x| buf.cell(Position::new(x, y)).map(|c| c.bg) == Some(LIGHT.bg)));
-        assert!(painted_light, "light theme must paint its light background");
+            .any(|y| (0..w).any(|x| buf.cell(Position::new(x, y)).map(|c| c.bg) == Some(IRIS.bg)));
+        assert!(painted_light, "iris theme must paint its light background");
         // …and at least one glyph carries a near-black foreground — legible dark text,
         // which the dark-only palette could never produce on a light ground.
         let dark_text = (0..h).any(|y| {
@@ -2711,7 +2763,7 @@ mod tests {
         });
         s.push(Entry::Act(Act::Build));
         s.push(Entry::Agent("hello".into()));
-        let lines = build_stream(&DARK, &s, 40);
+        let lines = build_stream(&EMBER, &s, 40);
         // phase banner + (blank + act banner) + agent line = 4 (no leading blank).
         assert_eq!(lines.len(), 4);
     }
@@ -2851,7 +2903,7 @@ mod tests {
         assert!(ember, "the sentinel's ember eyes must glow");
         assert!(text.contains("j u n j i"), "the wordmark sits below");
         assert!(
-            text.contains("the ember sentinel stands watch"),
+            text.contains("the sentinel stands watch"),
             "the tagline sits below"
         );
         // The cockpit is held back — none of its chrome shows during the intro.

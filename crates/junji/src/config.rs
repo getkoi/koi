@@ -41,6 +41,17 @@ pub struct RunConfig {
     /// meter when the agent doesn't report cost — checked pre-turn against the
     /// ledger's summed `tokens`.
     pub max_tokens: Option<u64>,
+    /// Cockpit hour override (`--theme` / `JUNJI_THEME`). `None` ⇒ the TUI
+    /// auto-detects the terminal's light/dark mode (ADR-0011), falling back to Ember.
+    pub theme: Option<ThemeHour>,
+}
+
+/// The Sentinel's two hours — Ember (night, orange heat) and Iris (day, violet heat).
+/// A launch preference only; never written to `config.yml` (ADR-0011).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeHour {
+    Ember,
+    Iris,
 }
 
 /// Configuration for the anubis flow (Plan → Build → Seal). The driver-facing
@@ -255,6 +266,8 @@ pub struct Overrides {
     /// launch choices, so they live here only — never in the committed file.
     pub max_cost: Option<f64>,
     pub max_tokens: Option<u64>,
+    /// Explicit cockpit hour; `None` ⇒ TUI auto-detects (ADR-0011).
+    pub theme: Option<ThemeHour>,
 }
 
 /// Build a [`RunConfig`] by merging CLI overrides over `config.yml`/`anubis.yml` over
@@ -303,6 +316,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         // fallback — like `allow_gated` / `run_once`.
         max_cost: cli.max_cost,
         max_tokens: cli.max_tokens,
+        theme: cli.theme,
     })
 }
 
@@ -325,6 +339,7 @@ mod tests {
             recovery: RecoveryConfig::default(),
             max_cost: None,
             max_tokens: None,
+            theme: None,
         }
     }
 
@@ -352,6 +367,7 @@ mod tests {
             run_once: false,
             max_cost: None,
             max_tokens: None,
+            theme: None,
         }
     }
 

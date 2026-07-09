@@ -26,9 +26,10 @@ becomes an ordered list of small, independently-verifiable phases, and every pha
 disk* (a passing gate + a real commit), never trusted from the agent's self-report.
 
 This surface is the **landing page**, the interactive anubis guide at `/anubis`, and the
-`/docs` reading room — all live in `site/` under the Ember Sentinel design system. Technical
-explainers remain markdown in the repo (`docs/USAGE.md`, `skills/junji/GUIDE.md`,
-`crates/anubis/GUIDE.md`); the docs site renders those files as the single source of truth.
+`/docs` reading room — all live in `site/` under **The Sentinel** design system (Ember night /
+Iris day). Technical explainers remain markdown in the repo (`docs/USAGE.md`,
+`skills/junji/GUIDE.md`, `crates/anubis/GUIDE.md`); the docs site renders those files as the
+single source of truth.
 Success is a skeptical evaluator leaving convinced junji is rigorous enough to bet a real
 project on, and reaching for `npx skills add matheusps/junji` or `./install.sh`. Not sign-ups,
 not a mailing list — earned technical trust, and the install.

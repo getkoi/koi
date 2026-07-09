@@ -1,12 +1,22 @@
 ---
 import Sakura from "./Sakura.astro";
+import sentinelSvg from "../../public/ember-sentinel.svg?raw";
+
+const sentinelMarkup = sentinelSvg
+  .replace(/\srole="img"/, "")
+  .replace(/\saria-label="[^"]*"/, "")
+  .replace("<svg ", '<svg class="sentinel-art" aria-hidden="true" ');
 ---
 
 <section class="hero" id="top">
   <Sakura layer="back" count={18} />
   <div class="wrap">
-    <div class="scene" role="img" aria-label="An armored samurai sentinel rendered in pixel art, staring out with glowing ember eyes — the guardian that weighs every phase.">
-      <img src="/ember-sentinel.svg" alt="" width="512" height="512" fetchpriority="high" />
+    <div
+      class="scene"
+      role="img"
+      aria-label="The Sentinel — an armored samurai rendered in pixel art, staring out with glowing eyes — the guardian that weighs every phase."
+    >
+      <Fragment set:html={sentinelMarkup} />
       <span class="eyes" aria-hidden="true"></span>
     </div>
 
@@ -26,7 +36,7 @@ import Sakura from "./Sakura.astro";
     </p>
 
     <div class="cta">
-      <a class="btn btn-ember" href="#install">Install junji</a>
+      <a class="btn btn-heat" href="#install">Install junji</a>
       <a class="btn" href="#idea">See how it works</a>
     </div>
 
@@ -60,22 +70,23 @@ import Sakura from "./Sakura.astro";
     width: clamp(200px, 38vw, 300px);
     aspect-ratio: 1;
     margin-bottom: clamp(22px, 3vw, 30px);
-    /* a soft torchlight pool so the dark guardian reads while floating */
+    /* soft heat pool so the guardian reads while floating */
     background: radial-gradient(
       circle at 50% 46%,
-      rgba(255, 92, 70, 0.1),
-      rgba(255, 92, 70, 0.035) 40%,
+      rgba(var(--heat-rgb), 0.12),
+      rgba(var(--heat-rgb), 0.04) 40%,
       transparent 66%
     );
   }
-  .scene img {
+  .scene :global(.sentinel-art) {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
   }
-  /* the ember bloom over the eyes */
+  /* heat bloom over the eyes — follows ember/iris hour */
   .eyes {
     position: absolute;
     top: 48.5%;
@@ -85,14 +96,18 @@ import Sakura from "./Sakura.astro";
     transform: translate(-50%, -50%);
     background: radial-gradient(
       ellipse at center,
-      rgba(255, 154, 126, 0.72),
-      rgba(255, 92, 70, 0.42) 40%,
+      color-mix(in srgb, var(--heat-core) 72%, transparent),
+      color-mix(in srgb, var(--heat) 42%, transparent) 40%,
       transparent 72%
     );
     mix-blend-mode: screen;
     filter: blur(2.5px);
     animation: flicker 4.2s var(--ease-out) infinite;
     pointer-events: none;
+  }
+  :global([data-theme="light"]) .eyes {
+    mix-blend-mode: normal;
+    opacity: 0.9;
   }
   @keyframes flicker {
     0%,
@@ -118,9 +133,9 @@ import Sakura from "./Sakura.astro";
     font-family: var(--font-mono);
     font-size: 0.8rem;
     letter-spacing: 0.04em;
-    color: var(--ember);
-    background: var(--ember-soft);
-    border: 1px solid var(--ember-line);
+    color: var(--heat);
+    background: var(--heat-soft);
+    border: 1px solid var(--heat-line);
     padding: 6px 14px;
     border-radius: 999px;
     margin: 0 0 26px;
@@ -137,11 +152,11 @@ import Sakura from "./Sakura.astro";
   .wordmark .jp {
     font-size: clamp(3.2rem, 11vw, 6rem);
     color: var(--bone);
-    text-shadow: 0 0 40px rgba(255, 92, 70, 0.18);
+    text-shadow: 0 0 40px rgba(var(--heat-rgb), 0.18);
   }
   .wordmark .kanji {
     font-size: clamp(1.6rem, 5vw, 2.6rem);
-    color: var(--ember);
+    color: var(--heat);
   }
 
   .thesis {
@@ -155,7 +170,7 @@ import Sakura from "./Sakura.astro";
   }
   .thesis em {
     font-style: normal;
-    color: var(--ember);
+    color: var(--heat);
   }
 
   .lede {

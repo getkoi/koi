@@ -247,6 +247,9 @@ junji run --headless
 
 # the anubis flow: 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see below
 junji run --flow anubis
+
+# force the cockpit hour (else: JUNJI_THEME, else terminal light/dark detect, else ember)
+junji run --theme iris
 ```
 
 Developing the driver itself? Swap `junji` for `cargo run -p junji --` from the repo root — it
@@ -265,7 +268,7 @@ escape hatches and reframes only; none of them changes how the run proceeds:
 | Key | Action |
 |-----|--------|
 | `w` | window switch — cycle the body between the cockpit and the **sessions** view (press again to switch back) |
-| `t` | theme — cycle the palette (**dark** ↔ **light**); the whole frame cross-fades smoothly to the new theme |
+| `t` | theme — cycle the palette (**ember** ↔ **iris**); the whole frame cross-fades smoothly to the new theme |
 | `x` | abort the in-flight phase — kills the agent and halts the run for inspection |
 | `q` / `Esc` | quit (kills the in-flight agent run) |
 
@@ -289,13 +292,16 @@ from anubis instrumentation (sensor and judge verdicts), and the live context sh
 the pane title — `agent · P3 · BUILD · iter 2/3`
 ([ADR-0008](../crates/junji/docs/adr/0008-attributed-tui-stream-and-effects.md)).
 
-The whole palette is a swappable **theme** — **dark** (the default) and **light** — that
-carries its own background, so the cockpit stays legible on any terminal instead of
-inheriting the terminal's. Press **`t`** to cycle it: the entire frame cross-fades
-smoothly to the new palette (colours ease, they don't snap), and the footer names the next
-theme (`[t] light`). Both themes are tuned for contrast; act-banner ink flips light/dark by
-the pill's luminance so labels stay readable. Adding a theme is a one-line registry entry
-in the TUI — see [ADR-0008](../crates/junji/docs/adr/0008-attributed-tui-stream-and-effects.md).
+The whole palette is a swappable **theme** — **ember** (night, orange heat; the default) and
+**iris** (day, violet heat) — that carries its own background, so the cockpit stays legible on
+any terminal instead of inheriting the terminal's. On launch the hour follows `--theme` /
+`JUNJI_THEME`, else a best-effort terminal light/dark query, else ember
+([ADR-0011](../crates/junji/docs/adr/0011-tui-ember-iris-hours.md)). Press **`t`** to cycle it:
+the entire frame cross-fades smoothly to the new palette (colours ease, they don't snap), and
+the footer names the next theme (`[t] iris`). Both themes are tuned for contrast; act-banner
+ink flips light/dark by the pill's luminance so labels stay readable. Adding a theme is a
+one-line registry entry in the TUI — see
+[ADR-0008](../crates/junji/docs/adr/0008-attributed-tui-stream-and-effects.md).
 
 ### What "done" means
 

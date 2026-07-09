@@ -1,15 +1,18 @@
 /*
   junji — global design tokens & base.
-  Direction: "The Ember Sentinel" (see repo DESIGN.md).
-  Near-black nocturne · ember is the only glow · emissive depth, no soft shadows.
+  Direction: "The Sentinel" — Ember night / Iris day (see repo DESIGN.md).
+  Heat is the only glow · emissive depth, no soft shadows.
 */
 
-:root {
-  /* ---- palette ---- */
-  --ember: #ff5c46;
-  --ember-core: #ff9a7e;
-  --ember-soft: rgba(255, 92, 70, 0.13);
-  --ember-line: rgba(255, 92, 70, 0.32);
+:root,
+[data-theme="dark"] {
+  /* ---- heat (Ember face) ---- */
+  --heat: #ff5c46;
+  --heat-core: #ff9a7e;
+  --heat-soft: rgba(255, 92, 70, 0.13);
+  --heat-line: rgba(255, 92, 70, 0.32);
+  --heat-rgb: 255, 92, 70;
+  --heat-btn-fg: #2a0a04;
 
   --blood: #a6332a;
   --blood-soft: rgba(166, 51, 42, 0.16);
@@ -31,6 +34,54 @@
   --line: rgba(255, 255, 255, 0.08);
   --line-2: rgba(255, 255, 255, 0.15);
 
+  --glow-heat: 0 0 0 1px var(--heat-line), 0 0 34px -8px rgba(var(--heat-rgb), 0.6);
+  --glow-heat-strong: 0 0 0 1px rgba(var(--heat-rgb), 0.5), 0 0 70px -10px rgba(var(--heat-rgb), 0.8);
+
+  --atmosphere-a: rgba(255, 92, 70, 0.1);
+  --atmosphere-b: rgba(166, 51, 42, 0.07);
+
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  /* ---- heat (Iris face) ---- */
+  --heat: #7b5cff;
+  --heat-core: #a894ff;
+  --heat-soft: rgba(123, 92, 255, 0.12);
+  --heat-line: rgba(123, 92, 255, 0.34);
+  --heat-rgb: 123, 92, 255;
+  --heat-btn-fg: #f6f4ff;
+
+  --blood: #a6332a;
+  --blood-soft: rgba(166, 51, 42, 0.12);
+
+  /* cool stone day — chroma toward iris, not cream */
+  --void: #f4f3f8;
+  --obsidian: #ebeaf1;
+  --charcoal: #e0dee8;
+  --steel: #c4c1ce;
+  --ash: #7a7785;
+  --fog: #5c5968;
+  --bone: #1a1820;
+
+  --jade: #1f9d6e;
+  --jade-soft: rgba(31, 157, 110, 0.12);
+  --amber: #b07a12;
+  --amber-soft: rgba(176, 122, 18, 0.12);
+
+  --line: rgba(26, 24, 32, 0.08);
+  --line-2: rgba(26, 24, 32, 0.16);
+
+  --glow-heat: 0 0 0 1px var(--heat-line), 0 0 28px -8px rgba(var(--heat-rgb), 0.45);
+  --glow-heat-strong: 0 0 0 1px rgba(var(--heat-rgb), 0.45), 0 0 56px -10px rgba(var(--heat-rgb), 0.55);
+
+  --atmosphere-a: rgba(123, 92, 255, 0.08);
+  --atmosphere-b: rgba(166, 51, 42, 0.05);
+
+  color-scheme: light;
+}
+
+:root {
   /* ---- type ---- */
   --font-display: "DotGothic16", ui-monospace, "JetBrains Mono", monospace;
   --font-sans: "Zen Kaku Gothic New", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -41,10 +92,6 @@
   --radius-lg: 10px;
   --maxw: 1120px;
   --pad: clamp(20px, 5vw, 28px);
-
-  /* ---- glow (the only "elevation") ---- */
-  --glow-ember: 0 0 0 1px var(--ember-line), 0 0 34px -8px rgba(255, 92, 70, 0.6);
-  --glow-ember-strong: 0 0 0 1px rgba(255, 92, 70, 0.5), 0 0 70px -10px rgba(255, 92, 70, 0.8);
 
   /* ---- motion ---- */
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -77,7 +124,7 @@ body {
   overflow-x: hidden;
 }
 
-/* Atmospheric background: torchlight from above. */
+/* Atmospheric background: heat from above (ember night / iris day). */
 body::before {
   content: "";
   position: fixed;
@@ -85,8 +132,8 @@ body::before {
   z-index: -2;
   pointer-events: none;
   background:
-    radial-gradient(900px 520px at 50% -12%, rgba(255, 92, 70, 0.1), transparent 68%),
-    radial-gradient(700px 500px at 88% 8%, rgba(166, 51, 42, 0.07), transparent 70%);
+    radial-gradient(900px 520px at 50% -12%, var(--atmosphere-a), transparent 68%),
+    radial-gradient(700px 500px at 88% 8%, var(--atmosphere-b), transparent 70%);
 }
 
 a {
@@ -105,12 +152,12 @@ code,
 }
 
 ::selection {
-  background: var(--ember);
-  color: var(--void);
+  background: var(--heat);
+  color: var(--heat-btn-fg);
 }
 
 :focus-visible {
-  outline: 2px solid var(--ember);
+  outline: 2px solid var(--heat);
   outline-offset: 3px;
   border-radius: 2px;
 }
@@ -133,7 +180,7 @@ section {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   letter-spacing: 0.06em;
-  color: var(--ember);
+  color: var(--heat);
   margin: 0 0 14px;
   display: inline-flex;
   align-items: center;
@@ -180,8 +227,8 @@ h3 {
   font-smooth: never;
 }
 
-.ember-ink {
-  color: var(--ember);
+.heat-ink {
+  color: var(--heat);
 }
 
 /* ---- buttons ---- */
@@ -217,17 +264,17 @@ h3 {
   transform: translateY(0);
 }
 
-.btn-ember {
-  --btn-bg: var(--ember);
-  --btn-fg: #2a0a04;
+.btn-heat {
+  --btn-bg: var(--heat);
+  --btn-fg: var(--heat-btn-fg);
   border-color: transparent;
   font-weight: 700;
-  box-shadow: var(--glow-ember);
+  box-shadow: var(--glow-heat);
 }
-.btn-ember:hover {
-  background: var(--ember-core);
+.btn-heat:hover {
+  background: var(--heat-core);
   transform: translateY(-2px);
-  box-shadow: var(--glow-ember-strong);
+  box-shadow: var(--glow-heat-strong);
 }
 
 .btn-mono {
@@ -254,9 +301,10 @@ h3 {
   color: var(--fog);
   border: 1px solid var(--line);
 }
+.badge[data-k="heat"],
 .badge[data-k="ember"] {
-  background: var(--ember-soft);
-  color: var(--ember);
+  background: var(--heat-soft);
+  color: var(--heat);
   border-color: transparent;
 }
 .badge[data-k="jade"] {
@@ -302,7 +350,7 @@ h3 {
   left: 16px;
   top: -60px;
   z-index: 100;
-  background: var(--ember);
+  background: var(--heat);
   color: var(--void);
   padding: 10px 16px;
   border-radius: var(--radius);

@@ -24,6 +24,18 @@ const install = homeAnchors ? "/#install" : "#install";
       <a href={install}>install</a>
       <a href="/docs">docs</a>
       <a href="/anubis">anubis</a>
+      <button
+        type="button"
+        class="theme-toggle"
+        id="theme-toggle"
+        aria-label="Switch to light theme"
+        title="Toggle theme"
+      >
+        <span class="theme-toggle__glyph" aria-hidden="true">
+          <span class="theme-toggle__ember"></span>
+          <span class="theme-toggle__iris"></span>
+        </span>
+      </button>
       <a
         class="gh"
         href="https://github.com/matheusps/junji"
@@ -80,7 +92,7 @@ const install = homeAnchors ? "/#install" : "#install";
   }
   .brand .kanji {
     font-size: 0.95rem;
-    color: var(--ember);
+    color: var(--heat);
   }
 
   .links {
@@ -103,7 +115,59 @@ const install = homeAnchors ? "/#install" : "#install";
     color: var(--fog);
   }
   .links .gh:hover {
-    color: var(--ember);
+    color: var(--heat);
+  }
+
+  /* Pixel twin-eye toggle: left ember / right iris — active hour lights up */
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--charcoal);
+    color: var(--fog);
+    cursor: pointer;
+    transition:
+      border-color 0.2s ease,
+      background 0.2s ease,
+      box-shadow 0.25s ease;
+  }
+  .theme-toggle:hover {
+    border-color: var(--heat-line);
+    box-shadow: var(--glow-heat);
+  }
+  .theme-toggle__glyph {
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+  }
+  .theme-toggle__ember,
+  .theme-toggle__iris {
+    width: 6px;
+    height: 6px;
+    image-rendering: pixelated;
+    border-radius: 1px;
+    opacity: 0.35;
+    transition: opacity 0.2s ease, box-shadow 0.25s ease;
+  }
+  .theme-toggle__ember {
+    background: #ff5c46;
+  }
+  .theme-toggle__iris {
+    background: #7b5cff;
+  }
+  :global([data-theme="dark"]) .theme-toggle__ember {
+    opacity: 1;
+    box-shadow: 0 0 8px -1px rgba(255, 92, 70, 0.85);
+  }
+  :global([data-theme="light"]) .theme-toggle__iris {
+    opacity: 1;
+    box-shadow: 0 0 8px -1px rgba(123, 92, 255, 0.85);
   }
 
   @media (max-width: 620px) {
@@ -114,10 +178,60 @@ const install = homeAnchors ? "/#install" : "#install";
 </style>
 
 <script>
+  const KEY = "junji-theme";
   const header = document.getElementById("site-header");
+  const toggle = document.getElementById("theme-toggle");
+
   const onScroll = () => {
     header?.setAttribute("data-scrolled", String(window.scrollY > 12));
   };
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });
+
+  function applyTheme(theme: string, persist: boolean) {
+    const next = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", next === "light" ? "#f4f3f8" : "#0e0f12");
+    if (persist) {
+      try {
+        localStorage.setItem(KEY, next);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (toggle) {
+      toggle.setAttribute(
+        "aria-label",
+        next === "dark" ? "Switch to light theme" : "Switch to dark theme",
+      );
+    }
+  }
+
+  function currentTheme() {
+    return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  }
+
+  applyTheme(currentTheme(), false);
+
+  toggle?.addEventListener("click", () => {
+    applyTheme(currentTheme() === "dark" ? "light" : "dark", true);
+  });
+
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY && (e.newValue === "light" || e.newValue === "dark")) {
+      applyTheme(e.newValue, false);
+    }
+  });
+
+  const mq = window.matchMedia("(prefers-color-scheme: light)");
+  const onSystem = () => {
+    try {
+      if (localStorage.getItem(KEY)) return;
+    } catch {
+      return;
+    }
+    applyTheme(mq.matches ? "light" : "dark", false);
+  };
+  mq.addEventListener?.("change", onSystem);
 </script>

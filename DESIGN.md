@@ -1,10 +1,12 @@
 <!-- SEED: direction locked from a reference image + junji's existing brand tokens. Re-run /impeccable document once the landing page has real CSS to capture the final tokens and generate the .impeccable/design.json sidecar (components, tonal ramps, motion tokens). -->
 ---
 name: junji
-description: A dark, hand-crafted Japanese pixel-art world for a verification-obsessed engineering framework.
+description: A dual-hour Japanese pixel-art world — The Sentinel — for a verification-obsessed engineering framework. Ember night and Iris day share one guardian; heat is the scarce light.
 colors:
-  ember: "#FF5C46"
-  ember-core: "#FF9A7E"
+  heat-ember: "#FF5C46"
+  heat-ember-core: "#FF9A7E"
+  heat-iris: "#7B5CFF"
+  heat-iris-core: "#A894FF"
   blood-lacquer: "#A6332A"
   void: "#0E0F12"
   obsidian: "#16181C"
@@ -13,6 +15,13 @@ colors:
   ash: "#5A5D64"
   fog: "#A3A9B2"
   bone: "#ECEAE4"
+  day-void: "#F4F3F8"
+  day-obsidian: "#EBEAF1"
+  day-charcoal: "#E0DEE8"
+  day-steel: "#C4C1CE"
+  day-ash: "#7A7785"
+  day-fog: "#5C5968"
+  day-bone: "#1A1820"
   jade: "#4FD6A6"
   amber: "#E9B44C"
 typography:
@@ -46,77 +55,97 @@ typography:
 
 ## 1. Overview
 
-**Creative North Star: "The Ember Sentinel"**
+**Creative North Star: "The Sentinel"**
 
-junji is rendered as a dark, hand-crafted Japanese pixel-art world — the domain of a masked iron
-guardian whose ember eyes never stop watching. It is night in a stone temple: near-black lacquered
-armor, blood-red lacing, and a single source of heat — the ember glow of a sentinel that verifies
-relentlessly and trusts nothing it hasn't weighed itself. The mood is menacing but disciplined:
-not a game *about* combat, but the stillness of a warrior standing watch. This is the visual argument
-for the product's thesis — *never trust the self-report; verify on disk.* The guardian is the gate.
+junji is rendered as a hand-crafted Japanese pixel-art world — the domain of a masked iron
+guardian whose eyes never stop watching. The guardian is the gate: it verifies relentlessly and
+trusts nothing it hasn't weighed itself. This is the visual argument for the product's thesis —
+*never trust the self-report; verify on disk.*
 
-The craft bar is a lovingly-made modern pixel game (Sea of Stars' painterly lighting on a darker,
-quieter palette). Every element is placed by hand, on a pixel grid, with intent — because a surface
-this meticulous implies a tool built with the same discipline. The medium is the message: this is the
-opposite of a templated SaaS page. Density is deliberate and unhurried — one idea per fold, a long
-composed scroll, the way junji runs one phase to completion and then stops. Depth comes from *light,
-not shadow*: flat pixel planes stacked by tone, with an emissive ember glow where heat lives (the
-eyes, a torch, a gate going green). Motion is ambient and alive but never flashy — the guardian's eyes
-flickering while pixel cherry blossoms drift past on the wind (transience passing an enduring sentinel:
-the disposable window, the forever folder) — with crisp, near-instant feedback on interaction.
+The Sentinel has **two hours** of the same temple:
 
-This system explicitly rejects the generic SaaS template (gradient hero, three feature cards, big
-metric numbers), AI-generated slop, enterprise-corporate stock imagery, cutesy startup blobs and
-mascots, and motion-for-its-own-sake. Within pixel art, it rejects retro-8-bit kitsch, NES clip-art,
-and crypto-"pixel"-NFT gloss. This is atmospheric, crafted pixel art in service of engineering rigor.
+- **Ember (night)** — near-black lacquered armor, blood-red lacing, and a single warm ember as the
+  one light. Menacing but disciplined; the stillness of a warrior standing watch.
+- **Iris (day)** — the same courtyard under cool noon stone; the guardian's eyes shift to cool
+  violet. Warmth lives in ink and craft details, not in a cream canvas. Exact same armor, different sky.
+
+**Heat** is the scarce emissive role — the one thing permitted to glow. **Ember** and **iris** are
+the two faces of heat (night orange / day violet). CSS tokens are theme-agnostic (`--heat`,
+`--heat-core`, …); the hour maps the face.
+
+The craft bar is a lovingly-made modern pixel game (Sea of Stars' painterly lighting on a quieter
+palette). Every element is placed by hand, on a pixel grid, with intent — because a surface this
+meticulous implies a tool built with the same discipline. Density is deliberate and unhurried —
+one idea per fold. Depth comes from *light, not shadow*: flat pixel planes stacked by tone, with an
+emissive heat glow where the eyes / torch / CTA live. Motion is ambient (eye-flicker, wind-blown
+cherry blossoms) with crisp interaction feedback. Social / OG art stays night Ember; the dual theme
+is a reading preference. The TUI follows the same Ember / Iris hours (cockpit + intro sentinel),
+with best-effort terminal detect and an explicit `--theme` / `JUNJI_THEME` override.
+
+This system rejects generic SaaS templates, AI-generated slop, enterprise stock imagery, cutesy
+startup blobs, motion-for-its-own-sake, cream/sand body backgrounds, and purple-on-white SaaS
+accents. Within pixel art: no retro-8-bit kitsch, NES clip-art, or crypto-NFT gloss.
 
 **Key Characteristics:**
-- A masked-guardian pixel world: near-black lacquered steel, blood-red lacquer, one ember light source.
-- Emissive depth, not drop-shadows: surfaces are flat; only heat (ember/torch) glows.
+- One guardian, two hours: Ember night / Iris day; heat is the scarce light.
+- Emissive depth, not drop-shadows: surfaces are flat; only heat glows.
 - Pixel display type + a fully legible sans body — atmosphere up top, WCAG-AA clarity in the prose.
-- Ambient life (eye-flicker, wind-blown cherry blossoms), snappy interaction, zero scroll-jacking.
+- Ambient life (eye-flicker, cherry blossoms), snappy interaction, zero scroll-jacking.
 - One idea per fold; nothing on the page that isn't doing work.
 
 ## 2. Colors
 
-A near-black nocturne carried almost entirely by lacquered-steel neutrals, with a single warm ember
-as the only true light and a deep blood-red for structural heat. Cool jade and amber appear *only* as
-literal status signals when the page depicts junji's own mechanics (a gate going green, a gated phase).
+### Heat (primary — the one light)
 
-### Primary
-- **Ember** (`#FF5C46`): The one light source — the guardian's glowing eyes, torchlight, hover/active
-  heat, the primary call-to-action. It is the only element permitted to *glow* (see Elevation). Rare
-  by design; its scarcity is what makes it read as fire. This is junji's existing brand accent, carried
-  forward unchanged.
-- **Ember Core** (`#FF9A7E`): The hot center of a glow — used only inside a bloom (the brightest 1–2px
-  of an eye or torch, the top edge of an ember button on hover). Never a fill color on its own.
+Theme-agnostic role tokens: `--heat`, `--heat-core`, `--heat-soft`, `--heat-line`. Only heat glows.
+
+- **Ember** (`#FF5C46`) / **Ember Core** (`#FF9A7E`): Night face — guardian eyes, torchlight, CTA.
+  Scarcity is the point (≤8% of any fold).
+- **Iris** (`#7B5CFF`, ~OKLCH hue 295) / **Iris Core** (`#A894FF`): Day face — same role, cool violet.
+  Not generic startup purple; mythic day-fire.
 
 ### Secondary
-- **Blood Lacquer** (`#A6332A`): Deep crimson of the armor's lacing and chest stripes. Structural, not
-  emissive — used for danger/heat accents, decorative pixel detailing, and secondary emphasis that
-  should feel hot but not *lit*. Never used for body text.
+- **Blood Lacquer** (`#A6332A`): Armor lacing and structural crimson. Same in both hours — not
+  emissive. Never body text.
 
-### Neutral
-- **Void** (`#0E0F12`): The deepest background — the night behind everything. Page base.
-- **Obsidian** (`#16181C`): Base surface one step off the void; large panels and sections.
-- **Charcoal** (`#26282D`): Raised surfaces, the pixel "scene field" / grid ground, card interiors.
-- **Steel** (`#3D4046`): Borders, dividers, armor mid-tone, inactive strokes.
-- **Ash** (`#5A5D64`): Disabled text, faint edges, decorative-only labels. **Never** body copy.
-- **Fog** (`#A3A9B2`): Secondary and supporting text on dark surfaces (≥4.5:1 on Void/Obsidian).
-- **Bone** (`#ECEAE4`): Primary text / ink — a warm off-white. Headlines and body on dark surfaces.
+### Neutrals — night (Ember hour)
+- **Void** (`#0E0F12`): Page base.
+- **Obsidian** (`#16181C`): Large panels.
+- **Charcoal** (`#26282D`): Raised surfaces / scene field.
+- **Steel** (`#3D4046`): Borders, inactive strokes.
+- **Ash** (`#5A5D64`): Disabled / decorative-only. **Never** body copy.
+- **Fog** (`#A3A9B2`): Secondary text (≥4.5:1 on Void/Obsidian).
+- **Bone** (`#ECEAE4`): Primary ink on dark.
+
+### Neutrals — day (Iris hour)
+
+Cool stone courtyard — near-white tinted slightly toward iris (or true neutral). **Not** cream/sand/
+parchment. Warmth lives in ink and craft, not the body bg. Same token *names* remap under
+`[data-theme="light"]`:
+
+- **Void** → cool near-white page base (`#F4F3F8`)
+- **Obsidian** → pale stone panels (`#EBEAF1`)
+- **Charcoal** → raised day surfaces (`#E0DEE8`)
+- **Steel** → day borders (`#C4C1CE`)
+- **Ash** → muted labels (`#7A7785`)
+- **Fog** → secondary text on light (`#5C5968`, ≥4.5:1)
+- **Bone** → warm-leaning near-black ink (`#1A1820`)
 
 ### Tertiary (semantic only)
-- **Jade** (`#4FD6A6`): Verified / gate-green — used *only* to depict a passing gate or a done phase.
-- **Amber** (`#E9B44C`): Gated / caution — used *only* to depict a 🔒 gated phase or a warning state.
+- **Jade** (`#4FD6A6`): Verified / gate-green — mechanics only.
+- **Amber** (`#E9B44C`): Gated / caution — mechanics only.
 
 ### Named Rules
-**The One Fire Rule.** Only *heat* glows, and heat is rare. `ember` (with an `ember-core` center) is the
-single emissive color and should cover ≤8% of any fold. Everything else — armor, stone, night — is flat
-and matte. If more than one thing on screen is glowing, the fire has stopped meaning anything.
+**The One Fire Rule.** Only *heat* glows, and heat is rare. `--heat` (with `--heat-core` center)
+should cover ≤8% of any fold. Everything else is flat and matte. If more than one thing glows, the
+fire has stopped meaning anything.
 
 **The Status-Only Rule.** `jade` and `amber` are forbidden as decorative or brand colors. They appear
-*only* when the page literally represents junji's mechanics (a green gate, a gated phase). Elsewhere,
-heat is `ember`/`blood-lacquer` and calm is neutral. Never a jade button, never an amber heading.
+*only* when the page literally represents junji's mechanics. Elsewhere, heat is `--heat` /
+`blood-lacquer` and calm is neutral.
+
+**The Cool-Day Rule.** Iris hour never uses a cream/sand/beige body background. Canvas stays cool
+stone; warmth is ink, lacquer, and blossom — not parchment SaaS.
 
 ## 3. Typography
 
@@ -157,57 +186,52 @@ display face as brand punctuation — sparingly, as a mark, never as decoration 
 Depth is **light, not shadow.** This is a flat pixel world: surfaces stack by tone (Void → Obsidian →
 Charcoal → Steel), the way a sprite scene reads by color plane rather than by cast shadow. Traditional
 soft drop-shadows are avoided — they break the pixel illusion and read as generic-web. Instead, the
-sense of depth and focus comes from *emission*: the ember glow blooms outward from heat sources, and
+sense of depth and focus comes from *emission*: the heat glow blooms outward from heat sources, and
 the eye follows the light.
 
 ### Glow Vocabulary
-- **Ember Bloom** (`box-shadow: 0 0 0 1px rgba(255,92,70,.35), 0 0 34px -6px rgba(255,92,70,.55)`):
-  The signature. Around the guardian's eyes, a lit torch, the primary CTA on hover, a "live" element.
-  This is the only glow permitted, and only on `ember` elements. (Carried from junji's existing `--glow`.)
+- **Heat Bloom** (`--glow-heat`): The signature. Around the guardian's eyes, a lit torch, the primary
+  CTA on hover, a "live" element. The only glow permitted, and only on heat elements. Derives from
+  the current hour's `--heat` so Ember and Iris both bloom correctly.
 - **Tonal Lift** (no shadow — a one-step-lighter background): How raised surfaces (cards, the sticky
   header) separate from the page. Charcoal on Obsidian, Steel border. Depth by value, not by blur.
 
 ### Named Rules
 **The No-Soft-Shadow Rule.** Flat by default. Forbidden: diffuse gray drop-shadows under cards to fake
 lift. Surfaces separate by tone and a 1px `steel` border. The *only* shadow-like effect in the system
-is the Ember Bloom, and it is light, not shade.
+is the Heat Bloom, and it is light, not shade.
 
 ## 5. Components
 
-*Seed — no components are built yet. Canonical primitives (hero CTA, verb/pipeline chips, the phase-tree
-"working-folder" panel, cards, the pixel-scene hero) will be defined and their real tokens + drop-in
-HTML/CSS captured on the scan-mode re-run once the landing page exists. Until then, synthesize from the
-tokens and rules above: ember-glow primary buttons, flat charcoal cards with 1px steel borders, monospace
-verb chips, pixel-scene hero with the Ember Sentinel and ambient flicker.*
+Canonical primitives: heat-glow primary buttons (`.btn-heat`), flat charcoal cards with 1px steel
+borders, monospace verb chips, pixel-scene hero with The Sentinel (inlined SVG so eyes follow
+`--heat`), theme toggle in the header, ambient flicker. Docs and anubis share the same tokens.
 
 ## 6. Do's and Don'ts
 
 ### Do:
-- **Do** keep the world near-black and matte; let a single **ember** (`#FF5C46`) be the only thing that
-  glows (The One Fire Rule, ≤8% of a fold).
+- **Do** treat **heat** as the only glow (The One Fire Rule, ≤8% of a fold) — ember at night, iris by day.
+- **Do** keep Iris hour on a cool near-white canvas; put warmth in ink and craft, never cream body bg.
 - **Do** render display type and the wordmark 順次 in the pixel face (DotGothic16), and keep **all body
-  copy in Zen Kaku Gothic New at ≥16px** with ≥4.5:1 contrast (Bone/Fog on Void/Obsidian).
-- **Do** convey depth with tonal layering + the Ember Bloom, never with soft gray drop-shadows.
-- **Do** align art to a consistent pixel grid; scale sprites by integer factors (2×, 3×, 4×) with
-  `image-rendering: pixelate` so pixels stay crisp, never blurred.
-- **Do** keep motion ambient and characterful (eye-flicker, wind-blown pixel cherry blossoms) with snappy,
-  near-instant interaction feedback — and ship a `prefers-reduced-motion: reduce` fallback that hides or
-  freezes ambient loops to a steady state.
-- **Do** reserve **jade**/**amber** exclusively for depicting junji's real mechanics (gate green / gated).
-- **Do** demonstrate the mechanics (the `.junji/` folder filling, a gate turning green) instead of
-  headlining the word "trustworthy."
+  copy in Zen Kaku Gothic New at ≥16px** with ≥4.5:1 contrast in both hours.
+- **Do** convey depth with tonal layering + the Heat Bloom, never with soft gray drop-shadows.
+- **Do** align art to a consistent pixel grid; scale sprites by integer factors with
+  `image-rendering: pixelate`.
+- **Do** keep motion ambient and characterful with a `prefers-reduced-motion: reduce` fallback.
+- **Do** reserve **jade**/**amber** exclusively for depicting junji's real mechanics.
+- **Do** demonstrate the mechanics instead of headlining the word "trustworthy."
+- **Do** respect `prefers-color-scheme`, persist an explicit toggle, and avoid FOUC.
 
 ### Don't:
 - **Don't** build a generic SaaS landing page — no gradient hero, no three identical feature cards, no
   big hero-metric numbers, no tiny tracked uppercase eyebrow above every section.
-- **Don't** ship AI-generated slop, enterprise-corporate stock photos of people, buzzword walls or
-  "trusted by" logo rows, or cutesy startup blobs/mascots/emoji.
+- **Don't** ship AI-generated slop, enterprise-corporate stock photos, "trusted by" logo rows, or
+  cutesy startup blobs/mascots/emoji.
+- **Don't** use cream/sand/beige as the light body background, or generic purple-on-white SaaS accents.
 - **Don't** over-animate: no scroll-jacking, no parallax spectacle, no single fade-in reflex on every
-  section. Motion serves atmosphere, not attention-grabbing.
-- **Don't** use retro-8-bit kitsch, NES clip-art, or crypto-"pixel"-NFT gloss — the bar is crafted,
-  atmospheric modern pixel art.
+  section.
+- **Don't** use retro-8-bit kitsch, NES clip-art, or crypto-"pixel"-NFT gloss.
 - **Don't** set body text in a pixel/bitmap face, tighten letter-spacing on pixel glyphs, or upscale
-  pixel art by non-integer factors (it smears).
-- **Don't** add soft gray drop-shadows, glassmorphism, gradient text, or `border-left`/`border-right`
-  colored side-stripes.
-- **Don't** let more than one element glow at once, or use **ember** as a large fill — its rarity is the point.
+  pixel art by non-integer factors.
+- **Don't** add soft gray drop-shadows, glassmorphism, gradient text, or colored side-stripes.
+- **Don't** let more than one element glow at once, or use heat as a large fill — its rarity is the point.

@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Ember Sentinel asset generator.
+// The Sentinel asset generator (Ember night face for OG / TUI / mood-anchor).
 //
 // Renders the one canonical sentinel — the pixel grid in
 // `crates/junji/src/sentinel.pixels`, coloured by the palette in
 // `crates/junji/src/mascot.rs` — into every downstream asset:
 //
-//   • site/public/ember-sentinel.svg        the hero (scalable pixel art)
-//   • site/public/ember-sentinel.png        the og:image social card (1200×630)
-//   • .impeccable/refs/ember-sentinel.png    the design mood-anchor (1024×1024)
+//   • site/public/ember-sentinel.svg        the hero (scalable; eyes use CSS --heat)
+//   • site/public/ember-sentinel.png        the og:image social card (1200×630, night Ember)
+//   • .impeccable/refs/ember-sentinel.png    the design mood-anchor (1024×1024, night Ember)
 //
 // The TUI reads the same grid + palette directly (mascot.rs), so the terminal
-// guardian and the website never drift. No dependencies — just `node`.
+// guardian stays night Ember. Site hero inlines the SVG so eyes follow the hour.
+// No dependencies — just `node`.
 //
 //   node scripts/sentinel/generate.mjs            # write the assets
 //   node scripts/sentinel/generate.mjs --check    # verify they're up to date (CI)
@@ -70,6 +71,13 @@ const GLOW = [255, 92, 70];
 const OX = 8, OY = 6; // where the figure sat in the original artwork's coordinates
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 
+// Eye fills follow the site hour via CSS custom properties (inline the SVG in the
+// hero). Fallback hex keeps night Ember when the file is opened without a theme.
+function eyeFill(indexInRun, runWidth) {
+  const isCore = runWidth >= 3 && indexInRun === Math.floor(runWidth / 2);
+  return isCore ? "var(--heat-core, #ff9a7e)" : "var(--heat, #ff5c46)";
+}
+
 // ── SVG (run-length-encoded rects, one row at a time) ─────────────────────────
 function buildSvg() {
   const rects = [];
@@ -80,11 +88,19 @@ function buildSvg() {
       if (!PAL[ch]) { x++; continue; }
       let w = 1;
       while (x + w < row.length && row[x + w] === ch) w++;
-      rects.push(`<rect x="${OX + x}" y="${OY + gy}" width="${w}" height="1" fill="${hex(PAL[ch])}"/>`);
+      if (ch === "e") {
+        for (let i = 0; i < w; i++) {
+          rects.push(
+            `<rect x="${OX + x + i}" y="${OY + gy}" width="1" height="1" fill="${eyeFill(i, w)}"/>`,
+          );
+        }
+      } else {
+        rects.push(`<rect x="${OX + x}" y="${OY + gy}" width="${w}" height="1" fill="${hex(PAL[ch])}"/>`);
+      }
       x += w;
     }
   });
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="5.5 5 39 39" shape-rendering="crispEdges" role="img" aria-label="Ember Sentinel — an armored samurai rendered in pixel art with glowing ember eyes">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="5.5 5 39 39" shape-rendering="crispEdges" role="img" aria-label="The Sentinel — an armored samurai rendered in pixel art with glowing eyes">
 ${rects.join("\n")}
 </svg>
 `;

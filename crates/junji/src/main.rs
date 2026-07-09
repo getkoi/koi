@@ -159,6 +159,26 @@ struct RunArgs {
     /// anubis.yml.
     #[arg(long)]
     anubis_max_iters: Option<u32>,
+
+    /// Cockpit hour: ember (night) or iris (day). Overrides `JUNJI_THEME` and
+    /// terminal auto-detect (ADR-0011).
+    #[arg(long, value_enum, env = "JUNJI_THEME")]
+    theme: Option<ThemeArg>,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum ThemeArg {
+    Ember,
+    Iris,
+}
+
+impl From<ThemeArg> for config::ThemeHour {
+    fn from(t: ThemeArg) -> Self {
+        match t {
+            ThemeArg::Ember => config::ThemeHour::Ember,
+            ThemeArg::Iris => config::ThemeHour::Iris,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -248,6 +268,7 @@ async fn main() -> Result<()> {
                 run_once: a.once,
                 max_cost: a.max_cost,
                 max_tokens: a.max_tokens,
+                theme: a.theme.map(Into::into),
             })?;
             let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
             if headless {
@@ -272,6 +293,7 @@ async fn main() -> Result<()> {
                 run_once: false,
                 max_cost: None,
                 max_tokens: None,
+                theme: None,
             })?;
             doctor(cfg, a.probe).await
         }

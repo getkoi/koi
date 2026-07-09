@@ -54,9 +54,9 @@ Before touching any UI in [`site/`](site/), read the two root design docs — ev
 traces back to them:
 
 - [`PRODUCT.md`](PRODUCT.md) — strategic: register, target users, brand personality
-  (an esoteric, exacting Japanese pixel-art game world — the "Ember Sentinel"), anti-references,
-  and the design principles that earn a developer's trust.
-- [`DESIGN.md`](DESIGN.md) — visual system: the ember/void/lacquer palette, the
+  (an esoteric, exacting Japanese pixel-art game world — **The Sentinel**, Ember night / Iris day),
+  anti-references, and the design principles that earn a developer's trust.
+- [`DESIGN.md`](DESIGN.md) — visual system: heat (ember/iris) + void/lacquer palette, the
   DotGothic16 + Zen Kaku Gothic New + JetBrains Mono type stack, emissive (no soft-shadow)
   elevation, and the do/don't rules. Reference mood anchor: `.impeccable/refs/ember-sentinel.png`.
 
