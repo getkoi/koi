@@ -2,8 +2,8 @@
 // The Sentinel asset generator (Ember night face for OG / TUI / mood-anchor).
 //
 // Renders the one canonical sentinel — the pixel grid in
-// `crates/junji/src/sentinel.pixels`, coloured by the palette in
-// `crates/junji/src/mascot.rs` — into every downstream asset:
+// `crates/yokai/src/sentinel.pixels`, coloured by the palette in
+// `crates/yokai/src/mascot.rs` — into every downstream asset:
 //
 //   • site/public/ember-sentinel.svg        the hero (scalable; eyes use CSS --heat)
 //   • site/public/ember-sentinel.png        the og:image social card (1200×630, night Ember)
@@ -26,8 +26,8 @@ import zlib from "node:zlib";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const P = {
-  pixels: join(ROOT, "crates/junji/src/sentinel.pixels"),
-  mascot: join(ROOT, "crates/junji/src/mascot.rs"),
+  pixels: join(ROOT, "crates/yokai/src/sentinel.pixels"),
+  mascot: join(ROOT, "crates/yokai/src/mascot.rs"),
   svg: join(ROOT, "site/public/ember-sentinel.svg"),
   og: join(ROOT, "site/public/ember-sentinel.png"),
   ref: join(ROOT, ".impeccable/refs/ember-sentinel.png"),

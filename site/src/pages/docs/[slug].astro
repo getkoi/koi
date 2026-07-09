@@ -12,11 +12,11 @@ const slug = Astro.params.slug as DocSlug;
 const { entry, html, toc } = loadDoc(slug);
 
 const banner =
-  slug === "anubis"
+  slug === "tengu"
     ? {
         text: "Prefer the interactive walkthrough?",
-        href: "/anubis",
-        label: "open /anubis →",
+        href: "/tengu",
+        label: "open /tengu →",
       }
     : null;
 ---

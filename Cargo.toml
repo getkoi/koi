@@ -2,4 +2,4 @@
 resolver = "2"
 # Members are listed explicitly rather than via a `crates/*` glob, so adding a
 # crate is a deliberate edit here.
-members = ["crates/acp-connector", "crates/anubis", "crates/junji"]
+members = ["crates/tori", "crates/tengu", "crates/yokai"]

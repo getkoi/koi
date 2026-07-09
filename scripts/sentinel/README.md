@@ -8,8 +8,8 @@ sources. These scripts keep them in lockstep. No dependencies — just `node`.
 
 | What | Where | Owns |
 | --- | --- | --- |
-| **Shape** | [`crates/junji/src/sentinel.pixels`](../../crates/junji/src/sentinel.pixels) | one role-char per pixel |
-| **Colours** | palette consts in [`crates/junji/src/mascot.rs`](../../crates/junji/src/mascot.rs) | `Color::Rgb(..)` per role (TUI + OG night Ember) |
+| **Shape** | [`crates/yokai/src/sentinel.pixels`](../../crates/yokai/src/sentinel.pixels) | one role-char per pixel |
+| **Colours** | palette consts in [`crates/yokai/src/mascot.rs`](../../crates/yokai/src/mascot.rs) | `Color::Rgb(..)` per role (TUI + OG night Ember) |
 | **Artwork** | [`source.svg`](source.svg) | the original many-shade pixel art (import input) |
 
 Roles: `.` outline · `:` dark armour · `=` mid armour · `#` bright steel ·

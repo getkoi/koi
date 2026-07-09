@@ -1,0 +1,30 @@
+---
+---
+
+<section class="reveal" aria-labelledby="judge-h">
+  <p class="sec-k">// the key invariant</p>
+  <h2 class="sec-h" id="judge-h">The judge can only subtract.</h2>
+  <p class="sec-p">
+    A non-deterministic LLM review must never compromise a deterministic notion of “done.” tengu
+    lets the judge be <em>more</em> conservative, never <em>less</em> — exactly like human code
+    review.
+  </p>
+  <div class="panel tengu-judge">
+    <div>
+      <h4>human review</h4>
+      <div class="p"><span class="k block">request changes</span> blocks the merge</div>
+      <div class="p"><span class="k ok">approve</span> never bypasses CI</div>
+    </div>
+    <div>
+      <h4>tengu judge</h4>
+      <div class="p">
+        <span class="k block">blocking</span> vetoes convergence — another pass, or halt at budget
+      </div>
+      <div class="p"><span class="k ok">no finding</span> never greens a red gate</div>
+    </div>
+  </div>
+  <p class="tengu-coda">
+    So the computational gate stays the <b>only</b> thing that says “yes.” That is what keeps
+    junji’s rule intact: <code>done = commands that exit 0, never a judgment call.</code>
+  </p>
+</section>

@@ -3,17 +3,6 @@
 version = 4
 
 [[package]]
-name = "acp-connector"
-version = "0.1.0"
-dependencies = [
- "agent-client-protocol",
- "anyhow",
- "async-trait",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "agent-client-protocol"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -139,20 +128,6 @@ dependencies = [
  "anstyle",
  "once_cell_polyfill",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "anubis"
-version = "0.1.0"
-dependencies = [
- "acp-connector",
- "anyhow",
- "async-trait",
- "clap",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -1166,26 +1141,6 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "junji"
-version = "0.1.0"
-dependencies = [
- "acp-connector",
- "anubis",
- "anyhow",
- "async-trait",
- "clap",
- "inquire",
- "ratatui",
- "serde",
- "serde_json",
- "serde_yaml",
- "tachyonfx",
- "tempfile",
- "terminal-colorsaurus",
- "tokio",
 ]
 
 [[package]]
@@ -2204,6 +2159,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tengu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tori",
+]
+
+[[package]]
 name = "termina"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2427,6 +2396,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.118",
+]
+
+[[package]]
+name = "tori"
+version = "0.1.0"
+dependencies = [
+ "agent-client-protocol",
+ "anyhow",
+ "async-trait",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2851,6 +2831,26 @@ name = "xterm-color"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7008a9d8ba97a7e47d9b2df63fcdb8dade303010c5a7cd5bf2469d4da6eba673"
+
+[[package]]
+name = "yokai"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "clap",
+ "inquire",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tachyonfx",
+ "tempfile",
+ "tengu",
+ "terminal-colorsaurus",
+ "tokio",
+ "tori",
+]
 
 [[package]]
 name = "zmij"

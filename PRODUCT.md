@@ -25,10 +25,10 @@ junji drives long, multi-session engineering projects across disposable context 
 becomes an ordered list of small, independently-verifiable phases, and every phase is verified *on
 disk* (a passing gate + a real commit), never trusted from the agent's self-report.
 
-This surface is the **landing page**, the interactive anubis guide at `/anubis`, and the
+This surface is the **landing page**, the interactive tengu guide at `/tengu`, and the
 `/docs` reading room — all live in `site/` under **The Sentinel** design system (Ember night /
 Iris day). Technical explainers remain markdown in the repo (`docs/USAGE.md`,
-`skills/junji/GUIDE.md`, `crates/anubis/GUIDE.md`); the docs site renders those files as the
+`skills/junji/GUIDE.md`, `crates/tengu/GUIDE.md`); the docs site renders those files as the
 single source of truth.
 Success is a skeptical evaluator leaving convinced junji is rigorous enough to bet a real
 project on, and reaching for `npx skills add matheusps/junji` or `./install.sh`. Not sign-ups,
@@ -39,9 +39,10 @@ not a mailing list — earned technical trust, and the install.
 **Three words: esoteric · exacting · hand-crafted.**
 
 junji is a rigorous instrument dressed in a deliberately mythic, crafted skin. The name is Japanese
-(順次 — *in sequence, one after another*); its self-correction harness is *anubis* (☥, the judge who
-weighs the work); its copy is aphoristic and terse (*"Windows are disposable. The folder is
-forever."*). Nothing is hyped; everything is stated plainly and precisely, then proven.
+(順次 — *in sequence, one after another*); its self-correction harness is *tengu* (天, the
+protective judge who weighs the work); its driver CLI is *yokai*; its copy is aphoristic and terse
+(*"Windows are disposable. The folder is forever."*). Nothing is hyped; everything is stated
+plainly and precisely, then proven.
 
 **Signature aesthetic — the defining creative choice: a beautiful Japanese pixel-art game world.**
 The landing page is art-directed like a lovingly-made pixel-art Japanese game — atmospheric, composed,

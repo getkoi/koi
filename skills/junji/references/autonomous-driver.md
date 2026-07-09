@@ -67,14 +67,14 @@ Run on the project's dedicated branch (honoring the push policy in `CONTEXT.md �
 optionally a git worktree per run for isolation. Keep a **run ledger** (one line per phase: phase id,
 session id, turns, cost, gate result) so a human can audit the whole unattended run afterward.
 
-## Optional: the anubis self-correction flow
+## Optional: the tengu self-correction flow
 
-The Rust driver can run each phase as a **3-act flow** (`--flow anubis`) instead of a single turn. It splits the
+The Rust driver can run each phase as a **3-act flow** (`--flow tengu`) instead of a single turn. It splits the
 `next` protocol across three steps, leaving the on-disk contract (and this safety envelope) unchanged:
 
 1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write `phases/phase-NN-<slug>.md`,
    then **stop before implementing**.
-2. **Build** — an `anubis` loop converges the implementation (steps 4–5): a coder turn → run the gate
+2. **Build** — an `tengu` loop converges the implementation (steps 4–5): a coder turn → run the gate
    (authoritative) + an advisory **judge** (a read-only review turn) → on red, append findings to
    `FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an iteration
    budget is spent. The judge can **veto** convergence (drive another iteration) but never **grant** it —
@@ -83,9 +83,9 @@ The Rust driver can run each phase as a **3-act flow** (`--flow anubis`) instead
 3. **Seal** — a fresh agent run does steps 6–7: compact the worklog (`✅`, carry-forward, Outcome) and make
    the one commit.
 
-anubis is a separate, junji-agnostic component (it also runs standalone on any repo); the driver wires the
+tengu is a separate, junji-agnostic component (it also runs standalone on any repo); the driver wires the
 phase plan in as its spec and the verification bar in as its authoritative sensor. See the driver's ADR-0006
-and `crates/anubis/CONTEXT.md`.
+and `crates/tengu/CONTEXT.md`.
 
 ## Optional: recovery (a last look before halt)
 
@@ -97,9 +97,9 @@ flow; it engages only on the remediable set and never relaxes the contract. Two 
   no new commit, or a dirty tree). A scoped turn commits it (a **new** commit, never `--amend`), then the
   contract is **re-verified on disk**. This is the case that used to halt as "marked done but produced no
   commit"; it is now repaired first.
-- **triage** (opt-in) — the anubis Build **didn't converge** (it left `FEEDBACK.md` behind). A **read-only**
-  adjudication turn reads `FEEDBACK.md` and either grants **one** more steered anubis run (the diagnosis
-  injected as an anubis *guide* — triage never writes `FEEDBACK.md`) or halts with a diagnosis. The granted
+- **triage** (opt-in) — the tengu Build **didn't converge** (it left `FEEDBACK.md` behind). A **read-only**
+  adjudication turn reads `FEEDBACK.md` and either grants **one** more steered tengu run (the diagnosis
+  injected as a tengu *guide* — triage never writes `FEEDBACK.md`) or halts with a diagnosis. The granted
   re-run is re-verified by the gate on disk: triage **extends budget, never declares "done."**
 
 Both are conservative (halt-with-diagnosis unless there's concrete convergence evidence), bounded by
@@ -112,7 +112,7 @@ Config — a `recovery:` block in `config.yml` (flow-independent):
 ```yaml
 recovery:
   repair: true        # mode 1: commit a left-behind deliverable when the gate is green (default on)
-  triage: false       # mode 2: grant one steered anubis re-run on non-convergence (opt-in)
+  triage: false       # mode 2: grant one steered tengu re-run on non-convergence (opt-in)
   model:              # opaque pass-through; omitted ⇒ reuse the phase model
   max_grants: 1       # hard cap on recovery turns per phase
 ```

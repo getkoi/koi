@@ -7,8 +7,8 @@ it manages, never in the skill. The method rests on one idea: *the filesystem is
 context window is a disposable cache.*
 
 > This is the **method** context. The runtime **driver**'s vocabulary lives in
-> [`crates/junji/CONTEXT.md`](../../crates/junji/CONTEXT.md); **anubis**'s in
-> [`crates/anubis/CONTEXT.md`](../../crates/anubis/CONTEXT.md).
+> [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md); **tengu**'s in
+> [`crates/tengu/CONTEXT.md`](../../crates/tengu/CONTEXT.md).
 > The map is [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md).
 
 ## Language
@@ -179,23 +179,23 @@ _Avoid_: review, Q&A, interrogation
 **Autonomous driver**:
 A thin external supervisor that loops `next` unattended — spawning a fresh window per phase and verifying
 the on-disk contract — only after a human has run `begin → plan → refine`. Carries no work-intelligence.
-The Rust `junji` app is one implementation (see [`crates/junji/CONTEXT.md`](../../crates/junji/CONTEXT.md)).
+The yokai driver is one implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)).
 _Avoid_: runner, orchestrator, bot
 
 ## Flagged ambiguities
 
 - **"CONTEXT.md"** — three referents in this repo: *this* method glossary, a *managed project's* execution
-  contract inside its `.junji/`, and the anubis crate's glossary. Always say which.
+  contract inside its `.junji/`, and the tengu crate's glossary. Always say which.
 - **"compact"** — two different operations, kept apart on purpose. *Context compaction* (`/compact`) trims
   ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Worklog
   compaction* trims `WORKLOG.md` so finished phases collapse to one line — a content edit `next` does every
   phase, regardless of context length.
 - **"spec"** — three overlapping uses: the *deliverable* (`consolidate`'s output), the *deliverable spec
-  model* (its recorded shape), and anubis's *spec* (which, for junji, *is* the phase plan). Name which.
+  model* (its recorded shape), and tengu's *spec* (which, for junji, *is* the phase plan). Name which.
 - **"research"** — this is step 2 of `next` (read the exact source files the phase names), not a verb. The
   method has six verbs; there is no standalone `research` verb.
 - **"step"** — not a method term, though the `next` protocol is numbered 1–7. The unit is the **phase**;
-  under the driver's anubis flow the named sub-units are *acts* and *iterations*. Say which; never "step".
+  under the driver's tengu flow the named sub-units are *acts* and *iterations*. Say which; never "step".
 - **"driver"** — the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the
   root `CONTEXT.md` is the Rust application that implements it.
 

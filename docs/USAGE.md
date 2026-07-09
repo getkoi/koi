@@ -2,7 +2,7 @@
 
 A practical guide: install it, **log in**, point it at a junji project, and run.
 For *what it is* and *why*, see [`../README.md`](../README.md), the
-[glossary](../crates/junji/CONTEXT.md), and [ADR-0001](../crates/junji/docs/adr/0001-acpx-connector.md).
+[glossary](../crates/yokai/CONTEXT.md), and [ADR-0001](../crates/yokai/docs/adr/0001-acpx-connector.md).
 
 > **Connector (ADR-0002, ADR-0003):** the driver speaks ACP directly via the native
 > connector — the only one. For `claude` and `cursor` you just need the agent
@@ -13,8 +13,8 @@ The fastest path to a green light:
 
 ```bash
 claude auth login            # 1. log the agent in (see "Logging in" below)
-./install.sh                 # 2. build + install the `junji` CLI globally
-junji doctor --probe         # 3. from your repo root (where .junji/ lives), verify everything
+./install.sh                 # 2. build + install the `yokai` CLI globally
+yokai doctor --probe         # 3. from your repo root (where .junji/ lives), verify everything
 ```
 
 If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#running).
@@ -35,27 +35,27 @@ If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#runn
 > The driver is written in Rust. It still needs Node for the **Claude** adapter
 > (`npx @agentclientprotocol/claude-agent-acp`, fetched on first use); Cursor serves
 > ACP natively via `cursor-agent acp` with no Node — see
-> [ADR-0002](../crates/junji/docs/adr/0002-native-acp-connector.md) and
-> [ADR-0003](../crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md).
+> [ADR-0002](../crates/yokai/docs/adr/0002-native-acp-connector.md) and
+> [ADR-0003](../crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md).
 
 ---
 
 ## Install
 
-Install the CLI once so `junji` is on your PATH:
+Install the CLI once so `yokai` is on your PATH:
 
 ```bash
 ./install.sh
 ```
 
-`install.sh` wraps `cargo install --path .` — it release-builds and drops the
-`junji` binary in `~/.cargo/bin` (normally already on PATH), so you can run it
-from any directory. Re-run it to upgrade; `cargo uninstall junji` removes it.
+`install.sh` wraps `cargo install --path crates/yokai` — it release-builds and drops the
+`yokai` binary in `~/.cargo/bin` (normally already on PATH), so you can run it
+from any directory. Re-run it to upgrade; `cargo uninstall yokai` removes it.
 
-- **Develop without installing:** run `cargo run -p junji --` from the repo root — it defaults the
-  working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p junji -- doctor`.
+- **Develop without installing:** run `cargo run -p yokai --` from the repo root — it defaults the
+  working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p yokai -- doctor`.
 - **Prefer a system path?** `cargo build --release`, then
-  `sudo install -m 0755 target/release/junji /usr/local/bin/`.
+  `sudo install -m 0755 target/release/yokai /usr/local/bin/`.
 
 ---
 
@@ -65,7 +65,7 @@ from any directory. Re-run it to upgrade; `cargo uninstall junji` removes it.
 into the **agent**, and the connector reuses those credentials. The chain:
 
 ```
-junji ──▶ ACP adapter ──▶ Claude Code / Cursor ──▶ its own stored login
+yokai ──▶ ACP adapter ──▶ Claude Code / Cursor ──▶ its own stored login
 ```
 
 So "logging into the driver" means **logging the agent in**. Three ways, pick one:
@@ -93,7 +93,7 @@ Credentials live *inside* the agent's adapter, so the only honest check is a rea
 round-trip. `doctor --probe` does one tiny capped agent turn (a fraction of a cent):
 
 ```bash
-junji doctor --probe
+yokai doctor --probe
 # …
 # ✓ auth probe    claude responded (~$0.0003)
 ```
@@ -103,7 +103,7 @@ junji doctor --probe
 The native connector drives `claude` (default) and `cursor` — select with
 `--agent <name>`. Each authenticates with **its own** CLI (`claude auth login`,
 `cursor` login), exactly as above but for that tool. codex/gemini need a native
-adapter recipe added first ([ADR-0003](../crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md)).
+adapter recipe added first ([ADR-0003](../crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md)).
 
 ### Choosing a model
 
@@ -111,7 +111,7 @@ adapter recipe added first ([ADR-0003](../crates/junji/docs/adr/0003-remove-acpx
 straight through (e.g. `--model opus`). Omit it for the agent's default.
 
 ```bash
-junji run --agent claude --model opus
+yokai run --agent claude --model opus
 ```
 
 The model the session actually runs shows live in the TUI header (`claude · opus`)
@@ -122,8 +122,8 @@ date-stamped version, say) flows through unchanged.
 
 **Effort** is its own opaque axis: `--effort <level>` sets ACP's `ThoughtLevel`,
 handled exactly like `--model` (a level the agent doesn't offer halts the phase
-pre-turn). **Flow** picks single-turn vs anubis. In practice these — plus
-`--permission` — are set once in `.junji/config.yml` by `junji init` rather than
+pre-turn). **Flow** picks single-turn vs tengu. In practice these — plus
+`--permission` — are set once in `.junji/config.yml` by `yokai init` rather than
 passed every run; a flag overrides the file for a single invocation.
 
 ---
@@ -136,11 +136,11 @@ gate exists — then prints an actionable checklist and exits non-zero if anythi
 required is missing.
 
 ```bash
-junji doctor
+yokai doctor
 ```
 
 ```
-junji doctor — .junji
+yokai doctor — .junji
 
 ✓ node           v22.22.3
 ✓ git            git version 2.50.1
@@ -162,7 +162,7 @@ fails closed, so every phase halts red). Add `--probe` to also confirm auth live
 ## The project the driver expects
 
 The driver (`run` / `doctor`) reads a **junji working folder** — it does not
-create the skeleton. Two steps stand it up: **`junji init`** runs a config wizard
+create the skeleton. Two steps stand it up: **`yokai init`** runs a config wizard
 that writes `.junji/config.yml` (+ a `CONTEXT.md` stub), then the
 [`junji`](../skills/junji/SKILL.md) skill fills it in — `/junji begin` writes the
 real files and surveys the repo, `/junji plan` → `/junji refine` populate them. The
@@ -174,27 +174,27 @@ driver expects this shape:
 ├── HOW-WE-WORK.md      # the per-phase playbook the agent is told to read (strongly recommended)
 ├── CONTEXT.md          # glossary / domain language
 ├── phases/             # per-phase plans
-├── config.yml          # driver settings: agent, model, effort, flow, permission (junji init writes this)
-├── anubis.yml          # anubis-flow tuning, only when flow: anubis (junji init writes this)
+├── config.yml          # driver settings: agent, model, effort, flow, permission (yokai init writes this)
+├── tengu.yml          # tengu-flow tuning, only when flow: tengu (yokai init writes this)
 ├── gate.sh             # the verification gate — exit 0 ⇒ phase passed (you write this)
 ├── ledger.jsonl        # the run ledger — the driver appends here (auto-created)
 └── RECOVERY.md         # recovery-mode notes — append-only, written only if recovery fires (auto-created)
 ```
 
-### `junji init` — configure a new project
+### `yokai init` — configure a new project
 
 From your repo root, run the wizard. It asks how the driver should run this project
 — agent, model, effort, flow, permission — and writes the answers to
-`.junji/config.yml` (plus `.junji/anubis.yml` when the flow is anubis), alongside a
+`.junji/config.yml` (plus `.junji/tengu.yml` when the flow is tengu), alongside a
 `CONTEXT.md` stub. For the **model**, it queries the chosen agent for its real model
 menu (a no-cost session — no turn is spent) and lets you pick one, each shown with the
 context window it exposes, instead of typing an opaque id; if the agent isn't installed
 or logged in, it falls back to free-text entry:
 
 ```bash
-junji init                                     # interactive wizard → .junji/config.yml + a CONTEXT stub
-junji init --yes                               # non-interactive: take defaults (also implied with no TTY)
-junji init --agent cursor --flow single-turn   # or pre-set any field with a flag
+yokai init                                     # interactive wizard → .junji/config.yml + a CONTEXT stub
+yokai init --yes                               # non-interactive: take defaults (also implied with no TTY)
+yokai init --agent cursor --flow single-turn   # or pre-set any field with a flag
 # → next: open the repo in Claude Code and run  /junji begin
 ```
 
@@ -234,26 +234,26 @@ From your repo root (where `.junji/` lives):
 
 ```bash
 # TUI (default): a live cockpit — phases · an agent stream attributed by act/iteration
-junji run
+yokai run
 
 # run a single phase, then exit
-junji run --once
+yokai run --once
 
 # proceed through 🔒 gated phases too (the up-front go-ahead)
-junji run --allow-gated
+yokai run --allow-gated
 
 # headless: stream plain text instead of the TUI (CI / logging)
-junji run --headless
+yokai run --headless
 
-# the anubis flow: 3-act self-correction per phase (Plan → Build[anubis] → Seal) — see below
-junji run --flow anubis
+# the tengu flow: 3-act self-correction per phase (Plan → Build[tengu] → Seal) — see below
+yokai run --flow tengu
 
-# force the cockpit hour (else: JUNJI_THEME, else terminal light/dark detect, else ember)
-junji run --theme iris
+# force the cockpit hour (else: YOKAI_THEME, else terminal light/dark detect, else ember)
+yokai run --theme iris
 ```
 
-Developing the driver itself? Swap `junji` for `cargo run -p junji --` from the repo root — it
-defaults the working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p junji -- run`.
+Developing the driver itself? Swap `yokai` for `cargo run -p yokai --` from the repo root — it
+defaults the working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p yokai -- run`.
 
 **The driver is autonomous** — it runs every phase start to finish, no keypresses,
 until a halt condition: a 🔒 gated phase (without `--allow-gated`), a stall, a red
@@ -285,23 +285,23 @@ Press **`w`** to switch the body to the **sessions** view: **every session** a p
 model and a coherent context-fill bar (a fresh session is a fresh window, so used/size pair
 honestly). The running phase's rows fill in live as each turn completes; a `single-turn`
 phase collapses to one row. It's persisted per-turn to `sessions.jsonl`, the history behind
-the live gauge ([ADR-0009](../crates/junji/docs/adr/0009-per-session-records-and-the-sessions-view.md)). The right side is the **agent
-stream**, attributed by phase → **act** (Plan/Build/Seal) → anubis iteration: a
+the live gauge ([ADR-0009](../crates/yokai/docs/adr/0009-per-session-records-and-the-sessions-view.md)). The right side is the **agent
+stream**, attributed by phase → **act** (Plan/Build/Seal) → tengu iteration: a
 colour-keyed rail and banners mark each transition, the agent's own prose is set apart
-from anubis instrumentation (sensor and judge verdicts), and the live context shows in
+from tengu instrumentation (sensor and judge verdicts), and the live context shows in
 the pane title — `agent · P3 · BUILD · iter 2/3`
-([ADR-0008](../crates/junji/docs/adr/0008-attributed-tui-stream-and-effects.md)).
+([ADR-0008](../crates/yokai/docs/adr/0008-attributed-tui-stream-and-effects.md)).
 
 The whole palette is a swappable **theme** — **ember** (night, orange heat; the default) and
 **iris** (day, violet heat) — that carries its own background, so the cockpit stays legible on
 any terminal instead of inheriting the terminal's. On launch the hour follows `--theme` /
-`JUNJI_THEME`, else a best-effort terminal light/dark query, else ember
-([ADR-0011](../crates/junji/docs/adr/0011-tui-ember-iris-hours.md)). Press **`t`** to cycle it:
+`YOKAI_THEME`, else a best-effort terminal light/dark query, else ember
+([ADR-0011](../crates/yokai/docs/adr/0011-tui-ember-iris-hours.md)). Press **`t`** to cycle it:
 the entire frame cross-fades smoothly to the new palette (colours ease, they don't snap), and
 the footer names the next theme (`[t] iris`). Both themes are tuned for contrast; act-banner
 ink flips light/dark by the pill's luminance so labels stay readable. Adding a theme is a
 one-line registry entry in the TUI — see
-[ADR-0008](../crates/junji/docs/adr/0008-attributed-tui-stream-and-effects.md).
+[ADR-0008](../crates/yokai/docs/adr/0008-attributed-tui-stream-and-effects.md).
 
 ### What "done" means
 
@@ -311,38 +311,38 @@ the on-disk contract — the phase is marked `✅`, a **new commit** exists, the
 not just present) — and only then advances. A confident "I'm done" with a red gate,
 or with the work left uncommitted, is not done.
 
-### The anubis flow (`--flow anubis`)
+### The tengu flow (`--flow tengu`)
 
-The per-phase flow is `single-turn` (one agent turn) or `anubis`. `--flow anubis` —
-the default a new project's `junji init` writes to `config.yml` — runs a **3-act
+The per-phase flow is `single-turn` (one agent turn) or `tengu`. `--flow tengu` —
+the default a new project's `yokai init` writes to `config.yml` — runs a **3-act
 self-correction loop** per phase instead: **Plan** (the agent writes the phase
-plan, then stops) → **Build** ([`anubis`](../crates/anubis/CONTEXT.md) converges the
+plan, then stops) → **Build** ([`tengu`](../crates/tengu/CONTEXT.md) converges the
 implementation against the gate, with an advisory review **judge**, up to
-`--anubis-max-iters` iterations — default 3) → **Seal** (the agent compacts the
-worklog and makes the one commit). If anubis can't converge, the run **halts before
+`--tengu-max-iters` iterations — default 3) → **Seal** (the agent compacts the
+worklog and makes the one commit). If tengu can't converge, the run **halts before
 Seal** and leaves `FEEDBACK.md` in the repo for you to read. The on-disk contract
-check above is unchanged. Tune it in `.junji/anubis.yml` (`max_iters`, `judge`,
+check above is unchanged. Tune it in `.junji/tengu.yml` (`max_iters`, `judge`,
 `judge_model`, `guides`). Full detail in the [README](../README.md) and
-[ADR-0006](../crates/junji/docs/adr/0006-anubis-self-correction-harness.md).
+[ADR-0006](../crates/yokai/docs/adr/0006-anubis-self-correction-harness.md).
 
 ```bash
-junji run --flow anubis --anubis-max-iters 3
+yokai run --flow tengu --tengu-max-iters 3
 ```
 
 ### Recovery — a last look before halt
 
-A *remediable* post-phase halt — a deliverable left uncommitted, or an anubis Build
+A *remediable* post-phase halt — a deliverable left uncommitted, or a tengu Build
 that ran out of budget — can be resolved by **one bounded, re-verified agent turn**
 instead of stopping for you
-([ADR-0010](../crates/junji/docs/adr/0010-recovery-last-look-before-halt.md)). It never relaxes the
+([ADR-0010](../crates/yokai/docs/adr/0010-recovery-last-look-before-halt.md)). It never relaxes the
 contract: only the gate + git say "done."
 
 - **repair** (on by default) — the gate is **green** but the work wasn't committed
   (marked `✅` with no commit, or a dirty tree). A scoped turn commits it, then the
   contract is re-verified on disk. This used to halt as "marked done but produced no
   commit."
-- **triage** (opt-in) — the anubis Build **didn't converge**. A read-only turn reads
-  `FEEDBACK.md` and grants **one** more steered anubis run, or halts with a
+- **triage** (opt-in) — the tengu Build **didn't converge**. A read-only turn reads
+  `FEEDBACK.md` and grants **one** more steered tengu run, or halts with a
   diagnosis. It never writes `FEEDBACK.md` and never declares done.
 
 Both are conservative and bounded by `max_grants` (default 1). Each leaves an
@@ -353,7 +353,7 @@ false` restores the old unconditional halt):
 ```yaml
 recovery:
   repair: true      # commit a left-behind deliverable when the gate is green (default on)
-  triage: false     # grant one steered anubis re-run on non-convergence (opt-in)
+  triage: false     # grant one steered tengu re-run on non-convergence (opt-in)
   model:            # opaque pass-through; omitted ⇒ reuse the phase model
   max_grants: 1     # hard cap on recovery turns per phase
 ```
@@ -364,8 +364,8 @@ A run-wide budget guard — a per-run launch choice, not config. Before each pha
 turn the driver sums the ledger and halts pre-turn once spend reaches the ceiling:
 
 ```bash
-junji run --max-cost 5.00        # halt before the next turn once the run has spent ≥ $5.00
-junji run --max-tokens 2000000   # the fallback meter when the agent doesn't report cost
+yokai run --max-cost 5.00        # halt before the next turn once the run has spent ≥ $5.00
+yokai run --max-tokens 2000000   # the fallback meter when the agent doesn't report cost
 ```
 
 Cost is the preferred meter (precise, agent-reported); tokens are the fallback. Both
@@ -389,7 +389,7 @@ the agent may do:
 Because the driver is headless, anything that would need an interactive prompt is
 denied rather than left hanging. Fine-grained per-tool policy (the old
 `--policy-file`) was removed with acpx and is a future native feature
-([ADR-0003](../crates/junji/docs/adr/0003-remove-acpx-single-native-connector.md)).
+([ADR-0003](../crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md)).
 
 ## The run ledger
 
@@ -425,9 +425,9 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 | `marked done but produced no commit` | agent edited but didn't commit | with the gate green, repair (default on) commits it automatically — you see this halt only if `recovery.repair: false` or the gate is red; then the phase playbook (`HOW-WE-WORK.md`) must commit, or fix the gate |
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
 | halts at a 🔒 phase | gated — won't auto-run unattended | review it, then relaunch with `--allow-gated` to proceed through gated phases |
-| `doctor` says working folder not found | no `.junji/` here — wrong dir, or not scaffolded | run from your repo root, or `junji init` then `/junji begin` |
+| `doctor` says working folder not found | no `.junji/` here — wrong dir, or not scaffolded | run from your repo root, or `yokai init` then `/junji begin` |
 | halts `cost ceiling reached` / `token ceiling reached` | the run hit `--max-cost` / `--max-tokens` | expected — raise the flag (or omit it) to continue |
-| `triage halted …` / `triage could not resolve …` | triage (opt-in) couldn't steer anubis to green | read the diagnosis in `RECOVERY.md`; fix the phase plan or gate, then re-run |
+| `triage halted …` / `triage could not resolve …` | triage (opt-in) couldn't steer tengu to green | read the diagnosis in `RECOVERY.md`; fix the phase plan or gate, then re-run |
 
 When in doubt, run `doctor` (add `--probe`) — it turns most of the above into a
 single actionable line.

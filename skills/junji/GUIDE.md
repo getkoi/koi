@@ -43,7 +43,7 @@ for every phase without losing the plot.
 
 | Step | You run | What happens | Touches code? |
 |------|---------|--------------|:---:|
-| 0 | `junji init` *(CLI)* | A config wizard — writes `config.yml` (+ a stub) | no |
+| 0 | `yokai init` *(CLI)* | A config wizard — writes `config.yml` (+ a stub) | no |
 | 1 | `/junji begin` | Scaffold the working files **+ survey the repo** — no decisions | no |
 | 2 | `/junji plan` | Reason + grill → write **PLAN.md**, define the test bar | no |
 | ↻ | `/junji grill` | Sharpen the plan whenever it feels soft | no |
@@ -124,7 +124,7 @@ Scaffold, then reconnaissance. Creates `.junji/` if it isn't there, drops in the
 the repo** to pre-fill the *observable* parts of CONTEXT — the one-line orientation, the file map, the
 detected build/test commands, the spec convention it finds. It **gathers facts but decides nothing** — the
 approach, the test bar, and the locked decisions are the next verb's job. Idempotent — safe cold or after the
-CLI's `junji init`, whose `config.yml` it leaves alone.
+CLI's `yokai init`, whose `config.yml` it leaves alone.
 
 ```
    reads:   the repo (to survey observable facts)
@@ -255,7 +255,7 @@ highest-leverage decision you make.
 ## 7. Cheat sheet
 
 ```
-   "Where do I start?"          → junji init,  then  /junji begin
+   "Where do I start?"          → yokai init,  then  /junji begin
    "What are we even doing?"    → /junji plan   (writes PLAN.md)
    "This plan feels shaky."     → /junji grill
    "Turn the plan into tasks."  → /junji refine

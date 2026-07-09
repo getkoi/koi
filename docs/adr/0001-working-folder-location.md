@@ -3,7 +3,7 @@
 Status: superseded by [ADR-0002](0002-single-working-folder.md)
 
 > Framework-level ADR. The driver has its own context-scoped ADRs under
-> [`crates/junji/docs/adr/`](../../crates/junji/docs/adr); this one governs the on-disk convention both the
+> [`crates/yokai/docs/adr/`](../../crates/yokai/docs/adr); this one governs the on-disk convention both the
 > skill and the driver share.
 
 ## Decision

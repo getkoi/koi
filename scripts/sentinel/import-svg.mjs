@@ -4,7 +4,7 @@
 // This is the *import* step of the pipeline: it takes a rich, many-shade pixel-art
 // SVG (one `<rect>` per pixel, e.g. `scripts/sentinel/source.svg`) and collapses each
 // pixel into one of the seven sentinel roles by colour, writing the result to
-// `crates/junji/src/sentinel.pixels`. Run `generate.mjs` afterwards to reflow the
+// `crates/yokai/src/sentinel.pixels`. Run `generate.mjs` afterwards to reflow the
 // assets, and the TUI picks the new grid up on its next build.
 //
 //   node scripts/sentinel/import-svg.mjs                 # from source.svg → sentinel.pixels
@@ -22,7 +22,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const args = process.argv.slice(2).filter((a) => a !== "--stdout");
 const STDOUT = process.argv.includes("--stdout");
 const SRC = args[0] ? join(process.cwd(), args[0]) : join(ROOT, "scripts/sentinel/source.svg");
-const OUT = join(ROOT, "crates/junji/src/sentinel.pixels");
+const OUT = join(ROOT, "crates/yokai/src/sentinel.pixels");
 
 // Quantize a hex colour into a role. Red family (crest, cords, eyes) is split by
 // brightness; everything else is grey, banded into four steel tones by luminance.

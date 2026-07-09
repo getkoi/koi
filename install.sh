@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh — build and install the `junji` CLI globally.
+# install.sh — build and install the `yokai` CLI globally.
 #
 # Uses `cargo install`, which compiles a release build and drops the binary in
 # cargo's bin dir (~/.cargo/bin, normally already on your PATH). Re-run any time
@@ -21,16 +21,16 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 # 2. Build + install. --force makes re-runs upgrade rather than error out.
-echo "▸ installing junji from ${here} (release build) …"
-cargo install --path "$here/crates/junji" --force
+echo "▸ installing yokai from ${here} (release build) …"
+cargo install --path "$here/crates/yokai" --force
 
-# 3. Is cargo's bin dir on PATH? If not, `junji` won't be callable by name.
+# 3. Is cargo's bin dir on PATH? If not, `yokai` won't be callable by name.
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
-if command -v junji >/dev/null 2>&1; then
-  echo "✓ installed: $(command -v junji)"
+if command -v yokai >/dev/null 2>&1; then
+  echo "✓ installed: $(command -v yokai)"
 else
   cat >&2 <<EOF
-⚠ junji was installed to ${bindir}, but that directory isn't on your PATH.
+⚠ yokai was installed to ${bindir}, but that directory isn't on your PATH.
   Add it (then restart your shell):
 
     echo 'export PATH="${bindir}:\$PATH"' >> ~/.zshrc
@@ -44,8 +44,8 @@ command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtim
 cat <<'EOF'
 
 Next — from your repo root (where .junji/ lives):
-  junji doctor --probe   # verify tools + login (defaults to ./.junji)
-  junji run              # drive the project    (defaults to ./.junji)
+  yokai doctor --probe   # verify tools + login (defaults to ./.junji)
+  yokai run              # drive the project    (defaults to ./.junji)
 EOF
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -53,6 +53,6 @@ EOF
 # release binary yourself:
 #
 #   cargo build --release
-#   sudo install -m 0755 target/release/junji /usr/local/bin/junji
+#   sudo install -m 0755 target/release/yokai /usr/local/bin/yokai
 #
-# Remove a cargo-installed junji later:  cargo uninstall junji
+# Remove a cargo-installed yokai later:  cargo uninstall yokai

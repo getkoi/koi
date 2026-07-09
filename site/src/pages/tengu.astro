@@ -1,0 +1,74 @@
+---
+import Base from "../layouts/Base.astro";
+import Header from "../components/Header.astro";
+import Hero from "../components/tengu/Hero.astro";
+import Shape from "../components/tengu/Shape.astro";
+import LoopSim from "../components/tengu/LoopSim.astro";
+import Sensors from "../components/tengu/Sensors.astro";
+import Judge from "../components/tengu/Judge.astro";
+import Flow from "../components/tengu/Flow.astro";
+import Vocab from "../components/tengu/Vocab.astro";
+import "../styles/tengu.css";
+
+const GH = "https://github.com/matheusps/junji/blob/main";
+---
+
+<Base
+  title="tengu — make the agent fix its own work"
+  description="tengu loops a coding agent — implement, check, correct — until the working tree passes every gate, then hands back a verdict. It judges; it never decides done."
+>
+  <Header homeAnchors />
+  <main id="main" class="tengu-page">
+    <div class="wrap">
+      <Hero />
+      <Shape />
+      <LoopSim />
+      <Sensors />
+      <Judge />
+      <Flow />
+      <Vocab />
+
+      <footer class="tengu-foot">
+        <div class="links">
+          <a href={`${GH}/crates/tengu/CONTEXT.md`}>CONTEXT.md — the glossary</a>
+          <a href={`${GH}/crates/yokai/docs/adr/0006-anubis-self-correction-harness.md`}
+            >ADR-0006 — the decision</a
+          >
+          <a href="/docs/tengu">tengu — the written guide</a>
+          <a href="/docs/guide">junji — the written guide</a>
+          <a href="/">← junji home</a>
+        </div>
+        <div>
+          tengu is junji-agnostic — it knows nothing of phases, commits, or worklogs. yokai is just
+          one caller, in Act 2 of its per-phase flow.
+        </div>
+      </footer>
+    </div>
+  </main>
+</Base>
+
+<script>
+  import { initTenguSim } from "../scripts/tengu-sim";
+
+  initTenguSim();
+
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const items = document.querySelectorAll<HTMLElement>(".reveal");
+
+  if (reduce || !("IntersectionObserver" in window)) {
+    items.forEach((el) => el.classList.add("in"));
+  } else {
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("in");
+            io.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12 },
+    );
+    items.forEach((el) => io.observe(el));
+  }
+</script>

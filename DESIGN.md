@@ -80,7 +80,7 @@ one idea per fold. Depth comes from *light, not shadow*: flat pixel planes stack
 emissive heat glow where the eyes / torch / CTA live. Motion is ambient (eye-flicker, wind-blown
 cherry blossoms) with crisp interaction feedback. Social / OG art stays night Ember; the dual theme
 is a reading preference. The TUI follows the same Ember / Iris hours (cockpit + intro sentinel),
-with best-effort terminal detect and an explicit `--theme` / `JUNJI_THEME` override.
+with best-effort terminal detect and an explicit `--theme` / `YOKAI_THEME` override.
 
 This system rejects generic SaaS templates, AI-generated slop, enterprise stock imagery, cutesy
 startup blobs, motion-for-its-own-sake, cream/sand body backgrounds, and purple-on-white SaaS
@@ -178,7 +178,7 @@ overused Inter/Geist/Grotesk defaults. Do not add a fourth family.
 Kaku Gothic New) at ≥16px — never a bitmap face at reading size, no matter how on-theme. Atmosphere
 lives in the pixel display; clarity lives in the paragraph.
 
-**The Kanji-as-Signature Rule.** 順次 (junji) and mythic glyphs (☥ for anubis) are rendered in the pixel
+**The Kanji-as-Signature Rule.** 順次 (junji) and mythic glyphs (天 for tengu) are rendered in the pixel
 display face as brand punctuation — sparingly, as a mark, never as decoration sprinkled through a section.
 
 ## 4. Elevation
@@ -205,7 +205,7 @@ is the Heat Bloom, and it is light, not shade.
 
 Canonical primitives: heat-glow primary buttons (`.btn-heat`), flat charcoal cards with 1px steel
 borders, monospace verb chips, pixel-scene hero with The Sentinel (inlined SVG so eyes follow
-`--heat`), theme toggle in the header, ambient flicker. Docs and anubis share the same tokens.
+`--heat`), theme toggle in the header, ambient flicker. Docs and tengu share the same tokens.
 
 ## 6. Do's and Don'ts
 

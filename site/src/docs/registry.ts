@@ -1,6 +1,6 @@
 /** Docs corpus: slug → source markdown in the repo (single source of truth). */
 
-export type DocSlug = "usage" | "guide" | "anubis";
+export type DocSlug = "usage" | "guide" | "tengu";
 
 export interface DocEntry {
   slug: DocSlug;
@@ -31,12 +31,12 @@ export const DOCS: readonly DocEntry[] = [
     repoPath: "skills/junji/GUIDE.md",
   },
   {
-    slug: "anubis",
-    title: "anubis — an illustrated guide",
-    navLabel: "Anubis",
+    slug: "tengu",
+    title: "tengu — an illustrated guide",
+    navLabel: "Tengu",
     description:
       "The self-correction harness: loop implement → check → correct until the tree passes every gate.",
-    repoPath: "crates/anubis/GUIDE.md",
+    repoPath: "crates/tengu/GUIDE.md",
   },
 ] as const;
 

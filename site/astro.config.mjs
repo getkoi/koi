@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
-// The junji site — static marketing landing (`/`), interactive anubis guide
-// (`/anubis`), and docs reading room (`/docs`) that renders repo markdown.
+// The junji site — static marketing landing (`/`), interactive tengu guide
+// (`/tengu`), and docs reading room (`/docs`) that renders repo markdown.
 //
 // Served at root. If this is ever deployed under a subpath (e.g. GitHub
 // project Pages at /junji), set `base` here and reference assets via

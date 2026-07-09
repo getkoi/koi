@@ -1,0 +1,1750 @@
+//! The supervisor — junji's autonomous-driver control loop, factored so both the
+//! headless runner and the TUI drive the same per-phase logic (`step_once`).
+//!
+//! `step_once` runs exactly one pending phase and verifies the on-disk contract
+//! (phase ✅ + new commit + gate green + a clean tree). The run is autonomous: `run` (headless)
+//! and `drive` (the TUI) both loop it until a halt condition. Whether to stop
+//! after one phase (`--once`) and whether to proceed through 🔒 gated phases
+//! (`--allow-gated`) come from the config; the only live controls are the abort
+//! and quit escape hatches.
+//!
+//! The supervisor carries NO knowledge of what the code should be. The connector
+//! runs the agent; git + the gate decide "done".
+
+use crate::config::RunConfig;
+use crate::domain::{
+    Act, GateOutcome, Phase, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord,
+};
+use crate::{gate, ledger, recovery, sessions, tengu_flow, vcs, worklog};
+use anyhow::Result;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
+
+/// Terminal result of a whole run.
+#[derive(Debug, Clone)]
+pub enum Outcome {
+    Complete,
+    Halt(String),
+    Advanced(String),
+}
+
+/// Events streamed to a consumer (headless printer or the TUI).
+///
+/// Two layers share this channel. **Lifecycle** events mark where the run is —
+/// `PhaseStarted`, `ActStarted`, `IterationStarted`, `SensorResult`,
+/// `JudgeReviewed`, `PhaseVerified` — and let a consumer attribute everything else
+/// to its phase → act → iteration context (ADR-0008). `Progress` carries the
+/// connector's normalized agent output (text, tool calls, file edits) — a
+/// *progress event*, deliberately distinct from a lifecycle event.
+#[derive(Debug, Clone)]
+pub enum SupervisorEvent {
+    Log(String),
+    PhaseStarted {
+        id: String,
+        title: String,
+    },
+    /// A new tengu act began (Plan / Build / Seal). Only the tengu flow emits these.
+    ActStarted {
+        act: Act,
+    },
+    /// A new tengu Build iteration began (`n` of `max`). Build act only.
+    IterationStarted {
+        n: u32,
+        max: u32,
+    },
+    /// One tengu sensor's verdict for the current iteration (the gate, the judge…).
+    SensorResult {
+        name: String,
+        passed: bool,
+    },
+    /// The tengu judge reviewed this iteration: `blocking` vetoes, `nits` advisory.
+    JudgeReviewed {
+        blocking: usize,
+        nits: usize,
+    },
+    /// A turn finished and was recorded as a session — Plan / Seal / single-turn, or a
+    /// Build coder/judge turn. Carries the durable `SessionRecord` (already appended to
+    /// `sessions.jsonl`) so the TUI's sessions view shows every turn live (ADR-0009).
+    SessionRecorded(SessionRecord),
+    Progress(ProgressEvent),
+    PhaseVerified {
+        id: String,
+        gate_passed: bool,
+        advanced: bool,
+        commit_made: bool,
+        cost_usd: Option<f64>,
+        tokens: Option<u64>,
+    },
+    /// A recovery turn is underway for a phase that would otherwise halt — `repair`
+    /// (commit a left-behind deliverable / tick ✅) or `triage` (adjudicate one more
+    /// tengu run). Defined here (ADR-0010) so the attributed TUI stream (ADR-0008)
+    /// can surface the last look live. Constructed by both recovery modes.
+    Recovering {
+        phase: String,
+        mode: RecoveryMode,
+    },
+    Halted(String),
+    Completed,
+}
+
+/// Commands from a consumer (the TUI) into the `drive` loop. Both are escape
+/// hatches — there is no pacing to control.
+#[derive(Debug, Clone)]
+pub enum Control {
+    /// Kill the in-flight phase and halt the run for inspection.
+    Abort,
+    Quit,
+}
+
+/// State threaded across `step_once` calls (the liveness/stall guard).
+#[derive(Default)]
+pub struct LoopState {
+    stalled_phase: Option<String>,
+}
+
+/// Result of one `step_once`.
+#[derive(Debug)]
+pub enum StepResult {
+    Advanced(String),
+    /// Not marked done, but retryable once in a fresh run.
+    Retry,
+    /// Next pending phase is 🔒 gated and `allow_gated` was false.
+    GatedPending {
+        id: String,
+    },
+    /// No pending phases remain.
+    Complete,
+    /// Broken contract or exhausted retry — needs a human.
+    Halt(String),
+}
+
+/// The on-disk facts gathered after a phase's turn — the raw material the
+/// contract check reasons over. Pure data: no I/O, no agent, no clock. The
+/// supervisor gathers these (git + worklog + gate), then [`classify`] turns
+/// them into a [`Verdict`]. Keeping the decision pure is what makes the contract
+/// testable without spawning an agent — the seam the recovery work builds on.
+#[derive(Debug)]
+pub struct ContractFacts {
+    pub phase_id: String,
+    /// Phase marked ✅ in the worklog after the turn.
+    pub advanced: bool,
+    /// HEAD advanced — a new commit exists.
+    pub commit_made: bool,
+    /// The gate's verdict for this phase.
+    pub gate: GateOutcome,
+    /// Repo-relative dirty paths, already filtered of driver-owned audit files.
+    pub dirty: Vec<String>,
+    /// This phase already failed to advance once in a prior fresh run (the
+    /// liveness/stall guard's memory).
+    pub already_stalled: bool,
+}
+
+/// The contract verdict for a finished phase — the pure outcome of [`classify`],
+/// which the supervisor maps back to a [`StepResult`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Contract satisfied — the phase is done.
+    Advanced,
+    /// Not marked done on its first run — retry once in a fresh window.
+    Retry,
+    /// Broken contract (or exhausted retry) — halt with this reason.
+    Halt(String),
+}
+
+/// Decide a phase's fate from the on-disk facts — the contract, as a pure
+/// function. The check order is load-bearing and mirrors the historical
+/// sequence: progress (with the one-retry stall guard) → commit → gate → clean
+/// tree. Every non-`Advanced` outcome is a halt or a single retry; nothing here
+/// trusts the agent's self-report.
+pub fn classify(f: &ContractFacts) -> Verdict {
+    if !f.advanced {
+        // Liveness guard: the first miss retries once in a fresh run; a second
+        // consecutive miss on the same phase is a stall.
+        return if f.already_stalled {
+            Verdict::Halt(format!("phase {} made no progress in 2 runs", f.phase_id))
+        } else {
+            Verdict::Retry
+        };
+    }
+    if !f.commit_made {
+        return Verdict::Halt(format!(
+            "phase {} marked done but produced no commit",
+            f.phase_id
+        ));
+    }
+    if !f.gate.passed {
+        let last = f
+            .gate
+            .output_tail
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("");
+        return Verdict::Halt(format!(
+            "gate red after phase {} (exit {:?}): {last}",
+            f.phase_id, f.gate.code
+        ));
+    }
+    if !f.dirty.is_empty() {
+        // The deliverable must be *committed*, not merely present in the working
+        // tree — a commit that omits it still satisfies commit_made and a green
+        // gate (the gate reads the tree).
+        return Verdict::Halt(format!(
+            "phase {} left uncommitted changes ({}) — the work must be committed, \
+             not left in the working tree",
+            f.phase_id,
+            f.dirty.join(", ")
+        ));
+    }
+    Verdict::Advanced
+}
+
+pub struct Supervisor {
+    pub cfg: RunConfig,
+    pub connector: Box<dyn AgentConnector>,
+}
+
+impl Supervisor {
+    pub fn new(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Self {
+        Self { cfg, connector }
+    }
+
+    /// Run the next pending phase once and verify it. Emits per-phase events
+    /// (`PhaseStarted` / `Progress` / `PhaseVerified`) on `tx`; lifecycle events
+    /// are the caller's responsibility.
+    pub async fn step_once(
+        &self,
+        st: &mut LoopState,
+        allow_gated: bool,
+        tx: &UnboundedSender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let phases = worklog::parse(&self.cfg.worklog_path())?;
+        let Some(next) = worklog::first_pending(&phases).cloned() else {
+            return Ok(StepResult::Complete);
+        };
+
+        if next.gated && !allow_gated {
+            return Ok(StepResult::GatedPending { id: next.id });
+        }
+
+        // The gate is the authoritative sensor and a precondition for every phase:
+        // when its script is absent `bash` exits 127, the gate fails closed, and no
+        // agent turn can make it green — the coder cannot infer the project's
+        // verification bar. Halt before spending a turn (and, under `flow: tengu`,
+        // before the Build loop burns its whole budget logging exit-127 each pass)
+        // rather than discovering it after. Mirrors `doctor`'s gate check.
+        if let Some(reason) = missing_gate_halt(&self.cfg) {
+            return Ok(StepResult::Halt(reason));
+        }
+
+        // The run-wide cost ceiling (ADR-0010), enforced *before* spending a turn:
+        // sum what the run already spent — every ledger row, recovery turns included
+        // (the ledger accumulates across the fresh process spawned per phase, so the
+        // sum is genuinely run-wide) — and halt at a phase boundary if a configured
+        // ceiling is reached. Unset ceilings impose no limit. A turn's own cost is
+        // unknowable until it runs, so a single turn may overshoot; the next phase's
+        // pre-turn check is what halts (the `max_grants` cap is the within-phase floor).
+        let spent_so_far = ledger::read(&self.cfg.ledger_path());
+        if let Some(reason) =
+            cost_ceiling_halt(&spent_so_far, self.cfg.max_cost, self.cfg.max_tokens)
+        {
+            return Ok(StepResult::Halt(reason));
+        }
+
+        let head_before = vcs::head(&self.cfg.repo).await?;
+        let _ = tx.send(SupervisorEvent::PhaseStarted {
+            id: next.id.clone(),
+            title: next.title.clone(),
+        });
+
+        // Produce the work: the tengu 3-act flow (flow: tengu) or a single turn.
+        let summary = if let Some(tengu) = &self.cfg.tengu {
+            match tengu_flow::run(&self.cfg, self.connector.as_ref(), &next, tengu, tx).await? {
+                tengu_flow::ActsOutcome::Sealed(summary) => summary,
+                tengu_flow::ActsOutcome::BuildHalted { reason, summary } => {
+                    // Record what the non-converging build spent before halting. This
+                    // path returns before the ledger append below, so without it the
+                    // cost (often several turns) would vanish. The contract is broken
+                    // by definition — not advanced, no commit, gate not green — and
+                    // re-running the gate here would only repeat tengu's own sense.
+                    let after = worklog::parse(&self.cfg.worklog_path())?;
+                    let advanced = worklog::is_done(&after, &next.id);
+                    let head_after = vcs::head(&self.cfg.repo).await?;
+                    let commit_made = head_after != head_before;
+                    self.append_ledger(
+                        &next.id,
+                        &summary,
+                        false,
+                        advanced,
+                        commit_made,
+                        head_before.clone(),
+                        head_after,
+                    )?;
+                    // The last look before a tengu halt (ADR-0010): with triage on,
+                    // adjudicate whether one more bounded run is warranted before the
+                    // halt stands. Conservative — only an explicit grant proceeds, and
+                    // the gate (not tengu) still decides done.
+                    if self.cfg.recovery.triage {
+                        return self.triage(&next, head_before, st, tx).await;
+                    }
+                    return Ok(StepResult::Halt(reason));
+                }
+            }
+        } else {
+            // Single agent turn, forwarding ProgressEvents to the consumer.
+            let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+            let fwd = {
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    while let Some(ev) = prx.recv().await {
+                        let _ = tx.send(SupervisorEvent::Progress(ev));
+                    }
+                })
+            };
+            let req = TurnRequest {
+                repo: self.cfg.repo.clone(),
+                agent: self.cfg.agent.clone(),
+                model: self.cfg.model.clone(),
+                effort: self.cfg.effort.clone(),
+                prompt: self.cfg.next_task_prompt(),
+                permission: self.cfg.permission.clone(),
+            };
+            let summary = self.connector.run_turn(req, ptx).await?;
+            let _ = fwd.await;
+            // The single-turn flow: the phase is one turn, so one session (no act).
+            sessions::record(
+                &self.cfg.sessions_path(),
+                tx,
+                &next.id,
+                &self.cfg.agent,
+                None,
+                None,
+                None,
+                &summary,
+            );
+            summary
+        };
+
+        if summary.is_error {
+            return Ok(StepResult::Halt(format!(
+                "agent run for {} reported an error",
+                next.id
+            )));
+        }
+
+        // Verify the contract on disk — never trust the agent's self-report.
+        let after = worklog::parse(&self.cfg.worklog_path())?;
+        let advanced = worklog::is_done(&after, &next.id);
+        let head_after = vcs::head(&self.cfg.repo).await?;
+        let commit_made = head_after != head_before;
+        let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
+
+        self.append_ledger(
+            &next.id,
+            &summary,
+            gate_outcome.passed,
+            advanced,
+            commit_made,
+            head_before.clone(),
+            head_after,
+        )?;
+
+        let _ = tx.send(SupervisorEvent::PhaseVerified {
+            id: next.id.clone(),
+            gate_passed: gate_outcome.passed,
+            advanced,
+            commit_made,
+            cost_usd: summary.cost_usd,
+            tokens: summary.tokens,
+        });
+
+        // Gather the dirty tree, then let the pure contract decide. The driver's
+        // own `.junji/*.jsonl` audit logs — the ledger appended just above and the
+        // sessions log written mid-turn (ADR-0009) — are excluded: they are the
+        // supervisor's own bookkeeping, never the agent's to commit, so they must
+        // not read as the phase leaving work uncommitted.
+        let wf_rel = working_folder_rel_to_repo(&self.cfg);
+        let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
+            .await?
+            .into_iter()
+            .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
+            .collect();
+
+        let facts = ContractFacts {
+            phase_id: next.id.clone(),
+            advanced,
+            commit_made,
+            gate: gate_outcome,
+            dirty,
+            already_stalled: st.stalled_phase.as_deref() == Some(next.id.as_str()),
+        };
+        match classify(&facts) {
+            Verdict::Advanced => {
+                st.stalled_phase = None;
+                Ok(StepResult::Advanced(next.id))
+            }
+            Verdict::Retry => {
+                st.stalled_phase = Some(next.id.clone());
+                let _ = tx.send(SupervisorEvent::Log(format!(
+                    "phase {} not marked done; retrying once in a fresh run",
+                    next.id
+                )));
+                Ok(StepResult::Retry)
+            }
+            Verdict::Halt(reason) => {
+                // The last look before the halt becomes final (ADR-0010): a green-gate
+                // bookkeeping miss earns one (capped) repair turn, re-verified on disk.
+                // Everything else — a red gate, a stall — stays terminal.
+                if self.cfg.recovery.repair && recovery::repairable(&facts) {
+                    self.repair(&facts, head_before, st, tx).await
+                } else {
+                    Ok(StepResult::Halt(reason))
+                }
+            }
+        }
+    }
+
+    /// Repair: the green-gate recovery mode (ADR-0010). The phase's code is proven
+    /// correct (gate green) but its deliverable wasn't committed; spawn up to
+    /// `max_grants` fresh recovery turns, each asked to commit the left-behind work
+    /// as a new commit, re-verifying the contract on disk after each. Advance on a
+    /// clean re-verify; else halt for real. The turn's intelligence is the agent's,
+    /// the verification is git + the gate — never the turn's self-report. Persists a
+    /// `RECOVERY.md` note (agent-emitted, else fact-derived) and a ledger marker row.
+    async fn repair(
+        &self,
+        facts: &ContractFacts,
+        head_before: Option<String>,
+        st: &mut LoopState,
+        tx: &UnboundedSender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let phase_id = facts.phase_id.clone();
+        let max = self.cfg.recovery.max_grants.max(1);
+        for attempt in 1..=max {
+            let _ = tx.send(SupervisorEvent::Recovering {
+                phase: phase_id.clone(),
+                mode: RecoveryMode::Repair,
+            });
+            let (summary, text) = self
+                .run_recovery_turn(
+                    recovery::repair_prompt(&phase_id, &facts.dirty),
+                    PermissionMode::ApproveAll,
+                    tx,
+                )
+                .await?;
+            // The recovery turn is a turn like any other — record it as a session.
+            sessions::record(
+                &self.cfg.sessions_path(),
+                tx,
+                &phase_id,
+                &self.cfg.agent,
+                None,
+                None,
+                Some("recovery"),
+                &summary,
+            );
+            if summary.is_error {
+                return Ok(StepResult::Halt(format!(
+                    "recovery turn for {phase_id} reported an error"
+                )));
+            }
+
+            // Re-verify the contract on disk — commit relative to the phase's start.
+            let after = worklog::parse(&self.cfg.worklog_path())?;
+            let advanced = worklog::is_done(&after, &phase_id);
+            let head_after = vcs::head(&self.cfg.repo).await?;
+            let commit_made = head_after != head_before;
+            let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
+            let wf_rel = working_folder_rel_to_repo(&self.cfg);
+            let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
+                .await?
+                .into_iter()
+                .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
+                .collect();
+            let re_facts = ContractFacts {
+                phase_id: phase_id.clone(),
+                advanced,
+                commit_made,
+                gate: gate_outcome,
+                dirty,
+                already_stalled: false,
+            };
+            let advanced_now = classify(&re_facts) == Verdict::Advanced;
+            let outcome = if advanced_now {
+                "committed"
+            } else {
+                "unresolved"
+            };
+
+            // Persist the note + a ledger marker row. RECOVERY.md and these audit
+            // writes are driver-owned and excluded from the clean-tree check, so they
+            // never affect this re-verify or the next phase's.
+            let note = build_repair_note(&phase_id, &facts.dirty, head_after.as_deref(), &text);
+            recovery::append_note(&self.cfg.recovery_path(), &note)?;
+            self.append_recovery_ledger_row(
+                &summary,
+                &re_facts,
+                head_before.clone(),
+                head_after,
+                RecoveryMode::Repair,
+                outcome,
+            )?;
+
+            if advanced_now {
+                st.stalled_phase = None;
+                let _ = tx.send(SupervisorEvent::Log(format!(
+                    "recovered {phase_id} (repair) — committed the deliverable; advancing"
+                )));
+                return Ok(StepResult::Advanced(phase_id));
+            }
+            let _ = tx.send(SupervisorEvent::Log(format!(
+                "repair attempt {attempt}/{max} for {phase_id} did not clear the contract"
+            )));
+        }
+        Ok(StepResult::Halt(format!(
+            "repair could not resolve {phase_id} after {max} attempt(s) — halting for a human"
+        )))
+    }
+
+    /// Triage: the tengu-non-converged recovery mode (ADR-0010). The Build loop ran
+    /// out of budget with the gate still red; spawn up to `max_grants` **read-only**
+    /// adjudication turns, each diagnosing `FEEDBACK.md` and deciding — conservatively
+    /// — whether one more bounded tengu run is warranted. A grant re-enters Build →
+    /// Seal steered by the diagnosis (a `Guide::Inline`) and re-verifies the contract
+    /// on disk; a decline (or an unreadable turn, or a reached cost ceiling) halts with
+    /// the diagnosis in `RECOVERY.md`. Triage never edits code and never declares done
+    /// — only the gate (via [`classify`]) does. Mirrors [`Supervisor::repair`].
+    async fn triage(
+        &self,
+        phase: &Phase,
+        head_before: Option<String>,
+        st: &mut LoopState,
+        tx: &UnboundedSender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let phase_id = phase.id.clone();
+        let acfg = self
+            .cfg
+            .tengu
+            .clone()
+            .expect("triage runs only under the tengu flow (the BuildHalted path)");
+        let feedback = self.cfg.feedback_path();
+        let max = self.cfg.recovery.max_grants.max(1);
+
+        for attempt in 1..=max {
+            let _ = tx.send(SupervisorEvent::Recovering {
+                phase: phase_id.clone(),
+                mode: RecoveryMode::Triage,
+            });
+            // Read-only: triage adjudicates, it must not touch code (that is tengu's).
+            let (summary, text) = self
+                .run_recovery_turn(
+                    recovery::triage_prompt(&phase_id, &feedback),
+                    PermissionMode::ApproveReads,
+                    tx,
+                )
+                .await?;
+            sessions::record(
+                &self.cfg.sessions_path(),
+                tx,
+                &phase_id,
+                &self.cfg.agent,
+                None,
+                None,
+                Some("recovery"),
+                &summary,
+            );
+            if summary.is_error {
+                return Ok(StepResult::Halt(format!(
+                    "triage turn for {phase_id} reported an error"
+                )));
+            }
+
+            // The granted run is past `step_once`'s pre-turn ceiling check, so triage
+            // re-enforces the budget itself (the ledger already carries the failed
+            // Build's cost). A reached ceiling overrides any grant.
+            let ceiling = cost_ceiling_halt(
+                &ledger::read(&self.cfg.ledger_path()),
+                self.cfg.max_cost,
+                self.cfg.max_tokens,
+            );
+            let decision = recovery::parse_triage(&text);
+
+            match recovery::triage_step(ceiling.as_deref(), decision.as_ref()) {
+                recovery::TriageStep::Halt { diagnosis } => {
+                    let note = recovery::RecoveryNote {
+                        phase: phase_id.clone(),
+                        mode: RecoveryMode::Triage,
+                        decision: "halted — declined to grant another tengu run".to_string(),
+                        why: diagnosis.clone(),
+                        pointer: Some(feedback.display().to_string()),
+                    };
+                    recovery::append_note(&self.cfg.recovery_path(), &note)?;
+                    // The adjudication turn was read-only, so the contract is unchanged
+                    // from the Build halt: not advanced, no commit, gate red.
+                    let facts = ContractFacts {
+                        phase_id: phase_id.clone(),
+                        advanced: false,
+                        commit_made: false,
+                        gate: GateOutcome {
+                            passed: false,
+                            code: None,
+                            output_tail: String::new(),
+                        },
+                        dirty: Vec::new(),
+                        already_stalled: false,
+                    };
+                    self.append_recovery_ledger_row(
+                        &summary,
+                        &facts,
+                        head_before.clone(),
+                        head_before.clone(),
+                        RecoveryMode::Triage,
+                        "halted",
+                    )?;
+                    return Ok(StepResult::Halt(format!(
+                        "triage halted {phase_id}: {diagnosis}"
+                    )));
+                }
+                recovery::TriageStep::Grant { guide, diagnosis } => {
+                    let note = recovery::RecoveryNote {
+                        phase: phase_id.clone(),
+                        mode: RecoveryMode::Triage,
+                        decision: format!(
+                            "granted one more bounded tengu run (grant {attempt}/{max})"
+                        ),
+                        why: diagnosis,
+                        pointer: Some(feedback.display().to_string()),
+                    };
+                    recovery::append_note(&self.cfg.recovery_path(), &note)?;
+
+                    // Re-enter Build → Seal steered by the diagnosis. Whatever tengu
+                    // reports, the contract is re-checked on disk below — `converged`
+                    // is never "done".
+                    let acts = tengu_flow::rerun_with_guide(
+                        &self.cfg,
+                        self.connector.as_ref(),
+                        phase,
+                        &acfg,
+                        guide,
+                        tx,
+                    )
+                    .await?;
+
+                    let after = worklog::parse(&self.cfg.worklog_path())?;
+                    let advanced = worklog::is_done(&after, &phase_id);
+                    let head_after = vcs::head(&self.cfg.repo).await?;
+                    let commit_made = head_after != head_before;
+                    let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
+                    let wf_rel = working_folder_rel_to_repo(&self.cfg);
+                    let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
+                        .await?
+                        .into_iter()
+                        .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
+                        .collect();
+                    let re_facts = ContractFacts {
+                        phase_id: phase_id.clone(),
+                        advanced,
+                        commit_made,
+                        gate: gate_outcome,
+                        dirty,
+                        already_stalled: false,
+                    };
+                    let advanced_now = classify(&re_facts) == Verdict::Advanced;
+                    let outcome = if advanced_now {
+                        "advanced"
+                    } else {
+                        "unresolved"
+                    };
+                    // One ledger row for the grant: adjudication + the re-run's spend.
+                    let combined = merge_summaries(&summary, acts.summary());
+                    self.append_recovery_ledger_row(
+                        &combined,
+                        &re_facts,
+                        head_before.clone(),
+                        head_after,
+                        RecoveryMode::Triage,
+                        outcome,
+                    )?;
+
+                    if advanced_now {
+                        st.stalled_phase = None;
+                        let _ = tx.send(SupervisorEvent::Log(format!(
+                            "recovered {phase_id} (triage) — steered tengu to convergence; advancing"
+                        )));
+                        return Ok(StepResult::Advanced(phase_id));
+                    }
+                    let _ = tx.send(SupervisorEvent::Log(format!(
+                        "triage grant {attempt}/{max} for {phase_id} did not converge"
+                    )));
+                }
+            }
+        }
+        Ok(StepResult::Halt(format!(
+            "triage could not resolve {phase_id} after {max} grant(s) — halting; the diagnosis is in {}",
+            self.cfg.recovery_path().display()
+        )))
+    }
+
+    /// Run one recovery turn: forward its progress and capture its `AgentText` (the
+    /// emitted note/decision, parsed by the caller — the judge→tengu pattern). The
+    /// model is `recovery.model` over the phase `model` (the opaque passthrough). The
+    /// `permission` is the caller's: repair runs `ApproveAll` so it can commit; triage
+    /// runs `ApproveReads` so it cannot touch code (it only adjudicates).
+    async fn run_recovery_turn(
+        &self,
+        prompt: String,
+        permission: PermissionMode,
+        tx: &UnboundedSender<SupervisorEvent>,
+    ) -> Result<(TurnSummary, String)> {
+        let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+        let fwd = {
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let mut text = String::new();
+                while let Some(ev) = prx.recv().await {
+                    if let ProgressEvent::AgentText(t) = &ev {
+                        text.push_str(t);
+                    }
+                    let _ = tx.send(SupervisorEvent::Progress(ev));
+                }
+                text
+            })
+        };
+        let req = TurnRequest {
+            repo: self.cfg.repo.clone(),
+            agent: self.cfg.agent.clone(),
+            model: self
+                .cfg
+                .recovery
+                .model
+                .clone()
+                .or_else(|| self.cfg.model.clone()),
+            effort: self.cfg.effort.clone(),
+            prompt,
+            permission,
+        };
+        let summary = self.connector.run_turn(req, ptx).await?;
+        let text = fwd.await.unwrap_or_default();
+        Ok((summary, text))
+    }
+
+    /// Append a ledger row for a recovery turn, carrying the [`RecoveryMarker`] in the
+    /// given `mode` (repair / triage). A distinct row from the phase's own (already
+    /// appended) line — append-only — so the recovery turn's cost and outcome are
+    /// audited without rewriting history.
+    fn append_recovery_ledger_row(
+        &self,
+        summary: &TurnSummary,
+        facts: &ContractFacts,
+        head_before: Option<String>,
+        head_after: Option<String>,
+        mode: RecoveryMode,
+        outcome: &str,
+    ) -> Result<()> {
+        ledger::append(
+            &self.cfg.ledger_path(),
+            &RunRecord {
+                phase: facts.phase_id.clone(),
+                agent: self.cfg.agent.clone(),
+                model: summary.model.clone(),
+                session_id: summary.session_id.clone(),
+                tokens: summary.tokens,
+                context_size: summary.context_size,
+                cost_usd: summary.cost_usd,
+                gate_passed: facts.gate.passed,
+                advanced: facts.advanced,
+                commit_made: facts.commit_made,
+                head_before,
+                head_after,
+                recovery: Some(RecoveryMarker {
+                    mode,
+                    outcome: outcome.to_string(),
+                }),
+                ended_at_unix: ledger::now_unix(),
+            },
+        )
+    }
+
+    /// Append one phase's ledger row — the durable audit line (cost, tokens, gate,
+    /// commit). Called from both the normal verify path and the tengu build-halt
+    /// path, so a halted phase's cost is recorded too, never silently dropped.
+    #[allow(clippy::too_many_arguments)]
+    fn append_ledger(
+        &self,
+        phase_id: &str,
+        summary: &TurnSummary,
+        gate_passed: bool,
+        advanced: bool,
+        commit_made: bool,
+        head_before: Option<String>,
+        head_after: Option<String>,
+    ) -> Result<()> {
+        ledger::append(
+            &self.cfg.ledger_path(),
+            &RunRecord {
+                phase: phase_id.to_string(),
+                agent: self.cfg.agent.clone(),
+                model: summary.model.clone(),
+                session_id: summary.session_id.clone(),
+                tokens: summary.tokens,
+                context_size: summary.context_size,
+                cost_usd: summary.cost_usd,
+                gate_passed,
+                advanced,
+                commit_made,
+                head_before,
+                head_after,
+                recovery: None,
+                ended_at_unix: ledger::now_unix(),
+            },
+        )
+    }
+
+    /// Headless runner. Loops until a halt/complete condition; with `--once`
+    /// (`cfg.run_once`) returns after the first advanced phase instead.
+    pub async fn run(&self, tx: UnboundedSender<SupervisorEvent>) -> Result<Outcome> {
+        let mut st = LoopState::default();
+        loop {
+            match self.step_once(&mut st, self.cfg.allow_gated, &tx).await? {
+                StepResult::Complete => {
+                    let _ = tx.send(SupervisorEvent::Log(consolidate_hint(&self.cfg)));
+                    let _ = tx.send(SupervisorEvent::Completed);
+                    return Ok(Outcome::Complete);
+                }
+                StepResult::GatedPending { id } => {
+                    let msg =
+                        format!("phase {id} is 🔒 gated — relaunch with --allow-gated to run it");
+                    let _ = tx.send(SupervisorEvent::Halted(msg.clone()));
+                    return Ok(Outcome::Halt(msg));
+                }
+                StepResult::Halt(msg) => {
+                    let _ = tx.send(SupervisorEvent::Halted(msg.clone()));
+                    return Ok(Outcome::Halt(msg));
+                }
+                StepResult::Retry => continue,
+                StepResult::Advanced(id) => {
+                    if self.cfg.run_once {
+                        return Ok(Outcome::Advanced(id));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Interactive runner for the TUI. Runs phases back to back with no pacing,
+    /// staying responsive to abort/quit while a phase is in flight. Returns on
+    /// the first terminal result (complete / halt / gated-without-`--allow-gated`
+    /// / abort), leaving the TUI open for inspection; emits lifecycle events on
+    /// `tx`.
+    pub async fn drive(
+        self,
+        mut ctrl_rx: UnboundedReceiver<Control>,
+        tx: UnboundedSender<SupervisorEvent>,
+    ) {
+        let mut st = LoopState::default();
+
+        loop {
+            // Run one phase, staying responsive to abort/quit while it runs.
+            // Dropping the `step` future cancels `run_turn`, whose child is spawned
+            // with `kill_on_drop`, so the agent process is actually killed.
+            let step = self.step_once(&mut st, self.cfg.allow_gated, &tx);
+            tokio::pin!(step);
+            let res = tokio::select! {
+                done = &mut step => Some(done),
+                ctrl = ctrl_rx.recv() => match ctrl {
+                    None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
+                    Some(Control::Abort) => None,         // same kill; then halt below
+                },
+            };
+
+            let Some(res) = res else {
+                let _ = tx.send(SupervisorEvent::Halted(
+                    "aborted — in-flight phase killed; [q] to quit".to_string(),
+                ));
+                return;
+            };
+
+            match res {
+                Err(e) => {
+                    let _ = tx.send(SupervisorEvent::Halted(format!("error: {e}")));
+                    return;
+                }
+                Ok(StepResult::Complete) => {
+                    let _ = tx.send(SupervisorEvent::Log(consolidate_hint(&self.cfg)));
+                    let _ = tx.send(SupervisorEvent::Completed);
+                    return;
+                }
+                Ok(StepResult::Halt(m)) => {
+                    let _ = tx.send(SupervisorEvent::Halted(m));
+                    return;
+                }
+                Ok(StepResult::GatedPending { id }) => {
+                    let _ = tx.send(SupervisorEvent::Halted(format!(
+                        "phase {id} is 🔒 gated — relaunch with --allow-gated to run it"
+                    )));
+                    return;
+                }
+                Ok(StepResult::Retry) => continue,
+                Ok(StepResult::Advanced(id)) => {
+                    if self.cfg.run_once {
+                        let _ = tx.send(SupervisorEvent::Log(format!(
+                            "ran one phase ({id}); stopping (--once) — [q] to quit"
+                        )));
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Precondition for running any phase: the gate script must exist. It's the
+/// authoritative sensor (the verification bar — commands that exit 0 ⇒ pass) and
+/// fails closed when absent, so no phase could pass anyway. Returns the halt
+/// reason when it's missing, else `None`.
+fn missing_gate_halt(cfg: &RunConfig) -> Option<String> {
+    let gate = cfg.gate_script();
+    (!gate.is_file()).then(|| {
+        format!(
+            "no gate script at {} — create it before running: it's the verification bar \
+             (the commands that must all exit 0 ⇒ pass) and the authoritative check every phase \
+             must clear. Absent, it fails closed: no phase can pass and no agent turn can infer it.",
+            gate.display()
+        )
+    })
+}
+
+/// The run-wide cost ceiling (ADR-0010), as a pure decision over the ledger rows —
+/// the I/O (reading the ledger) is the caller's, mirroring [`missing_gate_halt`].
+/// Sums the run's spend and returns a halt reason when a *configured* ceiling has
+/// been reached (`spent >= limit`), else `None`. **Cost is the preferred meter**
+/// (agent-reported, so only the rows that reported it count); **tokens are the
+/// fallback** (an approximate aggregate — the sum of each session's reported
+/// occupancy); an unset ceiling imposes no limit. Recovery rows are ordinary rows
+/// here, so their spend counts too. `>=` (reached), not `==`, so no float compare.
+fn cost_ceiling_halt(
+    rows: &[RunRecord],
+    max_cost: Option<f64>,
+    max_tokens: Option<u64>,
+) -> Option<String> {
+    if let Some(limit) = max_cost {
+        let spent: f64 = rows.iter().filter_map(|r| r.cost_usd).sum();
+        if spent >= limit {
+            return Some(format!(
+                "cost ceiling reached — the run has spent ${spent:.2}, at or above the --max-cost \
+                 ${limit:.2} ceiling; halting before the next turn (raise --max-cost to continue)"
+            ));
+        }
+    }
+    if let Some(limit) = max_tokens {
+        let spent: u64 = rows.iter().filter_map(|r| r.tokens).sum();
+        if spent >= limit {
+            return Some(format!(
+                "token ceiling reached — the run has spent {spent} tokens, at or above the \
+                 --max-tokens {limit} ceiling; halting before the next turn (raise --max-tokens \
+                 to continue)"
+            ));
+        }
+    }
+    None
+}
+
+/// The actionable next step once every phase is done. `consolidate` is now
+/// destructive (it removes the working folder), so we surface the command for a
+/// human instead of auto-running it.
+fn consolidate_hint(cfg: &RunConfig) -> String {
+    format!(
+        "all phases ✅ — finalize with `/junji consolidate` on {} \
+         (collapses the working folder into the deliverable spec and removes it; \
+         git history is the archive)",
+        cfg.working_folder.display()
+    )
+}
+
+/// The working folder's path relative to the repo root (forward-slashed), so the
+/// clean-tree check can recognize the driver's own audit logs living inside it.
+/// `None` when it can't be resolved or lives outside the repo (git won't report
+/// paths there anyway).
+fn working_folder_rel_to_repo(cfg: &RunConfig) -> Option<String> {
+    let repo = std::fs::canonicalize(&cfg.repo).ok()?;
+    let wf = std::fs::canonicalize(&cfg.working_folder).ok()?;
+    wf.strip_prefix(&repo)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+}
+
+/// Is `path` (repo-relative, forward-slashed, as `git status` reports it) a
+/// driver-owned bookkeeping file — a `.jsonl` audit log or the `RECOVERY.md` note,
+/// *directly* inside the working folder? Those are the supervisor's own appends
+/// (`ledger.jsonl`, the `sessions.jsonl` from ADR-0009, and the ADR-0010
+/// `RECOVERY.md`), written during a turn or its recovery and never the agent's to
+/// commit, so they must not count as a dirty tree (`sessions.jsonl` slipping through
+/// was the literal cause of the motivating halt; `RECOVERY.md` would re-introduce it
+/// the moment repair writes a note). A nested file or any other name still counts as
+/// dirty, so a genuinely uncommitted deliverable still halts.
+fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
+    let Some(wf) = working_folder_rel else {
+        return false;
+    };
+    match path
+        .strip_prefix(wf)
+        .and_then(|rest| rest.strip_prefix('/'))
+    {
+        // A direct child (no further `/`) that is a `.jsonl` audit log or RECOVERY.md.
+        Some(name) => !name.contains('/') && (name.ends_with(".jsonl") || name == "RECOVERY.md"),
+        None => false,
+    }
+}
+
+/// Build a repair note: the agent's emitted JSON if it gave one, else a fact-derived
+/// note (the judge→tengu pattern — never deadlock on an unreadable turn). The
+/// pointer falls back to the new HEAD when the agent didn't supply one.
+fn build_repair_note(
+    phase_id: &str,
+    dirty: &[String],
+    new_head: Option<&str>,
+    text: &str,
+) -> recovery::RecoveryNote {
+    let (decision, why, pointer) = match recovery::parse_emitted(text) {
+        Some(e) => (
+            e.decision,
+            e.why,
+            e.pointer.or_else(|| new_head.map(str::to_string)),
+        ),
+        None => {
+            let decision = if dirty.is_empty() {
+                "committed the uncommitted deliverable".to_string()
+            } else {
+                format!(
+                    "committed the uncommitted deliverable ({})",
+                    dirty.join(", ")
+                )
+            };
+            let why =
+                "the gate was green and the phase was marked done, but a deliverable was left \
+                       in the working tree; repair committed it as a new commit"
+                    .to_string();
+            (decision, why, new_head.map(str::to_string))
+        }
+    };
+    recovery::RecoveryNote {
+        phase: phase_id.to_string(),
+        mode: RecoveryMode::Repair,
+        decision,
+        why,
+        pointer,
+    }
+}
+
+/// Sum two turn summaries' cost/tokens into one ledger row — triage's adjudication
+/// turn plus its granted re-run. `None` + `None` stays `None` (nothing reported is not
+/// a real zero); the model/session/window come from the first (the adjudication turn),
+/// and the window size is a model property, never summed.
+fn merge_summaries(a: &TurnSummary, b: &TurnSummary) -> TurnSummary {
+    let sum_u = |x: Option<u64>, y: Option<u64>| match (x, y) {
+        (None, None) => None,
+        _ => Some(x.unwrap_or(0) + y.unwrap_or(0)),
+    };
+    let sum_f = |x: Option<f64>, y: Option<f64>| match (x, y) {
+        (None, None) => None,
+        _ => Some(x.unwrap_or(0.0) + y.unwrap_or(0.0)),
+    };
+    TurnSummary {
+        session_id: a.session_id.clone(),
+        model: a.model.clone().or_else(|| b.model.clone()),
+        tokens: sum_u(a.tokens, b.tokens),
+        context_size: a.context_size.or(b.context_size),
+        cost_usd: sum_f(a.cost_usd, b.cost_usd),
+        is_error: a.is_error || b.is_error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::RecoveryConfig;
+    use async_trait::async_trait;
+    use std::path::{Path, PathBuf};
+    use std::process::Stdio;
+    use tori::PermissionMode;
+
+    fn cfg_with_working_folder(working_folder: PathBuf) -> RunConfig {
+        RunConfig {
+            repo: PathBuf::from("."),
+            working_folder,
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            allow_gated: false,
+            run_once: false,
+            permission: PermissionMode::default(),
+            tengu: None,
+            recovery: RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
+            theme: None,
+        }
+    }
+
+    #[test]
+    fn missing_gate_halts_with_actionable_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        // No gate.sh in the working folder — every phase must halt before a turn.
+        let reason = missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf()))
+            .expect("a missing gate must halt the run");
+        assert!(reason.contains("no gate script"));
+        assert!(reason.contains("gate.sh"));
+        assert!(reason.contains("exit 0"));
+    }
+
+    #[test]
+    fn present_gate_does_not_halt() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("gate.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+        assert!(missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf())).is_none());
+    }
+
+    // --- The contract, decided purely: classify() across every branch ---
+
+    fn facts(
+        advanced: bool,
+        commit_made: bool,
+        gate_passed: bool,
+        dirty: &[&str],
+    ) -> ContractFacts {
+        ContractFacts {
+            phase_id: "P0".into(),
+            advanced,
+            commit_made,
+            gate: GateOutcome {
+                passed: gate_passed,
+                code: Some(if gate_passed { 0 } else { 1 }),
+                output_tail: if gate_passed {
+                    String::new()
+                } else {
+                    "boom\n".into()
+                },
+            },
+            dirty: dirty.iter().map(|s| s.to_string()).collect(),
+            already_stalled: false,
+        }
+    }
+
+    #[test]
+    fn classify_advances_on_a_clean_green_contract() {
+        assert_eq!(classify(&facts(true, true, true, &[])), Verdict::Advanced);
+    }
+
+    #[test]
+    fn classify_retries_a_first_miss_then_halts_on_repeat() {
+        let mut f = facts(false, false, true, &[]);
+        assert_eq!(classify(&f), Verdict::Retry);
+        f.already_stalled = true;
+        match classify(&f) {
+            Verdict::Halt(m) => assert!(m.contains("made no progress in 2 runs"), "{m}"),
+            v => panic!("expected stall halt, got {v:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_halts_when_marked_done_without_a_commit() {
+        match classify(&facts(true, false, true, &[])) {
+            Verdict::Halt(m) => assert!(m.contains("produced no commit"), "{m}"),
+            v => panic!("expected no-commit halt, got {v:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_halts_on_a_red_gate_with_the_last_line() {
+        match classify(&facts(true, true, false, &[])) {
+            Verdict::Halt(m) => {
+                assert!(m.contains("gate red after phase P0"), "{m}");
+                assert!(m.contains("boom"), "{m}");
+            }
+            v => panic!("expected gate-red halt, got {v:?}"),
+        }
+    }
+
+    #[test]
+    fn classify_halts_on_a_dirty_tree_listing_the_paths() {
+        match classify(&facts(true, true, true, &["README.md", "src/x.rs"])) {
+            Verdict::Halt(m) => {
+                assert!(m.contains("left uncommitted changes"), "{m}");
+                assert!(m.contains("README.md") && m.contains("src/x.rs"), "{m}");
+            }
+            v => panic!("expected dirty halt, got {v:?}"),
+        }
+    }
+
+    // --- The dirty-check exclusion: which paths are the driver's own audit logs ---
+
+    #[test]
+    fn driver_audit_files_excluded_only_as_direct_children() {
+        let wf = Some(".junji");
+        // The driver's own appends — excluded so they never read as uncommitted work.
+        assert!(is_driver_audit_log(".junji/sessions.jsonl", wf));
+        assert!(is_driver_audit_log(".junji/ledger.jsonl", wf));
+        assert!(is_driver_audit_log(".junji/RECOVERY.md", wf)); // the ADR-0010 note
+                                                                // Still dirty: a non-audit working file, a nested file, a source file, bare
+                                                                // root files, and the case where the working folder can't be resolved.
+        assert!(!is_driver_audit_log(".junji/WORKLOG.md", wf));
+        assert!(!is_driver_audit_log(".junji/phases/p.jsonl", wf));
+        assert!(!is_driver_audit_log(".junji/phases/RECOVERY.md", wf));
+        assert!(!is_driver_audit_log("src/main.rs", wf));
+        assert!(!is_driver_audit_log("sessions.jsonl", wf));
+        assert!(!is_driver_audit_log("RECOVERY.md", wf));
+        assert!(!is_driver_audit_log(".junji/sessions.jsonl", None));
+    }
+
+    // --- The connector seam: a fake agent drives a whole step_once ---
+
+    type TurnEffect = Box<dyn Fn(&Path) + Send + Sync>;
+
+    /// One scripted turn: a side effect on the tree, plus optional `AgentText` to
+    /// stream (e.g. a recovery turn's emitted JSON note).
+    struct TurnBehavior {
+        effect: TurnEffect,
+        text: Option<String>,
+    }
+
+    impl TurnBehavior {
+        fn effect(effect: impl Fn(&Path) + Send + Sync + 'static) -> Self {
+            Self {
+                effect: Box::new(effect),
+                text: None,
+            }
+        }
+        fn with_text(mut self, text: &str) -> Self {
+            self.text = Some(text.to_string());
+            self
+        }
+    }
+
+    /// A connector that runs no real agent: each turn runs a scripted side effect to
+    /// simulate the agent's work on the tree, optionally streams `AgentText`, then
+    /// returns a canned summary. Behaviors are consumed in order and the **last one
+    /// repeats**, so a single-behavior connector acts identically every turn (the
+    /// P0/P1 scenarios) while a multi-behavior one scripts a phase turn and then its
+    /// recovery turn(s). The reusable seam recovery phases drive their scenarios through.
+    struct FakeConnector {
+        behaviors: Vec<TurnBehavior>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl FakeConnector {
+        fn noop() -> Self {
+            Self::scripted(vec![TurnBehavior::effect(|_: &Path| {})])
+        }
+        fn with_effect(effect: impl Fn(&Path) + Send + Sync + 'static) -> Self {
+            Self::scripted(vec![TurnBehavior::effect(effect)])
+        }
+        fn scripted(behaviors: Vec<TurnBehavior>) -> Self {
+            Self {
+                behaviors,
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl AgentConnector for FakeConnector {
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            events: UnboundedSender<ProgressEvent>,
+        ) -> Result<TurnSummary> {
+            use std::sync::atomic::Ordering;
+            let i = self.calls.fetch_add(1, Ordering::SeqCst);
+            let b = &self.behaviors[i.min(self.behaviors.len() - 1)];
+            (b.effect)(&req.repo);
+            if let Some(t) = &b.text {
+                let _ = events.send(ProgressEvent::AgentText(t.clone()));
+            }
+            Ok(TurnSummary::default())
+        }
+    }
+
+    fn git(repo: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(repo)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?} failed");
+    }
+
+    /// A temp git repo with a committed `.junji/` working folder holding one
+    /// pending phase and a passing gate. Keep the returned TempDir alive.
+    fn setup_repo() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "-q"]);
+        let wf = repo.join(".junji");
+        std::fs::create_dir_all(&wf).unwrap();
+        std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
+        std::fs::write(wf.join("gate.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", "init"]);
+        dir
+    }
+
+    fn cfg_in_repo(repo: &Path) -> RunConfig {
+        RunConfig {
+            repo: repo.to_path_buf(),
+            working_folder: repo.join(".junji"),
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            allow_gated: false,
+            run_once: false,
+            permission: PermissionMode::default(),
+            tengu: None,
+            recovery: RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
+            theme: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn step_once_drives_through_classify_retry_then_stall() {
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::noop()));
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        // A no-op turn leaves P0 pending → first run retries, second run stalls.
+        assert!(matches!(
+            sup.step_once(&mut st, false, &tx).await.unwrap(),
+            StepResult::Retry
+        ));
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("made no progress in 2 runs"), "{m}"),
+            r => panic!("expected stall halt, got {r:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn step_once_halts_when_the_agent_marks_done_without_committing() {
+        let dir = setup_repo();
+        // The "agent" marks P0 done in the worklog but makes no commit. With recovery
+        // OFF this is the raw contract halt; with repair on (the default) this same
+        // green-gate bookkeeping miss is instead intercepted — see the repair tests.
+        let mut cfg = cfg_in_repo(dir.path());
+        cfg.recovery.repair = false;
+        let sup = Supervisor::new(
+            cfg,
+            Box::new(FakeConnector::with_effect(|repo| {
+                let wl = repo.join(".junji/WORKLOG.md");
+                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                std::fs::write(&wl, done).unwrap();
+            })),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("produced no commit"), "{m}"),
+            r => panic!("expected no-commit halt, got {r:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn step_once_advances_despite_the_drivers_own_audit_logs() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        // The "agent" does a real phase: mark P0 ✅, write a deliverable, commit it.
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::with_effect(|repo| {
+                let wl = repo.join(".junji/WORKLOG.md");
+                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                std::fs::write(&wl, done).unwrap();
+                std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                git(repo, &["add", "-A"]);
+                git(repo, &["commit", "-q", "-m", "P0 work"]);
+            })),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        // step_once itself writes .junji/sessions.jsonl (and ledger.jsonl) *after*
+        // the turn; the P1 fix excludes both, so the contract reads clean and the
+        // phase advances. Without the fix, sessions.jsonl trips the dirty halt.
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance, got {r:?}"),
+        }
+        // Prove the log really was written (so it was excluded, not merely absent).
+        assert!(
+            repo.join(".junji/sessions.jsonl").is_file(),
+            "the driver should have written its sessions log"
+        );
+    }
+
+    // --- Repair (ADR-0010 P3): the green-gate bookkeeping recovery, end to end ---
+
+    /// A phase turn that does real work — marks P0 ✅ and commits a deliverable — but
+    /// leaves a second real file uncommitted: the green-gate dirty halt repair exists for.
+    fn phase_leaves_an_uncommitted_deliverable() -> TurnBehavior {
+        TurnBehavior::effect(|repo| {
+            let wl = repo.join(".junji/WORKLOG.md");
+            let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+            std::fs::write(&wl, done).unwrap();
+            std::fs::write(repo.join("committed.txt"), "shipped\n").unwrap();
+            git(repo, &["add", ".junji/WORKLOG.md", "committed.txt"]);
+            git(repo, &["commit", "-q", "-m", "P0 work"]);
+            // The slip: a genuine deliverable left in the tree, uncommitted.
+            std::fs::write(repo.join("leftover.txt"), "forgot to commit me\n").unwrap();
+        })
+    }
+
+    #[tokio::test]
+    async fn repair_commits_a_left_behind_deliverable_and_advances() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                phase_leaves_an_uncommitted_deliverable(),
+                // The recovery turn commits the leftover and emits a structured note.
+                TurnBehavior::effect(|repo| {
+                    git(repo, &["add", "-A"]);
+                    git(repo, &["commit", "-q", "-m", "recover: commit leftover"]);
+                })
+                .with_text(
+                    "{\"decision\":\"committed leftover.txt\",\"why\":\"gate green; a real deliverable\",\"pointer\":\"HEAD\"}",
+                ),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance after repair, got {r:?}"),
+        }
+        // The note was persisted, carrying the agent's emitted decision.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert!(note.contains("## P0 — repair"), "{note}");
+        assert!(note.contains("committed leftover.txt"), "{note}");
+        // The leftover really is committed now — it no longer shows as dirty.
+        let dirty = vcs::dirty_paths(&repo).await.unwrap();
+        assert!(
+            !dirty.iter().any(|p| p.contains("leftover.txt")),
+            "leftover should be committed: {dirty:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn repair_halts_when_the_re_verify_is_still_dirty() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                phase_leaves_an_uncommitted_deliverable(),
+                // A recovery turn that does NOT commit — the tree stays dirty.
+                TurnBehavior::effect(|_repo| {}),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("repair could not resolve"), "{m}"),
+            r => panic!("expected halt after a failed repair, got {r:?}"),
+        }
+        // The single attempt (max_grants default 1) was still recorded.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert_eq!(note.matches("## P0 — repair").count(), 1, "{note}");
+    }
+
+    #[tokio::test]
+    async fn repair_respects_the_max_grants_cap() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let mut cfg = cfg_in_repo(&repo);
+        cfg.recovery.max_grants = 2;
+        let sup = Supervisor::new(
+            cfg,
+            Box::new(FakeConnector::scripted(vec![
+                phase_leaves_an_uncommitted_deliverable(),
+                // Every recovery turn fails to clean the tree.
+                TurnBehavior::effect(|_repo| {}),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("2 attempt"), "{m}"),
+            r => panic!("expected halt, got {r:?}"),
+        }
+        // Exactly max_grants recovery turns ran — one note per attempt.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert_eq!(note.matches("## P0 — repair").count(), 2, "{note}");
+    }
+
+    // --- The run-wide cost ceiling (ADR-0010 P4): summed pre-turn from the ledger ---
+
+    fn ledger_row(cost: Option<f64>, tokens: Option<u64>) -> RunRecord {
+        RunRecord {
+            phase: "P0".into(),
+            agent: "claude".into(),
+            model: None,
+            session_id: None,
+            tokens,
+            context_size: None,
+            cost_usd: cost,
+            gate_passed: true,
+            advanced: true,
+            commit_made: true,
+            head_before: None,
+            head_after: None,
+            recovery: None,
+            ended_at_unix: 0,
+        }
+    }
+
+    #[test]
+    fn unset_ceilings_impose_no_limit() {
+        // Nothing configured ⇒ never halt, however much the ledger shows spent.
+        let rows = vec![ledger_row(Some(999.0), Some(9_000_000))];
+        assert!(cost_ceiling_halt(&rows, None, None).is_none());
+    }
+
+    #[test]
+    fn cost_is_preferred_then_tokens_is_the_fallback() {
+        // A row with `None` meters contributes nothing (filter_map): $0.60 + $0.60.
+        let rows = vec![
+            ledger_row(Some(0.60), Some(400)),
+            ledger_row(None, None),
+            ledger_row(Some(0.60), Some(400)),
+        ];
+
+        // Cost: under the ceiling passes; at/over it halts with a "$" message.
+        assert!(cost_ceiling_halt(&rows, Some(2.00), None).is_none());
+        let m = cost_ceiling_halt(&rows, Some(1.00), None).expect("over the cost ceiling");
+        assert!(m.contains("cost ceiling") && m.contains("$1.20"), "{m}");
+
+        // Tokens are the fallback meter (cost unset): 400 + 400 = 800.
+        assert!(cost_ceiling_halt(&rows, None, Some(1_000)).is_none());
+        let m = cost_ceiling_halt(&rows, None, Some(800)).expect("at the token ceiling");
+        assert!(m.contains("token ceiling") && m.contains("800"), "{m}");
+
+        // Both set and cost reached ⇒ cost wins (the preferred meter).
+        let m = cost_ceiling_halt(&rows, Some(1.00), Some(9_999)).expect("cost reached first");
+        assert!(m.contains("cost ceiling"), "{m}");
+    }
+
+    #[tokio::test]
+    async fn step_once_halts_pre_turn_at_the_cost_ceiling() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let mut cfg = cfg_in_repo(&repo);
+        cfg.max_cost = Some(1.00);
+        let ledger_path = cfg.ledger_path();
+
+        // Seed the ledger past the $1.00 ceiling — one of them a recovery row, to
+        // prove recovery spend counts toward the run-wide budget ($0.60 + $0.50).
+        let mut recovered = ledger_row(Some(0.50), Some(100));
+        recovered.recovery = Some(RecoveryMarker {
+            mode: RecoveryMode::Repair,
+            outcome: "committed".into(),
+        });
+        ledger::append(&ledger_path, &ledger_row(Some(0.60), Some(100))).unwrap();
+        ledger::append(&ledger_path, &recovered).unwrap();
+        assert_eq!(ledger::read(&ledger_path).len(), 2, "two rows seeded");
+
+        // A connector that *would* advance the phase if it ever ran — so a halt here
+        // can only be the pre-turn ceiling, never a post-turn contract outcome.
+        let sup = Supervisor::new(
+            cfg,
+            Box::new(FakeConnector::with_effect(|repo| {
+                let wl = repo.join(".junji/WORKLOG.md");
+                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                std::fs::write(&wl, done).unwrap();
+                std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                git(repo, &["add", "-A"]);
+                git(repo, &["commit", "-q", "-m", "P0 work"]);
+            })),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("cost ceiling"), "{m}"),
+            r => panic!("expected a pre-turn cost-ceiling halt, got {r:?}"),
+        }
+        // Pre-turn proof: the turn never ran — the verify path always appends a
+        // ledger row, so an unchanged count means no turn; and P0 is still pending.
+        assert_eq!(
+            ledger::read(&ledger_path).len(),
+            2,
+            "no turn ⇒ no new ledger row"
+        );
+        let wl = std::fs::read_to_string(repo.join(".junji/WORKLOG.md")).unwrap();
+        assert!(wl.contains('⬜'), "the phase turn must not have run: {wl}");
+    }
+
+    // --- Triage (ADR-0010 P5): the tengu-non-converged recovery, end to end ---
+
+    /// A temp repo set up for the tengu flow: a committed `.junji/` with a pending
+    /// P0, a pre-written phase plan (so the re-run can locate it), and the given gate.
+    fn setup_anubis_repo(gate_body: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "-q"]);
+        let wf = repo.join(".junji");
+        std::fs::create_dir_all(wf.join("phases")).unwrap();
+        std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
+        std::fs::write(
+            wf.join("phases/phase-00-test.md"),
+            "# Phase 00 — Test\n\nImplement P0.\n",
+        )
+        .unwrap();
+        std::fs::write(wf.join("gate.sh"), gate_body).unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", "init"]);
+        dir
+    }
+
+    /// `cfg_in_repo` under the tengu flow (1 iteration, no judge) with triage on.
+    fn anubis_cfg(repo: &Path) -> RunConfig {
+        let mut cfg = cfg_in_repo(repo);
+        cfg.tengu = Some(crate::config::TenguConfig {
+            max_iters: 1,
+            judge: false,
+            judge_model: None,
+            guides: vec![],
+        });
+        cfg.recovery.triage = true;
+        cfg
+    }
+
+    #[tokio::test]
+    async fn triage_halts_with_a_diagnosis_when_it_declines() {
+        // An always-red gate ⇒ tengu never converges ⇒ BuildHalted ⇒ triage.
+        let dir = setup_anubis_repo("#!/usr/bin/env bash\nexit 1\n");
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            anubis_cfg(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan (the plan file already exists)
+                TurnBehavior::effect(|_| {}), // Build coder — stays red
+                // Triage adjudication: conservatively declines.
+                TurnBehavior::effect(|_| {}).with_text(
+                    "{\"grant\":false,\"diagnosis\":\"the failing assertion needs a fixture that does not exist yet\"}",
+                ),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => {
+                assert!(m.contains("triage halted"), "{m}");
+                assert!(m.contains("fixture"), "{m}");
+            }
+            r => panic!("expected a triage halt, got {r:?}"),
+        }
+        // The diagnosis is recorded; the phase did not advance.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert!(note.contains("## P0 — triage"), "{note}");
+        assert!(note.contains("declined"), "{note}");
+        let wl = std::fs::read_to_string(repo.join(".junji/WORKLOG.md")).unwrap();
+        assert!(wl.contains('⬜'), "phase must not have advanced: {wl}");
+    }
+
+    #[tokio::test]
+    async fn triage_grants_one_steered_rerun_then_advances() {
+        // The gate is red until a `marker` file exists — the *re-run* coder writes it.
+        let dir = setup_anubis_repo("#!/usr/bin/env bash\ntest -f marker\n");
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            anubis_cfg(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan
+                TurnBehavior::effect(|_| {}), // first Build coder — no marker, gate red
+                // Triage grants, steered by a guide.
+                TurnBehavior::effect(|_| {}).with_text(
+                    "{\"grant\":true,\"diagnosis\":\"the coder never created the marker\",\"guide\":\"create the marker file\"}",
+                ),
+                // Granted re-run's Build coder — creates the marker, so the gate goes green.
+                TurnBehavior::effect(|repo| {
+                    std::fs::write(repo.join("marker"), "x\n").unwrap();
+                }),
+                // Seal — mark P0 ✅ and commit everything the phase produced.
+                TurnBehavior::effect(|repo| {
+                    let wl = repo.join(".junji/WORKLOG.md");
+                    let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                    std::fs::write(&wl, done).unwrap();
+                    git(repo, &["add", "-A"]);
+                    git(repo, &["commit", "-q", "-m", "P0 via triage"]);
+                }),
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance after a granted triage re-run, got {r:?}"),
+        }
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert!(note.contains("## P0 — triage"), "{note}");
+        assert!(
+            note.contains("granted one more bounded tengu run"),
+            "{note}"
+        );
+        // The deliverable really is committed — the gate is green and the tree clean.
+        let dirty = vcs::dirty_paths(&repo).await.unwrap();
+        assert!(
+            !dirty.iter().any(|p| p.contains("marker")),
+            "marker should be committed: {dirty:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn triage_grants_at_most_max_grants_then_halts() {
+        // Always red: the granted re-run also fails, and max_grants (default 1) caps it.
+        let dir = setup_anubis_repo("#!/usr/bin/env bash\nexit 1\n");
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            anubis_cfg(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan
+                TurnBehavior::effect(|_| {}), // first Build coder — red
+                TurnBehavior::effect(|_| {}).with_text(
+                    "{\"grant\":true,\"diagnosis\":\"looks fixable\",\"guide\":\"try X\"}",
+                ),
+                TurnBehavior::effect(|_| {}), // granted re-run Build coder — still red
+            ])),
+        );
+        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => {
+                assert!(m.contains("could not resolve"), "{m}");
+                assert!(m.contains("1 grant"), "{m}");
+            }
+            r => panic!("expected a cap halt, got {r:?}"),
+        }
+        // Exactly one grant was recorded — the cap held.
+        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        assert_eq!(
+            note.matches("granted one more bounded tengu run").count(),
+            1,
+            "{note}"
+        );
+    }
+}

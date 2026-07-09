@@ -52,9 +52,9 @@ spawn a fresh process per phase (see "Autonomous driver" below).
 `.junji/`. The deliverable doesn't live here; `consolidate` writes it to the repo's native spec home and
 removes `.junji/`.
 
-The optional `junji` CLI also keeps **driver-owned** files here — `config.yml`/`anubis.yml` (written by
-`junji init`; agent, model, effort, flow, permission), `ledger.jsonl` (the run audit log), and, when the
-driver's recovery mode fires, an append-only `RECOVERY.md` (its notes) plus `FEEDBACK.md` (the anubis-flow
+The optional `yokai` CLI also keeps **driver-owned** files here — `config.yml`/`tengu.yml` (written by
+`yokai init`; agent, model, effort, flow, permission), `ledger.jsonl` (the run audit log), and, when the
+driver's recovery mode fires, an append-only `RECOVERY.md` (its notes) plus `FEEDBACK.md` (the tengu-flow
 artifact triage reads). The skill never reads or writes those. `gate.sh` is the exception: it is **skill-authored** — `plan` writes it from
 CONTEXT.md › Verification bar (the driver and `next` only *run* it). `consolidate` removes all of these with
 everything else.
@@ -85,7 +85,7 @@ Parse the first argument as the verb: `begin` | `plan` | `grill` | `refine` | `n
 - Ambiguous → ask which verb in one line, listing the six.
 
 The working folder is always `.junji/` at the repo root — one junji project per repo, so there is nothing to
-disambiguate. `begin` may run after an external `junji init` (the CLI writes the driver's `config.yml` and a
+disambiguate. `begin` may run after an external `yokai init` (the CLI writes the driver's `config.yml` and a
 CONTEXT stub that points back here) or cold; either way it is idempotent, and it never touches `config.yml`.
 
 ---
@@ -96,9 +96,9 @@ Lay down the working folder so the planning verbs have somewhere to write, then 
 pre-fill the *observable* facts. **`begin` makes no load-bearing decisions** — it does not read the source
 doc, choose the approach, set the verification bar, or lock any decision (all of that is `plan`). It gathers
 facts; it does not decide. It is **idempotent**: safe whether `.junji/` is missing, holds the stub a
-`junji init` left, or was already begun.
+`yokai init` left, or was already begun.
 
-1. **Ensure `.junji/`.** Create it if absent. A `junji init` stub (a `config.yml` plus a `CONTEXT.md` whose
+1. **Ensure `.junji/`.** Create it if absent. A `yokai init` stub (a `config.yml` plus a `CONTEXT.md` whose
    body just points back here) is expected — `begin` replaces the stub with the real skeleton and leaves
    `config.yml` alone (it's the driver's, not the skill's).
 2. **Write the skeleton** from `references/`, into `.junji/`:
@@ -277,7 +277,7 @@ archaeology now, not the working tree.
    repo's native spec home if it has one, else `specs/`), **named for what was delivered, never
    `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
 5. **Collapse the folder.** `git add` the new spec, then `git rm -r .junji/` (PLAN, CONTEXT, `gate.sh`,
-   HOW-WE-WORK, WORKLOG, phases, and any driver-owned `config.yml`/`anubis.yml`/`ledger.jsonl` — all of it,
+   HOW-WE-WORK, WORKLOG, phases, and any driver-owned `config.yml`/`tengu.yml`/`ledger.jsonl` — all of it,
    including the `Next action` pointer) in a **single commit**. The deliverable is the only survivor in the
    working tree.
 6. **Report** the new file's path and confirm the working folder was collapsed into it.
@@ -295,15 +295,15 @@ carries no work-intelligence; the verification oracle does the real QA, which is
 in `plan` matters most. Full loop, halt conditions, and safety envelope:
 **`references/autonomous-driver.md`**.
 
-**Optional self-correction (anubis).** The driver can run each phase as a 3-act flow instead of one turn:
-it asks the agent for the *planning* steps only (1–3 — write the phase plan, then stop), an `anubis`
+**Optional self-correction (tengu).** The driver can run each phase as a 3-act flow instead of one turn:
+it asks the agent for the *planning* steps only (1–3 — write the phase plan, then stop), an `tengu`
 self-correction loop converges the *implementation* (steps 4–5) against the gate plus an advisory review
 judge, then it asks the agent for the *completion* steps (6–7 — compact the worklog + commit). The on-disk
 contract is unchanged. See `references/autonomous-driver.md`.
 
 **Optional recovery (a last look before halt).** The driver can intercept a *remediable* halt with one
 bounded, re-verified agent turn instead of stopping for a human: **repair** (on by default) commits a
-left-behind deliverable when the gate is already green; **triage** (opt-in) grants one more steered anubis run
+left-behind deliverable when the gate is already green; **triage** (opt-in) grants one more steered tengu run
 when the build didn't converge. Recovery extends budget, never grants "done" — the gate and git stay the sole
 arbiter. It is configured in a `recovery:` block and bounded by `max_grants` plus a `--max-cost`/`--max-tokens`
 ceiling. See `references/autonomous-driver.md`.

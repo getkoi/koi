@@ -1,7 +1,7 @@
 # Junji — diagrams
 
 Mermaid renderings of three views of junji: the method **as built**, a
-**loop-engineering-native** variant, and the **anubis** feedback/feedforward
+**loop-engineering-native** variant, and the **tengu** feedback/feedforward
 self-correction loop. (An interactive HTML version can be generated separately
 with the `richview` skill.)
 
@@ -144,9 +144,9 @@ flowchart TB
 
 ---
 
-## 3. Anubis — the feedback / feedforward loop inside a phase
+## 3. Tengu — the feedback / feedforward loop inside a phase
 
-The optional 3-act flow (`--flow anubis`) the driver can run per phase. Act 2 is
+The optional 3-act flow (`--flow tengu`) the driver can run per phase. Act 2 is
 a closed control loop. **Feedback** (amber): gate-red and judge-veto findings go
 to `FEEDBACK.md` and feed the next lap. **Feedforward** (dotted green): the phase
 plan (setpoint) and the recovery guide are injected *ahead* of the coder. The
@@ -160,7 +160,7 @@ flowchart TB
         phasePlan["phase-NN.md<br/>the setpoint"]
     end
 
-    subgraph act2["Act 2 · Build — anubis converges · steps 4–5"]
+    subgraph act2["Act 2 · Build — tengu converges · steps 4–5"]
         coder["coder turn<br/>implement this phase"]
         gate{"gate<br/>authoritative"}
         judge["judge<br/>advisory · read-only review"]
