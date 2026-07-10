@@ -20,7 +20,7 @@ running example. For the precise spec, see [SKILL.md](SKILL.md).
         │  read + write   │  read + write   │  read + write
         ▼                 ▼                 ▼
   ╔═════════════════════════════════════════════════════╗
-  ║   .junji/   —   the DURABLE memory, on disk           ║   survives
+  ║   .mugen/   —   the DURABLE memory, on disk           ║   survives
   ║   PLAN · CONTEXT · HOW-WE-WORK · WORKLOG · phases/     ║   every window
   ╚═══════════════════════════════════════════════════════╝
 ```
@@ -43,7 +43,7 @@ for every phase without losing the plot.
 
 | Step | You run | What happens | Touches code? |
 |------|---------|--------------|:---:|
-| 0 | `yokai init` *(CLI)* | A config wizard — writes `config.yml` (+ a stub) | no |
+| 0 | `mugen init` *(CLI)* | A config wizard — writes `config.yml` (+ a stub) | no |
 | 1 | `/junji begin` | Scaffold the working files **+ survey the repo** — no decisions | no |
 | 2 | `/junji plan` | Reason + grill → write **PLAN.md**, define the test bar | no |
 | ↻ | `/junji grill` | Sharpen the plan whenever it feels soft | no |
@@ -58,7 +58,7 @@ get wrong, easy to redo.
 
 ## 3. The working folder, and how it fills up
 
-`.junji/` lives at the repo root, **committed to git** (it's memory, not scratch). Five core memory files
+`.mugen/` lives at the repo root, **committed to git** (it's memory, not scratch). Five core memory files
 live in it (plus `gate.sh` — the verification bar in runnable form, which `plan` writes and the driver runs):
 
 | File | Role | Changes? |
@@ -78,7 +78,7 @@ It starts nearly empty and fills as you move through the verbs:
    CONTEXT.md  ░    CONTEXT.md  ✎    CONTEXT.md        CONTEXT.md          ║ docs/adr/    ║
    HOW-WE-WORK ✓    HOW-WE-WORK      HOW-WE-WORK       HOW-WE-WORK         ║  0007-...md  ║
    WORKLOG.md  ░    WORKLOG.md  ✎    WORKLOG.md  ✎     WORKLOG.md  ✎       ╚══════════════╝
-   phases/    (∅)   phases/    (∅)   phases/    (∅)    phases/             .junji/ is gone;
+   phases/    (∅)   phases/    (∅)   phases/    (∅)    phases/             .mugen/ is gone;
                                        └ phase list!     ├ phase-00.md ✓   git history keeps
                                                          ├ phase-01.md ✓   the build log
                                                          └ phase-02.md ✓
@@ -120,11 +120,11 @@ A running example threads through all of them:
 
 ### `begin` — lay the foundation + survey the repo (no decisions)
 
-Scaffold, then reconnaissance. Creates `.junji/` if it isn't there, drops in the stable files, then **reads
+Scaffold, then reconnaissance. Creates `.mugen/` if it isn't there, drops in the stable files, then **reads
 the repo** to pre-fill the *observable* parts of CONTEXT — the one-line orientation, the file map, the
 detected build/test commands, the spec convention it finds. It **gathers facts but decides nothing** — the
 approach, the test bar, and the locked decisions are the next verb's job. Idempotent — safe cold or after the
-CLI's `yokai init`, whose `config.yml` it leaves alone.
+CLI's `mugen init`, whose `config.yml` it leaves alone.
 
 ```
    reads:   the repo (to survey observable facts)
@@ -207,11 +207,11 @@ the last one is ✅.
 
 When every phase is ✅, the working folder has done its job. `consolidate` reads the whole build log and
 rewrites it as the *documentation a future reader actually wants* — in the repo's own spec format — then
-deletes `.junji/` in a single commit.
+deletes `.mugen/` in a single commit.
 
 ```
    🧪  consolidate writes docs/adr/0007-rust-config-loader.md
-       and  git rm -r .junji/   ── the build log lives on in git history, not the working tree
+       and  git rm -r .mugen/   ── the build log lives on in git history, not the working tree
 ```
 
 > Destructive **by design**. `phases/` is a build log; the deliverable is the spec. Git history is the
@@ -255,7 +255,7 @@ highest-leverage decision you make.
 ## 7. Cheat sheet
 
 ```
-   "Where do I start?"          → yokai init,  then  /junji begin
+   "Where do I start?"          → mugen init,  then  /junji begin
    "What are we even doing?"    → /junji plan   (writes PLAN.md)
    "This plan feels shaky."     → /junji grill
    "Turn the plan into tasks."  → /junji refine

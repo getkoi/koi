@@ -5,11 +5,14 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tori::PermissionMode;
 
+/// Default on-disk working folder at the repo root (framework ADR-0003).
+pub const DEFAULT_WORKING_FOLDER: &str = ".mugen";
+
 #[derive(Debug, Clone)]
 pub struct RunConfig {
     /// Git repo the agent works in (cwd for the connector). Default: current dir.
     pub repo: PathBuf,
-    /// Junji working folder. Default: `.junji`.
+    /// Junji working folder. Default: [`.mugen`](DEFAULT_WORKING_FOLDER).
     pub working_folder: PathBuf,
     /// Agent name to drive (`claude` | `cursor` | `opencode`).
     pub agent: String,
@@ -20,7 +23,8 @@ pub struct RunConfig {
     /// agent's default. Like `model`, never enumerated or interpreted.
     pub effort: Option<String>,
     /// Proceed through 🔒 gated phases instead of halting at them — the human
-    /// go-ahead, given once at launch (`--allow-gated`). Off by default.
+    /// go-ahead for an unattended run. On by default for bare `yokai`; off with
+    /// `--guarded`.
     pub allow_gated: bool,
     /// Run exactly one phase then stop (`--once`) instead of looping until a halt.
     pub run_once: bool,
@@ -140,23 +144,24 @@ impl RunConfig {
 
     /// The prompt handed to the agent for "do the next task". Uses an absolute
     /// path because the agent runs with `cwd = repo`, which may differ from the
-    /// driver's own working directory. With `--allow-gated`, it also tells the
-    /// agent that 🔒 phases are pre-authorized for this run — otherwise the
-    /// agent's own protocol (HOW-WE-WORK.md says "stop at a gated phase") would
-    /// refuse the very phase the driver just chose to proceed through.
+    /// driver's own working directory. When `allow_gated` is set (bare `yokai`),
+    /// it also tells the agent that 🔒 phases are pre-authorized for this run —
+    /// otherwise the agent's own protocol (HOW-WE-WORK.md says "stop at a gated
+    /// phase") would refuse the very phase the driver just chose to proceed through.
     ///
-    /// The prompt also forbids batching phases or consolidating `.junji/` in this
-    /// turn: the driver loops one phase at a time and never auto-runs consolidate
-    /// (ADR-0004); an agent that collapses the working folder mid-run leaves the
-    /// next step unable to read `WORKLOG.md`.
+    /// The prompt also forbids batching phases or consolidating the working folder
+    /// in this turn: the driver loops one phase at a time and never auto-runs
+    /// consolidate (ADR-0004); an agent that collapses the working folder mid-run
+    /// leaves the next step unable to read `WORKLOG.md`.
     pub fn next_task_prompt(&self) -> String {
         let p = self.how_we_work_path();
         let abs = std::fs::canonicalize(&p).unwrap_or(p);
+        let wf = self.working_folder.display();
         let mut prompt = format!(
             "Read {} and do the next task. Execute exactly one pending phase \
              (the first ⬜ in WORKLOG.md). After that phase's compact + commit, STOP. \
              Do not start another phase in this turn. Do not run `/junji consolidate`, \
-             `git rm -r .junji/`, or otherwise delete `.junji/`.",
+             `git rm -r {wf}/`, or otherwise delete `{wf}/`.",
             abs.display()
         );
         if self.allow_gated {
@@ -214,7 +219,7 @@ impl From<PermissionChoice> for PermissionMode {
     }
 }
 
-/// `.junji/config.yml` — the driver's per-project settings (ADR-0007). Every field is
+/// `.mugen/config.yml` — the driver's per-project settings (ADR-0007). Every field is
 /// optional; a missing file or field falls back through [`resolve`].
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -240,7 +245,7 @@ pub struct RecoveryFileConfig {
     pub max_grants: Option<u32>,
 }
 
-/// `.junji/tengu.yml` — the safe tengu tuning surface (ADR-0007). The sensor (the
+/// `.mugen/tengu.yml` — the safe tengu tuning surface (ADR-0007). The sensor (the
 /// gate) and the judge's advisory-only authority are junji's contract, not here.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -358,7 +363,7 @@ mod tests {
     fn cfg(allow_gated: bool) -> RunConfig {
         RunConfig {
             repo: PathBuf::from("."),
-            working_folder: PathBuf::from(".junji"),
+            working_folder: PathBuf::from(DEFAULT_WORKING_FOLDER),
             agent: "claude".into(),
             model: None,
             effort: None,
@@ -389,7 +394,7 @@ mod tests {
         assert!(p.contains("exactly one pending phase"));
         assert!(p.contains("Do not start another phase"));
         assert!(p.contains("Do not run `/junji consolidate`"));
-        assert!(p.contains("delete `.junji/`"));
+        assert!(p.contains(&format!("delete `{DEFAULT_WORKING_FOLDER}/`")));
     }
 
     #[test]

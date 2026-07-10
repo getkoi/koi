@@ -129,7 +129,7 @@ async fn build_and_seal(
         verdict.iterations
     )));
 
-    // The feedback thread lives in the working folder (.junji/), with the rest of
+    // The feedback thread lives in the working folder (.mugen/), with the rest of
     // the project's durable memory — not loose at the repo root.
     let feedback = cfg.feedback_path();
     if !verdict.converged {

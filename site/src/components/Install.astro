@@ -3,12 +3,12 @@ const paths = [
   {
     label: "the method — install the skill",
     cmd: "npx skills add matheusps/mugen",
-    note: "Teaches your coding agent the junji method. Project-agnostic; everything project-specific lives in the .junji/ folder it manages.",
+    note: "Teaches your coding agent the junji method. Project-agnostic; everything project-specific lives in the .mugen/ folder it manages.",
   },
   {
     label: "the driver — install the supervisor",
     cmd: "./install.sh",
-    note: "Release-builds the yokai binary into ~/.cargo/bin. Runs each phase through an agent and verifies it on disk — never trusting the self-report.",
+    note: "Release-builds mugen (init/doctor) and yokai (runner) into ~/.cargo/bin. Yokai runs each phase through an agent and verifies it on disk — never trusting the self-report.",
   },
 ];
 ---
@@ -46,7 +46,7 @@ const paths = [
 
     <div class="then panel">
       <span class="mono">then</span>
-      <code class="mono"><span class="prompt" aria-hidden="true">$</span> yokai init</code>
+      <code class="mono"><span class="prompt" aria-hidden="true">$</span> mugen init</code>
       <span class="arrow mono" aria-hidden="true">→</span>
       <code class="mono">/junji begin</code>
       <span class="tail mono">and you’re running.</span>

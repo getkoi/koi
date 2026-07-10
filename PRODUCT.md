@@ -25,7 +25,7 @@ thesis: **the filesystem is durable memory; the context window is a disposable c
 effort becomes an ordered list of small, independently-verifiable phases, and every phase is verified
 *on disk* (a passing gate + a real commit), never trusted from the agent's self-report.
 
-mugen ships the **junji** method (skill + `.junji/` working folder), the **yokai** driver CLI, the
+mugen ships the **junji** method (skill + `.mugen/` working folder), the **yokai** driver CLI, the
 **oni** one-turn and **tengu** self-correction implementation harnesses, and the **tori** ACP port.
 
 This surface is the **landing page**, the interactive tengu guide at `/tengu`, and the
@@ -84,7 +84,7 @@ filter slapped over stock UI, never illegible pixel type in body copy.
 ## Design Principles
 
 1. **Show the rigor, don't assert it.** mugen's core claim is *"verify on disk — never trust the
-   self-report."* The page must practice that: demonstrate the real mechanics (the `.junji/` folder
+   self-report."* The page must practice that: demonstrate the real mechanics (the `.mugen/` folder
    filling, a gate going green, one commit per phase) instead of headlining the word "trustworthy."
    Proof over adjectives.
 2. **Craft is the proof.** For a skeptical engineer, a meticulously hand-built, distinctive surface is

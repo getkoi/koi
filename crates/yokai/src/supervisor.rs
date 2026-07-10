@@ -5,7 +5,7 @@
 //! (phase ✅ + new commit + gate green + a clean tree). The run is autonomous: `run` (headless)
 //! and `drive` (the TUI) both loop it until a halt condition. Whether to stop
 //! after one phase (`--once`) and whether to proceed through 🔒 gated phases
-//! (`--allow-gated`) come from the config; the only live controls are the abort
+//! (`allow_gated` / `--guarded`) come from the config; the only live controls are the abort
 //! and quit escape hatches.
 //!
 //! The supervisor carries NO knowledge of what the code should be. The connector
@@ -368,7 +368,7 @@ impl Supervisor {
         });
 
         // Gather the dirty tree, then let the pure contract decide. The driver's
-        // own `.junji/*.jsonl` audit logs — the ledger appended just above and the
+        // own `.mugen/*.jsonl` audit logs — the ledger appended just above and the
         // sessions log written mid-turn (ADR-0009) — are excluded: they are the
         // supervisor's own bookkeeping, never the agent's to commit, so they must
         // not read as the phase leaving work uncommitted.
@@ -826,7 +826,7 @@ impl Supervisor {
                 }
                 StepResult::GatedPending { id } => {
                     let msg =
-                        format!("phase {id} is 🔒 gated — relaunch with --allow-gated to run it");
+                        format!("phase {id} is 🔒 gated — relaunch without --guarded to run it");
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone()));
                     return Ok(Outcome::Halt(msg));
                 }
@@ -846,7 +846,7 @@ impl Supervisor {
 
     /// Interactive runner for the TUI. Runs phases back to back with no pacing,
     /// staying responsive to abort/quit while a phase is in flight. Returns on
-    /// the first terminal result (complete / halt / gated-without-`--allow-gated`
+    /// the first terminal result (complete / halt / gated-with-`--guarded`
     /// / abort), leaving the TUI open for inspection; emits lifecycle events on
     /// `tx`.
     pub async fn drive(
@@ -893,7 +893,7 @@ impl Supervisor {
                 }
                 Ok(StepResult::GatedPending { id }) => {
                     let _ = tx.send(SupervisorEvent::Halted(format!(
-                        "phase {id} is 🔒 gated — relaunch with --allow-gated to run it"
+                        "phase {id} is 🔒 gated — relaunch without --guarded to run it"
                     )));
                     return;
                 }
@@ -1194,20 +1194,20 @@ mod tests {
 
     #[test]
     fn driver_audit_files_excluded_only_as_direct_children() {
-        let wf = Some(".junji");
+        let wf = Some(".mugen");
         // The driver's own appends — excluded so they never read as uncommitted work.
-        assert!(is_driver_audit_log(".junji/sessions.jsonl", wf));
-        assert!(is_driver_audit_log(".junji/ledger.jsonl", wf));
-        assert!(is_driver_audit_log(".junji/RECOVERY.md", wf)); // the ADR-0010 note
+        assert!(is_driver_audit_log(".mugen/sessions.jsonl", wf));
+        assert!(is_driver_audit_log(".mugen/ledger.jsonl", wf));
+        assert!(is_driver_audit_log(".mugen/RECOVERY.md", wf)); // the ADR-0010 note
                                                                 // Still dirty: a non-audit working file, a nested file, a source file, bare
                                                                 // root files, and the case where the working folder can't be resolved.
-        assert!(!is_driver_audit_log(".junji/WORKLOG.md", wf));
-        assert!(!is_driver_audit_log(".junji/phases/p.jsonl", wf));
-        assert!(!is_driver_audit_log(".junji/phases/RECOVERY.md", wf));
+        assert!(!is_driver_audit_log(".mugen/WORKLOG.md", wf));
+        assert!(!is_driver_audit_log(".mugen/phases/p.jsonl", wf));
+        assert!(!is_driver_audit_log(".mugen/phases/RECOVERY.md", wf));
         assert!(!is_driver_audit_log("src/main.rs", wf));
         assert!(!is_driver_audit_log("sessions.jsonl", wf));
         assert!(!is_driver_audit_log("RECOVERY.md", wf));
-        assert!(!is_driver_audit_log(".junji/sessions.jsonl", None));
+        assert!(!is_driver_audit_log(".mugen/sessions.jsonl", None));
     }
 
     // --- The connector seam: a fake agent drives a whole step_once ---
@@ -1294,13 +1294,13 @@ mod tests {
         assert!(ok, "git {args:?} failed");
     }
 
-    /// A temp git repo with a committed `.junji/` working folder holding one
+    /// A temp git repo with a committed `.mugen/` working folder holding one
     /// pending phase and a passing gate. Keep the returned TempDir alive.
     fn setup_repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
         git(repo, &["init", "-q"]);
-        let wf = repo.join(".junji");
+        let wf = repo.join(".mugen");
         std::fs::create_dir_all(&wf).unwrap();
         std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
         std::fs::write(wf.join("gate.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
@@ -1312,7 +1312,7 @@ mod tests {
     fn cfg_in_repo(repo: &Path) -> RunConfig {
         RunConfig {
             repo: repo.to_path_buf(),
-            working_folder: repo.join(".junji"),
+            working_folder: repo.join(".mugen"),
             agent: "claude".into(),
             model: None,
             effort: None,
@@ -1357,7 +1357,7 @@ mod tests {
         let sup = Supervisor::new(
             cfg,
             Box::new(FakeConnector::with_effect(|repo| {
-                let wl = repo.join(".junji/WORKLOG.md");
+                let wl = repo.join(".mugen/WORKLOG.md");
                 let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
                 std::fs::write(&wl, done).unwrap();
             })),
@@ -1379,7 +1379,7 @@ mod tests {
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::with_effect(|repo| {
-                let wl = repo.join(".junji/WORKLOG.md");
+                let wl = repo.join(".mugen/WORKLOG.md");
                 let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
                 std::fs::write(&wl, done).unwrap();
                 std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
@@ -1390,7 +1390,7 @@ mod tests {
         let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
         let mut st = LoopState::default();
 
-        // step_once itself writes .junji/sessions.jsonl (and ledger.jsonl) *after*
+        // step_once itself writes .mugen/sessions.jsonl (and ledger.jsonl) *after*
         // the turn; the P1 fix excludes both, so the contract reads clean and the
         // phase advances. Without the fix, sessions.jsonl trips the dirty halt.
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -1399,13 +1399,13 @@ mod tests {
         }
         // Prove the log really was written (so it was excluded, not merely absent).
         assert!(
-            repo.join(".junji/sessions.jsonl").is_file(),
+            repo.join(".mugen/sessions.jsonl").is_file(),
             "the driver should have written its sessions log"
         );
-        let session_rows = sessions::read(&repo.join(".junji/sessions.jsonl"));
+        let session_rows = sessions::read(&repo.join(".mugen/sessions.jsonl"));
         assert_eq!(session_rows[0].flow, Some(Flow::Oni));
         assert_eq!(session_rows[0].turn_label(), "Oni");
-        let ledger_rows = ledger::read(&repo.join(".junji/ledger.jsonl"));
+        let ledger_rows = ledger::read(&repo.join(".mugen/ledger.jsonl"));
         assert_eq!(ledger_rows[0].flow, Some(Flow::Oni));
     }
 
@@ -1415,11 +1415,11 @@ mod tests {
     /// leaves a second real file uncommitted: the green-gate dirty halt repair exists for.
     fn phase_leaves_an_uncommitted_deliverable() -> TurnBehavior {
         TurnBehavior::effect(|repo| {
-            let wl = repo.join(".junji/WORKLOG.md");
+            let wl = repo.join(".mugen/WORKLOG.md");
             let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
             std::fs::write(&wl, done).unwrap();
             std::fs::write(repo.join("committed.txt"), "shipped\n").unwrap();
-            git(repo, &["add", ".junji/WORKLOG.md", "committed.txt"]);
+            git(repo, &["add", ".mugen/WORKLOG.md", "committed.txt"]);
             git(repo, &["commit", "-q", "-m", "P0 work"]);
             // The slip: a genuine deliverable left in the tree, uncommitted.
             std::fs::write(repo.join("leftover.txt"), "forgot to commit me\n").unwrap();
@@ -1452,7 +1452,7 @@ mod tests {
             r => panic!("expected advance after repair, got {r:?}"),
         }
         // The note was persisted, carrying the agent's emitted decision.
-        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        let note = std::fs::read_to_string(repo.join(".mugen/RECOVERY.md")).unwrap();
         assert!(note.contains("## P0 — repair"), "{note}");
         assert!(note.contains("committed leftover.txt"), "{note}");
         // The leftover really is committed now — it no longer shows as dirty.
@@ -1483,7 +1483,7 @@ mod tests {
             r => panic!("expected halt after a failed repair, got {r:?}"),
         }
         // The single attempt (max_grants default 1) was still recorded.
-        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        let note = std::fs::read_to_string(repo.join(".mugen/RECOVERY.md")).unwrap();
         assert_eq!(note.matches("## P0 — repair").count(), 1, "{note}");
     }
 
@@ -1509,7 +1509,7 @@ mod tests {
             r => panic!("expected halt, got {r:?}"),
         }
         // Exactly max_grants recovery turns ran — one note per attempt.
-        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        let note = std::fs::read_to_string(repo.join(".mugen/RECOVERY.md")).unwrap();
         assert_eq!(note.matches("## P0 — repair").count(), 2, "{note}");
     }
 
@@ -1590,7 +1590,7 @@ mod tests {
         let sup = Supervisor::new(
             cfg,
             Box::new(FakeConnector::with_effect(|repo| {
-                let wl = repo.join(".junji/WORKLOG.md");
+                let wl = repo.join(".mugen/WORKLOG.md");
                 let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
                 std::fs::write(&wl, done).unwrap();
                 std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
@@ -1612,19 +1612,19 @@ mod tests {
             2,
             "no turn ⇒ no new ledger row"
         );
-        let wl = std::fs::read_to_string(repo.join(".junji/WORKLOG.md")).unwrap();
+        let wl = std::fs::read_to_string(repo.join(".mugen/WORKLOG.md")).unwrap();
         assert!(wl.contains('⬜'), "the phase turn must not have run: {wl}");
     }
 
     // --- Triage (ADR-0010 P5): the tengu-non-converged recovery, end to end ---
 
-    /// A temp repo set up for the tengu flow: a committed `.junji/` with a pending
+    /// A temp repo set up for the tengu flow: a committed `.mugen/` with a pending
     /// P0, a pre-written phase plan (so the re-run can locate it), and the given gate.
     fn setup_anubis_repo(gate_body: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
         git(repo, &["init", "-q"]);
-        let wf = repo.join(".junji");
+        let wf = repo.join(".mugen");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
         std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
         std::fs::write(
@@ -1679,10 +1679,10 @@ mod tests {
             r => panic!("expected a triage halt, got {r:?}"),
         }
         // The diagnosis is recorded; the phase did not advance.
-        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        let note = std::fs::read_to_string(repo.join(".mugen/RECOVERY.md")).unwrap();
         assert!(note.contains("## P0 — triage"), "{note}");
         assert!(note.contains("declined"), "{note}");
-        let wl = std::fs::read_to_string(repo.join(".junji/WORKLOG.md")).unwrap();
+        let wl = std::fs::read_to_string(repo.join(".mugen/WORKLOG.md")).unwrap();
         assert!(wl.contains('⬜'), "phase must not have advanced: {wl}");
     }
 
@@ -1706,7 +1706,7 @@ mod tests {
                 }),
                 // Seal — mark P0 ✅ and commit everything the phase produced.
                 TurnBehavior::effect(|repo| {
-                    let wl = repo.join(".junji/WORKLOG.md");
+                    let wl = repo.join(".mugen/WORKLOG.md");
                     let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
                     std::fs::write(&wl, done).unwrap();
                     git(repo, &["add", "-A"]);
@@ -1721,7 +1721,7 @@ mod tests {
             StepResult::Advanced(id) => assert_eq!(id, "P0"),
             r => panic!("expected advance after a granted triage re-run, got {r:?}"),
         }
-        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        let note = std::fs::read_to_string(repo.join(".mugen/RECOVERY.md")).unwrap();
         assert!(note.contains("## P0 — triage"), "{note}");
         assert!(
             note.contains("granted one more bounded tengu run"),
@@ -1762,7 +1762,7 @@ mod tests {
             r => panic!("expected a cap halt, got {r:?}"),
         }
         // Exactly one grant was recorded — the cap held.
-        let note = std::fs::read_to_string(repo.join(".junji/RECOVERY.md")).unwrap();
+        let note = std::fs::read_to_string(repo.join(".mugen/RECOVERY.md")).unwrap();
         assert_eq!(
             note.matches("granted one more bounded tengu run").count(),
             1,

@@ -1,8 +1,8 @@
-//! Environment preflight for the `doctor` subcommand. Checks the things a run
-//! needs *before* spending a single agent turn: the external agent tool, git, that
-//! the repo is a git repo, that the working folder has its files, and that the gate
-//! exists. Auth is the one thing that can't be proven structurally — `--probe` does
-//! a tiny live round-trip through the connector.
+//! Environment preflight for `mugen doctor` (and yokai's fail-fast startup). Checks
+//! the things a run needs *before* spending a single agent turn: the external agent
+//! tool, git, that the repo is a git repo, that the working folder has its files,
+//! and that the gate exists. Auth is the one thing that can't be proven structurally
+//! — `--probe` does a tiny live round-trip through the connector.
 //!
 //! `doctor` exists because the first thing that bites a new user is "agent not
 //! installed / not logged in" — both invisible until the first phase fails.
@@ -96,7 +96,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::fail(
             "git repo",
             format!(
-                "{} is not a git repo — run junji from inside your repo, or `git init` it",
+                "{} is not a git repo — run from inside your repo, or `git init` it",
                 cfg.repo.display()
             ),
         ));
@@ -112,7 +112,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::fail(
             "working folder",
             format!(
-                "{} not found — create it with `yokai init`, then scaffold with `/junji begin`",
+                "{} not found — create it with `mugen init`, then scaffold with `/junji begin`",
                 cfg.working_folder.display()
             ),
         ));
@@ -136,7 +136,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::warn(
             "config",
             format!(
-                "{} not found — `yokai init` writes it; built-in defaults apply (agent={})",
+                "{} not found — `mugen init` writes it; built-in defaults apply (agent={})",
                 cfg_path.display(),
                 cfg.agent
             ),
@@ -204,16 +204,16 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
         }
         "claude" => Check::warn(
             "auth",
-            "no ANTHROPIC_API_KEY — log in with `claude auth login`. Confirm end-to-end with `doctor --probe`",
+            "no ANTHROPIC_API_KEY — log in with `claude auth login`. Confirm end-to-end with `mugen doctor --probe`",
         ),
         "opencode" => Check::warn(
             "auth",
-            "configure an OpenCode provider with `opencode` then `/connect`. Confirm end-to-end with `doctor --probe`",
+            "configure an OpenCode provider with `opencode` then `/connect`. Confirm end-to-end with `mugen doctor --probe`",
         ),
         agent => Check::warn(
             "auth",
             format!(
-                "the connector reuses {agent}'s own login. Confirm end-to-end with `doctor --probe`"
+                "the connector reuses {agent}'s own login. Confirm end-to-end with `mugen doctor --probe`"
             ),
         ),
     }
@@ -234,7 +234,7 @@ pub async fn auth_probe(cfg: &RunConfig) -> Check {
         Check::fail(
             "auth probe",
             format!(
-                "the agent ran but {} reported an error — configure the agent's own credentials, then retry `doctor --probe`",
+                "the agent ran but {} reported an error — configure the agent's own credentials, then retry `mugen doctor --probe`",
                 cfg.agent
             ),
         )
@@ -244,4 +244,14 @@ pub async fn auth_probe(cfg: &RunConfig) -> Check {
             format!("could not run the agent: {}", p.error.unwrap_or_default()),
         )
     }
+}
+
+/// Fail-fast subset for bare `yokai`: any structural Fail means the runner should
+/// exit before spending a turn. Returns the failing checks (empty ⇒ ready enough).
+pub async fn fail_fast(cfg: &RunConfig) -> Vec<Check> {
+    structural(cfg)
+        .await
+        .into_iter()
+        .filter(|c| c.level == Level::Fail)
+        .collect()
 }

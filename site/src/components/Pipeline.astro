@@ -1,7 +1,7 @@
 ---
 const STEPS = [
   {
-    verb: "yokai init",
+    verb: "mugen init",
     glyph: "⌘",
     nm: "init",
     tag: "A config wizard — writes config.yml from your CLI.",
@@ -64,9 +64,9 @@ const STEPS = [
     verb: "/junji consolidate",
     glyph: "◆",
     nm: "consolidate",
-    tag: "Rewrite the build log as the doc a future reader wants. Then delete .junji/.",
-    reads: "the whole .junji/ folder",
-    writes: "one repo-native spec; removes .junji/",
+    tag: "Rewrite the build log as the doc a future reader wants. Then delete .mugen/.",
+    reads: "the whole .mugen/ folder",
+    writes: "one repo-native spec; removes .mugen/",
     then: "— done —",
     note: "",
     code: false,
@@ -89,7 +89,7 @@ const FILES = [
     <p class="kicker">the pipeline</p>
     <h2 class="sec-h" id="pipe-h">Six verbs, one direction.</h2>
     <p class="sec-p">
-      Step through the flow — watch the <code>.junji/</code> folder fill up, and the
+      Step through the flow — watch the <code>.mugen/</code> folder fill up, and the
       <strong>next action</strong> pointer advance, at every verb. Only
       <strong>next</strong> ever writes code; everything before it is cheap, redoable
       markdown.
@@ -124,7 +124,7 @@ const FILES = [
     <div class="grid">
       <div class="detail panel" aria-live="polite">
         <div class="vhead">
-          <span class="verb pixel" id="v-verb">yokai init</span>
+          <span class="verb pixel" id="v-verb">mugen init</span>
           <span class="pip mono" id="v-pip">step 1 of 6</span>
         </div>
         <p class="tag" id="v-tag">{STEPS[0].tag}</p>
@@ -140,7 +140,7 @@ const FILES = [
       </div>
 
       <div class="tree panel">
-        <p class="tree-h mono"><b>.junji/</b> — the working folder</p>
+        <p class="tree-h mono"><b>.mugen/</b> — the working folder</p>
         <div id="tree">
           {
             FILES.map(([key, name]) => (

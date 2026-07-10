@@ -242,7 +242,7 @@ impl AgentConnector for NativeAcpConnector {
 
 /// Open a session against `agent` and read its model menu — **no prompt is sent**, so no
 /// turn runs and nothing is charged; the session (and the adapter child) is dropped the
-/// moment the config is read. Powers the `yokai init` model picker. Requires the agent
+/// moment the config is read. Powers the `mugen init` model picker. Requires the agent
 /// installed and logged in, exactly like a run; it errors otherwise so the caller can
 /// fall back to a free-text model entry. A short timeout keeps a stuck adapter from
 /// hanging the wizard.

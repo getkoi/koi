@@ -1,8 +1,8 @@
-//! `yokai init` — an interactive **config wizard** that sets up how the driver runs
+//! `mugen init` — an interactive **config wizard** that sets up how the driver runs
 //! a project (ADR-0007).
 //!
-//! It writes the driver's per-project config — `.junji/config.yml` and, when the
-//! flow is tengu, `.junji/tengu.yml` — plus a `CONTEXT.md` stub that points the
+//! It writes the driver's per-project config — `.mugen/config.yml` and, when the
+//! flow is tengu, `.mugen/tengu.yml` — plus a `CONTEXT.md` stub that points the
 //! reader at `/junji begin`. It does **not** lay the markdown skeleton: that stays
 //! the skill's `begin` verb (sourced from the skill's `references/`), which also
 //! surveys the repo. So `init` owns only driver-owned files; the skill owns the
@@ -14,11 +14,11 @@
 //! (reconfigure); the skeleton (`WORKLOG.md`, a filled `CONTEXT.md`) is never
 //! touched.
 
-use crate::config::{self, Flow, PermissionChoice};
 use anyhow::{Context, Result};
 use inquire::{Confirm, CustomType, InquireError, Select, Text};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
+use yokai::config::{self, Flow, PermissionChoice};
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
 /// `None` fields fall back to the existing config, then to built-in defaults.
@@ -103,12 +103,12 @@ fn build_model_choices(menu: &tori::ModelMenu, want: Option<&str>) -> (Vec<Model
     (choices, start)
 }
 
-/// The placeholder written to `.junji/CONTEXT.md`. Its only jobs are to exist
+/// The placeholder written to `.mugen/CONTEXT.md`. Its only jobs are to exist
 /// (marking the folder initialized) and to point a reader at `/junji begin`, which
 /// replaces it with the real skeleton.
 pub const CONTEXT_STUB: &str = r#"# junji — not scaffolded yet
 
-This folder was created by `yokai init`, which wrote the driver's config
+This folder was created by `mugen init`, which wrote the driver's config
 (`config.yml`). The junji *working files* have **not** been written yet — this
 `CONTEXT.md` is a placeholder.
 
@@ -189,7 +189,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         );
     }
     if !is_git_repo(&opts.repo).await {
-        println!("  note: not inside a git repo — `.junji/` is committed durable memory; `git init` first");
+        println!("  note: not inside a git repo — `.mugen/` is committed durable memory; `git init` first");
     }
     Ok(())
 }
@@ -206,7 +206,7 @@ const RESET: &str = "\x1b[0m";
 fn banner() {
     println!();
     println!("  {CYAN}╭───────────────────────────────────────────────────────────╮{RESET}");
-    println!("  {CYAN}│{RESET}  {BOLD}yokai{RESET} — durable memory for long engineering projects   {CYAN}│{RESET}");
+    println!("  {CYAN}│{RESET}  {BOLD}mugen{RESET} — durable memory for long engineering projects   {CYAN}│{RESET}");
     println!("  {CYAN}│{RESET}  {DIM}the filesystem is memory; the context window is cache{RESET}    {CYAN}│{RESET}");
     println!("  {CYAN}╰───────────────────────────────────────────────────────────╯{RESET}");
     println!();
@@ -215,7 +215,7 @@ fn banner() {
         "  {DIM}you are here{RESET}  {BOLD}init{RESET} — set how the driver runs this project."
     );
     println!("  {DIM}begin/plan/… run inside Claude Code via the /junji skill; this just{RESET}");
-    println!("  {DIM}writes .junji/config.yml.{RESET}");
+    println!("  {DIM}writes .mugen/config.yml.{RESET}");
     println!();
 }
 
@@ -359,7 +359,7 @@ async fn prompt_model(agent: &str, d: &Resolved, repo: &Path) -> Result<Option<S
             let why = e.to_string();
             let why = why.lines().next().unwrap_or("unavailable");
             println!("  {DIM}couldn't list {agent}'s models ({why}){RESET}");
-            println!("  {DIM}enter an id by hand, or run `yokai doctor` to check the agent is logged in{RESET}");
+            println!("  {DIM}enter an id by hand, or run `mugen doctor` to check the agent is logged in{RESET}");
             return optional_text(
                 "Model (blank = the agent's default)",
                 d.model.as_deref().unwrap_or(""),
@@ -452,10 +452,10 @@ fn render_config_yml(r: &Resolved) -> String {
         None => "# effort:               # opaque level, e.g. high — blank ⇒ agent default".into(),
     };
     format!(
-        "# .junji/config.yml — how the junji driver runs this project (ADR-0007).
-# Written by `yokai init`; read by `yokai run` / `yokai doctor`.
+        "# .mugen/config.yml — how the junji driver runs this project (ADR-0007).
+# Written by `mugen init`; read by `yokai` / `mugen doctor`.
 # Precedence: CLI flag > this file > built-in default.
-# Per-run choices (--once, --headless, --allow-gated) are NOT here — they are
+# Per-run choices (--once, --headless, --guarded) are NOT here — they are
 # launch flags, never persisted.
 
 agent: {agent}              # claude | cursor | opencode
@@ -474,7 +474,7 @@ permission: {perm}          # approve-all | approve-reads | deny-all
 
 fn render_tengu_yml(r: &Resolved) -> String {
     format!(
-        "# .junji/tengu.yml — tuning for the tengu flow (used only when flow: tengu).
+        "# .mugen/tengu.yml — tuning for the tengu flow (used only when flow: tengu).
 # The gate stays the authoritative sensor and the judge stays advisory — those are
 # junji's contract (ADR-0006), not configurable here.
 
@@ -507,11 +507,11 @@ const GITIGNORE_MARKER: &str = "# --- junji: coding-agent & tool droppings ---";
 /// The repo-root `.gitignore` block `init` manages: external coding-agent / tool
 /// droppings that would otherwise dirty the working tree and trip junji's
 /// post-phase clean-tree check (the `.cursor/` in the motivating halt). The
-/// driver's own `.junji/*.jsonl` audit logs are deliberately NOT listed — the
+/// driver's own `.mugen/*.jsonl` audit logs are deliberately NOT listed — the
 /// supervisor's dirty-check excludes them, and they must stay *tracked* so
-/// `consolidate`'s `git rm -r .junji/` removes them.
+/// `consolidate`'s `git rm -r .mugen/` removes them.
 const GITIGNORE_BLOCK: &str = "# --- junji: coding-agent & tool droppings ---
-# Written by `yokai init`. These dirty the tree but are never part of a phase's
+# Written by `mugen init`. These dirty the tree but are never part of a phase's
 # deliverable; leaving them tripped junji's post-phase clean-tree check. Edit freely.
 .cursor/
 .DS_Store
@@ -590,7 +590,7 @@ mod tests {
     use super::*;
 
     fn scratch(tag: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("junji-init-{}-{tag}", std::process::id()))
+        std::env::temp_dir().join(format!("mugen-init-{}-{tag}", std::process::id()))
     }
 
     fn opts(working_folder: PathBuf) -> InitOptions {
@@ -746,7 +746,7 @@ mod tests {
         let repo = scratch("gi-new");
         let _ = std::fs::remove_dir_all(&repo);
         std::fs::create_dir_all(&repo).unwrap();
-        let mut o = opts(repo.join(".junji"));
+        let mut o = opts(repo.join(".mugen"));
         o.repo = repo.clone();
 
         run(o).await.unwrap();
@@ -768,10 +768,10 @@ mod tests {
         std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
 
         // Two runs (init, then a reconfigure) must not duplicate the block.
-        let mut first = opts(repo.join(".junji"));
+        let mut first = opts(repo.join(".mugen"));
         first.repo = repo.clone();
         run(first).await.unwrap();
-        let mut second = opts(repo.join(".junji"));
+        let mut second = opts(repo.join(".mugen"));
         second.repo = repo.clone();
         run(second).await.unwrap();
 

@@ -1,0 +1,21 @@
+[package]
+name = "mugen"
+version = "0.1.0"
+edition = "2021"
+description = "Product CLI for mugen project setup: init wizard and doctor preflight."
+license = "MIT"
+
+[[bin]]
+name = "mugen"
+path = "src/main.rs"
+
+[dependencies]
+yokai = { path = "../yokai" }
+tori = { path = "../tori" }
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+inquire = "0.7"
+
+[dev-dependencies]
+tempfile = "3"

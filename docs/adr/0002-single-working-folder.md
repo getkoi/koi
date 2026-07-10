@@ -4,6 +4,9 @@ Status: accepted
 
 > Framework-level ADR. Supersedes [ADR-0001](0001-working-folder-location.md), which placed the working
 > folder at `.junji/<project>/` to allow several concurrent projects per repo.
+>
+> **Path name update:** [ADR-0003](0003-working-folder-mugen.md) renames the fixed folder from
+> `.junji/` to `.mugen/`. The single-folder-at-repo-root decision here still holds.
 
 ## Decision
 

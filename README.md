@@ -5,7 +5,7 @@ disposable context windows. It ships as:
 
 - **junji** — the method skill in [`skills/junji/SKILL.md`](skills/junji/SKILL.md) (with an
   illustrated [GUIDE](skills/junji/GUIDE.md)) that teaches a coding agent to run a big effort from an
-  on-disk working folder (`.junji/`) as durable memory. Install it with
+  on-disk working folder (`.mugen/`) as durable memory. Install it with
   `npx skills add matheusps/mugen`.
 - **yokai** — the Rust driver CLI: a thin supervisor that runs a junji project's phases through a
   coding agent and verifies each one **on disk**, never trusting the agent's self-report. Optional
@@ -55,7 +55,7 @@ The driver needs a *machine-runnable* gate, but `CONTEXT.md`'s verification bar
 is prose. So the gate is an executable:
 
 ```
-.junji/gate.sh                # exit 0 ⇒ phase passed verification
+.mugen/gate.sh                # exit 0 ⇒ phase passed verification
 ```
 
 It composes whatever the project needs (fmt, lint, tests, the correctness
@@ -70,7 +70,7 @@ checks the contract afterward.
 
 With
 `--flow tengu` — or `flow: tengu` in `config.yml`, which is the default a new
-project's `yokai init` writes — the supervisor runs a **3-act self-correction loop**
+project's `mugen init` writes — the supervisor runs a **3-act self-correction loop**
 per phase ([ADR-0006](./crates/yokai/docs/adr/0006-anubis-self-correction-harness.md)):
 
 - **Plan** — the agent writes the phase plan (`phases/phase-NN-*.md`) and stops
@@ -139,21 +139,22 @@ Install the `yokai` binary globally — a release build into `~/.cargo/bin`
 ./install.sh        # wraps `cargo install --path crates/yokai`
 ```
 
-Then call `yokai` from anywhere. Re-run `./install.sh` to upgrade;
-`cargo uninstall yokai` to remove. Prefer a system dir? `cargo build --release &&
+Then call `mugen` / `yokai` from anywhere. Re-run `./install.sh` to upgrade;
+`cargo uninstall mugen && cargo uninstall yokai` to remove. Prefer a system dir?
+`cargo build --release && sudo install -m 0755 target/release/mugen /usr/local/bin/ &&
 sudo install -m 0755 target/release/yokai /usr/local/bin/`.
 
-`install.sh` intentionally installs only the product driver. Install the standalone
-harness CLIs separately when needed:
+`install.sh` installs the product setup CLI (`mugen`) and the fail-fast runner
+(`yokai`). Install the standalone harness CLIs separately when needed:
 
 ```bash
 cargo install --path crates/oni
 cargo install --path crates/tengu
 ```
 
-Post-install, run `yokai` from your repo root (where `.junji/` lives) — it defaults the working
-folder to `./.junji` and the repo to `.`. Developing the driver itself? Swap `yokai` for
-`cargo run -p yokai --` from the repo root — it defaults the same way.
+Post-install, from your repo root (where `.mugen/` lives): `mugen init`, then
+`/junji begin`, then `yokai` — it defaults the working folder to `./.mugen` and the
+repo to `.`. Developing locally? `cargo run -p mugen --` / `cargo run -p yokai --`.
 
 For the method skill (separate from the CLI):
 
@@ -165,13 +166,13 @@ npx skills add matheusps/mugen
 
 ```bash
 ./install.sh
-yokai doctor --probe
-yokai init                 # wizard → .junji/config.yml
+mugen init                 # wizard → .mugen/config.yml
 # in your coding agent:
 /junji begin               # scaffold the working folder
 /junji plan                # from your RFC/ADR/PRD/idea
 /junji refine
-yokai run                  # drive phases unattended
+mugen doctor --probe
+yokai                      # drive phases (gated phases allowed)
 ```
 
 See [`docs/USAGE.md`](docs/USAGE.md) for the full driver manual and
@@ -185,14 +186,14 @@ See [`docs/USAGE.md`](docs/USAGE.md) for the full driver manual and
 - `crates/tengu/` — self-correction harness
 - `crates/tori/` — ACP connector port
 - `site/` — marketing site (product brand **mugen**)
-- `docs/` — USAGE + system ADRs (`.junji/` convention)
+- `docs/` — USAGE + system ADRs (`.mugen/` convention)
 
 ## Naming (ADR-0012–0014)
 
 | Name | Role |
 |------|------|
 | **mugen** | Project / product / repo / brand |
-| **junji** | Method skill + `.junji/` working folder |
+| **junji** | Method skill + `.mugen/` working folder |
 | **yokai** | Driver CLI |
 | **oni** | One-turn implementation harness |
 | **tengu** | Self-correction implementation harness |

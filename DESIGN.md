@@ -158,7 +158,7 @@ with `ui-sans-serif, system-ui` fallback).
 **Character:** A pixel display face carries the game-world identity and the Japanese lineage up top;
 a Japanese humanist gothic carries the argument in the body — legible enough to be invisible, but
 Japanese-rooted so the identity holds even in running prose; monospace marks the genuine technical
-texture (commands, file names, the `.junji/` folder) — legitimate here because this really is a
+texture (commands, file names, the `.mugen/` folder) — legitimate here because this really is a
 developer tool, never mono-as-costume. The contrast between the hard, blocky pixel display and the
 soft humanist body *is* the pairing; all three families are Japanese-rooted, and none are the
 overused Inter/Geist/Grotesk defaults. Do not add a fourth family.

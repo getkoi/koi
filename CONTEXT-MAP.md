@@ -1,16 +1,16 @@
 # Context Map
 
 **mugen** is a multi-context repository. The product ships the **junji** method (exported skill) plus
-runtime components that can drive it: **yokai** (the driver CLI), the method-agnostic **oni** (one-turn)
-and **tengu** (self-correction) implementation harnesses, a shared **tori** crate (the ACP connector
-port), and a marketing **site**. Each context below keeps its own ubiquitous language; this map ties
-them together.
+runtime components that can drive it: **mugen** (setup CLI), **yokai** (the fail-fast driver), the
+method-agnostic **oni** (one-turn) and **tengu** (self-correction) implementation harnesses, a shared
+**tori** crate (the ACP connector port), and a marketing **site**. Each context below keeps its own
+ubiquitous language; this map ties them together.
 
 > Start here for terminology, then open the glossary for the context you're working in.
 
 ## Contexts
 
-- [Method (junji)](./skills/junji/CONTEXT.md) — the project-agnostic skill: the six verbs, the `.junji/`
+- [Method (junji)](./skills/junji/CONTEXT.md) — the project-agnostic skill: the six verbs, the `.mugen/`
   working folder, and phases as the agent runs them. Everything project-specific lives in the working
   folder, never in the skill.
 - [Driver (yokai)](./crates/yokai/CONTEXT.md) — the Rust supervisor application that runs a junji
@@ -30,7 +30,7 @@ them together.
 
 ## Relationships
 
-- **Method → Driver**: the junji method defines the `.junji/` working-folder contract (`PLAN.md`,
+- **Method → Driver**: the junji method defines the `.mugen/` working-folder contract (`PLAN.md`,
   `CONTEXT.md`, `HOW-WE-WORK.md`, `WORKLOG.md`, `gate.sh`, `phases/`); yokai reads and verifies it.
   yokai is a concrete implementation of the method's *autonomous driver*.
 - **Driver → Oni / Tengu**: yokai selects one implementation harness per-phase through `flow:
@@ -57,7 +57,7 @@ ADRs follow the domain-modeling layout — **system-wide** decisions at the repo
 decisions under the context they belong to:
 
 - [`docs/adr/`](./docs/adr/) — **system-wide** ADRs: the shared skill + driver on-disk convention (where
-  the `.junji/` working folder lives).
-- [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs (0001–0014), including
-  the yokai/tengu/tori rebrand (ADR-0012), the project name **mugen** (ADR-0013), and the oni/tengu
-  implementation-harness split (ADR-0014).
+  the `.mugen/` working folder lives).
+- [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs (0001–0015), including
+  the yokai/tengu/tori rebrand (ADR-0012), the project name **mugen** (ADR-0013), the oni/tengu
+  implementation-harness split (ADR-0014), and the `mugen` setup / fail-fast `yokai` split (ADR-0015).

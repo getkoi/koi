@@ -75,10 +75,9 @@ reasons about.
 _Avoid_: task, step, job, ticket
 
 **Gated phase**:
-A phase flagged 🔒 that must not auto-run — destructive, irreversible, or needing a human decision. The
-supervisor halts before one (a non-interactive stop, like a red gate) unless the run was pre-authorized to
-proceed through gated phases with `--allow-gated`. That flag is the human go-ahead, given once at launch
-rather than per phase.
+A phase flagged 🔒 that must not auto-run — destructive, irreversible, or needing a human decision. Bare
+`yokai` pre-authorizes gated phases (the unattended default). `yokai --guarded` restores the halt-before-
+gated behavior — a non-interactive stop, like a red gate — when the human wants a safer run.
 _Avoid_: blocked, locked, paused
 
 **Gate**:
@@ -113,7 +112,7 @@ the gate is green. Verification trusts the contract, never the agent's self-repo
 _Avoid_: result, assertion
 
 **Working folder**:
-The `.junji/` directory the junji framework maintains — git-committed durable memory the driver
+The `.mugen/` directory the junji framework maintains — git-committed durable memory the driver
 reads and verifies against (one junji project per repo). `consolidate` materializes the
 deliverable into the repo's native `specs/`/`docs/adr/` home and removes it.
 _Avoid_: workspace, project dir
@@ -121,9 +120,9 @@ _Avoid_: workspace, project dir
 **Config file**:
 The driver's per-project settings inside the working folder: `config.yml` (agent, model, effort, flow,
 permission) and — only when flow is tengu — `tengu.yml` (the safe tengu tuning: max_iters, judge,
-judge_model, guides). Written by `yokai init`, read by `yokai run`/`yokai doctor`. Driver-owned: the skill never reads
-them, and `consolidate` removes them with the rest of `.junji/`. Per-run choices (`--once`, `--headless`,
-`--allow-gated`) are deliberately *not* here — they stay launch flags.
+judge_model, guides). Written by `mugen init`, read by `yokai`/`mugen doctor`. Driver-owned: the skill never reads
+them, and `consolidate` removes them with the rest of `.mugen/`. Per-run choices (`--once`, `--headless`,
+`--guarded`) are deliberately *not* here — they stay launch flags.
 _Avoid_: settings, rc-file, preferences
 
 **Worklog**:
@@ -208,9 +207,9 @@ dark/light as theme names (say Ember / Iris)
 ## Example dialogue
 
 **Dev:** The supervisor picked phase 7 but it's gated — what happens?
-**Expert:** It halts the run — a gated phase never auto-runs. There's no prompt to answer; you authorize
-gated phases once at launch with `--allow-gated`, and then the connector runs phase 7 like any other. Without
-that flag the run just stops at the 🔒 so a human can decide.
+**Expert:** Bare `yokai` pre-authorizes gated phases and runs phase 7 like any other. If you launched with
+`--guarded`, it halts instead — a non-interactive stop so a human can decide. There's no per-phase prompt;
+`--guarded` is the safer mode when you want that halt.
 **Dev:** And once the agent says it's finished?
 **Expert:** Doesn't matter what the agent says. The supervisor checks the contract — phase marked ✅, a new
 commit, gate green. If the gate's red, the phase isn't done, however confident the agent was.

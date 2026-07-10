@@ -22,7 +22,7 @@ dotted red = non-convergence.
 A human runs `begin → plan → refine` (markdown only); `next` runs one phase at a
 time — looped by a human or a thin driver — until every phase is ✅, then
 `consolidate` collapses the working folder into one spec. Everything reads and
-writes `.junji/`.
+writes `.mugen/`.
 
 ```mermaid
 flowchart TB
@@ -35,7 +35,7 @@ flowchart TB
 
     subgraph driver["Autonomous driver ↺ — or a human: 'do the next task'"]
         next["next<br/>run ONE phase, end to end"]
-        gate{"gate?<br/>bash .junji/gate.sh"}
+        gate{"gate?<br/>bash .mugen/gate.sh"}
     end
 
     consolidate["consolidate<br/>collapse → one spec"]
@@ -107,7 +107,7 @@ flowchart TB
     consolidate["consolidate<br/>collapse → one spec"]
     spec(["✓ spec + comprehension digest"])
     escalate["halt / escalate<br/>red · veto · stall · budget"]
-    store["durable state · on disk<br/>.junji/ + triage inbox + ledger → dashboard"]
+    store["durable state · on disk<br/>.mugen/ + triage inbox + ledger → dashboard"]
 
     schedule --> triage
     triage --> inbox

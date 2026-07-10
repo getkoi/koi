@@ -2117,7 +2117,7 @@ mod tests {
     fn cfg_for(agent: &str) -> RunConfig {
         RunConfig {
             repo: std::path::PathBuf::from("."),
-            working_folder: std::path::PathBuf::from(".junji"),
+            working_folder: std::path::PathBuf::from(".mugen"),
             agent: agent.into(),
             model: None,
             effort: None,

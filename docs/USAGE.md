@@ -1,6 +1,7 @@
 # Using mugen
 
-A practical guide: install the **yokai** driver, **log in**, point it at a junji working folder, and run.
+A practical guide: install **mugen** (setup) and **yokai** (runner), **log in**, point them at a
+junji working folder, and run.
 For *what it is* and *why*, see [`../README.md`](../README.md), the
 [glossary](../crates/yokai/CONTEXT.md), and [ADR-0001](../crates/yokai/docs/adr/0001-acpx-connector.md).
 
@@ -13,8 +14,10 @@ The fastest path to a green light:
 
 ```bash
 claude auth login            # 1. log the agent in (see "Logging in" below)
-./install.sh                 # 2. build + install the `yokai` CLI globally
-yokai doctor --probe         # 3. from your repo root (where .junji/ lives), verify everything
+./install.sh                 # 2. build + install `mugen` + `yokai` globally
+mugen init                   # 3. config wizard → .mugen/config.yml
+# in your coding agent: /junji begin
+mugen doctor --probe         # 4. from your repo root (where .mugen/ lives), verify everything
 ```
 
 If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#running).
@@ -28,7 +31,7 @@ If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#runn
 | **Rust** (cargo) | builds the driver | `cargo --version` |
 | **Node.js 18+** | the Claude ACP adapter runs on Node (Cursor and OpenCode ACP servers need none) | `node --version` |
 | **git** | the driver proves each phase committed | `git --version` |
-| **an agent** | does the actual work — `claude` (default), `cursor`, or `opencode` | `yokai doctor` |
+| **an agent** | does the actual work — `claude` (default), `cursor`, or `opencode` | `mugen doctor` |
 
 `doctor` checks all of these for you (next section) — you don't have to eyeball them.
 
@@ -43,15 +46,16 @@ If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#runn
 
 ## Install
 
-Install the CLI once so `yokai` is on your PATH:
+Install the CLIs once so `mugen` and `yokai` are on your PATH:
 
 ```bash
 ./install.sh
 ```
 
-`install.sh` wraps `cargo install --path crates/yokai` — it release-builds and drops the
-`yokai` binary in `~/.cargo/bin` (normally already on PATH), so you can run it
-from any directory. Re-run it to upgrade; `cargo uninstall yokai` removes it.
+`install.sh` wraps `cargo install` for both crates — it release-builds and drops the
+binaries in `~/.cargo/bin` (normally already on PATH), so you can run them
+from any directory. Re-run it to upgrade; `cargo uninstall mugen && cargo uninstall yokai`
+removes them.
 
 The standalone implementation-harness CLIs are deliberately not part of
 `install.sh`; install either explicitly when you need it outside Yokai:
@@ -61,10 +65,11 @@ cargo install --path crates/oni
 cargo install --path crates/tengu
 ```
 
-- **Develop without installing:** run `cargo run -p yokai --` from the repo root — it defaults the
-  working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p yokai -- doctor`.
+- **Develop without installing:** run `cargo run -p yokai --` or `cargo run -p mugen --` from the
+  repo root — both default the working folder to `./.mugen` and the repo to `.`, e.g.
+  `cargo run -p mugen -- doctor`.
 - **Prefer a system path?** `cargo build --release`, then
-  `sudo install -m 0755 target/release/yokai /usr/local/bin/`.
+  `sudo install -m 0755 target/release/mugen /usr/local/bin/` and the same for `yokai`.
 
 ---
 
@@ -102,7 +107,7 @@ Credentials live *inside* the agent's adapter, so the only honest check is a rea
 round-trip. `doctor --probe` does one tiny capped agent turn (a fraction of a cent):
 
 ```bash
-yokai doctor --probe
+mugen doctor --probe
 # …
 # ✓ auth probe    claude responded (~$0.0003)
 ```
@@ -122,7 +127,7 @@ does not affect driver turns. codex/gemini need a native adapter recipe added fi
 straight through (e.g. `--model opus`). Omit it for the agent's default.
 
 ```bash
-yokai run --agent claude --model opus
+yokai --agent claude --model opus
 ```
 
 The model the session actually runs shows live in the TUI header (`claude · opus`)
@@ -134,7 +139,7 @@ date-stamped version, say) flows through unchanged.
 **Effort** is its own opaque axis: `--effort <level>` sets ACP's `ThoughtLevel`,
 handled exactly like `--model` (a level the agent doesn't offer halts the phase
 pre-turn). **Flow** selects the oni or tengu implementation harness. In practice these — plus
-`--permission` — are set once in `.junji/config.yml` by `yokai init` rather than
+`--permission` — are set once in `.mugen/config.yml` by `mugen init` rather than
 passed every run; a flag overrides the file for a single invocation.
 
 ---
@@ -147,19 +152,19 @@ gate exists — then prints an actionable checklist and exits non-zero if anythi
 required is missing.
 
 ```bash
-yokai doctor
+mugen doctor
 ```
 
 ```
-yokai doctor — .junji
+mugen doctor — .mugen
 
 ✓ node           v22.22.3
 ✓ git            git version 2.50.1
 ✓ git repo       .
-✓ working folder .junji
+✓ working folder .mugen
 ✓ worklog        7 phases, 4 pending
-✓ how-we-work    .junji/HOW-WE-WORK.md
-✓ gate           .junji/gate.sh
+✓ how-we-work    .mugen/HOW-WE-WORK.md
+✓ gate           .mugen/gate.sh
 ⚠ auth           no ANTHROPIC_API_KEY — the connector reuses claude's own login …
 ✓ ready
   auth is not verified end-to-end — run `doctor --probe` to confirm a real login
@@ -173,40 +178,40 @@ fails closed, so every phase halts red). Add `--probe` to also confirm auth live
 ## The project the driver expects
 
 The driver (`run` / `doctor`) reads a **junji working folder** — it does not
-create the skeleton. Two steps stand it up: **`yokai init`** runs a config wizard
-that writes `.junji/config.yml` (+ a `CONTEXT.md` stub), then the
+create the skeleton. Two steps stand it up: **`mugen init`** runs a config wizard
+that writes `.mugen/config.yml` (+ a `CONTEXT.md` stub), then the
 [`junji`](../skills/junji/SKILL.md) skill fills it in — `/junji begin` writes the
 real files and surveys the repo, `/junji plan` → `/junji refine` populate them. The
 driver expects this shape:
 
 ```
-.junji/                  # git-committed durable memory — one junji project per repo
+.mugen/                  # git-committed durable memory — one junji project per repo
 ├── WORKLOG.md          # ordered phase list with ⬜ 🟡 ✅ status + 🔒 gated markers (required)
 ├── HOW-WE-WORK.md      # the per-phase playbook the agent is told to read (strongly recommended)
 ├── CONTEXT.md          # glossary / domain language
 ├── phases/             # per-phase plans
-├── config.yml          # driver settings: agent, model, effort, flow, permission (yokai init writes this)
-├── tengu.yml          # tengu-flow tuning, only when flow: tengu (yokai init writes this)
+├── config.yml          # driver settings: agent, model, effort, flow, permission (mugen init writes this)
+├── tengu.yml          # tengu-flow tuning, only when flow: tengu (mugen init writes this)
 ├── gate.sh             # the verification gate — exit 0 ⇒ phase passed (you write this)
 ├── ledger.jsonl        # the run ledger — the driver appends here (auto-created)
 ├── sessions.jsonl      # per-turn audit rows, including oni/tengu attribution (auto-created)
 └── RECOVERY.md         # recovery-mode notes — append-only, written only if recovery fires (auto-created)
 ```
 
-### `yokai init` — configure a new project
+### `mugen init` — configure a new project
 
 From your repo root, run the wizard. It asks how the driver should run this project
 — agent, model, effort, flow, permission — and writes the answers to
-`.junji/config.yml` (plus `.junji/tengu.yml` when the flow is tengu), alongside a
+`.mugen/config.yml` (plus `.mugen/tengu.yml` when the flow is tengu), alongside a
 `CONTEXT.md` stub. For the **model**, it queries the chosen agent for its real model
 menu (a no-cost session — no turn is spent) and lets you pick one, each shown with the
 context window it exposes, instead of typing an opaque id; if the agent isn't installed
 or logged in, it falls back to free-text entry:
 
 ```bash
-yokai init                                     # interactive wizard → .junji/config.yml + a CONTEXT stub
-yokai init --yes                               # non-interactive: take defaults (also implied with no TTY)
-yokai init --agent cursor --flow oni           # or pre-set any field with a flag
+mugen init                                     # interactive wizard → .mugen/config.yml + a CONTEXT stub
+mugen init --yes                               # non-interactive: take defaults (also implied with no TTY)
+mugen init --agent cursor --flow oni           # or pre-set any field with a flag
 # → next: open the repo in Claude Code and run  /junji begin
 ```
 
@@ -216,7 +221,7 @@ yokai init --agent cursor --flow oni           # or pre-set any field with a fla
 marker-guarded block to the repo-root `.gitignore` for coding-agent tool noise
 (`.cursor/`, `.DS_Store`) — non-destructive and idempotent. Re-running on an existing
 project is a **reconfigure**: it loads the current `config.yml` as the wizard's
-defaults and rewrites only the config. Run it inside a git repo — `.junji/` is
+defaults and rewrites only the config. Run it inside a git repo — `.mugen/` is
 committed durable memory.
 
 ### The gate (`gate.sh`)
@@ -228,12 +233,12 @@ gate **fails closed** and every phase halts red.
 
 ```bash
 #!/usr/bin/env bash
-# .junji/gate.sh — exit 0 ⇒ phase verified.
+# .mugen/gate.sh — exit 0 ⇒ phase verified.
 set -euo pipefail
 cargo fmt --check
 cargo clippy -- -D warnings
 cargo test
-./.junji/oracle.sh   # your correctness check, if any
+./.mugen/oracle.sh   # your correctness check, if any
 ```
 
 The driver runs it via `bash`, so the execute bit is optional.
@@ -242,33 +247,34 @@ The driver runs it via `bash`, so the execute bit is optional.
 
 ## Running
 
-From your repo root (where `.junji/` lives):
+From your repo root (where `.mugen/` lives):
 
 ```bash
 # TUI (default): a live cockpit — phases · an agent stream attributed by act/iteration
-yokai run
+# Bare `yokai` proceeds through 🔒 gated phases (unattended default).
+yokai
+
+# safer: halt at each 🔒 gated phase
+yokai --guarded
 
 # run a single phase, then exit
-yokai run --once
-
-# proceed through 🔒 gated phases too (the up-front go-ahead)
-yokai run --allow-gated
+yokai --once
 
 # headless: stream plain text instead of the TUI (CI / logging)
-yokai run --headless
+yokai --headless
 
 # the tengu flow: 3-act self-correction per phase (Plan → Build[tengu] → Seal) — see below
-yokai run --flow tengu
+yokai --flow tengu
 
 # force the cockpit hour (else: YOKAI_THEME, else terminal light/dark detect, else ember)
-yokai run --theme iris
+yokai --theme iris
 ```
 
 Developing the driver itself? Swap `yokai` for `cargo run -p yokai --` from the repo root — it
-defaults the working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p yokai -- run`.
+defaults the working folder to `./.mugen` and the repo to `.`.
 
 **The driver is autonomous** — it runs every phase start to finish, no keypresses,
-until a halt condition: a 🔒 gated phase (without `--allow-gated`), a stall, a red
+until a halt condition: a 🔒 gated phase under `--guarded`, a stall, a red
 gate, or completion. `--once` runs exactly one phase then exits — the clean
 primitive for a CI job or an external loop that drives one phase per invocation.
 
@@ -338,19 +344,19 @@ Both use Tori directly and neither depends on the other. A missing config falls
 back to `oni`; the removed `single-turn` spelling is rejected.
 
 `--flow tengu` —
-the default a new project's `yokai init` writes to `config.yml` — runs a **3-act
+the default a new project's `mugen init` writes to `config.yml` — runs a **3-act
 self-correction loop** per phase instead: **Plan** (the agent writes the phase
 plan, then stops) → **Build** ([`tengu`](../crates/tengu/CONTEXT.md) converges the
 implementation against the gate, with an advisory review **judge**, up to
 `--tengu-max-iters` iterations — default 3) → **Seal** (the agent compacts the
 worklog and makes the one commit). If tengu can't converge, the run **halts before
 Seal** and leaves `FEEDBACK.md` in the repo for you to read. The on-disk contract
-check above is unchanged. Tune it in `.junji/tengu.yml` (`max_iters`, `judge`,
+check above is unchanged. Tune it in `.mugen/tengu.yml` (`max_iters`, `judge`,
 `judge_model`, `guides`). Full detail in the [README](../README.md) and
 [ADR-0006](../crates/yokai/docs/adr/0006-anubis-self-correction-harness.md).
 
 ```bash
-yokai run --flow tengu --tengu-max-iters 3
+yokai --flow tengu --tengu-max-iters 3
 ```
 
 Both harnesses also run standalone. Oni's zero exit means the one turn completed,
@@ -359,7 +365,7 @@ verdict:
 
 ```bash
 oni run --repo . --spec task.md
-tengu run --repo . --spec task.md --sensor 'bash .junji/gate.sh'
+tengu run --repo . --spec task.md --sensor 'bash .mugen/gate.sh'
 ```
 
 ### Recovery — a last look before halt
@@ -380,7 +386,7 @@ contract: only the gate + git say "done."
 
 Both are conservative and bounded by `max_grants` (default 1). Each leaves an
 append-only `RECOVERY.md` note and a ledger row; `consolidate` removes it with the
-rest of `.junji/`. Tune in a `recovery:` block in `config.yml` (`recovery.repair:
+rest of `.mugen/`. Tune in a `recovery:` block in `config.yml` (`recovery.repair:
 false` restores the old unconditional halt):
 
 ```yaml
@@ -397,8 +403,8 @@ A run-wide budget guard — a per-run launch choice, not config. Before each pha
 turn the driver sums the ledger and halts pre-turn once spend reaches the ceiling:
 
 ```bash
-yokai run --max-cost 5.00        # halt before the next turn once the run has spent ≥ $5.00
-yokai run --max-tokens 2000000   # the fallback meter when the agent doesn't report cost
+yokai --max-cost 5.00        # halt before the next turn once the run has spent ≥ $5.00
+yokai --max-tokens 2000000   # the fallback meter when the agent doesn't report cost
 ```
 
 Cost is the preferred meter (precise, agent-reported); tokens are the fallback. Both
@@ -432,10 +438,10 @@ trail of an unattended run. Read it with `jq`:
 ```bash
 # cost + outcome per phase
 jq -r '"\(.phase)  gate=\(.gate_passed)  commit=\(.commit_made)  $\(.cost_usd // 0)"' \
-   .junji/ledger.jsonl
+   .mugen/ledger.jsonl
 
 # total spend
-jq -s 'map(.cost_usd // 0) | add' .junji/ledger.jsonl
+jq -s 'map(.cost_usd // 0) | add' .mugen/ledger.jsonl
 ```
 
 Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`,
@@ -457,9 +463,9 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 | every phase halts **gate red** | `gate.sh` missing (fails closed) or genuinely failing | add/fix `gate.sh`; run it by hand to see why |
 | `marked done but produced no commit` | agent edited but didn't commit | with the gate green, repair (default on) commits it automatically — you see this halt only if `recovery.repair: false` or the gate is red; then the phase playbook (`HOW-WE-WORK.md`) must commit, or fix the gate |
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
-| halts at a 🔒 phase | gated — won't auto-run unattended | review it, then relaunch with `--allow-gated` to proceed through gated phases |
-| `doctor` says working folder not found | no `.junji/` here — wrong dir, or not scaffolded | run from your repo root, or `yokai init` then `/junji begin` |
-| `.junji/WORKLOG.md` missing mid-run / worklog unreadable | the agent likely batched phases and ran `/junji consolidate` (`rm -rf .junji`) in one turn | restore `.junji/` from git history; re-run — the oni prompt and HOW-WE-WORK forbid consolidate in an unattended turn |
+| halts at a 🔒 phase | launched with `--guarded` (safer mode) | review it, then relaunch bare `yokai` (no `--guarded`) to proceed through gated phases |
+| `doctor` says working folder not found | no `.mugen/` here — wrong dir, or not scaffolded | run from your repo root, or `mugen init` then `/junji begin` |
+| `.mugen/WORKLOG.md` missing mid-run / worklog unreadable | the agent likely batched phases and ran `/junji consolidate` (`rm -rf .mugen`) in one turn | restore `.mugen/` from git history; re-run — the oni prompt and HOW-WE-WORK forbid consolidate in an unattended turn |
 | halts `cost ceiling reached` / `token ceiling reached` | the run hit `--max-cost` / `--max-tokens` | expected — raise the flag (or omit it) to continue |
 | `triage halted …` / `triage could not resolve …` | triage (opt-in) couldn't steer tengu to green | read the diagnosis in `RECOVERY.md`; fix the phase plan or gate, then re-run |
 

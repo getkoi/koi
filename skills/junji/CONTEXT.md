@@ -2,7 +2,7 @@
 
 Domain glossary for the **junji method** — the project-agnostic skill that teaches a coding agent to
 drive a long, decomposable project across disposable context windows from an on-disk working folder. The
-method is markdown and discipline only; everything project-specific lives in the `.junji/` working folder
+method is markdown and discipline only; everything project-specific lives in the `.mugen/` working folder
 it manages, never in the skill. The method rests on one idea: *the filesystem is the durable memory, the
 context window is a disposable cache.*
 
@@ -17,8 +17,8 @@ context window is a disposable cache.*
 ### The folder and the windows
 
 **Working folder**:
-The `.junji/` directory the method maintains — git-committed durable memory holding every plan, decision,
-learned fact, and the current position. One junji project per repo, at the fixed path `.junji/`;
+The `.mugen/` directory the method maintains — git-committed durable memory holding every plan, decision,
+learned fact, and the current position. One junji project per repo, at the fixed path `.mugen/`;
 `consolidate` removes it at the end. The deliverable does not live here.
 _Avoid_: workspace, project dir, scratch dir
 
@@ -62,7 +62,7 @@ _Avoid_: run (the driver's CLI subcommand), execute-all, step
 
 **consolidate**:
 The final verb: collapses the working folder into one repo-native deliverable named for what was
-delivered, then removes `.junji/` in a single commit. Destructive by design — git history is the archive.
+delivered, then removes `.mugen/` in a single commit. Destructive by design — git history is the archive.
 _Avoid_: finalize, archive, cleanup
 
 ### The documents in the working folder
@@ -78,7 +78,7 @@ criteria. Written for a human; the north-star. `CONTEXT.md` wins for execution, 
 _Avoid_: spec, design doc, roadmap
 
 **CONTEXT.md** (of a managed project):
-The stable execution contract inside a managed project's `.junji/` — orientation, locked decisions
+The stable execution contract inside a managed project's `.mugen/` — orientation, locked decisions
 (fact-form), verification bar, file map, deliverable spec model, standing overrides. A `next` window reads
 this and never needs `PLAN.md`. Not this repo's own root `CONTEXT.md`.
 _Avoid_: spec, plan, config
@@ -186,7 +186,7 @@ _Avoid_: runner, orchestrator, bot
 ## Flagged ambiguities
 
 - **"CONTEXT.md"** — four referents in this repo: *this* method glossary, a *managed project's* execution
-  contract inside its `.junji/`, and the oni and tengu crate glossaries. Always say which.
+  contract inside its `.mugen/`, and the oni and tengu crate glossaries. Always say which.
 - **"compact"** — two different operations, kept apart on purpose. *Context compaction* (`/compact`) trims
   ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Worklog
   compaction* trims `WORKLOG.md` so finished phases collapse to one line — a content edit `next` does every

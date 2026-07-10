@@ -1,0 +1,27 @@
+//! yokai — thin supervisor that runs a junji project's phases through a coding
+//! agent (over ACP), verifying each on disk.
+//!
+//! The `yokai` binary is a fail-fast runner (no setup). Project setup lives in the
+//! separate `mugen` CLI (`mugen init`, `mugen doctor`).
+
+pub mod config;
+pub mod domain;
+pub mod gate;
+pub mod ledger;
+pub mod mascot;
+pub mod preflight;
+pub mod recovery;
+pub mod sessions;
+pub mod supervisor;
+pub mod tengu_flow;
+pub mod tui;
+pub mod vcs;
+pub mod worklog;
+
+pub use config::{
+    load_project, load_tengu, project_config_path, resolve, tengu_config_path, Flow, Overrides,
+    PermissionChoice, ProjectConfig, RecoveryConfig, RunConfig, TenguConfig, ThemeHour,
+    DEFAULT_WORKING_FOLDER,
+};
+pub use preflight::{Check, Level};
+pub use supervisor::{Outcome, Supervisor, SupervisorEvent};

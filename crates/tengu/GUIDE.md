@@ -171,7 +171,7 @@ in `config.yml`), yokai re-splits `next` into three acts and hands the middle to
 [ADR-0014](../yokai/docs/adr/0014-oni-and-tengu-implementation-harnesses.md)):
 
 ```
-   yokai run --flow tengu
+   yokai --flow tengu
    ┌── Plan ───┐   ┌─────── Build · the tengu loop ────────┐   ┌── Seal ───┐
    │ agent     │──►│ spec    = the phase plan                │──►│ agent     │
    │ writes    │   │ guides  = CONTEXT.md + HOW-WE-WORK.md    │   │ compacts  │

@@ -27,7 +27,7 @@ export const DOCS: readonly DocEntry[] = [
     title: "junji — an illustrated guide",
     navLabel: "Guide",
     description:
-      "The method, verb by verb: begin, plan, refine, next, consolidate — and the .junji/ working folder.",
+      "The method, verb by verb: begin, plan, refine, next, consolidate — and the .mugen/ working folder.",
     repoPath: "skills/junji/GUIDE.md",
   },
   {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# .junji/gate.sh — the verification bar, in runnable form (CONTEXT.md › Verification
+# .mugen/gate.sh — the verification bar, in runnable form (CONTEXT.md › Verification
 # bar made executable). The driver and `next` run this after every phase: EVERY
 # command must exit 0 for the phase to count as done; any non-zero exit ⇒ the phase
 # halts red. This is the authoritative arbiter — never the agent's self-report.

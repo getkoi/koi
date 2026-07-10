@@ -1291,6 +1291,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mugen"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "inquire",
+ "tempfile",
+ "tokio",
+ "tori",
+ "yokai",
+]
+
+[[package]]
 name = "newline-converter"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2850,7 +2863,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "clap",
- "inquire",
  "oni",
  "ratatui",
  "serde",

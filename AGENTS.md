@@ -9,10 +9,12 @@ Orientation for AI coding agents working in this repository. Humans: start with 
 disposable context windows. It ships as method + runtimes:
 
 - **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the one skill this repo
-  exports. Project-agnostic; everything project-specific lives in the `.junji/` working folder the
+  exports. Project-agnostic; everything project-specific lives in the `.mugen/` working folder the
   skill manages, never in the skill itself.
-- **yokai** (driver): a thin supervisor that runs a junji project's phases through a coding agent
-  and verifies each on disk, never trusting the agent's self-report.
+- **mugen** (setup CLI): `mugen init` / `mugen doctor` — product onboarding; writes driver config
+  under `.mugen/`.
+- **yokai** (driver): a thin fail-fast supervisor that runs a junji project's phases through a coding
+  agent and verifies each on disk, never trusting the agent's self-report.
 - **oni**: the method-agnostic one-turn implementation harness.
 - **tengu**: the method-agnostic self-correction implementation harness.
 - **tori**: the shared ACP connector port used by yokai, oni, and tengu.
@@ -20,8 +22,9 @@ disposable context windows. It ships as method + runtimes:
 ## Where things live
 
 - [`crates/`](crates/) — the Rust workspace:
+  - `crates/mugen/` — the `mugen` binary (`init` + `doctor`).
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI), the **driver** glossary
-    ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`docs/adr/`, 0001–0014).
+    ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`docs/adr/`, 0001–0015).
   - `crates/oni/` — the `oni` one-turn harness (own binary + [`CONTEXT.md`](crates/oni/CONTEXT.md)).
   - `crates/tengu/` — the `tengu` self-correction loop (own binary + [`CONTEXT.md`](crates/tengu/CONTEXT.md)).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
@@ -74,5 +77,5 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   `bash scripts/link-skills.sh` to symlink it into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`.
-- **The working folder.** `.junji/` is git-committed durable memory — deliberately *not* ignored.
+- **The working folder.** `.mugen/` is git-committed durable memory — deliberately *not* ignored.
   Method-owned; yokai reads and verifies it (ADR-0012, ADR-0013).

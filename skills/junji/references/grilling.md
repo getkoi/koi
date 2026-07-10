@@ -50,7 +50,7 @@ later; record each as it lands.
   execution — edit both together.
 - **A goal gets reframed →** the directive into `CONTEXT.md › Standing overrides`, so every later window
   obeys it automatically.
-- **The verification bar changes →** edit `.junji/gate.sh` and `CONTEXT.md › Verification bar` in the same
+- **The verification bar changes →** edit `.mugen/gate.sh` and `CONTEXT.md › Verification bar` in the same
   breath — they are one bar in two forms and must never drift.
 
 `CONTEXT.md › Language` is a glossary and nothing else — devoid of implementation detail. It is not a spec,
@@ -65,7 +65,7 @@ Some decisions deserve more than a one-liner. A decision is **ADR-worthy** when 
 3. **The result of a real trade-off** — there were genuine alternatives and you picked one for reasons.
 
 When all three hold, give it a **full `PLAN.md › Key decisions` entry** — the alternatives, the trade-off,
-the reason — not just the terse CONTEXT fact. junji keeps **no `docs/adr/` inside `.junji/`**: PLAN is the
+the reason — not just the terse CONTEXT fact. junji keeps **no `docs/adr/` inside `.mugen/`**: PLAN is the
 decision record during the project, and `consolidate` renders these as ADRs in the host repo's format at the
 end *if* that's its native convention (per `CONTEXT.md › Deliverable spec model`). If any of the three is
 missing, skip the ceremony — a Locked-decisions line is enough.

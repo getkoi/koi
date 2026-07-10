@@ -41,8 +41,8 @@ pub fn repair_prompt(phase_id: &str, dirty: &[String]) -> String {
          Commit the genuine deliverable so the phase is complete:\n\
          - Stage and commit ONLY real deliverable files in a NEW conventional commit (never `git commit \
          --amend`).\n\
-         - Do NOT stage tool/editor noise (e.g. `.cursor/`, `.DS_Store`) or driver bookkeeping (`.junji/\
-         *.jsonl`, `.junji/RECOVERY.md`).\n\
+         - Do NOT stage tool/editor noise (e.g. `.cursor/`, `.DS_Store`) or driver bookkeeping (`.mugen/\
+         *.jsonl`, `.mugen/RECOVERY.md`).\n\
          - Do NOT modify code, re-run the build, change WORKLOG.md, or touch any other phase — the gate \
          already proved the work correct; this is a commit, not a fix.\n\n\
          Then emit a single-line JSON object describing what you did, and nothing after it:\n\

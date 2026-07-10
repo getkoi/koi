@@ -15,8 +15,8 @@ define the verification bar) → `refine` (decompose `PLAN.md` into the phase li
 
 1. **Load state.** Read `CONTEXT.md`, `WORKLOG.md` (status + "Carry-forward decisions"), and this file.
    Find the first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask a human — do not proceed**
-   (unless this run says gated phases are pre-authorized — e.g. the driver's `--allow-gated`, which states
-   so in the prompt).
+   (unless this run says gated phases are pre-authorized — e.g. bare `yokai`, which states so in the
+   prompt; `yokai --guarded` restores the halt).
 2. **Research.** Read the exact source files the phase names. Study idiomatic patterns for the slice. The
    bar: faithful to current behavior AND idiomatic, clean, lint-passing.
 3. **Write the phase plan.** Create `phases/phase-NN-<slug>.md` from the phase-plan template. Fill the
@@ -41,7 +41,7 @@ define the verification bar) → `refine` (decompose `PLAN.md` into the phase li
 - **One phase per execution.** Junji, not batched. After that phase's compact + commit, **stop** — never
   continue to the next phase in the same window (the driver or a human starts the next turn).
 - **Never consolidate unattended.** When no `⬜` phases remain, set `Next action` to `/junji consolidate`
-  and stop. Do **not** run consolidate, `git rm -r .junji/`, or otherwise delete `.junji/` unless a human
+  and stop. Do **not** run consolidate, `git rm -r .mugen/`, or otherwise delete `.mugen/` unless a human
   (or an explicit `/junji consolidate` invocation) asked for that destructive collapse.
 - Keep `CONTEXT.md` and this file stable; churn lives in `WORKLOG.md` (compacted) and `phases/`.
 - Follow the repo's code style and commit conventions (see `CONTEXT.md`).

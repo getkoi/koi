@@ -6,23 +6,23 @@ task" and `/compact`. The supervisor carries **no work-intelligence** — it onl
 contract that the `next` verb already guarantees on disk.
 
 This works because of the central insight: a fresh process *is* a clean context window. There is nothing
-to compact between phases — state transfers through `.junji/`, not through a resumed
+to compact between phases — state transfers through `.mugen/`, not through a resumed
 conversation. So the driver only has to *spawn*, then *verify the contract held*.
 
 **Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran
-`begin` → `plan` → `refine`, so `.junji/` exists with a populated phase list. The driver only loops `next`
+`begin` → `plan` → `refine`, so `.mugen/` exists with a populated phase list. The driver only loops `next`
 and finishes with `consolidate` — it never plans or grills.
 
 ## The loop
 
 1. Parse `WORKLOG.md`; find the first `⬜` phase. None left → go to step 4.
 2. If it's `🔒 gated`, **halt for a human** — never auto-run an irreversible/terminal phase *unless a human
-   pre-authorized it up front* (the Rust driver's `--allow-gated`, which also tells the agent so in the
-   prompt). Without that pre-authorization, stop here.
+   pre-authorized it up front* (bare `yokai` does this by default and tells the agent so in the prompt;
+   `yokai --guarded` restores the halt). Without that pre-authorization, stop here.
 3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
 
    ```bash
-   claude -p "Read .junji/HOW-WE-WORK.md and do the next task" \
+   claude -p "Read .mugen/HOW-WE-WORK.md and do the next task" \
      --output-format json \
      --permission-mode acceptEdits \
      --max-turns 300
@@ -49,8 +49,8 @@ is the single highest-leverage decision for unattended runs.
 ### Safety envelope (halt conditions)
 
 - **Complete:** no `⬜` phases remain → run `consolidate`, exit 0.
-- **Halt for human (not a failure):** the next phase is `🔒 gated` and the run was not pre-authorized
-  (`--allow-gated`).
+- **Halt for human (not a failure):** the next phase is `🔒 gated` and the run was launched with
+  `--guarded` (safer mode). Bare `yokai` pre-authorizes gated phases.
 - **Halt on broken contract:** phase didn't mark itself `✅`; or the gate re-run is red; or the work is left
   uncommitted / the tree is dirty. Never paper over a violated on-disk invariant. *Exception:* when the gate
   is **green** but a deliverable was left uncommitted (marked `✅` with no new commit, or a dirty tree),
@@ -72,7 +72,7 @@ session id, turns, cost, gate result) so a human can audit the whole unattended 
 The Rust driver selects one of two independent, junji-agnostic implementation harnesses. **oni**
 (`--flow oni`) executes the whole phase as exactly one agent turn and returns no correctness verdict.
 **tengu** (`--flow tengu`) runs a 3-act self-correction flow. The no-config fallback is oni; new projects
-initialized by `yokai init` default to tengu.
+initialized by `mugen init` default to tengu.
 
 For tengu, Yokai splits the
 `next` protocol across three steps, leaving the on-disk contract (and this safety envelope) unchanged:

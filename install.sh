@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# install.sh — build and install the `yokai` CLI globally.
+# install.sh — build and install the `mugen` and `yokai` CLIs globally.
 #
-# Uses `cargo install`, which compiles a release build and drops the binary in
+# Uses `cargo install`, which compiles a release build and drops the binaries in
 # cargo's bin dir (~/.cargo/bin, normally already on your PATH). Re-run any time
 # to upgrade in place.
 #
@@ -21,17 +21,23 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 # 2. Build + install. --force makes re-runs upgrade rather than error out.
+echo "▸ installing mugen from ${here} (release build) …"
+cargo install --path "$here/crates/mugen" --force
 echo "▸ installing yokai from ${here} (release build) …"
 cargo install --path "$here/crates/yokai" --force
 
-# 3. Is cargo's bin dir on PATH? If not, `yokai` won't be callable by name.
+# 3. Is cargo's bin dir on PATH? If not, the CLIs won't be callable by name.
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
-if command -v yokai >/dev/null 2>&1; then
+missing=()
+command -v mugen >/dev/null 2>&1 || missing+=(mugen)
+command -v yokai >/dev/null 2>&1 || missing+=(yokai)
+if [ ${#missing[@]} -eq 0 ]; then
+  echo "✓ installed: $(command -v mugen)"
   echo "✓ installed: $(command -v yokai)"
 else
   cat >&2 <<EOF
-⚠ yokai was installed to ${bindir}, but that directory isn't on your PATH.
-  Add it (then restart your shell):
+⚠ binaries were installed to ${bindir}, but that directory isn't on your PATH
+  (missing: ${missing[*]}). Add it (then restart your shell):
 
     echo 'export PATH="${bindir}:\$PATH"' >> ~/.zshrc
 EOF
@@ -43,16 +49,19 @@ command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtim
 
 cat <<'EOF'
 
-Next — from your repo root (where .junji/ lives):
-  yokai doctor --probe   # verify tools + login (defaults to ./.junji)
-  yokai run              # drive the project    (defaults to ./.junji)
+Next — from your repo root (where .mugen/ lives):
+  mugen init             # config wizard → .mugen/config.yml
+  /junji begin           # scaffold working files (in Claude Code)
+  mugen doctor --probe   # verify tools + login
+  yokai                  # drive the project (gated phases allowed)
 EOF
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Prefer /usr/local/bin (or another system dir)? Skip cargo install and copy the
-# release binary yourself:
+# release binaries yourself:
 #
 #   cargo build --release
+#   sudo install -m 0755 target/release/mugen /usr/local/bin/mugen
 #   sudo install -m 0755 target/release/yokai /usr/local/bin/yokai
 #
-# Remove a cargo-installed yokai later:  cargo uninstall yokai
+# Remove later:  cargo uninstall mugen && cargo uninstall yokai
