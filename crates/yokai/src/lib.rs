@@ -9,6 +9,7 @@ pub mod domain;
 pub mod gate;
 pub mod ledger;
 pub mod mascot;
+pub mod oni_flow;
 pub mod preflight;
 pub mod recovery;
 pub mod sessions;

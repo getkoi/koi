@@ -901,6 +901,7 @@ fn act_color(th: &Theme, a: Option<Act>) -> Color {
     match a {
         None => th.turn,
         Some(Act::Plan) => th.plan,
+        Some(Act::Implement) => th.build,
         Some(Act::Build) => th.build,
         Some(Act::Seal) => th.seal,
     }
@@ -1796,14 +1797,16 @@ fn turn_line(
 /// judge split within a Build iteration only resolves when each turn completes (a
 /// recorded row), so the running row reads at iteration granularity.
 fn live_turn_label(s: &UiState) -> String {
+    let flow = s.cfg.flow.label();
     match s.cur_act {
-        Some(Act::Plan) => "Tengu · Plan (running)".to_string(),
-        Some(Act::Seal) => "Tengu · Seal (running)".to_string(),
+        Some(Act::Plan) => format!("{flow} · Plan (running)"),
+        Some(Act::Implement) => format!("{flow} · Implement (running)"),
+        Some(Act::Seal) => format!("{flow} · Seal (running)"),
         Some(Act::Build) => match s.cur_iter {
-            Some((n, _)) => format!("Tengu · Build · iter {n} (running)"),
-            None => "Tengu · Build (running)".to_string(),
+            Some((n, _)) => format!("{flow} · Build · iter {n} (running)"),
+            None => format!("{flow} · Build (running)"),
         },
-        None => format!("{} (running)", s.cfg.flow.label()),
+        None => format!("{flow} (running)"),
     }
 }
 

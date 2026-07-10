@@ -70,27 +70,6 @@ impl JudgeReport {
     }
 }
 
-/// The review prompt: a read-only inspection of the current changes against the
-/// spec, with findings emitted as a JSON array.
-pub(crate) fn judge_prompt(spec: &str) -> String {
-    format!(
-        "You are a code reviewer. Inspect the changes currently in the working \
-         tree (use `git diff` and read any new files) against the task below. This \
-         is READ-ONLY: do not edit files, do not run the build or tests, do not \
-         commit.\n\n\
-         ## Task the change must accomplish\n{spec}\n\n\
-         ## Output\n\
-         Emit your findings as a JSON array in a ```json fenced block, and nothing \
-         after it. Each element is:\n\
-         {{ \"severity\": \"blocking\" | \"nit\", \"file\": \"path or null\", \
-         \"line\": number or null, \"message\": \"what is wrong and why\" }}\n\n\
-         Use \"blocking\" only when the change is not acceptable as-is (incorrect, \
-         incomplete against the task, or unsafe). Use \"nit\" for minor or \
-         stylistic suggestions. If the change is acceptable, emit an empty array: []",
-        spec = spec.trim(),
-    )
-}
-
 /// Parse findings from the judge's text. Lenient: prefers a ```json block, else
 /// the span from the first `[` to the last `]`. A parse failure yields an empty,
 /// non-vetoing report carrying the error — a judge we cannot read must not
@@ -165,13 +144,5 @@ mod tests {
         assert!(r.parse_error.is_some());
         assert!(!r.has_blocking());
         assert!(r.findings.is_empty());
-    }
-
-    #[test]
-    fn prompt_carries_spec_and_is_read_only() {
-        let p = judge_prompt("SPECTEXT");
-        assert!(p.contains("SPECTEXT"));
-        assert!(p.contains("READ-ONLY"));
-        assert!(p.contains("json"));
     }
 }

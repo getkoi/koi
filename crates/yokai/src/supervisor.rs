@@ -15,10 +15,10 @@ use crate::config::{Flow, RunConfig};
 use crate::domain::{
     Act, GateOutcome, Phase, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord,
 };
-use crate::{gate, ledger, recovery, sessions, tengu_flow, vcs, worklog};
+use crate::{gate, ledger, oni_flow, recovery, sessions, tengu_flow, vcs, worklog};
 use anyhow::Result;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
-use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
+use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnSummary};
 
 /// Terminal result of a whole run.
 #[derive(Debug, Clone)]
@@ -298,39 +298,9 @@ impl Supervisor {
                 }
             }
             Flow::Oni => {
-                // Oni owns the one-turn harness; Yokai owns the Junji prompt and
-                // adapts progress into the supervisor event stream.
-                let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
-                let fwd = {
-                    let tx = tx.clone();
-                    tokio::spawn(async move {
-                        while let Some(ev) = prx.recv().await {
-                            let _ = tx.send(SupervisorEvent::Progress(ev));
-                        }
-                    })
-                };
-                let req = oni::RunRequest {
-                    repo: self.cfg.repo.clone(),
-                    agent: self.cfg.agent.clone(),
-                    model: self.cfg.model.clone(),
-                    effort: self.cfg.effort.clone(),
-                    task: self.cfg.next_task_prompt(),
-                    permission: self.cfg.permission.clone(),
-                };
-                let summary = oni::run(req, self.connector.as_ref(), ptx).await?;
-                let _ = fwd.await;
-                sessions::record(
-                    &self.cfg.sessions_path(),
-                    tx,
-                    &next.id,
-                    Flow::Oni,
-                    &self.cfg.agent,
-                    None,
-                    None,
-                    None,
-                    &summary,
-                );
-                summary
+                // Oni owns the one-turn harness and its Plan/Implement prompts;
+                // yokai runs the 2-act flow and verifies the contract on disk.
+                oni_flow::run(&self.cfg, self.connector.as_ref(), &next, tx).await?
             }
         };
 
@@ -582,13 +552,13 @@ impl Supervisor {
 
             match recovery::triage_step(ceiling.as_deref(), decision.as_ref()) {
                 recovery::TriageStep::Halt { diagnosis } => {
-                    let note = recovery::RecoveryNote {
-                        phase: phase_id.clone(),
-                        mode: RecoveryMode::Triage,
-                        decision: "halted — declined to grant another tengu run".to_string(),
-                        why: diagnosis.clone(),
-                        pointer: Some(feedback.display().to_string()),
-                    };
+                    let note = recovery::note(
+                        phase_id.clone(),
+                        RecoveryMode::Triage,
+                        "halted — declined to grant another tengu run".to_string(),
+                        diagnosis.clone(),
+                        Some(feedback.display().to_string()),
+                    );
                     recovery::append_note(&self.cfg.recovery_path(), &note)?;
                     // The adjudication turn was read-only, so the contract is unchanged
                     // from the Build halt: not advanced, no commit, gate red.
@@ -617,15 +587,13 @@ impl Supervisor {
                     )));
                 }
                 recovery::TriageStep::Grant { guide, diagnosis } => {
-                    let note = recovery::RecoveryNote {
-                        phase: phase_id.clone(),
-                        mode: RecoveryMode::Triage,
-                        decision: format!(
-                            "granted one more bounded tengu run (grant {attempt}/{max})"
-                        ),
-                        why: diagnosis,
-                        pointer: Some(feedback.display().to_string()),
-                    };
+                    let note = recovery::note(
+                        phase_id.clone(),
+                        RecoveryMode::Triage,
+                        format!("granted one more bounded tengu run (grant {attempt}/{max})"),
+                        diagnosis,
+                        Some(feedback.display().to_string()),
+                    );
                     recovery::append_note(&self.cfg.recovery_path(), &note)?;
 
                     // Re-enter Build → Seal steered by the diagnosis. Whatever tengu
@@ -696,11 +664,9 @@ impl Supervisor {
         )))
     }
 
-    /// Run one recovery turn: forward its progress and capture its `AgentText` (the
-    /// emitted note/decision, parsed by the caller — the judge→tengu pattern). The
-    /// model is `recovery.model` over the phase `model` (the opaque passthrough). The
-    /// `permission` is the caller's: repair runs `ApproveAll` so it can commit; triage
-    /// runs `ApproveReads` so it cannot touch code (it only adjudicates).
+    /// Run one recovery turn via **amabie**: forward progress and capture agent text.
+    /// The model is `recovery.model` over the phase `model`. Repair runs `ApproveAll`;
+    /// triage runs `ApproveReads`.
     async fn run_recovery_turn(
         &self,
         prompt: String,
@@ -711,17 +677,12 @@ impl Supervisor {
         let fwd = {
             let tx = tx.clone();
             tokio::spawn(async move {
-                let mut text = String::new();
                 while let Some(ev) = prx.recv().await {
-                    if let ProgressEvent::AgentText(t) = &ev {
-                        text.push_str(t);
-                    }
                     let _ = tx.send(SupervisorEvent::Progress(ev));
                 }
-                text
             })
         };
-        let req = TurnRequest {
+        let req = amabie::RunRequest {
             repo: self.cfg.repo.clone(),
             agent: self.cfg.agent.clone(),
             model: self
@@ -734,8 +695,8 @@ impl Supervisor {
             prompt,
             permission,
         };
-        let summary = self.connector.run_turn(req, ptx).await?;
-        let text = fwd.await.unwrap_or_default();
+        let (summary, text) = amabie::run(req, self.connector.as_ref(), ptx).await?;
+        let _ = fwd.await;
         Ok((summary, text))
     }
 
@@ -1040,13 +1001,13 @@ fn build_repair_note(
             (decision, why, new_head.map(str::to_string))
         }
     };
-    recovery::RecoveryNote {
-        phase: phase_id.to_string(),
-        mode: RecoveryMode::Repair,
+    recovery::note(
+        phase_id.to_string(),
+        RecoveryMode::Repair,
         decision,
         why,
         pointer,
-    }
+    )
 }
 
 /// Sum two turn summaries' cost/tokens into one ledger row — triage's adjudication
@@ -1080,6 +1041,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
     use tori::PermissionMode;
+    use tori::TurnRequest;
 
     fn cfg_with_working_folder(working_folder: PathBuf) -> RunConfig {
         RunConfig {
@@ -1295,15 +1257,23 @@ mod tests {
     }
 
     /// A temp git repo with a committed `.mugen/` working folder holding one
-    /// pending phase and a passing gate. Keep the returned TempDir alive.
+    /// pending phase, a phase plan (so Plan→Implement can skip writing one in
+    /// tests), and a passing gate. Keep the returned TempDir alive.
     fn setup_repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
         git(repo, &["init", "-q"]);
         let wf = repo.join(".mugen");
-        std::fs::create_dir_all(&wf).unwrap();
+        std::fs::create_dir_all(wf.join("phases")).unwrap();
         std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
+        std::fs::write(
+            wf.join("phases/phase-00-test.md"),
+            "# Phase 00 — Test\n\nImplement P0.\n",
+        )
+        .unwrap();
         std::fs::write(wf.join("gate.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+        // HOW-WE-WORK is referenced by oni prompts; content unused by the fake agent.
+        std::fs::write(wf.join("HOW-WE-WORK.md"), "# how\n").unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);
         dir
@@ -1403,8 +1373,10 @@ mod tests {
             "the driver should have written its sessions log"
         );
         let session_rows = sessions::read(&repo.join(".mugen/sessions.jsonl"));
+        assert_eq!(session_rows.len(), 2, "oni flow records Plan + Implement");
         assert_eq!(session_rows[0].flow, Some(Flow::Oni));
-        assert_eq!(session_rows[0].turn_label(), "Oni");
+        assert_eq!(session_rows[0].turn_label(), "Oni · Plan");
+        assert_eq!(session_rows[1].turn_label(), "Oni · Implement");
         let ledger_rows = ledger::read(&repo.join(".mugen/ledger.jsonl"));
         assert_eq!(ledger_rows[0].flow, Some(Flow::Oni));
     }
@@ -1433,6 +1405,7 @@ mod tests {
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan
                 phase_leaves_an_uncommitted_deliverable(),
                 // The recovery turn commits the leftover and emits a structured note.
                 TurnBehavior::effect(|repo| {
@@ -1470,6 +1443,7 @@ mod tests {
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan
                 phase_leaves_an_uncommitted_deliverable(),
                 // A recovery turn that does NOT commit — the tree stays dirty.
                 TurnBehavior::effect(|_repo| {}),
@@ -1496,6 +1470,7 @@ mod tests {
         let sup = Supervisor::new(
             cfg,
             Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan
                 phase_leaves_an_uncommitted_deliverable(),
                 // Every recovery turn fails to clean the tree.
                 TurnBehavior::effect(|_repo| {}),
@@ -1633,6 +1608,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(wf.join("gate.sh"), gate_body).unwrap();
+        std::fs::write(wf.join("HOW-WE-WORK.md"), "# how\n").unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);
         dir

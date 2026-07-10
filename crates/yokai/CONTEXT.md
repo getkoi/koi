@@ -11,8 +11,8 @@ driver.
 > working folder, phases as the agent runs them) lives in
 > [`skills/junji/CONTEXT.md`](../../skills/junji/CONTEXT.md) (fuller reference:
 > [`skills/junji/SKILL.md`](../../skills/junji/SKILL.md) and its templates); the implementation
-> harnesses have their own glossaries under [`crates/oni/`](../oni/CONTEXT.md) and
-> [`crates/tengu/`](../tengu/CONTEXT.md).
+> harnesses have their own glossaries under [`crates/oni/`](../oni/CONTEXT.md),
+> [`crates/tengu/`](../tengu/CONTEXT.md), and [`crates/amabie/`](../amabie/CONTEXT.md).
 
 ## Language
 
@@ -29,7 +29,7 @@ _Avoid_: orchestrator, controller, manager
 A swappable component — the agent-facing port — that runs one turn against an agent and streams progress
 back. There is one, the native ACP client (it speaks ACP directly); the port stays open for others. What a
 connector *talks to* is an ACP adapter (below), which is not the connector itself. Lives in the
-`tori` crate (ADR-0005), shared by the supervisor, oni, and tengu.
+`tori` crate (ADR-0005), shared by the supervisor, oni, tengu, and amabie.
 _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserved for the ACP shim, below)
 
 **Turn**:
@@ -42,7 +42,7 @@ _Avoid_: phase (junji's unit, above a turn), request, run.
 The ACP session a turn runs in — opened by `session/new`, identified by a `session_id`. In this driver a
 session is **1:1 with a turn**: every turn opens a fresh session and none are resumed, so a phase under the
 tengu flow spawns one session per act and per Build iteration (coder + judge), and an oni phase spawns
-exactly one. The **session log** (`sessions.jsonl`) and the TUI's sessions view key off it; the run
+one session per act (Plan + Implement). The **session log** (`sessions.jsonl`) and the TUI's sessions view key off it; the run
 ledger stays per-phase (ADR-0009).
 _Avoid_: turn (the unit of work the session hosts — 1:1 here, but a distinct concept), run
 
@@ -86,25 +86,28 @@ the correctness oracle + repo gates).
 _Avoid_: tests, checks, CI, build
 
 **Implementation harness**:
-A method-agnostic runtime that delegates implementation work to coding-agent Turns through tori. Yokai
-offers two independent harnesses: **oni** (exactly one Turn, no correctness verdict) and **tengu** (a
-bounded self-correction loop with sensors and a Verdict).
+A runtime that delegates work to coding-agent Turns through tori. Yokai uses three:
+**oni** (one Turn per call, no correctness verdict), **tengu** (bounded self-correction
+loop with a Verdict), and **amabie** (recovery: repair + triage).
 _Avoid_: method (junji is the method), agent, driver, yokai.
 
 **Flow**:
-The per-phase adaptation of an implementation harness that the supervisor runs: `oni` (one agent Turn) or
-`tengu` (the 3-act Plan → Build → Seal self-correction loop, ADR-0006 and ADR-0014). Set per project in the
-config file; the no-config fallback is `oni`. Distinct from a *turn* (the connector's unit) and a *harness*
-(the method-agnostic component a flow adapts to junji).
+The per-phase adaptation of an implementation harness that the supervisor runs: `oni`
+(Plan → Implement, two Turns) or `tengu` (Plan → Build → Seal, ADR-0006 and ADR-0014).
+Set per project in the config file; the no-config fallback is `oni`. Distinct from a
+*turn* (the connector's unit) and a *harness* (the component a flow adapts to junji).
 _Avoid_: runner, mode, strategy
 
 **Act**:
-One of the three sub-units a phase runs as under the **tengu** flow: **Plan** (research and write the phase
-plan, then stop), **Build** (the tengu loop converges the implementation — this act *is* the tengu loop),
-and **Seal** (compact the worklog and make the one commit). An act sits between a **phase** and a **turn**:
-Plan and Seal are one turn each; Build is many (one per tengu **iteration**). The `oni` flow has no
-acts — the phase is a single turn.
+A sub-unit of a phase under a flow: **Plan** / **Implement** (oni), or **Plan** /
+**Build** / **Seal** (tengu). An act sits between a **phase** and a **turn**: Plan,
+Implement, and Seal are one turn each; Build is many (one per tengu **iteration**).
 _Avoid_: step, stage, phase, iteration (a tengu unit, one level below an act).
+
+**Turn prompt**:
+Markdown-shaped agent instruction text owned by a harness crate (`crates/*/prompts/`).
+Yokai does not embed turn-prompt strings; it calls harness builders when composing a Turn.
+_Avoid_: skill, subagent, system prompt.
 
 **Contract**:
 The on-disk invariant the supervisor checks after a phase: the phase is marked ✅, a new commit exists, and
@@ -152,16 +155,13 @@ guard) instead of respawning forever.
 _Avoid_: hang, deadlock, retry-loop
 
 **Recovery**:
-The supervisor's intelligent *last look* before a halt becomes final. On a **remediable** verdict it spawns
-one fresh agent **turn** and re-verifies the **contract** on disk; on a **terminal** verdict it halts. Two
-modes, split by gate state: **repair** (gate green — the turn commits a left-behind deliverable or ticks ✅;
-it acts on the tree) and **triage** (tengu non-converged — the turn reads `FEEDBACK.md` and decides
-extend-vs-halt; it adjudicates continuation and never touches code). Conservative by default: it halts with a
-written diagnosis unless concrete evidence warrants another attempt. Bounded by a **count cap** (default one
-grant) and the run's optional **cost ceiling**; it may extend the budget but **never declares "done"** — only
-the gate does, so the supervisor stays thin and the intelligence stays in the agent.
+The supervisor's intelligent *last look* before a halt becomes final. Yokai classifies the miss and
+dispatches to **Amabie**, which runs the recovery Turn; yokai then re-verifies the **contract** on disk.
+Two modes, split by gate state: **repair** (gate green — commit a left-behind deliverable) and **triage**
+(tengu non-converged — read-only adjudication that may grant one more tengu run). Conservative by default;
+bounded by a **count cap** and optional **cost ceiling**; never declares "done" — only the gate does.
 _Avoid_: fix-agent (triage fixes nothing), retry (blind; recovery is targeted), self-heal, repair (one of its
-two modes, not the whole concept).
+two modes, not the whole concept), amabie-as-driver.
 
 **Theme**:
 The TUI's complete colour palette — **Ember** (night, the default) or **Iris** (day) — each
@@ -186,7 +186,7 @@ dark/light as theme names (say Ember / Iris)
   run different models; an **implementation harness** decides how many Turns to use and what feedback
   structure surrounds them. Switching one never implies switching either of the others.
 - **"Step"** — not a domain term, though it's natural to reach for ("which step is it on?"). The named
-  sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, tengu **iterations**. Say
+  sub-units of a phase are **acts** (Plan/Implement or Plan/Build/Seal) and, inside the Build act, tengu **iterations**. Say
   which one; never "step".
 - **"Turn" vs "Session"** — 1:1 in this driver, but distinct concepts. A **turn** is the unit of *work* (one
   prompt→stop exchange); a **session** is the ACP *container* it runs in (its `session_id`). Because every

@@ -15,9 +15,10 @@ disposable context windows. It ships as method + runtimes:
   under `.mugen/`.
 - **yokai** (driver): a thin fail-fast supervisor that runs a junji project's phases through a coding
   agent and verifies each on disk, never trusting the agent's self-report.
-- **oni**: the method-agnostic one-turn implementation harness.
-- **tengu**: the method-agnostic self-correction implementation harness.
-- **tori**: the shared ACP connector port used by yokai, oni, and tengu.
+- **oni**: the one-turn implementation harness (plus junji Plan/Implement turn prompts).
+- **tengu**: the self-correction implementation harness (plus Plan/Seal/coder/judge turn prompts).
+- **amabie**: the recovery harness (repair + triage).
+- **tori**: the shared ACP connector port used by yokai, oni, tengu, and amabie.
 
 ## Where things live
 
@@ -27,6 +28,7 @@ disposable context windows. It ships as method + runtimes:
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`docs/adr/`, 0001–0015).
   - `crates/oni/` — the `oni` one-turn harness (own binary + [`CONTEXT.md`](crates/oni/CONTEXT.md)).
   - `crates/tengu/` — the `tengu` self-correction loop (own binary + [`CONTEXT.md`](crates/tengu/CONTEXT.md)).
+  - `crates/amabie/` — the `amabie` recovery harness (own binary + [`CONTEXT.md`](crates/amabie/CONTEXT.md)).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
 - [`skills/junji/`](skills/junji/) — the exported **junji** skill: method spec (`SKILL.md`), method glossary
   ([`CONTEXT.md`](skills/junji/CONTEXT.md)), templates, `GUIDE.md`.
@@ -36,7 +38,7 @@ disposable context windows. It ships as method + runtimes:
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
   [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md), oni → [`crates/oni/CONTEXT.md`](crates/oni/CONTEXT.md), tengu →
-  [`crates/tengu/CONTEXT.md`](crates/tengu/CONTEXT.md).
+  [`crates/tengu/CONTEXT.md`](crates/tengu/CONTEXT.md), amabie → [`crates/amabie/CONTEXT.md`](crates/amabie/CONTEXT.md).
 
 ## Build, test, lint
 

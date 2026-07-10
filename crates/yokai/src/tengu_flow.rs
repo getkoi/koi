@@ -1,18 +1,17 @@
-//! The 3-act tengu flow (ADR-0006), driver side. The oni flow runs one agent
-//! turn per phase; with `flow: tengu`, `step_once` delegates the "produce work"
-//! middle to this module, which splits the junji `next` protocol across three
-//! acts (the contract check in `supervisor` is unchanged and stays the arbiter):
+//! The 3-act tengu flow (ADR-0006), driver side. With `flow: tengu`, `step_once`
+//! delegates the "produce work" middle to this module, which splits the junji
+//! `next` protocol across three acts (the contract check in `supervisor` is
+//! unchanged and stays the arbiter):
 //!
-//! - **Plan**  — an agent turn: HOW-WE-WORK steps 1–3 (load, research, write the
-//!   `phases/phase-NN-*.md` plan), then STOP before implementing.
+//! - **Plan**  — an agent turn via tengu's Plan prompt (HOW-WE-WORK steps 1–3).
 //! - **Build** — `tengu::run` converges the implementation against the gate
 //!   (authoritative) + the judge (advisory), guided by CONTEXT/HOW-WE-WORK. The
 //!   written phase plan is tengu's spec. `not-converged` ⇒ halt (skip Seal).
-//! - **Seal**  — an agent turn: HOW-WE-WORK steps 6–7 (compact the worklog, add the
-//!   phase Outcome, make the one commit).
+//! - **Seal**  — an agent turn via tengu's Seal prompt (HOW-WE-WORK steps 6–7).
 //!
-//! tengu writes only `FEEDBACK.md`; on convergence we delete it before Seal so it
-//! is not committed, and on a halt we leave it for the human.
+//! Turn prompts live in the tengu crate. tengu writes only `FEEDBACK.md`; on
+//! convergence we delete it before Seal so it is not committed, and on a halt we
+//! leave it for the human.
 
 use crate::config::{Flow, RunConfig, TenguConfig};
 use crate::domain::{Act, Phase};
@@ -194,19 +193,7 @@ async fn plan(
     tx: &UnboundedSender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
-    let gated = if cfg.allow_gated {
-        " 🔒 gated phases are pre-authorized for this run."
-    } else {
-        ""
-    };
-    let prompt = format!(
-        "Read {hww} and follow it through the PLANNING steps only (steps 1–3): load state, pick the first \
-         ⬜ pending phase, research it, and write its phase plan to `phases/phase-NN-<slug>.md` (per the \
-         phase-plan template) with a concrete \"Explicitly out\" scope list.\n\n\
-         Then STOP. Do NOT implement the phase, do NOT edit code, do NOT update WORKLOG.md, and do NOT \
-         commit — a separate implementation step runs next.{gated}",
-        hww = hww.display(),
-    );
+    let prompt = tengu::plan(&hww.display().to_string(), cfg.allow_gated);
     agent_turn(connector, cfg, prompt, tx).await
 }
 
@@ -218,19 +205,7 @@ async fn seal(
     tx: &UnboundedSender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
-    let prompt = format!(
-        "Phase {id} is implemented — the code changes are already in the working tree — and its \
-         verification gate passes. Finish the phase per {hww}, the COMPLETION steps (6–7):\n\
-         - Compact WORKLOG.md: mark phase {id} ✅ with a 1–2 line summary and update \"Carry-forward \
-         decisions\"; add an Outcome section to that phase's plan in `phases/`.\n\
-         - Make ONE conventional commit that includes EVERYTHING this phase produced — the implementation \
-         already in the working tree AND these worklog/plan edits. Stage it all (e.g. `git add -A`) so the \
-         deliverable is committed, never left untracked. Honor CONTEXT.md › Standing overrides (branch, \
-         push policy).\n\
-         Do not modify the implementation, and do not start the next phase.",
-        id = phase.id,
-        hww = hww.display(),
-    );
+    let prompt = tengu::seal(&phase.id, &hww.display().to_string());
     agent_turn(connector, cfg, prompt, tx).await
 }
 
@@ -377,11 +352,7 @@ async fn agent_turn(
 fn build_spec(plan_path: &Path) -> Result<String> {
     let plan = std::fs::read_to_string(plan_path)
         .with_context(|| format!("reading phase plan {}", plan_path.display()))?;
-    Ok(format!(
-        "Implement the phase specified below. Write only the code and tests needed to satisfy the plan and \
-         make the verification gate pass. Honor the plan's \"Explicitly out\" list as a hard scope boundary. \
-         Do NOT update WORKLOG.md and do NOT commit — a later step does those.\n\n{plan}"
-    ))
+    Ok(tengu::build_spec(&plan))
 }
 
 /// Find the `phases/phase-NN-*.md` the Plan act wrote for this phase, matching by

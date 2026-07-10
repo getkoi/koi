@@ -9,8 +9,9 @@ disposable context windows. It ships as:
   `npx skills add matheusps/mugen`.
 - **yokai** — the Rust driver CLI: a thin supervisor that runs a junji project's phases through a
   coding agent and verifies each one **on disk**, never trusting the agent's self-report. Optional
-  per-phase implementation harnesses: **oni** (one turn) and **tengu** (self-correction). Shared
-  ACP port crate: **tori**.
+  per-phase implementation harnesses: **oni** (Plan → Implement), **tengu** (self-correction),
+  and **amabie** (recovery). Shared ACP port crate: **tori**. Turn prompts live in each harness
+  under `crates/*/prompts/`.
 
 The rest of this README documents **yokai** (the driver).
 
@@ -32,15 +33,16 @@ main → Supervisor ──(SupervisorEvent)──▶ consumer (headless printer 
           ├── gate      run <wf>/gate.sh, exit 0 ⇒ pass            [agent-agnostic]
           ├── vcs       git HEAD before/after ⇒ commit proven      [agent-agnostic]
           ├── ledger    append RunRecord as JSONL                  [agent-agnostic]
-          └── flow
-                ├── oni     one Turn ───────────────────┐
-                └── tengu   Plan → Build loop → Seal ───┤
+          └── flow / recovery
+                ├── oni     Plan → Implement ───────────┐
+                ├── tengu   Plan → Build loop → Seal ───┤
+                └── amabie  repair | triage ────────────┤
                                                        └── tori::AgentConnector
                                                              └── native_acp (Rust ACP client)
 ```
 
 The connector is the only agent-aware code; it lives in its own `tori`
-workspace crate, shared by the supervisor, oni, and tengu
+workspace crate, shared by the supervisor, oni, tengu, and amabie
 ([ADR-0005](./crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md)). One
 implementation sits behind the trait — `native_acp`: the driver *is* the ACP
 client, via the `agent-client-protocol` crate
@@ -63,15 +65,17 @@ oracle). If it is absent, the gate fails closed.
 
 ## Implementation harnesses (`--flow oni|tengu`)
 
-The per-phase **flow** selects one of two independent, method-agnostic harnesses:
-`oni` executes exactly one agent turn and reports its operational summary; `tengu`
-runs a bounded self-correction loop. Neither declares a phase done — yokai always
-checks the contract afterward.
+The per-phase **flow** selects one of two independent harnesses. Neither declares a
+phase done — yokai always checks the contract afterward. Each harness owns its
+[turn prompts](./CONTEXT-MAP.md#turn-prompts).
 
-With
-`--flow tengu` — or `flow: tengu` in `config.yml`, which is the default a new
-project's `mugen init` writes — the supervisor runs a **3-act self-correction loop**
-per phase ([ADR-0006](./crates/yokai/docs/adr/0006-anubis-self-correction-harness.md)):
+- **`oni`** — Plan → Implement (two `oni::run` Turns). Fast path; no self-correction loop
+  ([ADR-0018](./crates/yokai/docs/adr/0018-oni-flow-plan-implement.md)).
+- **`tengu`** — Plan → Build → Seal. Build is the self-correction loop
+  ([ADR-0006](./crates/yokai/docs/adr/0006-anubis-self-correction-harness.md)).
+
+With `--flow tengu` — or `flow: tengu` in `config.yml`, which is the default a new
+project's `mugen init` writes — the supervisor runs the 3-act loop per phase:
 
 - **Plan** — the agent writes the phase plan (`phases/phase-NN-*.md`) and stops
   before implementing.
@@ -83,29 +87,28 @@ per phase ([ADR-0006](./crates/yokai/docs/adr/0006-anubis-self-correction-harnes
 - **Seal** — the agent compacts the worklog and makes the one commit.
 
 `not-converged` halts before Seal; the on-disk contract check is unchanged and
-stays the arbiter. tengu is a standalone workspace crate
-([ADR-0005](./crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md)) and ships
-its own `tengu` binary you can run on **any** repo, junji method or not:
+stays the arbiter. tengu ships its own binary for any repo:
 
 ```bash
 tengu run --repo . --spec task.md --sensor 'bash scripts/golden.sh' --judge --max-iters 3
 ```
 
 The no-config fallback is `oni`; the old `single-turn` spelling is intentionally
-rejected. Oni also runs standalone on any repo, where a successful exit means the
-single agent turn completed — not that the implementation is correct:
+rejected. Oni's CLI still runs one opaque `--spec` Turn (the Plan/Implement prompts
+are for yokai):
 
 ```bash
 oni run --repo . --spec task.md
 ```
 
-## Recovery (a last look before halt)
+## Recovery (Amabie)
 
 A *remediable* post-phase halt can be resolved by **one bounded, re-verified agent
 turn** instead of stopping for a human
-([ADR-0010](./crates/yokai/docs/adr/0010-recovery-last-look-before-halt.md)). Recovery is
-supervisor-level, orthogonal to the flow, and never relaxes the contract — it may
-extend budget, but **only the gate + git say "done."** Two modes, by gate state:
+([ADR-0010](./crates/yokai/docs/adr/0010-recovery-last-look-before-halt.md),
+[ADR-0017](./crates/yokai/docs/adr/0017-amabie-recovery-harness.md)). Yokai classifies;
+**amabie** runs the recovery Turn. Never relaxes the contract — only the gate + git
+say "done." Two modes, by gate state:
 
 - **repair** (on by default) — gate **green**, deliverable left uncommitted (marked
   `✅` with no commit, or a dirty tree): a scoped turn commits it (a new commit,
@@ -129,6 +132,11 @@ recovery:
 ```
 
 `recovery.repair: false` restores the old unconditional halt.
+
+```bash
+amabie run --mode repair --phase P0 --dirty leftover.txt
+amabie run --mode triage --phase P0 --feedback .mugen/FEEDBACK.md
+```
 
 ## Install
 

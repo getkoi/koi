@@ -2,9 +2,9 @@
 
 **mugen** is a multi-context repository. The product ships the **junji** method (exported skill) plus
 runtime components that can drive it: **mugen** (setup CLI), **yokai** (the fail-fast driver), the
-method-agnostic **oni** (one-turn) and **tengu** (self-correction) implementation harnesses, a shared
-**tori** crate (the ACP connector port), and a marketing **site**. Each context below keeps its own
-ubiquitous language; this map ties them together.
+implementation harnesses **oni**, **tengu**, and **amabie**, a shared **tori** crate (the ACP
+connector port), and a marketing **site**. Each context below keeps its own ubiquitous language; this
+map ties them together.
 
 > Start here for terminology, then open the glossary for the context you're working in.
 
@@ -15,18 +15,33 @@ ubiquitous language; this map ties them together.
   folder, never in the skill.
 - [Driver (yokai)](./crates/yokai/CONTEXT.md) — the Rust supervisor application that runs a junji
   project unattended: it reads the working folder, runs phases through a coding agent, and verifies each
-  against an objective gate.
-- [Oni](./crates/oni/CONTEXT.md) — the method-agnostic one-turn implementation harness: it gives an
-  agent one opaque task and returns the Turn summary without claiming correctness.
-- [Tengu](./crates/tengu/CONTEXT.md) — the method-agnostic self-correction harness (loop, sensors, the
-  judge, verdict) the driver can run as one per-phase flow.
+  against an objective gate. Yokai embeds **no** turn-prompt strings.
+- [Oni](./crates/oni/CONTEXT.md) — the one-turn implementation harness (opaque task → one Turn) plus
+  junji-oriented Plan/Implement turn prompts for the driver's oni flow.
+- [Tengu](./crates/tengu/CONTEXT.md) — the self-correction harness (loop, sensors, judge, verdict) plus
+  Plan/Seal/build-spec/coder/judge turn prompts for the driver's tengu flow.
+- [Amabie](./crates/amabie/CONTEXT.md) — the recovery harness (repair + triage turns, prompts, note
+  helpers). Yokai classifies whether to call it.
 - **tori** (shared kernel; glossary role: **Connector**) — [`crates/tori/`](./crates/tori/), the
-  agent-facing ACP port shared by yokai, oni, and tengu. Its vocabulary (Connector, Turn, Session, ACP
-  adapter, Agent, Model, Effort, Progress event) is defined in the **Driver** glossary and shared from
-  there — it is not duplicated into a separate file.
+  agent-facing ACP port shared by yokai, oni, tengu, and amabie. Its vocabulary (Connector, Turn,
+  Session, ACP adapter, Agent, Model, Effort, Progress event) is defined in the **Driver** glossary and
+  shared from there — it is not duplicated into a separate file.
 - **Site** (supporting, no glossary) — [`site/`](./site/), the Astro marketing page for **mugen** plus
   the `/docs` reading room that renders in-repo guides. Its language is product and brand, defined in
   [`PRODUCT.md`](./PRODUCT.md) and [`DESIGN.md`](./DESIGN.md), not a domain glossary.
+
+## Turn prompts
+
+Each harness owns its markdown turn prompts (not skills, not subagents). Yokai only orchestrates.
+
+| Role | Path |
+|------|------|
+| Oni Plan / Implement | [`crates/oni/prompts/`](./crates/oni/prompts/) |
+| Tengu Plan / Seal / build-spec / coder / judge | [`crates/tengu/prompts/`](./crates/tengu/prompts/) |
+| Amabie repair / triage | [`crates/amabie/prompts/`](./crates/amabie/prompts/) |
+
+Oni Plan and tengu Plan are **separate copies** (may diverge). Integration is in-process `harness::run`
+over **tori** — there is no `yokai-sdk` crate.
 
 ## Relationships
 
@@ -34,10 +49,12 @@ ubiquitous language; this map ties them together.
   `CONTEXT.md`, `HOW-WE-WORK.md`, `WORKLOG.md`, `gate.sh`, `phases/`); yokai reads and verifies it.
   yokai is a concrete implementation of the method's *autonomous driver*.
 - **Driver → Oni / Tengu**: yokai selects one implementation harness per-phase through `flow:
-  oni | tengu`. Oni executes the whole phase as one turn; the tengu flow wraps its Build act with
-  Plan and Seal. Both are method-agnostic, and neither replaces the driver's **contract**.
-- **Driver / Oni / Tengu ↔ tori**: all three reach coding agents through the same `tori` port
-  (the shared kernel), one **turn** at a time.
+  oni | tengu`. The **oni flow** is Plan → Implement (two `oni::run` Turns). The **tengu flow** is
+  Plan → Build → Seal. Neither replaces the driver's **contract**.
+- **Driver → Amabie**: on a classified contract miss, yokai may dispatch repair or triage to Amabie;
+  yokai still re-checks the contract and owns tengu re-entry on a triage grant.
+- **Driver / Oni / Tengu / Amabie ↔ tori**: all reach coding agents through the same `tori` port,
+  one **turn** at a time.
 - **Site → Method + Driver**: the site markets **mugen** (product) and publishes written guides under
   `/docs` (markdown remains the source of truth); it consumes the product/brand language only, not
   the domain glossaries.
@@ -58,6 +75,7 @@ decisions under the context they belong to:
 
 - [`docs/adr/`](./docs/adr/) — **system-wide** ADRs: the shared skill + driver on-disk convention (where
   the `.mugen/` working folder lives).
-- [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs (0001–0015), including
-  the yokai/tengu/tori rebrand (ADR-0012), the project name **mugen** (ADR-0013), the oni/tengu
-  implementation-harness split (ADR-0014), and the `mugen` setup / fail-fast `yokai` split (ADR-0015).
+- [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs, including the
+  yokai/tengu/tori rebrand (ADR-0012), the project name **mugen** (ADR-0013), the oni/tengu
+  implementation-harness split (ADR-0014), the `mugen` setup / fail-fast `yokai` split (ADR-0015),
+  harness-owned turn prompts (ADR-0016), Amabie (ADR-0017), and oni-flow Plan→Implement (ADR-0018).

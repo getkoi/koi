@@ -13,7 +13,6 @@
 //! injection (P4) is still a stub.
 
 use anyhow::Result;
-use std::path::Path;
 use std::path::PathBuf;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
@@ -21,11 +20,13 @@ use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSumma
 mod feedback;
 mod guide;
 mod judge;
+mod prompts;
 mod sensor;
 mod verdict;
 
 pub use guide::Guide;
 pub use judge::{Finding, Judge, JudgeReport, Severity};
+pub use prompts::{build_spec, coder, judge as judge_prompt, plan, seal};
 pub use sensor::{ComputationalSensor, SensorOutcome};
 pub use verdict::{Budget, Verdict};
 
@@ -132,7 +133,7 @@ pub async fn run(
 
         // Coder turn — a fresh agent that rehydrates from the tree + spec +
         // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
-        let prompt = build_coder_prompt(&req.spec, &feedback_abs, &req.guides);
+        let prompt = prompts::coder(&req.spec, &feedback_abs, &req.guides);
         let coder = TurnRequest {
             repo: req.repo.clone(),
             agent: req.agent.clone(),
@@ -247,7 +248,7 @@ async fn run_judge(
         agent: req.agent.clone(),
         model: judge.model.clone().or_else(|| req.model.clone()),
         effort: req.effort.clone(),
-        prompt: judge::judge_prompt(&req.spec),
+        prompt: prompts::judge(&req.spec),
         permission: PermissionMode::ApproveReads,
     };
     let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
@@ -290,36 +291,11 @@ fn add_tokens(acc: &mut Option<u64>, v: Option<u64>) {
     }
 }
 
-/// The coder prompt: guides (feedforward) first, then the spec, then a pointer to
-/// the feedback thread, and the two invariants tengu enforces by instruction (it
-/// commits nothing; it is the sole writer of FEEDBACK.md).
-fn build_coder_prompt(spec: &str, feedback_abs: &Path, guides: &[Guide]) -> String {
-    let guides_block = guide::render(guides);
-    let guides_block = if guides_block.is_empty() {
-        String::new()
-    } else {
-        format!("{guides_block}\n")
-    };
-    format!(
-        "You are converging a working tree to pass a set of automated checks.\n\n\
-         {guides_block}\
-         ## Task\n{spec}\n\n\
-         ## Feedback from previous attempts\n\
-         A feedback file is maintained at {fb}. Read it FIRST: it lists the checks \
-         that failed on earlier attempts, with their output — address every \
-         unresolved item on this attempt. If it lists no iterations, this is the \
-         first attempt.\n\n\
-         Make the necessary code changes now. Do NOT git commit. Do NOT edit the \
-         feedback file.",
-        spec = spec.trim(),
-        fb = feedback_abs.display(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use async_trait::async_trait;
+    use std::path::Path;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
     use tokio::task::JoinHandle;
@@ -620,7 +596,7 @@ mod tests {
 
     #[test]
     fn prompt_carries_spec_and_guards() {
-        let p = build_coder_prompt("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &[]);
+        let p = prompts::coder("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &[]);
         assert!(p.contains("SPECTEXT"));
         assert!(p.contains("FEEDBACK.md"));
         assert!(p.contains("Do NOT git commit"));
@@ -629,7 +605,7 @@ mod tests {
     #[test]
     fn prompt_prepends_guides_before_the_spec() {
         let guides = vec![Guide::Inline("use snake_case".into())];
-        let p = build_coder_prompt("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &guides);
+        let p = prompts::coder("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &guides);
         assert!(p.contains("use snake_case"));
         // Feedforward: guides land ahead of the task.
         assert!(p.find("use snake_case").unwrap() < p.find("SPECTEXT").unwrap());

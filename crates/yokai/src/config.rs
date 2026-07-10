@@ -141,37 +141,6 @@ impl RunConfig {
     pub fn feedback_path(&self) -> PathBuf {
         self.working_folder.join("FEEDBACK.md")
     }
-
-    /// The prompt handed to the agent for "do the next task". Uses an absolute
-    /// path because the agent runs with `cwd = repo`, which may differ from the
-    /// driver's own working directory. When `allow_gated` is set (bare `yokai`),
-    /// it also tells the agent that 🔒 phases are pre-authorized for this run —
-    /// otherwise the agent's own protocol (HOW-WE-WORK.md says "stop at a gated
-    /// phase") would refuse the very phase the driver just chose to proceed through.
-    ///
-    /// The prompt also forbids batching phases or consolidating the working folder
-    /// in this turn: the driver loops one phase at a time and never auto-runs
-    /// consolidate (ADR-0004); an agent that collapses the working folder mid-run
-    /// leaves the next step unable to read `WORKLOG.md`.
-    pub fn next_task_prompt(&self) -> String {
-        let p = self.how_we_work_path();
-        let abs = std::fs::canonicalize(&p).unwrap_or(p);
-        let wf = self.working_folder.display();
-        let mut prompt = format!(
-            "Read {} and do the next task. Execute exactly one pending phase \
-             (the first ⬜ in WORKLOG.md). After that phase's compact + commit, STOP. \
-             Do not start another phase in this turn. Do not run `/junji consolidate`, \
-             `git rm -r {wf}/`, or otherwise delete `{wf}/`.",
-            abs.display()
-        );
-        if self.allow_gated {
-            prompt.push_str(
-                " 🔒 gated phases are pre-authorized for this run — proceed through the next phase \
-                 even if it is gated, instead of stopping to ask a human.",
-            );
-        }
-        prompt
-    }
 }
 
 /// The per-phase implementation strategy (CONTEXT glossary: *Flow*). Selected per
@@ -360,61 +329,6 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn cfg(allow_gated: bool) -> RunConfig {
-        RunConfig {
-            repo: PathBuf::from("."),
-            working_folder: PathBuf::from(DEFAULT_WORKING_FOLDER),
-            agent: "claude".into(),
-            model: None,
-            effort: None,
-            allow_gated,
-            run_once: false,
-            permission: PermissionMode::ApproveAll,
-            flow: Flow::Oni,
-            tengu: None,
-            recovery: RecoveryConfig::default(),
-            max_cost: None,
-            max_tokens: None,
-            theme: None,
-        }
-    }
-
-    #[test]
-    fn prompt_authorizes_gated_only_when_allowed() {
-        assert!(!cfg(false).next_task_prompt().contains("pre-authorized"));
-        let p = cfg(true).next_task_prompt();
-        assert!(p.contains("do the next task"));
-        assert!(p.contains("pre-authorized"));
-    }
-
-    #[test]
-    fn prompt_forbids_batching_phases_and_consolidate() {
-        let p = cfg(false).next_task_prompt();
-        assert!(p.contains("do the next task"));
-        assert!(p.contains("exactly one pending phase"));
-        assert!(p.contains("Do not start another phase"));
-        assert!(p.contains("Do not run `/junji consolidate`"));
-        assert!(p.contains(&format!("delete `{DEFAULT_WORKING_FOLDER}/`")));
-    }
-
-    #[test]
-    fn project_config_rejects_removed_single_turn_flow() {
-        let parsed = serde_yaml::from_str::<ProjectConfig>("flow: single-turn\n");
-
-        assert!(parsed.is_err());
-    }
-
-    #[test]
-    fn resolve_falls_back_to_oni_without_config() {
-        let dir = tempfile::tempdir().unwrap();
-
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-
-        assert_eq!(cfg.flow, Flow::Oni);
-    }
-
-    // --- The `recovery:` config block (ADR-0010) ---
-
     fn overrides_in(working_folder: PathBuf) -> Overrides {
         Overrides {
             repo: PathBuf::from("."),
@@ -431,6 +345,22 @@ mod tests {
             max_tokens: None,
             theme: None,
         }
+    }
+
+    #[test]
+    fn project_config_rejects_removed_single_turn_flow() {
+        let parsed = serde_yaml::from_str::<ProjectConfig>("flow: single-turn\n");
+
+        assert!(parsed.is_err());
+    }
+
+    #[test]
+    fn resolve_falls_back_to_oni_without_config() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+
+        assert_eq!(cfg.flow, Flow::Oni);
     }
 
     #[test]

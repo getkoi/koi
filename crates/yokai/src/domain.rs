@@ -13,13 +13,14 @@ pub enum PhaseStatus {
     Done,
 }
 
-/// One of the three acts a phase runs as under the `tengu` flow (ADR-0006): Plan
-/// (write the phase plan), Build (the tengu loop converges the implementation),
-/// Seal (compact the worklog + make the one commit). An act sits between a phase
-/// and a turn; the `oni` flow has no acts. See `CONTEXT.md` › Act.
+/// One of the acts a phase runs as under a flow: **Plan** / **Implement** (oni),
+/// or **Plan** / **Build** / **Seal** (tengu). An act sits between a phase and a
+/// turn. See `CONTEXT.md` › Act.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Act {
     Plan,
+    /// Oni flow only — implement through compact + commit (HOW-WE-WORK 4–7).
+    Implement,
     Build,
     Seal,
 }
@@ -29,6 +30,7 @@ impl Act {
     pub fn label(self) -> &'static str {
         match self {
             Act::Plan => "PLAN",
+            Act::Implement => "IMPLEMENT",
             Act::Build => "BUILD",
             Act::Seal => "SEAL",
         }
@@ -143,14 +145,15 @@ pub struct SessionRecord {
     /// Implementation flow that spawned this session. Absent on pre-ADR-0014 rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flow: Option<Flow>,
-    /// The tengu act this turn belonged to; `None` for the oni flow.
+    /// The tengu/oni act this turn belonged to; `None` for legacy rows.
     #[serde(default)]
     pub act: Option<Act>,
     /// Build iteration (1-based); `None` outside the Build act.
     #[serde(default)]
     pub iter: Option<u32>,
-    /// Role within a Build iteration — `coder` or `judge`; `None` for Plan / Seal /
-    /// oni. A free string so the domain stays decoupled from tengu internals.
+    /// Role within a Build iteration — `coder` or `judge`; `None` for Plan /
+    /// Implement / Seal / recovery. A free string so the domain stays decoupled
+    /// from harness internals.
     #[serde(default)]
     pub role: Option<String>,
     pub agent: String,
@@ -173,13 +176,14 @@ pub struct SessionRecord {
 }
 
 impl SessionRecord {
-    /// Human label for the harness and turn within its phase: `Oni`,
-    /// `Tengu · Plan`, `Tengu · Build · iter 2 · judge`, or `Tengu · Seal`.
+    /// Human label for the harness and turn within its phase: `Oni · Plan`,
+    /// `Oni · Implement`, `Tengu · Plan`, `Tengu · Build · iter 2 · judge`, etc.
     /// Legacy records without flow attribution retain their old labels.
     pub fn turn_label(&self) -> String {
         let turn = match self.act {
             None => String::new(),
             Some(Act::Plan) => "Plan".to_string(),
+            Some(Act::Implement) => "Implement".to_string(),
             Some(Act::Seal) => "Seal".to_string(),
             Some(Act::Build) => {
                 let mut s = "Build".to_string();

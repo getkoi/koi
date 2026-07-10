@@ -11,6 +11,8 @@ use anyhow::Result;
 use tokio::sync::mpsc::UnboundedSender;
 use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 
+pub mod prompts;
+
 /// Everything Oni needs to execute one implementation turn.
 #[derive(Debug, Clone)]
 pub struct RunRequest {

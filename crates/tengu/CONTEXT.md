@@ -61,6 +61,12 @@ either a file **reference** ("read these first") or a short **inline** imperativ
 for the run. The counterpart to feedback: a guide steers before, the feedback thread corrects after.
 _Avoid_: rule, sensor (a sensor checks after), prompt, instruction.
 
+**Turn prompt**:
+Markdown-shaped string tengu builds for a Turn — Plan/Seal/build-spec (junji-oriented helpers) and
+coder/judge (method-agnostic loop). Lives in `crates/tengu/prompts/`. Distinct from a **Guide**
+(feedforward content) and a **Spec** (task body).
+_Avoid_: skill, subagent, system prompt, guide.
+
 **Feedback thread** (`FEEDBACK.md`):
 The on-disk, append-only record of sensor and judge findings. Tengu is its **sole writer**; the coder reads
 it on the next iteration. The durable channel that carries correction context across fresh, memoryless agent
