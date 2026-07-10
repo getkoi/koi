@@ -1,6 +1,6 @@
-<!-- SEED: direction locked from a reference image + junji's existing brand tokens. Re-run /impeccable document once the landing page has real CSS to capture the final tokens and generate the .impeccable/design.json sidecar (components, tonal ramps, motion tokens). -->
+<!-- SEED: direction locked from a reference image + mugen's existing brand tokens. Re-run /impeccable document once the landing page has real CSS to capture the final tokens and generate the .impeccable/design.json sidecar (components, tonal ramps, motion tokens). -->
 ---
-name: junji
+name: mugen
 description: A dual-hour Japanese pixel-art world — The Sentinel — for a verification-obsessed engineering framework. Ember night and Iris day share one guardian; heat is the scarce light.
 colors:
   heat-ember: "#FF5C46"
@@ -51,13 +51,13 @@ typography:
     letterSpacing: "0.02em"
 ---
 
-# Design System: junji
+# Design System: mugen
 
 ## 1. Overview
 
 **Creative North Star: "The Sentinel"**
 
-junji is rendered as a hand-crafted Japanese pixel-art world — the domain of a masked iron
+mugen is rendered as a hand-crafted Japanese pixel-art world — the domain of a masked iron
 guardian whose eyes never stop watching. The guardian is the gate: it verifies relentlessly and
 trusts nothing it hasn't weighed itself. This is the visual argument for the product's thesis —
 *never trust the self-report; verify on disk.*
@@ -165,7 +165,7 @@ overused Inter/Geist/Grotesk defaults. Do not add a fourth family.
 
 ### Hierarchy
 - **Display** (DotGothic16 400, `clamp(2.2rem, 6vw, 4.5rem)`, line-height 1.05): Hero headline, the
-  wordmark `junji` / 順次, section-opening statements. Pixel-native — keep letter-spacing at `normal`
+  wordmark `mugen` (順次 is method-only, for junji), section-opening statements. Pixel-native — keep letter-spacing at `normal`
   or positive; never tighten (pixel glyphs touch and smear when tracked in).
 - **Headline** (Zen Kaku Gothic New 700, `clamp(1.5rem, 3vw, 2.25rem)`, 1.15, -0.02em): Section headings below the hero.
 - **Title** (Zen Kaku Gothic New 700, ~1.125rem, 1.3): Card titles, sub-section labels, feature names.
@@ -178,7 +178,7 @@ overused Inter/Geist/Grotesk defaults. Do not add a fourth family.
 Kaku Gothic New) at ≥16px — never a bitmap face at reading size, no matter how on-theme. Atmosphere
 lives in the pixel display; clarity lives in the paragraph.
 
-**The Kanji-as-Signature Rule.** 順次 (junji) and mythic glyphs (天 for tengu) are rendered in the pixel
+**The Kanji-as-Signature Rule.** Product wordmark is `mugen`. 順次 (junji, the method) and mythic glyphs (天 for tengu) are rendered in the pixel
 display face as brand punctuation — sparingly, as a mark, never as decoration sprinkled through a section.
 
 ## 4. Elevation
@@ -212,13 +212,13 @@ borders, monospace verb chips, pixel-scene hero with The Sentinel (inlined SVG s
 ### Do:
 - **Do** treat **heat** as the only glow (The One Fire Rule, ≤8% of a fold) — ember at night, iris by day.
 - **Do** keep Iris hour on a cool near-white canvas; put warmth in ink and craft, never cream body bg.
-- **Do** render display type and the wordmark 順次 in the pixel face (DotGothic16), and keep **all body
+- **Do** render display type and the product wordmark `mugen` in the pixel face (DotGothic16); reserve 順次 for method contexts; keep **all body
   copy in Zen Kaku Gothic New at ≥16px** with ≥4.5:1 contrast in both hours.
 - **Do** convey depth with tonal layering + the Heat Bloom, never with soft gray drop-shadows.
 - **Do** align art to a consistent pixel grid; scale sprites by integer factors with
   `image-rendering: pixelate`.
 - **Do** keep motion ambient and characterful with a `prefers-reduced-motion: reduce` fallback.
-- **Do** reserve **jade**/**amber** exclusively for depicting junji's real mechanics.
+- **Do** reserve **jade**/**amber** exclusively for depicting the method's real mechanics.
 - **Do** demonstrate the mechanics instead of headlining the word "trustworthy."
 - **Do** respect `prefers-color-scheme`, persist an explicit toggle, and avoid FOUC.
 

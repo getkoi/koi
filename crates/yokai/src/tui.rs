@@ -1,11 +1,11 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
-//! On startup the **Ember Sentinel** — junji's armored-samurai mascot ([`mascot`]) —
+//! On startup the **Ember Sentinel** — mugen's armored-samurai mascot ([`mascot`]) —
 //! coalesces out of the void as a title card, holds for a beat, then dissolves into
 //! the cockpit as it materializes in (any key skips it). It's the one purely-brand
 //! flourish; the cockpit itself stays a calm, read-only instrument.
 //!
-//! Layout: header (junji · agent · model · cost · status) · a live context-window
+//! Layout: header (yokai · agent · model · cost · status) · a live context-window
 //! gauge strip · phases | agent stream · footer. The agent pane
 //! is **attributed** (ADR-0008): every line is tied to its
 //! phase → act → iteration context by a colour-keyed left rail, act/phase banners

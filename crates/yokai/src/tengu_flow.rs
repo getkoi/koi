@@ -1,4 +1,4 @@
-//! The opt-in 3-act flow (ADR-0006), driver side. Default junji runs one agent
+//! The opt-in 3-act flow (ADR-0006), driver side. Default yokai runs one agent
 //! turn per phase; with `flow: tengu`, `step_once` delegates the "produce work"
 //! middle to this module, which splits the junji `next` protocol across three
 //! acts (the contract check in `supervisor` is unchanged and stays the arbiter):

@@ -1,6 +1,6 @@
 # Rebrand: yokai, tengu, tori
 
-The product and method stay **junji** (skill, `.junji/` working folder, brand). The Rust runtime
+The method stays **junji** (product later named **mugen**, ADR-0013) (skill, `.junji/` working folder, brand). The Rust runtime
 components were renamed so method and driver are no longer the same word: the driver CLI is
 **yokai**, the self-correction harness is **tengu** (formerly anubis), and the shared ACP port crate
 is **tori** (formerly acp-connector). Glossary role words (Driver, Connector, Flow, etc.) stay English;

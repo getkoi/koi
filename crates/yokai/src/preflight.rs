@@ -111,7 +111,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::fail(
             "working folder",
             format!(
-                "{} not found — create it with `junji init`, then scaffold with `/junji begin`",
+                "{} not found — create it with `yokai init`, then scaffold with `/junji begin`",
                 cfg.working_folder.display()
             ),
         ));
@@ -135,7 +135,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::warn(
             "config",
             format!(
-                "{} not found — `junji init` writes it; built-in defaults apply (agent={})",
+                "{} not found — `yokai init` writes it; built-in defaults apply (agent={})",
                 cfg_path.display(),
                 cfg.agent
             ),

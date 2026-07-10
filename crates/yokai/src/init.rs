@@ -451,7 +451,7 @@ fn render_config_yml(r: &Resolved) -> String {
     };
     format!(
         "# .junji/config.yml — how the junji driver runs this project (ADR-0007).
-# Written by `junji init`; read by `junji run` / `junji doctor`.
+# Written by `yokai init`; read by `yokai run` / `yokai doctor`.
 # Precedence: CLI flag > this file > built-in default.
 # Per-run choices (--once, --headless, --allow-gated) are NOT here — they are
 # launch flags, never persisted.
@@ -509,7 +509,7 @@ const GITIGNORE_MARKER: &str = "# --- junji: coding-agent & tool droppings ---";
 /// supervisor's dirty-check excludes them, and they must stay *tracked* so
 /// `consolidate`'s `git rm -r .junji/` removes them.
 const GITIGNORE_BLOCK: &str = "# --- junji: coding-agent & tool droppings ---
-# Written by `junji init`. These dirty the tree but are never part of a phase's
+# Written by `yokai init`. These dirty the tree but are never part of a phase's
 # deliverable; leaving them tripped junji's post-phase clean-tree check. Edit freely.
 .cursor/
 .DS_Store

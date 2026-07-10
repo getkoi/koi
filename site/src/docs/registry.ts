@@ -11,15 +11,15 @@ export interface DocEntry {
   repoPath: string;
 }
 
-export const GH_BLOB = "https://github.com/matheusps/junji/blob/main";
+export const GH_BLOB = "https://github.com/matheusps/mugen/blob/main";
 
 export const DOCS: readonly DocEntry[] = [
   {
     slug: "usage",
-    title: "Using junji",
+    title: "Using mugen",
     navLabel: "Usage",
     description:
-      "Install the driver, log the agent in, point it at a junji project, and run.",
+      "Install yokai, log the agent in, point it at a junji working folder, and run.",
     repoPath: "docs/USAGE.md",
   },
   {

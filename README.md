@@ -1,17 +1,15 @@
-# junji
+# mugen
 
-**junji** drives long, multi-session engineering projects across disposable context windows. It
-comes in two halves:
+**mugen** is the project: a framework for driving long, multi-session engineering projects across
+disposable context windows. It ships as:
 
-- **The method** — the agent skill in [`skills/junji/SKILL.md`](skills/junji/SKILL.md) (with an
+- **junji** — the method skill in [`skills/junji/SKILL.md`](skills/junji/SKILL.md) (with an
   illustrated [GUIDE](skills/junji/GUIDE.md)) that teaches a coding agent to run a big effort from an
-  on-disk working folder (`.junji/`) as durable memory. It is the one skill this repo exports —
-  install it into your agent with `npx skills add matheusps/junji`.
-- **The driver (`yokai`)** — the Rust CLI in this repo: a thin supervisor that runs a junji project's
-  phases through a coding agent and verifies each one **on disk**, never trusting the agent's
-  self-report. It is the runnable implementation of junji's
-  [autonomous driver](skills/junji/references/autonomous-driver.md). Optional per-phase flow:
-  **tengu** (self-correction). Shared ACP port crate: **tori**.
+  on-disk working folder (`.junji/`) as durable memory. Install it with
+  `npx skills add matheusps/mugen`.
+- **yokai** — the Rust driver CLI: a thin supervisor that runs a junji project's phases through a
+  coding agent and verifies each one **on disk**, never trusting the agent's self-report. Optional
+  per-phase flow: **tengu** (self-correction). Shared ACP port crate: **tori**.
 
 The rest of this README documents **yokai** (the driver).
 
@@ -78,7 +76,7 @@ per phase ([ADR-0006](./crates/yokai/docs/adr/0006-anubis-self-correction-harnes
 `not-converged` halts before Seal; the on-disk contract check is unchanged and
 stays the arbiter. tengu is a standalone workspace crate
 ([ADR-0005](./crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md)) and ships
-its own `tengu` binary you can run on **any** repo, junji or not:
+its own `tengu` binary you can run on **any** repo, junji method or not:
 
 ```bash
 tengu run --repo . --spec task.md --sensor 'bash scripts/golden.sh' --judge --max-iters 3
@@ -128,134 +126,47 @@ Then call `yokai` from anywhere. Re-run `./install.sh` to upgrade;
 `cargo uninstall yokai` to remove. Prefer a system dir? `cargo build --release &&
 sudo install -m 0755 target/release/yokai /usr/local/bin/`.
 
-## Usage
-
 Post-install, run `yokai` from your repo root (where `.junji/` lives) — it defaults the working
-folder to `.junji/` and the repo to the current directory, so the common case takes **no flags**.
-See **[`docs/USAGE.md`](./docs/USAGE.md)** for the full guide — install, **logging in**, project
-layout, the gate, the ledger, and troubleshooting. The short version:
+folder to `./.junji` and the repo to `.`. Developing the driver itself? Swap `yokai` for
+`cargo run -p yokai --` from the repo root — it defaults the same way.
+
+For the method skill (separate from the CLI):
 
 ```bash
-# new project? a config wizard — writes .junji/config.yml (+ a CONTEXT stub), then run /junji begin
-yokai init                  # add --yes (or run with no TTY) to take defaults non-interactively
-
-# preflight: tools · git · working folder · gate · auth (add --probe for a live auth check)
-yokai doctor
-
-# TUI (default): a live cockpit — phases · recent runs · an agent stream attributed
-# by phase → act → iteration (ADR-0008), with purposeful motion
-yokai run
-
-# run a single phase, then exit (instead of looping to a halt)
-yokai run --once
-
-# proceed through 🔒 gated phases too (the up-front go-ahead for an unattended run)
-yokai run --allow-gated
-
-# headless: stream plain text instead of the TUI (CI / logging)
-yokai run --headless
-
-# the tengu flow: 3-act self-correction per phase (Plan → Build[tengu] → Seal) — see "The tengu flow"
-yokai run --flow tengu
+npx skills add matheusps/mugen
 ```
 
-Developing the driver itself? Swap `yokai` for `cargo run -p yokai --` from the repo root — it
-defaults the working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p yokai -- run`.
+## Quick start
 
-**TUI keys:** `[w]` window switch — cycle the body between the cockpit and a **sessions**
-view (every session a phase spawned — Plan/Build/Seal turns — grouped under the phase, each with its own
-context bar) · `[t]` theme — cycle the palette (dark ↔ light;
-the frame cross-fades smoothly) · `[x]` abort the in-flight phase and halt ·
-`[q]`/`Esc` quit — escape hatches and reframes, no pacing. The driver runs every phase start to finish
-until a halt condition (a 🔒 gated phase without `--allow-gated` · a stall · a red gate ·
-done); `--once` stops after a single phase.
-
-**Permissions:** the agent runs `--approve-all` by default (unattended autonomy).
-Restrict it with `--permission approve-reads|deny-all`. (Fine-grained per-tool
-policy is a future native feature — see
-[ADR-0003](./crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md).)
-
-**Agents:** `--agent claude` (default) or `--agent cursor`. The connector speaks
-ACP directly in-process; codex/gemini need a native adapter recipe added first
-([ADR-0003](./crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md)).
-
-**Model:** `--model <id>` picks the LLM the agent runs — an opaque id (e.g.
-`opus`); omit it for the agent's default. The model the session actually runs
-shows in the TUI header (`agent · model`) and in every ledger line. A `--model`
-the agent doesn't offer **halts the phase before spending a turn**, listing what
-it does offer. The driver keeps no model list — the id passes straight through.
-`yokai init` goes one better: it asks the agent for its real model menu (opening a
-no-cost session) and lets you pick one — each shown with the context window it
-exposes — instead of guessing the id.
-
-**Effort:** `--effort <level>` sets the agent's reasoning level — opaque and
-agent-supplied just like `--model` (it's ACP's `ThoughtLevel` config option); a level
-the agent doesn't offer halts the phase before spending a turn. Omit for the agent's
-default.
-
-**Flow:** `--flow single-turn|tengu` picks the per-phase implementation strategy
-(see "The tengu flow"). Omit to use `config.yml`; with no config the fallback is
-`single-turn`.
-
-**Config (`config.yml`):** `yokai init` writes `.junji/config.yml` (`agent`, `model`,
-`effort`, `flow`, `permission`) and, for the tengu flow, `.junji/tengu.yml`
-(`max_iters`, `judge`, `judge_model`, `guides`). An optional `recovery:` block
-(`repair`, `triage`, `model`, `max_grants` — see "Recovery") tunes the last-look
-behavior. `run` and `doctor` read them; precedence is **flag > `config.yml` >
-built-in default**. Per-run choices (`--once`, `--headless`, `--allow-gated`,
-`--max-cost`, `--max-tokens`) are flags only, never persisted
-([ADR-0007](./crates/yokai/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)).
-
-**Logging in:** there's no separate driver login — the driver drives an *agent*,
-so you log the agent in and the connector reuses it (`claude auth login`, or
-`ANTHROPIC_API_KEY`). Verify end-to-end with `cargo run -p yokai -- doctor … --probe`.
-
-The connector drives the agent's own ACP adapter (Claude via the
-`@agentclientprotocol/claude-agent-acp` npm package — needs Node; Cursor via its
-native `cursor-agent acp` — no extra install). You need a git repo with a junji
-working folder; `doctor` preflights the agent's path and auth.
-
-## Status
-
-- [x] agent-agnostic core: worklog parse, gate, vcs, ledger
-- [x] `AgentConnector` trait + native ACP connector
-- [x] supervisor loop with contract verification + halt/stall guards
-- [x] headless runner (`--headless`)
-- [x] ratatui TUI: live phase list + agent stream + ledger pane — a read-only cockpit (`[x]`/`[q]` only)
-- [x] attributed agent stream — every line tied to its phase → **act** (Plan/Build/Seal) → iteration by a
-      colour-keyed rail + banners, the agent's prose split from tengu instrumentation (sensors/judge), the
-      live context in the pane title; a dedicated **live context-window gauge** strip (green→amber→red, per
-      model, eased) that fills live for agents emitting ACP `usage_update` (claude) and otherwise shows the
-      model's **declared** window with an honest agent-named "no live usage" note (cursor); a **`[w]`**
-      sessions view showing **every session** a phase spawned (Plan, each Build coder/judge iteration, Seal),
-      grouped under the phase with its own context bar, persisted per-turn to `sessions.jsonl`
-      ([ADR-0009](./crates/yokai/docs/adr/0009-per-session-records-and-the-sessions-view.md)); a swappable **`[t]`** theme
-      (dark · light, each carrying its own background for legibility on any terminal, switched with a smooth
-      palette cross-fade); purposeful tachyonfx motion (act-banner sweeps, verify/halt header flash,
-      running-row pulse, view-switch sweep)
-      ([ADR-0008](./crates/yokai/docs/adr/0008-attributed-tui-stream-and-effects.md))
-- [x] `init` is a config **wizard** (inquire): writes `.junji/config.yml` (+ `tengu.yml`) and a CONTEXT stub
-      for `/junji begin`; `--yes`/flags/no-TTY run it non-interactively ([ADR-0007](./crates/yokai/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
-- [x] per-project config — `config.yml`/`tengu.yml` resolved flag > file > default; `--flow` replaces the
-      `--tengu` boolean; `--effort` added (ACP `ThoughtLevel`, opaque like `--model`) ([ADR-0007](./crates/yokai/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md))
-- [x] `doctor` preflight (tools · git · working folder · config · gate · auth) + `--probe` live auth check
-- [x] usage + login guide ([`docs/USAGE.md`](./docs/USAGE.md))
-- [x] ledger pane (recent runs) + abort a phase mid-run (`[x]`)
-- [x] `--permission` modes (over hardcoded `--approve-all`); per-run token totals in the ledger
-- [x] `--model <id>` to pick the LLM (opaque pass-through); running model shown in the header + ledger,
-      read/set via the ACP `Model` session-config option; unhonorable `--model` halts pre-turn
-- [x] actionable `consolidate` hint on Complete (won't auto-run the now-destructive collapse)
-- [x] autonomous by default — interactive pacing + gated approval removed; `--allow-gated` / `--once`
-      flags, escape-hatch-only TUI ([ADR-0004](./crates/yokai/docs/adr/0004-autonomous-by-default.md))
-- [x] native ACP connector via the `agent-client-protocol` crate — claude + cursor; **the sole connector**
-      since acpx was removed ([ADR-0002](./crates/yokai/docs/adr/0002-native-acp-connector.md),
-      [ADR-0003](./crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md))
-- [x] `native_acp` smoke-validated end-to-end against real `cursor-agent acp` and
-      `@agentclientprotocol/claude-agent-acp` (text + stop + session id; cost/tokens for claude)
-- [x] recovery — a last look before halt: **repair** (default-on; commits a left-behind deliverable when the
-      gate is green) + **triage** (opt-in; grants one steered tengu re-run on non-convergence, re-verified on
-      disk, never trusting `converged`); a `recovery:` config block, an append-only `RECOVERY.md`, and a
-      run-wide `--max-cost`/`--max-tokens` cost ceiling checked pre-turn
-      ([ADR-0010](./crates/yokai/docs/adr/0010-recovery-last-look-before-halt.md))
-- [ ] full *phase* run (real edits + gate green) on a real junji project — validation, not code
+```bash
+./install.sh
+yokai doctor --probe
+yokai init                 # wizard → .junji/config.yml
+# in your coding agent:
+/junji begin               # scaffold the working folder
+/junji plan                # from your RFC/ADR/PRD/idea
+/junji refine
+yokai run                  # drive phases unattended
 ```
+
+See [`docs/USAGE.md`](docs/USAGE.md) for the full driver manual and
+[`skills/junji/GUIDE.md`](skills/junji/GUIDE.md) for the method.
+
+## Repo layout
+
+- `skills/junji/` — the **junji** method skill
+- `crates/yokai/` — driver binary + ADRs
+- `crates/tengu/` — self-correction harness
+- `crates/tori/` — ACP connector port
+- `site/` — marketing site (product brand **mugen**)
+- `docs/` — USAGE + system ADRs (`.junji/` convention)
+
+## Naming (ADR-0012, ADR-0013)
+
+| Name | Role |
+|------|------|
+| **mugen** | Project / product / repo / brand |
+| **junji** | Method skill + `.junji/` working folder |
+| **yokai** | Driver CLI |
+| **tengu** | Self-correction harness |
+| **tori** | Shared ACP connector crate |

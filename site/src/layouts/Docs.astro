@@ -25,7 +25,10 @@ const {
   hasToc = toc.length > 2,
 } = Astro.props;
 
-const pageTitle = title.includes("junji") ? title : `${title} — junji`;
+const pageTitle =
+  title.includes("mugen") || title.includes("junji") || title.includes("tengu")
+    ? title
+    : `${title} — mugen`;
 ---
 
 <Base title={pageTitle} description={description}>

@@ -1,6 +1,6 @@
-# Using junji
+# Using mugen
 
-A practical guide: install it, **log in**, point it at a junji project, and run.
+A practical guide: install the **yokai** driver, **log in**, point it at a junji working folder, and run.
 For *what it is* and *why*, see [`../README.md`](../README.md), the
 [glossary](../crates/yokai/CONTEXT.md), and [ADR-0001](../crates/yokai/docs/adr/0001-acpx-connector.md).
 

@@ -6,7 +6,7 @@ brand
 
 ## Users
 
-**Developers evaluating junji — deciding whether to adopt it.** Senior/staff engineers and
+**Developers evaluating mugen — deciding whether to adopt it.** Senior/staff engineers and
 tinkerers who run long, high-stakes efforts through coding agents: ports, migrations, large
 refactors, greenfield builds. They arrive skeptical — they have watched agents lie about finished
 work and lose the plot after compaction. They are judging, in the first thirty seconds, whether this
@@ -20,29 +20,32 @@ first-time evaluator.
 
 ## Product Purpose
 
-junji drives long, multi-session engineering projects across disposable context windows. Its thesis:
-**the filesystem is durable memory; the context window is a disposable cache** — so a big effort
-becomes an ordered list of small, independently-verifiable phases, and every phase is verified *on
-disk* (a passing gate + a real commit), never trusted from the agent's self-report.
+**mugen** drives long, multi-session engineering projects across disposable context windows. Its
+thesis: **the filesystem is durable memory; the context window is a disposable cache** — so a big
+effort becomes an ordered list of small, independently-verifiable phases, and every phase is verified
+*on disk* (a passing gate + a real commit), never trusted from the agent's self-report.
+
+mugen ships the **junji** method (skill + `.junji/` working folder), the **yokai** driver CLI, the
+**tengu** self-correction harness, and the **tori** ACP port.
 
 This surface is the **landing page**, the interactive tengu guide at `/tengu`, and the
 `/docs` reading room — all live in `site/` under **The Sentinel** design system (Ember night /
 Iris day). Technical explainers remain markdown in the repo (`docs/USAGE.md`,
 `skills/junji/GUIDE.md`, `crates/tengu/GUIDE.md`); the docs site renders those files as the
 single source of truth.
-Success is a skeptical evaluator leaving convinced junji is rigorous enough to bet a real
-project on, and reaching for `npx skills add matheusps/junji` or `./install.sh`. Not sign-ups,
+Success is a skeptical evaluator leaving convinced mugen is rigorous enough to bet a real
+project on, and reaching for `npx skills add matheusps/mugen` or `./install.sh`. Not sign-ups,
 not a mailing list — earned technical trust, and the install.
 
 ## Brand Personality
 
 **Three words: esoteric · exacting · hand-crafted.**
 
-junji is a rigorous instrument dressed in a deliberately mythic, crafted skin. The name is Japanese
-(順次 — *in sequence, one after another*); its self-correction harness is *tengu* (天, the
-protective judge who weighs the work); its driver CLI is *yokai*; its copy is aphoristic and terse
-(*"Windows are disposable. The folder is forever."*). Nothing is hyped; everything is stated
-plainly and precisely, then proven.
+mugen is a rigorous instrument dressed in a deliberately mythic, crafted skin. The product name is
+**mugen**; the sequential method it exports is **junji** (順次 — *in sequence, one after another*);
+its self-correction harness is *tengu* (天, the protective judge who weighs the work); its driver CLI
+is *yokai*; its copy is aphoristic and terse (*"Windows are disposable. The folder is forever."*).
+Nothing is hyped; everything is stated plainly and precisely, then proven.
 
 **Signature aesthetic — the defining creative choice: a beautiful Japanese pixel-art game world.**
 The landing page is art-directed like a lovingly-made pixel-art Japanese game — atmospheric, composed,
@@ -52,9 +55,10 @@ for a serious developer tool. The medium is the argument: a surface this meticul
 tool built with the same discipline. The specific pixel-art sub-lane, palette, and type are pinned in
 DESIGN.md; strategically, it must stay legible, purposeful, and unmistakably crafted.
 
-**Voice & tone:** lowercase `junji`; declarative, aphoristic one-liners; monospace used as genuine
-technical texture (legitimate here — this *is* a dev tool — never as costume); confident without
-hype; the occasional mythic/Japanese motif carried by type and imagery, never by cliché.
+**Voice & tone:** lowercase `mugen` for the product; lowercase `junji` for the method; declarative,
+aphoristic one-liners; monospace used as genuine technical texture (legitimate here — this *is* a
+dev tool — never as costume); confident without hype; the occasional mythic/Japanese motif carried by
+type and imagery, never by cliché.
 
 **Emotional goal:** quiet awe resolving into trust — *"this was built by someone who cares about
 correctness as much as I do."* Intrigue first (the world pulls you in), conviction second (the
@@ -78,13 +82,13 @@ filter slapped over stock UI, never illegible pixel type in body copy.
 
 ## Design Principles
 
-1. **Show the rigor, don't assert it.** junji's core claim is *"verify on disk — never trust the
+1. **Show the rigor, don't assert it.** mugen's core claim is *"verify on disk — never trust the
    self-report."* The page must practice that: demonstrate the real mechanics (the `.junji/` folder
    filling, a gate going green, one commit per phase) instead of headlining the word "trustworthy."
    Proof over adjectives.
 2. **Craft is the proof.** For a skeptical engineer, a meticulously hand-built, distinctive surface is
    itself evidence the tool is meticulous. The beauty and hand-placed care of the pixel-art world
-   argues the same discipline junji applies to a phase. The medium carries the message.
+   argues the same discipline the junji method applies to a phase. The medium carries the message.
 3. **Esoteric atmosphere, single-read clarity.** The kanji / mythology / pixel-art texture creates
    intrigue and memorability, but the one idea — *filesystem is durable memory, the window is a
    disposable cache* — must land on first read. Mystery in the mood; clarity in the message.

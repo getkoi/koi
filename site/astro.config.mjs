@@ -4,11 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
-// The junji site — static marketing landing (`/`), interactive tengu guide
+// The mugen site — static marketing landing (`/`), interactive tengu guide
 // (`/tengu`), and docs reading room (`/docs`) that renders repo markdown.
 //
 // Served at root. If this is ever deployed under a subpath (e.g. GitHub
-// project Pages at /junji), set `base` here and reference assets via
+// project Pages at /mugen), set `base` here and reference assets via
 // import.meta.env.BASE_URL.
 export default defineConfig({
   compressHTML: true,

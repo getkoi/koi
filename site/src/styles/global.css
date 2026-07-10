@@ -1,5 +1,5 @@
 /*
-  junji — global design tokens & base.
+  mugen — global design tokens & base.
   Direction: "The Sentinel" — Ember night / Iris day (see repo DESIGN.md).
   Heat is the only glow · emissive depth, no soft shadows.
 */
@@ -25,7 +25,7 @@
   --fog: #a3a9b2;
   --bone: #eceae4;
 
-  /* semantic — used ONLY to depict junji's real mechanics */
+  /* semantic — used ONLY to depict the method's real mechanics */
   --jade: #4fd6a6;
   --jade-soft: rgba(79, 214, 166, 0.14);
   --amber: #e9b44c;

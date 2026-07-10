@@ -5,29 +5,29 @@ Orientation for AI coding agents working in this repository. Humans: start with 
 
 ## What this repo is
 
-**junji** — a framework for driving long, multi-session engineering projects across disposable
-context windows — as method + runtimes:
+**mugen** — the project: a framework for driving long, multi-session engineering projects across
+disposable context windows. It ships as method + runtimes:
 
-- **The method**: the agent skill in [`skills/junji/`](skills/junji/) — the one skill this repo
+- **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the one skill this repo
   exports. Project-agnostic; everything project-specific lives in the `.junji/` working folder the
   skill manages, never in the skill itself.
-- **The driver**: **yokai** — a thin supervisor that runs a junji project's phases through a coding
-  agent and verifies each on disk, never trusting the agent's self-report.
-- **Tengu**: the junji-agnostic self-correction harness (optional per-phase flow).
+- **yokai** (driver): a thin supervisor that runs a junji project's phases through a coding agent
+  and verifies each on disk, never trusting the agent's self-report.
+- **tengu**: the method-agnostic self-correction harness (optional per-phase flow).
 - **tori**: the shared ACP connector port used by yokai and tengu.
 
 ## Where things live
 
 - [`crates/`](crates/) — the Rust workspace:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI), the **driver** glossary
-    ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`docs/adr/`, 0001–0012).
+    ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`docs/adr/`, 0001–0013).
   - `crates/tengu/` — the `tengu` self-correction loop (own binary + [`CONTEXT.md`](crates/tengu/CONTEXT.md)).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
-- [`skills/junji/`](skills/junji/) — the exported skill: method spec (`SKILL.md`), method glossary
+- [`skills/junji/`](skills/junji/) — the exported **junji** skill: method spec (`SKILL.md`), method glossary
   ([`CONTEXT.md`](skills/junji/CONTEXT.md)), templates, `GUIDE.md`.
 - [`docs/`](docs/) — `USAGE.md` and **system-wide** decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
-- [`site/`](site/) — the marketing landing page (Astro static site). See **Design context** below.
+- [`site/`](site/) — the marketing landing page (Astro static site; product brand **mugen**). See **Design context** below.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
   [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md), tengu →
@@ -56,7 +56,8 @@ traces back to them:
 
 - [`PRODUCT.md`](PRODUCT.md) — strategic: register, target users, brand personality
   (an esoteric, exacting Japanese pixel-art game world — **The Sentinel**, Ember night / Iris day),
-  anti-references, and the design principles that earn a developer's trust.
+  anti-references, and the design principles that earn a developer's trust. Product brand is **mugen**;
+  **junji** is the method (順次).
 - [`DESIGN.md`](DESIGN.md) — visual system: heat (ember/iris) + void/lacquer palette, the
   DotGothic16 + Zen Kaku Gothic New + JetBrains Mono type stack, emissive (no soft-shadow)
   elevation, and the do/don't rules. Reference mood anchor: `.impeccable/refs/ember-sentinel.png`.
@@ -65,11 +66,11 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 ## Conventions
 
-- **One skill.** junji is the only exported skill. If you touch it, keep three things in sync: the
+- **One skill.** junji is the only exported method skill. If you touch it, keep three things in sync: the
   `skills/junji/` folder, the `skills` array in
   [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), and the README. Run
   `bash scripts/link-skills.sh` to symlink it into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`.
 - **The working folder.** `.junji/` is git-committed durable memory — deliberately *not* ignored.
-  Method-owned; yokai reads and verifies it (ADR-0012).
+  Method-owned; yokai reads and verifies it (ADR-0012, ADR-0013).
