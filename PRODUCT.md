@@ -26,7 +26,7 @@ effort becomes an ordered list of small, independently-verifiable phases, and ev
 *on disk* (a passing gate + a real commit), never trusted from the agent's self-report.
 
 mugen ships the **junji** method (skill + `.junji/` working folder), the **yokai** driver CLI, the
-**tengu** self-correction harness, and the **tori** ACP port.
+**oni** one-turn and **tengu** self-correction implementation harnesses, and the **tori** ACP port.
 
 This surface is the **landing page**, the interactive tengu guide at `/tengu`, and the
 `/docs` reading room — all live in `site/` under **The Sentinel** design system (Ember night /
@@ -43,8 +43,9 @@ not a mailing list — earned technical trust, and the install.
 
 mugen is a rigorous instrument dressed in a deliberately mythic, crafted skin. The product name is
 **mugen**; the sequential method it exports is **junji** (順次 — *in sequence, one after another*);
-its self-correction harness is *tengu* (天, the protective judge who weighs the work); its driver CLI
-is *yokai*; its copy is aphoristic and terse (*"Windows are disposable. The folder is forever."*).
+its implementation harnesses are *oni* (the direct, one-turn path) and *tengu* (天, the protective
+judge who weighs the work); its driver CLI is *yokai*; its copy is aphoristic and terse
+(*"Windows are disposable. The folder is forever."*).
 Nothing is hyped; everything is stated plainly and precisely, then proven.
 
 **Signature aesthetic — the defining creative choice: a beautiful Japanese pixel-art game world.**

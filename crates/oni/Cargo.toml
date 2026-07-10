@@ -1,0 +1,19 @@
+[package]
+name = "oni"
+version = "0.1.0"
+edition = "2021"
+description = "A method-agnostic one-turn implementation harness for coding agents."
+license = "MIT"
+
+[[bin]]
+name = "oni"
+path = "src/main.rs"
+
+[dependencies]
+tori = { path = "../tori" }
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+async-trait = "0.1"

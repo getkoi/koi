@@ -80,7 +80,7 @@ struct Theme {
     plan: Color,  // Plan act
     build: Color, // Build act
     seal: Color,  // Seal act
-    turn: Color,  // no act (single-turn / driver) + accent (wordmark, keys)
+    turn: Color,  // no act (oni / driver) + accent (wordmark, keys)
     // ── source kinds (the line axis) ──
     agent: Color, // the agent's own prose (primary text)
     tool: Color,  // tool calls
@@ -1702,7 +1702,7 @@ fn ctx_bar_spans(
 }
 
 /// A collapsed sessions-view row — one line for a phase that spawned a single turn
-/// (the `single-turn` flow): outcome · age · phase — title · model · context bar.
+/// (the `oni` flow): outcome · age · phase — title · model · context bar.
 #[allow(clippy::too_many_arguments)]
 fn session_line(
     th: &Theme,
@@ -1778,13 +1778,13 @@ fn turn_line(
 /// recorded row), so the running row reads at iteration granularity.
 fn live_turn_label(s: &UiState) -> String {
     match s.cur_act {
-        Some(Act::Plan) => "Plan (running)".to_string(),
-        Some(Act::Seal) => "Seal (running)".to_string(),
+        Some(Act::Plan) => "Tengu · Plan (running)".to_string(),
+        Some(Act::Seal) => "Tengu · Seal (running)".to_string(),
         Some(Act::Build) => match s.cur_iter {
-            Some((n, _)) => format!("Build · iter {n} (running)"),
-            None => "Build (running)".to_string(),
+            Some((n, _)) => format!("Tengu · Build · iter {n} (running)"),
+            None => "Tengu · Build (running)".to_string(),
         },
-        None => "(running)".to_string(),
+        None => format!("{} (running)", s.cfg.flow.label()),
     }
 }
 
@@ -1792,7 +1792,7 @@ fn live_turn_label(s: &UiState) -> String {
 /// spawned it (ADR-0009). A phase header rolls up outcome/age/count/cost; nested rows
 /// show each turn — Plan, every Build coder + judge iteration, Seal — with its own
 /// model and a coherent context bar. The running phase's rows fill in live as each
-/// turn completes, capped by the in-flight `● … (running)` row. A `single-turn`-flow
+/// turn completes, capped by the in-flight `● … (running)` row. An `oni`-flow
 /// phase (one turn) collapses to a single row. `[w]` toggles it with the cockpit.
 fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
     const BAR_W: usize = 14;
@@ -1858,7 +1858,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             .unwrap_or_default();
         let cost: f64 = recs.iter().filter_map(|r| r.cost_usd).sum();
 
-        // A single recorded turn and not running ⇒ the single-turn flow: collapse to
+        // A single recorded turn and not running ⇒ the oni flow: collapse to
         // one row so it doesn't render a redundant header + lone child.
         if recs.len() == 1 && !is_running {
             let r = recs[0];
@@ -2105,6 +2105,7 @@ mod tests {
             allow_gated: false,
             run_once: false,
             permission: tori::PermissionMode::default(),
+            flow: crate::config::Flow::Oni,
             tengu: None,
             recovery: crate::config::RecoveryConfig::default(),
             max_cost: None,
@@ -2282,6 +2283,7 @@ mod tests {
     ) -> RunRecord {
         RunRecord {
             phase: phase.to_string(),
+            flow: Some(crate::config::Flow::Tengu),
             agent: "claude".to_string(),
             model: Some("opus".to_string()),
             session_id: Some("s1".to_string()),
@@ -2320,6 +2322,11 @@ mod tests {
     ) -> SessionRecord {
         SessionRecord {
             phase: phase.to_string(),
+            flow: Some(if act.is_some() {
+                crate::config::Flow::Tengu
+            } else {
+                crate::config::Flow::Oni
+            }),
             act,
             iter,
             role: role.map(str::to_string),
@@ -2636,6 +2643,10 @@ mod tests {
         assert!(
             frame.contains("opus"),
             "expected the recorded model (short form)\n{frame}"
+        );
+        assert!(
+            frame.contains("Oni"),
+            "expected the one-turn harness attribution\n{frame}"
         );
         assert!(
             frame.contains("1.0M") || frame.contains("50%"),

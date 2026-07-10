@@ -9,14 +9,15 @@ disposable context windows. It ships as:
   `npx skills add matheusps/mugen`.
 - **yokai** — the Rust driver CLI: a thin supervisor that runs a junji project's phases through a
   coding agent and verifies each one **on disk**, never trusting the agent's self-report. Optional
-  per-phase flow: **tengu** (self-correction). Shared ACP port crate: **tori**.
+  per-phase implementation harnesses: **oni** (one turn) and **tengu** (self-correction). Shared
+  ACP port crate: **tori**.
 
 The rest of this README documents **yokai** (the driver).
 
 ## What it does
 
 Per phase, the supervisor: reads the worklog → picks the first `⬜ pending`
-phase (halts on `🔒 gated`) → runs it through a connector → verifies the
+phase (halts on `🔒 gated`) → runs it through the selected harness → verifies the
 **contract** (phase now `✅` + a new commit + the gate exits 0 + no uncommitted
 changes remain) → appends a
 ledger line → continues (auto) or stops (step). See [`CONTEXT.md`](./crates/yokai/CONTEXT.md)
@@ -31,12 +32,15 @@ main → Supervisor ──(SupervisorEvent)──▶ consumer (headless printer 
           ├── gate      run <wf>/gate.sh, exit 0 ⇒ pass            [agent-agnostic]
           ├── vcs       git HEAD before/after ⇒ commit proven      [agent-agnostic]
           ├── ledger    append RunRecord as JSONL                  [agent-agnostic]
-          └── connector AgentConnector trait (the port)
-                └── native_acp  speaks ACP directly via the Rust SDK (ADR-0002, ADR-0003)
+          └── flow
+                ├── oni     one Turn ───────────────────┐
+                └── tengu   Plan → Build loop → Seal ───┤
+                                                       └── tori::AgentConnector
+                                                             └── native_acp (Rust ACP client)
 ```
 
 The connector is the only agent-aware code; it lives in its own `tori`
-workspace crate, shared by the supervisor and tengu
+workspace crate, shared by the supervisor, oni, and tengu
 ([ADR-0005](./crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md)). One
 implementation sits behind the trait — `native_acp`: the driver *is* the ACP
 client, via the `agent-client-protocol` crate
@@ -57,9 +61,14 @@ is prose. So the gate is an executable:
 It composes whatever the project needs (fmt, lint, tests, the correctness
 oracle). If it is absent, the gate fails closed.
 
-## The tengu flow (`--flow tengu`)
+## Implementation harnesses (`--flow oni|tengu`)
 
-The per-phase **flow** is `single-turn` (one agent turn) or `tengu`. With
+The per-phase **flow** selects one of two independent, method-agnostic harnesses:
+`oni` executes exactly one agent turn and reports its operational summary; `tengu`
+runs a bounded self-correction loop. Neither declares a phase done — yokai always
+checks the contract afterward.
+
+With
 `--flow tengu` — or `flow: tengu` in `config.yml`, which is the default a new
 project's `yokai init` writes — the supervisor runs a **3-act self-correction loop**
 per phase ([ADR-0006](./crates/yokai/docs/adr/0006-anubis-self-correction-harness.md)):
@@ -80,6 +89,14 @@ its own `tengu` binary you can run on **any** repo, junji method or not:
 
 ```bash
 tengu run --repo . --spec task.md --sensor 'bash scripts/golden.sh' --judge --max-iters 3
+```
+
+The no-config fallback is `oni`; the old `single-turn` spelling is intentionally
+rejected. Oni also runs standalone on any repo, where a successful exit means the
+single agent turn completed — not that the implementation is correct:
+
+```bash
+oni run --repo . --spec task.md
 ```
 
 ## Recovery (a last look before halt)
@@ -126,6 +143,14 @@ Then call `yokai` from anywhere. Re-run `./install.sh` to upgrade;
 `cargo uninstall yokai` to remove. Prefer a system dir? `cargo build --release &&
 sudo install -m 0755 target/release/yokai /usr/local/bin/`.
 
+`install.sh` intentionally installs only the product driver. Install the standalone
+harness CLIs separately when needed:
+
+```bash
+cargo install --path crates/oni
+cargo install --path crates/tengu
+```
+
 Post-install, run `yokai` from your repo root (where `.junji/` lives) — it defaults the working
 folder to `./.junji` and the repo to `.`. Developing the driver itself? Swap `yokai` for
 `cargo run -p yokai --` from the repo root — it defaults the same way.
@@ -156,17 +181,19 @@ See [`docs/USAGE.md`](docs/USAGE.md) for the full driver manual and
 
 - `skills/junji/` — the **junji** method skill
 - `crates/yokai/` — driver binary + ADRs
+- `crates/oni/` — one-turn implementation harness
 - `crates/tengu/` — self-correction harness
 - `crates/tori/` — ACP connector port
 - `site/` — marketing site (product brand **mugen**)
 - `docs/` — USAGE + system ADRs (`.junji/` convention)
 
-## Naming (ADR-0012, ADR-0013)
+## Naming (ADR-0012–0014)
 
 | Name | Role |
 |------|------|
 | **mugen** | Project / product / repo / brand |
 | **junji** | Method skill + `.junji/` working folder |
 | **yokai** | Driver CLI |
-| **tengu** | Self-correction harness |
+| **oni** | One-turn implementation harness |
+| **tengu** | Self-correction implementation harness |
 | **tori** | Shared ACP connector crate |

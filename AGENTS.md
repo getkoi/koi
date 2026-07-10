@@ -13,14 +13,16 @@ disposable context windows. It ships as method + runtimes:
   skill manages, never in the skill itself.
 - **yokai** (driver): a thin supervisor that runs a junji project's phases through a coding agent
   and verifies each on disk, never trusting the agent's self-report.
-- **tengu**: the method-agnostic self-correction harness (optional per-phase flow).
-- **tori**: the shared ACP connector port used by yokai and tengu.
+- **oni**: the method-agnostic one-turn implementation harness.
+- **tengu**: the method-agnostic self-correction implementation harness.
+- **tori**: the shared ACP connector port used by yokai, oni, and tengu.
 
 ## Where things live
 
 - [`crates/`](crates/) — the Rust workspace:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI), the **driver** glossary
-    ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`docs/adr/`, 0001–0013).
+    ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`docs/adr/`, 0001–0014).
+  - `crates/oni/` — the `oni` one-turn harness (own binary + [`CONTEXT.md`](crates/oni/CONTEXT.md)).
   - `crates/tengu/` — the `tengu` self-correction loop (own binary + [`CONTEXT.md`](crates/tengu/CONTEXT.md)).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
 - [`skills/junji/`](skills/junji/) — the exported **junji** skill: method spec (`SKILL.md`), method glossary
@@ -30,7 +32,7 @@ disposable context windows. It ships as method + runtimes:
 - [`site/`](site/) — the marketing landing page (Astro static site; product brand **mugen**). See **Design context** below.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
-  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md), tengu →
+  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md), oni → [`crates/oni/CONTEXT.md`](crates/oni/CONTEXT.md), tengu →
   [`crates/tengu/CONTEXT.md`](crates/tengu/CONTEXT.md).
 
 ## Build, test, lint

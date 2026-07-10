@@ -1,4 +1,4 @@
-//! The opt-in 3-act flow (ADR-0006), driver side. Default yokai runs one agent
+//! The 3-act tengu flow (ADR-0006), driver side. The oni flow runs one agent
 //! turn per phase; with `flow: tengu`, `step_once` delegates the "produce work"
 //! middle to this module, which splits the junji `next` protocol across three
 //! acts (the contract check in `supervisor` is unchanged and stays the arbiter):
@@ -14,7 +14,7 @@
 //! tengu writes only `FEEDBACK.md`; on convergence we delete it before Seal so it
 //! is not committed, and on a halt we leave it for the human.
 
-use crate::config::{RunConfig, TenguConfig};
+use crate::config::{Flow, RunConfig, TenguConfig};
 use crate::domain::{Act, Phase};
 use crate::sessions;
 use crate::supervisor::SupervisorEvent;
@@ -63,6 +63,7 @@ pub(crate) async fn run(
         &cfg.sessions_path(),
         tx,
         &phase.id,
+        Flow::Tengu,
         &cfg.agent,
         Some(Act::Plan),
         None,
@@ -164,6 +165,7 @@ async fn build_and_seal(
         &cfg.sessions_path(),
         tx,
         &phase.id,
+        Flow::Tengu,
         &cfg.agent,
         Some(Act::Seal),
         None,
@@ -309,6 +311,7 @@ async fn build(
                             &sessions_path,
                             &tx,
                             &phase_id,
+                            Flow::Tengu,
                             &agent,
                             Some(Act::Build),
                             Some(iter),

@@ -137,7 +137,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
 
     // Existing config becomes the defaults, so a re-run is a reconfigure rather than
     // a reset. The *wizard* defaults a new project's flow to tengu (ADR-0007); the
-    // binary's no-config fallback stays single-turn (in `config::resolve`).
+    // binary's no-config fallback stays oni (in `config::resolve`).
     let proj = config::load_project(&working_folder).unwrap_or_default();
     let anu = config::load_tengu(&working_folder).unwrap_or_default();
     let defaults = Resolved {
@@ -248,12 +248,12 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
             "Flow — how each phase is implemented?",
             vec![
                 "tengu — 3-act self-correction loop (Plan → Build → Seal)",
-                "single-turn — one agent turn per phase",
+                "oni — one agent turn per phase",
             ],
         )
         .with_starting_cursor(match d.flow {
             Flow::Tengu => 0,
-            Flow::SingleTurn => 1,
+            Flow::Oni => 1,
         })
         .with_help_message(
             "tengu converges against the gate with an advisory review judge each pass",
@@ -262,7 +262,7 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         if choice.starts_with("tengu") {
             Flow::Tengu
         } else {
-            Flow::SingleTurn
+            Flow::Oni
         }
     };
 
@@ -459,7 +459,7 @@ fn render_config_yml(r: &Resolved) -> String {
 agent: {agent}              # claude | cursor
 {model}
 {effort}
-flow: {flow}                # single-turn | tengu
+flow: {flow}                # oni | tengu
 permission: {perm}          # approve-all | approve-reads | deny-all
 ",
         agent = r.agent,
@@ -561,10 +561,7 @@ fn report(working_folder: &Path, r: &Resolved) {
 }
 
 fn flow_kebab(f: Flow) -> &'static str {
-    match f {
-        Flow::SingleTurn => "single-turn",
-        Flow::Tengu => "tengu",
-    }
+    f.as_str()
 }
 
 fn perm_kebab(p: PermissionChoice) -> &'static str {
@@ -632,16 +629,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn single_turn_writes_no_tengu_yml() {
-        let wf = scratch("single");
+    async fn oni_writes_no_tengu_yml() {
+        let wf = scratch("oni");
         let _ = std::fs::remove_dir_all(&wf);
 
         let mut o = opts(wf.clone());
-        o.flow = Some(Flow::SingleTurn);
+        o.flow = Some(Flow::Oni);
         run(o).await.unwrap();
 
         let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
-        assert!(cfg.contains("flow: single-turn"));
+        assert!(cfg.contains("flow: oni"));
         assert!(!wf.join("tengu.yml").exists());
 
         let _ = std::fs::remove_dir_all(&wf);
@@ -673,14 +670,14 @@ mod tests {
         std::fs::create_dir_all(&wf).unwrap();
         // A live project (WORKLOG present) with a cursor config.
         std::fs::write(wf.join("WORKLOG.md"), "# live\n").unwrap();
-        std::fs::write(wf.join("config.yml"), "agent: cursor\nflow: single-turn\n").unwrap();
+        std::fs::write(wf.join("config.yml"), "agent: cursor\nflow: oni\n").unwrap();
 
         // Re-run with no overrides: existing values survive (no reset to claude/tengu).
         run(opts(wf.clone())).await.unwrap();
 
         let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
         assert!(cfg.contains("agent: cursor"));
-        assert!(cfg.contains("flow: single-turn"));
+        assert!(cfg.contains("flow: oni"));
 
         let _ = std::fs::remove_dir_all(&wf);
     }

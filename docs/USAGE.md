@@ -52,6 +52,14 @@ Install the CLI once so `yokai` is on your PATH:
 `yokai` binary in `~/.cargo/bin` (normally already on PATH), so you can run it
 from any directory. Re-run it to upgrade; `cargo uninstall yokai` removes it.
 
+The standalone implementation-harness CLIs are deliberately not part of
+`install.sh`; install either explicitly when you need it outside Yokai:
+
+```bash
+cargo install --path crates/oni
+cargo install --path crates/tengu
+```
+
 - **Develop without installing:** run `cargo run -p yokai --` from the repo root — it defaults the
   working folder to `./.junji` and the repo to `.`, e.g. `cargo run -p yokai -- doctor`.
 - **Prefer a system path?** `cargo build --release`, then
@@ -122,7 +130,7 @@ date-stamped version, say) flows through unchanged.
 
 **Effort** is its own opaque axis: `--effort <level>` sets ACP's `ThoughtLevel`,
 handled exactly like `--model` (a level the agent doesn't offer halts the phase
-pre-turn). **Flow** picks single-turn vs tengu. In practice these — plus
+pre-turn). **Flow** selects the oni or tengu implementation harness. In practice these — plus
 `--permission` — are set once in `.junji/config.yml` by `yokai init` rather than
 passed every run; a flag overrides the file for a single invocation.
 
@@ -178,6 +186,7 @@ driver expects this shape:
 ├── tengu.yml          # tengu-flow tuning, only when flow: tengu (yokai init writes this)
 ├── gate.sh             # the verification gate — exit 0 ⇒ phase passed (you write this)
 ├── ledger.jsonl        # the run ledger — the driver appends here (auto-created)
+├── sessions.jsonl      # per-turn audit rows, including oni/tengu attribution (auto-created)
 └── RECOVERY.md         # recovery-mode notes — append-only, written only if recovery fires (auto-created)
 ```
 
@@ -194,7 +203,7 @@ or logged in, it falls back to free-text entry:
 ```bash
 yokai init                                     # interactive wizard → .junji/config.yml + a CONTEXT stub
 yokai init --yes                               # non-interactive: take defaults (also implied with no TTY)
-yokai init --agent cursor --flow single-turn   # or pre-set any field with a flag
+yokai init --agent cursor --flow oni           # or pre-set any field with a flag
 # → next: open the repo in Claude Code and run  /junji begin
 ```
 
@@ -283,8 +292,8 @@ honest, agent-named note (`cursor sends no live usage · 200k`) rather than a bl
 Press **`w`** to switch the body to the **sessions** view: **every session** a phase spawned
 — Plan, each Build coder/judge iteration, Seal — grouped under its phase, each with its own
 model and a coherent context-fill bar (a fresh session is a fresh window, so used/size pair
-honestly). The running phase's rows fill in live as each turn completes; a `single-turn`
-phase collapses to one row. It's persisted per-turn to `sessions.jsonl`, the history behind
+honestly). The running phase's rows fill in live as each turn completes; an `oni`
+phase collapses to one row. Harness identity is persisted per-turn to `sessions.jsonl`, the history behind
 the live gauge ([ADR-0009](../crates/yokai/docs/adr/0009-per-session-records-and-the-sessions-view.md)). The right side is the **agent
 stream**, attributed by phase → **act** (Plan/Build/Seal) → tengu iteration: a
 colour-keyed rail and banners mark each transition, the agent's own prose is set apart
@@ -311,9 +320,15 @@ the on-disk contract — the phase is marked `✅`, a **new commit** exists, the
 not just present) — and only then advances. A confident "I'm done" with a red gate,
 or with the work left uncommitted, is not done.
 
-### The tengu flow (`--flow tengu`)
+### Implementation harnesses (`--flow oni|tengu`)
 
-The per-phase flow is `single-turn` (one agent turn) or `tengu`. `--flow tengu` —
+The two method-agnostic implementation harnesses are [`oni`](../crates/oni/CONTEXT.md),
+which executes exactly one agent turn and returns its operational summary, and
+[`tengu`](../crates/tengu/CONTEXT.md), which runs a bounded self-correction loop.
+Both use Tori directly and neither depends on the other. A missing config falls
+back to `oni`; the removed `single-turn` spelling is rejected.
+
+`--flow tengu` —
 the default a new project's `yokai init` writes to `config.yml` — runs a **3-act
 self-correction loop** per phase instead: **Plan** (the agent writes the phase
 plan, then stops) → **Build** ([`tengu`](../crates/tengu/CONTEXT.md) converges the
@@ -327,6 +342,15 @@ check above is unchanged. Tune it in `.junji/tengu.yml` (`max_iters`, `judge`,
 
 ```bash
 yokai run --flow tengu --tengu-max-iters 3
+```
+
+Both harnesses also run standalone. Oni's zero exit means the one turn completed,
+not that the implementation is correct; Tengu returns a sensor-backed convergence
+verdict:
+
+```bash
+oni run --repo . --spec task.md
+tengu run --repo . --spec task.md --sensor 'bash .junji/gate.sh'
 ```
 
 ### Recovery — a last look before halt

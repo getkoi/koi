@@ -3,6 +3,7 @@
 //! moment it ends, so the record survives an aborted or crashed phase. The TUI's
 //! sessions view reads it for history and accumulates live records on top.
 
+use crate::config::Flow;
 use crate::domain::{Act, SessionRecord};
 use crate::ledger::now_unix;
 use crate::supervisor::SupervisorEvent;
@@ -42,13 +43,14 @@ pub fn read(sessions_path: &Path) -> Vec<SessionRecord> {
 /// Turn a finished turn into a recorded session: build the `SessionRecord`, append
 /// it to the log, and emit it on the supervisor's stream so the live TUI sees it
 /// too. The single place a turn becomes a session (ADR-0009) — called once per
-/// Plan / Seal / single-turn phase and once per Build coder + judge turn. A log
+/// Plan / Seal / oni phase and once per Build coder + judge turn. A log
 /// write error is surfaced as a driver line, never fatal to the run.
 #[allow(clippy::too_many_arguments)]
 pub fn record(
     sessions_path: &Path,
     tx: &UnboundedSender<SupervisorEvent>,
     phase: &str,
+    flow: Flow,
     agent: &str,
     act: Option<Act>,
     iter: Option<u32>,
@@ -57,6 +59,7 @@ pub fn record(
 ) {
     let rec = SessionRecord {
         phase: phase.to_string(),
+        flow: Some(flow),
         act,
         iter,
         role: role.map(str::to_string),
@@ -86,6 +89,7 @@ mod tests {
     fn rec(phase: &str, act: Option<Act>, iter: Option<u32>, role: Option<&str>) -> SessionRecord {
         SessionRecord {
             phase: phase.to_string(),
+            flow: Some(Flow::Tengu),
             act,
             iter,
             role: role.map(str::to_string),
@@ -115,7 +119,7 @@ mod tests {
                 .append(true)
                 .open(&path)
                 .unwrap();
-            // A single-turn-flow record (no act/iter/role) must round-trip too.
+            // A legacy one-turn record (no flow/act/iter/role) must round-trip too.
             let single = r#"{"phase":"P0","agent":"claude","session_id":"s","cost_usd":0.02,"ended_at_unix":2}"#;
             writeln!(f, "{single}").unwrap();
             // A malformed trailing line must not break the reader.
@@ -124,12 +128,13 @@ mod tests {
 
         let got = read(&path);
         assert_eq!(got.len(), 5);
-        assert_eq!(got[0].turn_label(), "Plan");
-        assert_eq!(got[1].turn_label(), "Build · iter 1 · coder");
-        assert_eq!(got[2].turn_label(), "Build · iter 1 · judge");
-        assert_eq!(got[3].turn_label(), "Seal");
-        // The single-turn record defaulted its absent fields and has an empty label.
+        assert_eq!(got[0].turn_label(), "Tengu · Plan");
+        assert_eq!(got[1].turn_label(), "Tengu · Build · iter 1 · coder");
+        assert_eq!(got[2].turn_label(), "Tengu · Build · iter 1 · judge");
+        assert_eq!(got[3].turn_label(), "Tengu · Seal");
+        // The legacy record defaulted its absent fields and has an empty label.
         assert_eq!(got[4].phase, "P0");
+        assert_eq!(got[4].flow, None);
         assert_eq!(got[4].act, None);
         assert_eq!(got[4].turn_label(), "");
         let _ = std::fs::remove_dir_all(&dir);

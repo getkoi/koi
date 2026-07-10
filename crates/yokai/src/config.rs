@@ -1,7 +1,7 @@
 //! Run configuration and the canonical paths within a junji working folder.
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tori::PermissionMode;
 
@@ -26,7 +26,9 @@ pub struct RunConfig {
     pub run_once: bool,
     /// How much the agent may do without a human.
     pub permission: PermissionMode,
-    /// Opt-in 3-act flow (ADR-0006); `None` ⇒ the default single-turn flow.
+    /// Selected per-phase implementation flow (ADR-0014).
+    pub flow: Flow,
+    /// Tengu's 3-act tuning; present only when `flow == Flow::Tengu`.
     pub tengu: Option<TenguConfig>,
     /// Recovery settings (ADR-0010) — the intelligent last look before a halt
     /// becomes final. Always present (resolved from defaults): `repair` ships on,
@@ -158,11 +160,27 @@ impl RunConfig {
 
 /// The per-phase implementation strategy (CONTEXT glossary: *Flow*). Selected per
 /// project in `config.yml`; `--flow` overrides it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Flow {
-    SingleTurn,
+    Oni,
     Tengu,
+}
+
+impl Flow {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Oni => "oni",
+            Self::Tengu => "tengu",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Oni => "Oni",
+            Self::Tengu => "Tengu",
+        }
+    }
 }
 
 /// How much the agent may do without a human — the config-file spelling of
@@ -200,7 +218,7 @@ pub struct ProjectConfig {
 
 /// The `recovery:` block in `config.yml` (ADR-0010) — every field optional, falling
 /// back through [`resolve`] to [`RecoveryConfig::default`]. Recovery is
-/// flow-independent (single-turn phases leave dirty trees too), so it lives in
+/// flow-independent (oni phases leave dirty trees too), so it lives in
 /// `config.yml`, never `tengu.yml`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -271,13 +289,13 @@ pub struct Overrides {
 }
 
 /// Build a [`RunConfig`] by merging CLI overrides over `config.yml`/`tengu.yml` over
-/// built-in defaults. The no-config fallback flow is `single-turn` (ADR-0006 holds);
+/// built-in defaults. The no-config fallback flow is `oni` (ADR-0014);
 /// the `init` wizard is what defaults a *new* project to `tengu`.
 pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let proj = load_project(&cli.working_folder)?;
-    let flow = cli.flow.or(proj.flow).unwrap_or(Flow::SingleTurn);
+    let flow = cli.flow.or(proj.flow).unwrap_or(Flow::Oni);
     let tengu = match flow {
-        Flow::SingleTurn => None,
+        Flow::Oni => None,
         Flow::Tengu => {
             let af = load_tengu(&cli.working_folder)?;
             Some(TenguConfig {
@@ -310,6 +328,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
             .permission
             .or(proj.permission.map(Into::into))
             .unwrap_or_default(),
+        flow,
         tengu,
         recovery,
         // Per-run launch choices (ADR-0010): straight from the flags, no file
@@ -335,6 +354,7 @@ mod tests {
             allow_gated,
             run_once: false,
             permission: PermissionMode::ApproveAll,
+            flow: Flow::Oni,
             tengu: None,
             recovery: RecoveryConfig::default(),
             max_cost: None,
@@ -349,6 +369,22 @@ mod tests {
         let p = cfg(true).next_task_prompt();
         assert!(p.contains("do the next task"));
         assert!(p.contains("pre-authorized"));
+    }
+
+    #[test]
+    fn project_config_rejects_removed_single_turn_flow() {
+        let parsed = serde_yaml::from_str::<ProjectConfig>("flow: single-turn\n");
+
+        assert!(parsed.is_err());
+    }
+
+    #[test]
+    fn resolve_falls_back_to_oni_without_config() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+
+        assert_eq!(cfg.flow, Flow::Oni);
     }
 
     // --- The `recovery:` config block (ADR-0010) ---

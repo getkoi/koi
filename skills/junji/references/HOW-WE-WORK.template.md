@@ -33,7 +33,7 @@ define the verification bar) → `refine` (decompose `PLAN.md` into the phase li
    is the project's flow.
 
 > **Driver split (optional).** An autonomous driver may run these steps as three acts across separate fresh
-> windows — *Plan* (1–3), *Build* (4–5, possibly an `tengu` self-correction loop against the gate), *Seal*
+> windows — *Plan* (1–3), *Build* (4–5, possibly a `tengu` self-correction loop against the gate), *Seal*
 > (6–7). The steps and the definition of done are identical; only who runs each changes.
 
 ## Rules

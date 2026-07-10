@@ -10,8 +10,9 @@ driver.
 > context and how they relate. This file is the **driver** context. The **method's** own vocabulary (verbs,
 > working folder, phases as the agent runs them) lives in
 > [`skills/junji/CONTEXT.md`](../../skills/junji/CONTEXT.md) (fuller reference:
-> [`skills/junji/SKILL.md`](../../skills/junji/SKILL.md) and its templates); **tengu**'s in
-> [`crates/tengu/CONTEXT.md`](../tengu/CONTEXT.md).
+> [`skills/junji/SKILL.md`](../../skills/junji/SKILL.md) and its templates); the implementation
+> harnesses have their own glossaries under [`crates/oni/`](../oni/CONTEXT.md) and
+> [`crates/tengu/`](../tengu/CONTEXT.md).
 
 ## Language
 
@@ -28,7 +29,7 @@ _Avoid_: orchestrator, controller, manager
 A swappable component — the agent-facing port — that runs one turn against an agent and streams progress
 back. There is one, the native ACP client (it speaks ACP directly); the port stays open for others. What a
 connector *talks to* is an ACP adapter (below), which is not the connector itself. Lives in the
-`tori` crate (ADR-0005), shared by the supervisor and tengu.
+`tori` crate (ADR-0005), shared by the supervisor, oni, and tengu.
 _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserved for the ACP shim, below)
 
 **Turn**:
@@ -40,8 +41,8 @@ _Avoid_: phase (junji's unit, above a turn), request, run.
 **Session**:
 The ACP session a turn runs in — opened by `session/new`, identified by a `session_id`. In this driver a
 session is **1:1 with a turn**: every turn opens a fresh session and none are resumed, so a phase under the
-tengu flow spawns one session per act and per Build iteration (coder + judge), and a `single-turn` phase
-spawns exactly one. The **session log** (`sessions.jsonl`) and the TUI's sessions view key off it; the run
+tengu flow spawns one session per act and per Build iteration (coder + judge), and an oni phase spawns
+exactly one. The **session log** (`sessions.jsonl`) and the TUI's sessions view key off it; the run
 ledger stays per-phase (ADR-0009).
 _Avoid_: turn (the unit of work the session hosts — 1:1 here, but a distinct concept), run
 
@@ -85,18 +86,24 @@ The verification bar — the commands that must all exit 0 for a phase to count 
 the correctness oracle + repo gates).
 _Avoid_: tests, checks, CI, build
 
+**Implementation harness**:
+A method-agnostic runtime that delegates implementation work to coding-agent Turns through tori. Yokai
+offers two independent harnesses: **oni** (exactly one Turn, no correctness verdict) and **tengu** (a
+bounded self-correction loop with sensors and a Verdict).
+_Avoid_: method (junji is the method), agent, driver, yokai.
+
 **Flow**:
-The per-phase implementation strategy the supervisor runs: `single-turn` (one agent turn) or `tengu` (the
-3-act Plan → Build → Seal self-correction loop, ADR-0006). Set per project in the config file; the no-config
-fallback is `single-turn`. Distinct from a *turn* (the connector's unit) — a flow is made of one or more
-turns.
+The per-phase adaptation of an implementation harness that the supervisor runs: `oni` (one agent Turn) or
+`tengu` (the 3-act Plan → Build → Seal self-correction loop, ADR-0006 and ADR-0014). Set per project in the
+config file; the no-config fallback is `oni`. Distinct from a *turn* (the connector's unit) and a *harness*
+(the method-agnostic component a flow adapts to junji).
 _Avoid_: runner, mode, strategy
 
 **Act**:
 One of the three sub-units a phase runs as under the **tengu** flow: **Plan** (research and write the phase
 plan, then stop), **Build** (the tengu loop converges the implementation — this act *is* the tengu loop),
 and **Seal** (compact the worklog and make the one commit). An act sits between a **phase** and a **turn**:
-Plan and Seal are one turn each; Build is many (one per tengu **iteration**). The `single-turn` flow has no
+Plan and Seal are one turn each; Build is many (one per tengu **iteration**). The `oni` flow has no
 acts — the phase is a single turn.
 _Avoid_: step, stage, phase, iteration (a tengu unit, one level below an act).
 
@@ -174,10 +181,11 @@ dark/light as theme names (say Ember / Iris)
   the two checks are unrelated. Never write "gate" to mean "gated phase".
 - **"Driver"** — the application, not a connector. The framework's earlier prose sometimes called the
   agent-running layer a "driver"; here the driver *contains* connectors. A connector is never a driver.
-- **"Agent" vs "Model"** — two orthogonal axes, easily conflated. The **agent** is the *tool* that does
+- **"Agent" vs "Model" vs "Implementation harness"** — three orthogonal concepts. The **agent** is the tool
+  that does
   the work (Claude Code, Cursor); the **model** is the *LLM that tool runs* (opus, sonnet). One agent can
-  run different models; "switch the model" never means "switch the agent." "Harness" is just another word
-  for the agent — not a third concept.
+  run different models; an **implementation harness** decides how many Turns to use and what feedback
+  structure surrounds them. Switching one never implies switching either of the others.
 - **"Step"** — not a domain term, though it's natural to reach for ("which step is it on?"). The named
   sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, tengu **iterations**. Say
   which one; never "step".

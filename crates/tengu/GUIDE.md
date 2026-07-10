@@ -5,7 +5,9 @@
 
 It is the **self-correction harness**: junji-agnostic, callable on any repo, and deliberately *thin* — all
 engineering intelligence lives in the agent and the judge, never in tengu. For the precise vocabulary, see
-[CONTEXT.md](CONTEXT.md); for the why, [ADR-0006](../yokai/docs/adr/0006-tengu-self-correction-harness.md).
+[CONTEXT.md](CONTEXT.md); for the why, see
+[ADR-0006](../yokai/docs/adr/0006-anubis-self-correction-harness.md) and
+[ADR-0014](../yokai/docs/adr/0014-oni-and-tengu-implementation-harnesses.md).
 Prefer the interactive walkthrough on the site at `/tengu` (`site/` — `npm run dev` from that folder).
 
 ---
@@ -161,11 +163,12 @@ would be green but convergence vetoed — another pass. If neither cleared by `-
 
 ---
 
-## 7. How junji uses tengu — the opt-in 3-act flow
+## 7. How junji uses tengu — the 3-act flow
 
-By default, a yokai-driven junji phase is a single agent turn. With `--flow tengu` (or `flow: tengu` in `config.yml`),
-yokai re-splits `next` into three acts and hands the middle to tengu
-([ADR-0006](../yokai/docs/adr/0006-tengu-self-correction-harness.md)):
+Yokai selects either the one-turn oni harness or tengu per phase. With `--flow tengu` (or `flow: tengu`
+in `config.yml`), yokai re-splits `next` into three acts and hands the middle to tengu
+([ADR-0006](../yokai/docs/adr/0006-anubis-self-correction-harness.md),
+[ADR-0014](../yokai/docs/adr/0014-oni-and-tengu-implementation-harnesses.md)):
 
 ```
    yokai run --flow tengu

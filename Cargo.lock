@@ -1370,6 +1370,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "oni"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "clap",
+ "tokio",
+ "tori",
+]
+
+[[package]]
 name = "ordered-float"
 version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2840,6 +2851,7 @@ dependencies = [
  "async-trait",
  "clap",
  "inquire",
+ "oni",
  "ratatui",
  "serde",
  "serde_json",

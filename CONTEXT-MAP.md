@@ -1,9 +1,10 @@
 # Context Map
 
 **mugen** is a multi-context repository. The product ships the **junji** method (exported skill) plus
-runtime components that can drive it: **yokai** (the driver CLI), **tengu** (a deliberately
-method-agnostic self-correction harness), a shared **tori** crate (the ACP connector port), and a
-marketing **site**. Each context below keeps its own ubiquitous language; this map ties them together.
+runtime components that can drive it: **yokai** (the driver CLI), the method-agnostic **oni** (one-turn)
+and **tengu** (self-correction) implementation harnesses, a shared **tori** crate (the ACP connector
+port), and a marketing **site**. Each context below keeps its own ubiquitous language; this map ties
+them together.
 
 > Start here for terminology, then open the glossary for the context you're working in.
 
@@ -15,10 +16,12 @@ marketing **site**. Each context below keeps its own ubiquitous language; this m
 - [Driver (yokai)](./crates/yokai/CONTEXT.md) — the Rust supervisor application that runs a junji
   project unattended: it reads the working folder, runs phases through a coding agent, and verifies each
   against an objective gate.
+- [Oni](./crates/oni/CONTEXT.md) — the method-agnostic one-turn implementation harness: it gives an
+  agent one opaque task and returns the Turn summary without claiming correctness.
 - [Tengu](./crates/tengu/CONTEXT.md) — the method-agnostic self-correction harness (loop, sensors, the
   judge, verdict) the driver can run as one per-phase flow.
 - **tori** (shared kernel; glossary role: **Connector**) — [`crates/tori/`](./crates/tori/), the
-  agent-facing ACP port shared by yokai and tengu. Its vocabulary (Connector, Turn, Session, ACP
+  agent-facing ACP port shared by yokai, oni, and tengu. Its vocabulary (Connector, Turn, Session, ACP
   adapter, Agent, Model, Effort, Progress event) is defined in the **Driver** glossary and shared from
   there — it is not duplicated into a separate file.
 - **Site** (supporting, no glossary) — [`site/`](./site/), the Astro marketing page for **mugen** plus
@@ -30,10 +33,11 @@ marketing **site**. Each context below keeps its own ubiquitous language; this m
 - **Method → Driver**: the junji method defines the `.junji/` working-folder contract (`PLAN.md`,
   `CONTEXT.md`, `HOW-WE-WORK.md`, `WORKLOG.md`, `gate.sh`, `phases/`); yokai reads and verifies it.
   yokai is a concrete implementation of the method's *autonomous driver*.
-- **Driver → Tengu**: yokai runs tengu as one per-phase **flow** (the tengu flow's Build act).
-  Tengu is method-agnostic; its **verdict** feeds — never replaces — the driver's **contract**.
-- **Driver ↔ tori** and **Tengu ↔ tori**: both reach coding agents through the same
-  `tori` port (the shared kernel), one **turn** at a time.
+- **Driver → Oni / Tengu**: yokai selects one implementation harness per-phase through `flow:
+  oni | tengu`. Oni executes the whole phase as one turn; the tengu flow wraps its Build act with
+  Plan and Seal. Both are method-agnostic, and neither replaces the driver's **contract**.
+- **Driver / Oni / Tengu ↔ tori**: all three reach coding agents through the same `tori` port
+  (the shared kernel), one **turn** at a time.
 - **Site → Method + Driver**: the site markets **mugen** (product) and publishes written guides under
   `/docs` (markdown remains the source of truth); it consumes the product/brand language only, not
   the domain glossaries.
@@ -54,5 +58,6 @@ decisions under the context they belong to:
 
 - [`docs/adr/`](./docs/adr/) — **system-wide** ADRs: the shared skill + driver on-disk convention (where
   the `.junji/` working folder lives).
-- [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs (0001–0013), including
-  the yokai/tengu/tori rebrand (ADR-0012) and the project name **mugen** (ADR-0013).
+- [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs (0001–0014), including
+  the yokai/tengu/tori rebrand (ADR-0012), the project name **mugen** (ADR-0013), and the oni/tengu
+  implementation-harness split (ADR-0014).

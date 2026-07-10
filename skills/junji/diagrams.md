@@ -146,7 +146,7 @@ flowchart TB
 
 ## 3. Tengu — the feedback / feedforward loop inside a phase
 
-The optional 3-act flow (`--flow tengu`) the driver can run per phase. Act 2 is
+The 3-act tengu flow (`--flow tengu`) the driver can run per phase. Act 2 is
 a closed control loop. **Feedback** (amber): gate-red and judge-veto findings go
 to `FEEDBACK.md` and feed the next lap. **Feedforward** (dotted green): the phase
 plan (setpoint) and the recovery guide are injected *ahead* of the coder. The

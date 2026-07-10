@@ -1,18 +1,18 @@
 # Tengu
 
-The self-correction harness. Tengu drives a coding agent to converge a working tree to "green" against a
+The self-correction implementation harness. Tengu drives a coding agent to converge a working tree to "green" against a
 configured set of **sensors** — applying **guides** before each attempt and **feedback** after — then yields
 a **verdict**. It is *junji-agnostic* and callable on any repo: it knows nothing of phases, commits, or
 worklogs. Like the driver, it is **thin** — all engineering intelligence lives in the coding agent and the
 judge, never in tengu. It reaches every agent through the shared `tori` crate (the same port the yokai
-supervisor uses); it never edits the working tree itself.
+supervisor and the independent oni harness use); it never edits the working tree itself.
 
 ## Language
 
 **Tengu**:
-The whole harness — the loop, the sensors, the feedback thread, and the verdict together. A junji-agnostic
-component: it takes a spec + sensors + guides + budget, converges the tree, and returns a verdict. Commits
-nothing, marks nothing.
+The whole self-correction implementation harness — the loop, the sensors, the feedback thread, and the
+verdict together. A junji-agnostic component: it takes a spec + sensors + guides + budget, converges the
+tree, and returns a verdict. It is independent of the one-turn oni harness. Commits nothing, marks nothing.
 _Avoid_: driver, supervisor (those are yokai/junji), linter, CI, agent.
 
 **Loop**:
@@ -100,6 +100,9 @@ _Avoid_: result, outcome, done, pass/fail.
 - **"Tengu" vs "junji"** — tengu is *junji-agnostic*; it knows no phases, commits, or worklog. junji is one
   caller of tengu (Act 2 of its per-phase flow). An tengu **iteration** is below a junji **phase**; tengu's
   `verdict.converged` is an input to junji's **contract**, not a replacement for it.
+- **"Tengu" vs "oni"** — both are implementation harnesses over tori, but neither composes the other.
+  Oni completes exactly one Turn and reports no correctness verdict; tengu repeats Turns against sensors
+  until it can return a convergence Verdict or exhaust its Budget.
 
 ## Example dialogue
 

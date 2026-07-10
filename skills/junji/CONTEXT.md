@@ -7,7 +7,8 @@ it manages, never in the skill. The method rests on one idea: *the filesystem is
 context window is a disposable cache.*
 
 > This is the **method** context. The runtime **driver**'s vocabulary lives in
-> [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md); **tengu**'s in
+> [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md); the implementation harnesses' in
+> [`crates/oni/CONTEXT.md`](../../crates/oni/CONTEXT.md) and
 > [`crates/tengu/CONTEXT.md`](../../crates/tengu/CONTEXT.md).
 > The map is [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md).
 
@@ -184,8 +185,8 @@ _Avoid_: runner, orchestrator, bot
 
 ## Flagged ambiguities
 
-- **"CONTEXT.md"** — three referents in this repo: *this* method glossary, a *managed project's* execution
-  contract inside its `.junji/`, and the tengu crate's glossary. Always say which.
+- **"CONTEXT.md"** — four referents in this repo: *this* method glossary, a *managed project's* execution
+  contract inside its `.junji/`, and the oni and tengu crate glossaries. Always say which.
 - **"compact"** — two different operations, kept apart on purpose. *Context compaction* (`/compact`) trims
   ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Worklog
   compaction* trims `WORKLOG.md` so finished phases collapse to one line — a content edit `next` does every

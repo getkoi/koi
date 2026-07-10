@@ -67,9 +67,14 @@ Run on the project's dedicated branch (honoring the push policy in `CONTEXT.md �
 optionally a git worktree per run for isolation. Keep a **run ledger** (one line per phase: phase id,
 session id, turns, cost, gate result) so a human can audit the whole unattended run afterward.
 
-## Optional: the tengu self-correction flow
+## Implementation harnesses: oni and tengu
 
-The Rust driver can run each phase as a **3-act flow** (`--flow tengu`) instead of a single turn. It splits the
+The Rust driver selects one of two independent, junji-agnostic implementation harnesses. **oni**
+(`--flow oni`) executes the whole phase as exactly one agent turn and returns no correctness verdict.
+**tengu** (`--flow tengu`) runs a 3-act self-correction flow. The no-config fallback is oni; new projects
+initialized by `yokai init` default to tengu.
+
+For tengu, Yokai splits the
 `next` protocol across three steps, leaving the on-disk contract (and this safety envelope) unchanged:
 
 1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write `phases/phase-NN-<slug>.md`,
@@ -83,9 +88,10 @@ The Rust driver can run each phase as a **3-act flow** (`--flow tengu`) instead 
 3. **Seal** — a fresh agent run does steps 6–7: compact the worklog (`✅`, carry-forward, Outcome) and make
    the one commit.
 
-tengu is a separate, junji-agnostic component (it also runs standalone on any repo); the driver wires the
-phase plan in as its spec and the verification bar in as its authoritative sensor. See the driver's ADR-0006
-and `crates/tengu/CONTEXT.md`.
+oni and tengu are separate components over the shared tori Connector; each also runs standalone on any
+repo, and neither depends on the other. For tengu, the driver wires the phase plan in as its spec and the
+verification bar in as its authoritative sensor. See the driver's ADR-0014 and the harness glossaries in
+`crates/oni/CONTEXT.md` and `crates/tengu/CONTEXT.md`.
 
 ## Optional: recovery (a last look before halt)
 

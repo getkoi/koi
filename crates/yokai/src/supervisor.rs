@@ -11,7 +11,7 @@
 //! The supervisor carries NO knowledge of what the code should be. The connector
 //! runs the agent; git + the gate decide "done".
 
-use crate::config::RunConfig;
+use crate::config::{Flow, RunConfig};
 use crate::domain::{
     Act, GateOutcome, Phase, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord,
 };
@@ -62,7 +62,7 @@ pub enum SupervisorEvent {
         blocking: usize,
         nits: usize,
     },
-    /// A turn finished and was recorded as a session — Plan / Seal / single-turn, or a
+    /// A turn finished and was recorded as a session — Oni, Plan / Seal, or a
     /// Build coder/judge turn. Carries the durable `SessionRecord` (already appended to
     /// `sessions.jsonl`) so the TUI's sessions view shows every turn live (ADR-0009).
     SessionRecorded(SessionRecord),
@@ -257,72 +257,81 @@ impl Supervisor {
             title: next.title.clone(),
         });
 
-        // Produce the work: the tengu 3-act flow (flow: tengu) or a single turn.
-        let summary = if let Some(tengu) = &self.cfg.tengu {
-            match tengu_flow::run(&self.cfg, self.connector.as_ref(), &next, tengu, tx).await? {
-                tengu_flow::ActsOutcome::Sealed(summary) => summary,
-                tengu_flow::ActsOutcome::BuildHalted { reason, summary } => {
-                    // Record what the non-converging build spent before halting. This
-                    // path returns before the ledger append below, so without it the
-                    // cost (often several turns) would vanish. The contract is broken
-                    // by definition — not advanced, no commit, gate not green — and
-                    // re-running the gate here would only repeat tengu's own sense.
-                    let after = worklog::parse(&self.cfg.worklog_path())?;
-                    let advanced = worklog::is_done(&after, &next.id);
-                    let head_after = vcs::head(&self.cfg.repo).await?;
-                    let commit_made = head_after != head_before;
-                    self.append_ledger(
-                        &next.id,
-                        &summary,
-                        false,
-                        advanced,
-                        commit_made,
-                        head_before.clone(),
-                        head_after,
-                    )?;
-                    // The last look before a tengu halt (ADR-0010): with triage on,
-                    // adjudicate whether one more bounded run is warranted before the
-                    // halt stands. Conservative — only an explicit grant proceeds, and
-                    // the gate (not tengu) still decides done.
-                    if self.cfg.recovery.triage {
-                        return self.triage(&next, head_before, st, tx).await;
+        // Produce the work through the selected implementation harness.
+        let summary = match self.cfg.flow {
+            Flow::Tengu => {
+                let Some(tengu) = &self.cfg.tengu else {
+                    return Ok(StepResult::Halt(
+                        "tengu flow is missing its resolved configuration".into(),
+                    ));
+                };
+                match tengu_flow::run(&self.cfg, self.connector.as_ref(), &next, tengu, tx).await? {
+                    tengu_flow::ActsOutcome::Sealed(summary) => summary,
+                    tengu_flow::ActsOutcome::BuildHalted { reason, summary } => {
+                        // Record what the non-converging build spent before halting. This
+                        // path returns before the ledger append below, so without it the
+                        // cost (often several turns) would vanish. The contract is broken
+                        // by definition — not advanced, no commit, gate not green — and
+                        // re-running the gate here would only repeat tengu's own sense.
+                        let after = worklog::parse(&self.cfg.worklog_path())?;
+                        let advanced = worklog::is_done(&after, &next.id);
+                        let head_after = vcs::head(&self.cfg.repo).await?;
+                        let commit_made = head_after != head_before;
+                        self.append_ledger(
+                            &next.id,
+                            &summary,
+                            false,
+                            advanced,
+                            commit_made,
+                            head_before.clone(),
+                            head_after,
+                        )?;
+                        // The last look before a tengu halt (ADR-0010): with triage on,
+                        // adjudicate whether one more bounded run is warranted before the
+                        // halt stands. Conservative — only an explicit grant proceeds, and
+                        // the gate (not tengu) still decides done.
+                        if self.cfg.recovery.triage {
+                            return self.triage(&next, head_before, st, tx).await;
+                        }
+                        return Ok(StepResult::Halt(reason));
                     }
-                    return Ok(StepResult::Halt(reason));
                 }
             }
-        } else {
-            // Single agent turn, forwarding ProgressEvents to the consumer.
-            let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
-            let fwd = {
-                let tx = tx.clone();
-                tokio::spawn(async move {
-                    while let Some(ev) = prx.recv().await {
-                        let _ = tx.send(SupervisorEvent::Progress(ev));
-                    }
-                })
-            };
-            let req = TurnRequest {
-                repo: self.cfg.repo.clone(),
-                agent: self.cfg.agent.clone(),
-                model: self.cfg.model.clone(),
-                effort: self.cfg.effort.clone(),
-                prompt: self.cfg.next_task_prompt(),
-                permission: self.cfg.permission.clone(),
-            };
-            let summary = self.connector.run_turn(req, ptx).await?;
-            let _ = fwd.await;
-            // The single-turn flow: the phase is one turn, so one session (no act).
-            sessions::record(
-                &self.cfg.sessions_path(),
-                tx,
-                &next.id,
-                &self.cfg.agent,
-                None,
-                None,
-                None,
-                &summary,
-            );
-            summary
+            Flow::Oni => {
+                // Oni owns the one-turn harness; Yokai owns the Junji prompt and
+                // adapts progress into the supervisor event stream.
+                let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+                let fwd = {
+                    let tx = tx.clone();
+                    tokio::spawn(async move {
+                        while let Some(ev) = prx.recv().await {
+                            let _ = tx.send(SupervisorEvent::Progress(ev));
+                        }
+                    })
+                };
+                let req = oni::RunRequest {
+                    repo: self.cfg.repo.clone(),
+                    agent: self.cfg.agent.clone(),
+                    model: self.cfg.model.clone(),
+                    effort: self.cfg.effort.clone(),
+                    task: self.cfg.next_task_prompt(),
+                    permission: self.cfg.permission.clone(),
+                };
+                let summary = oni::run(req, self.connector.as_ref(), ptx).await?;
+                let _ = fwd.await;
+                sessions::record(
+                    &self.cfg.sessions_path(),
+                    tx,
+                    &next.id,
+                    Flow::Oni,
+                    &self.cfg.agent,
+                    None,
+                    None,
+                    None,
+                    &summary,
+                );
+                summary
+            }
         };
 
         if summary.is_error {
@@ -437,6 +446,7 @@ impl Supervisor {
                 &self.cfg.sessions_path(),
                 tx,
                 &phase_id,
+                self.cfg.flow,
                 &self.cfg.agent,
                 None,
                 None,
@@ -547,6 +557,7 @@ impl Supervisor {
                 &self.cfg.sessions_path(),
                 tx,
                 &phase_id,
+                self.cfg.flow,
                 &self.cfg.agent,
                 None,
                 None,
@@ -745,6 +756,7 @@ impl Supervisor {
             &self.cfg.ledger_path(),
             &RunRecord {
                 phase: facts.phase_id.clone(),
+                flow: Some(self.cfg.flow),
                 agent: self.cfg.agent.clone(),
                 model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
@@ -783,6 +795,7 @@ impl Supervisor {
             &self.cfg.ledger_path(),
             &RunRecord {
                 phase: phase_id.to_string(),
+                flow: Some(self.cfg.flow),
                 agent: self.cfg.agent.clone(),
                 model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
@@ -1078,6 +1091,7 @@ mod tests {
             allow_gated: false,
             run_once: false,
             permission: PermissionMode::default(),
+            flow: Flow::Oni,
             tengu: None,
             recovery: RecoveryConfig::default(),
             max_cost: None,
@@ -1305,6 +1319,7 @@ mod tests {
             allow_gated: false,
             run_once: false,
             permission: PermissionMode::default(),
+            flow: Flow::Oni,
             tengu: None,
             recovery: RecoveryConfig::default(),
             max_cost: None,
@@ -1387,6 +1402,11 @@ mod tests {
             repo.join(".junji/sessions.jsonl").is_file(),
             "the driver should have written its sessions log"
         );
+        let session_rows = sessions::read(&repo.join(".junji/sessions.jsonl"));
+        assert_eq!(session_rows[0].flow, Some(Flow::Oni));
+        assert_eq!(session_rows[0].turn_label(), "Oni");
+        let ledger_rows = ledger::read(&repo.join(".junji/ledger.jsonl"));
+        assert_eq!(ledger_rows[0].flow, Some(Flow::Oni));
     }
 
     // --- Repair (ADR-0010 P3): the green-gate bookkeeping recovery, end to end ---
@@ -1498,6 +1518,7 @@ mod tests {
     fn ledger_row(cost: Option<f64>, tokens: Option<u64>) -> RunRecord {
         RunRecord {
             phase: "P0".into(),
+            flow: Some(Flow::Oni),
             agent: "claude".into(),
             model: None,
             session_id: None,
@@ -1620,6 +1641,7 @@ mod tests {
     /// `cfg_in_repo` under the tengu flow (1 iteration, no judge) with triage on.
     fn anubis_cfg(repo: &Path) -> RunConfig {
         let mut cfg = cfg_in_repo(repo);
+        cfg.flow = Flow::Tengu;
         cfg.tengu = Some(crate::config::TenguConfig {
             max_iters: 1,
             judge: false,

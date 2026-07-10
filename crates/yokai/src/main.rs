@@ -121,8 +121,8 @@ struct RunArgs {
     #[arg(long)]
     effort: Option<String>,
 
-    /// Per-phase flow (single-turn | tengu). Overrides config.yml; the no-config
-    /// fallback is single-turn.
+    /// Per-phase flow (oni | tengu). Overrides config.yml; the no-config
+    /// fallback is oni.
     #[arg(long, value_enum)]
     flow: Option<FlowArg>,
 
@@ -213,14 +213,14 @@ impl From<PermissionArg> for config::PermissionChoice {
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum FlowArg {
-    SingleTurn,
+    Oni,
     Tengu,
 }
 
 impl From<FlowArg> for config::Flow {
     fn from(f: FlowArg) -> Self {
         match f {
-            FlowArg::SingleTurn => config::Flow::SingleTurn,
+            FlowArg::Oni => config::Flow::Oni,
             FlowArg::Tengu => config::Flow::Tengu,
         }
     }

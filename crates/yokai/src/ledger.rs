@@ -42,10 +42,12 @@ pub fn now_unix() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Flow;
 
     fn rec(phase: &str, tokens: Option<u64>) -> RunRecord {
         RunRecord {
             phase: phase.to_string(),
+            flow: Some(Flow::Oni),
             agent: "claude".to_string(),
             model: Some("opus".to_string()),
             session_id: Some("s1".to_string()),
@@ -75,7 +77,7 @@ mod tests {
                 .append(true)
                 .open(&path)
                 .unwrap();
-            // A pre-`model` record (field absent) must still parse — back-compat.
+            // A pre-`model`/`flow` record (fields absent) must still parse.
             let legacy = r#"{"phase":"P2","agent":"claude","session_id":"s","tokens":5,"cost_usd":0.02,"gate_passed":true,"advanced":true,"commit_made":true,"head_before":"a","head_after":"b","ended_at_unix":2}"#;
             writeln!(f, "{legacy}").unwrap();
             // A malformed trailing line must not break the reader.
@@ -91,6 +93,7 @@ mod tests {
         assert_eq!(got[1].phase, "P1");
         // The legacy line parsed, model + context_size defaulting to None.
         assert_eq!(got[2].phase, "P2");
+        assert_eq!(got[2].flow, None);
         assert_eq!(got[2].model, None);
         assert_eq!(got[2].context_size, None);
         let _ = std::fs::remove_dir_all(&dir);
