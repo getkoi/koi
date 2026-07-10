@@ -147,18 +147,27 @@ Install the `yokai` binary globally — a release build into `~/.cargo/bin`
 ./install.sh        # wraps `cargo install --path crates/yokai`
 ```
 
-Then call `mugen` / `yokai` from anywhere. Re-run `./install.sh` to upgrade;
-`cargo uninstall mugen && cargo uninstall yokai` to remove. Prefer a system dir?
-`cargo build --release && sudo install -m 0755 target/release/mugen /usr/local/bin/ &&
-sudo install -m 0755 target/release/yokai /usr/local/bin/`.
-
-`install.sh` installs the product setup CLI (`mugen`) and the fail-fast runner
-(`yokai`). Install the standalone harness CLIs separately when needed:
+`install.sh` installs the product setup CLI (`mugen`), the fail-fast runner
+(`yokai`), and the worktree helper (`shinju` / `sj`). Install the standalone
+harness CLIs separately when needed:
 
 ```bash
 cargo install --path crates/oni
 cargo install --path crates/tengu
 ```
+
+For `shinju` to `cd` into the new worktree, source the shell helpers once:
+
+```bash
+source ~/.cargo/bin/shinju.sh   # after ./install.sh
+```
+
+Then call `mugen` / `yokai` / `shinju` from anywhere. Re-run `./install.sh` to upgrade;
+`cargo uninstall mugen && cargo uninstall yokai && cargo uninstall shinju` to remove. Prefer a system dir?
+`cargo build --release && sudo install -m 0755 target/release/mugen /usr/local/bin/ &&
+sudo install -m 0755 target/release/yokai /usr/local/bin/ &&
+sudo install -m 0755 target/release/shinju /usr/local/bin/ &&
+sudo install -m 0755 target/release/sj /usr/local/bin/`.
 
 Post-install, from your repo root (where `.mugen/` lives): `mugen init`, then
 `/junji begin`, then `yokai` — it defaults the working folder to `./.mugen` and the
@@ -192,6 +201,7 @@ See [`docs/USAGE.md`](docs/USAGE.md) for the full driver manual and
 - `crates/yokai/` — driver binary + ADRs
 - `crates/oni/` — one-turn implementation harness
 - `crates/tengu/` — self-correction harness
+- `crates/shinju/` — worktree CLI (`shinju` / `sj`)
 - `crates/tori/` — ACP connector port
 - `site/` — marketing site (product brand **mugen**)
 - `docs/` — USAGE + system ADRs (`.mugen/` convention)
@@ -205,4 +215,5 @@ See [`docs/USAGE.md`](docs/USAGE.md) for the full driver manual and
 | **yokai** | Driver CLI |
 | **oni** | One-turn implementation harness |
 | **tengu** | Self-correction implementation harness |
+| **shinju** | Supporting worktree CLI (`sj`) |
 | **tori** | Shared ACP connector crate |

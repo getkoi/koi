@@ -3,8 +3,8 @@
 **mugen** is a multi-context repository. The product ships the **junji** method (exported skill) plus
 runtime components that can drive it: **mugen** (setup CLI), **yokai** (the fail-fast driver), the
 implementation harnesses **oni**, **tengu**, and **amabie**, a shared **tori** crate (the ACP
-connector port), and a marketing **site**. Each context below keeps its own ubiquitous language; this
-map ties them together.
+connector port), a supporting **shinju** worktree CLI, and a marketing **site**. Each context below
+keeps its own ubiquitous language; this map ties them together.
 
 > Start here for terminology, then open the glossary for the context you're working in.
 
@@ -26,6 +26,8 @@ map ties them together.
   agent-facing ACP port shared by yokai, oni, tengu, and amabie. Its vocabulary (Connector, Turn,
   Session, ACP adapter, Agent, Model, Effort, Progress event) is defined in the **Driver** glossary and
   shared from there — it is not duplicated into a separate file.
+- [Shinju](./crates/shinju/CONTEXT.md) — supporting worktree CLI (`shinju` / `sj`): fetch `main`,
+  create a new branch worktree, print its path for a shell wrapper to `cd`. Not wired to the driver.
 - **Site** (supporting, no glossary) — [`site/`](./site/), the Astro marketing page for **mugen** plus
   the `/docs` reading room that renders in-repo guides. Its language is product and brand, defined in
   [`PRODUCT.md`](./PRODUCT.md) and [`DESIGN.md`](./DESIGN.md), not a domain glossary.
@@ -58,6 +60,7 @@ over **tori** — there is no `yokai-sdk` crate.
 - **Site → Method + Driver**: the site markets **mugen** (product) and publishes written guides under
   `/docs` (markdown remains the source of truth); it consumes the product/brand language only, not
   the domain glossaries.
+- **Shinju**: supporting utility only — no relationship to the driver, harnesses, or method.
 
 ### Shared vocabulary across contexts
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh — build and install the `mugen` and `yokai` CLIs globally.
+# install.sh — build and install the `mugen`, `yokai`, and `shinju` CLIs globally.
 #
 # Uses `cargo install`, which compiles a release build and drops the binaries in
 # cargo's bin dir (~/.cargo/bin, normally already on your PATH). Re-run any time
@@ -25,15 +25,22 @@ echo "▸ installing mugen from ${here} (release build) …"
 cargo install --path "$here/crates/mugen" --force
 echo "▸ installing yokai from ${here} (release build) …"
 cargo install --path "$here/crates/yokai" --force
+echo "▸ installing shinju from ${here} (release build) …"
+cargo install --path "$here/crates/shinju" --force
+
+bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
+cp "$here/crates/shinju/shell/shinju.sh" "$bindir/shinju.sh"
 
 # 3. Is cargo's bin dir on PATH? If not, the CLIs won't be callable by name.
-bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
 missing=()
 command -v mugen >/dev/null 2>&1 || missing+=(mugen)
 command -v yokai >/dev/null 2>&1 || missing+=(yokai)
+command -v shinju >/dev/null 2>&1 || missing+=(shinju)
 if [ ${#missing[@]} -eq 0 ]; then
   echo "✓ installed: $(command -v mugen)"
   echo "✓ installed: $(command -v yokai)"
+  echo "✓ installed: $(command -v shinju) (alias: sj)"
+  echo "✓ shell helpers: ${bindir}/shinju.sh"
 else
   cat >&2 <<EOF
 ⚠ binaries were installed to ${bindir}, but that directory isn't on your PATH
@@ -46,14 +53,19 @@ fi
 # 4. Runtime dependencies — not needed to build, but needed to run a real phase.
 # The Claude ACP adapter runs on Node (fetched via npx on first use); Cursor needs none.
 command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude ACP adapter (Cursor needs none)"
+command -v gh >/dev/null 2>&1 || echo "⚠ gh not found — needed at runtime for shinju clone mode"
+command -v git >/dev/null 2>&1 || echo "⚠ git not found — needed at runtime for shinju / yokai"
 
-cat <<'EOF'
+cat <<EOF
 
 Next — from your repo root (where .mugen/ lives):
   mugen init             # config wizard → .mugen/config.yml
   /junji begin           # scaffold working files (in Claude Code)
   mugen doctor --probe   # verify tools + login
   yokai                  # drive the project (gated phases allowed)
+
+For shinju (cd into new worktrees), add to your shell rc:
+  source ${bindir}/shinju.sh
 EOF
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -63,5 +75,7 @@ EOF
 #   cargo build --release
 #   sudo install -m 0755 target/release/mugen /usr/local/bin/mugen
 #   sudo install -m 0755 target/release/yokai /usr/local/bin/yokai
+#   sudo install -m 0755 target/release/shinju /usr/local/bin/shinju
+#   sudo install -m 0755 target/release/sj /usr/local/bin/sj
 #
-# Remove later:  cargo uninstall mugen && cargo uninstall yokai
+# Remove later:  cargo uninstall mugen && cargo uninstall yokai && cargo uninstall shinju

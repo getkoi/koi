@@ -1,0 +1,18 @@
+[package]
+name = "shinju"
+version = "0.1.0"
+edition = "2021"
+description = "Create a git worktree from main (in-repo or via gh clone) and print its path."
+license = "MIT"
+
+[[bin]]
+name = "shinju"
+path = "src/bin/shinju.rs"
+
+[[bin]]
+name = "sj"
+path = "src/bin/sj.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
