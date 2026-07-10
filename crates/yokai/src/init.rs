@@ -224,13 +224,15 @@ fn banner() {
 async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
     banner();
 
-    let agent = Select::new(
-        "Agent — which coding tool should the driver drive?",
-        vec!["claude", "cursor"],
-    )
-    .with_starting_cursor(if d.agent == "cursor" { 1 } else { 0 })
+    let agents = vec!["claude", "cursor", "opencode"];
+    let agent_start = agents
+        .iter()
+        .position(|agent| *agent == d.agent)
+        .unwrap_or(0);
+    let agent = Select::new("Agent — which coding tool should the driver drive?", agents)
+    .with_starting_cursor(agent_start)
     .with_help_message(
-        "it does the actual work; authenticated with its own CLI (claude auth login)",
+        "it does the actual work; configure authentication in the selected agent before running",
     )
     .prompt()?
     .to_string();
@@ -456,7 +458,7 @@ fn render_config_yml(r: &Resolved) -> String {
 # Per-run choices (--once, --headless, --allow-gated) are NOT here — they are
 # launch flags, never persisted.
 
-agent: {agent}              # claude | cursor
+agent: {agent}              # claude | cursor | opencode
 {model}
 {effort}
 flow: {flow}                # oni | tengu
@@ -678,6 +680,21 @@ mod tests {
         let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
         assert!(cfg.contains("agent: cursor"));
         assert!(cfg.contains("flow: oni"));
+
+        let _ = std::fs::remove_dir_all(&wf);
+    }
+
+    #[tokio::test]
+    async fn init_persists_opencode_agent_choice() {
+        let wf = scratch("opencode");
+        let _ = std::fs::remove_dir_all(&wf);
+        let mut options = opts(wf.clone());
+        options.agent = Some("opencode".to_string());
+
+        run(options).await.unwrap();
+
+        let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
+        assert!(cfg.contains("agent: opencode"));
 
         let _ = std::fs::remove_dir_all(&wf);
     }

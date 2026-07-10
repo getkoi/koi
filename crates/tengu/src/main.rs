@@ -41,7 +41,7 @@ struct RunArgs {
     #[arg(long, default_value_t = 3)]
     max_iters: u32,
 
-    /// Agent to drive (claude | cursor).
+    /// Agent to drive (claude | cursor | opencode).
     #[arg(long, default_value = "claude")]
     agent: String,
 

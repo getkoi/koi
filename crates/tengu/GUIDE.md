@@ -202,7 +202,7 @@ tengu ships its own binary and knows nothing of junji — drop it on any repo:
      --guide CONTRIBUTING.md        # feedforward by reference (repeatable)
      --guide-text 'use snake_case'  # feedforward, inline (repeatable)
      --max-iters 3                  # the budget
-     --agent claude --model …       # which agent to drive
+     --agent opencode --model …     # claude | cursor | opencode
 ```
 
 Because it's `lib + bin`, standalone tengu and in-process yokai share one code path — what you debug on the

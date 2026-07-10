@@ -1,8 +1,8 @@
 //! Environment preflight for the `doctor` subcommand. Checks the things a run
-//! needs *before* spending a single agent turn: the external tools (node or
-//! `cursor-agent`, git), that the repo is a git repo, that the working folder has
-//! its files, and that the gate exists. Auth is the one thing that can't be proven
-//! structurally — `--probe` does a tiny live round-trip through the connector.
+//! needs *before* spending a single agent turn: the external agent tool, git, that
+//! the repo is a git repo, that the working folder has its files, and that the gate
+//! exists. Auth is the one thing that can't be proven structurally — `--probe` does
+//! a tiny live round-trip through the connector.
 //!
 //! `doctor` exists because the first thing that bites a new user is "agent not
 //! installed / not logged in" — both invisible until the first phase fails.
@@ -60,7 +60,8 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     let mut checks = Vec::new();
 
     // The connector spawns the agent's own ACP adapter; it owns the knowledge of
-    // which PATH tool each adapter needs (claude → node; cursor → cursor-agent).
+    // which PATH tool each adapter needs (claude → node; cursor → cursor-agent;
+    // opencode → opencode).
     match tori::preflight::adapter_tool(&cfg.agent) {
         Some(t) => match probe_version(t.program, t.version_args).await {
             Some(v) => checks.push(Check::ok(t.program, v)),
@@ -69,7 +70,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         None => checks.push(Check::warn(
             "agent",
             format!(
-                "`{}` is unsupported — only claude + cursor have adapter recipes (ADR-0003)",
+                "`{}` is unsupported — claude, cursor, and opencode have adapter recipes (ADR-0003)",
                 cfg.agent
             ),
         )),
@@ -191,22 +192,30 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
 
 /// Structural auth hint — what we can say without spending a turn.
 pub fn auth_hint(cfg: &RunConfig) -> Check {
-    if std::env::var("ANTHROPIC_API_KEY")
-        .map(|v| !v.is_empty())
-        .unwrap_or(false)
-    {
-        Check::ok(
+    match cfg.agent.as_str() {
+        "claude" if std::env::var("ANTHROPIC_API_KEY")
+            .map(|value| !value.is_empty())
+            .unwrap_or(false) =>
+        {
+            Check::ok(
+                "auth",
+                "ANTHROPIC_API_KEY set (the Claude adapter will use it)",
+            )
+        }
+        "claude" => Check::warn(
             "auth",
-            "ANTHROPIC_API_KEY set (the Claude adapter will use it)",
-        )
-    } else {
-        Check::warn(
+            "no ANTHROPIC_API_KEY — log in with `claude auth login`. Confirm end-to-end with `doctor --probe`",
+        ),
+        "opencode" => Check::warn(
+            "auth",
+            "configure an OpenCode provider with `opencode` then `/connect`. Confirm end-to-end with `doctor --probe`",
+        ),
+        agent => Check::warn(
             "auth",
             format!(
-                "no ANTHROPIC_API_KEY — the connector reuses {}'s own login (e.g. `claude auth login`). Confirm end-to-end with `doctor --probe`",
-                cfg.agent
+                "the connector reuses {agent}'s own login. Confirm end-to-end with `doctor --probe`"
             ),
-        )
+        ),
     }
 }
 
@@ -225,7 +234,7 @@ pub async fn auth_probe(cfg: &RunConfig) -> Check {
         Check::fail(
             "auth probe",
             format!(
-                "the agent ran but {} reported an error — log in (`claude auth login`) or set ANTHROPIC_API_KEY",
+                "the agent ran but {} reported an error — configure the agent's own credentials, then retry `doctor --probe`",
                 cfg.agent
             ),
         )

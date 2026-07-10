@@ -71,7 +71,7 @@ struct InitArgs {
     #[arg(long)]
     yes: bool,
 
-    /// Pre-set the agent (claude | cursor) instead of asking.
+    /// Pre-set the agent (claude | cursor | opencode) instead of asking.
     #[arg(long)]
     agent: Option<String>,
     /// Pre-set the model (opaque id) instead of asking.
@@ -103,7 +103,7 @@ struct Target {
     #[arg(long, default_value = ".")]
     repo: PathBuf,
 
-    /// Agent to drive (claude | cursor). Omit to use config.yml (else claude).
+    /// Agent to drive (claude | cursor | opencode). Omit to use config.yml (else claude).
     #[arg(long)]
     agent: Option<String>,
 }

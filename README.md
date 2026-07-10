@@ -44,8 +44,8 @@ workspace crate, shared by the supervisor, oni, and tengu
 ([ADR-0005](./crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md)). One
 implementation sits behind the trait — `native_acp`: the driver *is* the ACP
 client, via the `agent-client-protocol` crate
-([ADR-0002](./crates/yokai/docs/adr/0002-native-acp-connector.md)). It drives `claude` and
-`cursor`. The earlier acpx connector was removed once native covered the workflow
+([ADR-0002](./crates/yokai/docs/adr/0002-native-acp-connector.md)). It drives `claude`,
+`cursor`, and `opencode`. The earlier acpx connector was removed once native covered the workflow
 ([ADR-0003](./crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md)); the trait
 stays so another connector can slot in without touching the supervisor.
 

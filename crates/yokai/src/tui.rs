@@ -403,14 +403,13 @@ struct UiState {
     ctx_used: u64,
     /// The running model's context window size, in tokens (0 until the first update).
     ctx_size: u64,
-    /// The running model's *declared* window (`ProgressEvent::ContextWindow`, parsed
-    /// from the model's metadata) — the gauge denominator when the agent streams no
-    /// live usage (cursor). 0 when none was declared (claude reports its window live via
-    /// `usage_update`). `ctx_declared > 0 && !ctx_seen` is exactly "this agent gives no
-    /// live usage", which drives the honest message in place of a blank bar.
+    /// The running model's *declared* window — from `ProgressEvent::ContextWindow`
+    /// (parsed model metadata, e.g. cursor) or carried forward from a prior turn's
+    /// `usage_update.size` (e.g. OpenCode, which only reports usage at end-of-turn).
+    /// `ctx_declared > 0 && !ctx_seen` drives the honest "no live usage" message.
     ctx_declared: u64,
-    /// Whether any usage update has arrived for the current model — else the bar
-    /// reads "awaiting usage" rather than a misleading 0%.
+    /// Whether any usage update has arrived for the *current* phase/window — else
+    /// the bar shows declared-window / turn-end copy rather than a misleading 0%.
     ctx_seen: bool,
     /// The displayed fill ratio, eased toward `ctx_used/ctx_size` each frame so the
     /// bar glides instead of snapping — the animated part.
@@ -755,6 +754,20 @@ impl UiState {
                 self.cur_phase = Some(id.clone());
                 self.cur_act = None;
                 self.cur_iter = None;
+                // Fresh ACP session per phase: clear live occupancy so P0's fill
+                // does not masquerade as P1. Keep a known window size as declared
+                // so agents that only emit usage_update at end-of-turn (OpenCode)
+                // can show "no live usage · — / N" instead of "awaiting usage".
+                let known = if self.ctx_size > 0 {
+                    self.ctx_size
+                } else {
+                    self.ctx_declared
+                };
+                self.ctx_used = 0;
+                self.ctx_size = 0;
+                self.ctx_seen = false;
+                self.ctx_shown = 0.0;
+                self.ctx_declared = known;
                 self.refresh_phases();
                 self.start_pulse();
                 self.sweep(t.turn);
@@ -1226,14 +1239,15 @@ fn short_model(m: &str) -> String {
 }
 
 /// Render the live context-window gauge into `area` (the padded interior of the
-/// context panel): the eased colour-graded bar, then a right-hand readout. Three states:
+/// context panel): the eased colour-graded bar, then a right-hand readout. States:
 /// - **live** (the agent streams `usage_update`, e.g. claude) — a coloured bar and
 ///   `pct  used / size` (red past the alert line);
-/// - **declared, but no live usage** (`ctx_declared > 0 && !ctx_seen`, e.g. cursor —
-///   it exposes its window size but streams no occupancy) — a dim bar and an honest,
-///   agent-named note plus the window size, rather than a blank or a fake 0 %;
-/// - **nothing yet** — "awaiting usage" (claude before its first update, or an agent
-///   with neither).
+/// - **declared, but no live usage** (`ctx_declared > 0 && !ctx_seen`, e.g. cursor, or
+///   OpenCode between end-of-turn reports) — a dim bar and an honest, agent-named note
+///   plus the window size, rather than a blank or a fake 0 %;
+/// - **phase running, window unknown** — "usage at turn end" (OpenCode before the first
+///   `usage_update` of the run);
+/// - **idle / nothing yet** — "awaiting usage".
 fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     let shown = s.ctx_shown.clamp(0.0, 1.0);
     let size = s.effective_size();
@@ -1256,8 +1270,9 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
             fg(ctx_color(th, shown)).add_modifier(Modifier::BOLD),
         )
     } else if s.ctx_declared > 0 {
-        // The model declares a window but the agent streams no live occupancy: show the
-        // window and say so, naming the agent. The fill is unknown, so the bar stays dim.
+        // The window size is known but live occupancy has not arrived for this phase:
+        // show the window and say so, naming the agent. The fill is unknown, so the
+        // bar stays dim.
         (
             format!(
                 " {} sends no live usage   — / {} ",
@@ -1267,6 +1282,10 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
             fg(th.mute),
             fg(th.rule),
         )
+    } else if s.running.is_some() {
+        // A phase is in flight but no window size is known yet (typical for OpenCode
+        // before the first end-of-turn usage_update). Do not invent a fill %.
+        (" usage at turn end ".to_string(), fg(th.mute), fg(th.rule))
     } else {
         (" awaiting usage ".to_string(), fg(th.driver), fg(th.rule))
     };
@@ -2245,6 +2264,91 @@ mod tests {
         assert!(
             frame.contains("200.0k"),
             "expected the declared window\n{frame}"
+        );
+    }
+
+    #[test]
+    fn phase_start_clears_occupancy_but_keeps_known_window() {
+        // OpenCode-style: usage arrives only at end-of-turn. After P0's usage_update,
+        // P1 must not keep P0's fill, but should retain the window size as declared.
+        let mut s = UiState::new(cfg_for("opencode"));
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P0".into(),
+            title: "scaffold".into(),
+        });
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "opencode/deepseek-v4-flash-free".into(),
+        )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            used: 35_709,
+            size: 200_000,
+        }));
+        assert!(s.ctx_seen);
+        assert_eq!(s.ctx_used, 35_709);
+
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "build".into(),
+        });
+        assert!(!s.ctx_seen);
+        assert_eq!(s.ctx_used, 0);
+        assert_eq!(s.ctx_size, 0);
+        assert_eq!(s.ctx_declared, 200_000);
+        assert_eq!(s.effective_size(), 200_000);
+        assert_eq!(s.ctx_shown, 0.0);
+    }
+
+    #[test]
+    fn gauge_shows_no_live_usage_after_phase_reset_with_known_window() {
+        let frame = render_with(cfg_for("opencode"), 100, 12, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P0".into(),
+                title: "scaffold".into(),
+            });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+                used: 35_709,
+                size: 200_000,
+            }));
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P1".into(),
+                title: "build".into(),
+            });
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("opencode sends no live usage"),
+            "expected declared-window fallback after phase reset\n{frame}"
+        );
+        assert!(
+            frame.contains("200.0k"),
+            "expected carried-forward window size\n{frame}"
+        );
+        assert!(
+            !frame.contains("awaiting usage"),
+            "must not fall back to awaiting usage once the window is known\n{frame}"
+        );
+    }
+
+    #[test]
+    fn gauge_says_usage_at_turn_end_while_phase_runs_without_window() {
+        // First OpenCode phase: no ContextWindow, no usage_update yet.
+        let frame = render_with(cfg_for("opencode"), 90, 12, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P0".into(),
+                title: "scaffold".into(),
+            });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+                "opencode/deepseek-v4-flash-free".into(),
+            )));
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("usage at turn end"),
+            "expected turn-end copy while a phase runs with no window yet\n{frame}"
+        );
+        assert!(
+            !frame.contains("awaiting usage"),
+            "awaiting usage is for idle, not an in-flight phase\n{frame}"
         );
     }
 

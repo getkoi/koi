@@ -16,7 +16,7 @@ use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSumma
 pub struct RunRequest {
     /// Repository used as the agent's working directory.
     pub repo: PathBuf,
-    /// Agent to drive, such as `claude` or `cursor`.
+    /// Agent to drive, such as `claude`, `cursor`, or `opencode`.
     pub agent: String,
     /// Opaque model identifier; `None` leaves the agent's default selected.
     pub model: Option<String>,

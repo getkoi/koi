@@ -8,9 +8,9 @@
 //!
 //! Adapter recipes: Claude through the Node `@agentclientprotocol/claude-agent-acp`
 //! adapter (the build validated here in ADR-0001; the SDK's `zed_claude_code()`
-//! default failed `session/new` in our env), Cursor through its own native
-//! `cursor-agent acp` server (no Node). Only claude + cursor are supported;
-//! codex/gemini need their adapter recipe added here (ADR-0003).
+//! default failed `session/new` in our env), Cursor and OpenCode through their
+//! own native ACP servers (`cursor-agent acp` and `opencode acp`, respectively;
+//! no Node). Codex/gemini need their adapter recipe added here (ADR-0003).
 //!
 //! Known gaps:
 //! - **No `--max-turns` backstop**: ACP has no turn cap; runaway protection is
@@ -294,8 +294,9 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
     Ok(menu)
 }
 
-/// Resolve an agent name to its ACP adapter launch recipe. Scoped to claude +
-/// cursor (ADR-0003); everything else is unsupported until its recipe is added.
+/// Resolve an agent name to its ACP adapter launch recipe. Scoped to Claude,
+/// Cursor, and OpenCode (ADR-0003); everything else is unsupported until its
+/// recipe is added.
 fn agent_command(agent: &str) -> Result<AcpAgent> {
     match agent {
         // Node adapter, fetched via npx on first use. We use the
@@ -308,8 +309,12 @@ fn agent_command(agent: &str) -> Result<AcpAgent> {
         // Native ACP server — no adapter, no Node.
         "cursor" => AcpAgent::from_str("cursor-agent acp")
             .map_err(|e| anyhow!("spawning cursor-agent: {e}")),
+        // Native ACP server — no adapter, no Node. OpenCode documents this
+        // stdio JSON-RPC entry point at https://opencode.ai/docs/acp/.
+        "opencode" => AcpAgent::from_str("opencode acp")
+            .map_err(|e| anyhow!("spawning OpenCode ACP server: {e}")),
         other => bail!(
-            "only `claude` and `cursor` are supported (got `{other}`); \
+            "only `claude`, `cursor`, and `opencode` are supported (got `{other}`); \
              codex/gemini need their adapter recipe added here (ADR-0003)"
         ),
     }
@@ -726,6 +731,11 @@ mod tests {
     }
 
     #[test]
+    fn agent_command_accepts_opencode() {
+        assert!(agent_command("opencode").is_ok());
+    }
+
+    #[test]
     fn maps_agent_text() {
         let (_a, evs) = drain(upd(
             r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"READY"}}"#,
@@ -986,6 +996,13 @@ mod tests {
     #[ignore = "live: spawns a real agent (auth + network + spend)"]
     async fn live_cursor_smoke() {
         let s = live_smoke("cursor", None).await;
+        assert!(!s.is_error);
+    }
+
+    #[tokio::test]
+    #[ignore = "live: spawns a real agent (auth + network + spend)"]
+    async fn live_opencode_smoke() {
+        let s = live_smoke("opencode", None).await;
         assert!(!s.is_error);
     }
 

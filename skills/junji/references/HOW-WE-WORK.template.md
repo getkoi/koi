@@ -38,7 +38,11 @@ define the verification bar) → `refine` (decompose `PLAN.md` into the phase li
 
 ## Rules
 
-- **One phase per execution.** Junji, not batched.
+- **One phase per execution.** Junji, not batched. After that phase's compact + commit, **stop** — never
+  continue to the next phase in the same window (the driver or a human starts the next turn).
+- **Never consolidate unattended.** When no `⬜` phases remain, set `Next action` to `/junji consolidate`
+  and stop. Do **not** run consolidate, `git rm -r .junji/`, or otherwise delete `.junji/` unless a human
+  (or an explicit `/junji consolidate` invocation) asked for that destructive collapse.
 - Keep `CONTEXT.md` and this file stable; churn lives in `WORKLOG.md` (compacted) and `phases/`.
 - Follow the repo's code style and commit conventions (see `CONTEXT.md`).
 - Never weaken lint/test/typecheck or the correctness oracle to pass. Fix root causes.

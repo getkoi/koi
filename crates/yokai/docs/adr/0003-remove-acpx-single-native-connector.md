@@ -14,8 +14,8 @@ future connector (a re-added acpx, a headless single-binary client) without touc
 ## Context
 
 ADR-0001 chose acpx as the only connector; ADR-0002 added the native connector, made it the default, and
-demoted acpx to a fallback "still required for `--policy-file`, codex, and gemini." In practice the
-workflow is claude + cursor — both fully covered by native. The trigger was surfacing **model selection**
+demoted acpx to a fallback "still required for `--policy-file`, codex, and gemini." The native workflow now
+covers Claude, Cursor, and OpenCode (`opencode acp`). The trigger was surfacing **model selection**
 (read/set the ACP `Model` session-config option, see [CONTEXT.md](../../CONTEXT.md)): acpx can pass
 `--model` but can't cleanly report the running model back, so keeping it meant a permanent
 choose-vs-observe asymmetry across two connectors for capabilities the current workflow never uses.
@@ -43,8 +43,9 @@ choose-vs-observe asymmetry across two connectors for capabilities the current w
 
 ## Consequences
 
-- **Agents are claude + cursor only.** Driving codex/gemini now means adding their adapter recipes to
-  `agent_command` first — a code change, no longer a `--connector acpx` escape hatch.
+- **Agents are claude + cursor + opencode.** Driving codex/gemini now means adding their adapter recipes to
+  `agent_command` first — a code change, no longer a `--connector acpx` escape hatch. Cursor and OpenCode
+  serve ACP natively; Claude retains its Node adapter.
 - **`PermissionMode` loses `Policy`.** The three coarse modes (approve-all / approve-reads / deny-all),
   which the native connector evaluates itself, are the whole permission surface. Fine-grained policy is a
   future `request_permission` feature, not a flag.
@@ -52,3 +53,12 @@ choose-vs-observe asymmetry across two connectors for capabilities the current w
   `cursor-agent` for Cursor) — the repoint ADR-0002 listed as pending.
 - **Docs** (README, USAGE) drop their acpx install / login / `--connector` sections.
 - Verification is unchanged and still never trusts the connector: "done" = phase ✅ + new commit + gate green.
+
+## OpenCode validation (2026-07-09)
+
+`opencode acp` completed the native connector's ignored smoke turn: `initialize`,
+`session/new`, and `session/prompt` all succeeded. OpenCode reported its selected model and a
+`usage_update` with a 200k context window, then stopped with `EndTurn`; the generic model and
+usage mapping therefore needs no OpenCode-specific branch. This validates the no-edit,
+`deny-all` path only. Model/effort selection and permission requests remain governed by the
+agent-supplied ACP options during normal runs.

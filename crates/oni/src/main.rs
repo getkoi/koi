@@ -31,7 +31,7 @@ struct RunArgs {
     #[arg(long)]
     spec: PathBuf,
 
-    /// Agent to drive (claude | cursor).
+    /// Agent to drive (claude | cursor | opencode).
     #[arg(long, default_value = "claude")]
     agent: String,
 

@@ -9,7 +9,8 @@ use tokio::sync::mpsc::unbounded_channel;
 
 /// The PATH tool an agent's ACP adapter needs to launch — its name, how to probe
 /// its version, and what to say if it's missing. `None` ⇒ the agent has no
-/// adapter recipe yet (unsupported; only claude + cursor do — ADR-0003).
+/// adapter recipe yet (unsupported; only claude, cursor, and opencode do —
+/// ADR-0003).
 pub struct AdapterTool {
     pub program: &'static str,
     pub version_args: &'static [&'static str],
@@ -17,8 +18,8 @@ pub struct AdapterTool {
 }
 
 /// claude → Node (runs `@agentclientprotocol/claude-agent-acp`); cursor →
-/// `cursor-agent` (serves ACP natively, no Node). Mirrors the recipes in
-/// [`crate::native_acp`]'s `agent_command`.
+/// `cursor-agent`; opencode → `opencode` (both serve ACP natively, no Node).
+/// Mirrors the recipes in [`crate::native_acp`]'s `agent_command`.
 pub fn adapter_tool(agent: &str) -> Option<AdapterTool> {
     match agent {
         "claude" => Some(AdapterTool {
@@ -31,6 +32,12 @@ pub fn adapter_tool(agent: &str) -> Option<AdapterTool> {
             version_args: &["--version"],
             install_hint:
                 "not found — install Cursor's CLI (the connector drives `cursor-agent acp`)",
+        }),
+        "opencode" => Some(AdapterTool {
+            program: "opencode",
+            version_args: &["--version"],
+            install_hint:
+                "not found — install OpenCode (the connector drives `opencode acp`; https://opencode.ai/docs/)",
         }),
         _ => None,
     }
@@ -83,5 +90,20 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
             cost_usd: None,
             error: Some(e.to_string()),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::adapter_tool;
+
+    #[test]
+    fn adapter_tool_returns_opencode_acp_cli() {
+        let tool = adapter_tool("opencode").expect("OpenCode has a native ACP recipe");
+
+        assert_eq!(
+            (tool.program, tool.version_args),
+            ("opencode", &["--version"][..])
+        );
     }
 }

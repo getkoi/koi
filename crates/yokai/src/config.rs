@@ -11,7 +11,7 @@ pub struct RunConfig {
     pub repo: PathBuf,
     /// Junji working folder. Default: `.junji`.
     pub working_folder: PathBuf,
-    /// Agent name to drive (`claude` | `cursor`).
+    /// Agent name to drive (`claude` | `cursor` | `opencode`).
     pub agent: String,
     /// Desired model id, passed opaquely to the agent (`--model`). `None` ⇒ the
     /// agent's default. The driver never enumerates or interprets this string.
@@ -144,10 +144,21 @@ impl RunConfig {
     /// agent that 🔒 phases are pre-authorized for this run — otherwise the
     /// agent's own protocol (HOW-WE-WORK.md says "stop at a gated phase") would
     /// refuse the very phase the driver just chose to proceed through.
+    ///
+    /// The prompt also forbids batching phases or consolidating `.junji/` in this
+    /// turn: the driver loops one phase at a time and never auto-runs consolidate
+    /// (ADR-0004); an agent that collapses the working folder mid-run leaves the
+    /// next step unable to read `WORKLOG.md`.
     pub fn next_task_prompt(&self) -> String {
         let p = self.how_we_work_path();
         let abs = std::fs::canonicalize(&p).unwrap_or(p);
-        let mut prompt = format!("Read {} and do the next task.", abs.display());
+        let mut prompt = format!(
+            "Read {} and do the next task. Execute exactly one pending phase \
+             (the first ⬜ in WORKLOG.md). After that phase's compact + commit, STOP. \
+             Do not start another phase in this turn. Do not run `/junji consolidate`, \
+             `git rm -r .junji/`, or otherwise delete `.junji/`.",
+            abs.display()
+        );
         if self.allow_gated {
             prompt.push_str(
                 " 🔒 gated phases are pre-authorized for this run — proceed through the next phase \
@@ -369,6 +380,16 @@ mod tests {
         let p = cfg(true).next_task_prompt();
         assert!(p.contains("do the next task"));
         assert!(p.contains("pre-authorized"));
+    }
+
+    #[test]
+    fn prompt_forbids_batching_phases_and_consolidate() {
+        let p = cfg(false).next_task_prompt();
+        assert!(p.contains("do the next task"));
+        assert!(p.contains("exactly one pending phase"));
+        assert!(p.contains("Do not start another phase"));
+        assert!(p.contains("Do not run `/junji consolidate`"));
+        assert!(p.contains("delete `.junji/`"));
     }
 
     #[test]

@@ -5,8 +5,8 @@ For *what it is* and *why*, see [`../README.md`](../README.md), the
 [glossary](../crates/yokai/CONTEXT.md), and [ADR-0001](../crates/yokai/docs/adr/0001-acpx-connector.md).
 
 > **Connector (ADR-0002, ADR-0003):** the driver speaks ACP directly via the native
-> connector — the only one. For `claude` and `cursor` you just need the agent
-> installed and logged in (no acpx, which was removed). codex/gemini and
+> connector — the only one. For `claude`, `cursor`, and `opencode` you just need
+> the agent installed and configured (no acpx, which was removed). codex/gemini and
 > fine-grained policy files are not currently supported.
 
 The fastest path to a green light:
@@ -26,15 +26,16 @@ If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#runn
 | Tool | Why | Check |
 |------|-----|-------|
 | **Rust** (cargo) | builds the driver | `cargo --version` |
-| **Node.js 18+** | the Claude ACP adapter runs on Node (Cursor needs none) | `node --version` |
+| **Node.js 18+** | the Claude ACP adapter runs on Node (Cursor and OpenCode ACP servers need none) | `node --version` |
 | **git** | the driver proves each phase committed | `git --version` |
-| **an agent** | does the actual work — `claude` (default) or `cursor` | `claude --version` |
+| **an agent** | does the actual work — `claude` (default), `cursor`, or `opencode` | `yokai doctor` |
 
 `doctor` checks all of these for you (next section) — you don't have to eyeball them.
 
 > The driver is written in Rust. It still needs Node for the **Claude** adapter
-> (`npx @agentclientprotocol/claude-agent-acp`, fetched on first use); Cursor serves
-> ACP natively via `cursor-agent acp` with no Node — see
+> (`npx @agentclientprotocol/claude-agent-acp`, fetched on first use); Cursor and
+> OpenCode serve ACP natively via `cursor-agent acp` and `opencode acp`, respectively
+> (with no ACP Node adapter) — see
 > [ADR-0002](../crates/yokai/docs/adr/0002-native-acp-connector.md) and
 > [ADR-0003](../crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md).
 
@@ -73,7 +74,7 @@ cargo install --path crates/tengu
 into the **agent**, and the connector reuses those credentials. The chain:
 
 ```
-yokai ──▶ ACP adapter ──▶ Claude Code / Cursor ──▶ its own stored login
+yokai ──▶ ACP adapter ──▶ Claude Code / Cursor / OpenCode ──▶ its own stored login
 ```
 
 So "logging into the driver" means **logging the agent in**. Three ways, pick one:
@@ -106,12 +107,14 @@ yokai doctor --probe
 # ✓ auth probe    claude responded (~$0.0003)
 ```
 
-### Other agents
+### Cursor and OpenCode
 
-The native connector drives `claude` (default) and `cursor` — select with
-`--agent <name>`. Each authenticates with **its own** CLI (`claude auth login`,
-`cursor` login), exactly as above but for that tool. codex/gemini need a native
-adapter recipe added first ([ADR-0003](../crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md)).
+The native connector drives `claude` (default), `cursor`, and `opencode` — select
+with `--agent <name>`. Each uses its own credentials. For OpenCode, install the CLI,
+run `opencode`, then use `/connect` to configure a provider before starting yokai.
+OpenCode documents `/undo` and `/redo` as unavailable through ACP; that limitation
+does not affect driver turns. codex/gemini need a native adapter recipe added first
+([ADR-0003](../crates/yokai/docs/adr/0003-remove-acpx-single-native-connector.md)).
 
 ### Choosing a model
 
@@ -286,9 +289,15 @@ by the ledger (outcome · cost · tokens); the header tracks cumulative cost + t
 Below it, a dedicated **live context-window gauge** strip — a colour-graded bar (green →
 amber → red) of the running model's occupancy (`used`/`size` tokens) that glides to
 each new reading and resets when the model switches. It fills live for agents that emit
-ACP `usage_update` (claude does). For one that doesn't (cursor) the gauge still shows the
-model's **declared window** — its size parsed from the model's ACP metadata — and reads an
-honest, agent-named note (`cursor sends no live usage · 200k`) rather than a blank bar.
+ACP `usage_update` mid-turn (Claude does). For an agent that does not, the gauge still
+shows its model's **declared window** — from ACP model metadata, or carried forward from
+a prior turn's `usage_update.size` — and reads an honest, agent-named note
+(`cursor sends no live usage · 200k`) rather than a blank bar.
+**OpenCode** reports context usage only at **end of turn** over ACP
+([opencode#30118](https://github.com/anomalyco/opencode/issues/30118)): during a long
+phase the strip shows `usage at turn end` (first phase) or `opencode sends no live usage`
+(once a window size is known); the ledger and header `Σ` remain authoritative and update
+when the turn finishes.
 Press **`w`** to switch the body to the **sessions** view: **every session** a phase spawned
 — Plan, each Build coder/judge iteration, Seal — grouped under its phase, each with its own
 model and a coherent context-fill bar (a fresh session is a fresh window, so used/size pair
@@ -443,13 +452,14 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `spawning claude adapter…` / `spawning cursor-agent…` | the agent or Node isn't on PATH | install the agent (e.g. `cursor-agent`) or Node; re-run `doctor` |
-| halts immediately, agent "reported an error" | not logged in (`--auth-policy fail`) | `claude auth login`; confirm with `doctor --probe` |
+| `spawning claude adapter…` / `spawning cursor-agent…` / `spawning OpenCode ACP server…` | the agent or Node isn't on PATH | install the agent (`opencode` for OpenCode) or Node; re-run `doctor` |
+| halts immediately, agent "reported an error" | the selected agent is not configured | configure that agent's credentials (for OpenCode: `opencode` then `/connect`); confirm with `doctor --probe` |
 | every phase halts **gate red** | `gate.sh` missing (fails closed) or genuinely failing | add/fix `gate.sh`; run it by hand to see why |
 | `marked done but produced no commit` | agent edited but didn't commit | with the gate green, repair (default on) commits it automatically — you see this halt only if `recovery.repair: false` or the gate is red; then the phase playbook (`HOW-WE-WORK.md`) must commit, or fix the gate |
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
 | halts at a 🔒 phase | gated — won't auto-run unattended | review it, then relaunch with `--allow-gated` to proceed through gated phases |
 | `doctor` says working folder not found | no `.junji/` here — wrong dir, or not scaffolded | run from your repo root, or `yokai init` then `/junji begin` |
+| `.junji/WORKLOG.md` missing mid-run / worklog unreadable | the agent likely batched phases and ran `/junji consolidate` (`rm -rf .junji`) in one turn | restore `.junji/` from git history; re-run — the oni prompt and HOW-WE-WORK forbid consolidate in an unattended turn |
 | halts `cost ceiling reached` / `token ceiling reached` | the run hit `--max-cost` / `--max-tokens` | expected — raise the flag (or omit it) to continue |
 | `triage halted …` / `triage could not resolve …` | triage (opt-in) couldn't steer tengu to green | read the diagnosis in `RECOVERY.md`; fix the phase plan or gate, then re-run |
 

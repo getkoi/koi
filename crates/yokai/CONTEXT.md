@@ -48,13 +48,13 @@ _Avoid_: turn (the unit of work the session hosts — 1:1 here, but a distinct c
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
-program the connector launches (Claude Code needs one); sometimes built into the agent itself (Cursor CLI
-serves ACP natively). Whether an agent's adapter is external is what decides if that agent drags in its own
-runtime.
+program the connector launches (Claude Code needs one); sometimes built into the agent itself (Cursor CLI and
+OpenCode serve ACP natively). Whether an agent's adapter is external is what decides if that agent drags in
+its own runtime.
 _Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
 
 **Agent**:
-The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini.
+The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini, OpenCode.
 _Avoid_: model, harness, LLM, assistant, bot
 
 **Model**:
@@ -183,7 +183,7 @@ dark/light as theme names (say Ember / Iris)
   agent-running layer a "driver"; here the driver *contains* connectors. A connector is never a driver.
 - **"Agent" vs "Model" vs "Implementation harness"** — three orthogonal concepts. The **agent** is the tool
   that does
-  the work (Claude Code, Cursor); the **model** is the *LLM that tool runs* (opus, sonnet). One agent can
+  the work (Claude Code, Cursor, OpenCode); the **model** is the *LLM that tool runs* (opus, sonnet). One agent can
   run different models; an **implementation harness** decides how many Turns to use and what feedback
   structure surrounds them. Switching one never implies switching either of the others.
 - **"Step"** — not a domain term, though it's natural to reach for ("which step is it on?"). The named
