@@ -1,9 +1,9 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
-//! On startup the **Ember Sentinel** — mugen's armored-samurai mascot ([`mascot`]) —
+//! On startup the **Ember Sentinel** — yokai's armored-samurai mascot ([`mascot`]) —
 //! coalesces out of the void as a title card, holds for a beat, then dissolves into
-//! the cockpit as it materializes in (any key skips it). It's the one purely-brand
-//! flourish; the cockpit itself stays a calm, read-only instrument.
+//! the cockpit as it materializes in (any key or click skips it). It's the one
+//! purely-brand flourish; the cockpit itself stays a calm, read-only instrument.
 //!
 //! Layout: header (yokai · agent · model · cost · status) · a live context-window
 //! gauge strip · phases | agent stream · footer. The agent pane
@@ -13,16 +13,17 @@
 //! tengu instrumentation (sensors, the judge) and tool/file/driver lines. The live
 //! context shows in the pane's border title (`agent · P3 · BUILD · iter 2/3`).
 //!
-//! Motion is purposeful, via tachyonfx: a new act/phase banner sweeps in, a phase
-//! verify flashes the header green and a halt flashes it red, the running phase row
-//! breathes. Steady-state is calm. The whole palette is a swappable [`Theme`]
-//! (ember night · iris day) carrying its own background, so the cockpit stays legible
-//! on any terminal. Keys: [w] switch the body view (cockpit ↔ sessions) · [t] cycle
-//! the theme (the palette cross-fades smoothly) · ↑/↓/PgUp/PgDn scroll the agent
-//! stream · [x] abort the in-flight phase and halt · [q]/Esc ask to quit (confirm
-//! in a popup) — escape hatches and reframes only (ADR-0004); the run is autonomous,
-//! with no pacing. The UI is just another `SupervisorEvent` consumer; the supervisor
-//! runs in a `drive` task.
+//! Motion is purposeful, via tachyonfx: a new act/phase soft-dissolves in, a phase
+//! verify gently flashes the header green and a halt flashes it red, the running
+//! phase row breathes. Steady-state is calm. The whole palette is a swappable
+//! [`Theme`] (ember night · iris day) carrying its own background, so the cockpit
+//! stays legible on any terminal. Keys (and matching mouse reframes): [w] switch
+//! the body view (cockpit ↔ sessions) · [t] cycle the theme (the palette
+//! cross-fades smoothly) · ↑/↓/PgUp/PgDn / wheel scroll the agent stream · [x]
+//! abort the in-flight phase and halt · [q]/Esc ask to quit (confirm in a popup)
+//! — escape hatches and reframes only (ADR-0004); the run is autonomous, with no
+//! pacing. The UI is just another `SupervisorEvent` consumer; the supervisor runs
+//! in a `drive` task.
 
 use crate::config::{RunConfig, ThemeHour};
 use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
@@ -37,7 +38,13 @@ use std::time::{Duration, Instant};
 use tori::{AgentConnector, ProgressEvent};
 
 use ratatui::{
-    crossterm::event::{self, Event, KeyCode, KeyEventKind},
+    crossterm::{
+        event::{
+            self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind,
+            MouseButton, MouseEvent, MouseEventKind,
+        },
+        execute,
+    },
     layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -47,7 +54,7 @@ use ratatui::{
     },
     Frame,
 };
-use tachyonfx::{fx, CellFilter, Duration as FxDuration, Effect, Interpolation, Motion};
+use tachyonfx::{fx, CellFilter, Duration as FxDuration, Effect, Interpolation};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 const LOG_CAP: usize = 1000;
@@ -342,7 +349,7 @@ enum FxTarget {
     /// The context-window gauge strip (its own panel below the header).
     Context,
     Stream,
-    /// The whole body region (cockpit or sessions) — a `[w]` view switch sweeps it.
+    /// The whole body region (cockpit or sessions) — a `[w]` view switch dissolves it.
     Body,
     Full,
 }
@@ -372,6 +379,18 @@ impl View {
             View::Sessions => View::Cockpit,
         }
     }
+}
+
+/// Last-frame hit regions for mouse reframes (ADR-0004: no run control).
+#[derive(Clone, Copy, Default)]
+struct HitAreas {
+    header: Rect,
+    /// Footer zone covering the `[w]` hint.
+    footer_w: Rect,
+    /// Footer zone covering the `[t]` hint.
+    footer_t: Rect,
+    stream: Option<Rect>,
+    quit: Option<Rect>,
 }
 
 struct UiState {
@@ -414,7 +433,7 @@ struct UiState {
     /// The displayed fill ratio, eased toward `ctx_used/ctx_size` each frame so the
     /// bar glides instead of snapping — the animated part.
     ctx_shown: f64,
-    /// The model the gauge is tracking; a switch resets the bar and sweeps it.
+    /// The model the gauge is tracking; a switch resets the bar and dissolves it.
     ctx_model: Option<String>,
     done: bool,
     /// Partial agent-text line being streamed (flushed on newline / next event).
@@ -430,11 +449,12 @@ struct UiState {
     /// The running-phase "breathing" pulse — present only while a phase runs.
     pulse: Option<Effect>,
     /// While `Some`, the Ember Sentinel title card owns the frame until this deadline
-    /// (or the first key). Armed by [`UiState::arm_intro`] from `run`, so the headless
-    /// render paths and tests — which construct state directly — never see it.
+    /// (or the first key/click). Armed by [`UiState::arm_intro`] from `run`, so the
+    /// headless render paths and tests — which construct state directly — never see it.
     splash: Option<Instant>,
     /// Top-line offset into the agent stream. When [`Self::stream_follow`] is set, the
-    /// render path pins this to the bottom each frame; otherwise ↑/↓/PgUp/PgDn move it.
+    /// render path pins this to the bottom each frame; otherwise ↑/↓/PgUp/PgDn / wheel
+    /// move it.
     stream_scroll: u16,
     /// Stick to the newest stream lines. Cleared when the user scrolls up; re-armed
     /// when they reach the bottom again.
@@ -443,6 +463,8 @@ struct UiState {
     stream_viewport_h: u16,
     /// Quit confirmation popup is open — `y` quits, `n`/`Esc` cancels; other keys idle.
     quit_confirm: bool,
+    /// Hit-test rects from the last draw — mouse reframes only.
+    hits: HitAreas,
     last_draw: Instant,
 }
 
@@ -488,6 +510,7 @@ impl UiState {
             stream_follow: true,
             stream_viewport_h: 20,
             quit_confirm: false,
+            hits: HitAreas::default(),
             last_draw: Instant::now(),
         };
         s.refresh_phases();
@@ -602,26 +625,22 @@ impl UiState {
         }
     }
 
-    /// One-shot left-to-right colour sweep over the agent stream — fires when the
-    /// run reaches a new act or phase, so the eye catches the transition.
-    fn sweep(&mut self, tint: Color) {
+    /// Soft dissolve over the agent stream — fires when the run reaches a new act
+    /// or phase, so the eye catches the transition without a tinted wipe.
+    fn dissolve(&mut self) {
         self.anims.push(Anim {
             target: FxTarget::Stream,
-            fx: fx::sweep_in(
-                Motion::LeftToRight,
-                14,
-                0,
-                tint,
-                (430, Interpolation::QuadOut),
-            ),
+            fx: fx::coalesce((430, Interpolation::QuadOut)),
         });
     }
 
-    /// One-shot header flash — green on a verified phase, red on a halt.
+    /// Gentle header flash — green on a verified phase, red on a halt. Fades from
+    /// the status colour into the theme ground so it settles rather than popping.
     fn flash(&mut self, color: Color) {
+        let bg = self.target_theme().bg;
         self.anims.push(Anim {
             target: FxTarget::Header,
-            fx: fx::fade_from(color, color, (700, Interpolation::QuadOut)),
+            fx: fx::fade_from(color, bg, (420, Interpolation::SineOut)),
         });
     }
 
@@ -642,18 +661,12 @@ impl UiState {
         );
     }
 
-    /// One-shot sweep over the context gauge — fires when the model switches, so the
-    /// bar visibly refills for the new window.
-    fn ctx_sweep(&mut self, tint: Color) {
+    /// Soft dissolve over the context gauge — fires when the model switches, so the
+    /// bar visibly settles for the new window.
+    fn ctx_dissolve(&mut self) {
         self.anims.push(Anim {
             target: FxTarget::Context,
-            fx: fx::sweep_in(
-                Motion::LeftToRight,
-                12,
-                0,
-                tint,
-                (430, Interpolation::QuadOut),
-            ),
+            fx: fx::coalesce((430, Interpolation::QuadOut)),
         });
     }
 
@@ -687,7 +700,7 @@ impl UiState {
         }
     }
 
-    /// The committed target theme — used for fresh effect tints, so a sweep/flash
+    /// The committed target theme — used for fresh effect colours, so a dissolve/flash
     /// plays out into where the palette is heading rather than the mid-fade blend.
     fn target_theme(&self) -> Theme {
         THEMES[self.theme_idx]
@@ -712,24 +725,84 @@ impl UiState {
         }
     }
 
-    /// One-shot sweep over the body — fires on a `[w]` view switch so the new view
-    /// slides in instead of popping.
-    fn body_sweep(&mut self, tint: Color) {
+    /// Soft dissolve over the body — fires on a `[w]` view switch so the new view
+    /// settles in instead of popping.
+    fn body_dissolve(&mut self) {
         self.anims.push(Anim {
             target: FxTarget::Body,
-            fx: fx::sweep_in(
-                Motion::LeftToRight,
-                20,
-                0,
-                tint,
-                (360, Interpolation::QuadOut),
-            ),
+            fx: fx::coalesce((360, Interpolation::QuadOut)),
         });
     }
 
+    /// Cycle the body view and dissolve it in — shared by `[w]` and footer click.
+    fn cycle_view(&mut self) {
+        self.view = self.view.next();
+        self.body_dissolve();
+    }
+
+    /// Handle a mouse reframe. Returns `Some(true)` when the quit confirm should exit
+    /// the run loop, `Some(false)` when the event was consumed without quitting, and
+    /// `None` when nothing matched.
+    fn handle_mouse(&mut self, mouse: MouseEvent) -> Option<bool> {
+        let col = mouse.column;
+        let row = mouse.row;
+        let contains = |r: Rect| {
+            col >= r.x && col < r.x.saturating_add(r.width) && row >= r.y && row < r.y.saturating_add(r.height)
+        };
+
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                if self.splash.is_some() {
+                    self.end_splash();
+                    return Some(false);
+                }
+                if self.quit_confirm {
+                    if let Some(q) = self.hits.quit {
+                        if contains(q) {
+                            // Left half = yes, right half = cancel.
+                            let mid = q.x.saturating_add(q.width / 2);
+                            if col < mid {
+                                return Some(true);
+                            }
+                            self.quit_confirm = false;
+                            return Some(false);
+                        }
+                    }
+                    return Some(false);
+                }
+                if contains(self.hits.header) {
+                    self.switch_theme();
+                    return Some(false);
+                }
+                if contains(self.hits.footer_w) {
+                    self.cycle_view();
+                    return Some(false);
+                }
+                if contains(self.hits.footer_t) {
+                    self.switch_theme();
+                    return Some(false);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollUp => {
+                if self.hits.stream.is_some_and(contains) {
+                    self.scroll_stream(-3);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollDown => {
+                if self.hits.stream.is_some_and(contains) {
+                    self.scroll_stream(3);
+                }
+                Some(false)
+            }
+            _ => None,
+        }
+    }
+
     fn apply_event(&mut self, ev: SupervisorEvent) {
-        // Effect tints come from the committed target theme (Copy), so a sweep/flash
-        // started now resolves into the palette we're heading toward.
+        // Effect colours come from the committed target theme (Copy), so a dissolve/
+        // flash started now resolves into the palette we're heading toward.
         let t = self.target_theme();
         // Coalesce streamed text and reasoning into flowing lines. Agent text and
         // thoughts are separate streams: starting one flushes the other, and any
@@ -770,13 +843,13 @@ impl UiState {
                 self.ctx_declared = known;
                 self.refresh_phases();
                 self.start_pulse();
-                self.sweep(t.turn);
+                self.dissolve();
                 self.push(Entry::Phase { id, title });
             }
             SupervisorEvent::ActStarted { act } => {
                 self.cur_act = Some(act);
                 self.cur_iter = None;
-                self.sweep(act_color(&t, Some(act)));
+                self.dissolve();
                 self.push(Entry::Act(act));
             }
             SupervisorEvent::IterationStarted { n, max } => {
@@ -806,7 +879,7 @@ impl UiState {
                 ProgressEvent::FileEdit { path } => self.push(Entry::File(path)),
                 ProgressEvent::Model(m) => {
                     // A model switch (e.g. opus coder → sonnet judge) starts a fresh
-                    // context window: reset the gauge and sweep it so the change reads.
+                    // context window: reset the gauge and dissolve it so the change reads.
                     if self.ctx_model.as_deref() != Some(m.as_str()) {
                         self.ctx_used = 0;
                         self.ctx_size = 0;
@@ -814,7 +887,7 @@ impl UiState {
                         self.ctx_seen = false;
                         self.ctx_shown = 0.0;
                         self.ctx_model = Some(m.clone());
-                        self.ctx_sweep(t.turn);
+                        self.ctx_dissolve();
                     }
                     self.model = Some(m.clone());
                     self.push(Entry::Model(m));
@@ -829,7 +902,7 @@ impl UiState {
                     if before < CTX_ALERT && ctx_ratio(used, size) >= CTX_ALERT {
                         self.anims.push(Anim {
                             target: FxTarget::Context,
-                            fx: fx::fade_from(t.fail, t.fail, (700, Interpolation::QuadOut)),
+                            fx: fx::fade_from(t.fail, t.bg, (420, Interpolation::SineOut)),
                         });
                     }
                 }
@@ -1330,7 +1403,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     // and tests fall straight through to the cockpit.
     s.tick_splash();
     if s.splash.is_some() {
-        render_sentinel_splash(f, s, &th, dt);
+        render_sentinel_splash(f, s, dt);
         return;
     }
 
@@ -1376,6 +1449,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         Paragraph::new(Line::from(hspans)).block(Block::bordered().border_style(fg(th.border))),
         outer[0],
     );
+    s.hits.header = outer[0];
 
     // ── Context-window gauge: its own padded strip, titled with the model it tracks
     //    so the bar reads as "this model's window" and has room to breathe. ──
@@ -1408,19 +1482,19 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         View::Sessions => "cockpit",
     };
     let next_theme = THEMES[(s.theme_idx + 1) % THEMES.len()].name;
-    let mut fspans = vec![Span::styled(
-        if s.done {
-            " done — "
-        } else {
-            " autonomous — "
-        },
-        fg(th.mute),
-    )];
+    let prefix = if s.done {
+        " done — "
+    } else {
+        " autonomous — "
+    };
+    let w_label = format!(" {other_view}  ");
+    let t_label = format!(" {next_theme}  ");
+    let mut fspans = vec![Span::styled(prefix, fg(th.mute))];
     fspans.extend([
         Span::styled("[w]", bold(th.turn)),
-        Span::styled(format!(" {other_view}  "), fg(th.mute)),
+        Span::styled(w_label.clone(), fg(th.mute)),
         Span::styled("[t]", bold(th.turn)),
-        Span::styled(format!(" {next_theme}  "), fg(th.mute)),
+        Span::styled(t_label.clone(), fg(th.mute)),
     ]);
     if s.view == View::Cockpit {
         fspans.extend([
@@ -1442,6 +1516,25 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         Paragraph::new(Line::from(fspans)).block(Block::bordered().border_style(fg(th.border))),
         outer[3],
     );
+    // Hit zones for `[w]` / `[t]` — column offsets inside the footer inner row.
+    let footer_inner = Block::bordered().inner(outer[3]);
+    let w_start = prefix.chars().count() as u16;
+    let w_width = (3 + w_label.chars().count()) as u16;
+    let t_start = w_start + w_width;
+    let t_width = (3 + t_label.chars().count()) as u16;
+    s.hits.footer_w = Rect {
+        x: footer_inner.x.saturating_add(w_start),
+        y: footer_inner.y,
+        width: w_width.min(footer_inner.width.saturating_sub(w_start)),
+        height: footer_inner.height.max(1),
+    };
+    s.hits.footer_t = Rect {
+        x: footer_inner.x.saturating_add(t_start),
+        y: footer_inner.y,
+        width: t_width.min(footer_inner.width.saturating_sub(t_start)),
+        height: footer_inner.height.max(1),
+    };
+    s.hits.stream = stream_area;
 
     // ── Effects: drawn last, over the rendered widgets. A pane absent in the current
     //    view resolves to None, so its effect simply doesn't draw this frame. ──
@@ -1464,12 +1557,15 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
 
     // Quit confirmation sits above everything else (Clear + bordered prompt).
     if s.quit_confirm {
-        render_quit_popup(f, &th);
+        s.hits.quit = Some(render_quit_popup(f, &th));
+    } else {
+        s.hits.quit = None;
     }
 }
 
 /// Centered quit-confirm dialog — Clear the region, then a bordered prompt.
-fn render_quit_popup(f: &mut Frame, th: &Theme) {
+/// Returns the popup rect for mouse hit-testing (left half = yes, right = cancel).
+fn render_quit_popup(f: &mut Frame, th: &Theme) -> Rect {
     let area = f
         .area()
         .centered(Constraint::Length(42), Constraint::Length(5));
@@ -1490,19 +1586,20 @@ fn render_quit_popup(f: &mut Frame, th: &Theme) {
         ),
         area,
     );
+    area
 }
 
 /// Draw the intro title card and play the one intro effect over it. The void ground
-/// follows the active hour (Ember night / Iris day); event-driven sweeps queued during
-/// the beat wait and animate in with the cockpit.
-fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, th: &Theme, dt: FxDuration) {
+/// follows the active hour (Ember night / Iris day); event-driven dissolves queued
+/// during the beat wait and animate in with the cockpit.
+fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let full = f.area();
     let hour = hour_for_idx(s.theme_idx);
     f.render_widget(
         Block::default().style(Style::default().bg(mascot::void_for(hour))),
         full,
     );
-    render_sentinel_card(f, full, th, hour);
+    render_sentinel_card(f, full, hour);
     for anim in &mut s.anims {
         if matches!(anim.target, FxTarget::Full) {
             anim.fx.process(dt, f.buffer_mut(), full);
@@ -1511,13 +1608,13 @@ fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, th: &Theme, dt: FxDura
     s.anims.retain(|a| !a.fx.done());
 }
 
-/// The Sentinel centered on the hour's void, with the wordmark and a hairline tagline
-/// beneath. Clips gracefully in a cramped terminal — the figure draws from the top-left
-/// of its slot and shows only what fits, and the captions skip when there's no room.
-fn render_sentinel_card(f: &mut Frame, area: Rect, th: &Theme, hour: ThemeHour) {
+/// The Sentinel centered on the hour's void, with the yokai wordmark beneath.
+/// Clips gracefully in a cramped terminal — the figure draws from the top-left
+/// of its slot and shows only what fits, and the wordmark skips when there's no room.
+fn render_sentinel_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
     let (mw, mh) = (SentinelMascot::WIDTH, SentinelMascot::HEIGHT);
-    // Center the figure + wordmark + tagline stack in the frame.
-    let stack_h = mh + 3;
+    // Center the figure + wordmark stack in the frame.
+    let stack_h = mh + 1;
     let top = area.y + area.height.saturating_sub(stack_h) / 2;
     let mx = area.x + area.width.saturating_sub(mw) / 2;
     f.render_widget(
@@ -1537,24 +1634,17 @@ fn render_sentinel_card(f: &mut Frame, area: Rect, th: &Theme, hour: ThemeHour) 
         width: area.width,
         height: 1,
     };
-    let (wm_y, tag_y) = (top + mh + 1, top + mh + 2);
+    let wm_y = top + mh + 1;
     if wm_y < area.bottom() {
         let (ga, gb) = mascot::heat_gradient(hour);
-        let wm = Line::from(gradient_spans("j u n j i", ga, gb, Modifier::BOLD));
+        let wm = Line::from(gradient_spans("y o k a i", ga, gb, Modifier::BOLD));
         f.render_widget(caption(wm), row(wm_y));
-    }
-    if tag_y < area.bottom() {
-        let tag = Line::from(Span::styled(
-            "the sentinel stands watch",
-            fg(th.mute).add_modifier(Modifier::DIM),
-        ));
-        f.render_widget(caption(tag), row(tag_y));
     }
 }
 
 /// Render the cockpit body — phases + recent runs (left) | the attributed agent stream
 /// (right) — into `area`. Returns `(stream_area, pulse_area)` for the effects pass: the
-/// stream rect a sweep plays over, and the phase-list rect the running-row pulse filters.
+/// stream rect a dissolve plays over, and the phase-list rect the running-row pulse filters.
 fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -> (Rect, Rect) {
     let body = Layout::default()
         .direction(Direction::Horizontal)
@@ -1985,14 +2075,14 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
     );
 }
 
-/// Spawn a blocking thread that forwards key presses to the async loop.
-fn spawn_input(key_tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
+/// Spawn a blocking thread that forwards terminal events (keys + mouse) to the async loop.
+fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         while !quit.load(Ordering::Relaxed) {
             match event::poll(Duration::from_millis(100)) {
                 Ok(true) => {
                     if let Ok(ev) = event::read() {
-                        if key_tx.send(ev).is_err() {
+                        if tx.send(ev).is_err() {
                             break;
                         }
                     }
@@ -2017,11 +2107,13 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     let (ctrl_tx, ctrl_rx) = unbounded_channel::<Control>();
     let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
 
-    let (key_tx, mut key_rx) = unbounded_channel::<Event>();
+    let (input_tx, mut input_rx) = unbounded_channel::<Event>();
     let quit = Arc::new(AtomicBool::new(false));
-    spawn_input(key_tx, quit.clone());
+    spawn_input(input_tx, quit.clone());
 
     let mut terminal = ratatui::init();
+    // Always-on mouse capture for the TUI session (reframe-only clicks; ADR-0008).
+    execute!(std::io::stdout(), EnableMouseCapture)?;
     let mut state = UiState::new(cfg);
     // Raise the Sentinel intro (live path only — never in headless/tests).
     state.arm_intro();
@@ -2038,66 +2130,75 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
         tokio::select! {
             _ = tick.tick() => {}
             Some(ev) = ev_rx.recv() => state.apply_event(ev),
-            Some(Event::Key(k)) = key_rx.recv() => {
-                if k.kind == KeyEventKind::Press {
-                    // During the intro, any key but quit skips the sentinel to the cockpit.
-                    if state.splash.is_some()
-                        && !matches!(k.code, KeyCode::Char('q') | KeyCode::Esc)
-                    {
-                        state.end_splash();
-                        continue;
-                    }
-                    // Quit popup owns the keyboard while open.
-                    if state.quit_confirm {
-                        match k.code {
-                            KeyCode::Char('y') | KeyCode::Char('Y') => {
-                                let _ = ctrl_tx.send(Control::Quit);
-                                break 'main Ok(());
+            Some(ev) = input_rx.recv() => {
+                match ev {
+                    Event::Key(k) if k.kind == KeyEventKind::Press => {
+                        // During the intro, any key but quit skips the sentinel to the cockpit.
+                        if state.splash.is_some()
+                            && !matches!(k.code, KeyCode::Char('q') | KeyCode::Esc)
+                        {
+                            state.end_splash();
+                            continue;
+                        }
+                        // Quit popup owns the keyboard while open.
+                        if state.quit_confirm {
+                            match k.code {
+                                KeyCode::Char('y') | KeyCode::Char('Y') => {
+                                    let _ = ctrl_tx.send(Control::Quit);
+                                    break 'main Ok(());
+                                }
+                                KeyCode::Char('n')
+                                | KeyCode::Char('N')
+                                | KeyCode::Esc
+                                | KeyCode::Char('q') => {
+                                    state.quit_confirm = false;
+                                }
+                                _ => {}
                             }
-                            KeyCode::Char('n')
-                            | KeyCode::Char('N')
-                            | KeyCode::Esc
-                            | KeyCode::Char('q') => {
-                                state.quit_confirm = false;
+                            continue;
+                        }
+                        match k.code {
+                            KeyCode::Char('q') | KeyCode::Esc => {
+                                state.quit_confirm = true;
+                            }
+                            KeyCode::Char('x') => {
+                                let _ = ctrl_tx.send(Control::Abort);
+                            }
+                            // Window switch: cycle the body view (cockpit ↔ sessions) and
+                            // dissolve the new view in. The next loop iteration redraws it.
+                            KeyCode::Char('w') => {
+                                state.cycle_view();
+                            }
+                            // Theme switch: cycle the palette; the whole frame cross-fades
+                            // smoothly toward the new theme (see `switch_theme`).
+                            KeyCode::Char('t') => {
+                                if state.splash.is_some() {
+                                    state.end_splash();
+                                }
+                                state.switch_theme();
+                            }
+                            KeyCode::Up => state.scroll_stream(-1),
+                            KeyCode::Down => state.scroll_stream(1),
+                            KeyCode::PageUp => {
+                                let page = i32::from(state.stream_viewport_h).max(1);
+                                state.scroll_stream(-page);
+                            }
+                            KeyCode::PageDown => {
+                                let page = i32::from(state.stream_viewport_h).max(1);
+                                state.scroll_stream(page);
                             }
                             _ => {}
                         }
-                        continue;
                     }
-                    match k.code {
-                        KeyCode::Char('q') | KeyCode::Esc => {
-                            state.quit_confirm = true;
-                        }
-                        KeyCode::Char('x') => {
-                            let _ = ctrl_tx.send(Control::Abort);
-                        }
-                        // Window switch: cycle the body view (cockpit ↔ sessions) and
-                        // sweep the new view in. The next loop iteration redraws it.
-                        KeyCode::Char('w') => {
-                            state.view = state.view.next();
-                            let tint = state.target_theme().turn;
-                            state.body_sweep(tint);
-                        }
-                        // Theme switch: cycle the palette; the whole frame cross-fades
-                        // smoothly toward the new theme (see `switch_theme`).
-                        KeyCode::Char('t') => {
-                            if state.splash.is_some() {
-                                state.end_splash();
+                    Event::Mouse(m) => {
+                        if let Some(should_quit) = state.handle_mouse(m) {
+                            if should_quit {
+                                let _ = ctrl_tx.send(Control::Quit);
+                                break 'main Ok(());
                             }
-                            state.switch_theme();
                         }
-                        KeyCode::Up => state.scroll_stream(-1),
-                        KeyCode::Down => state.scroll_stream(1),
-                        KeyCode::PageUp => {
-                            let page = i32::from(state.stream_viewport_h).max(1);
-                            state.scroll_stream(-page);
-                        }
-                        KeyCode::PageDown => {
-                            let page = i32::from(state.stream_viewport_h).max(1);
-                            state.scroll_stream(page);
-                        }
-                        _ => {}
                     }
+                    _ => {}
                 }
             }
         }
@@ -2105,6 +2206,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
 
     quit.store(true, Ordering::Relaxed);
     ratatui::restore();
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
     drive.abort();
     res
 }
@@ -2655,13 +2757,13 @@ mod tests {
     }
 
     #[test]
-    fn view_switch_sweeps_the_body() {
+    fn view_switch_dissolves_the_body() {
         let mut s = UiState::new(test_cfg());
         let before = s.anims.len();
-        s.view = s.view.next();
-        s.body_sweep(s.target_theme().turn);
+        s.cycle_view();
         assert_eq!(s.anims.len(), before + 1);
         assert!(matches!(s.anims.last().unwrap().target, FxTarget::Body));
+        assert_eq!(s.view, View::Sessions);
     }
 
     #[test]
@@ -3019,10 +3121,10 @@ mod tests {
         eprintln!("\n{text}");
         assert!(half_blocks > 100, "the figure renders in half blocks");
         assert!(ember, "the sentinel's ember eyes must glow");
-        assert!(text.contains("j u n j i"), "the wordmark sits below");
+        assert!(text.contains("y o k a i"), "the wordmark sits below");
         assert!(
-            text.contains("the sentinel stands watch"),
-            "the tagline sits below"
+            !text.contains("the sentinel stands watch"),
+            "the splash has no tagline"
         );
         // The cockpit is held back — none of its chrome shows during the intro.
         for chrome in ["phases", "context", "autonomous"] {

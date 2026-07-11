@@ -1,4 +1,4 @@
-//! The **Sentinel** — junji's guardian mascot, an armored samurai rendered in
+//! The **Sentinel** — yokai's guardian mascot, an armored samurai rendered in
 //! half-block pixel art (ADR-0008's "purposeful, on-brand motion" made literal).
 //!
 //! The art is a faithful, quantized transcription of `site/public/ember-sentinel.svg`:

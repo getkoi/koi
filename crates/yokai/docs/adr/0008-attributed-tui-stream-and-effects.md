@@ -118,3 +118,16 @@ read-only contract (0004) holds.
 - **Persist the chosen theme to `config.yml`** — deferred, not rejected: the theme is a per-session view
   preference, not project config (0007's `config.yml` is the *run's* settings — agent/model/flow). It can
   graduate to a stored UI preference later; for now the launch default is Ember (or OSC / `--theme`).
+
+## Addendum — soft dissolves + mouse reframes
+
+Transition motion dropped tinted `sweep_in` wipes in favour of soft `coalesce` dissolves on act/phase,
+model-switch, and `[w]` view changes. Status flashes (verify / halt / context danger) still use
+`fade_from`, but settle into the theme ground with a shorter sine ease so they register without a
+solid colour pop. The running-row pulse and `[t]` palette cross-fade are unchanged.
+
+The cockpit enables Crossterm **mouse capture for the whole TUI session** (disabled on restore). Clicks
+only reframe — the same surface as existing keys: splash dismiss, header / `[t]` → theme, footer
+`[w]` → view, quit popup `[y]`/`[n]`, wheel over the agent stream → scroll. No click runs, aborts, or
+quits without the confirm popup (0004 upheld). Trade-off: always-on capture steals terminal text
+selection while yokai is running; keyboard remains the primary path.
