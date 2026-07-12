@@ -19,8 +19,9 @@ use crate::sessions;
 use crate::supervisor::SupervisorEvent;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
-use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
-use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
+use tokio::sync::mpsc::Sender;
+use tori::{progress_channel, PROGRESS_CHANNEL_CAP};
+use tori::{AgentConnector, PermissionMode, TurnRequest, TurnSummary};
 
 /// Result of the three acts.
 pub(crate) enum ActsOutcome {
@@ -53,10 +54,12 @@ pub(crate) async fn run(
     connector: &dyn AgentConnector,
     phase: &Phase,
     acfg: &TenguConfig,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     // ── Act 1: Plan ──
-    let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Plan });
+    let _ = tx
+        .send(SupervisorEvent::ActStarted { act: Act::Plan })
+        .await;
     let plan_summary = plan(cfg, connector, tx).await?;
     sessions::record(
         &cfg.sessions_path(),
@@ -84,7 +87,7 @@ pub(crate) async fn rerun_with_guide(
     phase: &Phase,
     acfg: &TenguConfig,
     inline_guide: String,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     build_and_seal(
         cfg,
@@ -110,23 +113,27 @@ async fn build_and_seal(
     acfg: &TenguConfig,
     carried: &TurnSummary,
     extra_guides: &[tengu::Guide],
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     let plan_path = locate_phase_plan(cfg, phase)?;
 
     // ── Act 2: Build (tengu) ──
-    let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Build });
+    let _ = tx
+        .send(SupervisorEvent::ActStarted { act: Act::Build })
+        .await;
     let spec = build_spec(&plan_path)?;
     let verdict = build(cfg, connector, acfg, phase, spec, extra_guides, tx).await?;
-    let _ = tx.send(SupervisorEvent::Log(format!(
-        "tengu {} after {} iteration(s)",
-        if verdict.converged {
-            "converged"
-        } else {
-            "did NOT converge"
-        },
-        verdict.iterations
-    )));
+    let _ = tx
+        .send(SupervisorEvent::Log(format!(
+            "tengu {} after {} iteration(s)",
+            if verdict.converged {
+                "converged"
+            } else {
+                "did NOT converge"
+            },
+            verdict.iterations
+        )))
+        .await;
 
     // The feedback thread lives in the working folder (.mugen/), with the rest of
     // the project's durable memory — not loose at the repo root.
@@ -158,7 +165,9 @@ async fn build_and_seal(
     let _ = std::fs::remove_file(&feedback);
 
     // ── Act 3: Seal ──
-    let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Seal });
+    let _ = tx
+        .send(SupervisorEvent::ActStarted { act: Act::Seal })
+        .await;
     let seal_summary = seal(cfg, connector, phase, tx).await?;
     sessions::record(
         &cfg.sessions_path(),
@@ -190,7 +199,7 @@ async fn build_and_seal(
 async fn plan(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
     let prompt = tengu::plan(&hww.display().to_string(), cfg.allow_gated);
@@ -202,7 +211,7 @@ async fn seal(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
     phase: &Phase,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
     let prompt = tengu::seal(&phase.id, &hww.display().to_string());
@@ -218,7 +227,7 @@ async fn build(
     phase: &Phase,
     spec: String,
     extra_guides: &[tengu::Guide],
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<tengu::Verdict> {
     let gate = abs(cfg.gate_script());
     let sensors = vec![tengu::ComputationalSensor {
@@ -268,7 +277,7 @@ async fn build(
     // is *recorded* as a session (appended + emitted) rather than mapped, since each
     // is its own ACP session (ADR-0009); recording needs file IO, so it happens here
     // in the async forwarder, not in a pure mapper.
-    let (ltx, mut lrx) = unbounded_channel::<tengu::LoopEvent>();
+    let (ltx, mut lrx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
     let fwd = {
         let tx = tx.clone();
         let sessions_path = cfg.sessions_path();
@@ -295,19 +304,23 @@ async fn build(
                         );
                     }
                     tengu::LoopEvent::Progress(p) => {
-                        let _ = tx.send(SupervisorEvent::Progress(p));
+                        let _ = tx.send(SupervisorEvent::Progress(p)).await;
                     }
                     tengu::LoopEvent::IterationStarted { n, max } => {
-                        let _ = tx.send(SupervisorEvent::IterationStarted { n, max });
+                        let _ = tx.send(SupervisorEvent::IterationStarted { n, max }).await;
                     }
                     tengu::LoopEvent::SensorResult(o) => {
-                        let _ = tx.send(SupervisorEvent::SensorResult {
-                            name: o.name,
-                            passed: o.passed,
-                        });
+                        let _ = tx
+                            .send(SupervisorEvent::SensorResult {
+                                name: o.name,
+                                passed: o.passed,
+                            })
+                            .await;
                     }
                     tengu::LoopEvent::JudgeReviewed { blocking, nits } => {
-                        let _ = tx.send(SupervisorEvent::JudgeReviewed { blocking, nits });
+                        let _ = tx
+                            .send(SupervisorEvent::JudgeReviewed { blocking, nits })
+                            .await;
                     }
                 }
             }
@@ -323,14 +336,14 @@ async fn agent_turn(
     connector: &dyn AgentConnector,
     cfg: &RunConfig,
     prompt: String,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
-    let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+    let (ptx, mut prx) = progress_channel();
     let fwd = {
         let tx = tx.clone();
         tokio::spawn(async move {
             while let Some(ev) = prx.recv().await {
-                let _ = tx.send(SupervisorEvent::Progress(ev));
+                let _ = tx.send(SupervisorEvent::Progress(ev)).await;
             }
         })
     };

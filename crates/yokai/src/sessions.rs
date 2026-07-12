@@ -10,7 +10,7 @@ use crate::supervisor::SupervisorEvent;
 use anyhow::{Context, Result};
 use std::io::Write;
 use std::path::Path;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 use tori::TurnSummary;
 
 pub fn append(sessions_path: &Path, rec: &SessionRecord) -> Result<()> {
@@ -48,7 +48,7 @@ pub fn read(sessions_path: &Path) -> Vec<SessionRecord> {
 #[allow(clippy::too_many_arguments)]
 pub fn record(
     sessions_path: &Path,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
     phase: &str,
     flow: Flow,
     agent: &str,
@@ -73,11 +73,11 @@ pub fn record(
         ended_at_unix: now_unix(),
     };
     if let Err(e) = append(sessions_path, &rec) {
-        let _ = tx.send(SupervisorEvent::Log(format!(
+        let _ = tx.try_send(SupervisorEvent::Log(format!(
             "session log write failed: {e}"
         )));
     }
-    let _ = tx.send(SupervisorEvent::SessionRecorded(rec));
+    let _ = tx.try_send(SupervisorEvent::SessionRecorded(rec));
 }
 
 #[cfg(test)]

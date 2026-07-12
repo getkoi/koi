@@ -13,6 +13,7 @@
 
 use crate::config::ThemeHour;
 use ratatui::{buffer::Buffer, layout::Rect, style::Color, widgets::Widget};
+use std::sync::LazyLock;
 
 /// The sentinel, one role-char per source pixel — the single source of truth for the
 /// figure's *shape*, shared verbatim with the asset pipeline (`scripts/sentinel/`),
@@ -26,6 +27,10 @@ use ratatui::{buffer::Buffer, layout::Rect, style::Color, widgets::Widget};
 /// Roles: `.` outline/shadow · `:` dark armour · `=` mid armour · `#` bright steel ·
 /// `r` dark lacquer · `R` blood · `e` heat (eyes). Space = transparent.
 const ART: &str = include_str!("sentinel.pixels");
+
+/// Pre-split art rows — avoids reallocating every splash frame.
+static ART_ROWS: LazyLock<Vec<&'static str>> =
+    LazyLock::new(|| ART.lines().filter(|l| !l.is_empty()).collect());
 
 /// Night void — title-card ground for the Ember hour (DESIGN.md: Void).
 /// Parsed by `scripts/sentinel/generate.mjs` — keep the name `VOID`.
@@ -116,28 +121,25 @@ impl SentinelMascot {
 
 impl Widget for SentinelMascot {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let rows: Vec<&str> = ART.lines().filter(|l| !l.is_empty()).collect();
+        let rows = ART_ROWS.as_slice();
         let cell_rows = rows.len().div_ceil(2);
         for cy in 0..cell_rows {
             let y = area.top() + cy as u16;
             if y >= area.bottom() || y >= buf.area.bottom() {
                 break;
             }
-            let top: Vec<char> = rows.get(cy * 2).copied().unwrap_or("").chars().collect();
-            let bot: Vec<char> = rows
-                .get(cy * 2 + 1)
-                .copied()
-                .unwrap_or("")
-                .chars()
-                .collect();
-            let cols = top.len().max(bot.len());
+            let top = rows.get(cy * 2).copied().unwrap_or("");
+            let bot = rows.get(cy * 2 + 1).copied().unwrap_or("");
+            let cols = top.chars().count().max(bot.chars().count());
+            let top_chars: Vec<char> = top.chars().collect();
+            let bot_chars: Vec<char> = bot.chars().collect();
             for cx in 0..cols {
                 let x = area.left() + cx as u16;
                 if x >= area.right() || x >= buf.area.right() {
                     break;
                 }
-                let ct = color_for(top.get(cx).copied().unwrap_or(' '), self.hour);
-                let cb = color_for(bot.get(cx).copied().unwrap_or(' '), self.hour);
+                let ct = color_for(top_chars.get(cx).copied().unwrap_or(' '), self.hour);
+                let cb = color_for(bot_chars.get(cx).copied().unwrap_or(' '), self.hour);
                 let cell = &mut buf[(x, y)];
                 match (ct, cb) {
                     (None, None) => {}

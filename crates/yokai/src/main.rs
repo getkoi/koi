@@ -9,8 +9,10 @@ use anyhow::{bail, Result};
 use clap::{Parser, ValueEnum};
 use std::io::IsTerminal;
 use std::path::PathBuf;
-use tokio::sync::mpsc::unbounded_channel;
-use tori::{AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
+use tokio::sync::mpsc::channel;
+use tori::{
+    AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent, PROGRESS_CHANNEL_CAP,
+};
 use yokai::config::{self, DEFAULT_WORKING_FOLDER};
 use yokai::preflight;
 use yokai::supervisor::{Outcome, Supervisor, SupervisorEvent};
@@ -180,7 +182,7 @@ async fn main() -> Result<()> {
 
 async fn run_headless(cfg: config::RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
     let sup = Supervisor::new(cfg, connector);
-    let (tx, mut rx) = unbounded_channel::<SupervisorEvent>();
+    let (tx, mut rx) = channel(PROGRESS_CHANNEL_CAP);
 
     let printer = tokio::spawn(async move {
         while let Some(ev) = rx.recv().await {

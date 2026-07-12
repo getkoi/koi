@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use oni::RunRequest;
-use tokio::sync::mpsc::unbounded_channel;
-use tori::{AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
+use tori::{
+    AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent, PROGRESS_CHANNEL_CAP,
+};
 
 #[derive(Parser, Debug)]
 #[command(name = "oni", version, about)]
@@ -87,7 +88,7 @@ async fn run(args: RunArgs) -> Result<()> {
     println!("oni — one turn, agent={}", request.agent);
 
     let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
-    let (tx, mut rx) = unbounded_channel::<ProgressEvent>();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
     let printer = tokio::spawn(async move {
         while let Some(event) = rx.recv().await {
             print_event(event);

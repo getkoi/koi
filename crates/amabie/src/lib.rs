@@ -5,8 +5,10 @@
 //! reaches agents through tori and never declares a phase "done".
 
 use anyhow::Result;
-use tokio::sync::mpsc::UnboundedSender;
-use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
+use tokio::sync::mpsc::Sender;
+use tori::{
+    progress_channel, AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary,
+};
 
 mod note;
 pub mod prompts;
@@ -33,9 +35,9 @@ pub struct RunRequest {
 pub async fn run(
     req: RunRequest,
     connector: &dyn AgentConnector,
-    events: UnboundedSender<ProgressEvent>,
+    events: Sender<ProgressEvent>,
 ) -> Result<(TurnSummary, String)> {
-    let (ptx, mut prx) = tokio::sync::mpsc::unbounded_channel::<ProgressEvent>();
+    let (ptx, mut prx) = progress_channel();
     let collector = {
         let events = events.clone();
         tokio::spawn(async move {
@@ -44,7 +46,7 @@ pub async fn run(
                 if let ProgressEvent::AgentText(t) = &ev {
                     text.push_str(t);
                 }
-                let _ = events.send(ev);
+                let _ = events.send(ev).await;
             }
             text
         })

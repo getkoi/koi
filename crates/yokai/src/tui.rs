@@ -35,7 +35,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tori::{AgentConnector, ProgressEvent};
+use tori::{AgentConnector, ProgressEvent, PROGRESS_CHANNEL_CAP};
 
 use ratatui::{
     crossterm::{
@@ -58,6 +58,8 @@ use tachyonfx::{fx, CellFilter, Duration as FxDuration, Effect, Interpolation};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 const LOG_CAP: usize = 1000;
+/// In-memory sessions ring — disk keeps the full append-only log.
+const SESSION_CAP: usize = 500;
 
 /// How long the Ember Sentinel title card holds before dissolving into the cockpit.
 /// Long enough to register the guardian, short enough not to tax a tool run often.
@@ -461,6 +463,9 @@ struct UiState {
     stream_follow: bool,
     /// Last drawn stream viewport height (inner rows) — page-scroll uses this.
     stream_viewport_h: u16,
+    /// Cached `build_stream` output; rebuilt when log/theme/width dirty.
+    stream_cache: Option<(usize, usize, Vec<Line<'static>>)>,
+    stream_dirty: bool,
     /// Quit confirmation popup is open — `y` quits, `n`/`Esc` cancels; other keys idle.
     quit_confirm: bool,
     /// Hit-test rects from the last draw — mouse reframes only.
@@ -509,6 +514,8 @@ impl UiState {
             stream_scroll: 0,
             stream_follow: true,
             stream_viewport_h: 20,
+            stream_cache: None,
+            stream_dirty: true,
             quit_confirm: false,
             hits: HitAreas::default(),
             last_draw: Instant::now(),
@@ -574,7 +581,18 @@ impl UiState {
     /// new sessions arrive as `SessionRecorded` events and are pushed on top — so we
     /// seed once at startup and never re-read, avoiding double-counting (ADR-0009).
     fn refresh_sessions(&mut self) {
-        self.sessions = sessions::read(&self.cfg.sessions_path());
+        let mut all = sessions::read(&self.cfg.sessions_path());
+        if all.len() > SESSION_CAP {
+            all.drain(..all.len() - SESSION_CAP);
+        }
+        self.sessions = all;
+    }
+
+    fn push_session(&mut self, rec: SessionRecord) {
+        self.sessions.push(rec);
+        while self.sessions.len() > SESSION_CAP {
+            self.sessions.remove(0);
+        }
     }
 
     fn push(&mut self, e: Entry) {
@@ -582,6 +600,7 @@ impl UiState {
         while self.log.len() > LOG_CAP {
             self.log.pop_front();
         }
+        self.stream_dirty = true;
     }
 
     /// Append streamed agent text, flushing complete lines into the stream.
@@ -720,6 +739,7 @@ impl UiState {
         self.theme_prev = self.theme();
         self.theme_idx = (self.theme_idx + 1) % THEMES.len();
         self.theme_t = 0.0;
+        self.stream_dirty = true;
         if self.pulse.is_some() {
             self.start_pulse();
         }
@@ -747,7 +767,10 @@ impl UiState {
         let col = mouse.column;
         let row = mouse.row;
         let contains = |r: Rect| {
-            col >= r.x && col < r.x.saturating_add(r.width) && row >= r.y && row < r.y.saturating_add(r.height)
+            col >= r.x
+                && col < r.x.saturating_add(r.width)
+                && row >= r.y
+                && row < r.y.saturating_add(r.height)
         };
 
         match mouse.kind {
@@ -864,7 +887,7 @@ impl UiState {
             }
             // A turn finished and was recorded — append it so the sessions view shows
             // it live, grouped under its phase. Already persisted by the emitter.
-            SupervisorEvent::SessionRecorded(rec) => self.sessions.push(rec),
+            SupervisorEvent::SessionRecorded(rec) => self.push_session(rec),
             SupervisorEvent::Progress(p) => match p {
                 ProgressEvent::AgentText(t) => self.accumulate(&t),
                 ProgressEvent::Thought(t) => self.accumulate_thought(&t),
@@ -981,16 +1004,17 @@ fn act_color(th: &Theme, a: Option<Act>) -> Color {
 }
 
 /// Per-character RGB-interpolated spans — the "degrade" used for the wordmark.
+/// Prefer [`wordmark_spans`] for the fixed " yokai" / splash strings so we don't
+/// reallocate per frame.
 fn gradient_spans(
     text: &str,
     a: (u8, u8, u8),
     b: (u8, u8, u8),
     modifier: Modifier,
 ) -> Vec<Span<'static>> {
-    let chars: Vec<char> = text.chars().collect();
-    let last = chars.len().saturating_sub(1).max(1) as f32;
-    chars
-        .iter()
+    let count = text.chars().count();
+    let last = count.saturating_sub(1).max(1) as f32;
+    text.chars()
         .enumerate()
         .map(|(i, ch)| {
             let t = i as f32 / last;
@@ -1002,6 +1026,11 @@ fn gradient_spans(
             )
         })
         .collect()
+}
+
+/// Wordmark spans for the active theme gradient — rebuilt only when grad endpoints change.
+fn wordmark_spans(th: &Theme, text: &str) -> Vec<Span<'static>> {
+    gradient_spans(text, th.grad_a, th.grad_b, Modifier::BOLD)
 }
 
 fn fg(c: Color) -> Style {
@@ -1205,13 +1234,27 @@ fn iter_banner(th: &Theme, n: u32, max: u32, act: Option<Act>, width: usize) -> 
     ])
 }
 
-/// Line count the agent stream would render at a typical pane width — used by
-/// scroll-key handling before the next draw knows the exact width.
+/// Line count for scroll-key handling — uses the cached stream when available.
 fn stream_line_count(s: &UiState) -> usize {
-    // Width only affects wrap; banners/entries are one logical line each for scroll
-    // purposes when wrap is off for attribution. Match the render path's wrap=false
-    // count by building at a generous width so wrap never splits.
-    build_stream(&EMBER, s, 200).len()
+    if let Some((_, _, ref lines)) = s.stream_cache {
+        return lines.len();
+    }
+    // Before the first draw: one logical line per entry (banners don't wrap).
+    s.log.len()
+}
+
+/// Ensure the stream cache matches `theme` + `width`, rebuilding when dirty.
+fn ensure_stream_cache(th: &Theme, s: &mut UiState, width: usize) {
+    let theme_key = s.theme_idx;
+    let rebuild = s.stream_dirty
+        || s.stream_cache
+            .as_ref()
+            .is_none_or(|(t, w, _)| *t != theme_key || *w != width);
+    if rebuild {
+        let lines = build_stream(th, s, width);
+        s.stream_cache = Some((theme_key, width, lines));
+        s.stream_dirty = false;
+    }
 }
 
 /// Build the full set of stream lines, folding the rail/act context as we go and
@@ -1433,7 +1476,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     } else {
         th.mute
     };
-    let mut hspans = gradient_spans(" yokai", th.grad_a, th.grad_b, Modifier::BOLD);
+    let mut hspans = wordmark_spans(&th, " yokai");
     hspans.extend([
         Span::styled("  │ ", fg(th.rule)),
         Span::styled(format!("{} · {model}", s.cfg.agent), fg(th.turn)),
@@ -1703,7 +1746,8 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     // Agent stream — attributed lines, with a vertical scrollbar. Follow pins to the
     // bottom; otherwise the user's scroll offset is clamped to the content.
     let stream_w = body[1].width.saturating_sub(2) as usize;
-    let lines = build_stream(th, s, stream_w);
+    ensure_stream_cache(th, s, stream_w);
+    let lines = s.stream_cache.as_ref().unwrap().2.clone();
     let n_lines = lines.len();
     let inner_h = body[1].height.saturating_sub(2);
     s.stream_viewport_h = inner_h;
@@ -1907,15 +1951,17 @@ fn live_turn_label(s: &UiState) -> String {
 /// turn completes, capped by the in-flight `● … (running)` row. An `oni`-flow
 /// phase (one turn) collapses to a single row. `[w]` toggles it with the cockpit.
 fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
+    use std::collections::HashSet;
+
     const BAR_W: usize = 14;
     let now = ledger::now_unix();
-    let phase_label = |id: &str| {
+    let phase_label = |id: &str| -> String {
         let t = s
             .phases
             .iter()
             .find(|p| p.id == id)
-            .map(|p| p.title.clone())
-            .unwrap_or_default();
+            .map(|p| p.title.as_str())
+            .unwrap_or("");
         if t.is_empty() {
             id.to_string()
         } else {
@@ -1923,25 +1969,25 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
         }
     };
 
-    // Phase order = first appearance in the session log (chronological). Append the
-    // running phase if it hasn't recorded a turn yet, so it still shows (live row).
-    let mut order: Vec<String> = Vec::new();
+    // Phase order = first appearance in the session log (chronological).
+    let mut seen = HashSet::new();
+    let mut order: Vec<&str> = Vec::new();
     for r in &s.sessions {
-        if !order.iter().any(|p| p == &r.phase) {
-            order.push(r.phase.clone());
+        if seen.insert(r.phase.as_str()) {
+            order.push(r.phase.as_str());
         }
     }
     if let Some(id) = &s.running {
-        if !order.iter().any(|p| p == id) {
-            order.push(id.clone());
+        if seen.insert(id.as_str()) {
+            order.push(id.as_str());
         }
     }
 
     let mut lines: Vec<Line> = Vec::new();
     for id in &order {
-        let recs: Vec<&SessionRecord> = s.sessions.iter().filter(|r| &r.phase == id).collect();
-        let is_running = s.running.as_deref() == Some(id.as_str());
-        let ledger_rec = s.ledger.iter().find(|r| &r.phase == id);
+        let recs: Vec<&SessionRecord> = s.sessions.iter().filter(|r| r.phase == *id).collect();
+        let is_running = s.running.as_deref() == Some(*id);
+        let ledger_rec = s.ledger.iter().find(|r| r.phase == *id);
 
         let (mark, mc) = if is_running {
             ("●", th.run)
@@ -2103,7 +2149,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
 
     let sup = Supervisor::new(cfg.clone(), connector);
 
-    let (ev_tx, mut ev_rx) = unbounded_channel::<SupervisorEvent>();
+    let (ev_tx, mut ev_rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
     let (ctrl_tx, ctrl_rx) = unbounded_channel::<Control>();
     let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
 

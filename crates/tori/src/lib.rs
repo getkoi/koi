@@ -8,7 +8,7 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use std::path::PathBuf;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 
 /// A normalized progress update, agent-agnostic (mapped from the agent's raw
 /// output at the connector boundary so callers never see ACP specifics).
@@ -125,13 +125,18 @@ pub struct ModelMenu {
 
 #[async_trait]
 pub trait AgentConnector: Send + Sync {
+    /// Run one turn, streaming progress on a **bounded** channel.
+    /// Prefer [`progress_channel`] to create `(tx, rx)` at [`PROGRESS_CHANNEL_CAP`].
+    /// The connector never blocks on a full channel — see [`ProgressEmitter`].
     async fn run_turn(
         &self,
         req: TurnRequest,
-        events: UnboundedSender<ProgressEvent>,
+        events: Sender<ProgressEvent>,
     ) -> Result<TurnSummary>;
 }
 
 pub mod native_acp;
 pub mod preflight;
+pub mod progress;
 pub use native_acp::{list_models, NativeAcpConnector};
+pub use progress::{progress_channel, ProgressEmitter, PROGRESS_CHANNEL_CAP};

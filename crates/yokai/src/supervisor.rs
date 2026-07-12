@@ -17,8 +17,8 @@ use crate::domain::{
 };
 use crate::{gate, ledger, oni_flow, recovery, sessions, tengu_flow, vcs, worklog};
 use anyhow::Result;
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
-use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnSummary};
+use tokio::sync::mpsc::{Sender, UnboundedReceiver};
+use tori::{progress_channel, AgentConnector, PermissionMode, ProgressEvent, TurnSummary};
 
 /// Terminal result of a whole run.
 #[derive(Debug, Clone)]
@@ -202,11 +202,18 @@ pub fn classify(f: &ContractFacts) -> Verdict {
 pub struct Supervisor {
     pub cfg: RunConfig,
     pub connector: Box<dyn AgentConnector>,
+    /// Cached `.mugen` path relative to the repo (stable for the run).
+    wf_rel: Option<String>,
 }
 
 impl Supervisor {
     pub fn new(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Self {
-        Self { cfg, connector }
+        let wf_rel = working_folder_rel_to_repo(&cfg);
+        Self {
+            cfg,
+            connector,
+            wf_rel,
+        }
     }
 
     /// Run the next pending phase once and verify it. Emits per-phase events
@@ -216,10 +223,13 @@ impl Supervisor {
         &self,
         st: &mut LoopState,
         allow_gated: bool,
-        tx: &UnboundedSender<SupervisorEvent>,
+        tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phases = worklog::parse(&self.cfg.worklog_path())?;
-        let Some(next) = worklog::first_pending(&phases).cloned() else {
+        let Some(next) = phases
+            .into_iter()
+            .find(|p| p.status == crate::domain::PhaseStatus::Pending)
+        else {
             return Ok(StepResult::Complete);
         };
 
@@ -244,18 +254,23 @@ impl Supervisor {
         // ceiling is reached. Unset ceilings impose no limit. A turn's own cost is
         // unknowable until it runs, so a single turn may overshoot; the next phase's
         // pre-turn check is what halts (the `max_grants` cap is the within-phase floor).
-        let spent_so_far = ledger::read(&self.cfg.ledger_path());
-        if let Some(reason) =
-            cost_ceiling_halt(&spent_so_far, self.cfg.max_cost, self.cfg.max_tokens)
-        {
+        let (spent_cost, spent_tokens) = ledger::totals(&self.cfg.ledger_path());
+        if let Some(reason) = cost_ceiling_halt_totals(
+            spent_cost,
+            spent_tokens,
+            self.cfg.max_cost,
+            self.cfg.max_tokens,
+        ) {
             return Ok(StepResult::Halt(reason));
         }
 
         let head_before = vcs::head(&self.cfg.repo).await?;
-        let _ = tx.send(SupervisorEvent::PhaseStarted {
-            id: next.id.clone(),
-            title: next.title.clone(),
-        });
+        let _ = tx
+            .send(SupervisorEvent::PhaseStarted {
+                id: next.id.clone(),
+                title: next.title.clone(),
+            })
+            .await;
 
         // Produce the work through the selected implementation harness.
         let summary = match self.cfg.flow {
@@ -328,25 +343,27 @@ impl Supervisor {
             head_after,
         )?;
 
-        let _ = tx.send(SupervisorEvent::PhaseVerified {
-            id: next.id.clone(),
-            gate_passed: gate_outcome.passed,
-            advanced,
-            commit_made,
-            cost_usd: summary.cost_usd,
-            tokens: summary.tokens,
-        });
+        let _ = tx
+            .send(SupervisorEvent::PhaseVerified {
+                id: next.id.clone(),
+                gate_passed: gate_outcome.passed,
+                advanced,
+                commit_made,
+                cost_usd: summary.cost_usd,
+                tokens: summary.tokens,
+            })
+            .await;
 
         // Gather the dirty tree, then let the pure contract decide. The driver's
         // own `.mugen/*.jsonl` audit logs — the ledger appended just above and the
         // sessions log written mid-turn (ADR-0009) — are excluded: they are the
         // supervisor's own bookkeeping, never the agent's to commit, so they must
         // not read as the phase leaving work uncommitted.
-        let wf_rel = working_folder_rel_to_repo(&self.cfg);
+        let wf_rel = self.wf_rel.as_deref();
         let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
             .await?
             .into_iter()
-            .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
+            .filter(|p| !is_driver_audit_log(p, wf_rel))
             .collect();
 
         let facts = ContractFacts {
@@ -364,10 +381,12 @@ impl Supervisor {
             }
             Verdict::Retry => {
                 st.stalled_phase = Some(next.id.clone());
-                let _ = tx.send(SupervisorEvent::Log(format!(
-                    "phase {} not marked done; retrying once in a fresh run",
-                    next.id
-                )));
+                let _ = tx
+                    .send(SupervisorEvent::Log(format!(
+                        "phase {} not marked done; retrying once in a fresh run",
+                        next.id
+                    )))
+                    .await;
                 Ok(StepResult::Retry)
             }
             Verdict::Halt(reason) => {
@@ -395,15 +414,17 @@ impl Supervisor {
         facts: &ContractFacts,
         head_before: Option<String>,
         st: &mut LoopState,
-        tx: &UnboundedSender<SupervisorEvent>,
+        tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phase_id = facts.phase_id.clone();
         let max = self.cfg.recovery.max_grants.max(1);
         for attempt in 1..=max {
-            let _ = tx.send(SupervisorEvent::Recovering {
-                phase: phase_id.clone(),
-                mode: RecoveryMode::Repair,
-            });
+            let _ = tx
+                .send(SupervisorEvent::Recovering {
+                    phase: phase_id.clone(),
+                    mode: RecoveryMode::Repair,
+                })
+                .await;
             let (summary, text) = self
                 .run_recovery_turn(
                     recovery::repair_prompt(&phase_id, &facts.dirty),
@@ -435,11 +456,11 @@ impl Supervisor {
             let head_after = vcs::head(&self.cfg.repo).await?;
             let commit_made = head_after != head_before;
             let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
-            let wf_rel = working_folder_rel_to_repo(&self.cfg);
+            let wf_rel = self.wf_rel.as_deref();
             let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
                 .await?
                 .into_iter()
-                .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
+                .filter(|p| !is_driver_audit_log(p, wf_rel))
                 .collect();
             let re_facts = ContractFacts {
                 phase_id: phase_id.clone(),
@@ -472,14 +493,18 @@ impl Supervisor {
 
             if advanced_now {
                 st.stalled_phase = None;
-                let _ = tx.send(SupervisorEvent::Log(format!(
-                    "recovered {phase_id} (repair) — committed the deliverable; advancing"
-                )));
+                let _ = tx
+                    .send(SupervisorEvent::Log(format!(
+                        "recovered {phase_id} (repair) — committed the deliverable; advancing"
+                    )))
+                    .await;
                 return Ok(StepResult::Advanced(phase_id));
             }
-            let _ = tx.send(SupervisorEvent::Log(format!(
-                "repair attempt {attempt}/{max} for {phase_id} did not clear the contract"
-            )));
+            let _ = tx
+                .send(SupervisorEvent::Log(format!(
+                    "repair attempt {attempt}/{max} for {phase_id} did not clear the contract"
+                )))
+                .await;
         }
         Ok(StepResult::Halt(format!(
             "repair could not resolve {phase_id} after {max} attempt(s) — halting for a human"
@@ -499,7 +524,7 @@ impl Supervisor {
         phase: &Phase,
         head_before: Option<String>,
         st: &mut LoopState,
-        tx: &UnboundedSender<SupervisorEvent>,
+        tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phase_id = phase.id.clone();
         let acfg = self
@@ -511,10 +536,12 @@ impl Supervisor {
         let max = self.cfg.recovery.max_grants.max(1);
 
         for attempt in 1..=max {
-            let _ = tx.send(SupervisorEvent::Recovering {
-                phase: phase_id.clone(),
-                mode: RecoveryMode::Triage,
-            });
+            let _ = tx
+                .send(SupervisorEvent::Recovering {
+                    phase: phase_id.clone(),
+                    mode: RecoveryMode::Triage,
+                })
+                .await;
             // Read-only: triage adjudicates, it must not touch code (that is tengu's).
             let (summary, text) = self
                 .run_recovery_turn(
@@ -543,8 +570,10 @@ impl Supervisor {
             // The granted run is past `step_once`'s pre-turn ceiling check, so triage
             // re-enforces the budget itself (the ledger already carries the failed
             // Build's cost). A reached ceiling overrides any grant.
-            let ceiling = cost_ceiling_halt(
-                &ledger::read(&self.cfg.ledger_path()),
+            let (spent_cost, spent_tokens) = ledger::totals(&self.cfg.ledger_path());
+            let ceiling = cost_ceiling_halt_totals(
+                spent_cost,
+                spent_tokens,
                 self.cfg.max_cost,
                 self.cfg.max_tokens,
             );
@@ -614,11 +643,11 @@ impl Supervisor {
                     let head_after = vcs::head(&self.cfg.repo).await?;
                     let commit_made = head_after != head_before;
                     let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
-                    let wf_rel = working_folder_rel_to_repo(&self.cfg);
+                    let wf_rel = self.wf_rel.as_deref();
                     let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
                         .await?
                         .into_iter()
-                        .filter(|p| !is_driver_audit_log(p, wf_rel.as_deref()))
+                        .filter(|p| !is_driver_audit_log(p, wf_rel))
                         .collect();
                     let re_facts = ContractFacts {
                         phase_id: phase_id.clone(),
@@ -649,12 +678,14 @@ impl Supervisor {
                         st.stalled_phase = None;
                         let _ = tx.send(SupervisorEvent::Log(format!(
                             "recovered {phase_id} (triage) — steered tengu to convergence; advancing"
-                        )));
+                        ))).await;
                         return Ok(StepResult::Advanced(phase_id));
                     }
-                    let _ = tx.send(SupervisorEvent::Log(format!(
-                        "triage grant {attempt}/{max} for {phase_id} did not converge"
-                    )));
+                    let _ = tx
+                        .send(SupervisorEvent::Log(format!(
+                            "triage grant {attempt}/{max} for {phase_id} did not converge"
+                        )))
+                        .await;
                 }
             }
         }
@@ -671,14 +702,14 @@ impl Supervisor {
         &self,
         prompt: String,
         permission: PermissionMode,
-        tx: &UnboundedSender<SupervisorEvent>,
+        tx: &Sender<SupervisorEvent>,
     ) -> Result<(TurnSummary, String)> {
-        let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+        let (ptx, mut prx) = progress_channel();
         let fwd = {
             let tx = tx.clone();
             tokio::spawn(async move {
                 while let Some(ev) = prx.recv().await {
-                    let _ = tx.send(SupervisorEvent::Progress(ev));
+                    let _ = tx.send(SupervisorEvent::Progress(ev)).await;
                 }
             })
         };
@@ -776,23 +807,25 @@ impl Supervisor {
 
     /// Headless runner. Loops until a halt/complete condition; with `--once`
     /// (`cfg.run_once`) returns after the first advanced phase instead.
-    pub async fn run(&self, tx: UnboundedSender<SupervisorEvent>) -> Result<Outcome> {
+    pub async fn run(&self, tx: Sender<SupervisorEvent>) -> Result<Outcome> {
         let mut st = LoopState::default();
         loop {
             match self.step_once(&mut st, self.cfg.allow_gated, &tx).await? {
                 StepResult::Complete => {
-                    let _ = tx.send(SupervisorEvent::Log(consolidate_hint(&self.cfg)));
-                    let _ = tx.send(SupervisorEvent::Completed);
+                    let _ = tx
+                        .send(SupervisorEvent::Log(consolidate_hint(&self.cfg)))
+                        .await;
+                    let _ = tx.send(SupervisorEvent::Completed).await;
                     return Ok(Outcome::Complete);
                 }
                 StepResult::GatedPending { id } => {
                     let msg =
                         format!("phase {id} is 🔒 gated — relaunch without --guarded to run it");
-                    let _ = tx.send(SupervisorEvent::Halted(msg.clone()));
+                    let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
                     return Ok(Outcome::Halt(msg));
                 }
                 StepResult::Halt(msg) => {
-                    let _ = tx.send(SupervisorEvent::Halted(msg.clone()));
+                    let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
                     return Ok(Outcome::Halt(msg));
                 }
                 StepResult::Retry => continue,
@@ -810,11 +843,7 @@ impl Supervisor {
     /// the first terminal result (complete / halt / gated-with-`--guarded`
     /// / abort), leaving the TUI open for inspection; emits lifecycle events on
     /// `tx`.
-    pub async fn drive(
-        self,
-        mut ctrl_rx: UnboundedReceiver<Control>,
-        tx: UnboundedSender<SupervisorEvent>,
-    ) {
+    pub async fn drive(self, mut ctrl_rx: UnboundedReceiver<Control>, tx: Sender<SupervisorEvent>) {
         let mut st = LoopState::default();
 
         loop {
@@ -832,38 +861,48 @@ impl Supervisor {
             };
 
             let Some(res) = res else {
-                let _ = tx.send(SupervisorEvent::Halted(
-                    "aborted — in-flight phase killed; [q] to quit".to_string(),
-                ));
+                let _ = tx
+                    .send(SupervisorEvent::Halted(
+                        "aborted — in-flight phase killed; [q] to quit".to_string(),
+                    ))
+                    .await;
                 return;
             };
 
             match res {
                 Err(e) => {
-                    let _ = tx.send(SupervisorEvent::Halted(format!("error: {e}")));
+                    let _ = tx
+                        .send(SupervisorEvent::Halted(format!("error: {e}")))
+                        .await;
                     return;
                 }
                 Ok(StepResult::Complete) => {
-                    let _ = tx.send(SupervisorEvent::Log(consolidate_hint(&self.cfg)));
-                    let _ = tx.send(SupervisorEvent::Completed);
+                    let _ = tx
+                        .send(SupervisorEvent::Log(consolidate_hint(&self.cfg)))
+                        .await;
+                    let _ = tx.send(SupervisorEvent::Completed).await;
                     return;
                 }
                 Ok(StepResult::Halt(m)) => {
-                    let _ = tx.send(SupervisorEvent::Halted(m));
+                    let _ = tx.send(SupervisorEvent::Halted(m)).await;
                     return;
                 }
                 Ok(StepResult::GatedPending { id }) => {
-                    let _ = tx.send(SupervisorEvent::Halted(format!(
-                        "phase {id} is 🔒 gated — relaunch without --guarded to run it"
-                    )));
+                    let _ = tx
+                        .send(SupervisorEvent::Halted(format!(
+                            "phase {id} is 🔒 gated — relaunch without --guarded to run it"
+                        )))
+                        .await;
                     return;
                 }
                 Ok(StepResult::Retry) => continue,
                 Ok(StepResult::Advanced(id)) => {
                     if self.cfg.run_once {
-                        let _ = tx.send(SupervisorEvent::Log(format!(
-                            "ran one phase ({id}); stopping (--once) — [q] to quit"
-                        )));
+                        let _ = tx
+                            .send(SupervisorEvent::Log(format!(
+                                "ran one phase ({id}); stopping (--once) — [q] to quit"
+                            )))
+                            .await;
                         return;
                     }
                 }
@@ -896,31 +935,41 @@ fn missing_gate_halt(cfg: &RunConfig) -> Option<String> {
 /// fallback** (an approximate aggregate — the sum of each session's reported
 /// occupancy); an unset ceiling imposes no limit. Recovery rows are ordinary rows
 /// here, so their spend counts too. `>=` (reached), not `==`, so no float compare.
-fn cost_ceiling_halt(
-    rows: &[RunRecord],
+fn cost_ceiling_halt_totals(
+    spent_cost: f64,
+    spent_tokens: u64,
     max_cost: Option<f64>,
     max_tokens: Option<u64>,
 ) -> Option<String> {
     if let Some(limit) = max_cost {
-        let spent: f64 = rows.iter().filter_map(|r| r.cost_usd).sum();
-        if spent >= limit {
+        if spent_cost >= limit {
             return Some(format!(
-                "cost ceiling reached — the run has spent ${spent:.2}, at or above the --max-cost \
+                "cost ceiling reached — the run has spent ${spent_cost:.2}, at or above the --max-cost \
                  ${limit:.2} ceiling; halting before the next turn (raise --max-cost to continue)"
             ));
         }
     }
     if let Some(limit) = max_tokens {
-        let spent: u64 = rows.iter().filter_map(|r| r.tokens).sum();
-        if spent >= limit {
+        if spent_tokens >= limit {
             return Some(format!(
-                "token ceiling reached — the run has spent {spent} tokens, at or above the \
+                "token ceiling reached — the run has spent {spent_tokens} tokens, at or above the \
                  --max-tokens {limit} ceiling; halting before the next turn (raise --max-tokens \
                  to continue)"
             ));
         }
     }
     None
+}
+
+#[cfg(test)]
+fn cost_ceiling_halt(
+    rows: &[RunRecord],
+    max_cost: Option<f64>,
+    max_tokens: Option<u64>,
+) -> Option<String> {
+    let spent_cost: f64 = rows.iter().filter_map(|r| r.cost_usd).sum();
+    let spent_tokens: u64 = rows.iter().filter_map(|r| r.tokens).sum();
+    cost_ceiling_halt_totals(spent_cost, spent_tokens, max_cost, max_tokens)
 }
 
 /// The actionable next step once every phase is done. `consolidate` is now
@@ -1042,6 +1091,7 @@ mod tests {
     use std::process::Stdio;
     use tori::PermissionMode;
     use tori::TurnRequest;
+    use tori::PROGRESS_CHANNEL_CAP;
 
     fn cfg_with_working_folder(working_folder: PathBuf) -> RunConfig {
         RunConfig {
@@ -1227,17 +1277,24 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            events: UnboundedSender<ProgressEvent>,
+            events: Sender<ProgressEvent>,
         ) -> Result<TurnSummary> {
             use std::sync::atomic::Ordering;
             let i = self.calls.fetch_add(1, Ordering::SeqCst);
             let b = &self.behaviors[i.min(self.behaviors.len() - 1)];
             (b.effect)(&req.repo);
             if let Some(t) = &b.text {
-                let _ = events.send(ProgressEvent::AgentText(t.clone()));
+                let _ = events.try_send(ProgressEvent::AgentText(t.clone()));
             }
             Ok(TurnSummary::default())
         }
+    }
+
+    /// Bounded event channel with a background drain so tests never block on send.
+    fn event_tx() -> Sender<SupervisorEvent> {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        tx
     }
 
     fn git(repo: &Path, args: &[&str]) {
@@ -1302,7 +1359,7 @@ mod tests {
     async fn step_once_drives_through_classify_retry_then_stall() {
         let dir = setup_repo();
         let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::noop()));
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         // A no-op turn leaves P0 pending → first run retries, second run stalls.
@@ -1332,7 +1389,7 @@ mod tests {
                 std::fs::write(&wl, done).unwrap();
             })),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -1357,7 +1414,7 @@ mod tests {
                 git(repo, &["commit", "-q", "-m", "P0 work"]);
             })),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         // step_once itself writes .mugen/sessions.jsonl (and ledger.jsonl) *after*
@@ -1417,7 +1474,7 @@ mod tests {
                 ),
             ])),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -1449,7 +1506,7 @@ mod tests {
                 TurnBehavior::effect(|_repo| {}),
             ])),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -1476,7 +1533,7 @@ mod tests {
                 TurnBehavior::effect(|_repo| {}),
             ])),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -1573,7 +1630,7 @@ mod tests {
                 git(repo, &["commit", "-q", "-m", "P0 work"]);
             })),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -1644,7 +1701,7 @@ mod tests {
                 ),
             ])),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -1690,7 +1747,7 @@ mod tests {
                 }),
             ])),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
@@ -1727,7 +1784,7 @@ mod tests {
                 TurnBehavior::effect(|_| {}), // granted re-run Build coder — still red
             ])),
         );
-        let (tx, _rx) = unbounded_channel::<SupervisorEvent>();
+        let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {

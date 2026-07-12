@@ -32,6 +32,31 @@ pub fn read(ledger_path: &Path) -> Vec<RunRecord> {
         .collect()
 }
 
+/// Sum cost and tokens across the ledger without retaining every row — used for
+/// the pre-turn cost ceiling check.
+pub fn totals(ledger_path: &Path) -> (f64, u64) {
+    let Ok(text) = std::fs::read_to_string(ledger_path) else {
+        return (0.0, 0);
+    };
+    let mut cost = 0.0_f64;
+    let mut tokens = 0_u64;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(rec) = serde_json::from_str::<RunRecord>(line) else {
+            continue;
+        };
+        if let Some(c) = rec.cost_usd {
+            cost += c;
+        }
+        if let Some(t) = rec.tokens {
+            tokens += t;
+        }
+    }
+    (cost, tokens)
+}
+
 pub fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

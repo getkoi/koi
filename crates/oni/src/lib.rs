@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 
 pub mod prompts;
@@ -38,7 +38,7 @@ pub struct RunRequest {
 pub async fn run(
     req: RunRequest,
     connector: &dyn AgentConnector,
-    events: UnboundedSender<ProgressEvent>,
+    events: Sender<ProgressEvent>,
 ) -> Result<TurnSummary> {
     connector
         .run_turn(
@@ -62,8 +62,7 @@ mod tests {
 
     use anyhow::{anyhow, Result};
     use async_trait::async_trait;
-    use tokio::sync::mpsc::unbounded_channel;
-    use tori::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
+    use tori::{progress_channel, AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
 
     use super::{run, RunRequest};
 
@@ -78,13 +77,13 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            events: tokio::sync::mpsc::UnboundedSender<ProgressEvent>,
+            events: tokio::sync::mpsc::Sender<ProgressEvent>,
         ) -> Result<TurnSummary> {
             self.requests.lock().unwrap().push(req);
             if self.error {
                 return Err(anyhow!("connector failed"));
             }
-            let _ = events.send(ProgressEvent::Notice("working".into()));
+            let _ = events.send(ProgressEvent::Notice("working".into())).await;
             Ok(self.summary.clone())
         }
     }
@@ -114,7 +113,7 @@ mod tests {
     #[tokio::test]
     async fn run_executes_exactly_one_turn() {
         let connector = connector(false);
-        let (tx, _rx) = unbounded_channel();
+        let (tx, _rx) = progress_channel();
 
         run(request(), &connector, tx).await.unwrap();
 
@@ -124,7 +123,7 @@ mod tests {
     #[tokio::test]
     async fn run_forwards_the_caller_request() {
         let connector = connector(false);
-        let (tx, _rx) = unbounded_channel();
+        let (tx, _rx) = progress_channel();
 
         run(request(), &connector, tx).await.unwrap();
 
@@ -143,7 +142,7 @@ mod tests {
     #[tokio::test]
     async fn run_streams_connector_progress() {
         let connector = connector(false);
-        let (tx, mut rx) = unbounded_channel();
+        let (tx, mut rx) = progress_channel();
 
         run(request(), &connector, tx).await.unwrap();
 
@@ -156,7 +155,7 @@ mod tests {
     #[tokio::test]
     async fn run_returns_the_turn_summary() {
         let connector = connector(false);
-        let (tx, _rx) = unbounded_channel();
+        let (tx, _rx) = progress_channel();
 
         let summary = run(request(), &connector, tx).await.unwrap();
 
@@ -166,7 +165,7 @@ mod tests {
     #[tokio::test]
     async fn run_propagates_connector_failures() {
         let connector = connector(true);
-        let (tx, _rx) = unbounded_channel();
+        let (tx, _rx) = progress_channel();
 
         let error = run(request(), &connector, tx).await.unwrap_err();
 

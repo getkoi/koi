@@ -3,9 +3,8 @@
 //! the adapter recipes. The `doctor` CLI (in junji) renders these into its
 //! checklist; it owns presentation, this owns the facts.
 
-use crate::{AgentConnector, NativeAcpConnector, PermissionMode, TurnRequest};
+use crate::{progress_channel, AgentConnector, NativeAcpConnector, PermissionMode, TurnRequest};
 use std::path::Path;
-use tokio::sync::mpsc::unbounded_channel;
 
 /// The PATH tool an agent's ACP adapter needs to launch — its name, how to probe
 /// its version, and what to say if it's missing. `None` ⇒ the agent has no
@@ -61,7 +60,9 @@ pub struct AuthProbe {
 /// end-to-end. Costs a fraction of a cent.
 pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
     let connector = NativeAcpConnector;
-    let (tx, _rx) = unbounded_channel();
+    let (tx, mut rx) = progress_channel();
+    // Drain events so the bounded channel cannot retain a full turn in RAM.
+    let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
     let req = TurnRequest {
         repo: repo.to_path_buf(),
         agent: agent.to_string(),
@@ -71,7 +72,9 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
         // A probe only reads/replies; approving all keeps it from stalling.
         permission: PermissionMode::ApproveAll,
     };
-    match connector.run_turn(req, tx).await {
+    let result = connector.run_turn(req, tx).await;
+    let _ = drain.await;
+    match result {
         Ok(s) if !s.is_error => AuthProbe {
             responded: true,
             agent_error: false,

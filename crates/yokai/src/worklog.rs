@@ -56,11 +56,8 @@ fn status_of(line: &str) -> Option<PhaseStatus> {
 fn phase_id(line: &str) -> Option<String> {
     line.split(|c: char| !c.is_alphanumeric())
         .find(|tok| {
-            let mut chars = tok.chars();
-            matches!(chars.next(), Some('P')) && {
-                let rest: String = chars.collect();
-                !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
-            }
+            let b = tok.as_bytes();
+            b.len() >= 2 && b[0] == b'P' && b[1..].iter().all(u8::is_ascii_digit)
         })
         .map(|s| s.to_string())
 }

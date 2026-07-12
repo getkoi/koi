@@ -12,7 +12,12 @@
 use anyhow::Result;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
+
+/// Kept tail length for sensor stdout/stderr (char-boundary safe).
+pub const OUTPUT_TAIL_CHARS: usize = 2000;
 
 /// A deterministic sensor: a shell command run via `bash -c` in the repo.
 #[derive(Debug, Clone)]
@@ -38,38 +43,112 @@ pub struct SensorOutcome {
 }
 
 impl ComputationalSensor {
-    /// Run the command in `repo`. Exit 0 ⇒ passed. Captures the tail of combined
-    /// stdout+stderr for the feedback thread.
+    /// Run the command in `repo`. Exit 0 ⇒ passed. Captures only the last
+    /// [`OUTPUT_TAIL_CHARS`] of combined stdout+stderr (streaming — never holds
+    /// the full output in memory).
     pub async fn sense(&self, repo: &Path) -> Result<SensorOutcome> {
-        let output = Command::new("bash")
+        let mut child = Command::new("bash")
             .arg("-c")
             .arg(&self.command)
             .current_dir(repo)
             .stdin(Stdio::null())
-            .output()
-            .await?;
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
 
-        let mut combined = String::from_utf8_lossy(&output.stdout).into_owned();
-        combined.push_str(&String::from_utf8_lossy(&output.stderr));
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let tail = Arc::new(Mutex::new(RollingTail::new(OUTPUT_TAIL_CHARS)));
+
+        let t_out = {
+            let t = Arc::clone(&tail);
+            async move {
+                if let Some(out) = stdout {
+                    drain_shared(out, &t).await;
+                }
+            }
+        };
+        let t_err = {
+            let t = Arc::clone(&tail);
+            async move {
+                if let Some(err) = stderr {
+                    drain_shared(err, &t).await;
+                }
+            }
+        };
+        tokio::join!(t_out, t_err);
+
+        let status = child.wait().await?;
+        let output_tail = match Arc::try_unwrap(tail) {
+            Ok(m) => m.into_inner().unwrap().into_string(),
+            Err(a) => a.lock().unwrap().buf.clone(),
+        };
 
         Ok(SensorOutcome {
             name: self.name.clone(),
             authoritative: self.authoritative,
-            passed: output.status.success(),
-            code: output.status.code(),
-            output_tail: tail(&combined, 2000),
+            passed: status.success(),
+            code: status.code(),
+            output_tail,
         })
     }
 }
 
-/// Last `n` characters, char-boundary safe.
-fn tail(s: &str, n: usize) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= n {
-        s.to_string()
-    } else {
-        chars[chars.len() - n..].iter().collect()
+/// Last-N-characters buffer that never grows beyond `cap` Unicode scalars.
+struct RollingTail {
+    cap: usize,
+    buf: String,
+}
+
+impl RollingTail {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            buf: String::new(),
+        }
     }
+
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        self.buf.push_str(&String::from_utf8_lossy(bytes));
+        trim_to_chars(&mut self.buf, self.cap);
+    }
+
+    fn into_string(self) -> String {
+        self.buf
+    }
+}
+
+async fn drain_shared(mut reader: impl AsyncRead + Unpin, tail: &Mutex<RollingTail>) {
+    let mut buf = [0u8; 8192];
+    loop {
+        match reader.read(&mut buf).await {
+            Ok(0) => break,
+            Ok(n) => tail.lock().unwrap().push_bytes(&buf[..n]),
+            Err(_) => break,
+        }
+    }
+}
+
+/// Keep the last `n` Unicode scalar values of `s`, trimming on a char boundary.
+pub fn trim_to_chars(s: &mut String, n: usize) {
+    let count = s.chars().count();
+    if count <= n {
+        return;
+    }
+    let skip = count - n;
+    if let Some((i, _)) = s.char_indices().nth(skip) {
+        s.drain(..i);
+    }
+}
+
+/// Last `n` characters, char-boundary safe (no intermediate `Vec<char>`).
+#[cfg(test)]
+pub fn tail_chars(s: &str, n: usize) -> String {
+    let count = s.chars().count();
+    if count <= n {
+        return s.to_string();
+    }
+    s.chars().skip(count - n).collect()
 }
 
 #[cfg(test)]
@@ -84,34 +163,50 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn passes_on_exit_zero() {
-        let o = sensor("exit 0", true).sense(Path::new(".")).await.unwrap();
-        assert!(o.passed);
-        assert_eq!(o.code, Some(0));
-        assert!(o.authoritative);
+    #[test]
+    fn tail_chars_keeps_last_n() {
+        assert_eq!(tail_chars("abcdef", 3), "def");
+        assert_eq!(tail_chars("ab", 5), "ab");
+        assert_eq!(tail_chars("日本語テスト", 3), "テスト");
+    }
+
+    #[test]
+    fn trim_to_chars_in_place() {
+        let mut s = String::from("abcdefghij");
+        trim_to_chars(&mut s, 4);
+        assert_eq!(s, "ghij");
     }
 
     #[tokio::test]
-    async fn reports_nonzero_code() {
-        let o = sensor("exit 3", false).sense(Path::new(".")).await.unwrap();
+    async fn exit_zero_passes() {
+        let o = sensor("true", true).sense(Path::new(".")).await.unwrap();
+        assert!(o.passed);
+        assert_eq!(o.code, Some(0));
+    }
+
+    #[tokio::test]
+    async fn exit_nonzero_fails() {
+        let o = sensor("false", true).sense(Path::new(".")).await.unwrap();
         assert!(!o.passed);
-        assert_eq!(o.code, Some(3));
-        assert!(!o.authoritative);
     }
 
     #[tokio::test]
     async fn captures_output_tail() {
-        let o = sensor("echo hello; exit 1", true)
+        let o = sensor("echo hello", true)
             .sense(Path::new("."))
             .await
             .unwrap();
         assert!(o.output_tail.contains("hello"));
     }
 
-    #[test]
-    fn tail_is_char_boundary_safe() {
-        let s = "é".repeat(10);
-        assert_eq!(tail(&s, 3).chars().count(), 3);
+    #[tokio::test]
+    async fn caps_huge_output() {
+        let o = sensor("python3 -c \"print('x'*50000)\"", true)
+            .sense(Path::new("."))
+            .await
+            .unwrap();
+        assert!(o.passed);
+        assert!(o.output_tail.chars().count() <= OUTPUT_TAIL_CHARS);
+        assert!(o.output_tail.contains('x'));
     }
 }

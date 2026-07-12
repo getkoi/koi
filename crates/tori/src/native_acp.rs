@@ -24,7 +24,8 @@
 //!   but optional); absent it, the ledger fields stay `None`.
 
 use crate::{
-    AgentConnector, ModelInfo, ModelMenu, PermissionMode, ProgressEvent, TurnRequest, TurnSummary,
+    AgentConnector, ModelInfo, ModelMenu, PermissionMode, ProgressEmitter, ProgressEvent,
+    TurnRequest, TurnSummary,
 };
 use agent_client_protocol::schema::v1::{
     ContentBlock, InitializeRequest, NewSessionRequest, PermissionOption, PermissionOptionId,
@@ -42,7 +43,7 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 
 /// `_meta` map alias (ACP's `Meta = serde_json::Map<String, Value>`) — kept local so
 /// the metadata parser doesn't depend on the crate's re-export path.
@@ -80,9 +81,17 @@ impl AgentConnector for NativeAcpConnector {
     async fn run_turn(
         &self,
         req: TurnRequest,
-        events: UnboundedSender<ProgressEvent>,
+        events: Sender<ProgressEvent>,
     ) -> Result<TurnSummary> {
-        let posture = match &req.permission {
+        let TurnRequest {
+            repo,
+            agent: agent_name,
+            model: want_model,
+            effort: want_effort,
+            prompt,
+            permission,
+        } = req;
+        let posture = match permission {
             PermissionMode::ApproveAll => Posture::ApproveAll,
             PermissionMode::ApproveReads => Posture::ApproveReads,
             PermissionMode::DenyAll => Posture::DenyAll,
@@ -93,7 +102,7 @@ impl AgentConnector for NativeAcpConnector {
         let stderr = Arc::new(Mutex::new(Vec::<String>::new()));
         let agent = {
             let buf = stderr.clone();
-            agent_command(&req.agent)?.with_debug(move |line, dir| {
+            agent_command(&agent_name)?.with_debug(move |line, dir| {
                 if dir == LineDirection::Stderr {
                     let mut b = buf.lock().unwrap();
                     if b.len() < 200 {
@@ -103,16 +112,13 @@ impl AgentConnector for NativeAcpConnector {
             })
         };
         // session/new requires an absolute cwd.
-        let cwd = std::fs::canonicalize(&req.repo).unwrap_or_else(|_| req.repo.clone());
-        let prompt = req.prompt.clone();
-        let want_model = req.model.clone();
-        let want_effort = req.effort.clone();
-        let agent_name = req.agent.clone();
+        let cwd = std::fs::canonicalize(&repo).unwrap_or(repo);
 
+        let emitter = ProgressEmitter::new(events);
         let acc = Arc::new(Mutex::new(Acc::default()));
-        let n_events = events.clone();
+        let n_events = emitter.clone();
         let n_acc = acc.clone();
-        let c_events = events.clone();
+        let c_events = emitter.clone();
         let c_acc = acc.clone();
 
         // Drive the ACP client to completion: the connection (and the adapter
@@ -192,8 +198,7 @@ impl AgentConnector for NativeAcpConnector {
                     if let Some(e) =
                         select_config(&after, SessionConfigOptionCategory::ThoughtLevel)
                     {
-                        let _ = c_events
-                            .send(ProgressEvent::Notice(format!("effort: {}", e.current.0)));
+                        c_events.emit(ProgressEvent::Notice(format!("effort: {}", e.current.0)));
                     }
                 }
 
@@ -204,7 +209,7 @@ impl AgentConnector for NativeAcpConnector {
                     ))
                     .block_task()
                     .await?;
-                let _ = c_events.send(ProgressEvent::Notice(format!(
+                c_events.emit(ProgressEvent::Notice(format!(
                     "stop: {:?}",
                     prompt_response.stop_reason
                 )));
@@ -225,7 +230,7 @@ impl AgentConnector for NativeAcpConnector {
         };
         if let Err(e) = result {
             summary.is_error = true;
-            let _ = events.send(ProgressEvent::Notice(format!("error: {e}")));
+            emitter.emit(ProgressEvent::Notice(format!("error: {e}")));
             // Surface the tail of the adapter's stderr — the usual place the real
             // cause hides (auth, a crashed agent process, a bad adapter version).
             let tail: Vec<String> = {
@@ -233,9 +238,10 @@ impl AgentConnector for NativeAcpConnector {
                 b.iter().rev().take(12).rev().cloned().collect()
             };
             for line in tail {
-                let _ = events.send(ProgressEvent::Raw(format!("stderr: {line}")));
+                emitter.emit(ProgressEvent::Raw(format!("stderr: {line}")));
             }
         }
+        emitter.flush();
         Ok(summary)
     }
 }
@@ -569,26 +575,26 @@ async fn set_select(
 fn report_model(
     value: &SessionConfigValueId,
     context: Option<u64>,
-    events: &UnboundedSender<ProgressEvent>,
+    events: &ProgressEmitter,
     acc: &Mutex<Acc>,
 ) {
     let model = value.0.to_string();
-    let _ = events.send(ProgressEvent::Model(model.clone()));
-    acc.lock().unwrap().model = Some(model);
+    acc.lock().unwrap().model = Some(model.clone());
+    events.emit(ProgressEvent::Model(model));
     if let Some(size) = context {
-        let _ = events.send(ProgressEvent::ContextWindow { size });
+        events.emit(ProgressEvent::ContextWindow { size });
         acc.lock().unwrap().context_size = Some(size);
     }
 }
 
 /// Map one ACP `session/update` to a [`ProgressEvent`] (and fold usage totals
 /// into `acc`) — the normalized surface the UI and ledger consume.
-fn handle_update(update: SessionUpdate, events: &UnboundedSender<ProgressEvent>, acc: &Mutex<Acc>) {
+fn handle_update(update: SessionUpdate, events: &ProgressEmitter, acc: &Mutex<Acc>) {
     match update {
         SessionUpdate::AgentMessageChunk(chunk) => {
             if let ContentBlock::Text(t) = chunk.content {
                 if !t.text.is_empty() {
-                    let _ = events.send(ProgressEvent::AgentText(t.text));
+                    events.emit(ProgressEvent::AgentText(t.text));
                 }
             }
         }
@@ -599,30 +605,30 @@ fn handle_update(update: SessionUpdate, events: &UnboundedSender<ProgressEvent>,
             // reasoning" signal — no marker baked into the text.
             if let ContentBlock::Text(t) = chunk.content {
                 if !t.text.is_empty() {
-                    let _ = events.send(ProgressEvent::Thought(t.text));
+                    events.emit(ProgressEvent::Thought(t.text));
                 }
             }
         }
         SessionUpdate::ToolCall(tc) => {
             if tc.kind == ToolKind::Edit {
                 if let Some(loc) = tc.locations.first() {
-                    let _ = events.send(ProgressEvent::FileEdit {
+                    events.emit(ProgressEvent::FileEdit {
                         path: loc.path.display().to_string(),
                     });
                     return;
                 }
             }
-            let _ = events.send(ProgressEvent::ToolCall {
+            events.emit(ProgressEvent::ToolCall {
                 name: tc.title,
                 detail: kind_str(tc.kind).to_string(),
             });
         }
         SessionUpdate::ToolCallUpdate(tcu) if tcu.fields.status == Some(ToolCallStatus::Failed) => {
             let title = tcu.fields.title.unwrap_or_else(|| "tool".to_string());
-            let _ = events.send(ProgressEvent::Notice(format!("✗ {title} failed")));
+            events.emit(ProgressEvent::Notice(format!("✗ {title} failed")));
         }
         SessionUpdate::Plan(_) => {
-            let _ = events.send(ProgressEvent::Notice("plan updated".to_string()));
+            events.emit(ProgressEvent::Notice("plan updated".to_string()));
         }
         SessionUpdate::UsageUpdate(u) => {
             // Two consumers, one notification. Fold the totals into the summary for
@@ -638,7 +644,7 @@ fn handle_update(update: SessionUpdate, events: &UnboundedSender<ProgressEvent>,
                     a.cost_usd = Some(cost.amount);
                 }
             }
-            let _ = events.send(ProgressEvent::Usage {
+            events.emit(ProgressEvent::Usage {
                 used: u.used,
                 size: u.size,
             });
@@ -708,14 +714,16 @@ fn kind_str(kind: ToolKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::sync::mpsc::unbounded_channel;
+    use crate::progress_channel;
 
     /// Run one update through the mapper and collect what it produced.
     fn drain(update: SessionUpdate) -> (Acc, Vec<ProgressEvent>) {
-        let (tx, mut rx) = unbounded_channel();
+        let (tx, mut rx) = progress_channel();
+        let emitter = ProgressEmitter::new(tx);
         let acc = Mutex::new(Acc::default());
-        handle_update(update, &tx, &acc);
-        drop(tx);
+        handle_update(update, &emitter, &acc);
+        emitter.flush();
+        drop(emitter);
         let mut evs = Vec::new();
         while let Ok(e) = rx.try_recv() {
             evs.push(e);
@@ -1029,12 +1037,13 @@ mod tests {
     }
 
     async fn live_smoke(agent: &str, model: Option<&str>) -> TurnSummary {
+        use crate::progress_channel;
         use std::time::Duration;
 
         let dir = std::env::temp_dir().join("junji-acp-smoke");
         std::fs::create_dir_all(&dir).unwrap();
 
-        let (tx, mut rx) = unbounded_channel();
+        let (tx, mut rx) = progress_channel();
         let drain = tokio::spawn(async move {
             let mut events = Vec::new();
             while let Some(e) = rx.recv().await {

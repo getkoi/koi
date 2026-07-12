@@ -147,6 +147,8 @@ model's window size), or the model's **declared** context window (its size read 
 metadata at session open, for agents that stream no live usage) — mapped from the agent's raw output so the
 TUI stays agent-agnostic. Message text and thoughts stream as raw chunks a consumer coalesces into lines; the
 window updates are side-band telemetry that drive the context gauge and never enter the line stream.
+Channels are **bounded** (tori's `ProgressEmitter`): under backpressure, text coalesces and notices may drop —
+the ACP handler never blocks on a full queue.
 _Avoid_: message, notification, token
 
 **Stall**:

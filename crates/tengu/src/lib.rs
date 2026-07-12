@@ -14,8 +14,10 @@
 
 use anyhow::Result;
 use std::path::PathBuf;
-use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
-use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
+use tokio::sync::mpsc::Sender;
+use tori::{
+    progress_channel, AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary,
+};
 
 mod feedback;
 mod guide;
@@ -107,7 +109,7 @@ pub enum LoopEvent {
 pub async fn run(
     req: LoopRequest,
     connector: &dyn AgentConnector,
-    events: UnboundedSender<LoopEvent>,
+    events: Sender<LoopEvent>,
 ) -> Result<Verdict> {
     let feedback_path = req.feedback_dir.join(feedback::FILENAME);
     feedback::init(&feedback_path)?;
@@ -126,10 +128,12 @@ pub async fn run(
 
     for n in 1..=req.budget.max_iters {
         ran = n;
-        let _ = events.send(LoopEvent::IterationStarted {
-            n,
-            max: req.budget.max_iters,
-        });
+        let _ = events
+            .send(LoopEvent::IterationStarted {
+                n,
+                max: req.budget.max_iters,
+            })
+            .await;
 
         // Coder turn — a fresh agent that rehydrates from the tree + spec +
         // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
@@ -145,17 +149,28 @@ pub async fn run(
         let coder_summary = run_turn_forwarding(connector, coder, &events).await?;
         add_cost(&mut cost_usd, coder_summary.cost_usd);
         add_tokens(&mut tokens, coder_summary.tokens);
-        let _ = events.send(LoopEvent::TurnCompleted {
-            iter: n,
-            role: TurnRole::Coder,
-            summary: coder_summary,
-        });
+        let _ = events
+            .send(LoopEvent::TurnCompleted {
+                iter: n,
+                role: TurnRole::Coder,
+                summary: coder_summary,
+            })
+            .await;
 
         // Sense — computational sensors against the tree.
         let mut outcomes = Vec::with_capacity(req.sensors.len());
         for c in &req.sensors {
             let outcome = c.sense(&req.repo).await?;
-            let _ = events.send(LoopEvent::SensorResult(outcome.clone()));
+            // Event omits output_tail (UI only needs name/passed); keep full outcome for feedback.
+            let _ = events
+                .send(LoopEvent::SensorResult(SensorOutcome {
+                    name: outcome.name.clone(),
+                    authoritative: outcome.authoritative,
+                    passed: outcome.passed,
+                    code: outcome.code,
+                    output_tail: String::new(),
+                }))
+                .await;
             outcomes.push(outcome);
         }
 
@@ -165,11 +180,13 @@ pub async fn run(
                 let (report, judge_summary) = run_judge(connector, j, &req, &events).await?;
                 add_cost(&mut cost_usd, judge_summary.cost_usd);
                 add_tokens(&mut tokens, judge_summary.tokens);
-                let _ = events.send(LoopEvent::TurnCompleted {
-                    iter: n,
-                    role: TurnRole::Judge,
-                    summary: judge_summary,
-                });
+                let _ = events
+                    .send(LoopEvent::TurnCompleted {
+                        iter: n,
+                        role: TurnRole::Judge,
+                        summary: judge_summary,
+                    })
+                    .await;
                 Some(report)
             }
             None => None,
@@ -219,14 +236,14 @@ fn converged(outcomes: &[SensorOutcome], judge: Option<&JudgeReport>) -> bool {
 async fn run_turn_forwarding(
     connector: &dyn AgentConnector,
     turn: TurnRequest,
-    events: &UnboundedSender<LoopEvent>,
+    events: &Sender<LoopEvent>,
 ) -> Result<TurnSummary> {
-    let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+    let (ptx, mut prx) = progress_channel();
     let fwd = {
         let events = events.clone();
         tokio::spawn(async move {
             while let Some(ev) = prx.recv().await {
-                let _ = events.send(LoopEvent::Progress(ev));
+                let _ = events.send(LoopEvent::Progress(ev)).await;
             }
         })
     };
@@ -241,7 +258,7 @@ async fn run_judge(
     connector: &dyn AgentConnector,
     judge: &Judge,
     req: &LoopRequest,
-    events: &UnboundedSender<LoopEvent>,
+    events: &Sender<LoopEvent>,
 ) -> Result<(JudgeReport, TurnSummary)> {
     let turn = TurnRequest {
         repo: req.repo.clone(),
@@ -251,7 +268,7 @@ async fn run_judge(
         prompt: prompts::judge(&req.spec),
         permission: PermissionMode::ApproveReads,
     };
-    let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+    let (ptx, mut prx) = progress_channel();
     let collector = {
         let events = events.clone();
         tokio::spawn(async move {
@@ -260,7 +277,7 @@ async fn run_judge(
                 if let ProgressEvent::AgentText(t) = &ev {
                     text.push_str(t);
                 }
-                let _ = events.send(LoopEvent::Progress(ev));
+                let _ = events.send(LoopEvent::Progress(ev)).await;
             }
             text
         })
@@ -269,10 +286,12 @@ async fn run_judge(
     let text = collector.await.unwrap_or_default();
 
     let report = judge::parse_findings(&text);
-    let _ = events.send(LoopEvent::JudgeReviewed {
-        blocking: report.blocking_count(),
-        nits: report.nit_count(),
-    });
+    let _ = events
+        .send(LoopEvent::JudgeReviewed {
+            blocking: report.blocking_count(),
+            nits: report.nit_count(),
+        })
+        .await;
     Ok((report, summary))
 }
 
@@ -319,7 +338,7 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            events: UnboundedSender<ProgressEvent>,
+            events: tokio::sync::mpsc::Sender<ProgressEvent>,
         ) -> Result<TurnSummary> {
             if req.prompt.contains("code reviewer") {
                 let idx = self.judge_calls.fetch_add(1, Ordering::SeqCst) as usize;
@@ -329,7 +348,7 @@ mod tests {
                     .or_else(|| self.judge_responses.last())
                     .cloned()
                     .unwrap_or_else(|| "[]".to_string());
-                let _ = events.send(ProgressEvent::AgentText(resp));
+                let _ = events.send(ProgressEvent::AgentText(resp)).await;
             } else {
                 let t = self.coder_calls.fetch_add(1, Ordering::SeqCst) + 1;
                 if Some(t) == self.marker_on_coder_call {
@@ -392,8 +411,8 @@ mod tests {
     }
 
     /// Drain LoopEvents into a vec so the channel stays open for the whole run.
-    fn drain() -> (UnboundedSender<LoopEvent>, JoinHandle<Vec<LoopEvent>>) {
-        let (tx, mut rx) = unbounded_channel::<LoopEvent>();
+    fn drain() -> (Sender<LoopEvent>, JoinHandle<Vec<LoopEvent>>) {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(tori::PROGRESS_CHANNEL_CAP);
         let h = tokio::spawn(async move {
             let mut v = Vec::new();
             while let Some(e) = rx.recv().await {

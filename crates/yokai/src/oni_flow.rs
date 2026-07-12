@@ -7,8 +7,9 @@ use crate::sessions;
 use crate::supervisor::SupervisorEvent;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
-use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
-use tori::{AgentConnector, ProgressEvent, TurnSummary};
+use tokio::sync::mpsc::Sender;
+use tori::progress_channel;
+use tori::{AgentConnector, TurnSummary};
 
 /// Run Plan → Implement for `phase`. Returns the Implement turn's summary with
 /// Plan cost folded in for the ledger.
@@ -16,9 +17,11 @@ pub(crate) async fn run(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
     phase: &Phase,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
-    let _ = tx.send(SupervisorEvent::ActStarted { act: Act::Plan });
+    let _ = tx
+        .send(SupervisorEvent::ActStarted { act: Act::Plan })
+        .await;
     let plan_summary = plan_turn(cfg, connector, tx).await?;
     sessions::record(
         &cfg.sessions_path(),
@@ -34,9 +37,11 @@ pub(crate) async fn run(
 
     let plan_path = locate_phase_plan(cfg, phase)?;
 
-    let _ = tx.send(SupervisorEvent::ActStarted {
-        act: Act::Implement,
-    });
+    let _ = tx
+        .send(SupervisorEvent::ActStarted {
+            act: Act::Implement,
+        })
+        .await;
     let impl_summary = implement_turn(cfg, connector, &plan_path, tx).await?;
     sessions::record(
         &cfg.sessions_path(),
@@ -63,7 +68,7 @@ pub(crate) async fn run(
 async fn plan_turn(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
     let prompt = oni::prompts::plan(&hww.display().to_string(), cfg.allow_gated);
@@ -74,7 +79,7 @@ async fn implement_turn(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
     plan_path: &Path,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
     let plan_abs = abs(plan_path.to_path_buf());
@@ -92,14 +97,14 @@ async fn oni_run(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
     task: String,
-    tx: &UnboundedSender<SupervisorEvent>,
+    tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
-    let (ptx, mut prx) = unbounded_channel::<ProgressEvent>();
+    let (ptx, mut prx) = progress_channel();
     let fwd = {
         let tx = tx.clone();
         tokio::spawn(async move {
             while let Some(ev) = prx.recv().await {
-                let _ = tx.send(SupervisorEvent::Progress(ev));
+                let _ = tx.send(SupervisorEvent::Progress(ev)).await;
             }
         })
     };

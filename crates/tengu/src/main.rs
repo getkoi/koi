@@ -6,8 +6,7 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 use tengu::{Budget, ComputationalSensor, Guide, Judge, LoopEvent, LoopRequest, Verdict};
-use tokio::sync::mpsc::unbounded_channel;
-use tori::{AgentConnector, NativeAcpConnector, ProgressEvent};
+use tori::{AgentConnector, NativeAcpConnector, ProgressEvent, PROGRESS_CHANNEL_CAP};
 
 #[derive(Parser, Debug)]
 #[command(name = "tengu", version, about)]
@@ -129,7 +128,7 @@ async fn cmd_run(a: RunArgs) -> Result<()> {
 
     let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
 
-    let (tx, mut rx) = unbounded_channel::<LoopEvent>();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
     let printer = tokio::spawn(async move {
         while let Some(ev) = rx.recv().await {
             print_event(ev);

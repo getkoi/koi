@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use amabie::{repair_prompt, triage_prompt, RunRequest};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use tokio::sync::mpsc::unbounded_channel;
-use tori::{AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent};
+use tori::{
+    AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent, PROGRESS_CHANNEL_CAP,
+};
 
 #[derive(Parser, Debug)]
 #[command(name = "amabie", version, about)]
@@ -100,7 +101,7 @@ async fn run(args: RunArgs) -> Result<()> {
     );
 
     let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
-    let (tx, mut rx) = unbounded_channel::<ProgressEvent>();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
     let printer = tokio::spawn(async move {
         while let Some(event) = rx.recv().await {
             if let ProgressEvent::AgentText(t) | ProgressEvent::Thought(t) = &event {
