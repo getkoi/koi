@@ -1,0 +1,18 @@
+schemaVersion: "1"
+kind: sandbox
+name: yokai-cursor
+displayName: Yokai (Cursor)
+description: >
+  Run yokai + Cursor co-located in a Docker Sandbox. The sandbox stays idle
+  (`sleep infinity`); host `yokai` attaches via `sbx exec` (ADR-0020).
+
+sandbox:
+  image: "docker/sandbox-templates:cursor-agent-docker"
+  entrypoint:
+    run: ["sleep", "infinity"]
+
+commands:
+  install:
+    - command: "mkdir -p /home/agent/.local/bin"
+      user: "1000"
+      description: Ensure PATH dir for yokai/mugen binaries

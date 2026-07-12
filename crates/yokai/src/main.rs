@@ -87,6 +87,11 @@ struct Cli {
     /// terminal auto-detect (ADR-0011).
     #[arg(long, value_enum, env = "YOKAI_THEME")]
     theme: Option<ThemeArg>,
+
+    /// Force the local supervisor even when `sandbox.enabled` is true (ADR-0020).
+    /// Launch-only — never written to config.yml.
+    #[arg(long)]
+    host: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -144,11 +149,11 @@ async fn main() -> Result<()> {
     let a = Cli::parse();
     let headless = a.headless || !std::io::stdout().is_terminal();
     let cfg = config::resolve(config::Overrides {
-        repo: a.repo,
-        working_folder: a.working_folder,
-        agent: a.agent,
-        model: a.model,
-        effort: a.effort,
+        repo: a.repo.clone(),
+        working_folder: a.working_folder.clone(),
+        agent: a.agent.clone(),
+        model: a.model.clone(),
+        effort: a.effort.clone(),
         flow: a.flow.map(Into::into),
         permission: a.permission.map(Into::into),
         tengu_max_iters: a.tengu_max_iters,
@@ -159,6 +164,15 @@ async fn main() -> Result<()> {
         max_tokens: a.max_tokens,
         theme: a.theme.map(Into::into),
     })?;
+
+    if yokai::sandbox::should_launch_sandbox(
+        cfg.sandbox.enabled,
+        a.host,
+        yokai::sandbox::is_inner(),
+    ) {
+        let argv: Vec<String> = std::env::args().collect();
+        return yokai::sandbox::launch(&cfg, &argv);
+    }
 
     let fails = preflight::fail_fast(&cfg).await;
     if !fails.is_empty() {

@@ -15,7 +15,7 @@ and finishes with `consolidate` — it never plans or grills.
 
 ## The loop
 
-1. Parse `WORKLOG.md`; find the first `⬜` phase. None left → go to step 4.
+1. Parse `.mugen/WORKLOG.md`; find the first `⬜` phase. None left → go to step 4.
 2. If it's `🔒 gated`, **halt for a human** — never auto-run an irreversible/terminal phase *unless a human
    pre-authorized it up front* (bare `yokai` does this by default and tells the agent so in the prompt;
    `yokai --guarded` restores the halt). Without that pre-authorization, stop here.
@@ -29,14 +29,14 @@ and finishes with `consolidate` — it never plans or grills.
    ```
 
    Then **verify the contract held**:
-   - the phase is now `✅` in `WORKLOG.md`,
+   - the phase is now `✅` in `.mugen/WORKLOG.md`,
    - a new commit exists (`git HEAD` advanced),
-   - the verification bar from `CONTEXT.md` re-runs green.
+   - the verification bar from `.mugen/CONTEXT.md` re-runs green.
 
    If any check fails → halt (allow **one** retry in a fresh window for a stall, then stop). Otherwise
    loop back to step 1.
 4. Spawn one final run: `/junji consolidate` to collapse the working folder into the single deliverable
-   spec (per `CONTEXT.md › Deliverable spec model`).
+   spec (per `.mugen/CONTEXT.md › Deliverable spec model`).
 
 ## Why this is safe
 
@@ -63,7 +63,7 @@ is the single highest-leverage decision for unattended runs.
   has spent $X, at or above the --max-cost $Y ceiling …`. Cost is the preferred meter (precise,
   agent-reported); tokens are the fallback. Both unset ⇒ unbounded.
 
-Run on the project's dedicated branch (honoring the push policy in `CONTEXT.md › Standing overrides`);
+Run on the project's dedicated branch (honoring the push policy in `.mugen/CONTEXT.md › Standing overrides`);
 optionally a git worktree per run for isolation. Keep a **run ledger** (one line per phase: phase id,
 session id, turns, cost, gate result) so a human can audit the whole unattended run afterward.
 
@@ -77,14 +77,14 @@ initialized by `mugen init` default to tengu.
 For tengu, Yokai splits the
 `next` protocol across three steps, leaving the on-disk contract (and this safety envelope) unchanged:
 
-1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write `phases/phase-NN-<slug>.md`,
-   then **stop before implementing**.
+1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write
+   `.mugen/phases/phase-NN-<slug>.md`, then **stop before implementing**.
 2. **Build** — an `tengu` loop converges the implementation (steps 4–5): a coder turn → run the gate
    (authoritative) + an advisory **judge** (a read-only review turn) → on red, append findings to
-   `FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an iteration
-   budget is spent. The judge can **veto** convergence (drive another iteration) but never **grant** it —
-   only the gate decides green. If the loop can't converge, the driver **halts before Seal** and leaves
-   `FEEDBACK.md` for a human.
+   `.mugen/FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an
+   iteration budget is spent. The judge can **veto** convergence (drive another iteration) but never
+   **grant** it — only the gate decides green. If the loop can't converge, the driver **halts before Seal**
+   and leaves `.mugen/FEEDBACK.md` for a human.
 3. **Seal** — a fresh agent run does steps 6–7: compact the worklog (`✅`, carry-forward, Outcome) and make
    the one commit.
 
@@ -103,15 +103,16 @@ flow; it engages only on the remediable set and never relaxes the contract. Two 
   no new commit, or a dirty tree). A scoped turn commits it (a **new** commit, never `--amend`), then the
   contract is **re-verified on disk**. This is the case that used to halt as "marked done but produced no
   commit"; it is now repaired first.
-- **triage** (opt-in) — the tengu Build **didn't converge** (it left `FEEDBACK.md` behind). A **read-only**
-  adjudication turn reads `FEEDBACK.md` and either grants **one** more steered tengu run (the diagnosis
-  injected as a tengu *guide* — triage never writes `FEEDBACK.md`) or halts with a diagnosis. The granted
-  re-run is re-verified by the gate on disk: triage **extends budget, never declares "done."**
+- **triage** (opt-in) — the tengu Build **didn't converge** (it left `.mugen/FEEDBACK.md` behind). A
+  **read-only** adjudication turn reads `.mugen/FEEDBACK.md` and either grants **one** more steered tengu
+  run (the diagnosis injected as a tengu *guide* — triage never writes `FEEDBACK.md`) or halts with a
+  diagnosis. The granted re-run is re-verified by the gate on disk: triage **extends budget, never declares
+  "done."**
 
 Both are conservative (halt-with-diagnosis unless there's concrete convergence evidence), bounded by
-`max_grants` (default 1) and the cost ceiling above, and leave an append-only `RECOVERY.md` note plus a ledger
-row. When triage can't resolve a phase it halts — `triage halted <phase>: <diagnosis>` (it declined to grant)
-or `triage could not resolve <phase> after N grant(s) — halting; the diagnosis is in RECOVERY.md`.
+`max_grants` (default 1) and the cost ceiling above, and leave an append-only `.mugen/RECOVERY.md` note plus
+a ledger row. When triage can't resolve a phase it halts — `triage halted <phase>: <diagnosis>` (it declined
+to grant) or `triage could not resolve <phase> after N grant(s) — halting; the diagnosis is in RECOVERY.md`.
 
 Config — a `recovery:` block in `config.yml` (flow-independent):
 

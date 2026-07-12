@@ -20,15 +20,19 @@
 //! (ADR-0008). The whole palette is a swappable
 //! [`Theme`] (ember night · iris day) carrying its own background, so the cockpit
 //! stays legible on any terminal. Keys (and matching mouse reframes): [w] switch
-//! the body view (cockpit ↔ sessions) · [t] cycle the theme (the palette
-//! cross-fades smoothly) · ↑/↓/PgUp/PgDn / wheel scroll the agent stream · [x]
-//! abort the in-flight phase and halt · [q]/Esc ask to quit (confirm in a popup)
-//! — escape hatches and reframes only (ADR-0004); the run is autonomous, with no
-//! pacing. The UI is just another `SupervisorEvent` consumer; the supervisor runs
-//! in a `drive` task.
+//! the body view (cockpit → sessions → deliverable) · [t] cycle the theme (the
+//! palette cross-fades smoothly) · ↑/↓/PgUp/PgDn / wheel scroll the agent stream
+//! (or the deliverable tree/patch) · [x] abort the in-flight phase and halt ·
+//! [q]/Esc ask to quit (confirm in a popup) — escape hatches and reframes only
+//! (ADR-0004); the run is autonomous, with no pacing. The UI is just another
+//! `SupervisorEvent` consumer; the supervisor runs in a `drive` task.
 
 use crate::config::{RunConfig, ThemeHour};
+use crate::deliverable::{
+    short_sha, DeliverableFocus, DeliverableMsg, DeliverableState, LoadState, TreeRow,
+};
 use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
+use crate::highlight::HighlightPalette;
 use crate::mascot::{self, SentinelMascot};
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
 use crate::{ledger, sessions, worklog};
@@ -43,7 +47,7 @@ use ratatui::{
     crossterm::{
         event::{
             self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind,
-            MouseButton, MouseEvent, MouseEventKind,
+            KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
         },
         execute,
     },
@@ -117,6 +121,8 @@ struct Theme {
     mute: Color,   // notices / model / secondary text
     rule: Color,   // banner rules, dim fills, the unfilled gauge track
     border: Color, // panel borders
+    /// Full-row selection wash (heat-tinted charcoal / day-charcoal).
+    select: Color,
     // ── the context gauge degrade (green → amber → red as it fills) ──
     gauge_lo: (u8, u8, u8),
     gauge_mid: (u8, u8, u8),
@@ -149,9 +155,10 @@ const EMBER: Theme = Theme {
     done: Color::Rgb(79, 214, 166),
     halt: Color::Rgb(248, 113, 113),
     driver: Color::Rgb(90, 93, 100), // ash
-    mute: Color::Rgb(163, 169, 178), // fog
+    mute: Color::Rgb(180, 185, 194), // fog+, readable secondary
     rule: Color::Rgb(61, 64, 70),    // steel
     border: Color::Rgb(61, 64, 70),
+    select: Color::Rgb(42, 30, 28), // charcoal + ember tint
     gauge_lo: (79, 214, 166),
     gauge_mid: (233, 180, 76),
     gauge_hi: (248, 113, 113),
@@ -179,9 +186,10 @@ const IRIS: Theme = Theme {
     done: Color::Rgb(31, 157, 110),
     halt: Color::Rgb(185, 40, 40),
     driver: Color::Rgb(122, 119, 133),
-    mute: Color::Rgb(92, 89, 104),   // day-fog
+    mute: Color::Rgb(80, 77, 92),    // day-fog+, stronger ink
     rule: Color::Rgb(196, 193, 206), // day-steel
     border: Color::Rgb(196, 193, 206),
+    select: Color::Rgb(228, 224, 242), // day-charcoal + iris tint
     gauge_lo: (31, 157, 110),
     gauge_mid: (200, 130, 20),
     gauge_hi: (185, 40, 40),
@@ -297,6 +305,7 @@ fn lerp_theme(from: &Theme, to: &Theme, t: f32) -> Theme {
         mute: c(from.mute, to.mute),
         rule: c(from.rule, to.rule),
         border: c(from.border, to.border),
+        select: c(from.select, to.select),
         gauge_lo: r(from.gauge_lo, to.gauge_lo),
         gauge_mid: r(from.gauge_mid, to.gauge_mid),
         gauge_hi: r(from.gauge_hi, to.gauge_hi),
@@ -381,6 +390,8 @@ enum View {
     /// Every session (ledger rows + the live one): what it ran, when, and a
     /// context-fill bar — the per-session view of the window the header gauges live.
     Sessions,
+    /// Proving commits for a phase run — manifest + syntax-highlighted patch (ADR-0019).
+    Deliverable,
 }
 
 impl View {
@@ -388,7 +399,8 @@ impl View {
     fn next(self) -> Self {
         match self {
             View::Cockpit => View::Sessions,
-            View::Sessions => View::Cockpit,
+            View::Sessions => View::Deliverable,
+            View::Deliverable => View::Cockpit,
         }
     }
 }
@@ -402,6 +414,14 @@ struct HitAreas {
     /// Footer zone covering the `[t]` hint.
     footer_t: Rect,
     stream: Option<Rect>,
+    /// Deliverable left tree (inner content) — click selects a row (ADR-0019).
+    deliverable_tree: Option<Rect>,
+    /// Scroll offset applied when the tree was last painted (for click → row).
+    deliverable_tree_scroll: u16,
+    /// How many selectable tree rows were painted (excludes status footers).
+    deliverable_tree_rows: u16,
+    /// Deliverable right patch pane (inner) — wheel scrolls the patch.
+    deliverable_patch: Option<Rect>,
     quit: Option<Rect>,
 }
 
@@ -486,6 +506,8 @@ struct UiState {
     dirty: bool,
     /// Cached wordmark spans for the current theme gradient endpoints.
     wordmark: Option<WordmarkCache>,
+    /// Deliverable view state (ADR-0019) — lazy git/highlight off the draw path.
+    deliverable: DeliverableState,
 }
 
 /// Cached gradient wordmark: endpoints + prebuilt spans.
@@ -544,11 +566,21 @@ impl UiState {
             last_draw: Instant::now() - Duration::from_millis(FRAME_MS),
             dirty: true,
             wordmark: None,
+            deliverable: DeliverableState::default(),
         };
         s.refresh_phases();
         s.refresh_ledger();
         s.refresh_sessions();
         s
+    }
+
+    /// Attach the deliverable load channel (live `run` path only).
+    fn with_deliverable_tx(
+        mut self,
+        tx: tokio::sync::mpsc::UnboundedSender<DeliverableMsg>,
+    ) -> Self {
+        self.deliverable = DeliverableState::with_tx(tx);
+        self
     }
 
     /// Scroll the agent stream by `delta` lines (negative = up). Leaving the bottom
@@ -604,6 +636,10 @@ impl UiState {
 
     fn refresh_ledger(&mut self) {
         self.ledger = ledger::read(&self.cfg.ledger_path());
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let repo = self.cfg.repo.clone();
+        let pal = highlight_palette(&self.target_theme());
+        self.deliverable.on_proving_changed(&proving, repo, pal);
     }
 
     /// Seed the sessions view from the durable log (prior runs). During this run,
@@ -810,6 +846,10 @@ impl UiState {
         if self.pulse.is_some() {
             self.start_pulse();
         }
+        if self.view == View::Deliverable {
+            self.deliverable
+                .restyle_patch(highlight_palette(&self.target_theme()));
+        }
     }
 
     /// Soft dissolve over the body — fires on a `[w]` view switch so the new view
@@ -824,8 +864,131 @@ impl UiState {
     /// Cycle the body view and dissolve it in — shared by `[w]` and footer click.
     fn cycle_view(&mut self) {
         self.view = self.view.next();
+        if self.view == View::Deliverable {
+            self.ensure_deliverable_loaded();
+        }
         self.body_dissolve();
         self.dirty = true;
+    }
+
+    /// Kick a commit load for the expanded proving run when entering the view.
+    fn ensure_deliverable_loaded(&mut self) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        if proving.is_empty() {
+            return;
+        }
+        // Default to the latest proving run when idle.
+        if matches!(
+            self.deliverable.commits,
+            LoadState::Idle | LoadState::Err(_)
+        ) {
+            let repo = self.cfg.repo.clone();
+            let pal = highlight_palette(&self.target_theme());
+            let idx = proving.len() - 1;
+            self.deliverable.select_run(idx, &proving, repo, pal);
+            // Cursor on that run row.
+            self.deliverable.cursor = idx;
+        }
+    }
+
+    fn apply_deliverable_msg(&mut self, msg: DeliverableMsg) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let repo = self.cfg.repo.clone();
+        let pal = highlight_palette(&self.target_theme());
+        if self.deliverable.apply_msg(msg, &proving, repo, pal) {
+            self.deliverable.clamp_cursor(proving.len());
+            self.dirty = true;
+        }
+    }
+
+    /// Navigate the deliverable tree; activates selection loads as the cursor moves.
+    fn deliverable_move(&mut self, delta: i32) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let n = proving.len();
+        self.deliverable.move_cursor(delta, n);
+        self.sync_deliverable_selection();
+        self.dirty = true;
+    }
+
+    /// Jump the tree cursor to an absolute row (mouse click) and load selection.
+    fn deliverable_click_row(&mut self, row: usize) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let n = self.deliverable.rows(proving.len()).len();
+        if n == 0 || row >= n {
+            return;
+        }
+        self.deliverable.cursor = row;
+        self.deliverable.focus = DeliverableFocus::Tree;
+        self.sync_deliverable_selection();
+        // Opening a file via click also focuses the patch pane for reading.
+        if matches!(
+            self.deliverable.current_row(proving.len()),
+            Some(TreeRow::File(_))
+        ) {
+            self.deliverable.focus = DeliverableFocus::Patch;
+        }
+        self.dirty = true;
+    }
+
+    fn deliverable_scroll_patch(&mut self, delta: i32) {
+        // Hit area is the full bordered pane; content viewport is inner (minus borders).
+        let vh = self
+            .hits
+            .deliverable_patch
+            .map(|r| r.height.saturating_sub(2))
+            .unwrap_or(20)
+            .max(1);
+        self.deliverable.scroll_patch(delta, vh);
+        self.deliverable.focus = DeliverableFocus::Patch;
+        self.dirty = true;
+    }
+
+    fn deliverable_scroll_patch_x(&mut self, delta: i32) {
+        let vw = self
+            .hits
+            .deliverable_patch
+            .map(|r| r.width.saturating_sub(2))
+            .unwrap_or(40)
+            .max(1);
+        self.deliverable.scroll_patch_x(delta, vw);
+        self.deliverable.focus = DeliverableFocus::Patch;
+        self.dirty = true;
+    }
+
+    fn sync_deliverable_selection(&mut self) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let n = proving.len();
+        let Some(row) = self.deliverable.current_row(n) else {
+            return;
+        };
+        let repo = self.cfg.repo.clone();
+        let pal = highlight_palette(&self.target_theme());
+        match row {
+            TreeRow::Run(i) => {
+                if self.deliverable.expand_run != i
+                    || matches!(
+                        self.deliverable.commits,
+                        LoadState::Idle | LoadState::Err(_)
+                    )
+                {
+                    self.deliverable.select_run(i, &proving, repo, pal);
+                }
+            }
+            TreeRow::Commit(i) => {
+                if self.deliverable.selected_commit != Some(i)
+                    || matches!(self.deliverable.files, LoadState::Idle | LoadState::Err(_))
+                {
+                    self.deliverable.select_commit(i, &proving, repo, pal);
+                }
+            }
+            TreeRow::File(i) => {
+                if self.deliverable.selected_file != Some(i)
+                    || matches!(self.deliverable.patch, LoadState::Idle | LoadState::Err(_))
+                {
+                    self.deliverable.select_file(i, repo, pal);
+                }
+            }
+        }
     }
 
     /// Handle a mouse reframe. Returns `Some(true)` when the quit confirm should exit
@@ -874,17 +1037,84 @@ impl UiState {
                     self.switch_theme();
                     return Some(false);
                 }
+                if let Some(tree) = self.hits.deliverable_tree {
+                    if contains(tree) {
+                        let local_y = row.saturating_sub(tree.y);
+                        let idx =
+                            usize::from(local_y.saturating_add(self.hits.deliverable_tree_scroll));
+                        if idx < usize::from(self.hits.deliverable_tree_rows) {
+                            self.deliverable_click_row(idx);
+                        } else {
+                            self.deliverable.focus = DeliverableFocus::Tree;
+                            self.dirty = true;
+                        }
+                        return Some(false);
+                    }
+                }
+                if self.hits.deliverable_patch.is_some_and(contains) {
+                    self.deliverable.focus = DeliverableFocus::Patch;
+                    self.dirty = true;
+                    return Some(false);
+                }
                 Some(false)
             }
             MouseEventKind::ScrollUp => {
                 if self.hits.stream.is_some_and(contains) {
                     self.scroll_stream(-3);
+                } else if self.hits.deliverable_patch.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Patch
+                        && !self.hits.deliverable_tree.is_some_and(contains))
+                {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.deliverable_scroll_patch_x(-4);
+                    } else {
+                        self.deliverable_scroll_patch(-3);
+                    }
+                } else if self.hits.deliverable_tree.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Tree)
+                {
+                    self.deliverable_move(-1);
                 }
                 Some(false)
             }
             MouseEventKind::ScrollDown => {
                 if self.hits.stream.is_some_and(contains) {
                     self.scroll_stream(3);
+                } else if self.hits.deliverable_patch.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Patch
+                        && !self.hits.deliverable_tree.is_some_and(contains))
+                {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.deliverable_scroll_patch_x(4);
+                    } else {
+                        self.deliverable_scroll_patch(3);
+                    }
+                } else if self.hits.deliverable_tree.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Tree)
+                {
+                    self.deliverable_move(1);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollLeft => {
+                if self.view == View::Deliverable
+                    && (self.hits.deliverable_patch.is_some_and(contains)
+                        || self.deliverable.focus == DeliverableFocus::Patch)
+                {
+                    self.deliverable_scroll_patch_x(-4);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollRight => {
+                if self.view == View::Deliverable
+                    && (self.hits.deliverable_patch.is_some_and(contains)
+                        || self.deliverable.focus == DeliverableFocus::Patch)
+                {
+                    self.deliverable_scroll_patch_x(4);
                 }
                 Some(false)
             }
@@ -1108,6 +1338,31 @@ fn fg(c: Color) -> Style {
 }
 fn bold(c: Color) -> Style {
     Style::default().fg(c).add_modifier(Modifier::BOLD)
+}
+
+/// Full-row selection chrome: heat-tinted background + bold foreground.
+fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
+    Style::default()
+        .fg(fg_color)
+        .bg(th.select)
+        .add_modifier(Modifier::BOLD)
+}
+
+/// Header chip for where the supervisor is running (host vs sandbox instance).
+fn execution_locus_label(inner: bool, sandbox_name: &str) -> String {
+    if inner {
+        format!("▣ sbx {sandbox_name}")
+    } else {
+        "host".into()
+    }
+}
+
+/// Soft add/del washes for quiet pretty diffs (ember/iris tinted charcoal).
+fn highlight_add_del_bg(th: &Theme) -> (Color, Color) {
+    match th.name {
+        "iris" => (Color::Rgb(220, 236, 228), Color::Rgb(240, 220, 220)),
+        _ => (Color::Rgb(22, 36, 28), Color::Rgb(42, 22, 22)),
+    }
 }
 
 /// Compact token count: `18.0k`, `950`, `1.2M`.
@@ -1550,16 +1805,21 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let total_cost = s.total_cost;
     let total_tokens = s.total_tokens;
     let status = s.status.clone();
+    let inner = crate::sandbox::is_inner();
+    let locus = execution_locus_label(inner, &crate::sandbox::resolved_sandbox_name(&s.cfg));
+    let locus_color = if inner { th.turn } else { th.mute };
     let mut hspans = s.wordmark_spans_cached(&th).to_vec();
     hspans.extend([
-        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(" │ ", fg(th.rule)),
         Span::styled(format!("{agent} · {model}"), fg(th.turn)),
-        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(" │ ", fg(th.rule)),
+        Span::styled(locus, bold(locus_color)),
+        Span::styled(" │ ", fg(th.rule)),
         Span::styled(format!("${total_cost:.4}"), fg(th.seal)),
-        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(" │ ", fg(th.rule)),
         // Σ = cumulative tokens spent this run (the gauge below shows *live* context).
         Span::styled(format!("Σ {} tok", fmt_tokens(total_tokens)), fg(th.tool)),
-        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(" │ ", fg(th.rule)),
         Span::styled(status, bold(status_color)),
     ]);
     f.render_widget(
@@ -1581,7 +1841,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     f.render_widget(ctx_block, outer[1]);
     render_context(f, ctx_inner, s, &th);
 
-    // ── Body: the active view (cockpit or sessions); [w] toggles between them. ──
+    // ── Body: the active view; [w] cycles cockpit → sessions → deliverable. ──
     let (stream_area, pulse_area) = match s.view {
         View::Cockpit => {
             let (stream, pulse) = render_cockpit_body(f, s, outer[2], &th);
@@ -1591,12 +1851,23 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
             render_sessions(f, s, outer[2], &th);
             (None, None)
         }
+        View::Deliverable => {
+            render_deliverable(f, s, outer[2], &th);
+            (None, None)
+        }
     };
+    if s.view != View::Deliverable {
+        s.hits.deliverable_tree = None;
+        s.hits.deliverable_patch = None;
+        s.hits.deliverable_tree_rows = 0;
+        s.hits.deliverable_tree_scroll = 0;
+    }
 
     // ── Footer: status + escape-hatch keys + the view switch ([w]) + theme ([t]). ──
     let other_view = match s.view {
         View::Cockpit => "sessions",
-        View::Sessions => "cockpit",
+        View::Sessions => "deliverable",
+        View::Deliverable => "cockpit",
     };
     let next_theme = THEMES[(s.theme_idx + 1) % THEMES.len()].name;
     let prefix = if s.done {
@@ -1617,6 +1888,20 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         fspans.extend([
             Span::styled("↑↓", bold(th.turn)),
             Span::styled(" scroll  ", fg(th.mute)),
+        ]);
+    }
+    if s.view == View::Deliverable {
+        fspans.extend([
+            Span::styled("↑↓", bold(th.turn)),
+            Span::styled(" select  ", fg(th.mute)),
+            Span::styled("←→", bold(th.turn)),
+            Span::styled(" patch  ", fg(th.mute)),
+            Span::styled("Tab", bold(th.turn)),
+            Span::styled(" pane  ", fg(th.mute)),
+            Span::styled("click", bold(th.turn)),
+            Span::styled(" tree  ", fg(th.mute)),
+            Span::styled("wheel", bold(th.turn)),
+            Span::styled(" · shift-wheel  ", fg(th.mute)),
         ]);
     }
     if !s.done {
@@ -1773,14 +2058,14 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
         .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
         .split(body[0]);
 
-    // Phases — the running row in the theme's run colour (the pulse filters on it).
+    // Phases — the running row gets full-row heat selection chrome.
     let items: Vec<ListItem> = s
         .phases
         .iter()
         .map(|p| {
             let running = s.running.as_deref() == Some(p.id.as_str());
             let body_style = if running {
-                bold(th.run)
+                selected_row_style(th, th.run)
             } else if p.status == PhaseStatus::Done {
                 fg(th.done)
             } else {
@@ -1941,11 +2226,17 @@ fn session_line(
     used: Option<u64>,
     size: Option<u64>,
     bar_w: usize,
+    selected: bool,
 ) -> Line<'static> {
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        fg(th.agent)
+    };
     let mut spans = vec![
         Span::styled(format!("{mark} "), bold(mark_color)),
         Span::styled(format!("{when:>9}  "), fg(th.driver)),
-        Span::styled(format!("{label}  "), fg(th.agent)),
+        Span::styled(format!("{label}  "), label_style),
     ];
     spans.extend(ctx_bar_spans(th, used, size, bar_w));
     Line::from(spans)
@@ -1954,6 +2245,7 @@ fn session_line(
 /// A phase header in the grouped sessions view: outcome · age · "P1 — Title" ·
 /// session count · rolled-up cost. It carries no bar — per-session occupancy lives
 /// on the rows nested beneath it, the only place `used`/`size` pair coherently.
+#[allow(clippy::too_many_arguments)]
 fn phase_header_line(
     th: &Theme,
     mark: &str,
@@ -1962,16 +2254,22 @@ fn phase_header_line(
     label: &str,
     n: usize,
     cost: f64,
+    selected: bool,
 ) -> Line<'static> {
     let sess = if n == 1 {
         "1 session".to_string()
     } else {
         format!("{n} sessions")
     };
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        bold(th.agent)
+    };
     Line::from(vec![
         Span::styled(format!("{mark} "), bold(mark_color)),
         Span::styled(format!("{when:>9}  "), fg(th.driver)),
-        Span::styled(format!("{label}  "), bold(th.agent)),
+        Span::styled(format!("{label}  "), label_style),
         Span::styled(format!("· {sess}"), fg(th.mute)),
         Span::styled(format!(" · ${cost:.4}"), fg(th.driver)),
     ])
@@ -1990,11 +2288,17 @@ fn turn_line(
     used: Option<u64>,
     size: Option<u64>,
     bar_w: usize,
+    selected: bool,
 ) -> Line<'static> {
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        fg(th.agent)
+    };
     let mut spans = vec![
         Span::styled(format!("    {mark} "), fg(mark_color)),
         // Trailing space in the field guarantees a gap even when a label fills it.
-        Span::styled(format!("{label:<23} "), fg(th.agent)),
+        Span::styled(format!("{label:<23} "), label_style),
         Span::styled(format!("{model:<14} "), fg(th.mute)),
     ];
     spans.extend(ctx_bar_spans(th, used, size, bar_w));
@@ -2024,6 +2328,237 @@ fn live_turn_label(s: &UiState) -> String {
 /// model and a coherent context bar. The running phase's rows fill in live as each
 /// turn completes, capped by the in-flight `● … (running)` row. An `oni`-flow
 /// phase (one turn) collapses to a single row. `[w]` toggles it with the cockpit.
+fn highlight_palette(th: &Theme) -> HighlightPalette {
+    let (add_bg, del_bg) = highlight_add_del_bg(th);
+    HighlightPalette {
+        text: th.agent,
+        mute: th.mute,
+        add: th.pass,
+        del: th.fail,
+        hunk: th.build,
+        keyword: th.turn,
+        string: th.seal,
+        comment: th.think,
+        number: th.tool,
+        function: th.file,
+        typ: th.tengu,
+        add_bg,
+        del_bg,
+    }
+}
+
+fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
+        .split(area);
+
+    let proving = DeliverableState::proving_runs(&s.ledger);
+    let rows = s.deliverable.rows(proving.len());
+    let selectable_rows = rows.len() as u16;
+    let mut tree_lines: Vec<Line<'static>> = Vec::new();
+
+    if proving.is_empty() {
+        tree_lines.push(Line::from(Span::styled(
+            "  no proving commits yet".to_string(),
+            Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
+        )));
+    } else {
+        for (i, row) in rows.iter().enumerate() {
+            let selected =
+                i == s.deliverable.cursor && s.deliverable.focus == DeliverableFocus::Tree;
+            let marker = if selected { "▶ " } else { "  " };
+            let line = match row {
+                TreeRow::Run(ri) => {
+                    let r = &proving[*ri];
+                    let title = s
+                        .phases
+                        .iter()
+                        .find(|p| p.id == r.phase)
+                        .map(|p| p.title.as_str())
+                        .unwrap_or("");
+                    let mark = if r.gate_passed && r.advanced {
+                        "✔"
+                    } else {
+                        "·"
+                    };
+                    let text = format!("{marker}{mark} {} · {title}", r.phase);
+                    let style = if selected {
+                        selected_row_style(th, th.agent)
+                    } else {
+                        fg(th.agent)
+                    };
+                    Line::from(Span::styled(text, style))
+                }
+                TreeRow::Commit(ci) => {
+                    let LoadState::Ready(commits) = &s.deliverable.commits else {
+                        continue;
+                    };
+                    let c = &commits[*ci];
+                    let text = format!("{marker}  {} {}", short_sha(&c.sha), c.subject);
+                    let style = if selected {
+                        selected_row_style(th, th.build)
+                    } else {
+                        fg(th.mute)
+                    };
+                    Line::from(Span::styled(text, style))
+                }
+                TreeRow::File(fi) => {
+                    let LoadState::Ready(files) = &s.deliverable.files else {
+                        continue;
+                    };
+                    let file = &files[*fi];
+                    let stats = match (file.additions, file.deletions) {
+                        (Some(a), Some(d)) => format!(" +{a}/−{d}"),
+                        _ => String::new(),
+                    };
+                    let text = format!("{marker}    {} {}{stats}", file.status, file.path);
+                    let style = if selected {
+                        selected_row_style(th, th.file)
+                    } else {
+                        fg(th.file)
+                    };
+                    Line::from(Span::styled(text, style))
+                }
+            };
+            tree_lines.push(line);
+        }
+        match &s.deliverable.commits {
+            LoadState::Loading => tree_lines.push(Line::from(Span::styled(
+                "  loading commits…".to_string(),
+                fg(th.mute),
+            ))),
+            LoadState::Err(e) => {
+                tree_lines.push(Line::from(Span::styled(format!("  {e}"), fg(th.fail))))
+            }
+            _ => {}
+        }
+        match &s.deliverable.files {
+            LoadState::Loading => tree_lines.push(Line::from(Span::styled(
+                "  loading files…".to_string(),
+                fg(th.mute),
+            ))),
+            LoadState::Err(e) => {
+                tree_lines.push(Line::from(Span::styled(format!("  {e}"), fg(th.fail))))
+            }
+            LoadState::Ready(_) if s.deliverable.files_truncated => {
+                tree_lines.push(Line::from(Span::styled(
+                    "  … (file list truncated)".to_string(),
+                    fg(th.mute),
+                )));
+            }
+            _ => {}
+        }
+    }
+
+    let tree_border = if s.deliverable.focus == DeliverableFocus::Tree {
+        th.turn
+    } else {
+        th.border
+    };
+    let tree_block = Block::bordered()
+        .title(Line::from(vec![
+            Span::styled(" deliverable ", bold(th.agent)),
+            Span::styled("· proving runs ", fg(th.mute)),
+        ]))
+        .border_style(fg(tree_border));
+    let tree_inner = tree_block.inner(cols[0]);
+    let tree_inner_h = tree_inner.height as usize;
+    let tree_scroll = s
+        .deliverable
+        .cursor
+        .saturating_sub(tree_inner_h.saturating_sub(1) / 2)
+        .min(tree_lines.len().saturating_sub(tree_inner_h)) as u16;
+    f.render_widget(
+        Paragraph::new(tree_lines)
+            .block(tree_block)
+            .scroll((tree_scroll, 0)),
+        cols[0],
+    );
+    s.hits.deliverable_tree = Some(tree_inner);
+    s.hits.deliverable_tree_scroll = tree_scroll;
+    s.hits.deliverable_tree_rows = selectable_rows;
+
+    let patch_border = if s.deliverable.focus == DeliverableFocus::Patch {
+        th.turn
+    } else {
+        th.border
+    };
+    let patch_lines: Vec<Line<'static>> = match &s.deliverable.patch {
+        LoadState::Idle => vec![Line::from(Span::styled(
+            "  select a file to read its patch".to_string(),
+            Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
+        ))],
+        LoadState::Loading => vec![Line::from(Span::styled(
+            "  highlighting…".to_string(),
+            fg(th.mute),
+        ))],
+        LoadState::Err(e) => vec![Line::from(Span::styled(e.clone(), fg(th.fail)))],
+        LoadState::Ready(lines) => lines.clone(),
+    };
+    let n_patch = patch_lines.len();
+    let max_w = crate::highlight::max_line_width(&patch_lines);
+    let patch_title = s
+        .deliverable
+        .patch_raw
+        .as_ref()
+        .map(|(p, _)| format!(" {p} "))
+        .unwrap_or_else(|| " patch ".into());
+    let patch_block = Block::bordered()
+        .title(Line::from(vec![Span::styled(patch_title, bold(th.agent))]))
+        .border_style(fg(patch_border));
+    let patch_inner = patch_block.inner(cols[1]);
+    // Clamp scroll to the live viewport so wheel/keys never overshoot.
+    s.deliverable
+        .scroll_patch(0, patch_inner.height.max(1));
+    s.deliverable
+        .scroll_patch_x(0, patch_inner.width.max(1));
+    let scroll_y = s.deliverable.patch_scroll;
+    let scroll_x = s.deliverable.patch_scroll_x;
+    f.render_widget(
+        Paragraph::new(patch_lines)
+            .block(patch_block)
+            .scroll((scroll_y, scroll_x)),
+        cols[1],
+    );
+    // Vertical scrollbar (right edge).
+    let max_v = n_patch.saturating_sub(patch_inner.height as usize);
+    if max_v > 0 {
+        let mut sb_state = ScrollbarState::new(n_patch)
+            .position(scroll_y as usize)
+            .viewport_content_length(patch_inner.height as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓"))
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            patch_inner,
+            &mut sb_state,
+        );
+    }
+    // Horizontal scrollbar (bottom edge) — thin single-line track, not DOUBLE blocks.
+    let max_h = max_w.saturating_sub(patch_inner.width as usize);
+    if max_h > 0 {
+        let mut sb_state = ScrollbarState::new(max_w)
+            .position(scroll_x as usize)
+            .viewport_content_length(patch_inner.width as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
+                .begin_symbol(None)
+                .end_symbol(None)
+                .track_symbol(Some("─"))
+                .thumb_symbol("━")
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            patch_inner,
+            &mut sb_state,
+        );
+    }
+    // Full pane (incl. border) so wheel/click match what the user sees.
+    s.hits.deliverable_patch = Some(cols[1]);
+}
+
 fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
     use std::collections::HashSet;
 
@@ -2109,6 +2644,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 r.tokens,
                 r.context_size,
                 BAR_W,
+                is_running,
             ));
             continue;
         }
@@ -2124,6 +2660,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             &phase_label(id),
             n_sessions,
             cost,
+            is_running,
         ));
         for r in &recs {
             let m = r.model.as_deref().map(short_model).unwrap_or_default();
@@ -2147,6 +2684,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 r.tokens,
                 r.context_size,
                 BAR_W,
+                false,
             ));
         }
         if is_running {
@@ -2167,6 +2705,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 used,
                 size,
                 BAR_W,
+                true,
             ));
         }
     }
@@ -2262,9 +2801,20 @@ fn handle_input(
                 return InputOutcome::Continue;
             }
             match k.code {
-                KeyCode::Char('q') | KeyCode::Esc => {
+                KeyCode::Char('q') => {
                     state.quit_confirm = true;
                     state.dirty = true;
+                }
+                KeyCode::Esc => {
+                    if state.view == View::Deliverable
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable.focus = DeliverableFocus::Tree;
+                        state.dirty = true;
+                    } else {
+                        state.quit_confirm = true;
+                        state.dirty = true;
+                    }
                 }
                 KeyCode::Char('x') => {
                     let _ = ctrl_tx.send(Control::Abort);
@@ -2278,15 +2828,79 @@ fn handle_input(
                     }
                     state.switch_theme();
                 }
-                KeyCode::Up => state.scroll_stream(-1),
-                KeyCode::Down => state.scroll_stream(1),
+                KeyCode::Tab => {
+                    if state.view == View::Deliverable {
+                        state.deliverable.toggle_focus();
+                        state.dirty = true;
+                    }
+                }
+                KeyCode::Up => {
+                    if state.view == View::Deliverable {
+                        match state.deliverable.focus {
+                            DeliverableFocus::Tree => state.deliverable_move(-1),
+                            DeliverableFocus::Patch => state.deliverable_scroll_patch(-1),
+                        }
+                    } else {
+                        state.scroll_stream(-1);
+                    }
+                }
+                KeyCode::Down => {
+                    if state.view == View::Deliverable {
+                        match state.deliverable.focus {
+                            DeliverableFocus::Tree => state.deliverable_move(1),
+                            DeliverableFocus::Patch => state.deliverable_scroll_patch(1),
+                        }
+                    } else {
+                        state.scroll_stream(1);
+                    }
+                }
+                KeyCode::Left => {
+                    if state.view == View::Deliverable
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable_scroll_patch_x(-4);
+                    }
+                }
+                KeyCode::Right => {
+                    if state.view == View::Deliverable
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable_scroll_patch_x(4);
+                    }
+                }
                 KeyCode::PageUp => {
-                    let page = i32::from(state.stream_viewport_h).max(1);
-                    state.scroll_stream(-page);
+                    if state.view == View::Deliverable {
+                        match state.deliverable.focus {
+                            DeliverableFocus::Tree => state.deliverable_move(-10),
+                            DeliverableFocus::Patch => state.deliverable_scroll_patch(-20),
+                        }
+                    } else {
+                        let page = i32::from(state.stream_viewport_h).max(1);
+                        state.scroll_stream(-page);
+                    }
                 }
                 KeyCode::PageDown => {
-                    let page = i32::from(state.stream_viewport_h).max(1);
-                    state.scroll_stream(page);
+                    if state.view == View::Deliverable {
+                        match state.deliverable.focus {
+                            DeliverableFocus::Tree => state.deliverable_move(10),
+                            DeliverableFocus::Patch => state.deliverable_scroll_patch(20),
+                        }
+                    } else {
+                        let page = i32::from(state.stream_viewport_h).max(1);
+                        state.scroll_stream(page);
+                    }
+                }
+                KeyCode::Enter if state.view == View::Deliverable => {
+                    state.sync_deliverable_selection();
+                    if matches!(
+                        state
+                            .deliverable
+                            .current_row(DeliverableState::proving_runs(&state.ledger).len()),
+                        Some(TreeRow::File(_))
+                    ) {
+                        state.deliverable.focus = DeliverableFocus::Patch;
+                        state.dirty = true;
+                    }
                 }
                 _ => {}
             }
@@ -2316,13 +2930,14 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
 
     let (input_tx, mut input_rx) = unbounded_channel::<Event>();
+    let (deliv_tx, mut deliv_rx) = unbounded_channel::<DeliverableMsg>();
     let quit = Arc::new(AtomicBool::new(false));
     spawn_input(input_tx, quit.clone());
 
     let mut terminal = ratatui::init();
     // Always-on mouse capture for the TUI session (reframe-only clicks; ADR-0008).
     execute!(std::io::stdout(), EnableMouseCapture)?;
-    let mut state = UiState::new(cfg);
+    let mut state = UiState::new(cfg).with_deliverable_tx(deliv_tx);
     // Raise the Sentinel intro (live path only — never in headless/tests).
     state.arm_intro();
     // ~30fps only while something is animating or a coalesced stream burst is pending.
@@ -2347,9 +2962,15 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                             break 'main Ok(());
                         }
                     }
+                    Some(msg) = deliv_rx.recv() => {
+                        state.apply_deliverable_msg(msg);
+                    }
                 }
                 while let Ok(ev) = ev_rx.try_recv() {
                     state.apply_event(ev);
+                }
+                while let Ok(msg) = deliv_rx.try_recv() {
+                    state.apply_deliverable_msg(msg);
                 }
             }
 
@@ -2376,9 +2997,12 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                         break 'main Ok(());
                     }
                 }
+                Some(msg) = deliv_rx.recv() => {
+                    state.apply_deliverable_msg(msg);
+                }
             }
         } else {
-            // Settled idle — no tick; park until supervisor or input arrives.
+            // Settled idle — no tick; park until supervisor, input, or deliverable load.
             tokio::select! {
                 Some(ev) = ev_rx.recv() => {
                     drain_supervisor(&mut state, &mut ev_rx, ev);
@@ -2387,6 +3011,9 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
                     if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
                         break 'main Ok(());
                     }
+                }
+                Some(msg) = deliv_rx.recv() => {
+                    state.apply_deliverable_msg(msg);
                 }
             }
         }
@@ -2423,6 +3050,7 @@ mod tests {
             max_cost: None,
             max_tokens: None,
             theme: None,
+            sandbox: crate::config::SandboxConfig::default(),
         }
     }
 
@@ -2648,7 +3276,80 @@ mod tests {
     #[test]
     fn view_cycles_with_w() {
         assert_eq!(View::Cockpit.next(), View::Sessions);
-        assert_eq!(View::Sessions.next(), View::Cockpit);
+        assert_eq!(View::Sessions.next(), View::Deliverable);
+        assert_eq!(View::Deliverable.next(), View::Cockpit);
+    }
+
+    #[test]
+    fn proving_runs_filter_commit_made_only() {
+        let rows = vec![
+            RunRecord {
+                phase: "P1".into(),
+                flow: None,
+                agent: "a".into(),
+                model: None,
+                session_id: None,
+                tokens: None,
+                context_size: None,
+                cost_usd: None,
+                gate_passed: true,
+                advanced: true,
+                commit_made: false,
+                head_before: None,
+                head_after: None,
+                recovery: None,
+                ended_at_unix: 0,
+            },
+            RunRecord {
+                phase: "P2".into(),
+                flow: None,
+                agent: "a".into(),
+                model: None,
+                session_id: None,
+                tokens: None,
+                context_size: None,
+                cost_usd: None,
+                gate_passed: false,
+                advanced: false,
+                commit_made: true,
+                head_before: Some("aaa".into()),
+                head_after: Some("bbb".into()),
+                recovery: None,
+                ended_at_unix: 1,
+            },
+        ];
+        let proving = DeliverableState::proving_runs(&rows);
+        assert_eq!(proving.len(), 1);
+        assert_eq!(proving[0].phase, "P2");
+    }
+
+    #[test]
+    fn deliverable_view_renders_empty_without_panic() {
+        let frame = render(80, 24, |s| {
+            s.view = View::Deliverable;
+        });
+        assert!(
+            frame.contains("deliverable") || frame.contains("proving"),
+            "deliverable chrome missing\n{frame}"
+        );
+    }
+
+    #[test]
+    fn execution_locus_label_host_vs_sandbox() {
+        assert_eq!(execution_locus_label(false, "yokai-mugen"), "host");
+        assert_eq!(
+            execution_locus_label(true, "yokai-mugen"),
+            "▣ sbx yokai-mugen"
+        );
+    }
+
+    #[test]
+    fn header_shows_host_locus_by_default() {
+        let frame = render(100, 24, |_| {});
+        assert!(
+            frame.contains("host"),
+            "header should show host when not inner\n{frame}"
+        );
     }
 
     #[test]

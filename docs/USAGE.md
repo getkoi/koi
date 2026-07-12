@@ -278,6 +278,59 @@ until a halt condition: a 🔒 gated phase under `--guarded`, a stall, a red
 gate, or completion. `--once` runs exactly one phase then exits — the clean
 primitive for a CI job or an external loop that drives one phase per invocation.
 
+### Docker Sandboxes
+
+With `sandbox.enabled: true` in `.mugen/config.yml` (set by `mugen init`), bare
+`yokai` is a **thin launcher** ([ADR-0020](../crates/yokai/docs/adr/0020-docker-sandbox-run-mode.md),
+[ADR-0021](../crates/yokai/docs/adr/0021-sandbox-toolchains.md)):
+it ensures a named Docker Sandbox, stacks the **agent kit** plus any declared
+**toolchain kits**, applies version pins, copies Linux `yokai`/`mugen` into the VM,
+and `sbx exec`s the supervisor so the agent, git, and gate share one filesystem.
+
+```bash
+mugen init                 # Yes to sandbox → multiselect rust/node toolchains
+./install.sh               # installs CLIs + kits (incl. toolchain kits) + Linux artifacts
+sbx login                  # once
+# optional: sbx secret set -g anthropic   # or openai / openrouter / …
+yokai                      # creates/reconnects sandbox, ensures toolchains, runs inside
+yokai --host               # escape hatch: local supervisor despite config
+mugen doctor --probe       # also verifies declared toolchains inside the VM
+```
+
+Config:
+
+```yaml
+sandbox:
+  enabled: true
+  # name: yokai-myproj     # optional — default yokai-<repo-basename>
+  tools:                   # always-pinned id@version (ADR-0021)
+    - rust@stable
+    - node@22
+```
+
+Gate tools (`cargo`, `node`, …) must exist **in the sandbox**, not only on the host —
+that is what `sandbox.tools` provisions. Stock agent kits stay language-agnostic;
+v1 toolchain kits are `yokai-toolchain-rust` and `yokai-toolchain-node`. Anything
+outside the catalog belongs in optional `.mugen/sandbox-setup.sh` (runs once per
+sandbox after pins). Adding a tool later is enough: the next `yokai` run
+`sbx kit add`s missing kits and re-applies pins. Kits are never auto-removed.
+
+The agent kit is chosen from `agent` (`yokai-claude` / `yokai-cursor` / `yokai-opencode`),
+installed under `~/.local/share/mugen/kits/` with the toolchain kits. Linux ELFs live at
+`~/.local/share/mugen/bin/yokai-linux-<arch>` (and `mugen-…`); the launcher
+`sbx cp`s them on ensure. On macOS, `./install.sh` (and the launcher if they are
+missing) builds those ELFs **automatically** — via `docker` when available, else
+inside a throwaway `sbx` shell sandbox — so no cross-linker or manual copy.
+Requires a mugen checkout visible from cwd for the first build.
+
+Inner runs set `YOKAI_SANDBOX_INNER=1` so the in-sandbox binary does not
+re-launch. Workspace mount is **direct** (read-write). Credentials stay on the
+host via `sbx secret` / the sandbox proxy — see Docker’s
+[credentials guide](https://docs.docker.com/ai/sandboxes/security/credentials/).
+
+GitHub Release downloads for the Linux artifacts remain a later provision path
+(same launcher/inner split); v1 is Docker-built artifacts + `sbx cp`.
+
 ### TUI controls
 
 The TUI is a live **read-only cockpit** — there is no pacing to drive. The keys are

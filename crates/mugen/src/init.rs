@@ -15,10 +15,11 @@
 //! touched.
 
 use anyhow::{Context, Result};
-use inquire::{Confirm, CustomType, InquireError, Select, Text};
+use inquire::{Confirm, CustomType, InquireError, MultiSelect, Select, Text};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use yokai::config::{self, Flow, PermissionChoice};
+use yokai::toolchain::{self, ToolPin};
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
 /// `None` fields fall back to the existing config, then to built-in defaults.
@@ -45,6 +46,9 @@ struct Resolved {
     permission: PermissionChoice,
     tengu_max_iters: u32,
     tengu_judge: bool,
+    sandbox_enabled: bool,
+    /// Pinned toolchains when sandbox is enabled (ADR-0021).
+    sandbox_tools: Vec<ToolPin>,
 }
 
 /// One row in the model picker — displays as the agent's label (with its context window),
@@ -140,6 +144,12 @@ pub async fn run(opts: InitOptions) -> Result<()> {
     // binary's no-config fallback stays oni (in `config::resolve`).
     let proj = config::load_project(&working_folder).unwrap_or_default();
     let anu = config::load_tengu(&working_folder).unwrap_or_default();
+    let sandbox_tools = proj
+        .sandbox
+        .as_ref()
+        .and_then(|s| s.tools.as_ref())
+        .map(|specs| toolchain::parse_tool_pins(specs).unwrap_or_default())
+        .unwrap_or_default();
     let defaults = Resolved {
         agent: opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
         model: opts.model.or(proj.model),
@@ -151,6 +161,12 @@ pub async fn run(opts: InitOptions) -> Result<()> {
             .unwrap_or(PermissionChoice::ApproveAll),
         tengu_max_iters: opts.tengu_max_iters.or(anu.max_iters).unwrap_or(3),
         tengu_judge: anu.judge.unwrap_or(true),
+        sandbox_enabled: proj
+            .sandbox
+            .as_ref()
+            .and_then(|s| s.enabled)
+            .unwrap_or(false),
+        sandbox_tools,
     };
 
     let interactive =
@@ -293,6 +309,19 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         }
     };
 
+    let sandbox_enabled = Confirm::new("Run yokai inside a Docker Sandbox?")
+        .with_default(d.sandbox_enabled)
+        .with_help_message(
+            "isolates the agent + supervisor in a microVM (needs `sbx`); default is host",
+        )
+        .prompt()?;
+
+    let sandbox_tools = if sandbox_enabled {
+        prompt_sandbox_tools(d)?
+    } else {
+        Vec::new()
+    };
+
     // tengu-only tuning (the safe subset; the gate stays authoritative, the judge
     // advisory — those are junji's contract, not asked here).
     let (tengu_max_iters, tengu_judge) = if flow == Flow::Tengu {
@@ -321,6 +350,8 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         permission,
         tengu_max_iters,
         tengu_judge,
+        sandbox_enabled,
+        sandbox_tools,
     };
 
     // Final confirmation — show exactly what lands on disk.
@@ -417,7 +448,62 @@ fn summary(r: &Resolved) -> String {
             r.tengu_max_iters, r.tengu_judge
         ));
     }
+    s.push_str(&format!(
+        "  {DIM}sandbox{RESET}    {}\n",
+        if r.sandbox_enabled {
+            if r.sandbox_tools.is_empty() {
+                "enabled (Docker Sandbox, no toolchains)".to_string()
+            } else {
+                let pins: Vec<String> = r.sandbox_tools.iter().map(|p| p.as_spec()).collect();
+                format!("enabled — tools: {}", pins.join(", "))
+            }
+        } else {
+            "disabled (host)".into()
+        }
+    ));
     s
+}
+
+/// Catalog multiselect for sandbox toolchains (ADR-0021). Empty selection is valid.
+fn prompt_sandbox_tools(d: &Resolved) -> Result<Vec<ToolPin>> {
+    #[derive(Clone)]
+    struct ToolChoice {
+        id: &'static str,
+        label: String,
+    }
+    impl std::fmt::Display for ToolChoice {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{}", self.label)
+        }
+    }
+
+    let choices: Vec<ToolChoice> = toolchain::CATALOG
+        .iter()
+        .map(|e| ToolChoice {
+            id: e.id,
+            label: format!("{} → {}@{}", e.label, e.id, e.default_version),
+        })
+        .collect();
+    let pre: Vec<usize> = choices
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| d.sandbox_tools.iter().any(|p| p.id == c.id).then_some(i))
+        .collect();
+
+    let selected = MultiSelect::new(
+        "Sandbox toolchains (space to toggle; empty = agent-only)",
+        choices,
+    )
+    .with_default(&pre)
+    .with_help_message(
+        "installed into the VM so gate.sh can find cargo/node; extras → .mugen/sandbox-setup.sh",
+    )
+    .prompt()?;
+
+    Ok(selected
+        .into_iter()
+        .filter_map(|c| toolchain::default_pin_for_id(c.id))
+        .collect())
 }
 
 // ── writing the files ─────────────────────────────────────────────────────────
@@ -455,7 +541,7 @@ fn render_config_yml(r: &Resolved) -> String {
         "# .mugen/config.yml — how the junji driver runs this project (ADR-0007).
 # Written by `mugen init`; read by `yokai` / `mugen doctor`.
 # Precedence: CLI flag > this file > built-in default.
-# Per-run choices (--once, --headless, --guarded) are NOT here — they are
+# Per-run choices (--once, --headless, --guarded, --host) are NOT here — they are
 # launch flags, never persisted.
 
 agent: {agent}              # claude | cursor | opencode
@@ -463,13 +549,40 @@ agent: {agent}              # claude | cursor | opencode
 {effort}
 flow: {flow}                # oni | tengu
 permission: {perm}          # approve-all | approve-reads | deny-all
+
+# Docker Sandbox run mode (ADR-0020 / ADR-0021). When enabled, bare `yokai` launches
+# into a sandbox (needs `sbx`); use `yokai --host` to force the local supervisor.
+# tools: always-pinned id@version (rust@stable, node@22). Empty ⇒ agent-only VM.
+sandbox:
+  enabled: {sandbox}
+  # name: yokai-myproj     # optional — default yokai-<repo-basename>
+{tools}
 ",
         agent = r.agent,
         model = model,
         effort = effort,
         flow = flow_kebab(r.flow),
         perm = perm_kebab(r.permission),
+        sandbox = r.sandbox_enabled,
+        tools = render_sandbox_tools(r),
     )
+}
+
+fn render_sandbox_tools(r: &Resolved) -> String {
+    if !r.sandbox_enabled {
+        return "  # tools: []             # only when enabled — e.g. [rust@stable, node@22]"
+            .into();
+    }
+    if r.sandbox_tools.is_empty() {
+        return "  tools: []".into();
+    }
+    let mut s = String::from("  tools:\n");
+    for p in &r.sandbox_tools {
+        s.push_str(&format!("    - {}\n", p.as_spec()));
+    }
+    // trim trailing newline — format! block already ends the file section
+    s.pop();
+    s
 }
 
 fn render_tengu_yml(r: &Resolved) -> String {
@@ -620,7 +733,11 @@ mod tests {
         let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
         assert!(cfg.contains("agent: claude"));
         assert!(cfg.contains("flow: tengu")); // wizard/default flow is tengu
-                                              // tengu flow ⇒ tengu.yml written.
+        assert!(
+            cfg.contains("enabled: false"),
+            "sandbox defaults off in --yes path: {cfg}"
+        );
+        // tengu flow ⇒ tengu.yml written.
         assert!(wf.join("tengu.yml").is_file());
         // the stub is written, but no skeleton (no WORKLOG).
         let ctx = std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap();

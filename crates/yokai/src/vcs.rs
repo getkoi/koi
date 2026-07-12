@@ -1,9 +1,34 @@
-//! Git checks. The supervisor proves a phase committed by comparing HEAD before
-//! and after — it never trusts the agent's claim that it committed.
+//! Git checks and read-only deliverable inspection. The supervisor proves a phase
+//! committed by comparing HEAD before and after — it never trusts the agent's claim.
+//! The Deliverable view (ADR-0019) reuses these helpers for lazy manifest/patch loads.
 
 use anyhow::{Context, Result};
 use std::path::Path;
 use tokio::process::Command;
+
+/// Soft cap on files listed in a deliverable manifest (ADR-0019).
+pub const MAX_FILES: usize = 200;
+/// Soft cap on lines kept from a single-file patch.
+pub const MAX_PATCH_LINES: usize = 2000;
+/// Soft cap on raw patch bytes before truncation.
+pub const MAX_PATCH_BYTES: usize = 256 * 1024;
+
+/// One commit inside a proving `head_before..head_after` range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitInfo {
+    pub sha: String,
+    pub subject: String,
+}
+
+/// One path changed in a deliverable (or a selected commit within it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChange {
+    pub path: String,
+    /// Single-letter status from `git diff --name-status` (`A`/`M`/`D`/…).
+    pub status: String,
+    pub additions: Option<u32>,
+    pub deletions: Option<u32>,
+}
 
 /// Full SHA of the current `HEAD`, or `None` if the repo has no commits yet (an
 /// unborn `HEAD` — the normal state of a freshly-initialized project repo, e.g.
@@ -69,9 +94,244 @@ pub async fn dirty_paths(repo: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Commits in `before..after` (oldest first). When `before` is `None` (unborn HEAD
+/// at phase start), lists the ancestry of `after` (first commit(s) of the repo).
+pub async fn commits_in_range(
+    repo: &Path,
+    before: Option<&str>,
+    after: &str,
+) -> Result<Vec<CommitInfo>> {
+    let range = match before {
+        Some(b) if b != after => format!("{b}..{after}"),
+        Some(_) => after.to_string(),
+        None => after.to_string(),
+    };
+    let out = Command::new("git")
+        .args(["log", "--reverse", "--format=%H\t%s", &range])
+        .current_dir(repo)
+        .output()
+        .await
+        .context("running git log")?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "git log failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    Ok(stdout
+        .lines()
+        .filter_map(|line| {
+            let (sha, subject) = line.split_once('\t')?;
+            if sha.is_empty() {
+                return None;
+            }
+            Some(CommitInfo {
+                sha: sha.to_string(),
+                subject: subject.to_string(),
+            })
+        })
+        .collect())
+}
+
+/// Files changed between `from` and `to`. Soft-truncated at [`MAX_FILES`].
+pub async fn changed_files(
+    repo: &Path,
+    from: Option<&str>,
+    to: &str,
+) -> Result<(Vec<FileChange>, bool)> {
+    match from {
+        Some(f) if f != to => {
+            let out = Command::new("git")
+                .args(["diff", "--name-status", "-z", f, to])
+                .current_dir(repo)
+                .output()
+                .await
+                .context("running git diff --name-status")?;
+            if !out.status.success() {
+                anyhow::bail!(
+                    "git diff failed: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                );
+            }
+            let (mut files, truncated) = parse_name_status_z(&out.stdout);
+            enrich_numstat(repo, Some(f), to, &mut files).await;
+            Ok((files, truncated))
+        }
+        _ => changed_files_show(repo, to).await,
+    }
+}
+
+async fn changed_files_show(repo: &Path, sha: &str) -> Result<(Vec<FileChange>, bool)> {
+    let out = Command::new("git")
+        .args(["show", "--name-status", "--format=", "-z", sha])
+        .current_dir(repo)
+        .output()
+        .await
+        .context("running git show --name-status")?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "git show failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let (mut files, truncated) = parse_name_status_z(&out.stdout);
+    enrich_numstat_show(repo, sha, &mut files).await;
+    Ok((files, truncated))
+}
+
+fn parse_name_status_z(stdout: &[u8]) -> (Vec<FileChange>, bool) {
+    let raw = String::from_utf8_lossy(stdout);
+    let parts: Vec<&str> = raw.split('\0').filter(|s| !s.is_empty()).collect();
+    let mut files = Vec::new();
+    let mut i = 0;
+    while i < parts.len() {
+        let status = parts[i];
+        if status.starts_with('R') || status.starts_with('C') {
+            if i + 2 >= parts.len() {
+                break;
+            }
+            files.push(FileChange {
+                path: parts[i + 2].to_string(),
+                status: status.chars().next().unwrap_or('R').to_string(),
+                additions: None,
+                deletions: None,
+            });
+            i += 3;
+        } else {
+            if i + 1 >= parts.len() {
+                break;
+            }
+            files.push(FileChange {
+                path: parts[i + 1].to_string(),
+                status: status.chars().next().unwrap_or('M').to_string(),
+                additions: None,
+                deletions: None,
+            });
+            i += 2;
+        }
+        if files.len() >= MAX_FILES {
+            return (files, i < parts.len());
+        }
+    }
+    (files, false)
+}
+
+async fn enrich_numstat(repo: &Path, from: Option<&str>, to: &str, files: &mut [FileChange]) {
+    let Some(f) = from else {
+        return;
+    };
+    let out = Command::new("git")
+        .args(["diff", "--numstat", f, to])
+        .current_dir(repo)
+        .output()
+        .await;
+    let Ok(out) = out else {
+        return;
+    };
+    if !out.status.success() {
+        return;
+    }
+    apply_numstat(&String::from_utf8_lossy(&out.stdout), files);
+}
+
+async fn enrich_numstat_show(repo: &Path, sha: &str, files: &mut [FileChange]) {
+    let out = Command::new("git")
+        .args(["show", "--numstat", "--format=", sha])
+        .current_dir(repo)
+        .output()
+        .await;
+    let Ok(out) = out else {
+        return;
+    };
+    if !out.status.success() {
+        return;
+    }
+    apply_numstat(&String::from_utf8_lossy(&out.stdout), files);
+}
+
+fn apply_numstat(stdout: &str, files: &mut [FileChange]) {
+    for line in stdout.lines() {
+        let mut parts = line.split('\t');
+        let (Some(add), Some(del), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let additions = add.parse::<u32>().ok();
+        let deletions = del.parse::<u32>().ok();
+        if let Some(f) = files.iter_mut().find(|f| f.path == path) {
+            f.additions = additions;
+            f.deletions = deletions;
+        }
+    }
+}
+
+/// Unified diff for `path` between `from` and `to`, soft-truncated.
+/// Returns `(text, truncated, binary)`.
+pub async fn file_patch(
+    repo: &Path,
+    from: Option<&str>,
+    to: &str,
+    path: &str,
+) -> Result<(String, bool, bool)> {
+    let out = match from {
+        Some(f) if f != to => Command::new("git")
+            .args(["diff", "--unified=3", f, to, "--", path])
+            .current_dir(repo)
+            .output()
+            .await
+            .context("running git diff for patch")?,
+        _ => Command::new("git")
+            .args(["show", "--format=", "--unified=3", to, "--", path])
+            .current_dir(repo)
+            .output()
+            .await
+            .context("running git show for patch")?,
+    };
+    if !out.status.success() {
+        anyhow::bail!(
+            "git patch failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let raw = String::from_utf8_lossy(&out.stdout);
+    if raw.contains("Binary files ") || raw.contains("GIT binary patch") {
+        return Ok((format!("(binary file: {path})\n"), false, true));
+    }
+    Ok(truncate_patch(&raw))
+}
+
+/// Soft-truncate a patch string to [`MAX_PATCH_BYTES`] / [`MAX_PATCH_LINES`].
+pub fn truncate_patch(raw: &str) -> (String, bool, bool) {
+    let mut truncated = false;
+    let mut s = if raw.len() > MAX_PATCH_BYTES {
+        truncated = true;
+        let mut cut = raw[..MAX_PATCH_BYTES].to_string();
+        if let Some(i) = cut.rfind('\n') {
+            cut.truncate(i + 1);
+        }
+        cut
+    } else {
+        raw.to_string()
+    };
+    if s.lines().count() > MAX_PATCH_LINES {
+        s = s
+            .lines()
+            .take(MAX_PATCH_LINES)
+            .collect::<Vec<_>>()
+            .join("\n");
+        s.push('\n');
+        truncated = true;
+    }
+    if truncated {
+        s.push_str("… (truncated)\n");
+    }
+    (s, truncated, false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
 
     async fn git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
@@ -87,78 +347,157 @@ mod tests {
         );
     }
 
-    // Regression: a repo with no commits has an unborn HEAD. `head` must return
-    // None (not an error), so the supervisor can run a first phase whose commit
-    // is the repo's first — exactly the case that crashed `run` before this fix.
-    #[tokio::test]
-    async fn head_is_none_until_first_commit() {
-        let dir = std::env::temp_dir().join("junji-vcs-head-test");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-
-        git(&dir, &["init", "-q"]).await;
-        assert_eq!(
-            head(&dir).await.unwrap(),
-            None,
-            "unborn HEAD should be None"
-        );
-
-        git(
-            &dir,
-            &[
-                "-c",
-                "user.email=t@example.com",
-                "-c",
-                "user.name=t",
-                "commit",
-                "--allow-empty",
-                "-q",
-                "-m",
-                "init",
-            ],
-        )
-        .await;
-        assert!(
-            head(&dir).await.unwrap().is_some_and(|s| s.len() >= 7),
-            "after a commit HEAD should resolve to a sha"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
+    fn ident<'a>() -> [&'a str; 4] {
+        ["-c", "user.email=t@example.com", "-c", "user.name=t"]
     }
 
-    // The contract check uses this to prove the deliverable was committed, not
-    // just left in the working tree (the bug the live 3-act run surfaced).
     #[tokio::test]
-    async fn dirty_paths_sees_untracked_then_clean_after_commit() {
-        let dir = std::env::temp_dir().join("junji-vcs-dirty-test");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let ident = ["-c", "user.email=t@example.com", "-c", "user.name=t"];
+    async fn head_is_none_until_first_commit() {
+        let dir = tempdir().unwrap();
+        let dir = dir.path();
 
-        git(&dir, &["init", "-q"]).await;
+        git(dir, &["init", "-q"]).await;
+        assert_eq!(head(dir).await.unwrap(), None, "unborn HEAD should be None");
+
         git(
-            &dir,
-            &[&ident[..], &["commit", "--allow-empty", "-q", "-m", "init"]].concat(),
+            dir,
+            &[
+                &ident()[..],
+                &["commit", "--allow-empty", "-q", "-m", "init"],
+            ]
+            .concat(),
         )
         .await;
         assert!(
-            dirty_paths(&dir).await.unwrap().is_empty(),
-            "fresh repo is clean"
+            head(dir).await.unwrap().is_some_and(|s| s.len() >= 7),
+            "after a commit HEAD should resolve to a sha"
         );
+    }
 
-        // An untracked deliverable shows up — exactly the uncommitted-work case.
+    #[tokio::test]
+    async fn dirty_paths_sees_untracked_then_clean_after_commit() {
+        let dir = tempdir().unwrap();
+        let dir = dir.path();
+
+        git(dir, &["init", "-q"]).await;
+        git(
+            dir,
+            &[
+                &ident()[..],
+                &["commit", "--allow-empty", "-q", "-m", "init"],
+            ]
+            .concat(),
+        )
+        .await;
+        assert!(dirty_paths(dir).await.unwrap().is_empty());
+
         std::fs::write(dir.join("greeting.txt"), "hello, world\n").unwrap();
-        let dirty = dirty_paths(&dir).await.unwrap();
+        let dirty = dirty_paths(dir).await.unwrap();
         assert!(dirty.iter().any(|p| p == "greeting.txt"), "got {dirty:?}");
 
-        // Committing it cleans the tree.
-        git(&dir, &["add", "-A"]).await;
-        git(&dir, &[&ident[..], &["commit", "-q", "-m", "add"]].concat()).await;
-        assert!(
-            dirty_paths(&dir).await.unwrap().is_empty(),
-            "clean after commit"
-        );
+        git(dir, &["add", "-A"]).await;
+        git(
+            dir,
+            &[&ident()[..], &["commit", "-q", "-m", "add"]].concat(),
+        )
+        .await;
+        assert!(dirty_paths(dir).await.unwrap().is_empty());
+    }
 
-        let _ = std::fs::remove_dir_all(&dir);
+    #[tokio::test]
+    async fn commits_in_range_lists_proving_commits() {
+        let dir = tempdir().unwrap();
+        let dir = dir.path();
+        git(dir, &["init", "-q"]).await;
+        git(
+            dir,
+            &[&ident()[..], &["commit", "--allow-empty", "-q", "-m", "a"]].concat(),
+        )
+        .await;
+        let before = head(dir).await.unwrap().unwrap();
+        git(
+            dir,
+            &[&ident()[..], &["commit", "--allow-empty", "-q", "-m", "b"]].concat(),
+        )
+        .await;
+        git(
+            dir,
+            &[&ident()[..], &["commit", "--allow-empty", "-q", "-m", "c"]].concat(),
+        )
+        .await;
+        let after = head(dir).await.unwrap().unwrap();
+
+        let commits = commits_in_range(dir, Some(&before), &after).await.unwrap();
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].subject, "b");
+        assert_eq!(commits[1].subject, "c");
+    }
+
+    #[tokio::test]
+    async fn commits_in_range_from_unborn() {
+        let dir = tempdir().unwrap();
+        let dir = dir.path();
+        git(dir, &["init", "-q"]).await;
+        git(
+            dir,
+            &[
+                &ident()[..],
+                &["commit", "--allow-empty", "-q", "-m", "first"],
+            ]
+            .concat(),
+        )
+        .await;
+        let after = head(dir).await.unwrap().unwrap();
+        let commits = commits_in_range(dir, None, &after).await.unwrap();
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].subject, "first");
+    }
+
+    #[tokio::test]
+    async fn changed_files_and_patch_for_commit() {
+        let dir = tempdir().unwrap();
+        let dir = dir.path();
+        git(dir, &["init", "-q"]).await;
+        git(
+            dir,
+            &[
+                &ident()[..],
+                &["commit", "--allow-empty", "-q", "-m", "init"],
+            ]
+            .concat(),
+        )
+        .await;
+        let before = head(dir).await.unwrap().unwrap();
+        std::fs::write(dir.join("hello.rs"), "fn main() {}\n").unwrap();
+        git(dir, &["add", "-A"]).await;
+        git(
+            dir,
+            &[&ident()[..], &["commit", "-q", "-m", "add hello"]].concat(),
+        )
+        .await;
+        let after = head(dir).await.unwrap().unwrap();
+
+        let (files, truncated) = changed_files(dir, Some(&before), &after).await.unwrap();
+        assert!(!truncated);
+        assert!(files.iter().any(|f| f.path == "hello.rs"));
+
+        let (patch, _, binary) = file_patch(dir, Some(&before), &after, "hello.rs")
+            .await
+            .unwrap();
+        assert!(!binary);
+        assert!(patch.contains("fn main"), "patch={patch}");
+    }
+
+    #[test]
+    fn truncate_patch_respects_line_cap() {
+        let raw = (0..MAX_PATCH_LINES + 50)
+            .map(|i| format!("+line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (out, truncated, binary) = truncate_patch(&raw);
+        assert!(!binary);
+        assert!(truncated);
+        assert!(out.contains("truncated"));
+        assert!(out.lines().count() <= MAX_PATCH_LINES + 2);
     }
 }
