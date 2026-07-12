@@ -15,7 +15,9 @@
 //!
 //! Motion is purposeful, via tachyonfx: a new act/phase soft-dissolves in, a phase
 //! verify gently flashes the header green and a halt flashes it red, the running
-//! phase row breathes. Steady-state is calm. The whole palette is a swappable
+//! phase row breathes. Steady-state is calm — the event loop parks with no tick
+//! when nothing is animating or dirty, so an idle cockpit draws near-zero CPU
+//! (ADR-0008). The whole palette is a swappable
 //! [`Theme`] (ember night · iris day) carrying its own background, so the cockpit
 //! stays legible on any terminal. Keys (and matching mouse reframes): [w] switch
 //! the body view (cockpit ↔ sessions) · [t] cycle the theme (the palette
@@ -55,7 +57,8 @@ use ratatui::{
     Frame,
 };
 use tachyonfx::{fx, CellFilter, Duration as FxDuration, Effect, Interpolation};
-use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+use tokio::sync::mpsc::{unbounded_channel, Receiver, UnboundedSender};
+use tokio::time::MissedTickBehavior;
 
 const LOG_CAP: usize = 1000;
 /// In-memory sessions ring — disk keeps the full append-only log.
@@ -64,6 +67,13 @@ const SESSION_CAP: usize = 500;
 /// How long the Ember Sentinel title card holds before dissolving into the cockpit.
 /// Long enough to register the guardian, short enough not to tax a tool run often.
 const SPLASH_MS: u64 = 2100;
+
+/// Animation / coalesce frame budget (~30 FPS). Draws are skipped when settled and
+/// idle; when animating or streaming, redraws are capped to this period (ADR-0008).
+const FRAME_MS: u64 = 33;
+
+/// Context-gauge ease is "settled" once within this absolute ratio of the target.
+const CTX_EASE_EPS: f64 = 1e-4;
 
 // ── Theming ──────────────────────────────────────────────────────────────────
 // Every colour the cockpit draws lives in a `Theme`. The two visual axes the UI
@@ -471,6 +481,18 @@ struct UiState {
     /// Hit-test rects from the last draw — mouse reframes only.
     hits: HitAreas,
     last_draw: Instant,
+    /// Set when state changed and the next loop iteration should paint (even if no
+    /// animation is running). Cleared after a successful `terminal.draw`.
+    dirty: bool,
+    /// Cached wordmark spans for the current theme gradient endpoints.
+    wordmark: Option<WordmarkCache>,
+}
+
+/// Cached gradient wordmark: endpoints + prebuilt spans.
+struct WordmarkCache {
+    grad_a: (u8, u8, u8),
+    grad_b: (u8, u8, u8),
+    spans: Vec<Span<'static>>,
 }
 
 impl UiState {
@@ -518,7 +540,10 @@ impl UiState {
             stream_dirty: true,
             quit_confirm: false,
             hits: HitAreas::default(),
-            last_draw: Instant::now(),
+            // Backdate so the first paint is not rate-limited.
+            last_draw: Instant::now() - Duration::from_millis(FRAME_MS),
+            dirty: true,
+            wordmark: None,
         };
         s.refresh_phases();
         s.refresh_ledger();
@@ -535,8 +560,11 @@ impl UiState {
         let n_lines = stream_line_count(self);
         let max = n_lines.saturating_sub(self.stream_viewport_h as usize) as u16;
         let next = (i32::from(self.stream_scroll) + delta).clamp(0, i32::from(max)) as u16;
-        self.stream_scroll = next;
-        self.stream_follow = next >= max;
+        if next != self.stream_scroll || self.stream_follow != (next >= max) {
+            self.stream_scroll = next;
+            self.stream_follow = next >= max;
+            self.dirty = true;
+        }
     }
 
     /// Raise the Ember Sentinel title card for the intro. Called only from `run` (the
@@ -564,6 +592,7 @@ impl UiState {
                 target: FxTarget::Full,
                 fx: fx::coalesce((550, Interpolation::QuadOut)),
             });
+            self.dirty = true;
         }
     }
 
@@ -701,11 +730,48 @@ impl UiState {
 
     /// Ease the displayed context ratio toward the live target, framerate-independent
     /// (`tau` ≈ 0.18s ⇒ a snappy but smooth glide). Called once per frame from `ui`.
+    /// No-op once settled within [`CTX_EASE_EPS`] of the target.
     fn tick_context(&mut self, dt: FxDuration) {
         let target = ctx_ratio(self.ctx_used, self.effective_size());
+        if (self.ctx_shown - target).abs() <= CTX_EASE_EPS {
+            self.ctx_shown = target;
+            return;
+        }
         let k = 1.0 - (-dt.as_secs_f32() / 0.18).exp();
         self.ctx_shown += (target - self.ctx_shown) * f64::from(k);
         self.ctx_shown = self.ctx_shown.clamp(0.0, 1.0);
+    }
+
+    /// True while the context gauge is still gliding toward its target.
+    fn ctx_easing(&self) -> bool {
+        let target = ctx_ratio(self.ctx_used, self.effective_size());
+        (self.ctx_shown - target).abs() > CTX_EASE_EPS
+    }
+
+    /// True while something on screen still needs per-frame advances (splash, theme
+    /// cross-fade, tachyonfx anims, running-row pulse, or context-gauge ease).
+    fn needs_anim(&self) -> bool {
+        self.splash.is_some()
+            || self.theme_t < 1.0
+            || self.pulse.is_some()
+            || !self.anims.is_empty()
+            || self.ctx_easing()
+    }
+
+    /// Wordmark spans for `th`, rebuilt only when the gradient endpoints change.
+    fn wordmark_spans_cached(&mut self, th: &Theme) -> &[Span<'static>] {
+        let stale = self
+            .wordmark
+            .as_ref()
+            .is_none_or(|w| w.grad_a != th.grad_a || w.grad_b != th.grad_b);
+        if stale {
+            self.wordmark = Some(WordmarkCache {
+                grad_a: th.grad_a,
+                grad_b: th.grad_b,
+                spans: wordmark_spans(th, " yokai"),
+            });
+        }
+        &self.wordmark.as_ref().unwrap().spans
     }
 
     /// The palette to render this frame: the target theme once settled, else the
@@ -740,6 +806,7 @@ impl UiState {
         self.theme_idx = (self.theme_idx + 1) % THEMES.len();
         self.theme_t = 0.0;
         self.stream_dirty = true;
+        self.dirty = true;
         if self.pulse.is_some() {
             self.start_pulse();
         }
@@ -758,6 +825,7 @@ impl UiState {
     fn cycle_view(&mut self) {
         self.view = self.view.next();
         self.body_dissolve();
+        self.dirty = true;
     }
 
     /// Handle a mouse reframe. Returns `Some(true)` when the quit confirm should exit
@@ -788,6 +856,7 @@ impl UiState {
                                 return Some(true);
                             }
                             self.quit_confirm = false;
+                            self.dirty = true;
                             return Some(false);
                         }
                     }
@@ -989,6 +1058,7 @@ impl UiState {
                 self.push(Entry::System("complete — all phases ✅".to_string()));
             }
         }
+        self.dirty = true;
     }
 }
 
@@ -1466,7 +1536,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         .split(f.area());
 
     // ── Header: gradient wordmark + segmented status ──
-    let model = s.model.as_deref().unwrap_or("—");
+    let model = s.model.clone().unwrap_or_else(|| "—".into());
     let status_color = if s.done {
         th.done
     } else if s.status.starts_with("HALT") {
@@ -1476,17 +1546,21 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     } else {
         th.mute
     };
-    let mut hspans = wordmark_spans(&th, " yokai");
+    let agent = s.cfg.agent.clone();
+    let total_cost = s.total_cost;
+    let total_tokens = s.total_tokens;
+    let status = s.status.clone();
+    let mut hspans = s.wordmark_spans_cached(&th).to_vec();
     hspans.extend([
         Span::styled("  │ ", fg(th.rule)),
-        Span::styled(format!("{} · {model}", s.cfg.agent), fg(th.turn)),
+        Span::styled(format!("{agent} · {model}"), fg(th.turn)),
         Span::styled("  │ ", fg(th.rule)),
-        Span::styled(format!("${:.4}", s.total_cost), fg(th.seal)),
+        Span::styled(format!("${total_cost:.4}"), fg(th.seal)),
         Span::styled("  │ ", fg(th.rule)),
         // Σ = cumulative tokens spent this run (the gauge below shows *live* context).
-        Span::styled(format!("Σ {} tok", fmt_tokens(s.total_tokens)), fg(th.tool)),
+        Span::styled(format!("Σ {} tok", fmt_tokens(total_tokens)), fg(th.tool)),
         Span::styled("  │ ", fg(th.rule)),
-        Span::styled(s.status.clone(), bold(status_color)),
+        Span::styled(status, bold(status_color)),
     ]);
     f.render_widget(
         Paragraph::new(Line::from(hspans)).block(Block::bordered().border_style(fg(th.border))),
@@ -2140,6 +2214,94 @@ fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
     });
 }
 
+/// Apply one supervisor event, then drain any further events already queued so a
+/// burst of streamed text becomes a single dirty flag (redraw paced by FRAME_MS).
+fn drain_supervisor(
+    state: &mut UiState,
+    ev_rx: &mut Receiver<SupervisorEvent>,
+    first: SupervisorEvent,
+) {
+    state.apply_event(first);
+    while let Ok(ev) = ev_rx.try_recv() {
+        state.apply_event(ev);
+    }
+}
+
+/// Outcome of a key/mouse reframe.
+enum InputOutcome {
+    Quit,
+    Continue,
+}
+
+/// Handle one terminal input event. Sets `dirty` when the view changes.
+fn handle_input(
+    state: &mut UiState,
+    ctrl_tx: &UnboundedSender<Control>,
+    ev: Event,
+) -> InputOutcome {
+    match ev {
+        Event::Key(k) if k.kind == KeyEventKind::Press => {
+            // During the intro, any key but quit skips the sentinel to the cockpit.
+            if state.splash.is_some() && !matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) {
+                state.end_splash();
+                return InputOutcome::Continue;
+            }
+            // Quit popup owns the keyboard while open.
+            if state.quit_confirm {
+                match k.code {
+                    KeyCode::Char('y') | KeyCode::Char('Y') => {
+                        let _ = ctrl_tx.send(Control::Quit);
+                        return InputOutcome::Quit;
+                    }
+                    KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Char('q') => {
+                        state.quit_confirm = false;
+                        state.dirty = true;
+                    }
+                    _ => {}
+                }
+                return InputOutcome::Continue;
+            }
+            match k.code {
+                KeyCode::Char('q') | KeyCode::Esc => {
+                    state.quit_confirm = true;
+                    state.dirty = true;
+                }
+                KeyCode::Char('x') => {
+                    let _ = ctrl_tx.send(Control::Abort);
+                }
+                KeyCode::Char('w') => {
+                    state.cycle_view();
+                }
+                KeyCode::Char('t') => {
+                    if state.splash.is_some() {
+                        state.end_splash();
+                    }
+                    state.switch_theme();
+                }
+                KeyCode::Up => state.scroll_stream(-1),
+                KeyCode::Down => state.scroll_stream(1),
+                KeyCode::PageUp => {
+                    let page = i32::from(state.stream_viewport_h).max(1);
+                    state.scroll_stream(-page);
+                }
+                KeyCode::PageDown => {
+                    let page = i32::from(state.stream_viewport_h).max(1);
+                    state.scroll_stream(page);
+                }
+                _ => {}
+            }
+        }
+        Event::Mouse(m) => {
+            if let Some(true) = state.handle_mouse(m) {
+                let _ = ctrl_tx.send(Control::Quit);
+                return InputOutcome::Quit;
+            }
+        }
+        _ => {}
+    }
+    InputOutcome::Continue
+}
+
 pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
     // Resolve the hour *before* ratatui init / the input thread so OSC replies
     // don't race with key events (ADR-0011).
@@ -2163,88 +2325,68 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     let mut state = UiState::new(cfg);
     // Raise the Sentinel intro (live path only — never in headless/tests).
     state.arm_intro();
-    // ~30fps so effects animate smoothly even when no events arrive.
-    let mut tick = tokio::time::interval(Duration::from_millis(33));
+    // ~30fps only while something is animating or a coalesced stream burst is pending.
+    let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
+    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     let res: Result<()> = 'main: loop {
-        let now = Instant::now();
-        let dt: FxDuration = now.duration_since(state.last_draw).into();
-        state.last_draw = now;
-        if let Err(e) = terminal.draw(|f| ui(f, &mut state, dt)) {
-            break 'main Err(e.into());
+        // ── Draw when dirty or animating; rate-cap to FRAME_MS while coalescing ──
+        if state.dirty || state.needs_anim() {
+            let since = state.last_draw.elapsed();
+            if since < Duration::from_millis(FRAME_MS) {
+                // Too soon for another paint: wait out the remainder while draining
+                // streamed progress (and still accepting input for snappy keys).
+                let wait = Duration::from_millis(FRAME_MS) - since;
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    Some(ev) = ev_rx.recv() => {
+                        drain_supervisor(&mut state, &mut ev_rx, ev);
+                    }
+                    Some(ev) = input_rx.recv() => {
+                        if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
+                            break 'main Ok(());
+                        }
+                    }
+                }
+                while let Ok(ev) = ev_rx.try_recv() {
+                    state.apply_event(ev);
+                }
+            }
+
+            let now = Instant::now();
+            let dt: FxDuration = now.duration_since(state.last_draw).into();
+            state.last_draw = now;
+            state.dirty = false;
+            if let Err(e) = terminal.draw(|f| ui(f, &mut state, dt)) {
+                break 'main Err(e.into());
+            }
         }
-        tokio::select! {
-            _ = tick.tick() => {}
-            Some(ev) = ev_rx.recv() => state.apply_event(ev),
-            Some(ev) = input_rx.recv() => {
-                match ev {
-                    Event::Key(k) if k.kind == KeyEventKind::Press => {
-                        // During the intro, any key but quit skips the sentinel to the cockpit.
-                        if state.splash.is_some()
-                            && !matches!(k.code, KeyCode::Char('q') | KeyCode::Esc)
-                        {
-                            state.end_splash();
-                            continue;
-                        }
-                        // Quit popup owns the keyboard while open.
-                        if state.quit_confirm {
-                            match k.code {
-                                KeyCode::Char('y') | KeyCode::Char('Y') => {
-                                    let _ = ctrl_tx.send(Control::Quit);
-                                    break 'main Ok(());
-                                }
-                                KeyCode::Char('n')
-                                | KeyCode::Char('N')
-                                | KeyCode::Esc
-                                | KeyCode::Char('q') => {
-                                    state.quit_confirm = false;
-                                }
-                                _ => {}
-                            }
-                            continue;
-                        }
-                        match k.code {
-                            KeyCode::Char('q') | KeyCode::Esc => {
-                                state.quit_confirm = true;
-                            }
-                            KeyCode::Char('x') => {
-                                let _ = ctrl_tx.send(Control::Abort);
-                            }
-                            // Window switch: cycle the body view (cockpit ↔ sessions) and
-                            // dissolve the new view in. The next loop iteration redraws it.
-                            KeyCode::Char('w') => {
-                                state.cycle_view();
-                            }
-                            // Theme switch: cycle the palette; the whole frame cross-fades
-                            // smoothly toward the new theme (see `switch_theme`).
-                            KeyCode::Char('t') => {
-                                if state.splash.is_some() {
-                                    state.end_splash();
-                                }
-                                state.switch_theme();
-                            }
-                            KeyCode::Up => state.scroll_stream(-1),
-                            KeyCode::Down => state.scroll_stream(1),
-                            KeyCode::PageUp => {
-                                let page = i32::from(state.stream_viewport_h).max(1);
-                                state.scroll_stream(-page);
-                            }
-                            KeyCode::PageDown => {
-                                let page = i32::from(state.stream_viewport_h).max(1);
-                                state.scroll_stream(page);
-                            }
-                            _ => {}
-                        }
+
+        // ── Wait for the next wake reason ─────────────────────────────────────
+        if state.needs_anim() {
+            tokio::select! {
+                _ = tick.tick() => {
+                    // Pulse / fade / splash: next iteration redraws via needs_anim.
+                }
+                Some(ev) = ev_rx.recv() => {
+                    drain_supervisor(&mut state, &mut ev_rx, ev);
+                }
+                Some(ev) = input_rx.recv() => {
+                    if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
+                        break 'main Ok(());
                     }
-                    Event::Mouse(m) => {
-                        if let Some(should_quit) = state.handle_mouse(m) {
-                            if should_quit {
-                                let _ = ctrl_tx.send(Control::Quit);
-                                break 'main Ok(());
-                            }
-                        }
+                }
+            }
+        } else {
+            // Settled idle — no tick; park until supervisor or input arrives.
+            tokio::select! {
+                Some(ev) = ev_rx.recv() => {
+                    drain_supervisor(&mut state, &mut ev_rx, ev);
+                }
+                Some(ev) = input_rx.recv() => {
+                    if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
+                        break 'main Ok(());
                     }
-                    _ => {}
                 }
             }
         }
@@ -2800,6 +2942,41 @@ mod tests {
         assert!(light < 0.0, "light breath should darken, not wash out");
         // …and the light breath is gentler than the dark one.
         assert!(light.abs() < dark.abs());
+    }
+
+    #[test]
+    fn needs_anim_is_false_when_settled() {
+        let mut s = UiState::new(test_cfg());
+        // Drop the intro coalesce queued by `new` and leave theme/context settled.
+        s.anims.clear();
+        s.theme_t = 1.0;
+        s.ctx_shown = 0.0;
+        s.ctx_used = 0;
+        s.ctx_size = 0;
+        assert!(
+            !s.needs_anim(),
+            "settled idle must not request a frame tick"
+        );
+        s.start_pulse();
+        assert!(
+            s.needs_anim(),
+            "running-row pulse keeps the anim tick alive"
+        );
+        s.pulse = None;
+        s.theme_t = 0.0;
+        assert!(s.needs_anim(), "theme cross-fade needs frames");
+    }
+
+    #[test]
+    fn tick_context_snaps_when_within_epsilon() {
+        let mut s = UiState::new(test_cfg());
+        s.ctx_used = 50;
+        s.ctx_size = 100;
+        s.ctx_seen = true;
+        s.ctx_shown = 0.5 + CTX_EASE_EPS / 2.0;
+        s.tick_context(FxDuration::from_millis(16));
+        assert!((s.ctx_shown - 0.5).abs() < f64::EPSILON);
+        assert!(!s.ctx_easing());
     }
 
     #[test]
