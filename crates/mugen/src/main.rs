@@ -165,6 +165,11 @@ async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
     if probe {
         println!("running live auth probe (a tiny agent round-trip)…\n");
         checks.push(preflight::auth_probe(&cfg).await);
+        let tool_checks = preflight::toolchain_probe(&cfg).await;
+        if !tool_checks.is_empty() {
+            println!("probing sandbox toolchains…\n");
+            checks.extend(tool_checks);
+        }
     }
 
     for c in &checks {
@@ -190,6 +195,11 @@ async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
         println!(
             "  auth is not verified end-to-end — run `mugen doctor --probe` to confirm a real login"
         );
+        if cfg.sandbox.enabled && !cfg.sandbox.tools.is_empty() {
+            println!(
+                "  sandbox toolchains are not probed — `mugen doctor --probe` checks them in-VM"
+            );
+        }
     }
     Ok(())
 }

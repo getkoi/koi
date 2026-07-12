@@ -38,11 +38,11 @@ kits_dst="$share/kits"
 bin_dst="$share/bin"
 mkdir -p "$kits_dst" "$bin_dst"
 echo "▸ installing sandbox kits → ${kits_dst} …"
-for kit in yokai-claude yokai-cursor yokai-opencode; do
+for kit in yokai-claude yokai-cursor yokai-opencode yokai-toolchain-rust yokai-toolchain-node; do
   mkdir -p "$kits_dst/$kit"
   cp "$kits_src/$kit/spec.yaml" "$kits_dst/$kit/spec.yaml"
 done
-echo "✓ kits: $kits_dst/{yokai-claude,yokai-cursor,yokai-opencode}"
+echo "✓ kits: $kits_dst/{yokai-claude,yokai-cursor,yokai-opencode,yokai-toolchain-rust,yokai-toolchain-node}"
 
 # Linux ELF copies used by the host launcher (`sbx cp` into the VM).
 # On macOS this uses Docker (same daemon `sbx` needs) — no manual cross-linker.

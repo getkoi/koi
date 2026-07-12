@@ -47,7 +47,7 @@ use ratatui::{
     crossterm::{
         event::{
             self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind,
-            MouseButton, MouseEvent, MouseEventKind,
+            KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
         },
         execute,
     },
@@ -121,6 +121,8 @@ struct Theme {
     mute: Color,   // notices / model / secondary text
     rule: Color,   // banner rules, dim fills, the unfilled gauge track
     border: Color, // panel borders
+    /// Full-row selection wash (heat-tinted charcoal / day-charcoal).
+    select: Color,
     // ── the context gauge degrade (green → amber → red as it fills) ──
     gauge_lo: (u8, u8, u8),
     gauge_mid: (u8, u8, u8),
@@ -153,9 +155,10 @@ const EMBER: Theme = Theme {
     done: Color::Rgb(79, 214, 166),
     halt: Color::Rgb(248, 113, 113),
     driver: Color::Rgb(90, 93, 100), // ash
-    mute: Color::Rgb(163, 169, 178), // fog
+    mute: Color::Rgb(180, 185, 194), // fog+, readable secondary
     rule: Color::Rgb(61, 64, 70),    // steel
     border: Color::Rgb(61, 64, 70),
+    select: Color::Rgb(42, 30, 28), // charcoal + ember tint
     gauge_lo: (79, 214, 166),
     gauge_mid: (233, 180, 76),
     gauge_hi: (248, 113, 113),
@@ -183,9 +186,10 @@ const IRIS: Theme = Theme {
     done: Color::Rgb(31, 157, 110),
     halt: Color::Rgb(185, 40, 40),
     driver: Color::Rgb(122, 119, 133),
-    mute: Color::Rgb(92, 89, 104),   // day-fog
+    mute: Color::Rgb(80, 77, 92),    // day-fog+, stronger ink
     rule: Color::Rgb(196, 193, 206), // day-steel
     border: Color::Rgb(196, 193, 206),
+    select: Color::Rgb(228, 224, 242), // day-charcoal + iris tint
     gauge_lo: (31, 157, 110),
     gauge_mid: (200, 130, 20),
     gauge_hi: (185, 40, 40),
@@ -301,6 +305,7 @@ fn lerp_theme(from: &Theme, to: &Theme, t: f32) -> Theme {
         mute: c(from.mute, to.mute),
         rule: c(from.rule, to.rule),
         border: c(from.border, to.border),
+        select: c(from.select, to.select),
         gauge_lo: r(from.gauge_lo, to.gauge_lo),
         gauge_mid: r(from.gauge_mid, to.gauge_mid),
         gauge_hi: r(from.gauge_hi, to.gauge_hi),
@@ -926,8 +931,26 @@ impl UiState {
     }
 
     fn deliverable_scroll_patch(&mut self, delta: i32) {
-        let vh = self.hits.deliverable_patch.map(|r| r.height).unwrap_or(20);
+        // Hit area is the full bordered pane; content viewport is inner (minus borders).
+        let vh = self
+            .hits
+            .deliverable_patch
+            .map(|r| r.height.saturating_sub(2))
+            .unwrap_or(20)
+            .max(1);
         self.deliverable.scroll_patch(delta, vh);
+        self.deliverable.focus = DeliverableFocus::Patch;
+        self.dirty = true;
+    }
+
+    fn deliverable_scroll_patch_x(&mut self, delta: i32) {
+        let vw = self
+            .hits
+            .deliverable_patch
+            .map(|r| r.width.saturating_sub(2))
+            .unwrap_or(40)
+            .max(1);
+        self.deliverable.scroll_patch_x(delta, vw);
         self.deliverable.focus = DeliverableFocus::Patch;
         self.dirty = true;
     }
@@ -1038,9 +1061,20 @@ impl UiState {
             MouseEventKind::ScrollUp => {
                 if self.hits.stream.is_some_and(contains) {
                     self.scroll_stream(-3);
-                } else if self.hits.deliverable_patch.is_some_and(contains) {
-                    self.deliverable_scroll_patch(-3);
-                } else if self.hits.deliverable_tree.is_some_and(contains) {
+                } else if self.hits.deliverable_patch.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Patch
+                        && !self.hits.deliverable_tree.is_some_and(contains))
+                {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.deliverable_scroll_patch_x(-4);
+                    } else {
+                        self.deliverable_scroll_patch(-3);
+                    }
+                } else if self.hits.deliverable_tree.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Tree)
+                {
                     self.deliverable_move(-1);
                 }
                 Some(false)
@@ -1048,10 +1082,39 @@ impl UiState {
             MouseEventKind::ScrollDown => {
                 if self.hits.stream.is_some_and(contains) {
                     self.scroll_stream(3);
-                } else if self.hits.deliverable_patch.is_some_and(contains) {
-                    self.deliverable_scroll_patch(3);
-                } else if self.hits.deliverable_tree.is_some_and(contains) {
+                } else if self.hits.deliverable_patch.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Patch
+                        && !self.hits.deliverable_tree.is_some_and(contains))
+                {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.deliverable_scroll_patch_x(4);
+                    } else {
+                        self.deliverable_scroll_patch(3);
+                    }
+                } else if self.hits.deliverable_tree.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Tree)
+                {
                     self.deliverable_move(1);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollLeft => {
+                if self.view == View::Deliverable
+                    && (self.hits.deliverable_patch.is_some_and(contains)
+                        || self.deliverable.focus == DeliverableFocus::Patch)
+                {
+                    self.deliverable_scroll_patch_x(-4);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollRight => {
+                if self.view == View::Deliverable
+                    && (self.hits.deliverable_patch.is_some_and(contains)
+                        || self.deliverable.focus == DeliverableFocus::Patch)
+                {
+                    self.deliverable_scroll_patch_x(4);
                 }
                 Some(false)
             }
@@ -1275,6 +1338,31 @@ fn fg(c: Color) -> Style {
 }
 fn bold(c: Color) -> Style {
     Style::default().fg(c).add_modifier(Modifier::BOLD)
+}
+
+/// Full-row selection chrome: heat-tinted background + bold foreground.
+fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
+    Style::default()
+        .fg(fg_color)
+        .bg(th.select)
+        .add_modifier(Modifier::BOLD)
+}
+
+/// Header chip for where the supervisor is running (host vs sandbox instance).
+fn execution_locus_label(inner: bool, sandbox_name: &str) -> String {
+    if inner {
+        format!("▣ sbx {sandbox_name}")
+    } else {
+        "host".into()
+    }
+}
+
+/// Soft add/del washes for quiet pretty diffs (ember/iris tinted charcoal).
+fn highlight_add_del_bg(th: &Theme) -> (Color, Color) {
+    match th.name {
+        "iris" => (Color::Rgb(220, 236, 228), Color::Rgb(240, 220, 220)),
+        _ => (Color::Rgb(22, 36, 28), Color::Rgb(42, 22, 22)),
+    }
 }
 
 /// Compact token count: `18.0k`, `950`, `1.2M`.
@@ -1717,16 +1805,21 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let total_cost = s.total_cost;
     let total_tokens = s.total_tokens;
     let status = s.status.clone();
+    let inner = crate::sandbox::is_inner();
+    let locus = execution_locus_label(inner, &crate::sandbox::resolved_sandbox_name(&s.cfg));
+    let locus_color = if inner { th.turn } else { th.mute };
     let mut hspans = s.wordmark_spans_cached(&th).to_vec();
     hspans.extend([
-        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(" │ ", fg(th.rule)),
         Span::styled(format!("{agent} · {model}"), fg(th.turn)),
-        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(" │ ", fg(th.rule)),
+        Span::styled(locus, bold(locus_color)),
+        Span::styled(" │ ", fg(th.rule)),
         Span::styled(format!("${total_cost:.4}"), fg(th.seal)),
-        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(" │ ", fg(th.rule)),
         // Σ = cumulative tokens spent this run (the gauge below shows *live* context).
         Span::styled(format!("Σ {} tok", fmt_tokens(total_tokens)), fg(th.tool)),
-        Span::styled("  │ ", fg(th.rule)),
+        Span::styled(" │ ", fg(th.rule)),
         Span::styled(status, bold(status_color)),
     ]);
     f.render_widget(
@@ -1801,12 +1894,14 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         fspans.extend([
             Span::styled("↑↓", bold(th.turn)),
             Span::styled(" select  ", fg(th.mute)),
+            Span::styled("←→", bold(th.turn)),
+            Span::styled(" patch  ", fg(th.mute)),
             Span::styled("Tab", bold(th.turn)),
             Span::styled(" pane  ", fg(th.mute)),
             Span::styled("click", bold(th.turn)),
             Span::styled(" tree  ", fg(th.mute)),
             Span::styled("wheel", bold(th.turn)),
-            Span::styled(" patch  ", fg(th.mute)),
+            Span::styled(" · shift-wheel  ", fg(th.mute)),
         ]);
     }
     if !s.done {
@@ -1963,14 +2058,14 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
         .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
         .split(body[0]);
 
-    // Phases — the running row in the theme's run colour (the pulse filters on it).
+    // Phases — the running row gets full-row heat selection chrome.
     let items: Vec<ListItem> = s
         .phases
         .iter()
         .map(|p| {
             let running = s.running.as_deref() == Some(p.id.as_str());
             let body_style = if running {
-                bold(th.run)
+                selected_row_style(th, th.run)
             } else if p.status == PhaseStatus::Done {
                 fg(th.done)
             } else {
@@ -2131,11 +2226,17 @@ fn session_line(
     used: Option<u64>,
     size: Option<u64>,
     bar_w: usize,
+    selected: bool,
 ) -> Line<'static> {
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        fg(th.agent)
+    };
     let mut spans = vec![
         Span::styled(format!("{mark} "), bold(mark_color)),
         Span::styled(format!("{when:>9}  "), fg(th.driver)),
-        Span::styled(format!("{label}  "), fg(th.agent)),
+        Span::styled(format!("{label}  "), label_style),
     ];
     spans.extend(ctx_bar_spans(th, used, size, bar_w));
     Line::from(spans)
@@ -2144,6 +2245,7 @@ fn session_line(
 /// A phase header in the grouped sessions view: outcome · age · "P1 — Title" ·
 /// session count · rolled-up cost. It carries no bar — per-session occupancy lives
 /// on the rows nested beneath it, the only place `used`/`size` pair coherently.
+#[allow(clippy::too_many_arguments)]
 fn phase_header_line(
     th: &Theme,
     mark: &str,
@@ -2152,16 +2254,22 @@ fn phase_header_line(
     label: &str,
     n: usize,
     cost: f64,
+    selected: bool,
 ) -> Line<'static> {
     let sess = if n == 1 {
         "1 session".to_string()
     } else {
         format!("{n} sessions")
     };
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        bold(th.agent)
+    };
     Line::from(vec![
         Span::styled(format!("{mark} "), bold(mark_color)),
         Span::styled(format!("{when:>9}  "), fg(th.driver)),
-        Span::styled(format!("{label}  "), bold(th.agent)),
+        Span::styled(format!("{label}  "), label_style),
         Span::styled(format!("· {sess}"), fg(th.mute)),
         Span::styled(format!(" · ${cost:.4}"), fg(th.driver)),
     ])
@@ -2180,11 +2288,17 @@ fn turn_line(
     used: Option<u64>,
     size: Option<u64>,
     bar_w: usize,
+    selected: bool,
 ) -> Line<'static> {
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        fg(th.agent)
+    };
     let mut spans = vec![
         Span::styled(format!("    {mark} "), fg(mark_color)),
         // Trailing space in the field guarantees a gap even when a label fills it.
-        Span::styled(format!("{label:<23} "), fg(th.agent)),
+        Span::styled(format!("{label:<23} "), label_style),
         Span::styled(format!("{model:<14} "), fg(th.mute)),
     ];
     spans.extend(ctx_bar_spans(th, used, size, bar_w));
@@ -2215,6 +2329,7 @@ fn live_turn_label(s: &UiState) -> String {
 /// turn completes, capped by the in-flight `● … (running)` row. An `oni`-flow
 /// phase (one turn) collapses to a single row. `[w]` toggles it with the cockpit.
 fn highlight_palette(th: &Theme) -> HighlightPalette {
+    let (add_bg, del_bg) = highlight_add_del_bg(th);
     HighlightPalette {
         text: th.agent,
         mute: th.mute,
@@ -2227,6 +2342,8 @@ fn highlight_palette(th: &Theme) -> HighlightPalette {
         number: th.tool,
         function: th.file,
         typ: th.tengu,
+        add_bg,
+        del_bg,
     }
 }
 
@@ -2267,7 +2384,7 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
                     };
                     let text = format!("{marker}{mark} {} · {title}", r.phase);
                     let style = if selected {
-                        bold(th.agent)
+                        selected_row_style(th, th.agent)
                     } else {
                         fg(th.agent)
                     };
@@ -2280,7 +2397,7 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
                     let c = &commits[*ci];
                     let text = format!("{marker}  {} {}", short_sha(&c.sha), c.subject);
                     let style = if selected {
-                        bold(th.build)
+                        selected_row_style(th, th.build)
                     } else {
                         fg(th.mute)
                     };
@@ -2296,7 +2413,11 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
                         _ => String::new(),
                     };
                     let text = format!("{marker}    {} {}{stats}", file.status, file.path);
-                    let style = if selected { bold(th.file) } else { fg(th.file) };
+                    let style = if selected {
+                        selected_row_style(th, th.file)
+                    } else {
+                        fg(th.file)
+                    };
                     Line::from(Span::styled(text, style))
                 }
             };
@@ -2375,6 +2496,8 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
         LoadState::Err(e) => vec![Line::from(Span::styled(e.clone(), fg(th.fail)))],
         LoadState::Ready(lines) => lines.clone(),
     };
+    let n_patch = patch_lines.len();
+    let max_w = crate::highlight::max_line_width(&patch_lines);
     let patch_title = s
         .deliverable
         .patch_raw
@@ -2386,14 +2509,54 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
         .border_style(fg(patch_border));
     let patch_inner = patch_block.inner(cols[1]);
     // Clamp scroll to the live viewport so wheel/keys never overshoot.
-    s.deliverable.scroll_patch(0, patch_inner.height.max(1));
+    s.deliverable
+        .scroll_patch(0, patch_inner.height.max(1));
+    s.deliverable
+        .scroll_patch_x(0, patch_inner.width.max(1));
+    let scroll_y = s.deliverable.patch_scroll;
+    let scroll_x = s.deliverable.patch_scroll_x;
     f.render_widget(
         Paragraph::new(patch_lines)
             .block(patch_block)
-            .scroll((s.deliverable.patch_scroll, 0)),
+            .scroll((scroll_y, scroll_x)),
         cols[1],
     );
-    s.hits.deliverable_patch = Some(patch_inner);
+    // Vertical scrollbar (right edge).
+    let max_v = n_patch.saturating_sub(patch_inner.height as usize);
+    if max_v > 0 {
+        let mut sb_state = ScrollbarState::new(n_patch)
+            .position(scroll_y as usize)
+            .viewport_content_length(patch_inner.height as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓"))
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            patch_inner,
+            &mut sb_state,
+        );
+    }
+    // Horizontal scrollbar (bottom edge) — thin single-line track, not DOUBLE blocks.
+    let max_h = max_w.saturating_sub(patch_inner.width as usize);
+    if max_h > 0 {
+        let mut sb_state = ScrollbarState::new(max_w)
+            .position(scroll_x as usize)
+            .viewport_content_length(patch_inner.width as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
+                .begin_symbol(None)
+                .end_symbol(None)
+                .track_symbol(Some("─"))
+                .thumb_symbol("━")
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            patch_inner,
+            &mut sb_state,
+        );
+    }
+    // Full pane (incl. border) so wheel/click match what the user sees.
+    s.hits.deliverable_patch = Some(cols[1]);
 }
 
 fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
@@ -2481,6 +2644,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 r.tokens,
                 r.context_size,
                 BAR_W,
+                is_running,
             ));
             continue;
         }
@@ -2496,6 +2660,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             &phase_label(id),
             n_sessions,
             cost,
+            is_running,
         ));
         for r in &recs {
             let m = r.model.as_deref().map(short_model).unwrap_or_default();
@@ -2519,6 +2684,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 r.tokens,
                 r.context_size,
                 BAR_W,
+                false,
             ));
         }
         if is_running {
@@ -2539,6 +2705,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 used,
                 size,
                 BAR_W,
+                true,
             ));
         }
     }
@@ -2685,6 +2852,20 @@ fn handle_input(
                         }
                     } else {
                         state.scroll_stream(1);
+                    }
+                }
+                KeyCode::Left => {
+                    if state.view == View::Deliverable
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable_scroll_patch_x(-4);
+                    }
+                }
+                KeyCode::Right => {
+                    if state.view == View::Deliverable
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable_scroll_patch_x(4);
                     }
                 }
                 KeyCode::PageUp => {
@@ -3150,6 +3331,24 @@ mod tests {
         assert!(
             frame.contains("deliverable") || frame.contains("proving"),
             "deliverable chrome missing\n{frame}"
+        );
+    }
+
+    #[test]
+    fn execution_locus_label_host_vs_sandbox() {
+        assert_eq!(execution_locus_label(false, "yokai-mugen"), "host");
+        assert_eq!(
+            execution_locus_label(true, "yokai-mugen"),
+            "▣ sbx yokai-mugen"
+        );
+    }
+
+    #[test]
+    fn header_shows_host_locus_by_default() {
+        let frame = render(100, 24, |_| {});
+        assert!(
+            frame.contains("host"),
+            "header should show host when not inner\n{frame}"
         );
     }
 

@@ -18,6 +18,7 @@ pub mod sandbox;
 pub mod sessions;
 pub mod supervisor;
 pub mod tengu_flow;
+pub mod toolchain;
 pub mod tui;
 pub mod vcs;
 pub mod worklog;

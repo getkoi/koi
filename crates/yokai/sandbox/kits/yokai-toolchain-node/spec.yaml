@@ -1,0 +1,37 @@
+schemaVersion: "1"
+kind: mixin
+name: yokai-toolchain-node
+displayName: Yokai toolchain — Node.js
+description: >
+  Provisions fnm (Fast Node Manager) inside a Yokai Docker Sandbox (ADR-0021).
+  Stack with an agent kit; pin the Node major/version via sandbox.tools.
+
+network:
+  allowedDomains:
+    - "fnm.vercel.app:443"
+    - "github.com:443"
+    - "objects.githubusercontent.com:443"
+    - "nodejs.org:443"
+    - "registry.npmjs.org:443"
+
+commands:
+  install:
+    - command: "mkdir -p /home/agent/.local/share/mugen/kits /home/agent/.local/bin /home/agent/.local/share/fnm"
+      user: "1000"
+      description: Ensure mugen marker + fnm dirs
+    - command: "bash -c 'curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir /home/agent/.local/share/fnm --skip-shell'"
+      user: "1000"
+      description: Install fnm (version pin selects Node)
+    - command: |
+        bash <<'SCRIPT'
+        touch /etc/sandbox-persistent.sh
+        if ! grep -q 'fnm env' /etc/sandbox-persistent.sh; then
+          cat >> /etc/sandbox-persistent.sh <<'EOF'
+        export PATH="$HOME/.local/share/fnm:$PATH"
+        eval "$(fnm env)"
+        EOF
+        fi
+        SCRIPT
+      description: Persist fnm on PATH across sbx exec
+    - command: "bash -c 'touch /home/agent/.local/share/mugen/kits/yokai-toolchain-node; chown -R 1000:1000 /home/agent/.local/share/mugen /home/agent/.local/share/fnm 2>/dev/null || true'"
+      description: Stamp toolchain kit as installed

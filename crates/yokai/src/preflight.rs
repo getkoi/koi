@@ -210,6 +210,16 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
             Err(e) => checks.push(Check::fail("sandbox kit", e.to_string())),
         }
 
+        for pin in &cfg.sandbox.tools {
+            match crate::sandbox::resolve_kit_named(&pin.kit_name()) {
+                Ok(kit) => checks.push(Check::ok(
+                    format!("toolchain {}", pin.id),
+                    format!("{} ({})", pin.as_spec(), kit.display()),
+                )),
+                Err(e) => checks.push(Check::fail(format!("toolchain {}", pin.id), e.to_string())),
+            }
+        }
+
         let yokai_linux = crate::sandbox::linux_artifact_path("yokai");
         if yokai_linux.is_file() {
             checks.push(Check::ok("linux yokai", yokai_linux.display().to_string()));
@@ -225,6 +235,67 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         }
     }
 
+    checks
+}
+
+/// In-VM toolchain probes for `mugen doctor --probe` (ADR-0021). Empty when sandbox
+/// is off or this process is already inner.
+pub async fn toolchain_probe(cfg: &RunConfig) -> Vec<Check> {
+    if !cfg.sandbox.enabled || crate::sandbox::is_inner() || cfg.sandbox.tools.is_empty() {
+        return Vec::new();
+    }
+    // `sbx` is sync; keep probes sequential off the async runtime.
+    tokio::task::spawn_blocking({
+        let cfg = cfg.clone();
+        move || toolchain_probe_sync(&cfg)
+    })
+    .await
+    .unwrap_or_else(|e| {
+        vec![Check::fail(
+            "toolchain probe",
+            format!("probe task failed: {e}"),
+        )]
+    })
+}
+
+fn toolchain_probe_sync(cfg: &RunConfig) -> Vec<Check> {
+    let mut checks = Vec::new();
+    let name = crate::sandbox::resolved_sandbox_name(cfg);
+    match crate::sandbox::sandbox_is_present(&name) {
+        Ok(false) => {
+            checks.push(Check::warn(
+                "toolchain probe",
+                format!(
+                    "sandbox `{name}` not created yet — run `yokai` once to provision toolchains"
+                ),
+            ));
+            return checks;
+        }
+        Err(e) => {
+            checks.push(Check::fail("toolchain probe", e.to_string()));
+            return checks;
+        }
+        Ok(true) => {}
+    }
+
+    for pin in &cfg.sandbox.tools {
+        let label = format!("probe {}", pin.as_spec());
+        match crate::toolchain::probe_shell_command(pin) {
+            Ok(script) => match crate::sandbox::exec_bash_capture(&name, &script) {
+                Ok(out) => {
+                    let detail = out.lines().next().unwrap_or("ok").to_string();
+                    checks.push(Check::ok(label, detail));
+                }
+                Err(e) => checks.push(Check::fail(
+                    label,
+                    format!(
+                        "{e} — fix sandbox.tools or recreate the sandbox; extras → .mugen/sandbox-setup.sh"
+                    ),
+                )),
+            },
+            Err(e) => checks.push(Check::fail(label, e.to_string())),
+        }
+    }
     checks
 }
 

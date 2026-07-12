@@ -57,6 +57,8 @@ pub struct DeliverableState {
     pub cursor: usize,
     pub tree_scroll: u16,
     pub patch_scroll: u16,
+    /// Horizontal offset into the patch pane (long lines).
+    pub patch_scroll_x: u16,
     pub gen: u64,
     pub commits: LoadState<Vec<CommitInfo>>,
     pub files: LoadState<Vec<FileChange>>,
@@ -77,6 +79,7 @@ impl Default for DeliverableState {
             cursor: 0,
             tree_scroll: 0,
             patch_scroll: 0,
+            patch_scroll_x: 0,
             gen: 0,
             commits: LoadState::Idle,
             files: LoadState::Idle,
@@ -199,6 +202,7 @@ impl DeliverableState {
         self.patch = LoadState::Idle;
         self.patch_raw = None;
         self.patch_scroll = 0;
+        self.patch_scroll_x = 0;
         self.request_commits(&proving[idx], repo, pal);
     }
 
@@ -222,6 +226,7 @@ impl DeliverableState {
         self.patch = LoadState::Idle;
         self.patch_raw = None;
         self.patch_scroll = 0;
+        self.patch_scroll_x = 0;
         self.request_files(sha, repo, pal);
         let _ = proving;
     }
@@ -247,6 +252,7 @@ impl DeliverableState {
         let sha = commit.sha.clone();
         self.selected_file = Some(idx);
         self.patch_scroll = 0;
+        self.patch_scroll_x = 0;
         self.request_patch(sha, path, repo, pal);
     }
 
@@ -433,6 +439,19 @@ impl DeliverableState {
         let max = n.saturating_sub(i32::from(viewport_h).max(1)).max(0);
         let next = (self.patch_scroll as i32 + delta).clamp(0, max) as u16;
         self.patch_scroll = next;
+    }
+
+    /// Scroll the patch horizontally by `delta` columns, clamped to content vs viewport width.
+    pub fn scroll_patch_x(&mut self, delta: i32, viewport_w: u16) {
+        let max_w = match &self.patch {
+            LoadState::Ready(lines) => highlight::max_line_width(lines) as i32,
+            _ => 0,
+        };
+        let max = max_w
+            .saturating_sub(i32::from(viewport_w).max(1))
+            .max(0);
+        let next = (self.patch_scroll_x as i32 + delta).clamp(0, max) as u16;
+        self.patch_scroll_x = next;
     }
 
     pub fn toggle_focus(&mut self) {

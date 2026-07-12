@@ -55,13 +55,16 @@ pub struct RunConfig {
     pub sandbox: SandboxConfig,
 }
 
-/// Resolved sandbox settings (ADR-0020). `enabled` defaults off; `name` is derived
-/// from the repo basename when unset in the file.
+/// Resolved sandbox settings (ADR-0020 / ADR-0021). `enabled` defaults off; `name` is
+/// derived from the repo basename when unset in the file. `tools` are always-pinned
+/// toolchain entries (`rust@stable`).
 #[derive(Debug, Clone, Default)]
 pub struct SandboxConfig {
     pub enabled: bool,
     /// Explicit sandbox name from config; `None` ⇒ derive `yokai-<repo-basename>`.
     pub name: Option<String>,
+    /// Declared toolchains to ensure inside the sandbox (ADR-0021).
+    pub tools: Vec<crate::toolchain::ToolPin>,
 }
 
 /// The Sentinel's two hours — Ember (night, orange heat) and Iris (day, violet heat).
@@ -214,12 +217,14 @@ pub struct ProjectConfig {
     pub sandbox: Option<SandboxFileConfig>,
 }
 
-/// The `sandbox:` block in `config.yml` (ADR-0020).
+/// The `sandbox:` block in `config.yml` (ADR-0020 / ADR-0021).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SandboxFileConfig {
     pub enabled: Option<bool>,
     pub name: Option<String>,
+    /// Always-pinned `@` strings, e.g. `rust@stable`, `node@22`.
+    pub tools: Option<Vec<String>>,
 }
 
 /// The `recovery:` block in `config.yml` (ADR-0010) — every field optional, falling
@@ -323,9 +328,11 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         max_grants: rf.max_grants.unwrap_or(rd.max_grants),
     };
     let sf = proj.sandbox.unwrap_or_default();
+    let tools = crate::toolchain::parse_tool_pins(sf.tools.as_deref().unwrap_or(&[]))?;
     let sandbox = SandboxConfig {
         enabled: sf.enabled.unwrap_or(false),
         name: sf.name.filter(|n| !n.is_empty()),
+        tools,
     };
     Ok(RunConfig {
         repo: cli.repo,
@@ -451,11 +458,38 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_tools_parse_and_resolve() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "sandbox:\n  enabled: true\n  tools:\n    - rust@stable\n    - node@22\n",
+        )
+        .unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert!(cfg.sandbox.enabled);
+        assert_eq!(cfg.sandbox.tools.len(), 2);
+        assert_eq!(cfg.sandbox.tools[0].as_spec(), "rust@stable");
+        assert_eq!(cfg.sandbox.tools[1].as_spec(), "node@22");
+    }
+
+    #[test]
+    fn sandbox_tools_reject_unpinned() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "sandbox:\n  enabled: true\n  tools:\n    - rust\n",
+        )
+        .unwrap();
+        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
+    }
+
+    #[test]
     fn sandbox_defaults_disabled_when_absent() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(!cfg.sandbox.enabled);
         assert!(cfg.sandbox.name.is_none());
+        assert!(cfg.sandbox.tools.is_empty());
     }
 
     #[test]

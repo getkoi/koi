@@ -122,24 +122,48 @@ _Avoid_: workspace, project dir
 
 **Config file**:
 The driver's per-project settings inside the working folder: `config.yml` (agent, model, effort, flow,
-permission, sandbox) and — only when flow is tengu — `tengu.yml` (the safe tengu tuning: max_iters, judge,
-judge_model, guides). Written by `mugen init`, read by `yokai`/`mugen doctor`. Driver-owned: the skill never reads
-them, and `consolidate` removes them with the rest of `.mugen/`. Per-run choices (`--once`, `--headless`,
-`--guarded`, `--host`) are deliberately *not* here — they stay launch flags.
+permission, sandbox including toolchains) and — only when flow is tengu — `tengu.yml` (the safe tengu
+tuning: max_iters, judge, judge_model, guides). Written by `mugen init`, read by `yokai`/`mugen doctor`.
+Driver-owned: the skill never reads them, and `consolidate` removes them with the rest of `.mugen/`.
+Per-run choices (`--once`, `--headless`, `--guarded`, `--host`) are deliberately *not* here — they stay
+launch flags.
 _Avoid_: settings, rc-file, preferences
 
 **Sandbox mode**:
 When `config.yml` has `sandbox.enabled: true`, bare `yokai` runs the supervisor **inside** a Docker
-Sandbox (co-located with the agent) rather than on the host (ADR-0020). Direct workspace mount; kit
-derived from the configured agent. Distinct from the **Connector** (ACP port) and the **Agent** (coding
-tool) — the sandbox is where both run.
+Sandbox (co-located with the agent) rather than on the host (ADR-0020, ADR-0021). Direct workspace
+mount; **agent kit** from the configured agent, plus declared **toolchains**. Distinct from the
+**Connector** (ACP port) and the **Agent** (coding tool) — the sandbox is where both run.
 _Avoid_: container mode, docker mode, isolation (say sandbox mode)
 
 **Sandbox launcher**:
-The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox, copies Linux
-binaries in, and `sbx exec`s the inner supervisor (`YOKAI_SANDBOX_INNER=1`). Not a second product —
-same binary, two roles. Escape hatch: `yokai --host`.
+The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox (stacked kits,
+toolchain pins, optional setup script), copies Linux binaries in, and `sbx exec`s the inner
+supervisor (`YOKAI_SANDBOX_INNER=1`). Not a second product — same binary, two roles. Escape hatch:
+`yokai --host`.
 _Avoid_: wrapper, proxy, outer yokai (say sandbox launcher)
+
+**Sandbox name**:
+The Docker Sandbox instance id passed to `sbx --name` (and shown by `sbx ls`). Optional
+`sandbox.name` in the config file; default `yokai-<repo-basename>`. Distinct from kit names and
+Docker image tags.
+_Avoid_: kit name, container id, image, sandbox id (say sandbox name)
+
+**Toolchain**:
+A named catalog capability the project needs inside the sandbox so the gate and agent can run (e.g.
+`rust`, `node`). Declared in `config.yml` as always-pinned `@` strings under `sandbox.tools`
+(ADR-0021).
+_Avoid_: technology, language pack, runtime (say toolchain)
+
+**Toolchain kit**:
+A Docker Sandbox mixin kit that provisions one **toolchain** (`yokai-toolchain-<id>`). Stacked with
+the **agent kit** (`yokai-<agent>`); language-agnostic agent kits stay separate.
+_Avoid_: language pack, tool kit (say toolchain kit)
+
+**Sandbox setup script**:
+Optional project escape hatch at `.mugen/sandbox-setup.sh` for in-VM setup outside the toolchain
+catalog. The launcher runs it once per sandbox after toolchain pins (ADR-0021).
+_Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Worklog**:
 The living `WORKLOG.md` inside the working folder: the ordered phase list with status markers and

@@ -1,5 +1,5 @@
-//! Docker Sandbox launcher (ADR-0020) — host thin path that ensures a sandbox and
-//! `sbx exec`s the inner supervisor.
+//! Docker Sandbox launcher (ADR-0020 / ADR-0021) — host thin path that ensures a
+//! sandbox (agent kit + toolchain kits + pins) and `sbx exec`s the inner supervisor.
 
 use anyhow::{bail, Context, Result};
 use std::io::IsTerminal;
@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::config::RunConfig;
+use crate::toolchain::{
+    self, ToolPin, IN_VM_KIT_STAMP_DIR, IN_VM_MUGEN_DIR, IN_VM_SETUP_MARKER,
+    IN_VM_TOOLCHAINS_MARKER, SETUP_SCRIPT_NAME,
+};
 
 /// Env var set on `sbx exec` so the inner `yokai` does not re-enter the launcher.
 pub const INNER_ENV: &str = "YOKAI_SANDBOX_INNER";
@@ -101,26 +105,29 @@ pub fn kit_dir_for_agent(agent: &str) -> PathBuf {
     kit_root().join(kit_name_for_agent(agent))
 }
 
-/// Resolve a kit directory: installed share path, else repo-relative for local dev.
-pub fn resolve_kit_dir(agent: &str) -> Result<PathBuf> {
-    let installed = kit_dir_for_agent(agent);
+/// Resolve a kit directory by share name (`yokai-claude`, `yokai-toolchain-rust`, …).
+pub fn resolve_kit_named(kit_name: &str) -> Result<PathBuf> {
+    let installed = kit_root().join(kit_name);
     if installed.join("spec.yaml").is_file() {
         return Ok(installed);
     }
-    // Dev fallback: crates/yokai/sandbox/kits/yokai-<agent> relative to CARGO_MANIFEST_DIR
-    // is only available in tests; at runtime walk up from cwd looking for the kit tree.
-    if let Some(found) = find_repo_kit(agent) {
+    if let Some(found) = find_repo_kit_named(kit_name) {
         return Ok(found);
     }
     bail!(
-        "sandbox kit not found for agent `{agent}` — expected {}/spec.yaml \
+        "sandbox kit not found `{kit_name}` — expected {}/spec.yaml \
          (run ./install.sh to install kits to ~/.local/share/mugen/kits/)",
         installed.display()
     )
 }
 
-fn find_repo_kit(agent: &str) -> Option<PathBuf> {
-    let rel = PathBuf::from("crates/yokai/sandbox/kits").join(kit_name_for_agent(agent));
+/// Resolve a kit directory: installed share path, else repo-relative for local dev.
+pub fn resolve_kit_dir(agent: &str) -> Result<PathBuf> {
+    resolve_kit_named(&kit_name_for_agent(agent))
+}
+
+fn find_repo_kit_named(kit_name: &str) -> Option<PathBuf> {
+    let rel = PathBuf::from("crates/yokai/sandbox/kits").join(kit_name);
     let mut dir = std::env::current_dir().ok()?;
     for _ in 0..8 {
         let candidate = dir.join(&rel);
@@ -244,22 +251,25 @@ fn ensure_linux_binaries(sandbox: &str) -> Result<()> {
     Ok(())
 }
 
-/// Ensure sandbox exists, copy Linux binaries, `sbx exec` yokai with the same argv.
-/// Does not return on success — replaces the process via waiting on `sbx exec` exit.
+/// Ensure sandbox exists, toolchain kits/pins, setup script, Linux binaries, then
+/// `sbx exec` yokai with the same argv.
 pub fn launch(cfg: &RunConfig, argv: &[String]) -> Result<()> {
     which_sbx()?;
     let name = resolved_sandbox_name(cfg);
-    let kit = resolve_kit_dir(&cfg.agent)?;
+    let agent_kit = resolve_kit_dir(&cfg.agent)?;
+    let toolchain_kits = resolve_toolchain_kits(&cfg.sandbox.tools)?;
     let repo = cfg
         .repo
         .canonicalize()
         .with_context(|| format!("canonicalizing repo {}", cfg.repo.display()))?;
 
     if !sandbox_exists(&name)? {
-        create_sandbox(&name, &kit, &cfg.agent, &repo)?;
+        create_sandbox(&name, &agent_kit, &cfg.agent, &toolchain_kits, &repo)?;
     }
 
     ensure_linux_binaries(&name)?;
+    ensure_toolchains(&name, &cfg.sandbox.tools)?;
+    ensure_setup_script(&name, &cfg.working_folder)?;
 
     let status = exec_inner(&name, &repo, argv)?;
     if status.success() {
@@ -268,6 +278,15 @@ pub fn launch(cfg: &RunConfig, argv: &[String]) -> Result<()> {
         let code = status.code().unwrap_or(1);
         bail!("sandbox yokai exited with status {code}");
     }
+}
+
+fn resolve_toolchain_kits(tools: &[ToolPin]) -> Result<Vec<(ToolPin, PathBuf)>> {
+    let mut out = Vec::with_capacity(tools.len());
+    for pin in tools {
+        let path = resolve_kit_named(&pin.kit_name())?;
+        out.push((pin.clone(), path));
+    }
+    Ok(out)
 }
 
 fn which_sbx() -> Result<()> {
@@ -297,25 +316,187 @@ fn sandbox_exists(name: &str) -> Result<bool> {
         .any(|line| line.split_whitespace().next().is_some_and(|n| n == name)))
 }
 
-fn create_sandbox(name: &str, kit: &Path, agent: &str, repo: &Path) -> Result<()> {
+/// Whether the named sandbox appears in `sbx ls` (for doctor probes).
+pub fn sandbox_is_present(name: &str) -> Result<bool> {
+    sandbox_exists(name)
+}
+
+/// Run a bash -lc script inside the sandbox; returns stdout on success.
+pub fn exec_bash_capture(sandbox: &str, script: &str) -> Result<String> {
+    let out = sbx_exec_bash(sandbox, script)?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        bail!("{stdout}{stderr}")
+    }
+}
+
+fn create_sandbox(
+    name: &str,
+    agent_kit: &Path,
+    agent: &str,
+    toolchain_kits: &[(ToolPin, PathBuf)],
+    repo: &Path,
+) -> Result<()> {
     let kit_name = kit_name_for_agent(agent);
-    let status = Command::new("sbx")
-        .arg("create")
+    let mut cmd = Command::new("sbx");
+    cmd.arg("create")
         .arg("--name")
         .arg(name)
         .arg("--kit")
-        .arg(kit)
-        .arg(&kit_name)
-        .arg(repo)
-        .status()
-        .context("running `sbx create`")?;
+        .arg(agent_kit);
+    for (_, path) in toolchain_kits {
+        cmd.arg("--kit").arg(path);
+    }
+    cmd.arg(&kit_name).arg(repo);
+    let status = cmd.status().context("running `sbx create`")?;
     if !status.success() {
         bail!(
-            "`sbx create` failed for sandbox `{name}` with kit {} — \
-             check `sbx login` and that the kit's spec.yaml is valid",
+            "`sbx create` failed for sandbox `{name}` with agent kit {} — \
+             check `sbx login` and that each kit's spec.yaml is valid",
+            agent_kit.display()
+        );
+    }
+    Ok(())
+}
+
+fn sbx_exec_bash(sandbox: &str, script: &str) -> Result<std::process::Output> {
+    Command::new("sbx")
+        .args(["exec", sandbox, "--", "bash", "-lc", script])
+        .output()
+        .context("sbx exec bash")
+}
+
+fn sbx_exec_bash_ok(sandbox: &str, script: &str) -> Result<()> {
+    let out = sbx_exec_bash(sandbox, script)?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        bail!(
+            "sbx exec failed in `{sandbox}`: {}\n{stdout}{stderr}",
+            out.status
+        )
+    }
+}
+
+fn read_applied_pins(sandbox: &str) -> Result<Vec<String>> {
+    let out = sbx_exec_bash(
+        sandbox,
+        &format!(
+            "mkdir -p {IN_VM_MUGEN_DIR} {IN_VM_KIT_STAMP_DIR}; \
+             test -f {IN_VM_TOOLCHAINS_MARKER} && cat {IN_VM_TOOLCHAINS_MARKER} || true"
+        ),
+    )?;
+    // mkdir may succeed even if cat fails; ignore non-zero only when empty.
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_string)
+        .collect())
+}
+
+fn kit_stamp_present(sandbox: &str, id: &str) -> Result<bool> {
+    let stamp = toolchain::kit_stamp_path(id);
+    let out = sbx_exec_bash(sandbox, &format!("test -f {stamp}"))?;
+    Ok(out.status.success())
+}
+
+fn add_toolchain_kit(sandbox: &str, pin: &ToolPin) -> Result<()> {
+    let kit = resolve_kit_named(&pin.kit_name())?;
+    eprintln!(
+        "yokai: adding toolchain kit {} to sandbox `{sandbox}` …",
+        pin.kit_name()
+    );
+    let status = Command::new("sbx")
+        .args(["kit", "add", sandbox])
+        .arg(&kit)
+        .status()
+        .with_context(|| format!("sbx kit add {} {}", sandbox, kit.display()))?;
+    if !status.success() {
+        bail!(
+            "`sbx kit add` failed for {} on `{sandbox}` — \
+             recreate the sandbox or check the kit at {}",
+            pin.kit_name(),
             kit.display()
         );
     }
+    Ok(())
+}
+
+fn write_applied_pins(sandbox: &str, pins: &[ToolPin]) -> Result<()> {
+    let mut lines = format!("mkdir -p {IN_VM_MUGEN_DIR}\n: > {IN_VM_TOOLCHAINS_MARKER}\n");
+    for p in pins {
+        lines.push_str(&format!(
+            "printf '%s\\n' {q} >> {IN_VM_TOOLCHAINS_MARKER}\n",
+            q = shell_escape(&p.as_spec())
+        ));
+    }
+    sbx_exec_bash_ok(sandbox, &lines)
+}
+
+fn shell_escape(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\"'\"'"))
+}
+
+fn pin_applied(applied: &[String], pin: &ToolPin) -> bool {
+    applied.iter().any(|a| a == &pin.as_spec())
+}
+
+/// Add missing toolchain kits and (re)apply version pins (ADR-0021).
+fn ensure_toolchains(sandbox: &str, desired: &[ToolPin]) -> Result<()> {
+    if desired.is_empty() {
+        return Ok(());
+    }
+    let applied = read_applied_pins(sandbox)?;
+
+    for pin in desired {
+        if !kit_stamp_present(sandbox, &pin.id)? {
+            add_toolchain_kit(sandbox, pin)?;
+        }
+        if pin_applied(&applied, pin) {
+            continue;
+        }
+        eprintln!(
+            "yokai: pinning toolchain {} in `{sandbox}` …",
+            pin.as_spec()
+        );
+        let cmd = toolchain::pin_shell_command(pin)?;
+        sbx_exec_bash_ok(sandbox, &cmd)?;
+    }
+
+    write_applied_pins(sandbox, desired)?;
+    Ok(())
+}
+
+fn ensure_setup_script(sandbox: &str, working_folder: &Path) -> Result<()> {
+    let script = working_folder.join(SETUP_SCRIPT_NAME);
+    if !script.is_file() {
+        return Ok(());
+    }
+    let check = sbx_exec_bash(sandbox, &format!("test -f {IN_VM_SETUP_MARKER}"))?;
+    if check.status.success() {
+        return Ok(());
+    }
+    let abs = script
+        .canonicalize()
+        .with_context(|| format!("canonicalizing {}", script.display()))?;
+    eprintln!(
+        "yokai: running sandbox setup script {} once …",
+        abs.display()
+    );
+    sbx_exec_bash_ok(
+        sandbox,
+        &format!(
+            "set -euo pipefail; bash {}; mkdir -p {IN_VM_MUGEN_DIR}; date -u > {IN_VM_SETUP_MARKER}",
+            shell_escape(&abs.display().to_string())
+        ),
+    )?;
     Ok(())
 }
 
