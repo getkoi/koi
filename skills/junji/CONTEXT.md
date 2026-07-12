@@ -110,9 +110,9 @@ One coherent, independently-verifiable unit of work in the phase list — the un
 `next` runs. (Same meaning the driver uses.)
 _Avoid_: task, step, ticket, milestone
 
-**Phase plan** (`phases/phase-NN-<slug>.md`):
+**Phase plan** (`.mugen/phases/phase-NN-<slug>.md`):
 The per-phase contract `next` writes before implementing — goal & scope, an Explicitly-out list, approach,
-tests/gate, and an Outcome section added on completion. `phases/` is an append-only build log.
+tests/gate, and an Outcome section added on completion. `.mugen/phases/` is an append-only build log.
 _Avoid_: task file, subplan, spec
 
 **Explicitly out**:
@@ -168,7 +168,8 @@ _Avoid_: output format, template, schema
 
 **Deliverable**:
 The final repo-native document `consolidate` writes into the repo's spec home (`specs/`, `docs/adr/`,
-`rfcs/`), named for what was delivered — never `SPECIFICATION.md`. Distinct from the `phases/` build log.
+`rfcs/`), named for what was delivered — never `SPECIFICATION.md`. Distinct from the `.mugen/phases/`
+build log.
 _Avoid_: spec (overloaded — see below), output, artifact
 
 **Grilling**:

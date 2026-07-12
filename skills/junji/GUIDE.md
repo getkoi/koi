@@ -59,7 +59,8 @@ get wrong, easy to redo.
 ## 3. The working folder, and how it fills up
 
 `.mugen/` lives at the repo root, **committed to git** (it's memory, not scratch). Five core memory files
-live in it (plus `gate.sh` — the verification bar in runnable form, which `plan` writes and the driver runs):
+live in it (plus `.mugen/gate.sh` — the verification bar in runnable form, which `plan` writes and the driver
+runs). Paths are always repo-root-relative under `.mugen/` — never create `phases/` at the repo root:
 
 | File | Role | Changes? |
 |------|------|----------|
@@ -128,7 +129,7 @@ CLI's `mugen init`, whose `config.yml` it leaves alone.
 
 ```
    reads:   the repo (to survey observable facts)
-   writes:  HOW-WE-WORK.md (verbatim) · CONTEXT.md (skeleton + observable facts) · WORKLOG.md · phases/
+   writes:  .mugen/HOW-WE-WORK.md · .mugen/CONTEXT.md · .mugen/WORKLOG.md · .mugen/phases/
    pointer: Next action ──► /junji plan
 ```
 
@@ -188,7 +189,7 @@ A human types *"do the next task"*; a robot driver calls it in a loop.
    ┌─ one run of `next` ────────────────────────────────────────────────┐
    │ 1 load state   →  read CONTEXT + WORKLOG, pick first ⬜ phase        │
    │ 2 research     →  read the exact files the phase names              │
-   │ 3 plan phase   →  write phases/phase-NN.md (with an "Explicitly out")│
+   │ 3 plan phase   →  write .mugen/phases/phase-NN.md (with an "Explicitly out")│
    │ 4 implement    →  scoped strictly to this phase                     │
    │ 5 verify       →  run the verification bar — every command exits 0  │
    │ 6 compact      →  mark ✅, update carry-forward + the Next pointer   │
@@ -214,8 +215,8 @@ deletes `.mugen/` in a single commit.
        and  git rm -r .mugen/   ── the build log lives on in git history, not the working tree
 ```
 
-> Destructive **by design**. `phases/` is a build log; the deliverable is the spec. Git history is the
-> archive now.
+> Destructive **by design**. `.mugen/phases/` is a build log; the deliverable is the spec. Git history is
+> the archive now.
 
 ---
 
