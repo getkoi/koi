@@ -27,6 +27,7 @@ clap = { version = "4", features = ["derive", "env"] }
 ratatui = "0.30"
 tachyonfx = "0.25" # shader-like effects for the TUI (ADR-0008); tracks ratatui 0.30
 terminal-colorsaurus = "1" # OSC 10/11 terminal light/dark detect (ADR-0011)
+syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
 
 [dev-dependencies]
 tempfile = "3"

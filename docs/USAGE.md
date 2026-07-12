@@ -278,6 +278,46 @@ until a halt condition: a 🔒 gated phase under `--guarded`, a stall, a red
 gate, or completion. `--once` runs exactly one phase then exits — the clean
 primitive for a CI job or an external loop that drives one phase per invocation.
 
+### Docker Sandboxes
+
+With `sandbox.enabled: true` in `.mugen/config.yml` (set by `mugen init`), bare
+`yokai` is a **thin launcher** ([ADR-0020](../crates/yokai/docs/adr/0020-docker-sandbox-run-mode.md)):
+it ensures a named Docker Sandbox, copies Linux `yokai`/`mugen` into the VM, and
+`sbx exec`s the supervisor so the agent, git, and gate share one filesystem.
+
+```bash
+mugen init                 # answer Yes to “Run yokai inside a Docker Sandbox?”
+./install.sh               # installs CLIs + kits + Linux artifacts (when possible)
+sbx login                  # once
+# optional: sbx secret set -g anthropic   # or openai / openrouter / …
+yokai                      # creates/reconnects sandbox, runs inside it
+yokai --host               # escape hatch: local supervisor despite config
+```
+
+Config:
+
+```yaml
+sandbox:
+  enabled: true
+  # name: yokai-myproj   # optional — default yokai-<repo-basename>
+```
+
+The kit is chosen from `agent` (`yokai-claude` / `yokai-cursor` / `yokai-opencode`),
+installed under `~/.local/share/mugen/kits/`. Linux ELFs live at
+`~/.local/share/mugen/bin/yokai-linux-<arch>` (and `mugen-…`); the launcher
+`sbx cp`s them on ensure. On macOS, `./install.sh` (and the launcher if they are
+missing) builds those ELFs **automatically** — via `docker` when available, else
+inside a throwaway `sbx` shell sandbox — so no cross-linker or manual copy.
+Requires a mugen checkout visible from cwd for the first build.
+
+Inner runs set `YOKAI_SANDBOX_INNER=1` so the in-sandbox binary does not
+re-launch. Workspace mount is **direct** (read-write). Credentials stay on the
+host via `sbx secret` / the sandbox proxy — see Docker’s
+[credentials guide](https://docs.docker.com/ai/sandboxes/security/credentials/).
+
+GitHub Release downloads for the Linux artifacts remain a later provision path
+(same launcher/inner split); v1 is Docker-built artifacts + `sbx cp`.
+
 ### TUI controls
 
 The TUI is a live **read-only cockpit** — there is no pacing to drive. The keys are

@@ -1109,6 +1109,7 @@ mod tests {
             max_cost: None,
             max_tokens: None,
             theme: None,
+            sandbox: crate::config::SandboxConfig::default(),
         }
     }
 
@@ -1352,6 +1353,7 @@ mod tests {
             max_cost: None,
             max_tokens: None,
             theme: None,
+            sandbox: crate::config::SandboxConfig::default(),
         }
     }
 

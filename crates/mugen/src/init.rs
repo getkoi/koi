@@ -45,6 +45,7 @@ struct Resolved {
     permission: PermissionChoice,
     tengu_max_iters: u32,
     tengu_judge: bool,
+    sandbox_enabled: bool,
 }
 
 /// One row in the model picker — displays as the agent's label (with its context window),
@@ -151,6 +152,11 @@ pub async fn run(opts: InitOptions) -> Result<()> {
             .unwrap_or(PermissionChoice::ApproveAll),
         tengu_max_iters: opts.tengu_max_iters.or(anu.max_iters).unwrap_or(3),
         tengu_judge: anu.judge.unwrap_or(true),
+        sandbox_enabled: proj
+            .sandbox
+            .as_ref()
+            .and_then(|s| s.enabled)
+            .unwrap_or(false),
     };
 
     let interactive =
@@ -293,6 +299,13 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         }
     };
 
+    let sandbox_enabled = Confirm::new("Run yokai inside a Docker Sandbox?")
+        .with_default(d.sandbox_enabled)
+        .with_help_message(
+            "isolates the agent + supervisor in a microVM (needs `sbx`); default is host",
+        )
+        .prompt()?;
+
     // tengu-only tuning (the safe subset; the gate stays authoritative, the judge
     // advisory — those are junji's contract, not asked here).
     let (tengu_max_iters, tengu_judge) = if flow == Flow::Tengu {
@@ -321,6 +334,7 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         permission,
         tengu_max_iters,
         tengu_judge,
+        sandbox_enabled,
     };
 
     // Final confirmation — show exactly what lands on disk.
@@ -417,6 +431,14 @@ fn summary(r: &Resolved) -> String {
             r.tengu_max_iters, r.tengu_judge
         ));
     }
+    s.push_str(&format!(
+        "  {DIM}sandbox{RESET}    {}\n",
+        if r.sandbox_enabled {
+            "enabled (Docker Sandbox)"
+        } else {
+            "disabled (host)"
+        }
+    ));
     s
 }
 
@@ -455,7 +477,7 @@ fn render_config_yml(r: &Resolved) -> String {
         "# .mugen/config.yml — how the junji driver runs this project (ADR-0007).
 # Written by `mugen init`; read by `yokai` / `mugen doctor`.
 # Precedence: CLI flag > this file > built-in default.
-# Per-run choices (--once, --headless, --guarded) are NOT here — they are
+# Per-run choices (--once, --headless, --guarded, --host) are NOT here — they are
 # launch flags, never persisted.
 
 agent: {agent}              # claude | cursor | opencode
@@ -463,12 +485,19 @@ agent: {agent}              # claude | cursor | opencode
 {effort}
 flow: {flow}                # oni | tengu
 permission: {perm}          # approve-all | approve-reads | deny-all
+
+# Docker Sandbox run mode (ADR-0020). When enabled, bare `yokai` launches into
+# a sandbox (needs `sbx`); use `yokai --host` to force the local supervisor.
+sandbox:
+  enabled: {sandbox}
+  # name: yokai-myproj     # optional — default yokai-<repo-basename>
 ",
         agent = r.agent,
         model = model,
         effort = effort,
         flow = flow_kebab(r.flow),
         perm = perm_kebab(r.permission),
+        sandbox = r.sandbox_enabled,
     )
 }
 
@@ -620,7 +649,11 @@ mod tests {
         let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
         assert!(cfg.contains("agent: claude"));
         assert!(cfg.contains("flow: tengu")); // wizard/default flow is tengu
-                                              // tengu flow ⇒ tengu.yml written.
+        assert!(
+            cfg.contains("enabled: false"),
+            "sandbox defaults off in --yes path: {cfg}"
+        );
+        // tengu flow ⇒ tengu.yml written.
         assert!(wf.join("tengu.yml").is_file());
         // the stub is written, but no skeleton (no WORKLOG).
         let ctx = std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap();

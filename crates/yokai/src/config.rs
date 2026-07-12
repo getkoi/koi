@@ -50,6 +50,18 @@ pub struct RunConfig {
     /// Cockpit hour override (`--theme` / `YOKAI_THEME`). `None` ⇒ the TUI
     /// auto-detects the terminal's light/dark mode (ADR-0011), falling back to Ember.
     pub theme: Option<ThemeHour>,
+    /// Docker Sandbox run mode (ADR-0020). When enabled, host `yokai` is a thin
+    /// launcher unless `--host` or `YOKAI_SANDBOX_INNER` is set.
+    pub sandbox: SandboxConfig,
+}
+
+/// Resolved sandbox settings (ADR-0020). `enabled` defaults off; `name` is derived
+/// from the repo basename when unset in the file.
+#[derive(Debug, Clone, Default)]
+pub struct SandboxConfig {
+    pub enabled: bool,
+    /// Explicit sandbox name from config; `None` ⇒ derive `yokai-<repo-basename>`.
+    pub name: Option<String>,
 }
 
 /// The Sentinel's two hours — Ember (night, orange heat) and Iris (day, violet heat).
@@ -199,6 +211,15 @@ pub struct ProjectConfig {
     pub flow: Option<Flow>,
     pub permission: Option<PermissionChoice>,
     pub recovery: Option<RecoveryFileConfig>,
+    pub sandbox: Option<SandboxFileConfig>,
+}
+
+/// The `sandbox:` block in `config.yml` (ADR-0020).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SandboxFileConfig {
+    pub enabled: Option<bool>,
+    pub name: Option<String>,
 }
 
 /// The `recovery:` block in `config.yml` (ADR-0010) — every field optional, falling
@@ -301,6 +322,11 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         model: rf.model,
         max_grants: rf.max_grants.unwrap_or(rd.max_grants),
     };
+    let sf = proj.sandbox.unwrap_or_default();
+    let sandbox = SandboxConfig {
+        enabled: sf.enabled.unwrap_or(false),
+        name: sf.name.filter(|n| !n.is_empty()),
+    };
     Ok(RunConfig {
         repo: cli.repo,
         working_folder: cli.working_folder,
@@ -321,6 +347,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         max_cost: cli.max_cost,
         max_tokens: cli.max_tokens,
         theme: cli.theme,
+        sandbox,
     })
 }
 
@@ -412,5 +439,28 @@ mod tests {
             Some("opus"),
             "model is an opaque passthrough"
         );
+    }
+
+    #[test]
+    fn sandbox_block_parses() {
+        let proj: ProjectConfig =
+            serde_yaml::from_str("sandbox:\n  enabled: true\n  name: yokai-demo\n").unwrap();
+        let s = proj.sandbox.expect("sandbox block");
+        assert_eq!(s.enabled, Some(true));
+        assert_eq!(s.name.as_deref(), Some("yokai-demo"));
+    }
+
+    #[test]
+    fn sandbox_defaults_disabled_when_absent() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert!(!cfg.sandbox.enabled);
+        assert!(cfg.sandbox.name.is_none());
+    }
+
+    #[test]
+    fn sandbox_block_rejects_unknown_field() {
+        let parsed = serde_yaml::from_str::<ProjectConfig>("sandbox:\n  bogus: 1\n");
+        assert!(parsed.is_err());
     }
 }

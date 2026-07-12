@@ -31,6 +31,30 @@ cargo install --path "$here/crates/shinju" --force
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
 cp "$here/crates/shinju/shell/shinju.sh" "$bindir/shinju.sh"
 
+# 2b. Docker Sandbox kits + Linux artifacts for sandbox mode (ADR-0020).
+share="${MUGEN_DATA_DIR:-$HOME/.local/share/mugen}"
+kits_src="$here/crates/yokai/sandbox/kits"
+kits_dst="$share/kits"
+bin_dst="$share/bin"
+mkdir -p "$kits_dst" "$bin_dst"
+echo "▸ installing sandbox kits → ${kits_dst} …"
+for kit in yokai-claude yokai-cursor yokai-opencode; do
+  mkdir -p "$kits_dst/$kit"
+  cp "$kits_src/$kit/spec.yaml" "$kits_dst/$kit/spec.yaml"
+done
+echo "✓ kits: $kits_dst/{yokai-claude,yokai-cursor,yokai-opencode}"
+
+# Linux ELF copies used by the host launcher (`sbx cp` into the VM).
+# On macOS this uses Docker (same daemon `sbx` needs) — no manual cross-linker.
+echo "▸ ensuring Linux sandbox artifacts …"
+if ! bash "$here/scripts/build-linux-artifacts.sh" "$here"; then
+  cat >&2 <<EOF
+⚠ could not build Linux yokai/mugen artifacts — sandbox mode needs them at
+  ~/.local/share/mugen/bin/. Fix the error above, then re-run ./install.sh
+  (or ./scripts/build-linux-artifacts.sh). Host \`yokai\` without sandbox still works.
+EOF
+fi
+
 # 3. Is cargo's bin dir on PATH? If not, the CLIs won't be callable by name.
 missing=()
 command -v mugen >/dev/null 2>&1 || missing+=(mugen)

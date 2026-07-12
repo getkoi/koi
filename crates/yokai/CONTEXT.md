@@ -122,11 +122,24 @@ _Avoid_: workspace, project dir
 
 **Config file**:
 The driver's per-project settings inside the working folder: `config.yml` (agent, model, effort, flow,
-permission) and — only when flow is tengu — `tengu.yml` (the safe tengu tuning: max_iters, judge,
+permission, sandbox) and — only when flow is tengu — `tengu.yml` (the safe tengu tuning: max_iters, judge,
 judge_model, guides). Written by `mugen init`, read by `yokai`/`mugen doctor`. Driver-owned: the skill never reads
 them, and `consolidate` removes them with the rest of `.mugen/`. Per-run choices (`--once`, `--headless`,
-`--guarded`) are deliberately *not* here — they stay launch flags.
+`--guarded`, `--host`) are deliberately *not* here — they stay launch flags.
 _Avoid_: settings, rc-file, preferences
+
+**Sandbox mode**:
+When `config.yml` has `sandbox.enabled: true`, bare `yokai` runs the supervisor **inside** a Docker
+Sandbox (co-located with the agent) rather than on the host (ADR-0020). Direct workspace mount; kit
+derived from the configured agent. Distinct from the **Connector** (ACP port) and the **Agent** (coding
+tool) — the sandbox is where both run.
+_Avoid_: container mode, docker mode, isolation (say sandbox mode)
+
+**Sandbox launcher**:
+The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox, copies Linux
+binaries in, and `sbx exec`s the inner supervisor (`YOKAI_SANDBOX_INNER=1`). Not a second product —
+same binary, two roles. Escape hatch: `yokai --host`.
+_Avoid_: wrapper, proxy, outer yokai (say sandbox launcher)
 
 **Worklog**:
 The living `WORKLOG.md` inside the working folder: the ordered phase list with status markers and
@@ -175,6 +188,13 @@ supervisor does (ADR-0004, ADR-0008).
 _Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the theme itself);
 dark/light as theme names (say Ember / Iris)
 
+**Deliverable**:
+The commit range (`head_before`→`head_after`) that proved a phase run moved HEAD — what the
+TUI's Deliverable view reads (ADR-0019). Distinct from the live `FileEdit` stream (paths only,
+during a turn) and from the contract's `commit_made` boolean (whether HEAD moved, not what it
+left).
+_Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliverable)
+
 ## Flagged ambiguities
 
 - **"Gate" vs "gated"** — different concepts sharing a root. The **gate** is the verification bar (commands
@@ -194,7 +214,10 @@ dark/light as theme names (say Ember / Iris)
   prompt→stop exchange); a **session** is the ACP *container* it runs in (its `session_id`). Because every
   turn opens a fresh session, a phase fans out into many sessions — exactly what the `[w]` sessions view
   shows, grouped under their phase (ADR-0009). Say "turn" for the work, "session" for the ACP identity the
-  view and logs record.
+  view and logs record. The `[w]` key cycles three body views: Cockpit → Sessions → Deliverable
+  (ADR-0019).
+- **"Deliverable" vs live edits** — a **deliverable** is the post-verify commit range on disk; live
+  `FileEdit` progress events are path-only breadcrumbs during a turn, not a deliverable.
 - **"Recovery" vs "Stall"** — a **stall** is a *blind* liveness re-run when a phase makes no progress across
   two fresh runs; **recovery** is a *targeted* intervention on a *classified* contract violation. Recovery's
   *repair* mode pre-empts the stall for a green-gate phase that only failed bookkeeping; the stall still owns
