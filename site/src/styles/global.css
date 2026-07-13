@@ -1,91 +1,174 @@
 /*
   mugen — global design tokens & base.
-  Direction: "The Sentinel" — Ember night / Iris day (see repo DESIGN.md).
-  Heat is the only glow · emissive depth, no soft shadows.
+  Direction: "The Sentinel" — four pastel hours yoru / yoi / asa / hiru (see repo DESIGN.md).
+  Soft sakura-mauve accent · Catppuccin-inspired pastels · cooler Tokyo-Night darks.
 */
 
 :root,
-[data-theme="dark"] {
-  /* ---- heat (Ember face) ---- */
-  --heat: #ff5c46;
-  --heat-core: #ff9a7e;
-  --heat-soft: rgba(255, 92, 70, 0.13);
-  --heat-line: rgba(255, 92, 70, 0.32);
-  --heat-rgb: 255, 92, 70;
-  --heat-btn-fg: #2a0a04;
+[data-theme="yoru"] {
+  /* ---- accent (sakura mauve) ---- */
+  --accent: #cba6f7;
+  --accent-core: #f5c2e7;
+  --accent-soft: rgba(203, 166, 247, 0.16);
+  --accent-line: rgba(203, 166, 247, 0.38);
+  --accent-rgb: 203, 166, 247;
+  --accent-btn-fg: #1a1b26;
 
-  --blood: #a6332a;
-  --blood-soft: rgba(166, 51, 42, 0.16);
+  --blood: #e64553;
+  --blood-soft: rgba(230, 69, 83, 0.16);
 
-  --void: #0e0f12;
-  --obsidian: #16181c;
-  --charcoal: #26282d;
-  --steel: #3d4046;
-  --ash: #5a5d64;
-  --fog: #a3a9b2;
-  --bone: #eceae4;
+  /* Tokyo Night–cool Mocha void */
+  --void: #1a1b26;
+  --obsidian: #16161e;
+  --charcoal: #24283b;
+  --steel: #414868;
+  --ash: #565f89;
+  --fog: #a9b1d6;
+  --bone: #c0caf5;
 
-  /* semantic — used ONLY to depict the method's real mechanics */
-  --jade: #4fd6a6;
-  --jade-soft: rgba(79, 214, 166, 0.14);
-  --amber: #e9b44c;
-  --amber-soft: rgba(233, 180, 76, 0.15);
+  --jade: #a6e3a1;
+  --jade-soft: rgba(166, 227, 161, 0.14);
+  --amber: #f9e2af;
+  --amber-soft: rgba(249, 226, 175, 0.15);
 
-  --line: rgba(255, 255, 255, 0.08);
-  --line-2: rgba(255, 255, 255, 0.15);
+  --line: rgba(192, 202, 245, 0.1);
+  --line-2: rgba(192, 202, 245, 0.18);
 
-  --glow-heat: 0 0 0 1px var(--heat-line), 0 0 34px -8px rgba(var(--heat-rgb), 0.6);
-  --glow-heat-strong: 0 0 0 1px rgba(var(--heat-rgb), 0.5), 0 0 70px -10px rgba(var(--heat-rgb), 0.8);
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(var(--accent-rgb), 0.55);
+  --glow-accent-strong: 0 0 0 1px rgba(var(--accent-rgb), 0.5), 0 0 70px -10px rgba(var(--accent-rgb), 0.75);
 
-  --atmosphere-a: rgba(255, 92, 70, 0.1);
-  --atmosphere-b: rgba(166, 51, 42, 0.07);
+  --atmosphere-a: rgba(203, 166, 247, 0.14);
+  --atmosphere-b: rgba(245, 194, 231, 0.08);
 
   color-scheme: dark;
 }
 
-[data-theme="light"] {
-  /* ---- heat (Iris face) ---- */
-  --heat: #7b5cff;
-  --heat-core: #a894ff;
-  --heat-soft: rgba(123, 92, 255, 0.12);
-  --heat-line: rgba(123, 92, 255, 0.34);
-  --heat-rgb: 123, 92, 255;
-  --heat-btn-fg: #f6f4ff;
+[data-theme="yoi"] {
+  --accent: #c6a0f6;
+  --accent-core: #f5bde6;
+  --accent-soft: rgba(198, 160, 246, 0.16);
+  --accent-line: rgba(198, 160, 246, 0.38);
+  --accent-rgb: 198, 160, 246;
+  --accent-btn-fg: #24273a;
 
-  --blood: #a6332a;
-  --blood-soft: rgba(166, 51, 42, 0.12);
+  --blood: #ed8796;
+  --blood-soft: rgba(237, 135, 150, 0.16);
 
-  /* cool stone day — chroma toward iris, not cream */
-  --void: #f4f3f8;
-  --obsidian: #ebeaf1;
-  --charcoal: #e0dee8;
-  --steel: #c4c1ce;
-  --ash: #7a7785;
-  --fog: #5c5968;
-  --bone: #1a1820;
+  --void: #24273a;
+  --obsidian: #1e2030;
+  --charcoal: #363a4f;
+  --steel: #494d64;
+  --ash: #6e738d;
+  --fog: #a5adcb;
+  --bone: #cad3f5;
 
-  --jade: #1f9d6e;
-  --jade-soft: rgba(31, 157, 110, 0.12);
-  --amber: #b07a12;
-  --amber-soft: rgba(176, 122, 18, 0.12);
+  --jade: #a6da95;
+  --jade-soft: rgba(166, 218, 149, 0.14);
+  --amber: #eed49f;
+  --amber-soft: rgba(238, 212, 159, 0.15);
 
-  --line: rgba(26, 24, 32, 0.08);
-  --line-2: rgba(26, 24, 32, 0.16);
+  --line: rgba(202, 211, 245, 0.1);
+  --line-2: rgba(202, 211, 245, 0.18);
 
-  --glow-heat: 0 0 0 1px var(--heat-line), 0 0 28px -8px rgba(var(--heat-rgb), 0.45);
-  --glow-heat-strong: 0 0 0 1px rgba(var(--heat-rgb), 0.45), 0 0 56px -10px rgba(var(--heat-rgb), 0.55);
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(var(--accent-rgb), 0.55);
+  --glow-accent-strong: 0 0 0 1px rgba(var(--accent-rgb), 0.5), 0 0 70px -10px rgba(var(--accent-rgb), 0.75);
 
-  --atmosphere-a: rgba(123, 92, 255, 0.08);
-  --atmosphere-b: rgba(166, 51, 42, 0.05);
+  --atmosphere-a: rgba(198, 160, 246, 0.14);
+  --atmosphere-b: rgba(245, 189, 230, 0.08);
+
+  color-scheme: dark;
+}
+
+[data-theme="asa"] {
+  --accent: #ca9ee6;
+  --accent-core: #f4b8e4;
+  --accent-soft: rgba(202, 158, 230, 0.16);
+  --accent-line: rgba(202, 158, 230, 0.38);
+  --accent-rgb: 202, 158, 230;
+  --accent-btn-fg: #303446;
+
+  --blood: #e78284;
+  --blood-soft: rgba(231, 130, 132, 0.16);
+
+  --void: #303446;
+  --obsidian: #292c3c;
+  --charcoal: #414559;
+  --steel: #51576d;
+  --ash: #737994;
+  --fog: #a5adce;
+  --bone: #c6d0f5;
+
+  --jade: #a6d189;
+  --jade-soft: rgba(166, 209, 137, 0.14);
+  --amber: #e5c890;
+  --amber-soft: rgba(229, 200, 144, 0.15);
+
+  --line: rgba(198, 208, 245, 0.1);
+  --line-2: rgba(198, 208, 245, 0.18);
+
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(var(--accent-rgb), 0.5);
+  --glow-accent-strong: 0 0 0 1px rgba(var(--accent-rgb), 0.48), 0 0 64px -10px rgba(var(--accent-rgb), 0.7);
+
+  --atmosphere-a: rgba(202, 158, 230, 0.14);
+  --atmosphere-b: rgba(244, 184, 228, 0.08);
+
+  color-scheme: dark;
+}
+
+[data-theme="hiru"] {
+  --accent: #8839ef;
+  --accent-core: #ea76cb;
+  --accent-soft: rgba(136, 57, 239, 0.12);
+  --accent-line: rgba(136, 57, 239, 0.34);
+  --accent-rgb: 136, 57, 239;
+  --accent-btn-fg: #eff1f5;
+
+  --blood: #d20f39;
+  --blood-soft: rgba(210, 15, 57, 0.12);
+
+  /* cool Latte — not cream */
+  --void: #eff1f5;
+  --obsidian: #e6e9ef;
+  --charcoal: #ccd0da;
+  --steel: #bcc0cc;
+  --ash: #9ca0b0;
+  --fog: #6c6f85;
+  --bone: #4c4f69;
+
+  --jade: #40a02b;
+  --jade-soft: rgba(64, 160, 43, 0.12);
+  --amber: #df8e1d;
+  --amber-soft: rgba(223, 142, 29, 0.12);
+
+  --line: rgba(76, 79, 105, 0.1);
+  --line-2: rgba(76, 79, 105, 0.18);
+
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 28px -8px rgba(var(--accent-rgb), 0.4);
+  --glow-accent-strong: 0 0 0 1px rgba(var(--accent-rgb), 0.42), 0 0 56px -10px rgba(var(--accent-rgb), 0.52);
+
+  --atmosphere-a: rgba(136, 57, 239, 0.1);
+  --atmosphere-b: rgba(234, 118, 203, 0.07);
 
   color-scheme: light;
 }
 
+/* Legacy aliases so gradual callers still resolve during migration */
+:root {
+  --heat: var(--accent);
+  --heat-core: var(--accent-core);
+  --heat-soft: var(--accent-soft);
+  --heat-line: var(--accent-line);
+  --heat-rgb: var(--accent-rgb);
+  --heat-btn-fg: var(--accent-btn-fg);
+  --glow-heat: var(--glow-accent);
+  --glow-heat-strong: var(--glow-accent-strong);
+}
+
 :root {
   /* ---- type ---- */
-  --font-display: "DotGothic16", ui-monospace, "JetBrains Mono", monospace;
+  --font-display: "DotGothic16", ui-monospace, monospace;
   --font-sans: "Zen Kaku Gothic New", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 
   /* ---- shape ---- */
   --radius: 6px;
@@ -107,7 +190,6 @@
 
 html {
   scroll-behavior: smooth;
-  /* anchor scrolling clears the sticky header */
   scroll-padding-top: 84px;
 }
 
@@ -124,7 +206,7 @@ body {
   overflow-x: hidden;
 }
 
-/* Atmospheric background: heat from above (ember night / iris day). */
+/* Soft sakura atmosphere */
 body::before {
   content: "";
   position: fixed;
@@ -133,7 +215,8 @@ body::before {
   pointer-events: none;
   background:
     radial-gradient(900px 520px at 50% -12%, var(--atmosphere-a), transparent 68%),
-    radial-gradient(700px 500px at 88% 8%, var(--atmosphere-b), transparent 70%);
+    radial-gradient(700px 500px at 88% 8%, var(--atmosphere-b), transparent 70%),
+    radial-gradient(600px 480px at 12% 70%, var(--atmosphere-b), transparent 72%);
 }
 
 a {
@@ -152,12 +235,12 @@ code,
 }
 
 ::selection {
-  background: var(--heat);
-  color: var(--heat-btn-fg);
+  background: var(--accent);
+  color: var(--accent-btn-fg);
 }
 
 :focus-visible {
-  outline: 2px solid var(--heat);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 2px;
 }
@@ -180,7 +263,7 @@ section {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   letter-spacing: 0.06em;
-  color: var(--heat);
+  color: var(--accent);
   margin: 0 0 14px;
   display: inline-flex;
   align-items: center;
@@ -222,13 +305,13 @@ h3 {
   font-family: var(--font-display);
   letter-spacing: 0;
   font-weight: 400;
-  /* pixel faces render crisper without sub-pixel smoothing */
   -webkit-font-smoothing: none;
   font-smooth: never;
 }
 
+.accent-ink,
 .heat-ink {
-  color: var(--heat);
+  color: var(--accent);
 }
 
 /* ---- buttons ---- */
@@ -264,17 +347,19 @@ h3 {
   transform: translateY(0);
 }
 
-.btn-heat {
-  --btn-bg: var(--heat);
-  --btn-fg: var(--heat-btn-fg);
+.btn-accent,
+.btn-accent {
+  --btn-bg: var(--accent);
+  --btn-fg: var(--accent-btn-fg);
   border-color: transparent;
   font-weight: 700;
-  box-shadow: var(--glow-heat);
+  box-shadow: var(--glow-accent);
 }
-.btn-heat:hover {
-  background: var(--heat-core);
+.btn-accent:hover,
+.btn-accent:hover {
+  background: var(--accent-core);
   transform: translateY(-2px);
-  box-shadow: var(--glow-heat-strong);
+  box-shadow: var(--glow-accent-strong);
 }
 
 .btn-mono {
@@ -282,7 +367,7 @@ h3 {
   font-size: 0.88rem;
 }
 
-/* ---- panel (flat, tonal, 1px steel — never a soft shadow) ---- */
+/* ---- panel (flat, tonal, 1px steel — never a soft gray shadow) ---- */
 .panel {
   background: var(--obsidian);
   border: 1px solid var(--line);
@@ -301,10 +386,11 @@ h3 {
   color: var(--fog);
   border: 1px solid var(--line);
 }
+.badge[data-k="accent"],
 .badge[data-k="heat"],
 .badge[data-k="ember"] {
-  background: var(--heat-soft);
-  color: var(--heat);
+  background: var(--accent-soft);
+  color: var(--accent);
   border-color: transparent;
 }
 .badge[data-k="jade"] {
@@ -318,7 +404,7 @@ h3 {
   border-color: transparent;
 }
 
-/* ---- scroll reveal (enhances an already-visible default) ---- */
+/* ---- scroll reveal ---- */
 .reveal {
   opacity: 0;
   transform: translateY(20px);
@@ -332,7 +418,6 @@ h3 {
   transform: none;
 }
 
-/* ---- accessibility helper ---- */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -350,7 +435,7 @@ h3 {
   left: 16px;
   top: -60px;
   z-index: 100;
-  background: var(--heat);
+  background: var(--accent);
   color: var(--void);
   padding: 10px 16px;
   border-radius: var(--radius);

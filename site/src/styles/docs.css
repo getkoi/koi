@@ -66,8 +66,8 @@
 }
 
 .docs-nav a[aria-current="page"] {
-  color: var(--heat);
-  background: var(--heat-soft);
+  color: var(--accent);
+  background: var(--accent-soft);
   border-color: transparent;
 }
 
@@ -125,7 +125,7 @@
 }
 
 .docs-banner a {
-  color: var(--heat);
+  color: var(--accent);
   text-decoration: none;
   font-family: var(--font-mono);
   font-size: 0.82rem;
@@ -139,7 +139,7 @@
   font-family: var(--font-mono);
   font-size: 0.78rem;
   letter-spacing: 0.06em;
-  color: var(--heat);
+  color: var(--accent);
   margin: 0 0 10px;
 }
 
@@ -178,7 +178,7 @@
 }
 
 .docs-source a:hover {
-  color: var(--heat);
+  color: var(--accent);
 }
 
 /* ---- prose ---- */
@@ -245,14 +245,14 @@
 }
 
 .docs-prose a {
-  color: var(--heat);
+  color: var(--accent);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 
 .docs-prose a:hover {
-  color: var(--heat-core);
+  color: var(--accent-core);
 }
 
 .docs-prose strong {
@@ -267,8 +267,8 @@
 .docs-prose blockquote {
   margin: 0 0 1.3em;
   padding: 14px 18px;
-  background: var(--heat-soft);
-  border: 1px solid var(--heat-line);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
   border-radius: var(--radius);
   color: var(--fog);
 }
@@ -462,14 +462,14 @@
 }
 
 .docs-card:hover {
-  border-color: var(--heat-line);
+  border-color: var(--accent-line);
   background: var(--charcoal);
 }
 
 .docs-card-label {
   font-family: var(--font-mono);
   font-size: 0.78rem;
-  color: var(--heat);
+  color: var(--accent);
   margin: 0 0 6px;
 }
 

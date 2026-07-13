@@ -1,8 +1,6 @@
 # 0011 — TUI Ember / Iris hours with best-effort terminal detect
 
-Status: accepted — revises the auto-detect rejection in
-[0008](0008-attributed-tui-stream-and-effects.md); brand hours align with
-[`DESIGN.md`](../../../../DESIGN.md) (The Sentinel: Ember night / Iris day).
+Status: superseded by [0023](0023-four-pastel-hours.md).
 
 ## Decision
 

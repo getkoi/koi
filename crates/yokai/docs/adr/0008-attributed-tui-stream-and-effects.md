@@ -117,7 +117,7 @@ read-only contract (0004) holds.
   `bg` + `[t]` remain. A self-contained theme with an explicit painted ground is still the rule.
 - **Persist the chosen theme to `config.yml`** — deferred, not rejected: the theme is a per-session view
   preference, not project config (0007's `config.yml` is the *run's* settings — agent/model/flow). It can
-  graduate to a stored UI preference later; for now the launch default is Ember (or OSC / `--theme`).
+  graduate to a stored UI preference later; for now the launch default is yoru (or OSC / `--theme`).
 
 ## Addendum — soft dissolves + mouse reframes
 

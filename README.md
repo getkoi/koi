@@ -110,10 +110,13 @@ turn** instead of stopping for a human
 **amabie** runs the recovery Turn. Never relaxes the contract — only the gate + git
 say "done." Two modes, by gate state:
 
-- **repair** (on by default) — gate **green**, deliverable left uncommitted (marked
-  `✅` with no commit, or a dirty tree): a scoped turn commits it (a new commit,
-  never `--amend`), then the contract is re-verified on disk. This is the halt that
-  used to read "marked done but produced no commit."
+- **repair** (on by default) — gate **green**, tree still dirty (marked
+  `✅` with no commit, or contract-attributed dirty paths): a scoped turn restores a
+  clean tree — commit a left-behind deliverable, or gitignore + `git rm --cached`
+  regenerable noise (never discard product source) — then the contract is re-verified
+  on disk ([ADR-0022](./crates/yokai/docs/adr/0022-repair-clean-tree-and-gate-dirty-attribution.md)).
+  Paths the supervisor’s own gate run just dirtied do not count. Success is ledgered as
+  `resolved`.
 - **triage** (opt-in) — tengu Build **didn't converge**: a read-only turn reads
   `FEEDBACK.md` and grants **one** more steered tengu run (diagnosis injected as a
   guide) or halts with a diagnosis. Never writes `FEEDBACK.md`; never declares done.
@@ -125,7 +128,7 @@ in a `recovery:` block in `config.yml`:
 
 ```yaml
 recovery:
-  repair: true      # commit a left-behind deliverable when the gate is green (default on)
+  repair: true      # restore a clean tree when the gate is green (default on)
   triage: false     # grant one steered tengu re-run on non-convergence (opt-in)
   model:            # opaque pass-through; omitted ⇒ reuse the phase model
   max_grants: 1     # hard cap on recovery turns per phase

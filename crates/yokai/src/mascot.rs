@@ -1,14 +1,14 @@
 //! The **Sentinel** — yokai's guardian mascot, an armored samurai rendered in
 //! half-block pixel art (ADR-0008's "purposeful, on-brand motion" made literal).
 //!
-//! The art is a faithful, quantized transcription of `site/public/ember-sentinel.svg`:
+//! The art is a faithful, quantized transcription of `site/public/yoru-sentinel.svg`:
 //! each source pixel maps to one of seven roles (four armour greys · dark lacquer ·
-//! blood · glowing heat), and every two vertical pixels collapse into a single
+//! blood · glowing accent), and every two vertical pixels collapse into a single
 //! terminal cell via the upper-half-block `▀` (foreground = top pixel, background =
 //! bottom pixel) — so a 34×38 pixel grid renders in a legible **34×19** cells.
 //!
-//! Night (Ember) palette consts are the asset-pipeline source of truth
-//! (`scripts/sentinel/generate.mjs` parses them). Day (Iris) remaps only void + heat;
+//! Yoru palette consts are the asset-pipeline source of truth
+//! (`scripts/sentinel/generate.mjs` parses them). Other hours remap void + accent;
 //! armor and blood lacquer stay shared across hours (DESIGN.md).
 
 use crate::config::ThemeHour;
@@ -25,59 +25,60 @@ use std::sync::LazyLock;
 /// and treated as transparent, so the art survives whitespace-stripping editors.
 ///
 /// Roles: `.` outline/shadow · `:` dark armour · `=` mid armour · `#` bright steel ·
-/// `r` dark lacquer · `R` blood · `e` heat (eyes). Space = transparent.
+/// `r` dark lacquer · `R` blood · `e` accent (eyes). Space = transparent.
 const ART: &str = include_str!("sentinel.pixels");
 
 /// Pre-split art rows — avoids reallocating every splash frame.
 static ART_ROWS: LazyLock<Vec<&'static str>> =
     LazyLock::new(|| ART.lines().filter(|l| !l.is_empty()).collect());
 
-/// Night void — title-card ground for the Ember hour (DESIGN.md: Void).
+/// Yoru void — title-card ground for the deep-night hour (DESIGN.md: Void).
 /// Parsed by `scripts/sentinel/generate.mjs` — keep the name `VOID`.
-pub const VOID: Color = Color::Rgb(14, 15, 18);
+pub const VOID: Color = Color::Rgb(26, 27, 38);
 
-/// Day void — cool stone courtyard for the Iris hour.
-pub const DAY_VOID: Color = Color::Rgb(244, 243, 248);
+pub const YOI_VOID: Color = Color::Rgb(36, 39, 58);
+pub const ASA_VOID: Color = Color::Rgb(48, 52, 70);
+pub const HIRU_VOID: Color = Color::Rgb(239, 241, 245);
 
-/// Ember heat gradient endpoints for the night title-card wordmark.
-pub const EMBER: (u8, u8, u8) = (255, 122, 84);
-pub const EMBER_CORE: (u8, u8, u8) = (255, 176, 132);
+/// Sakura-mauve accent gradient endpoints for the title-card wordmark.
+pub const ACCENT: (u8, u8, u8) = (203, 166, 247);
+pub const ACCENT_CORE: (u8, u8, u8) = (245, 194, 231);
+pub const HIRU_ACCENT: (u8, u8, u8) = (136, 57, 239);
+pub const HIRU_ACCENT_CORE: (u8, u8, u8) = (234, 118, 203);
 
-/// Iris heat gradient endpoints for the day title-card wordmark.
-pub const IRIS: (u8, u8, u8) = (123, 92, 255);
-pub const IRIS_CORE: (u8, u8, u8) = (168, 148, 255);
+// ── Shared armour / lacquer + accent eye (pipeline-parsed names). ──
+const OUTLINE: Color = Color::Rgb(65, 72, 104);
+const ARMOR_DARK: Color = Color::Rgb(86, 95, 137);
+const ARMOR_MID: Color = Color::Rgb(122, 130, 160);
+const ARMOR_LIGHT: Color = Color::Rgb(169, 177, 214);
+const LACQUER: Color = Color::Rgb(180, 60, 70);
+const BLOOD: Color = Color::Rgb(230, 69, 83);
+/// Keep the name `ACCENT_EYE` for generate.mjs (was EMBER_EYE).
+const ACCENT_EYE: Color = Color::Rgb(203, 166, 247);
+const HIRU_EYE: Color = Color::Rgb(136, 57, 239);
 
-// ── Shared armour / lacquer (both hours) + night heat eye. ──
-// Asset pipeline parses these `Color::Rgb(..)` literals by name — keep the names.
-const OUTLINE: Color = Color::Rgb(44, 47, 54);
-const ARMOR_DARK: Color = Color::Rgb(78, 83, 94);
-const ARMOR_MID: Color = Color::Rgb(120, 127, 142);
-const ARMOR_LIGHT: Color = Color::Rgb(178, 186, 202);
-const LACQUER: Color = Color::Rgb(150, 40, 46);
-const BLOOD: Color = Color::Rgb(198, 52, 58);
-const EMBER_EYE: Color = Color::Rgb(255, 120, 82);
-const IRIS_EYE: Color = Color::Rgb(123, 92, 255);
-
-/// Backdrop + heat for one Sentinel hour.
+/// Backdrop for one Sentinel hour.
 pub fn void_for(hour: ThemeHour) -> Color {
     match hour {
-        ThemeHour::Ember => VOID,
-        ThemeHour::Iris => DAY_VOID,
+        ThemeHour::Yoru => VOID,
+        ThemeHour::Yoi => YOI_VOID,
+        ThemeHour::Asa => ASA_VOID,
+        ThemeHour::Hiru => HIRU_VOID,
     }
 }
 
 /// Wordmark gradient endpoints for the given hour.
-pub fn heat_gradient(hour: ThemeHour) -> ((u8, u8, u8), (u8, u8, u8)) {
+pub fn accent_gradient(hour: ThemeHour) -> ((u8, u8, u8), (u8, u8, u8)) {
     match hour {
-        ThemeHour::Ember => (EMBER, EMBER_CORE),
-        ThemeHour::Iris => (IRIS, IRIS_CORE),
+        ThemeHour::Hiru => (HIRU_ACCENT, HIRU_ACCENT_CORE),
+        _ => (ACCENT, ACCENT_CORE),
     }
 }
 
 fn eye_for(hour: ThemeHour) -> Color {
     match hour {
-        ThemeHour::Ember => EMBER_EYE,
-        ThemeHour::Iris => IRIS_EYE,
+        ThemeHour::Hiru => HIRU_EYE,
+        _ => ACCENT_EYE,
     }
 }
 
@@ -96,7 +97,7 @@ fn color_for(c: char, hour: ThemeHour) -> Option<Color> {
 
 /// The Sentinel as a ratatui widget. Renders from its top-left corner and clips
 /// to both the given `area` and the buffer. Eyes and transparent cells follow
-/// the active hour (Ember night / Iris day).
+/// the active hour.
 #[derive(Debug, Clone, Copy)]
 pub struct SentinelMascot {
     hour: ThemeHour,
@@ -104,7 +105,7 @@ pub struct SentinelMascot {
 
 impl Default for SentinelMascot {
     fn default() -> Self {
-        Self::new(ThemeHour::Ember)
+        Self::new(ThemeHour::Yoru)
     }
 }
 
@@ -184,40 +185,40 @@ mod tests {
     }
 
     #[test]
-    fn renders_the_figure_ember() {
+    fn renders_the_figure_yoru() {
         let (w, h) = (SentinelMascot::WIDTH, SentinelMascot::HEIGHT);
         let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
-        SentinelMascot::new(ThemeHour::Ember).render(buf.area, &mut buf);
+        SentinelMascot::new(ThemeHour::Yoru).render(buf.area, &mut buf);
 
-        let has_ember = buf
+        let has_accent = buf
             .content
             .iter()
-            .any(|c| c.fg == EMBER_EYE || c.bg == EMBER_EYE);
+            .any(|c| c.fg == ACCENT_EYE || c.bg == ACCENT_EYE);
         let has_steel = buf
             .content
             .iter()
             .any(|c| c.fg == ARMOR_LIGHT || c.bg == ARMOR_LIGHT);
         let has_glyph = buf.content.iter().any(|c| c.symbol() == "▀");
-        assert!(has_ember, "ember hour must have glowing ember eyes");
+        assert!(has_accent, "yoru hour must have glowing sakura eyes");
         assert!(has_steel, "the sentinel must have bright steel armour");
         assert!(has_glyph, "the figure renders with half-block glyphs");
     }
 
     #[test]
-    fn renders_iris_eyes_on_day_hour() {
+    fn renders_hiru_eyes_on_day_hour() {
         let (w, h) = (SentinelMascot::WIDTH, SentinelMascot::HEIGHT);
         let mut buf = Buffer::empty(Rect::new(0, 0, w, h));
-        SentinelMascot::new(ThemeHour::Iris).render(buf.area, &mut buf);
-        let has_iris = buf
+        SentinelMascot::new(ThemeHour::Hiru).render(buf.area, &mut buf);
+        let has_hiru = buf
             .content
             .iter()
-            .any(|c| c.fg == IRIS_EYE || c.bg == IRIS_EYE);
-        assert!(has_iris, "iris hour must paint violet eyes");
+            .any(|c| c.fg == HIRU_EYE || c.bg == HIRU_EYE);
+        assert!(has_hiru, "hiru hour must paint sakura-violet eyes");
     }
 
     #[test]
     fn render_in_minimal_buffer_does_not_panic() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
-        SentinelMascot::new(ThemeHour::Ember).render(buf.area, &mut buf);
+        SentinelMascot::new(ThemeHour::Yoru).render(buf.area, &mut buf);
     }
 }

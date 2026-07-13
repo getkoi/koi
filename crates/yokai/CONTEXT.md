@@ -196,21 +196,28 @@ _Avoid_: hang, deadlock, retry-loop
 **Recovery**:
 The supervisor's intelligent *last look* before a halt becomes final. Yokai classifies the miss and
 dispatches to **Amabie**, which runs the recovery Turn; yokai then re-verifies the **contract** on disk.
-Two modes, split by gate state: **repair** (gate green — commit a left-behind deliverable) and **triage**
+Two modes, split by gate state: **repair** (gate green — restore a clean tree) and **triage**
 (tengu non-converged — read-only adjudication that may grant one more tengu run). Conservative by default;
 bounded by a **count cap** and optional **cost ceiling**; never declares "done" — only the gate does.
 _Avoid_: fix-agent (triage fixes nothing), retry (blind; recovery is targeted), self-heal, repair (one of its
 two modes, not the whole concept), amabie-as-driver.
 
+**Repair**:
+Green-gate bookkeeping that restores a clean tree: commit a left-behind **deliverable**, or
+gitignore + `git rm --cached` **regenerable noise**. Not a code fix; success is ledgered as **resolved**.
+Contract dirtiness excludes paths the supervisor's own gate run just dirtied (ADR-0022).
+_Avoid_: fix, patch, commit-only (too narrow), discard (out of bounds).
+
 **Theme**:
-The TUI's complete colour palette — **Ember** (night, the default) or **Iris** (day) — each
-carrying its own background so the cockpit stays legible on any terminal. The initial hour
-follows `--theme` / `YOKAI_THEME`, else a best-effort terminal light/dark query, else Ember
-(ADR-0011). The `[t]` key cycles the theme registry, cross-fading the whole palette smoothly
-to the new one. A presentation concern only: switching a theme never changes what the
-supervisor does (ADR-0004, ADR-0008).
+The TUI's complete colour palette — one of four Japanese day-cycle hours: **yoru** (夜, deep night,
+default), **yoi** (宵, evening), **asa** (朝, morning), or **hiru** (昼, day) — each carrying its
+own background so the cockpit stays legible on any terminal. The initial hour follows `--theme` /
+`YOKAI_THEME`, else a best-effort terminal light/dark query (dark → yoru, light → hiru), else yoru
+(ADR-0023). The `[t]` key (and mouse Theme chip) cycles the theme registry, cross-fading the whole
+palette smoothly to the next one. A presentation concern only: switching a theme never changes what
+the supervisor does (ADR-0004, ADR-0008).
 _Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the theme itself);
-dark/light as theme names (say Ember / Iris)
+dark/light as theme names (say yoru / yoi / asa / hiru); Ember / Iris (retired)
 
 **Deliverable**:
 The commit range (`head_before`→`head_after`) that proved a phase run moved HEAD — what the
@@ -252,6 +259,9 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 - **"Recovery" vs "Judge"** — the **judge** vetoes within a single Build **iteration**'s diff; **triage**
   adjudicates the whole halted loop's outcome, after Build. Both are conservative-only: neither can grant
   "done".
+- **"Dirty tree" vs gate side-effects** — the clean-tree contract only counts paths that were already dirty
+  *before* the supervisor ran the gate. Files the gate itself rewrote are not a bookkeeping miss and must
+  not trigger repair.
 
 ## Example dialogue
 

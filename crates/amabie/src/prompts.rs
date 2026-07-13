@@ -12,7 +12,7 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
     out
 }
 
-/// Repair turn prompt: green gate, uncommitted deliverable.
+/// Repair turn prompt: green gate, dirty tree — restore a clean tree.
 pub fn repair(phase_id: &str, dirty: &[String]) -> String {
     let paths = if dirty.is_empty() {
         "(the working tree has uncommitted changes)".to_string()
@@ -116,6 +116,7 @@ mod tests {
         assert!(p.contains("P0"));
         assert!(p.contains("src/x.rs"));
         assert!(p.contains("GREEN"));
+        assert!(p.contains("clean tree") || p.contains("Regenerable"));
     }
 
     #[test]

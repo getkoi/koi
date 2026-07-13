@@ -53,9 +53,9 @@ is the single highest-leverage decision for unattended runs.
   `--guarded` (safer mode). Bare `yokai` pre-authorizes gated phases.
 - **Halt on broken contract:** phase didn't mark itself `✅`; or the gate re-run is red; or the work is left
   uncommitted / the tree is dirty. Never paper over a violated on-disk invariant. *Exception:* when the gate
-  is **green** but a deliverable was left uncommitted (marked `✅` with no new commit, or a dirty tree),
-  **repair** (see "Recovery", on by default) attempts to commit it first and only halts if the re-verify
-  still fails — set `recovery.repair: false` to restore the unconditional halt.
+  is **green** but bookkeeping is unfinished (marked `✅` with no new commit, or a dirty tree of
+  contract-attributed paths), **repair** (see "Recovery", on by default) restores a clean tree first and
+  only halts if the re-verify still fails — set `recovery.repair: false` to restore the unconditional halt.
 - **Liveness guard:** if two consecutive fresh windows fail to advance the *same* phase, halt — don't
   burn tokens respawning a stuck phase.
 - **Budget guard (cost ceiling):** with `--max-cost <usd>` or `--max-tokens <n>`, the driver sums the ledger
@@ -99,10 +99,11 @@ A *remediable* halt — one a careful human would fix in seconds rather than aba
 be resolved by **one bounded, re-verified agent turn**. Recovery is supervisor-level and orthogonal to the
 flow; it engages only on the remediable set and never relaxes the contract. Two modes, by gate state:
 
-- **repair** (on by default) — the gate is **green** but a deliverable was left uncommitted (marked `✅` with
-  no new commit, or a dirty tree). A scoped turn commits it (a **new** commit, never `--amend`), then the
-  contract is **re-verified on disk**. This is the case that used to halt as "marked done but produced no
-  commit"; it is now repaired first.
+- **repair** (on by default) — the gate is **green** but the tree is still dirty (marked `✅` with
+  no new commit, or contract-attributed dirty paths). A scoped turn restores a clean tree: commit a
+  left-behind deliverable, or gitignore + `git rm --cached` regenerable noise (never discard product
+  source; never `--amend`). Then the contract is **re-verified on disk**. Paths the supervisor’s own
+  gate just dirtied do not count (ADR-0022). Success is ledgered as `resolved`.
 - **triage** (opt-in) — the tengu Build **didn't converge** (it left `.mugen/FEEDBACK.md` behind). A
   **read-only** adjudication turn reads `.mugen/FEEDBACK.md` and either grants **one** more steered tengu
   run (the diagnosis injected as a tengu *guide* — triage never writes `FEEDBACK.md`) or halts with a
@@ -118,8 +119,8 @@ Config — a `recovery:` block in `config.yml` (flow-independent):
 
 ```yaml
 recovery:
-  repair: true        # mode 1: commit a left-behind deliverable when the gate is green (default on)
-  triage: false       # mode 2: grant one steered tengu re-run on non-convergence (opt-in)
+  repair: true        # restore a clean tree when the gate is green (default on)
+  triage: false       # grant one steered tengu re-run on non-convergence (opt-in)
   model:              # opaque pass-through; omitted ⇒ reuse the phase model
   max_grants: 1       # hard cap on recovery turns per phase
 ```

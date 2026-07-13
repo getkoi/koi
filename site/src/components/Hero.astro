@@ -1,6 +1,6 @@
 ---
 import Sakura from "./Sakura.astro";
-import sentinelSvg from "../../public/ember-sentinel.svg?raw";
+import sentinelSvg from "../../public/yoru-sentinel.svg?raw";
 
 const sentinelMarkup = sentinelSvg
   .replace(/\srole="img"/, "")
@@ -36,7 +36,7 @@ const sentinelMarkup = sentinelSvg
     </p>
 
     <div class="cta">
-      <a class="btn btn-heat" href="#install">Install mugen</a>
+      <a class="btn btn-accent" href="#install">Install mugen</a>
       <a class="btn" href="#idea">See how it works</a>
     </div>
 
@@ -73,8 +73,8 @@ const sentinelMarkup = sentinelSvg
     /* soft heat pool so the guardian reads while floating */
     background: radial-gradient(
       circle at 50% 46%,
-      rgba(var(--heat-rgb), 0.12),
-      rgba(var(--heat-rgb), 0.04) 40%,
+      rgba(var(--accent-rgb), 0.12),
+      rgba(var(--accent-rgb), 0.04) 40%,
       transparent 66%
     );
   }
@@ -96,8 +96,8 @@ const sentinelMarkup = sentinelSvg
     transform: translate(-50%, -50%);
     background: radial-gradient(
       ellipse at center,
-      color-mix(in srgb, var(--heat-core) 72%, transparent),
-      color-mix(in srgb, var(--heat) 42%, transparent) 40%,
+      color-mix(in srgb, var(--accent-core) 72%, transparent),
+      color-mix(in srgb, var(--accent) 42%, transparent) 40%,
       transparent 72%
     );
     mix-blend-mode: screen;
@@ -105,7 +105,7 @@ const sentinelMarkup = sentinelSvg
     animation: flicker 4.2s var(--ease-out) infinite;
     pointer-events: none;
   }
-  :global([data-theme="light"]) .eyes {
+  :global([data-theme="hiru"]) .eyes {
     mix-blend-mode: normal;
     opacity: 0.9;
   }
@@ -133,9 +133,9 @@ const sentinelMarkup = sentinelSvg
     font-family: var(--font-mono);
     font-size: 0.8rem;
     letter-spacing: 0.04em;
-    color: var(--heat);
-    background: var(--heat-soft);
-    border: 1px solid var(--heat-line);
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
     padding: 6px 14px;
     border-radius: 999px;
     margin: 0 0 26px;
@@ -152,11 +152,11 @@ const sentinelMarkup = sentinelSvg
   .wordmark .jp {
     font-size: clamp(3.2rem, 11vw, 6rem);
     color: var(--bone);
-    text-shadow: 0 0 40px rgba(var(--heat-rgb), 0.18);
+    text-shadow: 0 0 40px rgba(var(--accent-rgb), 0.18);
   }
   .wordmark .kanji {
     font-size: clamp(1.6rem, 5vw, 2.6rem);
-    color: var(--heat);
+    color: var(--accent);
   }
 
   .thesis {
@@ -170,7 +170,7 @@ const sentinelMarkup = sentinelSvg
   }
   .thesis em {
     font-style: normal;
-    color: var(--heat);
+    color: var(--accent);
   }
 
   .lede {

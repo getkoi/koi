@@ -76,9 +76,9 @@ pub enum SupervisorEvent {
         tokens: Option<u64>,
     },
     /// A recovery turn is underway for a phase that would otherwise halt — `repair`
-    /// (commit a left-behind deliverable / tick ✅) or `triage` (adjudicate one more
-    /// tengu run). Defined here (ADR-0010) so the attributed TUI stream (ADR-0008)
-    /// can surface the last look live. Constructed by both recovery modes.
+    /// (restore a clean tree under a green gate) or `triage` (adjudicate one more
+    /// tengu run). Defined here (ADR-0010 / ADR-0022) so the attributed TUI stream
+    /// (ADR-0008) can surface the last look live. Constructed by both recovery modes.
     Recovering {
         phase: String,
         mode: RecoveryMode,
@@ -331,7 +331,12 @@ impl Supervisor {
         let advanced = worklog::is_done(&after, &next.id);
         let head_after = vcs::head(&self.cfg.repo).await?;
         let commit_made = head_after != head_before;
+        // Snapshot dirty *before* the gate: paths the gate itself rewrites are not
+        // a Seal bookkeeping miss (ADR-0022). Audit logs are excluded throughout.
+        let dirty_before = self.audit_filtered_dirty().await?;
         let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
+        let dirty_after = self.audit_filtered_dirty().await?;
+        let dirty = contract_dirty(&dirty_before, &dirty_after);
 
         self.append_ledger(
             &next.id,
@@ -353,18 +358,6 @@ impl Supervisor {
                 tokens: summary.tokens,
             })
             .await;
-
-        // Gather the dirty tree, then let the pure contract decide. The driver's
-        // own `.mugen/*.jsonl` audit logs — the ledger appended just above and the
-        // sessions log written mid-turn (ADR-0009) — are excluded: they are the
-        // supervisor's own bookkeeping, never the agent's to commit, so they must
-        // not read as the phase leaving work uncommitted.
-        let wf_rel = self.wf_rel.as_deref();
-        let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
-            .await?
-            .into_iter()
-            .filter(|p| !is_driver_audit_log(p, wf_rel))
-            .collect();
 
         let facts = ContractFacts {
             phase_id: next.id.clone(),
@@ -402,13 +395,14 @@ impl Supervisor {
         }
     }
 
-    /// Repair: the green-gate recovery mode (ADR-0010). The phase's code is proven
-    /// correct (gate green) but its deliverable wasn't committed; spawn up to
-    /// `max_grants` fresh recovery turns, each asked to commit the left-behind work
-    /// as a new commit, re-verifying the contract on disk after each. Advance on a
-    /// clean re-verify; else halt for real. The turn's intelligence is the agent's,
-    /// the verification is git + the gate — never the turn's self-report. Persists a
-    /// `RECOVERY.md` note (agent-emitted, else fact-derived) and a ledger marker row.
+    /// Repair: the green-gate recovery mode (ADR-0010 / ADR-0022). The phase's code
+    /// is proven correct (gate green) but the tree is still dirty; spawn up to
+    /// `max_grants` fresh recovery turns that restore a clean tree (commit a
+    /// deliverable or ignore+untrack regenerable noise), re-verifying the contract
+    /// on disk after each. Advance on a clean re-verify; else halt for real. The
+    /// turn's intelligence is the agent's, the verification is git + the gate —
+    /// never the turn's self-report. Persists a `RECOVERY.md` note (agent-emitted,
+    /// else fact-derived) and a ledger marker row.
     async fn repair(
         &self,
         facts: &ContractFacts,
@@ -455,13 +449,10 @@ impl Supervisor {
             let advanced = worklog::is_done(&after, &phase_id);
             let head_after = vcs::head(&self.cfg.repo).await?;
             let commit_made = head_after != head_before;
+            let dirty_before = self.audit_filtered_dirty().await?;
             let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
-            let wf_rel = self.wf_rel.as_deref();
-            let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
-                .await?
-                .into_iter()
-                .filter(|p| !is_driver_audit_log(p, wf_rel))
-                .collect();
+            let dirty_after = self.audit_filtered_dirty().await?;
+            let dirty = contract_dirty(&dirty_before, &dirty_after);
             let re_facts = ContractFacts {
                 phase_id: phase_id.clone(),
                 advanced,
@@ -472,7 +463,7 @@ impl Supervisor {
             };
             let advanced_now = classify(&re_facts) == Verdict::Advanced;
             let outcome = if advanced_now {
-                "committed"
+                "resolved"
             } else {
                 "unresolved"
             };
@@ -495,7 +486,7 @@ impl Supervisor {
                 st.stalled_phase = None;
                 let _ = tx
                     .send(SupervisorEvent::Log(format!(
-                        "recovered {phase_id} (repair) — committed the deliverable; advancing"
+                        "recovered {phase_id} (repair) — restored a clean tree; advancing"
                     )))
                     .await;
                 return Ok(StepResult::Advanced(phase_id));
@@ -642,13 +633,10 @@ impl Supervisor {
                     let advanced = worklog::is_done(&after, &phase_id);
                     let head_after = vcs::head(&self.cfg.repo).await?;
                     let commit_made = head_after != head_before;
+                    let dirty_before = self.audit_filtered_dirty().await?;
                     let gate_outcome = gate::run(&self.cfg.repo, &self.cfg.gate_script()).await?;
-                    let wf_rel = self.wf_rel.as_deref();
-                    let dirty: Vec<String> = vcs::dirty_paths(&self.cfg.repo)
-                        .await?
-                        .into_iter()
-                        .filter(|p| !is_driver_audit_log(p, wf_rel))
-                        .collect();
+                    let dirty_after = self.audit_filtered_dirty().await?;
+                    let dirty = contract_dirty(&dirty_before, &dirty_after);
                     let re_facts = ContractFacts {
                         phase_id: phase_id.clone(),
                         advanced,
@@ -729,6 +717,16 @@ impl Supervisor {
         let (summary, text) = amabie::run(req, self.connector.as_ref(), ptx).await?;
         let _ = fwd.await;
         Ok((summary, text))
+    }
+
+    /// Dirty paths minus driver audit logs (ADR-0009 / ADR-0010).
+    async fn audit_filtered_dirty(&self) -> Result<Vec<String>> {
+        let wf_rel = self.wf_rel.as_deref();
+        Ok(vcs::dirty_paths(&self.cfg.repo)
+            .await?
+            .into_iter()
+            .filter(|p| !is_driver_audit_log(p, wf_rel))
+            .collect())
     }
 
     /// Append a ledger row for a recovery turn, carrying the [`RecoveryMarker`] in the
@@ -996,6 +994,16 @@ fn working_folder_rel_to_repo(cfg: &RunConfig) -> Option<String> {
         .map(|p| p.to_string_lossy().replace('\\', "/"))
 }
 
+/// Contract dirtiness (ADR-0022): paths still dirty after the gate that were
+/// already dirty before it. Gate-only side-effects are not a bookkeeping miss.
+fn contract_dirty(before: &[String], after: &[String]) -> Vec<String> {
+    after
+        .iter()
+        .filter(|p| before.iter().any(|b| b == *p))
+        .cloned()
+        .collect()
+}
+
 /// Is `path` (repo-relative, forward-slashed, as `git status` reports it) a
 /// driver-owned bookkeeping file — a `.jsonl` audit log or the `RECOVERY.md` note,
 /// *directly* inside the working folder? Those are the supervisor's own appends
@@ -1036,17 +1044,13 @@ fn build_repair_note(
         ),
         None => {
             let decision = if dirty.is_empty() {
-                "committed the uncommitted deliverable".to_string()
+                "restored a clean tree".to_string()
             } else {
-                format!(
-                    "committed the uncommitted deliverable ({})",
-                    dirty.join(", ")
-                )
+                format!("restored a clean tree ({})", dirty.join(", "))
             };
-            let why =
-                "the gate was green and the phase was marked done, but a deliverable was left \
-                       in the working tree; repair committed it as a new commit"
-                    .to_string();
+            let why = "the gate was green and the phase was marked done, but the tree was \
+                       still dirty; repair committed a deliverable or ignored regenerable noise"
+                .to_string();
             (decision, why, new_head.map(str::to_string))
         }
     };
@@ -1493,6 +1497,143 @@ mod tests {
             !dirty.iter().any(|p| p.contains("leftover.txt")),
             "leftover should be committed: {dirty:?}"
         );
+        let ledger_rows = ledger::read(&repo.join(".mugen/ledger.jsonl"));
+        let recovery = ledger_rows
+            .iter()
+            .rev()
+            .find_map(|r| r.recovery.as_ref())
+            .expect("repair ledger row");
+        assert_eq!(recovery.outcome, "resolved");
+    }
+
+    #[test]
+    fn contract_dirty_is_the_intersection_preserving_after_order() {
+        let before = vec!["a".into(), "b".into()];
+        let after = vec!["b".into(), "c".into(), "a".into()];
+        assert_eq!(
+            contract_dirty(&before, &after),
+            vec!["b".to_string(), "a".to_string()]
+        );
+        assert!(contract_dirty(&[], &after).is_empty());
+        assert!(contract_dirty(&before, &[]).is_empty());
+    }
+
+    #[tokio::test]
+    async fn step_once_advances_when_only_the_gate_dirties_the_tree() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        // Tracked cache the supervisor gate will rewrite after a clean Seal.
+        std::fs::write(repo.join("cache.txt"), "v1\n").unwrap();
+        std::fs::write(
+            repo.join(".mugen/gate.sh"),
+            "#!/usr/bin/env bash\necho gate >> cache.txt\nexit 0\n",
+        )
+        .unwrap();
+        git(&repo, &["add", "-A"]);
+        git(
+            &repo,
+            &["commit", "-q", "-m", "track cache + self-dirtying gate"],
+        );
+
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::with_effect(|repo| {
+                let wl = repo.join(".mugen/WORKLOG.md");
+                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                std::fs::write(&wl, done).unwrap();
+                std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                git(repo, &["add", "-A"]);
+                git(repo, &["commit", "-q", "-m", "P0 work"]);
+            })),
+        );
+        let tx = event_tx();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance despite gate-only dirtiness, got {r:?}"),
+        }
+        assert!(
+            !repo.join(".mugen/RECOVERY.md").is_file(),
+            "gate-only dirtiness must not trigger repair"
+        );
+        // Porcelain still shows the gate rewrite — excluded from the contract only.
+        let dirty = vcs::dirty_paths(&repo).await.unwrap();
+        assert!(
+            dirty.iter().any(|p| p.contains("cache.txt")),
+            "gate should have dirtied cache.txt on disk: {dirty:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn repair_ignores_and_untracks_regenerable_noise_and_resolves() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        std::fs::create_dir_all(repo.join("node_modules/.cache")).unwrap();
+        std::fs::write(repo.join("node_modules/.cache/results.json"), "old\n").unwrap();
+        std::fs::write(
+            repo.join(".mugen/gate.sh"),
+            "#!/usr/bin/env bash\nprintf 'gate\\n' >> node_modules/.cache/results.json\nexit 0\n",
+        )
+        .unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "track regenerable noise"]);
+
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}), // Plan
+                TurnBehavior::effect(|repo| {
+                    let wl = repo.join(".mugen/WORKLOG.md");
+                    let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                    std::fs::write(&wl, done).unwrap();
+                    std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                    git(repo, &["add", ".mugen/WORKLOG.md", "deliverable.txt"]);
+                    git(repo, &["commit", "-q", "-m", "P0 work"]);
+                    // Regenerable noise left dirty (Seal slip) — also what the gate rewrites.
+                    std::fs::write(repo.join("node_modules/.cache/results.json"), "mid\n").unwrap();
+                }),
+                TurnBehavior::effect(|repo| {
+                    let mut gi =
+                        std::fs::read_to_string(repo.join(".gitignore")).unwrap_or_default();
+                    if !gi.contains("node_modules/") {
+                        if !gi.is_empty() && !gi.ends_with('\n') {
+                            gi.push('\n');
+                        }
+                        gi.push_str("node_modules/\n");
+                        std::fs::write(repo.join(".gitignore"), gi).unwrap();
+                    }
+                    git(repo, &["rm", "-r", "--cached", "node_modules"]);
+                    git(repo, &["add", ".gitignore"]);
+                    git(repo, &["commit", "-q", "-m", "chore: ignore node_modules"]);
+                })
+                .with_text(
+                    "{\"decision\":\"ignored node_modules/\",\"why\":\"regenerable cache\",\"pointer\":\"HEAD\"}",
+                ),
+            ])),
+        );
+        let tx = event_tx();
+        let mut st = LoopState::default();
+
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance after ignore/untrack repair, got {r:?}"),
+        }
+        let note = std::fs::read_to_string(repo.join(".mugen/RECOVERY.md")).unwrap();
+        assert!(note.contains("ignored node_modules"), "{note}");
+        let ledger_rows = ledger::read(&repo.join(".mugen/ledger.jsonl"));
+        let recovery = ledger_rows
+            .iter()
+            .rev()
+            .find_map(|r| r.recovery.as_ref())
+            .expect("repair ledger row");
+        assert_eq!(recovery.outcome, "resolved");
+        // Gate may rewrite the cache on disk, but ignored paths are not porcelain-dirty.
+        let dirty = vcs::dirty_paths(&repo).await.unwrap();
+        assert!(
+            !dirty.iter().any(|p| p.contains("node_modules")),
+            "ignored noise must not dirty porcelain: {dirty:?}"
+        );
     }
 
     #[tokio::test]
@@ -1613,7 +1754,7 @@ mod tests {
         let mut recovered = ledger_row(Some(0.50), Some(100));
         recovered.recovery = Some(RecoveryMarker {
             mode: RecoveryMode::Repair,
-            outcome: "committed".into(),
+            outcome: "resolved".into(),
         });
         ledger::append(&ledger_path, &ledger_row(Some(0.60), Some(100))).unwrap();
         ledger::append(&ledger_path, &recovered).unwrap();

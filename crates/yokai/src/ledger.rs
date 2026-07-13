@@ -135,7 +135,7 @@ mod tests {
         let mut recovered = rec("P3", Some(10));
         recovered.recovery = Some(RecoveryMarker {
             mode: RecoveryMode::Repair,
-            outcome: "committed".to_string(),
+            outcome: "resolved".to_string(),
         });
         append(&path, &recovered).unwrap();
         append(&path, &rec("P4", Some(20))).unwrap();
@@ -156,7 +156,7 @@ mod tests {
             got[0].recovery,
             Some(RecoveryMarker {
                 mode: RecoveryMode::Repair,
-                outcome: "committed".to_string(),
+                outcome: "resolved".to_string(),
             })
         );
         assert_eq!(got[1].recovery, None);

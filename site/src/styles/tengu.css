@@ -20,7 +20,7 @@
   font-family: var(--font-mono);
   font-size: 0.8rem;
   letter-spacing: 0.06em;
-  color: var(--heat);
+  color: var(--accent);
   margin: 0 0 10px;
 }
 
@@ -40,9 +40,9 @@
   gap: 8px;
   font-family: var(--font-mono);
   font-size: 0.78rem;
-  color: var(--heat);
-  background: var(--heat-soft);
-  border: 1px solid var(--heat-line);
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
   padding: 6px 14px;
   border-radius: var(--radius);
   letter-spacing: 0.02em;
@@ -61,7 +61,7 @@
 
 .tengu-hero h1 em {
   font-style: normal;
-  color: var(--heat);
+  color: var(--accent);
 }
 
 .tengu-hero .lede {
@@ -96,7 +96,7 @@
 
 .tengu-io .arrow {
   font-family: var(--font-mono);
-  color: var(--heat);
+  color: var(--accent);
   font-size: 1.35rem;
   text-align: center;
   line-height: 1.3;
@@ -111,7 +111,7 @@
 .tengu-io .lbl {
   font-family: var(--font-mono);
   font-size: 0.78rem;
-  color: var(--heat);
+  color: var(--accent);
   margin-bottom: 10px;
 }
 
@@ -165,9 +165,9 @@
 }
 
 .tengu-chip[aria-pressed="true"] {
-  background: var(--heat-soft);
-  border-color: var(--heat);
-  color: var(--heat);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .tengu-controls {
@@ -197,7 +197,7 @@
 }
 
 .tengu-iter b {
-  color: var(--heat);
+  color: var(--accent);
   font-weight: 500;
 }
 
@@ -238,7 +238,7 @@
 }
 
 .tengu-pdot[data-r="cur"] {
-  background: var(--heat);
+  background: var(--accent);
   border-color: transparent;
 }
 
@@ -321,7 +321,7 @@
 }
 
 .tengu-feed .fh {
-  color: var(--heat);
+  color: var(--accent);
   margin-bottom: 12px;
 }
 
@@ -422,7 +422,7 @@
 }
 
 .tengu-infer {
-  border-top: 2px solid var(--heat);
+  border-top: 2px solid var(--accent);
 }
 
 .tengu-ruleline {
@@ -527,14 +527,14 @@
 }
 
 .tengu-act.build {
-  border-color: var(--heat-line);
-  box-shadow: var(--glow-heat);
+  border-color: var(--accent-line);
+  box-shadow: var(--glow-accent);
 }
 
 .tengu-act .t {
   font-family: var(--font-mono);
   font-size: 0.85rem;
-  color: var(--heat);
+  color: var(--accent);
   margin-bottom: 6px;
 }
 
@@ -582,7 +582,7 @@
 
 .tengu-crow .v {
   font-family: var(--font-mono);
-  color: var(--heat);
+  color: var(--accent);
   font-size: 0.85rem;
 }
 
@@ -615,7 +615,7 @@
 }
 
 .tengu-foot a:hover {
-  color: var(--heat);
+  color: var(--accent);
 }
 
 @media (max-width: 760px) {

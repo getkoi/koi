@@ -259,7 +259,9 @@ next task"; an autonomous driver calls this in a loop.
    `/junji consolidate`). _If a driver is running this unattended, make carry-forward and Outcome fatter and
    self-contained — they are the only memory the next window inherits._
 7. **Commit.** Conventional commit, honoring `.mugen/CONTEXT.md › Standing overrides` (e.g. "commit
-   locally, never push"). Open/update the phase PR if that's the project's flow.
+   locally, never push"). Open/update the phase PR if that's the project's flow. Before staging: put
+   regenerable noise (deps, build outs, test/tool caches — e.g. `node_modules/`, `dist/`, `target/`,
+   coverage) in `.gitignore` and do not commit it as part of the phase deliverable.
 
 Report: the phase completed, the gate result, and the one-line summary now in `.mugen/WORKLOG.md`.
 
@@ -316,11 +318,12 @@ judge, then it asks the agent for the *completion* steps (6–7 — compact the 
 contract is unchanged for both harnesses. See `references/autonomous-driver.md`.
 
 **Optional recovery (a last look before halt).** The driver can intercept a *remediable* halt with one
-bounded, re-verified agent turn instead of stopping for a human: **repair** (on by default) commits a
-left-behind deliverable when the gate is already green; **triage** (opt-in) grants one more steered tengu run
-when the build didn't converge. Recovery extends budget, never grants "done" — the gate and git stay the sole
-arbiter. It is configured in a `recovery:` block and bounded by `max_grants` plus a `--max-cost`/`--max-tokens`
-ceiling. See `references/autonomous-driver.md`.
+bounded, re-verified agent turn instead of stopping for a human: **repair** (on by default) restores a clean
+tree when the gate is already green (commit a deliverable, or gitignore + untrack regenerable noise);
+**triage** (opt-in) grants one more steered tengu run when the build didn't converge. Recovery extends
+budget, never grants "done" — the gate and git stay the sole arbiter. It is configured in a `recovery:`
+block and bounded by `max_grants` plus a `--max-cost`/`--max-tokens` ceiling. See
+`references/autonomous-driver.md`.
 
 ## Rules
 

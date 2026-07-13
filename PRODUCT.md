@@ -29,8 +29,8 @@ mugen ships the **junji** method (skill + `.mugen/` working folder), the **yokai
 **oni** one-turn and **tengu** self-correction implementation harnesses, and the **tori** ACP port.
 
 This surface is the **landing page**, the interactive tengu guide at `/tengu`, and the
-`/docs` reading room — all live in `site/` under **The Sentinel** design system (Ember night /
-Iris day). Technical explainers remain markdown in the repo (`docs/USAGE.md`,
+`/docs` reading room — all live in `site/` under **The Sentinel** design system (four pastel
+hours: yoru / yoi / asa / hiru). Technical explainers remain markdown in the repo (`docs/USAGE.md`,
 `skills/junji/GUIDE.md`, `crates/tengu/GUIDE.md`); the docs site renders those files as the
 single source of truth.
 Success is a skeptical evaluator leaving convinced mugen is rigorous enough to bet a real
@@ -41,20 +41,21 @@ not a mailing list — earned technical trust, and the install.
 
 **Three words: esoteric · exacting · hand-crafted.**
 
-mugen is a rigorous instrument dressed in a deliberately mythic, crafted skin. The product name is
-**mugen**; the sequential method it exports is **junji** (順次 — *in sequence, one after another*);
-its implementation harnesses are *oni* (the direct, one-turn path) and *tengu* (天, the protective
-judge who weighs the work); its driver CLI is *yokai*; its copy is aphoristic and terse
-(*"Windows are disposable. The folder is forever."*).
+mugen is a rigorous instrument dressed in a deliberately mythic, crafted skin — now on eye-comfortable
+pastel hours. The product name is **mugen**; the sequential method it exports is **junji** (順次 —
+*in sequence, one after another*); its implementation harnesses are *oni* (the direct, one-turn path)
+and *tengu* (天, the protective judge who weighs the work); its driver CLI is *yokai*; its copy is
+aphoristic and terse (*"Windows are disposable. The folder is forever."*).
 Nothing is hyped; everything is stated plainly and precisely, then proven.
 
 **Signature aesthetic — the defining creative choice: a beautiful Japanese pixel-art game world.**
 The landing page is art-directed like a lovingly-made pixel-art Japanese game — atmospheric, composed,
-alive, clearly placed by hand rather than generated. This is not retro-8-bit kitsch or a gimmick; it
-is the *craft* register of pixel art (think the care of a hand-built game scene), used as the vehicle
-for a serious developer tool. The medium is the argument: a surface this meticulously built implies a
-tool built with the same discipline. The specific pixel-art sub-lane, palette, and type are pinned in
-DESIGN.md; strategically, it must stay legible, purposeful, and unmistakably crafted.
+alive, clearly placed by hand rather than generated — on soft Catppuccin-inspired pastels with a
+sakura-mauve accent (four hours: yoru / yoi / asa / hiru). This is not retro-8-bit kitsch or a
+gimmick; it is the *craft* register of pixel art, used as the vehicle for a serious developer tool.
+The medium is the argument: a surface this meticulously built implies a tool built with the same
+discipline. The specific pixel-art sub-lane, palette, and type are pinned in DESIGN.md; strategically,
+it must stay legible, purposeful, comfortable, and unmistakably crafted.
 
 **Voice & tone:** lowercase `mugen` for the product; lowercase `junji` for the method; declarative,
 aphoristic one-liners; monospace used as genuine technical texture (legitimate here — this *is* a

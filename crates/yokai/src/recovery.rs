@@ -37,9 +37,8 @@ pub fn note(
 /// Is this would-be halt a **repair** case — a green-gate bookkeeping miss recovery
 /// may finish (ADR-0010's green-gate principle)? True iff the gate proved the code
 /// correct (`gate.passed`), the phase is ticked (`advanced`), and the only thing
-/// wrong is that the deliverable isn't committed — either no commit at all, or a
-/// commit that left real files in the tree. A red gate or a stall (`!advanced`) is
-/// never repairable.
+/// wrong is unfinished bookkeeping — either no commit at all, or a dirty tree of
+/// contract-attributed paths. A red gate or a stall (`!advanced`) is never repairable.
 pub fn repairable(f: &ContractFacts) -> bool {
     f.gate.passed && f.advanced && (!f.commit_made || !f.dirty.is_empty())
 }

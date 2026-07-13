@@ -312,10 +312,7 @@ fn highlight_code_line(
             .map(|s| s.build_string())
             .unwrap_or_default();
         let fg = color_for_scope(&scope, pal);
-        spans.push(Span::styled(
-            text,
-            Style::default().fg(fg).bg_opt(row_bg),
-        ));
+        spans.push(Span::styled(text, Style::default().fg(fg).bg_opt(row_bg)));
     }
     if spans.is_empty() && !line.is_empty() {
         spans.push(Span::styled(

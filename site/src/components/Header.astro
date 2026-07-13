@@ -27,12 +27,14 @@ const install = homeAnchors ? "/#install" : "#install";
         type="button"
         class="theme-toggle"
         id="theme-toggle"
-        aria-label="Switch to light theme"
-        title="Toggle theme"
+        aria-label="Cycle theme hour"
+        title="Cycle theme (yoru → yoi → asa → hiru)"
       >
         <span class="theme-toggle__glyph" aria-hidden="true">
-          <span class="theme-toggle__ember"></span>
-          <span class="theme-toggle__iris"></span>
+          <span class="theme-toggle__dot" data-h="yoru"></span>
+          <span class="theme-toggle__dot" data-h="yoi"></span>
+          <span class="theme-toggle__dot" data-h="asa"></span>
+          <span class="theme-toggle__dot" data-h="hiru"></span>
         </span>
       </button>
       <a
@@ -91,7 +93,7 @@ const install = homeAnchors ? "/#install" : "#install";
   }
   .brand .kanji {
     font-size: 0.95rem;
-    color: var(--heat);
+    color: var(--accent);
   }
 
   .links {
@@ -114,15 +116,14 @@ const install = homeAnchors ? "/#install" : "#install";
     color: var(--fog);
   }
   .links .gh:hover {
-    color: var(--heat);
+    color: var(--accent);
   }
 
-  /* Pixel twin-eye toggle: left ember / right iris — active hour lights up */
   .theme-toggle {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
+    width: 52px;
     height: 28px;
     padding: 0;
     margin: 0;
@@ -137,36 +138,33 @@ const install = homeAnchors ? "/#install" : "#install";
       box-shadow 0.25s ease;
   }
   .theme-toggle:hover {
-    border-color: var(--heat-line);
-    box-shadow: var(--glow-heat);
+    border-color: var(--accent-line);
+    box-shadow: var(--glow-accent);
   }
   .theme-toggle__glyph {
     display: inline-flex;
-    gap: 5px;
+    gap: 4px;
     align-items: center;
   }
-  .theme-toggle__ember,
-  .theme-toggle__iris {
-    width: 6px;
-    height: 6px;
+  .theme-toggle__dot {
+    width: 5px;
+    height: 5px;
     image-rendering: pixelated;
     border-radius: 1px;
-    opacity: 0.35;
+    opacity: 0.3;
     transition: opacity 0.2s ease, box-shadow 0.25s ease;
   }
-  .theme-toggle__ember {
-    background: #ff5c46;
-  }
-  .theme-toggle__iris {
-    background: #7b5cff;
-  }
-  :global([data-theme="dark"]) .theme-toggle__ember {
+  .theme-toggle__dot[data-h="yoru"] { background: #cba6f7; }
+  .theme-toggle__dot[data-h="yoi"] { background: #c6a0f6; }
+  .theme-toggle__dot[data-h="asa"] { background: #ca9ee6; }
+  .theme-toggle__dot[data-h="hiru"] { background: #8839ef; }
+
+  :global([data-theme="yoru"]) .theme-toggle__dot[data-h="yoru"],
+  :global([data-theme="yoi"]) .theme-toggle__dot[data-h="yoi"],
+  :global([data-theme="asa"]) .theme-toggle__dot[data-h="asa"],
+  :global([data-theme="hiru"]) .theme-toggle__dot[data-h="hiru"] {
     opacity: 1;
-    box-shadow: 0 0 8px -1px rgba(255, 92, 70, 0.85);
-  }
-  :global([data-theme="light"]) .theme-toggle__iris {
-    opacity: 1;
-    box-shadow: 0 0 8px -1px rgba(123, 92, 255, 0.85);
+    box-shadow: 0 0 8px -1px rgba(var(--accent-rgb), 0.85);
   }
 
   @media (max-width: 620px) {
@@ -178,6 +176,20 @@ const install = homeAnchors ? "/#install" : "#install";
 
 <script>
   const KEY = "mugen-theme";
+  const HOURS = ["yoru", "yoi", "asa", "hiru"] as const;
+  const THEME_COLOR: Record<string, string> = {
+    yoru: "#1a1b26",
+    yoi: "#24273a",
+    asa: "#303446",
+    hiru: "#eff1f5",
+  };
+  const LABELS: Record<string, string> = {
+    yoru: "yoru (night)",
+    yoi: "yoi (evening)",
+    asa: "asa (morning)",
+    hiru: "hiru (day)",
+  };
+
   const header = document.getElementById("site-header");
   const toggle = document.getElementById("theme-toggle");
 
@@ -187,11 +199,18 @@ const install = homeAnchors ? "/#install" : "#install";
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });
 
+  function migrate(stored: string | null): string | null {
+    if (stored === "dark" || stored === "ember") return "yoru";
+    if (stored === "light" || stored === "iris") return "hiru";
+    if (stored && (HOURS as readonly string[]).includes(stored)) return stored;
+    return null;
+  }
+
   function applyTheme(theme: string, persist: boolean) {
-    const next = theme === "light" ? "light" : "dark";
+    const next = (HOURS as readonly string[]).includes(theme) ? theme : "yoru";
     document.documentElement.dataset.theme = next;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", next === "light" ? "#f4f3f8" : "#0e0f12");
+    if (meta) meta.setAttribute("content", THEME_COLOR[next] ?? THEME_COLOR.yoru);
     if (persist) {
       try {
         localStorage.setItem(KEY, next);
@@ -200,26 +219,29 @@ const install = homeAnchors ? "/#install" : "#install";
       }
     }
     if (toggle) {
-      toggle.setAttribute(
-        "aria-label",
-        next === "dark" ? "Switch to light theme" : "Switch to dark theme",
-      );
+      const i = HOURS.indexOf(next as (typeof HOURS)[number]);
+      const upcoming = HOURS[(i + 1) % HOURS.length];
+      toggle.setAttribute("aria-label", `Switch to ${LABELS[upcoming]}`);
+      toggle.setAttribute("title", `Theme: ${LABELS[next]} — click for ${LABELS[upcoming]}`);
     }
   }
 
   function currentTheme() {
-    return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    const t = document.documentElement.dataset.theme;
+    return (HOURS as readonly string[]).includes(t ?? "") ? (t as string) : "yoru";
   }
 
   applyTheme(currentTheme(), false);
 
   toggle?.addEventListener("click", () => {
-    applyTheme(currentTheme() === "dark" ? "light" : "dark", true);
+    const i = HOURS.indexOf(currentTheme() as (typeof HOURS)[number]);
+    applyTheme(HOURS[(i + 1) % HOURS.length], true);
   });
 
   window.addEventListener("storage", (e) => {
-    if (e.key === KEY && (e.newValue === "light" || e.newValue === "dark")) {
-      applyTheme(e.newValue, false);
+    if (e.key === KEY && e.newValue) {
+      const m = migrate(e.newValue);
+      if (m) applyTheme(m, false);
     }
   });
 
@@ -230,7 +252,16 @@ const install = homeAnchors ? "/#install" : "#install";
     } catch {
       return;
     }
-    applyTheme(mq.matches ? "light" : "dark", false);
+    applyTheme(mq.matches ? "hiru" : "yoru", false);
   };
   mq.addEventListener?.("change", onSystem);
+
+  // One-time migrate legacy dark/light keys already in storage
+  try {
+    const raw = localStorage.getItem(KEY);
+    const m = migrate(raw);
+    if (m && m !== raw) localStorage.setItem(KEY, m);
+  } catch {
+    /* ignore */
+  }
 </script>

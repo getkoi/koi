@@ -83,8 +83,8 @@ struct Cli {
     #[arg(long)]
     tengu_max_iters: Option<u32>,
 
-    /// Cockpit hour: ember (night) or iris (day). Overrides `YOKAI_THEME` and
-    /// terminal auto-detect (ADR-0011).
+    /// Cockpit hour: yoru / yoi / asa / hiru. Overrides `YOKAI_THEME` and
+    /// terminal auto-detect (ADR-0023).
     #[arg(long, value_enum, env = "YOKAI_THEME")]
     theme: Option<ThemeArg>,
 
@@ -96,15 +96,19 @@ struct Cli {
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum ThemeArg {
-    Ember,
-    Iris,
+    Yoru,
+    Yoi,
+    Asa,
+    Hiru,
 }
 
 impl From<ThemeArg> for config::ThemeHour {
     fn from(t: ThemeArg) -> Self {
         match t {
-            ThemeArg::Ember => config::ThemeHour::Ember,
-            ThemeArg::Iris => config::ThemeHour::Iris,
+            ThemeArg::Yoru => config::ThemeHour::Yoru,
+            ThemeArg::Yoi => config::ThemeHour::Yoi,
+            ThemeArg::Asa => config::ThemeHour::Asa,
+            ThemeArg::Hiru => config::ThemeHour::Hiru,
         }
     }
 }

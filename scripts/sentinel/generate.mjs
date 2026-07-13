@@ -1,25 +1,21 @@
 #!/usr/bin/env node
-// The Sentinel asset generator (Ember night face for OG / TUI / mood-anchor).
+// The Sentinel asset generator (yoru night face for OG / TUI / mood-anchor).
 //
 // Renders the one canonical sentinel — the pixel grid in
 // `crates/yokai/src/sentinel.pixels`, coloured by the palette in
 // `crates/yokai/src/mascot.rs` — into every downstream asset:
 //
-//   • site/public/ember-sentinel.svg        the hero (scalable; eyes use CSS --heat)
-//   • site/public/ember-sentinel.png        the og:image social card (1200×630, night Ember)
-//   • .impeccable/refs/ember-sentinel.png    the design mood-anchor (1024×1024, night Ember)
+//   • site/public/yoru-sentinel.svg        the hero (scalable; eyes use CSS --accent)
+//   • site/public/yoru-sentinel.png        the og:image social card (1200×630, yoru)
+//   • .impeccable/refs/yoru-sentinel.png   the design mood-anchor (1024×1024, yoru)
 //
-// The TUI reads the same grid + palette directly (mascot.rs), so the terminal
-// guardian stays night Ember. Site hero inlines the SVG so eyes follow the hour.
-// No dependencies — just `node`.
+// The TUI reads the same grid + palette directly (mascot.rs). Site hero inlines
+// the SVG so eyes follow the hour. No dependencies — just `node`.
 //
 //   node scripts/sentinel/generate.mjs            # write the assets
 //   node scripts/sentinel/generate.mjs --check    # verify they're up to date (CI)
-//
-// To change the sentinel: edit the shape in `sentinel.pixels` (or regenerate it
-// from artwork with `import-svg.mjs`), or the colours in `mascot.rs`, then re-run.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import zlib from "node:zlib";
@@ -28,21 +24,17 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const P = {
   pixels: join(ROOT, "crates/yokai/src/sentinel.pixels"),
   mascot: join(ROOT, "crates/yokai/src/mascot.rs"),
-  svg: join(ROOT, "site/public/ember-sentinel.svg"),
-  og: join(ROOT, "site/public/ember-sentinel.png"),
-  ref: join(ROOT, ".impeccable/refs/ember-sentinel.png"),
+  svg: join(ROOT, "site/public/yoru-sentinel.svg"),
+  og: join(ROOT, "site/public/yoru-sentinel.png"),
+  ref: join(ROOT, ".impeccable/refs/yoru-sentinel.png"),
 };
 
 const CHECK = process.argv.includes("--check");
 
-// ── Sources of truth ─────────────────────────────────────────────────────────
-// The shape: the pixel grid (rows of role chars).
 const rows = readFileSync(P.pixels, "utf8").split("\n").filter((l) => l.length > 0);
 const GW = Math.max(...rows.map((r) => r.length));
 const GH = rows.length;
 
-// The colours: parse the palette straight out of mascot.rs so the assets always
-// match the TUI. Each role char maps to a named `Color::Rgb(..)` constant.
 const ROLE_CONST = {
   ".": "OUTLINE",
   ":": "ARMOR_DARK",
@@ -50,7 +42,7 @@ const ROLE_CONST = {
   "#": "ARMOR_LIGHT",
   r: "LACQUER",
   R: "BLOOD",
-  e: "EMBER_EYE",
+  e: "ACCENT_EYE",
 };
 const mascot = readFileSync(P.mascot, "utf8");
 const rgbOf = (name) => {
@@ -64,21 +56,16 @@ const PAL = Object.fromEntries(
   Object.entries(ROLE_CONST).map(([ch, name]) => [ch, rgbOf(name)]),
 );
 const VOID = rgbOf("VOID");
-// The torchlight bloom is a compositional choice (DESIGN.md ember), not a figure
-// colour, so it lives here rather than in the mascot palette.
-const GLOW = [255, 92, 70];
+const GLOW = [203, 166, 247];
 
-const OX = 8, OY = 6; // where the figure sat in the original artwork's coordinates
+const OX = 8, OY = 6;
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 
-// Eye fills follow the site hour via CSS custom properties (inline the SVG in the
-// hero). Fallback hex keeps night Ember when the file is opened without a theme.
 function eyeFill(indexInRun, runWidth) {
   const isCore = runWidth >= 3 && indexInRun === Math.floor(runWidth / 2);
-  return isCore ? "var(--heat-core, #ff9a7e)" : "var(--heat, #ff5c46)";
+  return isCore ? "var(--accent-core, #f5c2e7)" : "var(--accent, #cba6f7)";
 }
 
-// ── SVG (run-length-encoded rects, one row at a time) ─────────────────────────
 function buildSvg() {
   const rects = [];
   rows.forEach((row, gy) => {
@@ -106,7 +93,6 @@ ${rects.join("\n")}
 `;
 }
 
-// ── A tiny RGB canvas with a built-in PNG encoder (no image libs) ─────────────
 class Canvas {
   constructor(w, h, bg) {
     this.w = w; this.h = h;
@@ -134,7 +120,6 @@ class Canvas {
     for (let x = 0; x < this.w; x += step) for (let y = 0; y < this.h; y++) this.set(x, y, c);
     for (let y = 0; y < this.h; y += step) for (let x = 0; x < this.w; x++) this.set(x, y, c);
   }
-  // Nearest-neighbour, gap-free at any scale (floor boundaries tile exactly).
   sentinel(px, py, scale) {
     for (let gy = 0; gy < GH; gy++) {
       const y0 = py + Math.floor(gy * scale), y1 = py + Math.floor((gy + 1) * scale);
@@ -164,7 +149,7 @@ class Canvas {
     };
     const ihdr = Buffer.alloc(13);
     ihdr.writeUInt32BE(this.w, 0); ihdr.writeUInt32BE(this.h, 4);
-    ihdr[8] = 8; ihdr[9] = 2; // 8-bit, RGB
+    ihdr[8] = 8; ihdr[9] = 2;
     const stride = 1 + this.w * 3;
     const raw = Buffer.alloc(this.h * stride);
     for (let y = 0; y < this.h; y++)
@@ -184,7 +169,7 @@ function buildOg() {
   const W = 1200, H = 630, scale = 10.5;
   const cv = new Canvas(W, H, VOID);
   const px = centered(W, GW, scale), py = centered(H, GH, scale);
-  cv.glow(W / 2, py + (GH * scale) / 2 - 20, 440, 0.17);
+  cv.glow(W / 2, py + (GH * scale) / 2 - 20, 440, 0.22);
   cv.sentinel(px, py, scale);
   return cv.png();
 }
@@ -192,14 +177,13 @@ function buildOg() {
 function buildRef() {
   const W = 1024, H = 1024, scale = 18;
   const cv = new Canvas(W, H, VOID);
-  cv.grid(64, [23, 25, 30]);
-  cv.glow(W / 2, H / 2 - 30, 540, 0.12);
+  cv.grid(64, [36, 39, 58]);
+  cv.glow(W / 2, H / 2 - 30, 540, 0.16);
   const px = centered(W, GW, scale), py = centered(H, GH, scale);
   cv.sentinel(px, py, scale);
   return cv.png();
 }
 
-// ── Emit (or, with --check, diff) ─────────────────────────────────────────────
 const outputs = [
   [P.svg, Buffer.from(buildSvg(), "utf8")],
   [P.og, buildOg()],
@@ -218,6 +202,19 @@ for (const [path, bytes] of outputs) {
   } else {
     writeFileSync(path, bytes);
     console.log(`wrote ${rel} (${bytes.length} bytes)`);
+  }
+}
+
+if (!CHECK) {
+  for (const legacy of [
+    join(ROOT, "site/public/ember-sentinel.svg"),
+    join(ROOT, "site/public/ember-sentinel.png"),
+    join(ROOT, ".impeccable/refs/ember-sentinel.png"),
+  ]) {
+    if (existsSync(legacy)) {
+      unlinkSync(legacy);
+      console.log(`removed ${legacy.slice(ROOT.length + 1)}`);
+    }
   }
 }
 

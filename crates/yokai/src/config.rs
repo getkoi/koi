@@ -48,7 +48,7 @@ pub struct RunConfig {
     /// ledger's summed `tokens`.
     pub max_tokens: Option<u64>,
     /// Cockpit hour override (`--theme` / `YOKAI_THEME`). `None` ⇒ the TUI
-    /// auto-detects the terminal's light/dark mode (ADR-0011), falling back to Ember.
+    /// auto-detects the terminal's light/dark mode (ADR-0023), falling back to yoru.
     pub theme: Option<ThemeHour>,
     /// Docker Sandbox run mode (ADR-0020). When enabled, host `yokai` is a thin
     /// launcher unless `--host` or `YOKAI_SANDBOX_INNER` is set.
@@ -67,12 +67,14 @@ pub struct SandboxConfig {
     pub tools: Vec<crate::toolchain::ToolPin>,
 }
 
-/// The Sentinel's two hours — Ember (night, orange heat) and Iris (day, violet heat).
-/// A launch preference only; never written to `config.yml` (ADR-0011).
+/// The Sentinel's four pastel hours — yoru / yoi / asa / hiru (ADR-0023).
+/// A launch preference only; never written to `config.yml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeHour {
-    Ember,
-    Iris,
+    Yoru,
+    Yoi,
+    Asa,
+    Hiru,
 }
 
 /// Configuration for the tengu flow (Plan → Build → Seal). The driver-facing
@@ -90,8 +92,8 @@ pub struct TenguConfig {
     pub guides: Vec<PathBuf>,
 }
 
-/// Resolved recovery settings (ADR-0010). `repair` commits a left-behind deliverable
-/// under a green gate (on by default, wired in P3); `triage` adjudicates one more
+/// Resolved recovery settings (ADR-0010 / ADR-0022). `repair` restores a clean tree
+/// under a green gate (on by default); `triage` adjudicates one more
 /// bounded tengu run on non-convergence (opt-in, P5). `model` is an opaque
 /// passthrough — `None` ⇒ the recovery turn reuses the phase `model` (the driver
 /// never names or ranks models), mirroring [`TenguConfig::judge_model`].

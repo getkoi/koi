@@ -33,7 +33,9 @@ below); from then on every "do the next task" runs `next`.
    section to the phase plan. Update `Next action` (`/junji next` while `⬜` phases remain, else
    `/junji consolidate`). (When run unattended, make carry-forward + Outcome fatter and self-contained.)
 7. **Commit.** Conventional commit, honoring `.mugen/CONTEXT.md › Standing overrides`. Open/update the
-   phase PR if that is the project's flow.
+   phase PR if that is the project's flow. Before staging: put regenerable noise (deps, build outs,
+   test/tool caches — e.g. `node_modules/`, `dist/`, `target/`, coverage) in `.gitignore` and do not
+   commit it as part of the phase deliverable.
 
 > **Driver split (optional).** An autonomous driver may run these steps as three acts across separate fresh
 > windows — *Plan* (1–3), *Build* (4–5, possibly a `tengu` self-correction loop against the gate), *Seal*

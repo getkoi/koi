@@ -65,12 +65,13 @@ Before touching any UI in [`site/`](site/), read the two root design docs — ev
 traces back to them:
 
 - [`PRODUCT.md`](PRODUCT.md) — strategic: register, target users, brand personality
-  (an esoteric, exacting Japanese pixel-art game world — **The Sentinel**, Ember night / Iris day),
-  anti-references, and the design principles that earn a developer's trust. Product brand is **mugen**;
-  **junji** is the method (順次).
-- [`DESIGN.md`](DESIGN.md) — visual system: heat (ember/iris) + void/lacquer palette, the
-  DotGothic16 + Zen Kaku Gothic New + JetBrains Mono type stack, emissive (no soft-shadow)
-  elevation, and the do/don't rules. Reference mood anchor: `.impeccable/refs/ember-sentinel.png`.
+  (an esoteric, exacting Japanese pixel-art game world — **The Sentinel**, four pastel hours
+  yoru / yoi / asa / hiru), anti-references, and the design principles that earn a developer's trust.
+  Product brand is **mugen**; **junji** is the method (順次).
+- [`DESIGN.md`](DESIGN.md) — visual system: sakura-mauve accent + Catppuccin-inspired pastel
+  neutrals (cooler Tokyo-Night darks), the DotGothic16 + Zen Kaku Gothic New + SF Mono type stack,
+  soft emissive atmosphere (no gray soft-shadow lift), and the do/don't rules. Reference mood
+  anchor: `.impeccable/refs/yoru-sentinel.png`.
 
 Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallbacks.
 

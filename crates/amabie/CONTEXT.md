@@ -14,9 +14,11 @@ the recovery turn is phrased and what it emits.
 _Avoid_: driver, supervisor, self-heal, retry.
 
 **Repair**:
-A recovery turn when the gate is green and the phase is marked done but a
-deliverable was left uncommitted. The turn commits only the genuine deliverable.
-_Avoid_: fix, patch.
+A recovery turn when the gate is green and the phase is marked done but the tree
+is still dirty. The turn restores a clean tree: commit a genuine deliverable, or
+gitignore + untrack regenerable noise. It never discards product source and never
+declares the phase done.
+_Avoid_: fix, patch, commit-only.
 
 **Triage**:
 A read-only recovery turn when tengu did not converge. It diagnoses `FEEDBACK.md`

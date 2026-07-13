@@ -9,21 +9,21 @@ sources. These scripts keep them in lockstep. No dependencies — just `node`.
 | What | Where | Owns |
 | --- | --- | --- |
 | **Shape** | [`crates/yokai/src/sentinel.pixels`](../../crates/yokai/src/sentinel.pixels) | one role-char per pixel |
-| **Colours** | palette consts in [`crates/yokai/src/mascot.rs`](../../crates/yokai/src/mascot.rs) | `Color::Rgb(..)` per role (TUI + OG night Ember) |
+| **Colours** | palette consts in [`crates/yokai/src/mascot.rs`](../../crates/yokai/src/mascot.rs) | `Color::Rgb(..)` per role (TUI + OG yoru) |
 | **Artwork** | [`source.svg`](source.svg) | the original many-shade pixel art (import input) |
 
 Roles: `.` outline · `:` dark armour · `=` mid armour · `#` bright steel ·
-`r` dark lacquer · `R` blood · `e` heat / eyes · space = transparent.
+`r` dark lacquer · `R` blood · `e` accent / eyes · space = transparent.
 
 ## Consumers
 
 - **TUI** — `mascot.rs` `include_str!`s `sentinel.pixels` and uses the palette consts
-  directly (always night Ember).
+  directly (default yoru).
 - **Site & refs** — `generate.mjs` renders the same grid + palette to:
-  - `site/public/ember-sentinel.svg` — hero SVG; eye pixels use `var(--heat)` /
-    `var(--heat-core)` so the inlined hero follows Ember night / Iris day
-  - `site/public/ember-sentinel.png` — the `og:image` social card (always night Ember)
-  - `.impeccable/refs/ember-sentinel.png` — the design mood-anchor (always night Ember)
+  - `site/public/yoru-sentinel.svg` — hero SVG; eye pixels use `var(--accent)` /
+    `var(--accent-core)` so the inlined hero follows the active hour
+  - `site/public/yoru-sentinel.png` — the `og:image` social card (always yoru)
+  - `.impeccable/refs/yoru-sentinel.png` — the design mood-anchor (always yoru)
 
 The landing hero **inlines** the SVG (Astro `?raw` import) so CSS custom properties
 resolve; an external `<img>` cannot inherit page theme tokens.
@@ -49,6 +49,6 @@ node scripts/sentinel/generate.mjs
 - **Redraw (from scratch)** → edit `source.svg` in a pixel editor, then `import-svg.mjs`,
   then `generate.mjs`.
 
-The og:image torchlight bloom and the mood-anchor grid are compositional choices set in
-`generate.mjs` (`GLOW`, `buildOg`, `buildRef`) — tweak sizes/positions there. Site hour
-(Iris) only recolors heat via CSS; it does not change the OG card.
+The og:image sakura bloom and the mood-anchor grid are compositional choices set in
+`generate.mjs` (`GLOW`, `buildOg`, `buildRef`) — tweak sizes/positions there. Site hours
+recolor eyes via CSS; they do not change the OG card.

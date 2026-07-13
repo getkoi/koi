@@ -266,12 +266,15 @@ yokai --headless
 # the tengu flow: 3-act self-correction per phase (Plan → Build[tengu] → Seal) — see below
 yokai --flow tengu
 
-# force the cockpit hour (else: YOKAI_THEME, else terminal light/dark detect, else ember)
-yokai --theme iris
+# force the cockpit hour (else: YOKAI_THEME, else terminal light/dark detect, else yoru)
+yokai --theme hiru
 ```
 
 Developing the driver itself? Swap `yokai` for `cargo run -p yokai --` from the repo root — it
 defaults the working folder to `./.mugen` and the repo to `.`.
+
+**Preferred terminal font.** The TUI draws into the terminal cell grid and cannot load a font —
+set your emulator to **SF Mono** (macOS) or the system monospace face for the intended look.
 
 **The driver is autonomous** — it runs every phase start to finish, no keypresses,
 until a halt condition: a 🔒 gated phase under `--guarded`, a stall, a red
@@ -333,13 +336,14 @@ GitHub Release downloads for the Linux artifacts remain a later provision path
 
 ### TUI controls
 
-The TUI is a live **read-only cockpit** — there is no pacing to drive. The keys are
-escape hatches and reframes only; none of them changes how the run proceeds:
+The TUI is a live **read-only cockpit** — there is no pacing to drive. Mouse clicks on labeled
+chips (Theme / View) are the primary chrome; keyboard chords remain as quiet secondary hints.
+None of them changes how the run proceeds:
 
 | Key | Action |
 |-----|--------|
-| `w` | window switch — cycle the body between the cockpit and the **sessions** view (press again to switch back) |
-| `t` | theme — cycle the palette (**ember** ↔ **iris**); the whole frame cross-fades smoothly to the new theme |
+| `w` | window switch — cycle the body between the cockpit and the **sessions** view (press again to switch back); also click the **View** chip |
+| `t` | theme — cycle **yoru → yoi → asa → hiru**; the whole frame cross-fades smoothly; also click the **Theme** chip (or the header) |
 | `x` | abort the in-flight phase — kills the agent and halts the run for inspection |
 | `q` / `Esc` | quit (kills the in-flight agent run) |
 
@@ -357,7 +361,7 @@ a prior turn's `usage_update.size` — and reads an honest, agent-named note
 phase the strip shows `usage at turn end` (first phase) or `opencode sends no live usage`
 (once a window size is known); the ledger and header `Σ` remain authoritative and update
 when the turn finishes.
-Press **`w`** to switch the body to the **sessions** view: **every session** a phase spawned
+Press **`w`** (or click **View**) to switch the body to the **sessions** view: **every session** a phase spawned
 — Plan, each Build coder/judge iteration, Seal — grouped under its phase, each with its own
 model and a coherent context-fill bar (a fresh session is a fresh window, so used/size pair
 honestly). The running phase's rows fill in live as each turn completes; an `oni`
@@ -369,15 +373,16 @@ from tengu instrumentation (sensor and judge verdicts), and the live context sho
 the pane title — `agent · P3 · BUILD · iter 2/3`
 ([ADR-0008](../crates/yokai/docs/adr/0008-attributed-tui-stream-and-effects.md)).
 
-The whole palette is a swappable **theme** — **ember** (night, orange heat; the default) and
-**iris** (day, violet heat) — that carries its own background, so the cockpit stays legible on
-any terminal instead of inheriting the terminal's. On launch the hour follows `--theme` /
-`YOKAI_THEME`, else a best-effort terminal light/dark query, else ember
-([ADR-0011](../crates/yokai/docs/adr/0011-tui-ember-iris-hours.md)). Press **`t`** to cycle it:
-the entire frame cross-fades smoothly to the new palette (colours ease, they don't snap), and
-the footer names the next theme (`[t] iris`). Both themes are tuned for contrast; act-banner
-ink flips light/dark by the pill's luminance so labels stay readable. Adding a theme is a
-one-line registry entry in the TUI — see
+The whole palette is a swappable **theme** — four Japanese day-cycle hours on soft pastels:
+**yoru** (夜, deep night; default), **yoi** (宵, evening), **asa** (朝, morning), **hiru**
+(昼, day) — each carrying its own background so the cockpit stays legible on any terminal.
+On launch the hour follows `--theme` / `YOKAI_THEME`, else a best-effort terminal light/dark
+query (dark → yoru, light → hiru), else yoru
+([ADR-0023](../crates/yokai/docs/adr/0023-four-pastel-hours.md)). Press **`t`** or click
+**Theme** to cycle: the entire frame cross-fades smoothly, and the Theme chip names the
+active hour (with a dim `t` hint). Themes are tuned for contrast; act-banner ink flips
+light/dark by the pill's luminance so labels stay readable. Adding a theme is a one-line
+registry entry in the TUI — see
 [ADR-0008](../crates/yokai/docs/adr/0008-attributed-tui-stream-and-effects.md).
 
 ### What "done" means
@@ -429,10 +434,12 @@ instead of stopping for you
 ([ADR-0010](../crates/yokai/docs/adr/0010-recovery-last-look-before-halt.md)). It never relaxes the
 contract: only the gate + git say "done."
 
-- **repair** (on by default) — the gate is **green** but the work wasn't committed
-  (marked `✅` with no commit, or a dirty tree). A scoped turn commits it, then the
-  contract is re-verified on disk. This used to halt as "marked done but produced no
-  commit."
+- **repair** (on by default) — the gate is **green** but the tree is still dirty
+  (marked `✅` with no commit, or contract-attributed dirty paths). A scoped turn
+  restores a clean tree (commit a deliverable, or gitignore + untrack regenerable
+  noise), then the contract is re-verified on disk
+  ([ADR-0022](../crates/yokai/docs/adr/0022-repair-clean-tree-and-gate-dirty-attribution.md)).
+  This used to halt as "marked done but produced no commit."
 - **triage** (opt-in) — the tengu Build **didn't converge**. A read-only turn reads
   `FEEDBACK.md` and grants **one** more steered tengu run, or halts with a
   diagnosis. It never writes `FEEDBACK.md` and never declares done.
@@ -444,7 +451,7 @@ false` restores the old unconditional halt):
 
 ```yaml
 recovery:
-  repair: true      # commit a left-behind deliverable when the gate is green (default on)
+  repair: true      # restore a clean tree when the gate is green (default on)
   triage: false     # grant one steered tengu re-run on non-convergence (opt-in)
   model:            # opaque pass-through; omitted ⇒ reuse the phase model
   max_grants: 1     # hard cap on recovery turns per phase

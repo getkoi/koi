@@ -1,6 +1,6 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
-//! On startup the **Ember Sentinel** — yokai's armored-samurai mascot ([`mascot`]) —
+//! On startup the **Sentinel** — yokai's armored-samurai mascot ([`mascot`]) —
 //! coalesces out of the void as a title card, holds for a beat, then dissolves into
 //! the cockpit as it materializes in (any key or click skips it). It's the one
 //! purely-brand flourish; the cockpit itself stays a calm, read-only instrument.
@@ -18,7 +18,7 @@
 //! phase row breathes. Steady-state is calm — the event loop parks with no tick
 //! when nothing is animating or dirty, so an idle cockpit draws near-zero CPU
 //! (ADR-0008). The whole palette is a swappable
-//! [`Theme`] (ember night · iris day) carrying its own background, so the cockpit
+//! [`Theme`] (yoru · yoi · asa · hiru) carrying its own background, so the cockpit
 //! stays legible on any terminal. Keys (and matching mouse reframes): [w] switch
 //! the body view (cockpit → sessions → deliverable) · [t] cycle the theme (the
 //! palette cross-fades smoothly) · ↑/↓/PgUp/PgDn / wheel scroll the agent stream
@@ -68,7 +68,7 @@ const LOG_CAP: usize = 1000;
 /// In-memory sessions ring — disk keeps the full append-only log.
 const SESSION_CAP: usize = 500;
 
-/// How long the Ember Sentinel title card holds before dissolving into the cockpit.
+/// How long the Sentinel title card holds before dissolving into the cockpit.
 /// Long enough to register the guardian, short enough not to tax a tool run often.
 const SPLASH_MS: u64 = 2100;
 
@@ -95,7 +95,7 @@ const CTX_EASE_EPS: f64 = 1e-4;
 /// interpolated cheaply each frame during a `[t]` switch.
 #[derive(Clone, Copy)]
 struct Theme {
-    /// Shown in the footer hint (`[t] iris`) so the next theme is named.
+    /// Shown in the Theme chip so the active hour is named.
     name: &'static str,
     /// The whole-frame background — painted once so the theme is self-contained.
     bg: Color,
@@ -121,7 +121,7 @@ struct Theme {
     mute: Color,   // notices / model / secondary text
     rule: Color,   // banner rules, dim fills, the unfilled gauge track
     border: Color, // panel borders
-    /// Full-row selection wash (heat-tinted charcoal / day-charcoal).
+    /// Full-row selection wash (accent-tinted charcoal).
     select: Color,
     // ── the context gauge degrade (green → amber → red as it fills) ──
     gauge_lo: (u8, u8, u8),
@@ -136,88 +136,153 @@ struct Theme {
     pulse_l: f32,
 }
 
-/// Ember — night hour. Near-black void, orange heat as the scarce accent (DESIGN.md).
-const EMBER: Theme = Theme {
-    name: "ember",
-    bg: Color::Rgb(14, 15, 18),       // void
-    plan: Color::Rgb(120, 150, 210),  // cool steel-blue (act axis, not heat)
-    build: Color::Rgb(233, 180, 76),  // amber — mechanics / caution
-    seal: Color::Rgb(79, 214, 166),   // jade
-    turn: Color::Rgb(255, 92, 70),    // heat
-    agent: Color::Rgb(236, 234, 228), // bone
-    tool: Color::Rgb(120, 170, 220),
-    file: Color::Rgb(79, 214, 166),
-    tengu: Color::Rgb(180, 140, 220), // soft violet — judge, not iris heat
-    think: Color::Rgb(90, 93, 100),   // ash
-    pass: Color::Rgb(79, 214, 166),   // jade
-    fail: Color::Rgb(248, 113, 113),
-    run: Color::Rgb(233, 180, 76), // amber
-    done: Color::Rgb(79, 214, 166),
-    halt: Color::Rgb(248, 113, 113),
-    driver: Color::Rgb(90, 93, 100), // ash
-    mute: Color::Rgb(180, 185, 194), // fog+, readable secondary
-    rule: Color::Rgb(61, 64, 70),    // steel
-    border: Color::Rgb(61, 64, 70),
-    select: Color::Rgb(42, 30, 28), // charcoal + ember tint
-    gauge_lo: (79, 214, 166),
-    gauge_mid: (233, 180, 76),
-    gauge_hi: (248, 113, 113),
-    grad_a: (255, 92, 70),   // heat
-    grad_b: (255, 154, 126), // heat-core
-    pulse_l: 45.0,
+/// yoru (夜) — deep night. Tokyo-Night-cool Mocha void, sakura-mauve accent.
+const YORU: Theme = Theme {
+    name: "yoru",
+    bg: Color::Rgb(26, 27, 38),
+    plan: Color::Rgb(137, 180, 250),  // blue
+    build: Color::Rgb(249, 226, 175), // yellow
+    seal: Color::Rgb(166, 227, 161),  // green
+    turn: Color::Rgb(203, 166, 247),  // mauve accent
+    agent: Color::Rgb(192, 202, 245),
+    tool: Color::Rgb(137, 220, 235),  // sky
+    file: Color::Rgb(148, 226, 213),  // teal
+    tengu: Color::Rgb(180, 190, 254), // lavender
+    think: Color::Rgb(108, 112, 134),
+    pass: Color::Rgb(166, 227, 161),
+    fail: Color::Rgb(243, 139, 168),
+    run: Color::Rgb(249, 226, 175),
+    done: Color::Rgb(166, 227, 161),
+    halt: Color::Rgb(243, 139, 168),
+    driver: Color::Rgb(86, 95, 137),
+    mute: Color::Rgb(169, 177, 214),
+    rule: Color::Rgb(65, 72, 104),
+    border: Color::Rgb(65, 72, 104),
+    select: Color::Rgb(48, 42, 72),
+    gauge_lo: (166, 227, 161),
+    gauge_mid: (249, 226, 175),
+    gauge_hi: (243, 139, 168),
+    grad_a: (203, 166, 247),
+    grad_b: (245, 194, 231),
+    pulse_l: 40.0,
 };
 
-/// Iris — day hour. Cool stone courtyard, violet heat (DESIGN.md).
-const IRIS: Theme = Theme {
-    name: "iris",
-    bg: Color::Rgb(244, 243, 248), // day-void
-    plan: Color::Rgb(55, 90, 160),
-    build: Color::Rgb(200, 130, 20), // day amber (bright enough for dark ink)
-    seal: Color::Rgb(31, 157, 110),  // day jade
-    turn: Color::Rgb(123, 92, 255),  // iris heat
-    agent: Color::Rgb(26, 24, 32),   // day-bone
-    tool: Color::Rgb(40, 100, 160),
-    file: Color::Rgb(31, 157, 110),
-    tengu: Color::Rgb(90, 50, 180),
-    think: Color::Rgb(122, 119, 133), // day-ash
-    pass: Color::Rgb(31, 157, 110),
-    fail: Color::Rgb(185, 40, 40),
-    run: Color::Rgb(200, 130, 20),
-    done: Color::Rgb(31, 157, 110),
-    halt: Color::Rgb(185, 40, 40),
-    driver: Color::Rgb(122, 119, 133),
-    mute: Color::Rgb(80, 77, 92),    // day-fog+, stronger ink
-    rule: Color::Rgb(196, 193, 206), // day-steel
-    border: Color::Rgb(196, 193, 206),
-    select: Color::Rgb(228, 224, 242), // day-charcoal + iris tint
-    gauge_lo: (31, 157, 110),
-    gauge_mid: (200, 130, 20),
-    gauge_hi: (185, 40, 40),
-    grad_a: (123, 92, 255),  // iris heat
-    grad_b: (168, 148, 255), // iris heat-core
+/// yoi (宵) — evening. Macchiato pastels.
+const YOI: Theme = Theme {
+    name: "yoi",
+    bg: Color::Rgb(36, 39, 58),
+    plan: Color::Rgb(138, 173, 244),
+    build: Color::Rgb(238, 212, 159),
+    seal: Color::Rgb(166, 218, 149),
+    turn: Color::Rgb(198, 160, 246),
+    agent: Color::Rgb(202, 211, 245),
+    tool: Color::Rgb(145, 215, 227),
+    file: Color::Rgb(139, 213, 202),
+    tengu: Color::Rgb(183, 189, 248),
+    think: Color::Rgb(110, 115, 141),
+    pass: Color::Rgb(166, 218, 149),
+    fail: Color::Rgb(237, 135, 150),
+    run: Color::Rgb(238, 212, 159),
+    done: Color::Rgb(166, 218, 149),
+    halt: Color::Rgb(237, 135, 150),
+    driver: Color::Rgb(110, 115, 141),
+    mute: Color::Rgb(165, 173, 203),
+    rule: Color::Rgb(73, 77, 100),
+    border: Color::Rgb(73, 77, 100),
+    select: Color::Rgb(54, 48, 82),
+    gauge_lo: (166, 218, 149),
+    gauge_mid: (238, 212, 159),
+    gauge_hi: (237, 135, 150),
+    grad_a: (198, 160, 246),
+    grad_b: (245, 189, 230),
+    pulse_l: 38.0,
+};
+
+/// asa (朝) — morning. Frappé mid-tones.
+const ASA: Theme = Theme {
+    name: "asa",
+    bg: Color::Rgb(48, 52, 70),
+    plan: Color::Rgb(140, 170, 238),
+    build: Color::Rgb(229, 200, 144),
+    seal: Color::Rgb(166, 209, 137),
+    turn: Color::Rgb(202, 158, 230),
+    agent: Color::Rgb(198, 208, 245),
+    tool: Color::Rgb(153, 209, 219),
+    file: Color::Rgb(129, 200, 190),
+    tengu: Color::Rgb(186, 187, 241),
+    think: Color::Rgb(115, 121, 148),
+    pass: Color::Rgb(166, 209, 137),
+    fail: Color::Rgb(231, 130, 132),
+    run: Color::Rgb(229, 200, 144),
+    done: Color::Rgb(166, 209, 137),
+    halt: Color::Rgb(231, 130, 132),
+    driver: Color::Rgb(115, 121, 148),
+    mute: Color::Rgb(165, 173, 206),
+    rule: Color::Rgb(81, 87, 109),
+    border: Color::Rgb(81, 87, 109),
+    select: Color::Rgb(62, 55, 90),
+    gauge_lo: (166, 209, 137),
+    gauge_mid: (229, 200, 144),
+    gauge_hi: (231, 130, 132),
+    grad_a: (202, 158, 230),
+    grad_b: (244, 184, 228),
+    pulse_l: 32.0,
+};
+
+/// hiru (昼) — day. Cool Latte courtyard.
+const HIRU: Theme = Theme {
+    name: "hiru",
+    bg: Color::Rgb(239, 241, 245),
+    plan: Color::Rgb(30, 102, 245),
+    build: Color::Rgb(223, 142, 29),
+    seal: Color::Rgb(64, 160, 43),
+    turn: Color::Rgb(136, 57, 239),
+    agent: Color::Rgb(76, 79, 105),
+    tool: Color::Rgb(4, 165, 229),
+    file: Color::Rgb(23, 146, 153),
+    tengu: Color::Rgb(114, 135, 253),
+    think: Color::Rgb(156, 160, 176),
+    pass: Color::Rgb(64, 160, 43),
+    fail: Color::Rgb(210, 15, 57),
+    run: Color::Rgb(223, 142, 29),
+    done: Color::Rgb(64, 160, 43),
+    halt: Color::Rgb(210, 15, 57),
+    driver: Color::Rgb(156, 160, 176),
+    mute: Color::Rgb(108, 111, 133),
+    rule: Color::Rgb(188, 192, 204),
+    border: Color::Rgb(188, 192, 204),
+    select: Color::Rgb(232, 224, 245),
+    gauge_lo: (64, 160, 43),
+    gauge_mid: (223, 142, 29),
+    gauge_hi: (210, 15, 57),
+    grad_a: (136, 57, 239),
+    grad_b: (234, 118, 203),
     pulse_l: -16.0,
 };
 
 /// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
-const THEMES: &[Theme] = &[EMBER, IRIS];
+const THEMES: &[Theme] = &[YORU, YOI, ASA, HIRU];
 
 fn theme_idx_for(hour: ThemeHour) -> usize {
     match hour {
-        ThemeHour::Ember => 0,
-        ThemeHour::Iris => 1,
+        ThemeHour::Yoru => 0,
+        ThemeHour::Yoi => 1,
+        ThemeHour::Asa => 2,
+        ThemeHour::Hiru => 3,
     }
 }
 
 fn hour_for_idx(idx: usize) -> ThemeHour {
-    if idx % THEMES.len() == 1 {
-        ThemeHour::Iris
-    } else {
-        ThemeHour::Ember
+    match idx % THEMES.len() {
+        1 => ThemeHour::Yoi,
+        2 => ThemeHour::Asa,
+        3 => ThemeHour::Hiru,
+        _ => ThemeHour::Yoru,
     }
 }
 
-/// Resolve the initial cockpit hour: explicit override → OSC detect → Ember.
-/// Must run **before** `ratatui::init` and the input thread (ADR-0011).
+/// Resolve the initial cockpit hour: explicit override → OSC detect → yoru.
+/// Must run **before** `ratatui::init` and the input thread (ADR-0023).
 pub fn resolve_theme_hour(override_hour: Option<ThemeHour>) -> ThemeHour {
     if let Some(h) = override_hour {
         return h;
@@ -228,11 +293,11 @@ pub fn resolve_theme_hour(override_hour: Option<ThemeHour>) -> ThemeHour {
 fn detect_terminal_hour() -> ThemeHour {
     use std::io::IsTerminal;
     if !std::io::stdout().is_terminal() {
-        return ThemeHour::Ember;
+        return ThemeHour::Yoru;
     }
     match terminal_colorsaurus::theme_mode(terminal_colorsaurus::QueryOptions::default()) {
-        Ok(terminal_colorsaurus::ThemeMode::Light) => ThemeHour::Iris,
-        Ok(terminal_colorsaurus::ThemeMode::Dark) | Err(_) => ThemeHour::Ember,
+        Ok(terminal_colorsaurus::ThemeMode::Light) => ThemeHour::Hiru,
+        Ok(terminal_colorsaurus::ThemeMode::Dark) | Err(_) => ThemeHour::Yoru,
     }
 }
 
@@ -280,7 +345,7 @@ fn lerp_color(a: Color, b: Color, t: f32) -> Color {
 }
 
 /// Interpolate a whole palette `from → to` at `t ∈ 0..=1`. Drives the smooth
-/// `[t]` cross-fade: every colour eases, so ember↔iris glides rather than snaps.
+/// `[t]` cross-fade: every colour eases, so hour-to-hour glides rather than snaps.
 fn lerp_theme(from: &Theme, to: &Theme, t: f32) -> Theme {
     let c = |a, b| lerp_color(a, b, t);
     let r = |a, b| lerp_rgb(a, b, t);
@@ -480,7 +545,7 @@ struct UiState {
     anims: Vec<Anim>,
     /// The running-phase "breathing" pulse — present only while a phase runs.
     pulse: Option<Effect>,
-    /// While `Some`, the Ember Sentinel title card owns the frame until this deadline
+    /// While `Some`, the Sentinel title card owns the frame until this deadline
     /// (or the first key/click). Armed by [`UiState::arm_intro`] from `run`, so the
     /// headless render paths and tests — which construct state directly — never see it.
     splash: Option<Instant>,
@@ -519,8 +584,8 @@ struct WordmarkCache {
 
 impl UiState {
     fn new(cfg: RunConfig) -> Self {
-        // Prefer an already-resolved hour (from `run`); default Ember in tests / headless.
-        let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Ember));
+        // Prefer an already-resolved hour (from `run`); default yoru in tests / headless.
+        let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Yoru));
         let mut s = Self {
             cfg,
             view: View::Cockpit,
@@ -599,7 +664,7 @@ impl UiState {
         }
     }
 
-    /// Raise the Ember Sentinel title card for the intro. Called only from `run` (the
+    /// Raise the Sentinel title card for the intro. Called only from `run` (the
     /// live path), so the coalesce already queued in `new` plays *over the guardian*
     /// first; when the card lifts, a fresh coalesce brings the cockpit in.
     fn arm_intro(&mut self) {
@@ -1357,11 +1422,13 @@ fn execution_locus_label(inner: bool, sandbox_name: &str) -> String {
     }
 }
 
-/// Soft add/del washes for quiet pretty diffs (ember/iris tinted charcoal).
+/// Soft add/del washes for quiet pretty diffs (hour-tinted charcoal / stone).
 fn highlight_add_del_bg(th: &Theme) -> (Color, Color) {
     match th.name {
-        "iris" => (Color::Rgb(220, 236, 228), Color::Rgb(240, 220, 220)),
-        _ => (Color::Rgb(22, 36, 28), Color::Rgb(42, 22, 22)),
+        "hiru" => (Color::Rgb(220, 236, 228), Color::Rgb(240, 220, 220)),
+        "asa" => (Color::Rgb(48, 72, 56), Color::Rgb(72, 48, 52)),
+        "yoi" => (Color::Rgb(40, 58, 48), Color::Rgb(64, 40, 48)),
+        _ => (Color::Rgb(30, 48, 40), Color::Rgb(52, 32, 40)), // yoru
     }
 }
 
@@ -1766,7 +1833,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     s.tick_theme(dt);
     let th = s.theme();
 
-    // The Ember Sentinel title card owns the frame during the intro; once it lifts, the
+    // The Sentinel title card owns the frame during the intro; once it lifts, the
     // cockpit takes over. Only ever armed on the live path (`run`), so headless renders
     // and tests fall straight through to the cockpit.
     s.tick_splash();
@@ -1784,9 +1851,9 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3), // header
-            Constraint::Length(3), // context-window gauge strip
+            Constraint::Length(4), // context-window gauge strip (room to breathe)
             Constraint::Min(0),    // body
-            Constraint::Length(3), // footer
+            Constraint::Length(4), // footer — mouse chips + secondary key hints
         ])
         .split(f.area());
 
@@ -1863,67 +1930,73 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         s.hits.deliverable_tree_scroll = 0;
     }
 
-    // ── Footer: status + escape-hatch keys + the view switch ([w]) + theme ([t]). ──
+    // ── Footer: mouse-first chips (View / Theme) with dim key hints; escape hatches. ──
     let other_view = match s.view {
         View::Cockpit => "sessions",
         View::Sessions => "deliverable",
         View::Deliverable => "cockpit",
     };
-    let next_theme = THEMES[(s.theme_idx + 1) % THEMES.len()].name;
+    let active_theme = th.name;
     let prefix = if s.done {
         " done — "
     } else {
         " autonomous — "
     };
-    let w_label = format!(" {other_view}  ");
-    let t_label = format!(" {next_theme}  ");
+    // Chip labels include padding so hit targets feel roomy.
+    let w_chip = format!(" View {other_view} ");
+    let t_chip = format!(" Theme {active_theme} ");
     let mut fspans = vec![Span::styled(prefix, fg(th.mute))];
     fspans.extend([
-        Span::styled("[w]", bold(th.turn)),
-        Span::styled(w_label.clone(), fg(th.mute)),
-        Span::styled("[t]", bold(th.turn)),
-        Span::styled(t_label.clone(), fg(th.mute)),
+        Span::styled(w_chip.clone(), bold(th.turn).bg(th.select)),
+        Span::styled(" w ", fg(th.think)),
+        Span::styled("  ", fg(th.mute)),
+        Span::styled(t_chip.clone(), bold(th.turn).bg(th.select)),
+        Span::styled(" t ", fg(th.think)),
+        Span::styled("  ", fg(th.mute)),
     ]);
     if s.view == View::Cockpit {
         fspans.extend([
-            Span::styled("↑↓", bold(th.turn)),
+            Span::styled("wheel", bold(th.turn)),
             Span::styled(" scroll  ", fg(th.mute)),
         ]);
     }
     if s.view == View::Deliverable {
         fspans.extend([
-            Span::styled("↑↓", bold(th.turn)),
-            Span::styled(" select  ", fg(th.mute)),
-            Span::styled("←→", bold(th.turn)),
-            Span::styled(" patch  ", fg(th.mute)),
-            Span::styled("Tab", bold(th.turn)),
-            Span::styled(" pane  ", fg(th.mute)),
             Span::styled("click", bold(th.turn)),
             Span::styled(" tree  ", fg(th.mute)),
             Span::styled("wheel", bold(th.turn)),
-            Span::styled(" · shift-wheel  ", fg(th.mute)),
+            Span::styled(" patch  ", fg(th.mute)),
+            Span::styled("Tab", fg(th.think)),
+            Span::styled(" pane  ", fg(th.mute)),
         ]);
     }
     if !s.done {
         fspans.extend([
-            Span::styled("[x]", bold(th.halt)),
-            Span::styled(" stop  ", fg(th.mute)),
+            Span::styled(" x ", bold(th.halt).bg(th.select)),
+            Span::styled("stop  ", fg(th.mute)),
         ]);
     }
     fspans.extend([
-        Span::styled("[q]", bold(th.turn)),
-        Span::styled(" quit ", fg(th.mute)),
+        Span::styled(" Quit ", bold(th.turn).bg(th.select)),
+        Span::styled(" q ", fg(th.think)),
     ]);
     f.render_widget(
-        Paragraph::new(Line::from(fspans)).block(Block::bordered().border_style(fg(th.border))),
+        Paragraph::new(Line::from(fspans)).block(
+            Block::bordered()
+                .border_style(fg(th.border))
+                .padding(ratatui::widgets::Padding::horizontal(1)),
+        ),
         outer[3],
     );
-    // Hit zones for `[w]` / `[t]` — column offsets inside the footer inner row.
-    let footer_inner = Block::bordered().inner(outer[3]);
+    // Hit zones cover the full View / Theme chips (not just a key glyph).
+    let footer_inner = Block::bordered()
+        .padding(ratatui::widgets::Padding::horizontal(1))
+        .inner(outer[3]);
     let w_start = prefix.chars().count() as u16;
-    let w_width = (3 + w_label.chars().count()) as u16;
-    let t_start = w_start + w_width;
-    let t_width = (3 + t_label.chars().count()) as u16;
+    let w_width = w_chip.chars().count() as u16;
+    let gap_after_w = 4u16; // " w " + "  "
+    let t_start = w_start + w_width + gap_after_w;
+    let t_width = t_chip.chars().count() as u16;
     s.hits.footer_w = Rect {
         x: footer_inner.x.saturating_add(w_start),
         y: footer_inner.y,
@@ -1992,7 +2065,7 @@ fn render_quit_popup(f: &mut Frame, th: &Theme) -> Rect {
 }
 
 /// Draw the intro title card and play the one intro effect over it. The void ground
-/// follows the active hour (Ember night / Iris day); event-driven dissolves queued
+/// follows the active hour (yoru / yoi / asa / hiru); event-driven dissolves queued
 /// during the beat wait and animate in with the cockpit.
 fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let full = f.area();
@@ -2038,7 +2111,7 @@ fn render_sentinel_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
     };
     let wm_y = top + mh + 1;
     if wm_y < area.bottom() {
-        let (ga, gb) = mascot::heat_gradient(hour);
+        let (ga, gb) = mascot::accent_gradient(hour);
         let wm = Line::from(gradient_spans("y o k a i", ga, gb, Modifier::BOLD));
         f.render_widget(caption(wm), row(wm_y));
     }
@@ -2509,10 +2582,8 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
         .border_style(fg(patch_border));
     let patch_inner = patch_block.inner(cols[1]);
     // Clamp scroll to the live viewport so wheel/keys never overshoot.
-    s.deliverable
-        .scroll_patch(0, patch_inner.height.max(1));
-    s.deliverable
-        .scroll_patch_x(0, patch_inner.width.max(1));
+    s.deliverable.scroll_patch(0, patch_inner.height.max(1));
+    s.deliverable.scroll_patch_x(0, patch_inner.width.max(1));
     let scroll_y = s.deliverable.patch_scroll;
     let scroll_x = s.deliverable.patch_scroll_x;
     f.render_widget(
@@ -3072,16 +3143,16 @@ mod tests {
     #[test]
     fn context_colour_degrades_green_to_red() {
         assert_eq!(
-            ctx_color(&EMBER, 0.0),
-            Color::Rgb(EMBER.gauge_lo.0, EMBER.gauge_lo.1, EMBER.gauge_lo.2)
+            ctx_color(&YORU, 0.0),
+            Color::Rgb(YORU.gauge_lo.0, YORU.gauge_lo.1, YORU.gauge_lo.2)
         );
         assert_eq!(
-            ctx_color(&EMBER, CTX_WARN),
-            Color::Rgb(EMBER.gauge_mid.0, EMBER.gauge_mid.1, EMBER.gauge_mid.2)
+            ctx_color(&YORU, CTX_WARN),
+            Color::Rgb(YORU.gauge_mid.0, YORU.gauge_mid.1, YORU.gauge_mid.2)
         );
         assert_eq!(
-            ctx_color(&EMBER, 1.0),
-            Color::Rgb(EMBER.gauge_hi.0, EMBER.gauge_hi.1, EMBER.gauge_hi.2)
+            ctx_color(&YORU, 1.0),
+            Color::Rgb(YORU.gauge_hi.0, YORU.gauge_hi.1, YORU.gauge_hi.2)
         );
     }
 
@@ -3364,12 +3435,12 @@ mod tests {
     #[test]
     fn inline_bar_fills_proportionally() {
         // 0.5 of a 10-wide bar = 5 filled + 5 unfilled cells.
-        let spans = inline_bar(&EMBER, 0.5, 10);
+        let spans = inline_bar(&YORU, 0.5, 10);
         assert_eq!(spans[0].content.chars().count(), 5);
         assert_eq!(spans[1].content.chars().count(), 5);
         // clamped at the ends.
-        assert_eq!(inline_bar(&EMBER, 0.0, 8)[0].content.chars().count(), 0);
-        assert_eq!(inline_bar(&EMBER, 2.0, 8)[1].content.chars().count(), 0);
+        assert_eq!(inline_bar(&YORU, 0.0, 8)[0].content.chars().count(), 0);
+        assert_eq!(inline_bar(&YORU, 2.0, 8)[1].content.chars().count(), 0);
     }
 
     fn ledger_record(
@@ -3584,15 +3655,15 @@ mod tests {
 
     #[test]
     fn rail_colour_tracks_the_act() {
-        assert_eq!(act_color(&EMBER, None), EMBER.turn);
-        assert_eq!(act_color(&EMBER, Some(Act::Plan)), EMBER.plan);
-        assert_eq!(act_color(&EMBER, Some(Act::Build)), EMBER.build);
-        assert_eq!(act_color(&EMBER, Some(Act::Seal)), EMBER.seal);
+        assert_eq!(act_color(&YORU, None), YORU.turn);
+        assert_eq!(act_color(&YORU, Some(Act::Plan)), YORU.plan);
+        assert_eq!(act_color(&YORU, Some(Act::Build)), YORU.build);
+        assert_eq!(act_color(&YORU, Some(Act::Seal)), YORU.seal);
     }
 
     #[test]
     fn gradient_spans_one_per_char() {
-        let spans = gradient_spans("yokai", EMBER.grad_a, EMBER.grad_b, Modifier::BOLD);
+        let spans = gradient_spans("yokai", YORU.grad_a, YORU.grad_b, Modifier::BOLD);
         assert_eq!(spans.len(), 5);
     }
 
@@ -3600,28 +3671,32 @@ mod tests {
     fn theme_cycles_through_the_registry_with_t() {
         let mut s = UiState::new(test_cfg());
         assert_eq!(s.theme_idx, 0);
-        assert_eq!(s.target_theme().name, "ember"); // default
+        assert_eq!(s.target_theme().name, "yoru"); // default
         s.switch_theme();
-        assert_eq!(s.target_theme().name, "iris");
+        assert_eq!(s.target_theme().name, "yoi");
+        s.switch_theme();
+        assert_eq!(s.target_theme().name, "asa");
+        s.switch_theme();
+        assert_eq!(s.target_theme().name, "hiru");
         s.switch_theme(); // wraps back to the first theme
         assert_eq!(s.theme_idx, 0);
-        assert_eq!(s.target_theme().name, "ember");
+        assert_eq!(s.target_theme().name, "yoru");
     }
 
     #[test]
     fn theme_switch_eases_then_settles_on_the_target() {
         let mut s = UiState::new(test_cfg());
-        s.switch_theme(); // ember → iris
+        s.switch_theme(); // yoru → yoi
         assert_eq!(s.theme_t, 0.0); // the cross-fade starts at the origin…
                                     // …mid-fade the rendered palette sits strictly between the two backgrounds…
         s.tick_theme(FxDuration::from_millis(120));
         assert!(s.theme_t > 0.0 && s.theme_t < 1.0);
-        assert_ne!(s.theme().bg, EMBER.bg);
-        assert_ne!(s.theme().bg, IRIS.bg);
+        assert_ne!(s.theme().bg, YORU.bg);
+        assert_ne!(s.theme().bg, YOI.bg);
         // …and a long-enough tick settles exactly on the target theme.
         s.tick_theme(FxDuration::from_millis(2000));
         assert_eq!(s.theme_t, 1.0);
-        assert_eq!(s.theme().bg, IRIS.bg);
+        assert_eq!(s.theme().bg, YOI.bg);
     }
 
     #[test]
@@ -3629,16 +3704,16 @@ mod tests {
         // Bright pills (dark theme) take near-black ink; amber stays dark-ink even in
         // the light theme (its luminance is high); the light theme's blue pill flips to
         // near-white ink. So an act banner is always readable, whatever the palette.
-        assert_eq!(readable_ink(EMBER.build), Color::Rgb(17, 18, 28));
-        assert_eq!(readable_ink(IRIS.build), Color::Rgb(17, 18, 28));
-        assert_eq!(readable_ink(IRIS.plan), Color::Rgb(247, 248, 250));
+        assert_eq!(readable_ink(YORU.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(HIRU.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(HIRU.plan), Color::Rgb(247, 248, 250));
     }
 
     #[test]
     fn pulse_breath_stays_legible_per_theme() {
         // The running-row breath lightens on the dark ground (a glow) but darkens on the
         // light one — a lightening breath would wash the amber run text out toward white.
-        let (dark, light) = (EMBER.pulse_l, IRIS.pulse_l);
+        let (dark, light) = (YORU.pulse_l, HIRU.pulse_l);
         assert!(dark > 0.0, "dark breath should lighten");
         assert!(light < 0.0, "light breath should darken, not wash out");
         // …and the light breath is gentler than the dark one.
@@ -3859,35 +3934,33 @@ mod tests {
     }
 
     #[test]
-    fn iris_theme_paints_a_light_ground_and_dark_text() {
+    fn hiru_theme_paints_a_light_ground_and_dark_text() {
         use ratatui::layout::Position;
         use ratatui::{backend::TestBackend, Terminal};
         let (w, h) = (70u16, 16u16);
         let mut state = UiState::new(test_cfg());
-        state.switch_theme(); // → iris
-        state.theme_t = 1.0; // settle the cross-fade so the palette is exactly IRIS
+        state.theme_idx = theme_idx_for(ThemeHour::Hiru);
+        state.theme_prev = HIRU;
+        state.theme_t = 1.0;
         state.apply_event(SupervisorEvent::PhaseStarted {
             id: "P1".into(),
             title: "make it pretty".into(),
         });
         state.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
-            "Designing the iris theme.\n".into(),
+            "Designing the hiru theme.\n".into(),
         )));
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
         term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
             .unwrap();
         let buf = term.backend().buffer();
-        // The iris ground is painted across the frame (the ember palette never makes it).
         let painted_light = (0..h)
-            .any(|y| (0..w).any(|x| buf.cell(Position::new(x, y)).map(|c| c.bg) == Some(IRIS.bg)));
-        assert!(painted_light, "iris theme must paint its light background");
-        // …and at least one glyph carries a near-black foreground — legible dark text,
-        // which the dark-only palette could never produce on a light ground.
+            .any(|y| (0..w).any(|x| buf.cell(Position::new(x, y)).map(|c| c.bg) == Some(HIRU.bg)));
+        assert!(painted_light, "hiru theme must paint its light background");
         let dark_text = (0..h).any(|y| {
             (0..w).any(|x| {
                 matches!(
                     buf.cell(Position::new(x, y)).map(|c| c.fg),
-                    Some(Color::Rgb(r, g, b)) if r < 80 && g < 80 && b < 90
+                    Some(Color::Rgb(r, g, b)) if r < 100 && g < 100 && b < 120
                 )
             })
         });
@@ -3907,7 +3980,7 @@ mod tests {
         });
         s.push(Entry::Act(Act::Build));
         s.push(Entry::Agent("hello".into()));
-        let lines = build_stream(&EMBER, &s, 40);
+        let lines = build_stream(&YORU, &s, 40);
         // phase banner + (blank + act banner) + agent line = 4 (no leading blank).
         assert_eq!(lines.len(), 4);
     }
@@ -4025,7 +4098,7 @@ mod tests {
 
         let mut text = String::new();
         let mut half_blocks = 0usize;
-        let mut ember = false;
+        let mut accent = false;
         for y in 0..h {
             for x in 0..w {
                 if let Some(c) = buf.cell(Position::new(x, y)) {
@@ -4033,18 +4106,18 @@ mod tests {
                     if c.symbol() == "▀" || c.symbol() == "▄" {
                         half_blocks += 1;
                     }
-                    // The ember eyes — the mascot's signature glow.
-                    if matches!(c.fg, Color::Rgb(255, 120, 82))
-                        || matches!(c.bg, Color::Rgb(255, 120, 82))
+                    // Sakura-mauve accent eyes (ACCENT_EYE).
+                    if matches!(c.fg, Color::Rgb(203, 166, 247))
+                        || matches!(c.bg, Color::Rgb(203, 166, 247))
                     {
-                        ember = true;
+                        accent = true;
                     }
                 }
             }
         }
         eprintln!("\n{text}");
         assert!(half_blocks > 100, "the figure renders in half blocks");
-        assert!(ember, "the sentinel's ember eyes must glow");
+        assert!(accent, "the sentinel's sakura accent eyes must glow");
         assert!(text.contains("y o k a i"), "the wordmark sits below");
         assert!(
             !text.contains("the sentinel stands watch"),

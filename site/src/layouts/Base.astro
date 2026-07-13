@@ -19,24 +19,33 @@ const {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#0e0f12" />
+    <meta name="theme-color" content="#1a1b26" />
 
     <script is:inline>
       (function () {
         try {
           var key = "mugen-theme";
+          var hours = ["yoru", "yoi", "asa", "hiru"];
+          var colors = { yoru: "#1a1b26", yoi: "#24273a", asa: "#303446", hiru: "#eff1f5" };
           var stored = localStorage.getItem(key);
+          if (stored === "dark" || stored === "ember") stored = "yoru";
+          if (stored === "light" || stored === "iris") stored = "hiru";
           var theme =
-            stored === "light" || stored === "dark"
+            hours.indexOf(stored) >= 0
               ? stored
               : window.matchMedia("(prefers-color-scheme: light)").matches
-                ? "light"
-                : "dark";
+                ? "hiru"
+                : "yoru";
           document.documentElement.dataset.theme = theme;
+          if (stored !== theme) {
+            try {
+              localStorage.setItem(key, theme);
+            } catch (e) {}
+          }
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", theme === "light" ? "#f4f3f8" : "#0e0f12");
+          if (meta) meta.setAttribute("content", colors[theme] || colors.yoru);
         } catch (e) {
-          document.documentElement.dataset.theme = "dark";
+          document.documentElement.dataset.theme = "yoru";
         }
       })();
     </script>
@@ -46,18 +55,18 @@ const {
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:image" content="/ember-sentinel.png" />
+    <meta property="og:image" content="/yoru-sentinel.png" />
     <meta name="twitter:card" content="summary_large_image" />
 
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230e0f12'/%3E%3Crect x='3' y='6' width='3' height='2' fill='%23ff5c46'/%3E%3Crect x='10' y='6' width='3' height='2' fill='%23ff5c46'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231a1b26'/%3E%3Crect x='3' y='6' width='3' height='2' fill='%23cba6f7'/%3E%3Crect x='10' y='6' width='3' height='2' fill='%23cba6f7'/%3E%3C/svg%3E"
     />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap"
       rel="stylesheet"
     />
   </head>

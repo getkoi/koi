@@ -447,9 +447,7 @@ impl DeliverableState {
             LoadState::Ready(lines) => highlight::max_line_width(lines) as i32,
             _ => 0,
         };
-        let max = max_w
-            .saturating_sub(i32::from(viewport_w).max(1))
-            .max(0);
+        let max = max_w.saturating_sub(i32::from(viewport_w).max(1)).max(0);
         let next = (self.patch_scroll_x as i32 + delta).clamp(0, max) as u16;
         self.patch_scroll_x = next;
     }

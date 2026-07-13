@@ -37,10 +37,10 @@ impl Act {
     }
 }
 
-/// Which kind of recovery a would-be halt warrants (ADR-0010), split by gate
+/// Which kind of recovery a would-be halt warrants (ADR-0010 / ADR-0022), split by gate
 /// state: **repair** when the gate is green and only bookkeeping is unfinished
-/// (commit a left-behind deliverable / tick ✅), **triage** when a tengu loop
-/// didn't converge (adjudicate one more bounded run). Carried by the ledger's
+/// (commit a deliverable or ignore+untrack regenerable noise), **triage** when a tengu
+/// loop didn't converge (adjudicate one more bounded run). Carried by the ledger's
 /// recovery marker, the `RECOVERY.md` note, and the `Recovering` event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

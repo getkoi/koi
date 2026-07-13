@@ -14,7 +14,7 @@ the human explicitly select run → commit → file. Layout is two panes: left n
 Git stays hybrid: the run ledger already stores the SHAs; the TUI lazy-fetches commit lists, file
 manifests, and per-file patches via `vcs` on background tasks — never on the draw path. Soft caps
 (≤200 files, ≤2k lines / ~256 KiB per patch) truncate oversized diffs; only the current selection is
-cached. Patches are syntax-highlighted with **syntect** (language by file extension; Ember/Iris-tinted
+cached. Patches are syntax-highlighted with **syntect** (language by file extension; hour-tinted
 diff gutters) on the same load task; `ui()` only blits prebuilt lines. Theme switches restyle/reload the
 cached patch off-path. The cockpit stays **read-only** (0004 upheld).
 
