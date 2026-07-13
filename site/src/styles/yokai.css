@@ -1,0 +1,167 @@
+/*
+  /yokai — short brand page for the driver.
+  Uses The Sentinel tokens from global.css; The Kitsune is the mark.
+*/
+
+.yokai-page {
+  min-height: 70vh;
+}
+
+.yokai-page section {
+  padding-block: clamp(40px, 6vw, 64px);
+}
+
+.yokai-hero {
+  padding: 56px 0 40px;
+  text-align: center;
+}
+
+.yokai-hero .kitsune {
+  display: flex;
+  justify-content: center;
+  margin: 0 auto 28px;
+  width: min(360px, 78vw);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.yokai-hero .kitsune-art {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.yokai-hero .eyebrow {
+  display: inline-flex;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  padding: 6px 14px;
+  border-radius: var(--radius);
+  letter-spacing: 0.02em;
+  margin-bottom: 22px;
+}
+
+.yokai-hero h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2.6rem, 8vw, 4.2rem);
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  margin: 0 auto 18px;
+  color: var(--bone);
+}
+
+.yokai-hero .lede {
+  font-size: clamp(1.05rem, 2.1vw, 1.25rem);
+  color: var(--fog);
+  max-width: 48ch;
+  margin: 0 auto 14px;
+}
+
+.yokai-hero .principle {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  color: var(--ash);
+  margin: 28px auto 0;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  max-width: 52ch;
+}
+
+.yokai-hero .principle b {
+  color: var(--bone);
+  font-weight: 500;
+}
+
+.yokai-hero .cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 32px;
+}
+
+.yokai-thesis {
+  text-align: center;
+  max-width: 52ch;
+  margin: 0 auto;
+}
+
+.yokai-thesis .sec-k {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin: 0 0 10px;
+}
+
+.yokai-thesis h2 {
+  font-family: var(--font-sans);
+  font-size: clamp(1.4rem, 3vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  margin: 0 0 14px;
+  color: var(--bone);
+}
+
+.yokai-thesis p {
+  color: var(--fog);
+  margin: 0;
+  line-height: 1.55;
+}
+
+.yokai-foot {
+  margin-top: 48px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 32px;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  color: var(--ash);
+}
+
+.yokai-foot .links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.yokai-foot a {
+  color: var(--fog);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.yokai-foot a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent-line);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .yokai-hero .kitsune {
+    animation: yokai-rise 0.7s ease-out both;
+  }
+  .yokai-hero h1 {
+    animation: yokai-rise 0.7s ease-out 0.08s both;
+  }
+  .yokai-hero .lede,
+  .yokai-hero .eyebrow {
+    animation: yokai-rise 0.7s ease-out 0.14s both;
+  }
+}
+
+@keyframes yokai-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

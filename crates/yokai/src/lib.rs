@@ -9,6 +9,7 @@ pub mod deliverable;
 pub mod domain;
 pub mod gate;
 pub mod highlight;
+pub mod kitsune;
 pub mod ledger;
 pub mod mascot;
 pub mod oni_flow;

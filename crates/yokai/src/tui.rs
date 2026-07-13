@@ -1,11 +1,12 @@
 //! ratatui terminal UI — a live cockpit over the supervisor.
 //!
-//! On startup the **Sentinel** — yokai's armored-samurai mascot ([`mascot`]) —
-//! coalesces out of the void as a title card, holds for a beat, then dissolves into
-//! the cockpit as it materializes in (any key or click skips it). It's the one
-//! purely-brand flourish; the cockpit itself stays a calm, read-only instrument.
+//! On startup **The Kitsune** — yokai's mark ([`crate::kitsune`]) — coalesces out of
+//! the void as a title card, holds for a beat, then dissolves into the cockpit as
+//! it materializes in (any key or click skips it). It's the one purely-brand
+//! flourish; the cockpit itself stays a calm, read-only instrument. A compact
+//! Kitsune glyph stays in the header beside the wordmark for the rest of the run.
 //!
-//! Layout: header (yokai · agent · model · cost · status) · a live context-window
+//! Layout: header (kitsune · yokai · agent · model · cost · status) · a live context-window
 //! gauge strip · phases | agent stream · footer. The agent pane
 //! is **attributed** (ADR-0008): every line is tied to its
 //! phase → act → iteration context by a colour-keyed left rail, act/phase banners
@@ -33,7 +34,8 @@ use crate::deliverable::{
 };
 use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
 use crate::highlight::HighlightPalette;
-use crate::mascot::{self, SentinelMascot};
+use crate::kitsune::{KitsuneMark, KitsuneMascot};
+use crate::mascot;
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
 use crate::{ledger, sessions, worklog};
 use anyhow::Result;
@@ -68,7 +70,7 @@ const LOG_CAP: usize = 1000;
 /// In-memory sessions ring — disk keeps the full append-only log.
 const SESSION_CAP: usize = 500;
 
-/// How long the Sentinel title card holds before dissolving into the cockpit.
+/// How long The Kitsune title card holds before dissolving into the cockpit.
 /// Long enough to register the guardian, short enough not to tax a tool run often.
 const SPLASH_MS: u64 = 2100;
 
@@ -545,7 +547,7 @@ struct UiState {
     anims: Vec<Anim>,
     /// The running-phase "breathing" pulse — present only while a phase runs.
     pulse: Option<Effect>,
-    /// While `Some`, the Sentinel title card owns the frame until this deadline
+    /// While `Some`, The Kitsune title card owns the frame until this deadline
     /// (or the first key/click). Armed by [`UiState::arm_intro`] from `run`, so the
     /// headless render paths and tests — which construct state directly — never see it.
     splash: Option<Instant>,
@@ -664,7 +666,7 @@ impl UiState {
         }
     }
 
-    /// Raise the Sentinel title card for the intro. Called only from `run` (the
+    /// Raise The Kitsune title card for the intro. Called only from `run` (the
     /// live path), so the coalesce already queued in `new` plays *over the guardian*
     /// first; when the card lifts, a fresh coalesce brings the cockpit in.
     fn arm_intro(&mut self) {
@@ -1833,12 +1835,12 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     s.tick_theme(dt);
     let th = s.theme();
 
-    // The Sentinel title card owns the frame during the intro; once it lifts, the
+    // The Kitsune title card owns the frame during the intro; once it lifts, the
     // cockpit takes over. Only ever armed on the live path (`run`), so headless renders
     // and tests fall straight through to the cockpit.
     s.tick_splash();
     if s.splash.is_some() {
-        render_sentinel_splash(f, s, dt);
+        render_kitsune_splash(f, s, dt);
         return;
     }
 
@@ -1857,7 +1859,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         ])
         .split(f.area());
 
-    // ── Header: gradient wordmark + segmented status ──
+    // ── Header: kitsune mark + gradient wordmark + segmented status ──
     let model = s.model.clone().unwrap_or_else(|| "—".into());
     let status_color = if s.done {
         th.done
@@ -1875,6 +1877,19 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let inner = crate::sandbox::is_inner();
     let locus = execution_locus_label(inner, &crate::sandbox::resolved_sandbox_name(&s.cfg));
     let locus_color = if inner { th.turn } else { th.mute };
+
+    let header_block = Block::bordered().border_style(fg(th.border));
+    let header_inner = header_block.inner(outer[0]);
+    f.render_widget(header_block, outer[0]);
+    s.hits.header = outer[0];
+
+    let mark_w = KitsuneMark::WIDTH + 1;
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(mark_w), Constraint::Min(0)])
+        .split(header_inner);
+    f.render_widget(KitsuneMark::new(), cols[0]);
+
     let mut hspans = s.wordmark_spans_cached(&th).to_vec();
     hspans.extend([
         Span::styled(" │ ", fg(th.rule)),
@@ -1889,11 +1904,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         Span::styled(" │ ", fg(th.rule)),
         Span::styled(status, bold(status_color)),
     ]);
-    f.render_widget(
-        Paragraph::new(Line::from(hspans)).block(Block::bordered().border_style(fg(th.border))),
-        outer[0],
-    );
-    s.hits.header = outer[0];
+    f.render_widget(Paragraph::new(Line::from(hspans)), cols[1]);
 
     // ── Context-window gauge: its own padded strip, titled with the model it tracks
     //    so the bar reads as "this model's window" and has room to breathe. ──
@@ -2067,14 +2078,14 @@ fn render_quit_popup(f: &mut Frame, th: &Theme) -> Rect {
 /// Draw the intro title card and play the one intro effect over it. The void ground
 /// follows the active hour (yoru / yoi / asa / hiru); event-driven dissolves queued
 /// during the beat wait and animate in with the cockpit.
-fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
+fn render_kitsune_splash(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let full = f.area();
     let hour = hour_for_idx(s.theme_idx);
     f.render_widget(
         Block::default().style(Style::default().bg(mascot::void_for(hour))),
         full,
     );
-    render_sentinel_card(f, full, hour);
+    render_kitsune_card(f, full, hour);
     for anim in &mut s.anims {
         if matches!(anim.target, FxTarget::Full) {
             anim.fx.process(dt, f.buffer_mut(), full);
@@ -2083,17 +2094,17 @@ fn render_sentinel_splash(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     s.anims.retain(|a| !a.fx.done());
 }
 
-/// The Sentinel centered on the hour's void, with the yokai wordmark beneath.
+/// The Kitsune centered on the hour's void, with the yokai wordmark beneath.
 /// Clips gracefully in a cramped terminal — the figure draws from the top-left
 /// of its slot and shows only what fits, and the wordmark skips when there's no room.
-fn render_sentinel_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
-    let (mw, mh) = (SentinelMascot::WIDTH, SentinelMascot::HEIGHT);
+fn render_kitsune_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
+    let (mw, mh) = (KitsuneMascot::WIDTH, KitsuneMascot::HEIGHT);
     // Center the figure + wordmark stack in the frame.
     let stack_h = mh + 1;
     let top = area.y + area.height.saturating_sub(stack_h) / 2;
     let mx = area.x + area.width.saturating_sub(mw) / 2;
     f.render_widget(
-        SentinelMascot::new(hour),
+        KitsuneMascot::new(hour),
         Rect {
             x: mx,
             y: top,
@@ -2851,7 +2862,7 @@ fn handle_input(
 ) -> InputOutcome {
     match ev {
         Event::Key(k) if k.kind == KeyEventKind::Press => {
-            // During the intro, any key but quit skips the sentinel to the cockpit.
+            // During the intro, any key but quit skips the kitsune to the cockpit.
             if state.splash.is_some() && !matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) {
                 state.end_splash();
                 return InputOutcome::Continue;
@@ -3009,7 +3020,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     // Always-on mouse capture for the TUI session (reframe-only clicks; ADR-0008).
     execute!(std::io::stdout(), EnableMouseCapture)?;
     let mut state = UiState::new(cfg).with_deliverable_tx(deliv_tx);
-    // Raise the Sentinel intro (live path only — never in headless/tests).
+    // Raise The Kitsune intro (live path only — never in headless/tests).
     state.arm_intro();
     // ~30fps only while something is animating or a coalesced stream burst is pending.
     let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
@@ -4084,7 +4095,7 @@ mod tests {
     }
 
     #[test]
-    fn intro_shows_the_sentinel_and_holds_back_the_cockpit() {
+    fn intro_shows_the_kitsune_and_holds_back_the_cockpit() {
         use ratatui::layout::Position;
         use ratatui::style::Color;
         use ratatui::{backend::TestBackend, Terminal};
@@ -4098,7 +4109,8 @@ mod tests {
 
         let mut text = String::new();
         let mut half_blocks = 0usize;
-        let mut accent = false;
+        let mut blood = false;
+        let mut face = false;
         for y in 0..h {
             for x in 0..w {
                 if let Some(c) = buf.cell(Position::new(x, y)) {
@@ -4106,18 +4118,25 @@ mod tests {
                     if c.symbol() == "▀" || c.symbol() == "▄" {
                         half_blocks += 1;
                     }
-                    // Sakura-mauve accent eyes (ACCENT_EYE).
-                    if matches!(c.fg, Color::Rgb(203, 166, 247))
-                        || matches!(c.bg, Color::Rgb(203, 166, 247))
+                    // Blood lacquer markings.
+                    if matches!(c.fg, Color::Rgb(230, 69, 83))
+                        || matches!(c.bg, Color::Rgb(230, 69, 83))
                     {
-                        accent = true;
+                        blood = true;
+                    }
+                    // Pale face (bone / face bright).
+                    if matches!(c.fg, Color::Rgb(192, 202, 245))
+                        || matches!(c.bg, Color::Rgb(192, 202, 245))
+                    {
+                        face = true;
                     }
                 }
             }
         }
         eprintln!("\n{text}");
-        assert!(half_blocks > 100, "the figure renders in half blocks");
-        assert!(accent, "the sentinel's sakura accent eyes must glow");
+        assert!(half_blocks > 40, "the figure renders in half blocks");
+        assert!(blood, "the kitsune's blood markings must show");
+        assert!(face, "the kitsune's pale face must show");
         assert!(text.contains("y o k a i"), "the wordmark sits below");
         assert!(
             !text.contains("the sentinel stands watch"),

@@ -1,5 +1,6 @@
-//! The **Sentinel** — yokai's guardian mascot, an armored samurai rendered in
-//! half-block pixel art (ADR-0008's "purposeful, on-brand motion" made literal).
+//! **The Sentinel** — mugen's courtyard guardian (armored samurai) in half-block
+//! pixel art (ADR-0008's "purposeful, on-brand motion" made literal). Landing hero,
+//! OG card, and mood-anchor. yokai's own mark is **The Kitsune** — see [`crate::kitsune`].
 //!
 //! The art is a faithful, quantized transcription of `site/public/yoru-sentinel.svg`:
 //! each source pixel maps to one of seven roles (four armour greys · dark lacquer ·
@@ -9,7 +10,8 @@
 //!
 //! Yoru palette consts are the asset-pipeline source of truth
 //! (`scripts/sentinel/generate.mjs` parses them). Other hours remap void + accent;
-//! armor and blood lacquer stay shared across hours (DESIGN.md).
+//! armor and blood lacquer stay shared across hours (DESIGN.md). Also exports
+//! `void_for` / `accent_gradient` used by the TUI chrome and The Kitsune splash.
 
 use crate::config::ThemeHour;
 use ratatui::{buffer::Buffer, layout::Rect, style::Color, widgets::Widget};

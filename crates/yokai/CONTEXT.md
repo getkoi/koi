@@ -20,6 +20,13 @@ driver.
 The whole application — TUI, supervisor, and connectors together.
 _Avoid_: tool, runner
 
+**The Kitsune**:
+yokai's mark — a three-quarter kitsune mask in pixel art (TUI intro splash, cockpit header glyph,
+`/yokai` page). Pale face and blood-lacquer markings from the shared theme tokens; eyes stay
+outline (no sakura accent glow). Distinct from **The Sentinel** (mugen's courtyard guardian on the
+landing page).
+_Avoid_: fox logo, yokai logo, mascot (when meaning this figure), Sentinel
+
 **Supervisor**:
 The control loop that picks the next phase, runs it, verifies the contract, and decides continue / halt /
 complete. The driver's brain; carries no knowledge of *what* the code should be.

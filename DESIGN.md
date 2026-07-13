@@ -98,8 +98,10 @@ Every element is placed by hand, on a pixel grid, with intent. Density is delibe
 one idea per fold. Depth comes from *light and soft glow*, not hard drop-shadows: flat pixel planes
 stacked by tone, with sakura-mauve blooms where focus lives. Motion is ambient (eye-flicker,
 wind-blown cherry blossoms) with crisp interaction feedback. Social / OG art stays **yoru**. The TUI
-follows the same four hours (cockpit + intro sentinel), with best-effort terminal detect
-(dark → `yoru`, light → `hiru`) and an explicit `--theme` / `YOKAI_THEME` override.
+follows the same four hours (cockpit + The Kitsune intro), with best-effort terminal detect
+(dark → `yoru`, light → `hiru`) and an explicit `--theme` / `YOKAI_THEME` override. **The Kitsune**
+is yokai's mark (pale face + blood-lacquer markings from the shared theme tokens); **The Sentinel**
+remains the landing / OG / mood-anchor figure.
 
 This system rejects generic SaaS templates, AI-generated slop, enterprise stock imagery, cream/sand
 body backgrounds, and harsh high-contrast “hacker terminal” blacks. Within pixel art: no retro-8-bit
