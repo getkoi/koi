@@ -56,8 +56,8 @@ cargo clippy --all-targets -- -D warnings
 
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
 
-The landing page in [`site/`](site/) is a separate Astro project: `cd site && npm install`, then
-`npm run dev` (preview) or `npm run build` (static output to `site/dist/`).
+The landing page in [`site/`](site/) is a separate Astro project: `cd site && bun install`, then
+`bun run dev` (preview) or `bun run build` (static output to `site/dist/`).
 
 ## Design context
 

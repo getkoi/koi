@@ -8,7 +8,7 @@ engineering intelligence lives in the agent and the judge, never in tengu. For t
 [CONTEXT.md](CONTEXT.md); for the why, see
 [ADR-0006](../yokai/docs/adr/0006-anubis-self-correction-harness.md) and
 [ADR-0014](../yokai/docs/adr/0014-oni-and-tengu-implementation-harnesses.md).
-Prefer the interactive walkthrough on the site at `/tengu` (`site/` — `npm run dev` from that folder).
+Prefer the interactive walkthrough on the site at `/tengu` (`site/` — `bun run dev` from that folder).
 
 ---
 

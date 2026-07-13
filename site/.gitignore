@@ -6,6 +6,7 @@ dist/
 node_modules/
 # logs
 npm-debug.log*
+bun-debug.log*
 # environment
 .env
 .env.production
