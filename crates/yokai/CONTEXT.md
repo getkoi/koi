@@ -137,39 +137,48 @@ launch flags.
 _Avoid_: settings, rc-file, preferences
 
 **Sandbox mode**:
-When `config.yml` has `sandbox.enabled: true`, bare `yokai` runs the supervisor **inside** a Docker
-Sandbox (co-located with the agent) rather than on the host (ADR-0020, ADR-0021). Direct workspace
-mount; **agent kit** from the configured agent, plus declared **toolchains**. Distinct from the
+When `config.yml` has `sandbox.enabled: true`, bare `yokai` runs the supervisor **inside** a Linux
+VM sandbox (co-located with the agent) rather than on the host (ADR-0020, ADR-0021, ADR-0024).
+Direct workspace mount. Which engine runs the VM is the **sandbox backend**. Distinct from the
 **Connector** (ACP port) and the **Agent** (coding tool) — the sandbox is where both run.
 _Avoid_: container mode, docker mode, isolation (say sandbox mode)
 
+**Sandbox backend**:
+Which host engine the **sandbox launcher** uses: `docker` (Docker Sandboxes via `sbx`) or `apple`
+(Apple Container via `container`). Declared as `sandbox.backend` in the config file; default
+`docker`. A launcher concern — not a second product mode.
+_Avoid_: provider, runtime, engine (when meaning this choice), sandbox mode
+
 **Sandbox launcher**:
-The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox (stacked kits,
-toolchain pins, optional setup script), copies Linux binaries in, and `sbx exec`s the inner
-supervisor (`YOKAI_SANDBOX_INNER=1`). Not a second product — same binary, two roles. Escape hatch:
+The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox for the
+configured **sandbox backend**, copies Linux binaries in, and execs the inner supervisor
+(`YOKAI_SANDBOX_INNER=1`). Docker backend may stack kits and toolchain pins; Apple backend is MVP
+(base image + optional setup script). Not a second product — same binary, two roles. Escape hatch:
 `yokai --host`.
 _Avoid_: wrapper, proxy, outer yokai (say sandbox launcher)
 
 **Sandbox name**:
-The Docker Sandbox instance id passed to `sbx --name` (and shown by `sbx ls`). Optional
-`sandbox.name` in the config file; default `yokai-<repo-basename>`. Distinct from kit names and
-Docker image tags.
+The sandbox instance id the launcher passes to the backend (`sbx --name` / `container --name`).
+Optional `sandbox.name` in the config file; default `yokai-<repo-basename>`. Distinct from kit
+names and OCI image tags.
 _Avoid_: kit name, container id, image, sandbox id (say sandbox name)
 
 **Toolchain**:
 A named catalog capability the project needs inside the sandbox so the gate and agent can run (e.g.
 `rust`, `node`). Declared in `config.yml` as always-pinned `@` strings under `sandbox.tools`
-(ADR-0021).
+(ADR-0021). Docker **sandbox backend** only in v1 — Apple rejects a non-empty list (ADR-0024).
 _Avoid_: technology, language pack, runtime (say toolchain)
 
 **Toolchain kit**:
 A Docker Sandbox mixin kit that provisions one **toolchain** (`yokai-toolchain-<id>`). Stacked with
-the **agent kit** (`yokai-<agent>`); language-agnostic agent kits stay separate.
+the **agent kit** (`yokai-<agent>`) on the Docker **sandbox backend**; language-agnostic agent kits
+stay separate. Not used on the Apple backend.
 _Avoid_: language pack, tool kit (say toolchain kit)
 
 **Sandbox setup script**:
 Optional project escape hatch at `.mugen/sandbox-setup.sh` for in-VM setup outside the toolchain
-catalog. The launcher runs it once per sandbox after toolchain pins (ADR-0021).
+catalog (or the whole provision path on Apple). The launcher runs it once per sandbox after
+toolchain pins when applicable (ADR-0021, ADR-0024).
 _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Worklog**:

@@ -31,7 +31,7 @@ cargo install --path "$here/crates/shinju" --force
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
 cp "$here/crates/shinju/shell/shinju.sh" "$bindir/shinju.sh"
 
-# 2b. Docker Sandbox kits + Linux artifacts for sandbox mode (ADR-0020).
+# 2b. Sandbox kits + Linux artifacts for sandbox mode (ADR-0020 / ADR-0024).
 share="${MUGEN_DATA_DIR:-$HOME/.local/share/mugen}"
 kits_src="$here/crates/yokai/sandbox/kits"
 kits_dst="$share/kits"
@@ -44,8 +44,8 @@ for kit in yokai-claude yokai-cursor yokai-opencode yokai-toolchain-rust yokai-t
 done
 echo "✓ kits: $kits_dst/{yokai-claude,yokai-cursor,yokai-opencode,yokai-toolchain-rust,yokai-toolchain-node}"
 
-# Linux ELF copies used by the host launcher (`sbx cp` into the VM).
-# On macOS this uses Docker (same daemon `sbx` needs) — no manual cross-linker.
+# Linux ELF copies used by the host launcher (`sbx cp` / `container cp` into the VM).
+# On macOS: docker, else sbx, else Apple container — no manual cross-linker.
 echo "▸ ensuring Linux sandbox artifacts …"
 if ! bash "$here/scripts/build-linux-artifacts.sh" "$here"; then
   cat >&2 <<EOF

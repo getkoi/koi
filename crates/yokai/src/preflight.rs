@@ -187,36 +187,83 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         ));
     }
 
-    // Sandbox mode (ADR-0020): only required when enabled on the host launcher path.
+    // Sandbox mode (ADR-0020 / ADR-0024): only required when enabled on the host launcher path.
     if cfg.sandbox.enabled && !crate::sandbox::is_inner() {
-        match tokio::process::Command::new("sbx")
-            .arg("version")
-            .output()
-            .await
-        {
-            Ok(o) if o.status.success() => {
-                let v = String::from_utf8_lossy(&o.stdout);
-                let line = v.lines().next().unwrap_or("ok").trim();
-                checks.push(Check::ok("sbx", line.to_string()));
+        match cfg.sandbox.backend {
+            crate::config::SandboxBackend::Docker => {
+                match tokio::process::Command::new("sbx")
+                    .arg("version")
+                    .output()
+                    .await
+                {
+                    Ok(o) if o.status.success() => {
+                        let v = String::from_utf8_lossy(&o.stdout);
+                        let line = v.lines().next().unwrap_or("ok").trim();
+                        checks.push(Check::ok("sbx", line.to_string()));
+                    }
+                    _ => checks.push(Check::fail(
+                        "sbx",
+                        "not found — install Docker Sandboxes and `sbx login`, or set sandbox.enabled: false / pass `--host`",
+                    )),
+                }
+
+                match crate::sandbox::resolve_kit_dir(&cfg.agent) {
+                    Ok(kit) => checks.push(Check::ok("sandbox kit", kit.display().to_string())),
+                    Err(e) => checks.push(Check::fail("sandbox kit", e.to_string())),
+                }
+
+                for pin in &cfg.sandbox.tools {
+                    match crate::sandbox::resolve_kit_named(&pin.kit_name()) {
+                        Ok(kit) => checks.push(Check::ok(
+                            format!("toolchain {}", pin.id),
+                            format!("{} ({})", pin.as_spec(), kit.display()),
+                        )),
+                        Err(e) => {
+                            checks.push(Check::fail(format!("toolchain {}", pin.id), e.to_string()))
+                        }
+                    }
+                }
             }
-            _ => checks.push(Check::fail(
-                "sbx",
-                "not found — install Docker Sandboxes and `sbx login`, or set sandbox.enabled: false / pass `--host`",
-            )),
-        }
+            crate::config::SandboxBackend::Apple => {
+                match tokio::process::Command::new("container")
+                    .args(["system", "version"])
+                    .output()
+                    .await
+                {
+                    Ok(o) if o.status.success() => {
+                        let v = String::from_utf8_lossy(&o.stdout);
+                        let line = v.lines().next().unwrap_or("ok").trim();
+                        checks.push(Check::ok("container", line.to_string()));
+                    }
+                    _ => checks.push(Check::fail(
+                        "container",
+                        "not found — install Apple Container (macOS 26 + Apple silicon), \
+                         run `container system start`, or set backend: docker / pass `--host`",
+                    )),
+                }
 
-        match crate::sandbox::resolve_kit_dir(&cfg.agent) {
-            Ok(kit) => checks.push(Check::ok("sandbox kit", kit.display().to_string())),
-            Err(e) => checks.push(Check::fail("sandbox kit", e.to_string())),
-        }
+                match tokio::process::Command::new("container")
+                    .args(["system", "status"])
+                    .output()
+                    .await
+                {
+                    Ok(o) if o.status.success() => {
+                        checks.push(Check::ok("container system", "running"));
+                    }
+                    _ => checks.push(Check::warn(
+                        "container system",
+                        "not running — `container system start` before yokai",
+                    )),
+                }
 
-        for pin in &cfg.sandbox.tools {
-            match crate::sandbox::resolve_kit_named(&pin.kit_name()) {
-                Ok(kit) => checks.push(Check::ok(
-                    format!("toolchain {}", pin.id),
-                    format!("{} ({})", pin.as_spec(), kit.display()),
-                )),
-                Err(e) => checks.push(Check::fail(format!("toolchain {}", pin.id), e.to_string())),
+                checks.push(Check::ok(
+                    "sandbox image",
+                    cfg.sandbox.resolved_image().to_string(),
+                ));
+                checks.push(Check::ok(
+                    "sandbox auth",
+                    "in-VM (login inside the named container once — ADR-0024)",
+                ));
             }
         }
 
@@ -227,8 +274,8 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
             checks.push(Check::warn(
                 "linux yokai",
                 format!(
-                    "{} missing — ./install.sh or the first `yokai` run builds it via Docker \
-                     (scripts/build-linux-artifacts.sh)",
+                    "{} missing — ./install.sh or the first `yokai` run builds it via \
+                     docker / sbx / container (scripts/build-linux-artifacts.sh)",
                     yokai_linux.display()
                 ),
             ));
@@ -238,30 +285,47 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     checks
 }
 
-/// In-VM toolchain probes for `mugen doctor --probe` (ADR-0021). Empty when sandbox
-/// is off or this process is already inner.
+/// In-VM probes for `mugen doctor --probe` (ADR-0021 / ADR-0024).
+/// Docker: toolchain pins. Apple: named container + agent adapter on PATH.
 pub async fn toolchain_probe(cfg: &RunConfig) -> Vec<Check> {
-    if !cfg.sandbox.enabled || crate::sandbox::is_inner() || cfg.sandbox.tools.is_empty() {
+    if !cfg.sandbox.enabled || crate::sandbox::is_inner() {
         return Vec::new();
     }
-    // `sbx` is sync; keep probes sequential off the async runtime.
-    tokio::task::spawn_blocking({
-        let cfg = cfg.clone();
-        move || toolchain_probe_sync(&cfg)
-    })
-    .await
-    .unwrap_or_else(|e| {
-        vec![Check::fail(
-            "toolchain probe",
-            format!("probe task failed: {e}"),
-        )]
-    })
+    match cfg.sandbox.backend {
+        crate::config::SandboxBackend::Docker if cfg.sandbox.tools.is_empty() => Vec::new(),
+        crate::config::SandboxBackend::Docker => {
+            tokio::task::spawn_blocking({
+                let cfg = cfg.clone();
+                move || toolchain_probe_docker(&cfg)
+            })
+            .await
+            .unwrap_or_else(|e| {
+                vec![Check::fail(
+                    "toolchain probe",
+                    format!("probe task failed: {e}"),
+                )]
+            })
+        }
+        crate::config::SandboxBackend::Apple => {
+            tokio::task::spawn_blocking({
+                let cfg = cfg.clone();
+                move || apple_sandbox_probe(&cfg)
+            })
+            .await
+            .unwrap_or_else(|e| {
+                vec![Check::fail(
+                    "apple sandbox probe",
+                    format!("probe task failed: {e}"),
+                )]
+            })
+        }
+    }
 }
 
-fn toolchain_probe_sync(cfg: &RunConfig) -> Vec<Check> {
+fn toolchain_probe_docker(cfg: &RunConfig) -> Vec<Check> {
     let mut checks = Vec::new();
     let name = crate::sandbox::resolved_sandbox_name(cfg);
-    match crate::sandbox::sandbox_is_present(&name) {
+    match crate::sandbox::sandbox_is_present(crate::config::SandboxBackend::Docker, &name) {
         Ok(false) => {
             checks.push(Check::warn(
                 "toolchain probe",
@@ -281,20 +345,78 @@ fn toolchain_probe_sync(cfg: &RunConfig) -> Vec<Check> {
     for pin in &cfg.sandbox.tools {
         let label = format!("probe {}", pin.as_spec());
         match crate::toolchain::probe_shell_command(pin) {
-            Ok(script) => match crate::sandbox::exec_bash_capture(&name, &script) {
-                Ok(out) => {
-                    let detail = out.lines().next().unwrap_or("ok").to_string();
-                    checks.push(Check::ok(label, detail));
+            Ok(script) => {
+                match crate::sandbox::exec_bash_capture(
+                    crate::config::SandboxBackend::Docker,
+                    &name,
+                    &script,
+                ) {
+                    Ok(out) => {
+                        let detail = out.lines().next().unwrap_or("ok").to_string();
+                        checks.push(Check::ok(label, detail));
+                    }
+                    Err(e) => checks.push(Check::fail(
+                        label,
+                        format!(
+                            "{e} — fix sandbox.tools or recreate the sandbox; extras → .mugen/sandbox-setup.sh"
+                        ),
+                    )),
                 }
-                Err(e) => checks.push(Check::fail(
-                    label,
-                    format!(
-                        "{e} — fix sandbox.tools or recreate the sandbox; extras → .mugen/sandbox-setup.sh"
-                    ),
-                )),
-            },
+            }
             Err(e) => checks.push(Check::fail(label, e.to_string())),
         }
+    }
+    checks
+}
+
+fn apple_sandbox_probe(cfg: &RunConfig) -> Vec<Check> {
+    let mut checks = Vec::new();
+    let name = crate::sandbox::resolved_sandbox_name(cfg);
+    match crate::sandbox::sandbox_is_present(crate::config::SandboxBackend::Apple, &name) {
+        Ok(false) => {
+            checks.push(Check::warn(
+                "apple sandbox",
+                format!(
+                    "container `{name}` not created yet — run `yokai` once; \
+                     then auth the agent inside the VM (ADR-0024)"
+                ),
+            ));
+            return checks;
+        }
+        Err(e) => {
+            checks.push(Check::fail("apple sandbox", e.to_string()));
+            return checks;
+        }
+        Ok(true) => {
+            checks.push(Check::ok("apple sandbox", format!("container `{name}` present")));
+        }
+    }
+
+    // Adapter presence: Claude needs Node/npx; cursor/opencode are CLIs on PATH.
+    let probe = match cfg.agent.as_str() {
+        "claude" => "command -v node && command -v npx",
+        "cursor" => "command -v cursor-agent",
+        "opencode" => "command -v opencode",
+        other => {
+            checks.push(Check::warn(
+                "agent adapter",
+                format!("no in-VM probe for agent `{other}`"),
+            ));
+            return checks;
+        }
+    };
+    match crate::sandbox::exec_bash_capture(crate::config::SandboxBackend::Apple, &name, probe) {
+        Ok(_) => checks.push(Check::ok(
+            "agent adapter",
+            format!("{} reachable in-VM (auth is separate — login inside the container)", cfg.agent),
+        )),
+        Err(e) => checks.push(Check::fail(
+            "agent adapter",
+            format!(
+                "{e} — install the agent inside the Apple Container \
+                 (image / .mugen/sandbox-setup.sh), then auth in-VM"
+            ),
+        )),
     }
     checks
 }

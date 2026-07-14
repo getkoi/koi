@@ -18,7 +18,7 @@ use anyhow::{Context, Result};
 use inquire::{Confirm, CustomType, InquireError, MultiSelect, Select, Text};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use yokai::config::{self, Flow, PermissionChoice};
+use yokai::config::{self, Flow, PermissionChoice, SandboxBackend, APPLE_DEFAULT_IMAGE};
 use yokai::toolchain::{self, ToolPin};
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
@@ -47,7 +47,8 @@ struct Resolved {
     tengu_max_iters: u32,
     tengu_judge: bool,
     sandbox_enabled: bool,
-    /// Pinned toolchains when sandbox is enabled (ADR-0021).
+    sandbox_backend: SandboxBackend,
+    /// Pinned toolchains when sandbox is enabled on the Docker backend (ADR-0021).
     sandbox_tools: Vec<ToolPin>,
 }
 
@@ -150,6 +151,11 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         .and_then(|s| s.tools.as_ref())
         .map(|specs| toolchain::parse_tool_pins(specs).unwrap_or_default())
         .unwrap_or_default();
+    let sandbox_backend = proj
+        .sandbox
+        .as_ref()
+        .and_then(|s| s.backend)
+        .unwrap_or_default();
     let defaults = Resolved {
         agent: opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
         model: opts.model.or(proj.model),
@@ -166,6 +172,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
             .as_ref()
             .and_then(|s| s.enabled)
             .unwrap_or(false),
+        sandbox_backend,
         sandbox_tools,
     };
 
@@ -309,17 +316,42 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         }
     };
 
-    let sandbox_enabled = Confirm::new("Run yokai inside a Docker Sandbox?")
+    let sandbox_enabled = Confirm::new("Run yokai inside a sandbox?")
         .with_default(d.sandbox_enabled)
         .with_help_message(
-            "isolates the agent + supervisor in a microVM (needs `sbx`); default is host",
+            "isolates the agent + supervisor in a Linux VM (docker/`sbx` or Apple Container); default is host",
         )
         .prompt()?;
 
-    let sandbox_tools = if sandbox_enabled {
-        prompt_sandbox_tools(d)?
+    let (sandbox_backend, sandbox_tools) = if sandbox_enabled {
+        let backend = {
+            let choice = Select::new(
+                "Sandbox backend — which engine?",
+                vec![
+                    "docker — Docker Sandboxes (`sbx`; kits + toolchains)",
+                    "apple — Apple Container (`container`; macOS 26 + Apple silicon)",
+                ],
+            )
+            .with_starting_cursor(match d.sandbox_backend {
+                SandboxBackend::Docker => 0,
+                SandboxBackend::Apple => 1,
+            })
+            .with_help_message("docker is the default; apple is an MVP without toolchain kits")
+            .prompt()?;
+            if choice.starts_with("apple") {
+                SandboxBackend::Apple
+            } else {
+                SandboxBackend::Docker
+            }
+        };
+        let tools = if backend == SandboxBackend::Docker {
+            prompt_sandbox_tools(d)?
+        } else {
+            Vec::new()
+        };
+        (backend, tools)
     } else {
-        Vec::new()
+        (SandboxBackend::Docker, Vec::new())
     };
 
     // tengu-only tuning (the safe subset; the gate stays authoritative, the judge
@@ -351,6 +383,7 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         tengu_max_iters,
         tengu_judge,
         sandbox_enabled,
+        sandbox_backend,
         sandbox_tools,
     };
 
@@ -451,11 +484,19 @@ fn summary(r: &Resolved) -> String {
     s.push_str(&format!(
         "  {DIM}sandbox{RESET}    {}\n",
         if r.sandbox_enabled {
-            if r.sandbox_tools.is_empty() {
-                "enabled (Docker Sandbox, no toolchains)".to_string()
-            } else {
-                let pins: Vec<String> = r.sandbox_tools.iter().map(|p| p.as_spec()).collect();
-                format!("enabled — tools: {}", pins.join(", "))
+            match r.sandbox_backend {
+                SandboxBackend::Apple => {
+                    format!("enabled (apple / {APPLE_DEFAULT_IMAGE}; in-VM auth)")
+                }
+                SandboxBackend::Docker => {
+                    if r.sandbox_tools.is_empty() {
+                        "enabled (docker, no toolchains)".to_string()
+                    } else {
+                        let pins: Vec<String> =
+                            r.sandbox_tools.iter().map(|p| p.as_spec()).collect();
+                        format!("enabled (docker) — tools: {}", pins.join(", "))
+                    }
+                }
             }
         } else {
             "disabled (host)".into()
@@ -550,12 +591,14 @@ agent: {agent}              # claude | cursor | opencode
 flow: {flow}                # oni | tengu
 permission: {perm}          # approve-all | approve-reads | deny-all
 
-# Docker Sandbox run mode (ADR-0020 / ADR-0021). When enabled, bare `yokai` launches
-# into a sandbox (needs `sbx`); use `yokai --host` to force the local supervisor.
-# tools: always-pinned id@version (rust@stable, node@22). Empty ⇒ agent-only VM.
+# Sandbox run mode (ADR-0020 / ADR-0021 / ADR-0024). When enabled, bare `yokai`
+# launches into a Linux VM (`backend: docker` needs `sbx`; `apple` needs Apple
+# Container). Use `yokai --host` to force the local supervisor.
+# tools: always-pinned id@version — Docker backend only.
 sandbox:
   enabled: {sandbox}
-  # name: yokai-myproj     # optional — default yokai-<repo-basename>
+  backend: {backend}
+{image}  # name: yokai-myproj     # optional — default yokai-<repo-basename>
 {tools}
 ",
         agent = r.agent,
@@ -564,14 +607,27 @@ sandbox:
         flow = flow_kebab(r.flow),
         perm = perm_kebab(r.permission),
         sandbox = r.sandbox_enabled,
+        backend = r.sandbox_backend.as_str(),
+        image = render_sandbox_image(r),
         tools = render_sandbox_tools(r),
     )
 }
 
+fn render_sandbox_image(r: &Resolved) -> String {
+    if r.sandbox_enabled && r.sandbox_backend == SandboxBackend::Apple {
+        format!("  image: {APPLE_DEFAULT_IMAGE}\n")
+    } else {
+        String::new()
+    }
+}
+
 fn render_sandbox_tools(r: &Resolved) -> String {
     if !r.sandbox_enabled {
-        return "  # tools: []             # only when enabled — e.g. [rust@stable, node@22]"
+        return "  # tools: []             # docker only — e.g. [rust@stable, node@22]"
             .into();
+    }
+    if r.sandbox_backend == SandboxBackend::Apple {
+        return "  # tools: []             # not supported on backend: apple (ADR-0024)".into();
     }
     if r.sandbox_tools.is_empty() {
         return "  tools: []".into();
@@ -723,6 +779,46 @@ mod tests {
         }
     }
 
+    #[test]
+    fn render_config_includes_apple_backend_and_image() {
+        let r = Resolved {
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            flow: Flow::Oni,
+            permission: PermissionChoice::ApproveAll,
+            tengu_max_iters: 3,
+            tengu_judge: true,
+            sandbox_enabled: true,
+            sandbox_backend: SandboxBackend::Apple,
+            sandbox_tools: Vec::new(),
+        };
+        let yml = render_config_yml(&r);
+        assert!(yml.contains("backend: apple"), "{yml}");
+        assert!(yml.contains(&format!("image: {APPLE_DEFAULT_IMAGE}")), "{yml}");
+        assert!(!yml.contains("tools:\n"), "{yml}");
+    }
+
+    #[test]
+    fn render_config_docker_keeps_tools() {
+        let r = Resolved {
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            flow: Flow::Oni,
+            permission: PermissionChoice::ApproveAll,
+            tengu_max_iters: 3,
+            tengu_judge: true,
+            sandbox_enabled: true,
+            sandbox_backend: SandboxBackend::Docker,
+            sandbox_tools: vec![toolchain::ToolPin::new("rust", "stable")],
+        };
+        let yml = render_config_yml(&r);
+        assert!(yml.contains("backend: docker"), "{yml}");
+        assert!(yml.contains("rust@stable"), "{yml}");
+        assert!(!yml.contains("image:"), "{yml}");
+    }
+
     #[tokio::test]
     async fn writes_config_stub_and_tengu_by_default() {
         let wf = scratch("default");
@@ -736,6 +832,10 @@ mod tests {
         assert!(
             cfg.contains("enabled: false"),
             "sandbox defaults off in --yes path: {cfg}"
+        );
+        assert!(
+            cfg.contains("backend: docker"),
+            "sandbox backend defaults to docker: {cfg}"
         );
         // tengu flow ⇒ tengu.yml written.
         assert!(wf.join("tengu.yml").is_file());

@@ -26,8 +26,8 @@ pub mod worklog;
 
 pub use config::{
     load_project, load_tengu, project_config_path, resolve, tengu_config_path, Flow, Overrides,
-    PermissionChoice, ProjectConfig, RecoveryConfig, RunConfig, SandboxConfig, TenguConfig,
-    ThemeHour, DEFAULT_WORKING_FOLDER,
+    PermissionChoice, ProjectConfig, RecoveryConfig, RunConfig, SandboxBackend, SandboxConfig,
+    TenguConfig, ThemeHour, APPLE_DEFAULT_IMAGE, DEFAULT_WORKING_FOLDER,
 };
 pub use preflight::{Check, Level};
 pub use supervisor::{Outcome, Supervisor, SupervisorEvent};

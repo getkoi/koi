@@ -50,21 +50,68 @@ pub struct RunConfig {
     /// Cockpit hour override (`--theme` / `YOKAI_THEME`). `None` ⇒ the TUI
     /// auto-detects the terminal's light/dark mode (ADR-0023), falling back to yoru.
     pub theme: Option<ThemeHour>,
-    /// Docker Sandbox run mode (ADR-0020). When enabled, host `yokai` is a thin
+    /// Sandbox run mode (ADR-0020 / ADR-0024). When enabled, host `yokai` is a thin
     /// launcher unless `--host` or `YOKAI_SANDBOX_INNER` is set.
     pub sandbox: SandboxConfig,
 }
 
-/// Resolved sandbox settings (ADR-0020 / ADR-0021). `enabled` defaults off; `name` is
-/// derived from the repo basename when unset in the file. `tools` are always-pinned
-/// toolchain entries (`rust@stable`).
+/// Which host engine runs the sandbox VM (ADR-0024). Default [`SandboxBackend::Docker`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SandboxBackend {
+    #[default]
+    Docker,
+    Apple,
+}
+
+impl SandboxBackend {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Docker => "docker",
+            Self::Apple => "apple",
+        }
+    }
+}
+
+/// Default OCI image for the Apple Container sandbox backend (ADR-0024).
+pub const APPLE_DEFAULT_IMAGE: &str = "node:22-bookworm";
+
+/// Resolved sandbox settings (ADR-0020 / ADR-0021 / ADR-0024). `enabled` defaults off;
+/// `name` is derived from the repo basename when unset in the file. `tools` are
+/// always-pinned toolchain entries (`rust@stable`) — Docker backend only.
 #[derive(Debug, Clone, Default)]
 pub struct SandboxConfig {
     pub enabled: bool,
+    /// Host engine; default docker.
+    pub backend: SandboxBackend,
     /// Explicit sandbox name from config; `None` ⇒ derive `yokai-<repo-basename>`.
     pub name: Option<String>,
-    /// Declared toolchains to ensure inside the sandbox (ADR-0021).
+    /// OCI image for Apple backend; resolved to [`APPLE_DEFAULT_IMAGE`] when unset.
+    pub image: Option<String>,
+    /// Declared toolchains to ensure inside the sandbox (ADR-0021). Docker only.
     pub tools: Vec<crate::toolchain::ToolPin>,
+}
+
+impl SandboxConfig {
+    /// Resolved OCI image for Apple launches.
+    pub fn resolved_image(&self) -> &str {
+        self.image
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(APPLE_DEFAULT_IMAGE)
+    }
+
+    /// Fail closed when Apple is asked to honor Docker-only toolchain kits.
+    pub fn validate(&self) -> Result<()> {
+        if self.backend == SandboxBackend::Apple && !self.tools.is_empty() {
+            anyhow::bail!(
+                "sandbox.tools is not supported with sandbox.backend: apple \
+                 (toolchain kits are Docker Sandboxes only — ADR-0024). \
+                 Clear tools, use .mugen/sandbox-setup.sh, or set backend: docker"
+            );
+        }
+        Ok(())
+    }
 }
 
 /// The Sentinel's four pastel hours — yoru / yoi / asa / hiru (ADR-0023).
@@ -219,13 +266,16 @@ pub struct ProjectConfig {
     pub sandbox: Option<SandboxFileConfig>,
 }
 
-/// The `sandbox:` block in `config.yml` (ADR-0020 / ADR-0021).
+/// The `sandbox:` block in `config.yml` (ADR-0020 / ADR-0021 / ADR-0024).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SandboxFileConfig {
     pub enabled: Option<bool>,
+    pub backend: Option<SandboxBackend>,
     pub name: Option<String>,
-    /// Always-pinned `@` strings, e.g. `rust@stable`, `node@22`.
+    /// OCI image for `backend: apple` (default `node:22-bookworm`).
+    pub image: Option<String>,
+    /// Always-pinned `@` strings, e.g. `rust@stable`, `node@22`. Docker backend only.
     pub tools: Option<Vec<String>>,
 }
 
@@ -331,11 +381,20 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     };
     let sf = proj.sandbox.unwrap_or_default();
     let tools = crate::toolchain::parse_tool_pins(sf.tools.as_deref().unwrap_or(&[]))?;
+    let backend = sf.backend.unwrap_or_default();
+    let image = sf.image.filter(|s| !s.is_empty());
     let sandbox = SandboxConfig {
         enabled: sf.enabled.unwrap_or(false),
+        backend,
         name: sf.name.filter(|n| !n.is_empty()),
+        image: if backend == SandboxBackend::Apple {
+            Some(image.unwrap_or_else(|| APPLE_DEFAULT_IMAGE.to_string()))
+        } else {
+            image
+        },
         tools,
     };
+    sandbox.validate()?;
     Ok(RunConfig {
         repo: cli.repo,
         working_folder: cli.working_folder,
@@ -460,6 +519,17 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_backend_and_image_parse() {
+        let proj: ProjectConfig = serde_yaml::from_str(
+            "sandbox:\n  enabled: true\n  backend: apple\n  image: ubuntu:24.04\n",
+        )
+        .unwrap();
+        let s = proj.sandbox.expect("sandbox block");
+        assert_eq!(s.backend, Some(SandboxBackend::Apple));
+        assert_eq!(s.image.as_deref(), Some("ubuntu:24.04"));
+    }
+
+    #[test]
     fn sandbox_tools_parse_and_resolve() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -469,9 +539,30 @@ mod tests {
         .unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(cfg.sandbox.enabled);
+        assert_eq!(cfg.sandbox.backend, SandboxBackend::Docker);
         assert_eq!(cfg.sandbox.tools.len(), 2);
         assert_eq!(cfg.sandbox.tools[0].as_spec(), "rust@stable");
         assert_eq!(cfg.sandbox.tools[1].as_spec(), "node@22");
+    }
+
+    #[test]
+    fn sandbox_apple_defaults_image_and_rejects_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n",
+        )
+        .unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.sandbox.backend, SandboxBackend::Apple);
+        assert_eq!(cfg.sandbox.resolved_image(), APPLE_DEFAULT_IMAGE);
+
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  tools:\n    - rust@stable\n",
+        )
+        .unwrap();
+        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
     }
 
     #[test]
@@ -490,6 +581,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(!cfg.sandbox.enabled);
+        assert_eq!(cfg.sandbox.backend, SandboxBackend::Docker);
         assert!(cfg.sandbox.name.is_none());
         assert!(cfg.sandbox.tools.is_empty());
     }

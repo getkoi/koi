@@ -281,30 +281,49 @@ until a halt condition: a 🔒 gated phase under `--guarded`, a stall, a red
 gate, or completion. `--once` runs exactly one phase then exits — the clean
 primitive for a CI job or an external loop that drives one phase per invocation.
 
-### Docker Sandboxes
+### Sandboxes
 
 With `sandbox.enabled: true` in `.mugen/config.yml` (set by `mugen init`), bare
 `yokai` is a **thin launcher** ([ADR-0020](../crates/yokai/docs/adr/0020-docker-sandbox-run-mode.md),
-[ADR-0021](../crates/yokai/docs/adr/0021-sandbox-toolchains.md)):
-it ensures a named Docker Sandbox, stacks the **agent kit** plus any declared
-**toolchain kits**, applies version pins, copies Linux `yokai`/`mugen` into the VM,
-and `sbx exec`s the supervisor so the agent, git, and gate share one filesystem.
+[ADR-0021](../crates/yokai/docs/adr/0021-sandbox-toolchains.md),
+[ADR-0024](../crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md)):
+it ensures a named Linux VM, copies Linux `yokai`/`mugen` into it, and execs the
+supervisor so the agent, git, and gate share one filesystem. The engine is
+`sandbox.backend`: `docker` (default) or `apple`.
 
 ```bash
-mugen init                 # Yes to sandbox → multiselect rust/node toolchains
-./install.sh               # installs CLIs + kits (incl. toolchain kits) + Linux artifacts
-sbx login                  # once
-# optional: sbx secret set -g anthropic   # or openai / openrouter / …
-yokai                      # creates/reconnects sandbox, ensures toolchains, runs inside
+mugen init                 # Yes to sandbox → pick docker | apple
+./install.sh               # installs CLIs + kits (docker) + Linux artifacts
+yokai                      # creates/reconnects sandbox, runs inside
 yokai --host               # escape hatch: local supervisor despite config
-mugen doctor --probe       # also verifies declared toolchains inside the VM
+mugen doctor --probe       # docker: also verifies declared toolchains in-VM
 ```
 
-Config:
+Inner runs set `YOKAI_SANDBOX_INNER=1` so the in-sandbox binary does not
+re-launch. Workspace mount is **direct** (read-write) at the same absolute path.
+Linux ELFs live at `~/.local/share/mugen/bin/yokai-linux-<arch>` (and `mugen-…`).
+On macOS, `./install.sh` (and the launcher if they are missing) builds those ELFs
+**automatically** — via `docker` when available, else `sbx`, else Apple
+`container` — so no cross-linker or manual copy. Requires a mugen checkout
+visible from cwd for the first build.
+
+GitHub Release downloads for the Linux artifacts remain a later provision path
+(same launcher/inner split).
+
+#### Docker Sandboxes (`backend: docker`)
+
+Needs `sbx` + `sbx login`. Stacks the **agent kit** plus any declared
+**toolchain kits**, applies version pins, then `sbx exec`s.
+
+```bash
+sbx login                  # once
+# optional: sbx secret set -g anthropic   # or openai / openrouter / …
+```
 
 ```yaml
 sandbox:
   enabled: true
+  backend: docker          # default when omitted
   # name: yokai-myproj     # optional — default yokai-<repo-basename>
   tools:                   # always-pinned id@version (ADR-0021)
     - rust@stable
@@ -319,20 +338,42 @@ sandbox after pins). Adding a tool later is enough: the next `yokai` run
 `sbx kit add`s missing kits and re-applies pins. Kits are never auto-removed.
 
 The agent kit is chosen from `agent` (`yokai-claude` / `yokai-cursor` / `yokai-opencode`),
-installed under `~/.local/share/mugen/kits/` with the toolchain kits. Linux ELFs live at
-`~/.local/share/mugen/bin/yokai-linux-<arch>` (and `mugen-…`); the launcher
-`sbx cp`s them on ensure. On macOS, `./install.sh` (and the launcher if they are
-missing) builds those ELFs **automatically** — via `docker` when available, else
-inside a throwaway `sbx` shell sandbox — so no cross-linker or manual copy.
-Requires a mugen checkout visible from cwd for the first build.
-
-Inner runs set `YOKAI_SANDBOX_INNER=1` so the in-sandbox binary does not
-re-launch. Workspace mount is **direct** (read-write). Credentials stay on the
-host via `sbx secret` / the sandbox proxy — see Docker’s
+installed under `~/.local/share/mugen/kits/` with the toolchain kits. Credentials stay
+on the host via `sbx secret` / the sandbox proxy — see Docker’s
 [credentials guide](https://docs.docker.com/ai/sandboxes/security/credentials/).
 
-GitHub Release downloads for the Linux artifacts remain a later provision path
-(same launcher/inner split); v1 is Docker-built artifacts + `sbx cp`.
+#### Apple Container (`backend: apple`)
+
+Needs [Apple Container](https://github.com/apple/container) on **macOS 26 + Apple
+silicon**. Start the system service once:
+
+```bash
+container system start
+```
+
+```yaml
+sandbox:
+  enabled: true
+  backend: apple
+  # name: yokai-myproj
+  image: node:22-bookworm  # default when omitted; override allowed
+  # tools: []              # must be empty — toolchain kits are docker-only
+```
+
+MVP: no agent kits, no `sandbox.tools`, no host secret proxy. On first ensure the
+launcher installs base tools (`git`) and provisions the configured agent when it
+can do so headlessly:
+
+- **opencode** — `npm install -g opencode-ai@latest` (needs the Node image)
+- **claude** — verifies `node` + `npx` (ACP adapter via npx; no extra CLI)
+- **cursor** — not auto-installed; use `backend: docker`, a custom `sandbox.image`,
+  or `.mugen/sandbox-setup.sh`
+
+Auth stays **in-VM** (e.g. run `opencode` then `/connect` inside the named
+container once). Extra gate tools beyond that still belong in
+`.mugen/sandbox-setup.sh` or a custom image. `mugen doctor` checks the
+`container` CLI and system service; `--probe` can confirm the named container
+and an adapter on PATH in-VM after the first `yokai` run.
 
 ### TUI controls
 

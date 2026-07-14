@@ -28,7 +28,7 @@
 //! (ADR-0004); the run is autonomous, with no pacing. The UI is just another
 //! `SupervisorEvent` consumer; the supervisor runs in a `drive` task.
 
-use crate::config::{RunConfig, ThemeHour};
+use crate::config::{RunConfig, SandboxBackend, ThemeHour};
 use crate::deliverable::{
     short_sha, DeliverableFocus, DeliverableMsg, DeliverableState, LoadState, TreeRow,
 };
@@ -1416,12 +1416,15 @@ fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
 }
 
 /// Header chip for where the supervisor is running (host vs sandbox instance).
-fn execution_locus_label(inner: bool, sandbox_name: &str) -> String {
-    if inner {
-        format!("▣ sbx {sandbox_name}")
-    } else {
-        "host".into()
+fn execution_locus_label(inner: bool, backend: SandboxBackend, sandbox_name: &str) -> String {
+    if !inner {
+        return "host".into();
     }
+    let tag = match backend {
+        SandboxBackend::Docker => "sbx",
+        SandboxBackend::Apple => "apple",
+    };
+    format!("▣ {tag} {sandbox_name}")
 }
 
 /// Soft add/del washes for quiet pretty diffs (hour-tinted charcoal / stone).
@@ -1875,7 +1878,11 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let total_tokens = s.total_tokens;
     let status = s.status.clone();
     let inner = crate::sandbox::is_inner();
-    let locus = execution_locus_label(inner, &crate::sandbox::resolved_sandbox_name(&s.cfg));
+    let locus = execution_locus_label(
+        inner,
+        s.cfg.sandbox.backend,
+        &crate::sandbox::resolved_sandbox_name(&s.cfg),
+    );
     let locus_color = if inner { th.turn } else { th.mute };
 
     let header_block = Block::bordered().border_style(fg(th.border));
@@ -3418,10 +3425,17 @@ mod tests {
 
     #[test]
     fn execution_locus_label_host_vs_sandbox() {
-        assert_eq!(execution_locus_label(false, "yokai-mugen"), "host");
         assert_eq!(
-            execution_locus_label(true, "yokai-mugen"),
+            execution_locus_label(false, SandboxBackend::Docker, "yokai-mugen"),
+            "host"
+        );
+        assert_eq!(
+            execution_locus_label(true, SandboxBackend::Docker, "yokai-mugen"),
             "▣ sbx yokai-mugen"
+        );
+        assert_eq!(
+            execution_locus_label(true, SandboxBackend::Apple, "yokai-project"),
+            "▣ apple yokai-project"
         );
     }
 
