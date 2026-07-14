@@ -6,37 +6,37 @@ task" and `/compact`. The supervisor carries **no work-intelligence** — it onl
 contract that the `next` verb already guarantees on disk.
 
 This works because of the central insight: a fresh process *is* a clean context window. There is nothing
-to compact between phases — state transfers through `.mugen/`, not through a resumed
+to compact between phases — state transfers through `.mugen/run/`, not through a resumed
 conversation. So the driver only has to *spawn*, then *verify the contract held*.
 
 **Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran
-`begin` → `plan` → `refine`, so `.mugen/` exists with a populated phase list. The driver only loops `next`
+`begin` → `plan` → `refine`, so `.mugen/run/` exists with a populated phase list. The driver only loops `next`
 and finishes with `consolidate` — it never plans or grills.
 
 ## The loop
 
-1. Parse `.mugen/WORKLOG.md`; find the first `⬜` phase. None left → go to step 4.
+1. Parse `.mugen/run/WORKLOG.md`; find the first `⬜` phase. None left → go to step 4.
 2. If it's `🔒 gated`, **halt for a human** — never auto-run an irreversible/terminal phase *unless a human
    pre-authorized it up front* (bare `yokai` does this by default and tells the agent so in the prompt;
    `yokai --guarded` restores the halt). Without that pre-authorization, stop here.
 3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
 
    ```bash
-   claude -p "Read .mugen/HOW-WE-WORK.md and do the next task" \
+   claude -p "Read .mugen/run/HOW-WE-WORK.md and do the next task" \
      --output-format json \
      --permission-mode acceptEdits \
      --max-turns 300
    ```
 
    Then **verify the contract held**:
-   - the phase is now `✅` in `.mugen/WORKLOG.md`,
+   - the phase is now `✅` in `.mugen/run/WORKLOG.md`,
    - a new commit exists (`git HEAD` advanced),
-   - the verification bar from `.mugen/CONTEXT.md` re-runs green.
+   - the verification bar from `.mugen/run/CONTEXT.md` re-runs green (via `bash .mugen/gate.sh`).
 
    If any check fails → halt (allow **one** retry in a fresh window for a stall, then stop). Otherwise
    loop back to step 1.
-4. Spawn one final run: `/junji consolidate` to collapse the working folder into the single deliverable
-   spec (per `.mugen/CONTEXT.md › Deliverable spec model`).
+4. Spawn one final run: `/junji consolidate` to collapse `.mugen/run/` into the single deliverable
+   spec (per `.mugen/run/CONTEXT.md › Deliverable spec model`).
 
 ## Why this is safe
 
@@ -63,7 +63,7 @@ is the single highest-leverage decision for unattended runs.
   has spent $X, at or above the --max-cost $Y ceiling …`. Cost is the preferred meter (precise,
   agent-reported); tokens are the fallback. Both unset ⇒ unbounded.
 
-Run on the project's dedicated branch (honoring the push policy in `.mugen/CONTEXT.md › Standing overrides`);
+Run on the project's dedicated branch (honoring the push policy in `.mugen/run/CONTEXT.md › Standing overrides`);
 optionally a git worktree per run for isolation. Keep a **run ledger** (one line per phase: phase id,
 session id, turns, cost, gate result) so a human can audit the whole unattended run afterward.
 
@@ -78,13 +78,13 @@ For tengu, Yokai splits the
 `next` protocol across three steps, leaving the on-disk contract (and this safety envelope) unchanged:
 
 1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write
-   `.mugen/phases/phase-NN-<slug>.md`, then **stop before implementing**.
+   `.mugen/run/phases/phase-NN-<slug>.md`, then **stop before implementing**.
 2. **Build** — an `tengu` loop converges the implementation (steps 4–5): a coder turn → run the gate
    (authoritative) + an advisory **judge** (a read-only review turn) → on red, append findings to
-   `.mugen/FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an
+   `.mugen/run/FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an
    iteration budget is spent. The judge can **veto** convergence (drive another iteration) but never
    **grant** it — only the gate decides green. If the loop can't converge, the driver **halts before Seal**
-   and leaves `.mugen/FEEDBACK.md` for a human.
+   and leaves `.mugen/run/FEEDBACK.md` for a human.
 3. **Seal** — a fresh agent run does steps 6–7: compact the worklog (`✅`, carry-forward, Outcome) and make
    the one commit.
 
@@ -104,18 +104,18 @@ flow; it engages only on the remediable set and never relaxes the contract. Two 
   left-behind deliverable, or gitignore + `git rm --cached` regenerable noise (never discard product
   source; never `--amend`). Then the contract is **re-verified on disk**. Paths the supervisor’s own
   gate just dirtied do not count (ADR-0022). Success is ledgered as `resolved`.
-- **triage** (opt-in) — the tengu Build **didn't converge** (it left `.mugen/FEEDBACK.md` behind). A
-  **read-only** adjudication turn reads `.mugen/FEEDBACK.md` and either grants **one** more steered tengu
+- **triage** (opt-in) — the tengu Build **didn't converge** (it left `.mugen/run/FEEDBACK.md` behind). A
+  **read-only** adjudication turn reads `.mugen/run/FEEDBACK.md` and either grants **one** more steered tengu
   run (the diagnosis injected as a tengu *guide* — triage never writes `FEEDBACK.md`) or halts with a
   diagnosis. The granted re-run is re-verified by the gate on disk: triage **extends budget, never declares
   "done."**
 
 Both are conservative (halt-with-diagnosis unless there's concrete convergence evidence), bounded by
-`max_grants` (default 1) and the cost ceiling above, and leave an append-only `.mugen/RECOVERY.md` note plus
+`max_grants` (default 1) and the cost ceiling above, and leave an append-only `.mugen/run/RECOVERY.md` note plus
 a ledger row. When triage can't resolve a phase it halts — `triage halted <phase>: <diagnosis>` (it declined
 to grant) or `triage could not resolve <phase> after N grant(s) — halting; the diagnosis is in RECOVERY.md`.
 
-Config — a `recovery:` block in `config.yml` (flow-independent):
+Config — a `recovery:` block in `.mugen/run/config.yml` (flow-independent):
 
 ```yaml
 recovery:

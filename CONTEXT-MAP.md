@@ -11,8 +11,8 @@ keeps its own ubiquitous language; this map ties them together.
 ## Contexts
 
 - [Method (junji)](./skills/junji/CONTEXT.md) — the project-agnostic skill: the six verbs, the `.mugen/`
-  working folder, and phases as the agent runs them. Everything project-specific lives in the working
-  folder, never in the skill.
+  project home and `.mugen/run/` working folder, and phases as the agent runs them. Everything
+  project-specific lives under `.mugen/`, never in the skill.
 - [Driver (yokai)](./crates/yokai/CONTEXT.md) — the Rust supervisor application that runs a junji
   project unattended: it reads the working folder, runs phases through a coding agent, and verifies each
   against an objective gate. Yokai embeds **no** turn-prompt strings.
@@ -47,8 +47,9 @@ over **tori** — there is no `yokai-sdk` crate.
 
 ## Relationships
 
-- **Method → Driver**: the junji method defines the `.mugen/` working-folder contract (`PLAN.md`,
-  `CONTEXT.md`, `HOW-WE-WORK.md`, `WORKLOG.md`, `gate.sh`, `phases/`); yokai reads and verifies it.
+- **Method → Driver**: the junji method defines the `.mugen/` contract — durable project home
+  (`gate.sh`, `sandbox.yml`) plus volatile working folder `.mugen/run/` (`PLAN.md`, `CONTEXT.md`,
+  `HOW-WE-WORK.md`, `WORKLOG.md`, `phases/`, driver `config.yml`); yokai reads and verifies it.
   yokai is a concrete implementation of the method's *autonomous driver*.
 - **Driver → Oni / Tengu**: yokai selects one implementation harness per-phase through `flow:
   oni | tengu`. The **oni flow** is Plan → Implement (two `oni::run` Turns). The **tengu flow** is
@@ -66,8 +67,9 @@ over **tori** — there is no `yokai-sdk` crate.
 
 - **Phase** means the same thing in the Method and the Driver: one coherent, independently-verifiable
   unit of work.
-- **The gate** is one bar in three vocabularies: the method's *verification bar* (`gate.sh`), the
-  driver's *Gate*, and tengu's canonical *computational sensor* are the same commands-that-exit-0 check.
+- **The gate** is one bar in three vocabularies: the method's *verification bar* (durable
+  `.mugen/gate.sh`), the driver's *Gate*, and tengu's canonical *computational sensor* are the same
+  commands-that-exit-0 check.
 - **Spec** spans contexts: the method's *deliverable spec* (what `consolidate` produces) and tengu's
   *spec* (which, when junji is the caller, *is* the phase plan). Each glossary flags this overload.
 
@@ -76,9 +78,10 @@ over **tori** — there is no `yokai-sdk` crate.
 ADRs follow the domain-modeling layout — **system-wide** decisions at the repo root, **context-specific**
 decisions under the context they belong to:
 
-- [`docs/adr/`](./docs/adr/) — **system-wide** ADRs: the shared skill + driver on-disk convention (where
-  the `.mugen/` working folder lives).
+- [`docs/adr/`](./docs/adr/) — **system-wide** ADRs: the shared skill + driver on-disk convention
+  (project home vs working folder under `.mugen/`).
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs, including the
   yokai/tengu/tori rebrand (ADR-0012), the project name **mugen** (ADR-0013), the oni/tengu
   implementation-harness split (ADR-0014), the `mugen` setup / fail-fast `yokai` split (ADR-0015),
-  harness-owned turn prompts (ADR-0016), Amabie (ADR-0017), and oni-flow Plan→Implement (ADR-0018).
+  harness-owned turn prompts (ADR-0016), Amabie (ADR-0017), oni-flow Plan→Implement (ADR-0018),
+  and repo-owned sandbox images (ADR-0027).

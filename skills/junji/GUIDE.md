@@ -20,8 +20,9 @@ running example. For the precise spec, see [SKILL.md](SKILL.md).
         │  read + write   │  read + write   │  read + write
         ▼                 ▼                 ▼
   ╔═════════════════════════════════════════════════════╗
-  ║   .mugen/   —   the DURABLE memory, on disk           ║   survives
-  ║   PLAN · CONTEXT · HOW-WE-WORK · WORKLOG · phases/     ║   every window
+  ║   .mugen/run/   —   the DURABLE working memory, on disk        ║   survives
+  ║   PLAN · CONTEXT · HOW-WE-WORK · WORKLOG · phases/              ║   every window
+  ║   (.mugen/gate.sh + sandbox.yml survive at project-home root)   ║
   ╚═══════════════════════════════════════════════════════╝
 ```
 
@@ -43,24 +44,28 @@ for every phase without losing the plot.
 
 | Step | You run | What happens | Touches code? |
 |------|---------|--------------|:---:|
-| 0 | `mugen init` *(CLI)* | A config wizard — writes `config.yml` (+ a stub) | no |
+| 0 | `mugen init` *(CLI)* | A config wizard — writes `.mugen/run/config.yml` (+ a stub) | no |
 | 1 | `/junji begin` | Scaffold the working files **+ survey the repo** — no decisions | no |
 | 2 | `/junji plan` | Reason + grill → write **PLAN.md**, define the test bar | no |
 | ↻ | `/junji grill` | Sharpen the plan whenever it feels soft | no |
 | 3 | `/junji refine` | Break PLAN.md into an ordered **phase list** | no |
 | 4 | `/junji next` | Run **one** phase end-to-end — repeat until done | **yes** |
-| 5 | `/junji consolidate` | Collapse the folder into one clean spec | no |
+| 5 | `/junji consolidate` | Collapse `.mugen/run/` into one clean spec | no |
 
 The golden rule: **only `next` writes code.** Everything before it is markdown — cheap to change, safe to
 get wrong, easy to redo.
 
 ---
 
-## 3. The working folder, and how it fills up
+## 3. Project home and working folder
 
-`.mugen/` lives at the repo root, **committed to git** (it's memory, not scratch). Five core memory files
-live in it (plus `.mugen/gate.sh` — the verification bar in runnable form, which `plan` writes and the driver
-runs). Paths are always repo-root-relative under `.mugen/` — never create `phases/` at the repo root:
+`.mugen/` is the **project home** at the repo root — git-committed, survives `consolidate`. Skill markdown
+and driver run prefs live under `.mugen/run/`; the verification gate and sandbox config live at `.mugen/`
+root (`gate.sh`, `sandbox.yml`, optional `sandbox-setup.sh`).
+
+Five core memory files live in `.mugen/run/` (plus `.mugen/gate.sh` at project-home root — the verification
+bar in runnable form, which `plan` scaffolds once when absent). Paths are always repo-root-relative — never
+create `phases/` at the repo root:
 
 | File | Role | Changes? |
 |------|------|----------|
@@ -79,10 +84,11 @@ It starts nearly empty and fills as you move through the verbs:
    CONTEXT.md  ░    CONTEXT.md  ✎    CONTEXT.md        CONTEXT.md          ║ docs/adr/    ║
    HOW-WE-WORK ✓    HOW-WE-WORK      HOW-WE-WORK       HOW-WE-WORK         ║  0007-...md  ║
    WORKLOG.md  ░    WORKLOG.md  ✎    WORKLOG.md  ✎     WORKLOG.md  ✎       ╚══════════════╝
-   phases/    (∅)   phases/    (∅)   phases/    (∅)    phases/             .mugen/ is gone;
-                                       └ phase list!     ├ phase-00.md ✓   git history keeps
-                                                         ├ phase-01.md ✓   the build log
-                                                         └ phase-02.md ✓
+   phases/    (∅)   phases/    (∅)   phases/    (∅)    phases/             .mugen/run/ gone;
+                                       └ phase list!     ├ phase-00.md ✓   gate.sh stays;
+                                                         ├ phase-01.md ✓   git history keeps
+                                                         └ phase-02.md ✓   the build log
+   (all under .mugen/run/)
 ```
 
 ```
@@ -121,15 +127,15 @@ A running example threads through all of them:
 
 ### `begin` — lay the foundation + survey the repo (no decisions)
 
-Scaffold, then reconnaissance. Creates `.mugen/` if it isn't there, drops in the stable files, then **reads
+Scaffold, then reconnaissance. Creates `.mugen/run/` if it isn't there, drops in the stable files, then **reads
 the repo** to pre-fill the *observable* parts of CONTEXT — the one-line orientation, the file map, the
 detected build/test commands, the spec convention it finds. It **gathers facts but decides nothing** — the
 approach, the test bar, and the locked decisions are the next verb's job. Idempotent — safe cold or after the
-CLI's `mugen init`, whose `config.yml` it leaves alone.
+CLI's `mugen init`, whose `.mugen/run/config.yml` it leaves alone. Never touches an existing `.mugen/gate.sh`.
 
 ```
    reads:   the repo (to survey observable facts)
-   writes:  .mugen/HOW-WE-WORK.md · .mugen/CONTEXT.md · .mugen/WORKLOG.md · .mugen/phases/
+   writes:  .mugen/run/HOW-WE-WORK.md · .mugen/run/CONTEXT.md · .mugen/run/WORKLOG.md · .mugen/run/phases/
    pointer: Next action ──► /junji plan
 ```
 
@@ -148,7 +154,7 @@ promotes the load-bearing facts into `CONTEXT.md`, including the single most imp
        "In-memory or streaming?"                          → in-memory (configs are tiny)
        verification bar  →  run python pyconfig + rust pyconfig over 400 sample .toml files, diff the JSON
    reads:   the source doc + a skim of the codebase
-   writes:  PLAN.md (full) · CONTEXT.md (filled) · gate.sh (the bar, made runnable)
+   writes:  .mugen/run/PLAN.md (full) · .mugen/run/CONTEXT.md (filled) · .mugen/gate.sh (if absent — the bar, made runnable)
    pointer: Next action ──► /junji refine
 ```
 
@@ -189,7 +195,7 @@ A human types *"do the next task"*; a robot driver calls it in a loop.
    ┌─ one run of `next` ────────────────────────────────────────────────┐
    │ 1 load state   →  read CONTEXT + WORKLOG, pick first ⬜ phase        │
    │ 2 research     →  read the exact files the phase names              │
-   │ 3 plan phase   →  write .mugen/phases/phase-NN.md (with an "Explicitly out")│
+   │ 3 plan phase   →  write .mugen/run/phases/phase-NN.md (with an "Explicitly out")│
    │ 4 implement    →  scoped strictly to this phase                     │
    │ 5 verify       →  run the verification bar — every command exits 0  │
    │ 6 compact      →  mark ✅, update carry-forward + the Next pointer   │
@@ -208,15 +214,16 @@ the last one is ✅.
 
 When every phase is ✅, the working folder has done its job. `consolidate` reads the whole build log and
 rewrites it as the *documentation a future reader actually wants* — in the repo's own spec format — then
-deletes `.mugen/` in a single commit.
+deletes **only** `.mugen/run/` in a single commit. Durable project home (`.mugen/gate.sh`, sandbox config)
+stays.
 
 ```
    🧪  consolidate writes docs/adr/0007-rust-config-loader.md
-       and  git rm -r .mugen/   ── the build log lives on in git history, not the working tree
+       and  git rm -r .mugen/run/   ── the build log lives on in git history; gate.sh stays
 ```
 
-> Destructive **by design**. `.mugen/phases/` is a build log; the deliverable is the spec. Git history is
-> the archive now.
+> Destructive **to the working folder by design**. `.mugen/run/phases/` is a build log; the deliverable is the
+> spec. Git history is the archive now.
 
 ---
 
@@ -272,7 +279,7 @@ highest-leverage decision you make.
 | `grill` | sharpen the plan | no | any time |
 | `refine` | plan → ordered phases | no | after plan; again to reshape |
 | `next` | run one phase end-to-end | **yes** | repeatedly, until done |
-| `consolidate` | collapse to one spec | no | once, at the very end |
+| `consolidate` | collapse `.mugen/run/` to one spec | no | once, at the very end |
 
 ---
 

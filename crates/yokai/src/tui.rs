@@ -843,10 +843,7 @@ impl UiState {
         if self.log.is_empty() {
             return false;
         }
-        let notice_front = self
-            .log
-            .front()
-            .is_some_and(Entry::is_budget_notice);
+        let notice_front = self.log.front().is_some_and(Entry::is_budget_notice);
         if notice_front && self.log.len() >= 2 {
             let notice = self.log.pop_front().expect("notice");
             let old = self.log.pop_front().expect("second");
@@ -4333,7 +4330,10 @@ mod tests {
             matches!(s.log.front(), Some(Entry::Phase { id, .. }) if id == "P1"),
             "new phase banner is the stream start"
         );
-        assert_eq!(s.log_bytes, s.log.iter().map(Entry::retained_bytes).sum::<usize>());
+        assert_eq!(
+            s.log_bytes,
+            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+        );
     }
 
     #[test]
@@ -4351,7 +4351,10 @@ mod tests {
             )),
             "first eviction notifies once"
         );
-        assert_eq!(s.log_bytes, s.log.iter().map(Entry::retained_bytes).sum::<usize>());
+        assert_eq!(
+            s.log_bytes,
+            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+        );
     }
 
     #[test]
@@ -4364,7 +4367,10 @@ mod tests {
         }
         assert!(s.log_bytes <= LOG_BYTE_BUDGET);
         assert!(s.log.len() < 4, "oldest fat lines must have been dropped");
-        assert_eq!(s.log_bytes, s.log.iter().map(Entry::retained_bytes).sum::<usize>());
+        assert_eq!(
+            s.log_bytes,
+            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+        );
     }
 
     #[test]

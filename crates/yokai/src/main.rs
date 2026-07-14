@@ -3,7 +3,7 @@
 //! No setup: `mugen init` / `mugen doctor` own onboarding. Bare `yokai` drives
 //! phases with 🔒 gated phases pre-authorized; `yokai --guarded` halts at each
 //! gated phase. Defaults to a ratatui TUI; `--headless` (or no TTY) streams plain
-//! text. Settings layer: flag > `.mugen/config.yml` > built-in default.
+//! text. Settings layer: flag > `.mugen/run/config.yml` + `.mugen/sandbox.yml` > built-in default.
 
 use anyhow::{bail, Result};
 use clap::{Parser, ValueEnum};

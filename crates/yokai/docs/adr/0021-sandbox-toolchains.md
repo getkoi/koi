@@ -1,7 +1,6 @@
 # 0021 — Sandbox toolchains (stacked kits + pinned versions)
 
-Status: accepted — extends [0020](0020-docker-sandbox-run-mode.md). Glossary: **Toolchain**,
-**Toolchain kit**, **Sandbox setup script** in [`CONTEXT.md`](../../CONTEXT.md).
+Status: superseded by [ADR-0027](0027-repo-owned-sandbox-image.md).
 
 ## Decision
 

@@ -9,10 +9,10 @@ Orientation for AI coding agents working in this repository. Humans: start with 
 disposable context windows. It ships as method + runtimes:
 
 - **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the one skill this repo
-  exports. Project-agnostic; everything project-specific lives in the `.mugen/` working folder the
-  skill manages, never in the skill itself.
+  exports. Project-agnostic; skill markdown and run prefs live in `.mugen/run/`; durable project home
+  (`gate.sh`, `sandbox.yml`) lives at `.mugen/` — never in the skill itself.
 - **mugen** (setup CLI): `mugen init` / `mugen doctor` — product onboarding; writes driver config
-  under `.mugen/`.
+  under `.mugen/run/` and sandbox declaration under `.mugen/sandbox.yml`.
 - **yokai** (driver): a thin fail-fast supervisor that runs a junji project's phases through a coding
   agent and verifies each on disk, never trusting the agent's self-report.
 - **oni**: the one-turn implementation harness (plus junji Plan/Implement turn prompts).
@@ -84,5 +84,6 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   `bash scripts/link-skills.sh` to symlink it into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`.
-- **The working folder.** `.mugen/` is git-committed durable memory — deliberately *not* ignored.
-  Method-owned; yokai reads and verifies it (ADR-0012, ADR-0013).
+- **The working folder.** `.mugen/run/` holds volatile junji/driver scaffolding; `.mugen/` project home
+  (`gate.sh`, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.
+  Method-owned skill files; yokai reads and verifies them (ADR-0012, ADR-0013, ADR-0004).

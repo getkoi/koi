@@ -1,7 +1,7 @@
-//! Sandbox launcher (ADR-0020 / ADR-0021 / ADR-0024 / ADR-0026) — host thin path that ensures a
-//! named Linux VM and execs the inner supervisor. Dispatches on
-//! [`crate::config::SandboxBackend`]: Docker Sandboxes (`sbx`) or Apple Container
-//! (`container`).
+//! Sandbox launcher (ADR-0020 / ADR-0024 / ADR-0026 / ADR-0027) — host thin path that
+//! ensures a named Linux VM from the repo-declared OCI image and execs the inner
+//! supervisor. Dispatches on [`crate::config::SandboxBackend`]: Docker Sandboxes
+//! (`sbx`) or Apple Container (`container`).
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
@@ -10,10 +10,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::config::{parse_memory_bytes, RunConfig, SandboxBackend};
-use crate::toolchain::{
-    self, ToolPin, IN_VM_KIT_STAMP_DIR, IN_VM_MUGEN_DIR, IN_VM_SETUP_MARKER,
-    IN_VM_TOOLCHAINS_MARKER, SETUP_SCRIPT_NAME,
-};
 
 /// Env var set on sandbox exec so the inner `yokai` does not re-enter the launcher.
 pub const INNER_ENV: &str = "YOKAI_SANDBOX_INNER";
@@ -21,17 +17,16 @@ pub const INNER_ENV: &str = "YOKAI_SANDBOX_INNER";
 /// In-VM install dir for copied Linux binaries (Docker Sandboxes `agent` user layout).
 pub const IN_VM_BIN_DIR: &str = "/home/agent/.local/bin";
 
+/// Docker in-VM state dir / setup marker.
+pub const IN_VM_MUGEN_DIR: &str = "/home/agent/.local/share/mugen";
+pub const IN_VM_SETUP_MARKER: &str = "/home/agent/.local/share/mugen/sandbox-setup.done";
+
 /// In-VM install dir for Apple Container (root-oriented distro images).
 pub const APPLE_IN_VM_BIN_DIR: &str = "/usr/local/bin";
 
 /// Marker / state dir inside an Apple Container sandbox.
 pub const APPLE_IN_VM_MUGEN_DIR: &str = "/var/lib/mugen";
 pub const APPLE_IN_VM_SETUP_MARKER: &str = "/var/lib/mugen/sandbox-setup.done";
-pub const APPLE_IN_VM_BASE_TOOLS_MARKER: &str = "/var/lib/mugen/base-tools.done";
-
-fn apple_agent_marker(agent: &str) -> String {
-    format!("{APPLE_IN_VM_MUGEN_DIR}/agent-{agent}.done")
-}
 
 /// Whether the host process should sandbox-exec instead of running the supervisor locally.
 pub fn should_launch_sandbox(enabled: bool, force_host: bool, inner: bool) -> bool {
@@ -72,19 +67,6 @@ pub fn resolved_sandbox_name(cfg: &RunConfig) -> String {
         .unwrap_or_else(|| default_sandbox_name(&cfg.repo))
 }
 
-/// Kit directory name for an agent: `yokai-claude`, `yokai-cursor`, `yokai-opencode`.
-pub fn kit_name_for_agent(agent: &str) -> String {
-    format!("yokai-{agent}")
-}
-
-/// Root that holds installed kits (`…/kits/yokai-<agent>/spec.yaml`).
-pub fn kit_root() -> PathBuf {
-    if let Ok(p) = std::env::var("YOKAI_KIT_ROOT") {
-        return PathBuf::from(p);
-    }
-    dirs_data_mugen().join("kits")
-}
-
 fn dirs_data_mugen() -> PathBuf {
     if let Ok(p) = std::env::var("MUGEN_DATA_DIR") {
         return PathBuf::from(p);
@@ -114,46 +96,6 @@ pub fn host_linux_arch() -> &'static str {
 
 pub fn linux_artifact_path(tool: &str) -> PathBuf {
     linux_bin_dir().join(format!("{tool}-linux-{}", host_linux_arch()))
-}
-
-pub fn kit_dir_for_agent(agent: &str) -> PathBuf {
-    kit_root().join(kit_name_for_agent(agent))
-}
-
-/// Resolve a kit directory by share name (`yokai-claude`, `yokai-toolchain-rust`, …).
-pub fn resolve_kit_named(kit_name: &str) -> Result<PathBuf> {
-    let installed = kit_root().join(kit_name);
-    if installed.join("spec.yaml").is_file() {
-        return Ok(installed);
-    }
-    if let Some(found) = find_repo_kit_named(kit_name) {
-        return Ok(found);
-    }
-    bail!(
-        "sandbox kit not found `{kit_name}` — expected {}/spec.yaml \
-         (run ./install.sh to install kits to ~/.local/share/mugen/kits/)",
-        installed.display()
-    )
-}
-
-/// Resolve a kit directory: installed share path, else repo-relative for local dev.
-pub fn resolve_kit_dir(agent: &str) -> Result<PathBuf> {
-    resolve_kit_named(&kit_name_for_agent(agent))
-}
-
-fn find_repo_kit_named(kit_name: &str) -> Option<PathBuf> {
-    let rel = PathBuf::from("crates/yokai/sandbox/kits").join(kit_name);
-    let mut dir = std::env::current_dir().ok()?;
-    for _ in 0..8 {
-        let candidate = dir.join(&rel);
-        if candidate.join("spec.yaml").is_file() {
-            return Some(candidate);
-        }
-        if !dir.pop() {
-            break;
-        }
-    }
-    None
 }
 
 /// Walk up from cwd (and optionally from this binary's ancestors) for the mugen workspace root.
@@ -235,20 +177,18 @@ pub fn launch(cfg: &RunConfig, argv: &[String]) -> Result<()> {
 fn launch_docker(cfg: &RunConfig, argv: &[String]) -> Result<()> {
     which_sbx()?;
     let name = resolved_sandbox_name(cfg);
-    let agent_kit = resolve_kit_dir(&cfg.agent)?;
-    let toolchain_kits = resolve_toolchain_kits(&cfg.sandbox.tools)?;
+    let image = cfg.sandbox.resolved_image().to_string();
     let repo = cfg
         .repo
         .canonicalize()
         .with_context(|| format!("canonicalizing repo {}", cfg.repo.display()))?;
 
     if !docker_sandbox_exists(&name)? {
-        create_docker_sandbox(&name, &agent_kit, &cfg.agent, &toolchain_kits, &repo)?;
+        create_docker_sandbox(&name, &image, &repo)?;
     }
 
     ensure_linux_binaries_docker(&name)?;
-    ensure_toolchains(&name, &cfg.sandbox.tools)?;
-    ensure_setup_script_docker(&name, &cfg.working_folder)?;
+    ensure_setup_script_docker(&name, &cfg.sandbox_setup_script())?;
 
     let status = exec_inner_docker(&name, &repo, argv)?;
     if status.success() {
@@ -304,15 +244,6 @@ fn ensure_linux_binaries_docker(sandbox: &str) -> Result<()> {
     Ok(())
 }
 
-fn resolve_toolchain_kits(tools: &[ToolPin]) -> Result<Vec<(ToolPin, PathBuf)>> {
-    let mut out = Vec::with_capacity(tools.len());
-    for pin in tools {
-        let path = resolve_kit_named(&pin.kit_name())?;
-        out.push((pin.clone(), path));
-    }
-    Ok(out)
-}
-
 fn which_sbx() -> Result<()> {
     match Command::new("sbx").arg("version").output() {
         Ok(o) if o.status.success() => Ok(()),
@@ -362,30 +293,18 @@ pub fn exec_bash_capture(backend: SandboxBackend, sandbox: &str, script: &str) -
     }
 }
 
-fn create_docker_sandbox(
-    name: &str,
-    agent_kit: &Path,
-    agent: &str,
-    toolchain_kits: &[(ToolPin, PathBuf)],
-    repo: &Path,
-) -> Result<()> {
-    let kit_name = kit_name_for_agent(agent);
-    let mut cmd = Command::new("sbx");
-    cmd.arg("create")
-        .arg("--name")
-        .arg(name)
-        .arg("--kit")
-        .arg(agent_kit);
-    for (_, path) in toolchain_kits {
-        cmd.arg("--kit").arg(path);
-    }
-    cmd.arg(&kit_name).arg(repo);
-    let status = cmd.status().context("running `sbx create`")?;
+/// Create a Docker Sandbox from the repo-owned OCI template (ADR-0027).
+/// Uses the `shell` agent slot — yokai is exec'd later, not Docker's agent entrypoint.
+fn create_docker_sandbox(name: &str, image: &str, repo: &Path) -> Result<()> {
+    eprintln!("yokai: creating Docker Sandbox `{name}` from template `{image}` …");
+    let status = Command::new("sbx")
+        .args(["create", "--name", name, "--template", image, "shell"])
+        .arg(repo)
+        .status()
+        .context("running `sbx create`")?;
     if !status.success() {
         bail!(
-            "`sbx create` failed for sandbox `{name}` with agent kit {} — \
-             check `sbx login` and that each kit's spec.yaml is valid",
-            agent_kit.display()
+            "`sbx create` failed for sandbox `{name}` with template `{image}` —              check `sbx login` and that the image is a valid Docker Sandboxes template              (docs: https://docs.docker.com/ai/sandboxes/customize/templates/)"
         );
     }
     Ok(())
@@ -412,98 +331,11 @@ fn sbx_exec_bash_ok(sandbox: &str, script: &str) -> Result<()> {
     }
 }
 
-fn read_applied_pins(sandbox: &str) -> Result<Vec<String>> {
-    let out = sbx_exec_bash(
-        sandbox,
-        &format!(
-            "mkdir -p {IN_VM_MUGEN_DIR} {IN_VM_KIT_STAMP_DIR}; \
-             test -f {IN_VM_TOOLCHAINS_MARKER} && cat {IN_VM_TOOLCHAINS_MARKER} || true"
-        ),
-    )?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    Ok(text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(str::to_string)
-        .collect())
-}
-
-fn kit_stamp_present(sandbox: &str, id: &str) -> Result<bool> {
-    let stamp = toolchain::kit_stamp_path(id);
-    let out = sbx_exec_bash(sandbox, &format!("test -f {stamp}"))?;
-    Ok(out.status.success())
-}
-
-fn add_toolchain_kit(sandbox: &str, pin: &ToolPin) -> Result<()> {
-    let kit = resolve_kit_named(&pin.kit_name())?;
-    eprintln!(
-        "yokai: adding toolchain kit {} to sandbox `{sandbox}` …",
-        pin.kit_name()
-    );
-    let status = Command::new("sbx")
-        .args(["kit", "add", sandbox])
-        .arg(&kit)
-        .status()
-        .with_context(|| format!("sbx kit add {} {}", sandbox, kit.display()))?;
-    if !status.success() {
-        bail!(
-            "`sbx kit add` failed for {} on `{sandbox}` — \
-             recreate the sandbox or check the kit at {}",
-            pin.kit_name(),
-            kit.display()
-        );
-    }
-    Ok(())
-}
-
-fn write_applied_pins(sandbox: &str, pins: &[ToolPin]) -> Result<()> {
-    let mut lines = format!("mkdir -p {IN_VM_MUGEN_DIR}\n: > {IN_VM_TOOLCHAINS_MARKER}\n");
-    for p in pins {
-        lines.push_str(&format!(
-            "printf '%s\\n' {q} >> {IN_VM_TOOLCHAINS_MARKER}\n",
-            q = shell_escape(&p.as_spec())
-        ));
-    }
-    sbx_exec_bash_ok(sandbox, &lines)
-}
-
 fn shell_escape(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
 
-fn pin_applied(applied: &[String], pin: &ToolPin) -> bool {
-    applied.iter().any(|a| a == &pin.as_spec())
-}
-
-/// Add missing toolchain kits and (re)apply version pins (ADR-0021).
-fn ensure_toolchains(sandbox: &str, desired: &[ToolPin]) -> Result<()> {
-    if desired.is_empty() {
-        return Ok(());
-    }
-    let applied = read_applied_pins(sandbox)?;
-
-    for pin in desired {
-        if !kit_stamp_present(sandbox, &pin.id)? {
-            add_toolchain_kit(sandbox, pin)?;
-        }
-        if pin_applied(&applied, pin) {
-            continue;
-        }
-        eprintln!(
-            "yokai: pinning toolchain {} in `{sandbox}` …",
-            pin.as_spec()
-        );
-        let cmd = toolchain::pin_shell_command(pin)?;
-        sbx_exec_bash_ok(sandbox, &cmd)?;
-    }
-
-    write_applied_pins(sandbox, desired)?;
-    Ok(())
-}
-
-fn ensure_setup_script_docker(sandbox: &str, working_folder: &Path) -> Result<()> {
-    let script = working_folder.join(SETUP_SCRIPT_NAME);
+fn ensure_setup_script_docker(sandbox: &str, script: &Path) -> Result<()> {
     if !script.is_file() {
         return Ok(());
     }
@@ -586,9 +418,7 @@ fn launch_apple(cfg: &RunConfig, argv: &[String]) -> Result<()> {
 
     ensure_apple_container(&name, &image, &repo, &memory, cpus)?;
     ensure_linux_binaries_apple(&name)?;
-    ensure_base_tools_apple(&name)?;
-    ensure_agent_apple(&name, &cfg.agent)?;
-    ensure_setup_script_apple(&name, &cfg.working_folder)?;
+    ensure_setup_script_apple(&name, &cfg.sandbox_setup_script())?;
 
     let status = exec_inner_apple(&name, &repo, argv)?;
     if status.success() {
@@ -935,99 +765,10 @@ fn ensure_linux_binaries_apple(sandbox: &str) -> Result<()> {
     if mugen_src.is_file() {
         cp_into_apple(sandbox, &mugen_src, &format!("{APPLE_IN_VM_BIN_DIR}/mugen"))?;
     }
-    container_exec_bash_ok(
-        sandbox,
-        &format!("chmod +x {APPLE_IN_VM_BIN_DIR}/yokai"),
-    )?;
+    container_exec_bash_ok(sandbox, &format!("chmod +x {APPLE_IN_VM_BIN_DIR}/yokai"))?;
     if mugen_src.is_file() {
-        let _ = container_exec_bash_ok(
-            sandbox,
-            &format!("chmod +x {APPLE_IN_VM_BIN_DIR}/mugen"),
-        );
+        let _ = container_exec_bash_ok(sandbox, &format!("chmod +x {APPLE_IN_VM_BIN_DIR}/mugen"));
     }
-    Ok(())
-}
-
-/// How Apple ensure provisions the configured agent (no kit parity — headless recipes only).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppleAgentRecipe {
-    /// `npm install -g opencode-ai@latest` then verify `opencode` on PATH.
-    NpmOpencodeAi,
-    /// Image already has Node; verify `node` + `npx` (tori uses the ACP adapter via npx).
-    VerifyNodeNpx,
-    /// No reliable headless Linux install — caller must fail with guidance.
-    UnsupportedCursor,
-}
-
-/// Map `config.agent` to the Apple bootstrap recipe.
-pub fn apple_agent_recipe(agent: &str) -> Result<AppleAgentRecipe> {
-    match agent {
-        "opencode" => Ok(AppleAgentRecipe::NpmOpencodeAi),
-        "claude" => Ok(AppleAgentRecipe::VerifyNodeNpx),
-        "cursor" => Ok(AppleAgentRecipe::UnsupportedCursor),
-        other => bail!(
-            "unsupported agent `{other}` for Apple sandbox — use claude, cursor, or opencode"
-        ),
-    }
-}
-
-/// Shell fragment that installs / verifies the agent (for tests + ensure).
-pub fn apple_agent_ensure_script(agent: &str) -> Result<String> {
-    let marker = apple_agent_marker(agent);
-    match apple_agent_recipe(agent)? {
-        AppleAgentRecipe::NpmOpencodeAi => Ok(format!(
-            "set -euo pipefail; \
-             if test -f {marker} && command -v opencode >/dev/null 2>&1; then exit 0; fi; \
-             command -v npm >/dev/null 2>&1 || {{ echo 'npm not found — Apple default image needs Node'; >&2; exit 1; }}; \
-             npm install -g opencode-ai@latest; \
-             command -v opencode >/dev/null 2>&1 || {{ echo 'opencode not on PATH after npm install -g opencode-ai'; >&2; exit 1; }}; \
-             mkdir -p {APPLE_IN_VM_MUGEN_DIR}; date -u > {marker}"
-        )),
-        AppleAgentRecipe::VerifyNodeNpx => Ok(format!(
-            "set -euo pipefail; \
-             if test -f {marker} && command -v node >/dev/null 2>&1 && command -v npx >/dev/null 2>&1; then exit 0; fi; \
-             command -v node >/dev/null 2>&1 || {{ echo 'node not found — use image node:22-bookworm or install Node'; >&2; exit 1; }}; \
-             command -v npx >/dev/null 2>&1 || {{ echo 'npx not found — Node install is incomplete'; >&2; exit 1; }}; \
-             mkdir -p {APPLE_IN_VM_MUGEN_DIR}; date -u > {marker}"
-        )),
-        AppleAgentRecipe::UnsupportedCursor => bail!(
-            "Apple sandbox cannot auto-install Cursor (`cursor-agent`) — use \
-             sandbox.backend: docker, a custom sandbox.image that includes cursor-agent, \
-             or install it in .mugen/sandbox-setup.sh"
-        ),
-    }
-}
-
-fn ensure_base_tools_apple(sandbox: &str) -> Result<()> {
-    let check = container_exec_bash(
-        sandbox,
-        &format!(
-            "test -f {APPLE_IN_VM_BASE_TOOLS_MARKER} && command -v git >/dev/null 2>&1"
-        ),
-    )?;
-    if check.status.success() {
-        return Ok(());
-    }
-    eprintln!("yokai: installing base tools (git) in Apple Container `{sandbox}` …");
-    container_exec_bash_ok(
-        sandbox,
-        &format!(
-            "set -euo pipefail; \
-             export DEBIAN_FRONTEND=noninteractive; \
-             apt-get update -qq; \
-             apt-get install -y -qq git ca-certificates >/dev/null; \
-             command -v git >/dev/null 2>&1; \
-             mkdir -p {APPLE_IN_VM_MUGEN_DIR}; date -u > {APPLE_IN_VM_BASE_TOOLS_MARKER}"
-        ),
-    )?;
-    Ok(())
-}
-
-fn ensure_agent_apple(sandbox: &str, agent: &str) -> Result<()> {
-    // Cursor fails before any exec — clear host-side error.
-    let script = apple_agent_ensure_script(agent)?;
-    eprintln!("yokai: ensuring agent `{agent}` in Apple Container `{sandbox}` …");
-    container_exec_bash_ok(sandbox, &script)?;
     Ok(())
 }
 
@@ -1045,8 +786,7 @@ fn cp_into_apple(sandbox: &str, host: &Path, dest: &str) -> Result<()> {
     Ok(())
 }
 
-fn ensure_setup_script_apple(sandbox: &str, working_folder: &Path) -> Result<()> {
-    let script = working_folder.join(SETUP_SCRIPT_NAME);
+fn ensure_setup_script_apple(sandbox: &str, script: &Path) -> Result<()> {
     if !script.is_file() {
         return Ok(());
     }
@@ -1125,55 +865,9 @@ mod tests {
     }
 
     #[test]
-    fn kit_name() {
-        assert_eq!(kit_name_for_agent("opencode"), "yokai-opencode");
-    }
-
-    #[test]
     fn apple_paths_are_root_oriented() {
         assert!(APPLE_IN_VM_BIN_DIR.starts_with('/'));
         assert!(APPLE_IN_VM_SETUP_MARKER.starts_with(APPLE_IN_VM_MUGEN_DIR));
-        assert!(APPLE_IN_VM_BASE_TOOLS_MARKER.starts_with(APPLE_IN_VM_MUGEN_DIR));
-    }
-
-    #[test]
-    fn apple_agent_recipes() {
-        assert_eq!(
-            apple_agent_recipe("opencode").unwrap(),
-            AppleAgentRecipe::NpmOpencodeAi
-        );
-        assert_eq!(
-            apple_agent_recipe("claude").unwrap(),
-            AppleAgentRecipe::VerifyNodeNpx
-        );
-        assert_eq!(
-            apple_agent_recipe("cursor").unwrap(),
-            AppleAgentRecipe::UnsupportedCursor
-        );
-        assert!(apple_agent_recipe("codex").is_err());
-    }
-
-    #[test]
-    fn apple_agent_ensure_script_opencode_uses_opencode_ai_package() {
-        let script = apple_agent_ensure_script("opencode").unwrap();
-        assert!(script.contains("npm install -g opencode-ai@latest"), "{script}");
-        assert!(script.contains("command -v opencode"), "{script}");
-        assert!(script.contains(&apple_agent_marker("opencode")), "{script}");
-    }
-
-    #[test]
-    fn apple_agent_ensure_script_claude_verifies_node() {
-        let script = apple_agent_ensure_script("claude").unwrap();
-        assert!(!script.contains("npm install"), "{script}");
-        assert!(script.contains("command -v node"), "{script}");
-        assert!(script.contains("command -v npx"), "{script}");
-    }
-
-    #[test]
-    fn apple_agent_ensure_script_cursor_fails() {
-        let err = apple_agent_ensure_script("cursor").unwrap_err().to_string();
-        assert!(err.contains("cursor-agent"), "{err}");
-        assert!(err.contains("docker") || err.contains("sandbox-setup"), "{err}");
     }
 
     #[test]

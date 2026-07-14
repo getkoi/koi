@@ -186,7 +186,7 @@ npx skills add matheusps/mugen
 
 ```bash
 ./install.sh
-mugen init                 # wizard → .mugen/config.yml
+mugen init                 # wizard → .mugen/run/config.yml + .mugen/sandbox.yml
 # in your coding agent:
 /junji begin               # scaffold the working folder
 /junji plan                # from your RFC/ADR/PRD/idea

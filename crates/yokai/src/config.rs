@@ -1,18 +1,37 @@
-//! Run configuration and the canonical paths within a junji working folder.
+//! Run configuration and the canonical paths within a junji project home / working folder.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tori::PermissionMode;
 
-/// Default on-disk working folder at the repo root (framework ADR-0003).
-pub const DEFAULT_WORKING_FOLDER: &str = ".mugen";
+/// Durable project home at the repo root (framework ADR-0004).
+pub const DEFAULT_PROJECT_HOME: &str = ".mugen";
+
+/// Default volatile working folder (framework ADR-0004).
+pub const DEFAULT_WORKING_FOLDER: &str = ".mugen/run";
+
+/// Optional once-per-sandbox setup hook in the project home.
+pub const SETUP_SCRIPT_NAME: &str = "sandbox-setup.sh";
+
+/// Derive the project home from a working-folder path.
+///
+/// `.mugen/run` → `.mugen`. A legacy flat `.mugen` working folder is its own project home.
+pub fn project_home_of(working_folder: &Path) -> PathBuf {
+    match working_folder.file_name().and_then(|s| s.to_str()) {
+        Some("run") => working_folder
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| working_folder.to_path_buf()),
+        _ => working_folder.to_path_buf(),
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct RunConfig {
     /// Git repo the agent works in (cwd for the connector). Default: current dir.
     pub repo: PathBuf,
-    /// Junji working folder. Default: [`.mugen`](DEFAULT_WORKING_FOLDER).
+    /// Junji working folder. Default: [`.mugen/run`](DEFAULT_WORKING_FOLDER).
     pub working_folder: PathBuf,
     /// Agent name to drive (`claude` | `cursor` | `opencode`).
     pub agent: String,
@@ -73,9 +92,6 @@ impl SandboxBackend {
     }
 }
 
-/// Default OCI image for the Apple Container sandbox backend (ADR-0024).
-pub const APPLE_DEFAULT_IMAGE: &str = "node:22-bookworm";
-
 /// Default VM RAM for Apple Container creates (ADR-0026). Apple's CLI default is
 /// 1 GiB — too tight for yokai + agent + gate; we raise it unless overridden.
 pub const APPLE_DEFAULT_MEMORY: &str = "8g";
@@ -83,9 +99,9 @@ pub const APPLE_DEFAULT_MEMORY: &str = "8g";
 /// Default VM CPUs for Apple Container creates (ADR-0026). Matches Apple's CLI default.
 pub const APPLE_DEFAULT_CPUS: u32 = 4;
 
-/// Resolved sandbox settings (ADR-0020 / ADR-0021 / ADR-0024 / ADR-0026). `enabled` defaults off;
-/// `name` is derived from the repo basename when unset in the file. `tools` are
-/// always-pinned toolchain entries (`rust@stable`) — Docker backend only.
+/// Resolved sandbox settings from `.mugen/sandbox.yml` (ADR-0027). `enabled` defaults
+/// off; `name` is derived from the repo basename when unset. `image` is required when
+/// enabled (both backends).
 #[derive(Debug, Clone, Default)]
 pub struct SandboxConfig {
     pub enabled: bool,
@@ -93,7 +109,7 @@ pub struct SandboxConfig {
     pub backend: SandboxBackend,
     /// Explicit sandbox name from config; `None` ⇒ derive `yokai-<repo-basename>`.
     pub name: Option<String>,
-    /// OCI image for Apple backend; resolved to [`APPLE_DEFAULT_IMAGE`] when unset.
+    /// Repo-owned OCI image; required when [`Self::enabled`].
     pub image: Option<String>,
     /// Apple VM memory for `container run --memory` (e.g. `8g`). Docker ignores.
     /// Resolved via [`Self::resolved_memory`].
@@ -101,17 +117,15 @@ pub struct SandboxConfig {
     /// Apple VM CPUs for `container run --cpus`. Docker ignores.
     /// Resolved via [`Self::resolved_cpus`].
     pub cpus: Option<u32>,
-    /// Declared toolchains to ensure inside the sandbox (ADR-0021). Docker only.
-    pub tools: Vec<crate::toolchain::ToolPin>,
 }
 
 impl SandboxConfig {
-    /// Resolved OCI image for Apple launches.
+    /// Declared OCI image (empty if unset).
     pub fn resolved_image(&self) -> &str {
         self.image
             .as_deref()
             .filter(|s| !s.is_empty())
-            .unwrap_or(APPLE_DEFAULT_IMAGE)
+            .unwrap_or("")
     }
 
     /// Resolved Apple VM memory string for `container run --memory`.
@@ -127,15 +141,16 @@ impl SandboxConfig {
         self.cpus.unwrap_or(APPLE_DEFAULT_CPUS).max(1)
     }
 
-    /// Fail closed when Apple is asked to honor Docker-only toolchain kits, or when
-    /// Apple memory/cpus are malformed (ADR-0026).
+    /// Fail closed when enabled without an image, or when Apple memory/cpus are malformed.
     pub fn validate(&self) -> Result<()> {
-        if self.backend == SandboxBackend::Apple && !self.tools.is_empty() {
-            anyhow::bail!(
-                "sandbox.tools is not supported with sandbox.backend: apple \
-                 (toolchain kits are Docker Sandboxes only — ADR-0024). \
-                 Clear tools, use .mugen/sandbox-setup.sh, or set backend: docker"
-            );
+        if self.enabled {
+            let img = self.resolved_image();
+            if img.is_empty() {
+                anyhow::bail!(
+                    "sandbox.enabled requires `image` in .mugen/sandbox.yml \
+                     (repo-owned OCI image — ADR-0027)"
+                );
+            }
         }
         if self.backend == SandboxBackend::Apple {
             let mem = self.resolved_memory();
@@ -236,6 +251,11 @@ impl Default for RecoveryConfig {
 }
 
 impl RunConfig {
+    /// Durable project home (`.mugen/`) derived from [`Self::working_folder`].
+    pub fn project_home(&self) -> PathBuf {
+        project_home_of(&self.working_folder)
+    }
+
     pub fn worklog_path(&self) -> PathBuf {
         self.working_folder.join("WORKLOG.md")
     }
@@ -248,9 +268,14 @@ impl RunConfig {
         self.working_folder.join("CONTEXT.md")
     }
 
-    /// The gate is an executable: exit 0 ⇒ the phase passed verification.
+    /// Durable gate in the project home: exit 0 ⇒ the phase passed verification.
     pub fn gate_script(&self) -> PathBuf {
-        self.working_folder.join("gate.sh")
+        self.project_home().join("gate.sh")
+    }
+
+    /// Optional once-per-sandbox setup hook in the project home.
+    pub fn sandbox_setup_script(&self) -> PathBuf {
+        self.project_home().join(SETUP_SCRIPT_NAME)
     }
 
     pub fn ledger_path(&self) -> PathBuf {
@@ -320,8 +345,8 @@ impl From<PermissionChoice> for PermissionMode {
     }
 }
 
-/// `.mugen/config.yml` — the driver's per-project settings (ADR-0007). Every field is
-/// optional; a missing file or field falls back through [`resolve`].
+/// `.mugen/run/config.yml` — the driver's per-run settings (ADR-0007 / ADR-0004).
+/// Every field is optional; a missing file or field falls back through [`resolve`].
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
@@ -331,24 +356,21 @@ pub struct ProjectConfig {
     pub flow: Option<Flow>,
     pub permission: Option<PermissionChoice>,
     pub recovery: Option<RecoveryFileConfig>,
-    pub sandbox: Option<SandboxFileConfig>,
 }
 
-/// The `sandbox:` block in `config.yml` (ADR-0020 / ADR-0021 / ADR-0024 / ADR-0026).
+/// `.mugen/sandbox.yml` — durable sandbox declaration (ADR-0027). Flat keys (not nested).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SandboxFileConfig {
     pub enabled: Option<bool>,
     pub backend: Option<SandboxBackend>,
     pub name: Option<String>,
-    /// OCI image for `backend: apple` (default `node:22-bookworm`).
+    /// Repo-owned OCI image — required when enabled.
     pub image: Option<String>,
     /// Apple VM memory for `container run --memory` (default `8g`). Docker ignores.
     pub memory: Option<String>,
     /// Apple VM CPUs for `container run --cpus` (default 4). Docker ignores.
     pub cpus: Option<u32>,
-    /// Always-pinned `@` strings, e.g. `rust@stable`, `node@22`. Docker backend only.
-    pub tools: Option<Vec<String>>,
 }
 
 /// The `recovery:` block in `config.yml` (ADR-0010) — every field optional, falling
@@ -383,6 +405,10 @@ pub fn tengu_config_path(working_folder: &Path) -> PathBuf {
     working_folder.join("tengu.yml")
 }
 
+pub fn sandbox_config_path(project_home: &Path) -> PathBuf {
+    project_home.join("sandbox.yml")
+}
+
 /// Read `config.yml` if present; a missing file is the empty config (all defaults).
 pub fn load_project(working_folder: &Path) -> Result<ProjectConfig> {
     let path = project_config_path(working_folder);
@@ -398,6 +424,15 @@ pub fn load_tengu(working_folder: &Path) -> Result<TenguFileConfig> {
     match std::fs::read_to_string(&path) {
         Ok(s) => serde_yaml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
         Err(_) => Ok(TenguFileConfig::default()),
+    }
+}
+
+/// Read `.mugen/sandbox.yml` if present; a missing file is the empty config (disabled).
+pub fn load_sandbox(project_home: &Path) -> Result<SandboxFileConfig> {
+    let path = sandbox_config_path(project_home);
+    match std::fs::read_to_string(&path) {
+        Ok(s) => serde_yaml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
+        Err(_) => Ok(SandboxFileConfig::default()),
     }
 }
 
@@ -423,11 +458,12 @@ pub struct Overrides {
     pub theme: Option<ThemeHour>,
 }
 
-/// Build a [`RunConfig`] by merging CLI overrides over `config.yml`/`tengu.yml` over
-/// built-in defaults. The no-config fallback flow is `oni` (ADR-0014);
-/// the `init` wizard is what defaults a *new* project to `tengu`.
+/// Build a [`RunConfig`] by merging CLI overrides over `config.yml`/`tengu.yml`/
+/// `sandbox.yml` over built-in defaults. The no-config fallback flow is `oni`
+/// (ADR-0014); the `init` wizard is what defaults a *new* project to `tengu`.
 pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let proj = load_project(&cli.working_folder)?;
+    let home = project_home_of(&cli.working_folder);
     let flow = cli.flow.or(proj.flow).unwrap_or(Flow::Oni);
     let tengu = match flow {
         Flow::Oni => None,
@@ -451,8 +487,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         model: rf.model,
         max_grants: rf.max_grants.unwrap_or(rd.max_grants),
     };
-    let sf = proj.sandbox.unwrap_or_default();
-    let tools = crate::toolchain::parse_tool_pins(sf.tools.as_deref().unwrap_or(&[]))?;
+    let sf = load_sandbox(&home)?;
     let backend = sf.backend.unwrap_or_default();
     let image = sf.image.filter(|s| !s.is_empty());
     let memory = sf.memory.filter(|s| !s.is_empty());
@@ -460,14 +495,9 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         enabled: sf.enabled.unwrap_or(false),
         backend,
         name: sf.name.filter(|n| !n.is_empty()),
-        image: if backend == SandboxBackend::Apple {
-            Some(image.unwrap_or_else(|| APPLE_DEFAULT_IMAGE.to_string()))
-        } else {
-            image
-        },
+        image,
         memory,
         cpus: sf.cpus,
-        tools,
     };
     sandbox.validate()?;
     Ok(RunConfig {
@@ -585,72 +615,54 @@ mod tests {
     }
 
     #[test]
-    fn sandbox_block_parses() {
-        let proj: ProjectConfig =
-            serde_yaml::from_str("sandbox:\n  enabled: true\n  name: yokai-demo\n").unwrap();
-        let s = proj.sandbox.expect("sandbox block");
+    fn sandbox_yml_parses() {
+        let s: SandboxFileConfig =
+            serde_yaml::from_str("enabled: true\nname: yokai-demo\nimage: my/img:1\n").unwrap();
         assert_eq!(s.enabled, Some(true));
         assert_eq!(s.name.as_deref(), Some("yokai-demo"));
+        assert_eq!(s.image.as_deref(), Some("my/img:1"));
     }
 
     #[test]
-    fn sandbox_backend_and_image_parse() {
-        let proj: ProjectConfig = serde_yaml::from_str(
-            "sandbox:\n  enabled: true\n  backend: apple\n  image: ubuntu:24.04\n",
-        )
-        .unwrap();
-        let s = proj.sandbox.expect("sandbox block");
-        assert_eq!(s.backend, Some(SandboxBackend::Apple));
-        assert_eq!(s.image.as_deref(), Some("ubuntu:24.04"));
-    }
-
-    #[test]
-    fn sandbox_tools_parse_and_resolve() {
+    fn sandbox_backend_and_image_resolve_from_yml() {
         let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let run = home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
         std::fs::write(
-            dir.path().join("config.yml"),
-            "sandbox:\n  enabled: true\n  tools:\n    - rust@stable\n    - node@22\n",
+            home.join("sandbox.yml"),
+            "enabled: true\nbackend: apple\nimage: ubuntu:24.04\n",
         )
         .unwrap();
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert!(cfg.sandbox.enabled);
-        assert_eq!(cfg.sandbox.backend, SandboxBackend::Docker);
-        assert_eq!(cfg.sandbox.tools.len(), 2);
-        assert_eq!(cfg.sandbox.tools[0].as_spec(), "rust@stable");
-        assert_eq!(cfg.sandbox.tools[1].as_spec(), "node@22");
-    }
-
-    #[test]
-    fn sandbox_apple_defaults_image_and_rejects_tools() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("config.yml"),
-            "sandbox:\n  enabled: true\n  backend: apple\n",
-        )
-        .unwrap();
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        let cfg = resolve(overrides_in(run)).unwrap();
         assert_eq!(cfg.sandbox.backend, SandboxBackend::Apple);
-        assert_eq!(cfg.sandbox.resolved_image(), APPLE_DEFAULT_IMAGE);
-        assert_eq!(cfg.sandbox.resolved_memory(), APPLE_DEFAULT_MEMORY);
-        assert_eq!(cfg.sandbox.resolved_cpus(), APPLE_DEFAULT_CPUS);
+        assert_eq!(cfg.sandbox.resolved_image(), "ubuntu:24.04");
+        assert_eq!(cfg.gate_script(), home.join("gate.sh"));
+        assert_eq!(cfg.project_home(), home);
+    }
 
-        std::fs::write(
-            dir.path().join("config.yml"),
-            "sandbox:\n  enabled: true\n  backend: apple\n  tools:\n    - rust@stable\n",
-        )
-        .unwrap();
-        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
+    #[test]
+    fn sandbox_enabled_requires_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let run = home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(home.join("sandbox.yml"), "enabled: true\nbackend: docker\n").unwrap();
+        assert!(resolve(overrides_in(run)).is_err());
     }
 
     #[test]
     fn sandbox_apple_memory_and_cpus_parse() {
         let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let run = home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
         std::fs::write(
-            dir.path().join("config.yml"),
-            "sandbox:\n  enabled: true\n  backend: apple\n  memory: 16g\n  cpus: 6\n",
+            home.join("sandbox.yml"),
+            "enabled: true\nbackend: apple\nimage: node:22\nmemory: 16g\ncpus: 6\n",
         )
         .unwrap();
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        let cfg = resolve(overrides_in(run)).unwrap();
         assert_eq!(cfg.sandbox.resolved_memory(), "16g");
         assert_eq!(cfg.sandbox.resolved_cpus(), 6);
     }
@@ -658,19 +670,22 @@ mod tests {
     #[test]
     fn sandbox_apple_rejects_bad_memory_and_zero_cpus() {
         let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let run = home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
         std::fs::write(
-            dir.path().join("config.yml"),
-            "sandbox:\n  enabled: true\n  backend: apple\n  memory: lots\n",
+            home.join("sandbox.yml"),
+            "enabled: true\nbackend: apple\nimage: node:22\nmemory: lots\n",
         )
         .unwrap();
-        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
+        assert!(resolve(overrides_in(run.clone())).is_err());
 
         std::fs::write(
-            dir.path().join("config.yml"),
-            "sandbox:\n  enabled: true\n  backend: apple\n  cpus: 0\n",
+            home.join("sandbox.yml"),
+            "enabled: true\nbackend: apple\nimage: node:22\ncpus: 0\n",
         )
         .unwrap();
-        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
+        assert!(resolve(overrides_in(run)).is_err());
     }
 
     #[test]
@@ -684,29 +699,30 @@ mod tests {
     }
 
     #[test]
-    fn sandbox_tools_reject_unpinned() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("config.yml"),
-            "sandbox:\n  enabled: true\n  tools:\n    - rust\n",
-        )
-        .unwrap();
-        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
-    }
-
-    #[test]
     fn sandbox_defaults_disabled_when_absent() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(!cfg.sandbox.enabled);
         assert_eq!(cfg.sandbox.backend, SandboxBackend::Docker);
         assert!(cfg.sandbox.name.is_none());
-        assert!(cfg.sandbox.tools.is_empty());
+        assert!(cfg.sandbox.image.is_none());
     }
 
     #[test]
-    fn sandbox_block_rejects_unknown_field() {
-        let parsed = serde_yaml::from_str::<ProjectConfig>("sandbox:\n  bogus: 1\n");
+    fn sandbox_yml_rejects_unknown_field() {
+        let parsed = serde_yaml::from_str::<SandboxFileConfig>("bogus: 1\n");
         assert!(parsed.is_err());
+    }
+
+    #[test]
+    fn project_home_of_run_subdir() {
+        assert_eq!(
+            project_home_of(Path::new(".mugen/run")),
+            PathBuf::from(".mugen")
+        );
+        assert_eq!(
+            project_home_of(Path::new(".mugen")),
+            PathBuf::from(".mugen")
+        );
     }
 }

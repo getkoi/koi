@@ -15,7 +15,7 @@ The fastest path to a green light:
 ```bash
 claude auth login            # 1. log the agent in (see "Logging in" below)
 ./install.sh                 # 2. build + install `mugen` + `yokai` globally
-mugen init                   # 3. config wizard → .mugen/config.yml
+mugen init                   # 3. config wizard → .mugen/run/config.yml + .mugen/sandbox.yml
 # in your coding agent: /junji begin
 mugen doctor --probe         # 4. from your repo root (where .mugen/ lives), verify everything
 ```
@@ -66,7 +66,7 @@ cargo install --path crates/tengu
 ```
 
 - **Develop without installing:** run `cargo run -p yokai --` or `cargo run -p mugen --` from the
-  repo root — both default the working folder to `./.mugen` and the repo to `.`, e.g.
+  repo root — both default the working folder to `./.mugen/run` and the repo to `.`, e.g.
   `cargo run -p mugen -- doctor`.
 - **Prefer a system path?** `cargo build --release`, then
   `sudo install -m 0755 target/release/mugen /usr/local/bin/` and the same for `yokai`.
@@ -139,7 +139,7 @@ date-stamped version, say) flows through unchanged.
 **Effort** is its own opaque axis: `--effort <level>` sets ACP's `ThoughtLevel`,
 handled exactly like `--model` (a level the agent doesn't offer halts the phase
 pre-turn). **Flow** selects the oni or tengu implementation harness. In practice these — plus
-`--permission` — are set once in `.mugen/config.yml` by `mugen init` rather than
+`--permission` — are set once in `.mugen/run/config.yml` by `mugen init` rather than
 passed every run; a flag overrides the file for a single invocation.
 
 ---
@@ -156,14 +156,14 @@ mugen doctor
 ```
 
 ```
-mugen doctor — .mugen
+mugen doctor — .mugen/run
 
 ✓ node           v22.22.3
 ✓ git            git version 2.50.1
 ✓ git repo       .
-✓ working folder .mugen
+✓ working folder .mugen/run
 ✓ worklog        7 phases, 4 pending
-✓ how-we-work    .mugen/HOW-WE-WORK.md
+✓ how-we-work    .mugen/run/HOW-WE-WORK.md
 ✓ gate           .mugen/gate.sh
 ⚠ auth           no ANTHROPIC_API_KEY — the connector reuses claude's own login …
 ✓ ready
@@ -177,39 +177,50 @@ fails closed, so every phase halts red). Add `--probe` to also confirm auth live
 
 ## The project the driver expects
 
-The driver (`run` / `doctor`) reads a **junji working folder** — it does not
+The driver (`run` / `doctor`) reads a **junji working folder** at `.mugen/run/` — it does not
 create the skeleton. Two steps stand it up: **`mugen init`** runs a config wizard
-that writes `.mugen/config.yml` (+ a `CONTEXT.md` stub), then the
+that writes `.mugen/run/config.yml` and durable `.mugen/sandbox.yml` (+ a `CONTEXT.md` stub), then the
 [`junji`](../skills/junji/SKILL.md) skill fills it in — `/junji begin` writes the
 real files and surveys the repo, `/junji plan` → `/junji refine` populate them. The
 driver expects this shape:
 
 ```
-.mugen/                  # git-committed durable memory — one junji project per repo
-├── WORKLOG.md          # ordered phase list with ⬜ 🟡 ✅ status + 🔒 gated markers (required)
-├── HOW-WE-WORK.md      # the per-phase playbook the agent is told to read (strongly recommended)
-├── CONTEXT.md          # glossary / domain language
-├── phases/             # per-phase plans
-├── config.yml          # driver settings: agent, model, effort, flow, permission (mugen init writes this)
-├── tengu.yml          # tengu-flow tuning, only when flow: tengu (mugen init writes this)
-├── gate.sh             # the verification gate — exit 0 ⇒ phase passed (you write this)
-├── ledger.jsonl        # the run ledger — the driver appends here (auto-created)
-├── sessions.jsonl      # per-turn audit rows, including oni/tengu attribution (auto-created)
-└── RECOVERY.md         # recovery-mode notes — append-only, written only if recovery fires (auto-created)
+.mugen/                         # project home — survives consolidate (ADR-0004)
+├── gate.sh                     # verification gate — exit 0 ⇒ phase passed (plan scaffolds once)
+├── sandbox.yml                 # durable isolation: enabled, backend, image (required if enabled)
+├── sandbox-setup.sh?           # optional repo hook (runs once per sandbox)
+└── run/                        # working folder — consolidate deletes ONLY this
+    ├── WORKLOG.md              # ordered phase list with ⬜ 🟡 ✅ status + 🔒 gated markers (required)
+    ├── HOW-WE-WORK.md          # the per-phase playbook the agent is told to read (strongly recommended)
+    ├── CONTEXT.md              # glossary / domain language / verification bar prose
+    ├── phases/                 # per-phase plans
+    ├── config.yml              # driver settings: agent, model, effort, flow, permission, recovery
+    ├── tengu.yml               # tengu-flow tuning, only when flow: tengu
+    ├── ledger.jsonl            # the run ledger — the driver appends here (auto-created)
+    ├── sessions.jsonl          # per-turn audit rows, including oni/tengu attribution (auto-created)
+    └── RECOVERY.md             # recovery-mode notes — append-only, written only if recovery fires
 ```
+
+> **Migration from a flat `.mugen/`.** Older projects kept everything at `.mugen/` root.
+> Move skill markdown and driver run files into `.mugen/run/`; leave `gate.sh` at
+> `.mugen/gate.sh`. Split any `sandbox:` block out of `config.yml` into `.mugen/sandbox.yml`
+> (see [ADR-0004](../docs/adr/0004-project-home-and-run-working-folder.md) and
+> [ADR-0027](../crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md)). `mugen init` prints a
+> hint when it detects the legacy layout.
 
 ### `mugen init` — configure a new project
 
 From your repo root, run the wizard. It asks how the driver should run this project
 — agent, model, effort, flow, permission — and writes the answers to
-`.mugen/config.yml` (plus `.mugen/tengu.yml` when the flow is tengu), alongside a
-`CONTEXT.md` stub. For the **model**, it queries the chosen agent for its real model
+`.mugen/run/config.yml` (plus `.mugen/run/tengu.yml` when the flow is tengu) and durable
+`.mugen/sandbox.yml` when sandbox is enabled. It also writes a `CONTEXT.md` stub under
+`.mugen/run/`. For the **model**, it queries the chosen agent for its real model
 menu (a no-cost session — no turn is spent) and lets you pick one, each shown with the
 context window it exposes, instead of typing an opaque id; if the agent isn't installed
 or logged in, it falls back to free-text entry:
 
 ```bash
-mugen init                                     # interactive wizard → .mugen/config.yml + a CONTEXT stub
+mugen init                                     # interactive wizard → .mugen/run/config.yml + sandbox.yml + CONTEXT stub
 mugen init --yes                               # non-interactive: take defaults (also implied with no TTY)
 mugen init --agent cursor --flow oni           # or pre-set any field with a flag
 # → next: open the repo in Claude Code and run  /junji begin
@@ -221,15 +232,16 @@ mugen init --agent cursor --flow oni           # or pre-set any field with a fla
 marker-guarded block to the repo-root `.gitignore` for coding-agent tool noise
 (`.cursor/`, `.DS_Store`) — non-destructive and idempotent. Re-running on an existing
 project is a **reconfigure**: it loads the current `config.yml` as the wizard's
-defaults and rewrites only the config. Run it inside a git repo — `.mugen/` is
-committed durable memory.
+defaults and rewrites only the config and sandbox declaration. Run it inside a git repo —
+`.mugen/` is committed project home.
 
 ### The gate (`gate.sh`)
 
 The driver needs a **machine-runnable** verdict on "is this phase actually done."
-That's `gate.sh`: it runs in the repo, and **exit 0 means the phase passed**. It
-composes whatever your project's verification bar requires. If it's missing, the
-gate **fails closed** and every phase halts red.
+That's `.mugen/gate.sh` at project-home root: it runs in the repo, and **exit 0 means the phase passed**. It
+composes whatever your project's verification bar requires. `/junji plan` scaffolds it once when absent;
+if it already exists, plan mirrors its commands into `.mugen/run/CONTEXT.md › Verification bar` instead of
+overwriting. If it's missing, the gate **fails closed** and every phase halts red.
 
 ```bash
 #!/usr/bin/env bash
@@ -247,7 +259,7 @@ The driver runs it via `bash`, so the execute bit is optional.
 
 ## Running
 
-From your repo root (where `.mugen/` lives):
+From your repo root (where `.mugen/` lives; the working folder is `.mugen/run/`):
 
 ```bash
 # TUI (default): a live cockpit — phases · an agent stream attributed by act/iteration
@@ -271,7 +283,7 @@ yokai --theme hiru
 ```
 
 Developing the driver itself? Swap `yokai` for `cargo run -p yokai --` from the repo root — it
-defaults the working folder to `./.mugen` and the repo to `.`.
+defaults the working folder to `./.mugen/run` and the repo to `.`.
 
 **Preferred terminal font.** The TUI draws into the terminal cell grid and cannot load a font —
 set your emulator to **SF Mono** (macOS) or the system monospace face for the intended look.
@@ -283,20 +295,22 @@ primitive for a CI job or an external loop that drives one phase per invocation.
 
 ### Sandboxes
 
-With `sandbox.enabled: true` in `.mugen/config.yml` (set by `mugen init`), bare
+With `enabled: true` in durable `.mugen/sandbox.yml` (written by `mugen init`), bare
 `yokai` is a **thin launcher** ([ADR-0020](../crates/yokai/docs/adr/0020-docker-sandbox-run-mode.md),
-[ADR-0021](../crates/yokai/docs/adr/0021-sandbox-toolchains.md),
-[ADR-0024](../crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md)):
-it ensures a named Linux VM, copies Linux `yokai`/`mugen` into it, and execs the
-supervisor so the agent, git, and gate share one filesystem. The engine is
-`sandbox.backend`: `docker` (default) or `apple`.
+[ADR-0024](../crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md),
+[ADR-0027](../crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md)):
+the **repository** owns the OCI image (coding agent + gate tools); mugen only ensures a
+named VM from that image, copies Linux harness binaries (`yokai` / `mugen`) into it,
+optionally runs `.mugen/sandbox-setup.sh` once, and execs the inner supervisor so the
+agent, git, and gate share one filesystem. There are no agent kits, no toolchain kits,
+and no `sandbox.tools` catalog — put everything the gate needs in your image.
 
 ```bash
-mugen init                 # Yes to sandbox → pick docker | apple
-./install.sh               # installs CLIs + kits (docker) + Linux artifacts
+mugen init                 # Yes to sandbox → pick docker | apple, set image
+./install.sh               # installs CLIs + Linux harness artifacts (not kits)
 yokai                      # creates/reconnects sandbox, runs inside
 yokai --host               # escape hatch: local supervisor despite config
-mugen doctor --probe       # docker: also verifies declared toolchains in-VM
+mugen doctor --probe       # verifies image + in-VM gate prerequisites when enabled
 ```
 
 Inner runs set `YOKAI_SANDBOX_INNER=1` so the in-sandbox binary does not
@@ -307,39 +321,62 @@ On macOS, `./install.sh` (and the launcher if they are missing) builds those ELF
 `container` — so no cross-linker or manual copy. Requires a mugen checkout
 visible from cwd for the first build.
 
-GitHub Release downloads for the Linux artifacts remain a later provision path
-(same launcher/inner split).
+Durable sandbox declaration (project home — survives `consolidate`):
 
-#### Docker Sandboxes (`backend: docker`)
+```yaml
+# .mugen/sandbox.yml
+enabled: true
+backend: docker          # docker | apple
+image: myorg/myproj-dev:latest   # required when enabled — fail closed if missing
+# name: yokai-myproj     # optional — default yokai-<repo-basename>
+# memory: 8g             # apple only (default 8g)
+# cpus: 4                # apple only (default 4)
+```
 
-Needs `sbx` + `sbx login`. Stacks the **agent kit** plus any declared
-**toolchain kits**, applies version pins, then `sbx exec`s.
+Per-run driver prefs stay in `.mugen/run/config.yml` — **no `sandbox:` block there**.
+
+Optional `.mugen/sandbox-setup.sh` is a repo hook the launcher runs **once per
+sandbox** after copying harness binaries (install extra packages, warm caches, etc.).
+
+#### Own your image
+
+Gate tools (`cargo`, `node`, the agent CLI, …) must exist **in the sandbox image**,
+not only on the host. Build and publish an image that already includes your agent and
+everything `bash .mugen/gate.sh` runs. A minimal starting point:
+
+```dockerfile
+# Dockerfile.dev — example; adapt to your stack
+FROM rust:1-bookworm
+RUN apt-get update && apt-get install -y git nodejs npm && rm -rf /var/lib/apt/lists/*
+# Install your coding agent however you normally would (npm global, vendor tarball, …)
+# RUN npm install -g @anthropic-ai/claude-code   # example only
+WORKDIR /workspace
+```
+
+Build, tag, and reference it in `.mugen/sandbox.yml` (also see
+[`docs/examples/sandbox.Dockerfile`](examples/sandbox.Dockerfile)):
+
+```bash
+docker build -f Dockerfile.dev -t myorg/myproj-dev:latest .
+# docker push myorg/myproj-dev:latest   # or load locally for apple backend
+```
+
+For **Apple Container** (`backend: apple`), the same `image:` field is required —
+import or pull the image your gate expects. Auth for the agent stays **in-VM** (e.g.
+run `opencode` then `/connect` inside the named container once). Anything beyond the
+base image belongs in the Dockerfile or `.mugen/sandbox-setup.sh`.
+
+#### Docker backend (`backend: docker`)
+
+Needs Docker Sandboxes (`sbx`) + `sbx login`. The launcher creates/reconnects the
+named sandbox from your declared `image` — it does not assemble kits.
 
 ```bash
 sbx login                  # once
 # optional: sbx secret set -g anthropic   # or openai / openrouter / …
 ```
 
-```yaml
-sandbox:
-  enabled: true
-  backend: docker          # default when omitted
-  # name: yokai-myproj     # optional — default yokai-<repo-basename>
-  tools:                   # always-pinned id@version (ADR-0021)
-    - rust@stable
-    - node@22
-```
-
-Gate tools (`cargo`, `node`, …) must exist **in the sandbox**, not only on the host —
-that is what `sandbox.tools` provisions. Stock agent kits stay language-agnostic;
-v1 toolchain kits are `yokai-toolchain-rust` and `yokai-toolchain-node`. Anything
-outside the catalog belongs in optional `.mugen/sandbox-setup.sh` (runs once per
-sandbox after pins). Adding a tool later is enough: the next `yokai` run
-`sbx kit add`s missing kits and re-applies pins. Kits are never auto-removed.
-
-The agent kit is chosen from `agent` (`yokai-claude` / `yokai-cursor` / `yokai-opencode`),
-installed under `~/.local/share/mugen/kits/` with the toolchain kits. Credentials stay
-on the host via `sbx secret` / the sandbox proxy — see Docker’s
+Credentials stay on the host via `sbx secret` / the sandbox proxy — see Docker’s
 [credentials guide](https://docs.docker.com/ai/sandboxes/security/credentials/).
 
 #### Apple Container (`backend: apple`)
@@ -351,43 +388,19 @@ silicon**. Start the system service once:
 container system start
 ```
 
-```yaml
-sandbox:
-  enabled: true
-  backend: apple
-  # name: yokai-myproj
-  image: node:22-bookworm  # default when omitted; override allowed
-  # memory: 8g             # VM RAM (default 8g; Apple CLI alone defaults to 1g)
-  # cpus: 4                # VM CPUs (default 4)
-  # tools: []              # must be empty — toolchain kits are docker-only
-```
-
-MVP: no agent kits, no `sandbox.tools`, no host secret proxy. On first ensure the
-launcher installs base tools (`git`) and provisions the configured agent when it
-can do so headlessly:
-
-- **opencode** — `npm install -g opencode-ai@latest` (needs the Node image)
-- **claude** — verifies `node` + `npx` (ACP adapter via npx; no extra CLI)
-- **cursor** — not auto-installed; use `backend: docker`, a custom `sandbox.image`,
-  or `.mugen/sandbox-setup.sh`
-
-Auth stays **in-VM** (e.g. run `opencode` then `/connect` inside the named
-container once). Extra gate tools beyond that still belong in
-`.mugen/sandbox-setup.sh` or a custom image. `mugen doctor` checks the
-`container` CLI and system service; `--probe` can confirm the named container
-and an adapter on PATH in-VM after the first `yokai` run.
-
 **VM size.** Yokai creates Apple sandboxes with `--memory 8g --cpus 4` by default
 ([ADR-0026](../crates/yokai/docs/adr/0026-apple-sandbox-vm-sizing.md)) so long
 agent+TUI+gate runs do not thrash Apple’s 1 GiB CLI default. Override with
-`sandbox.memory` / `sandbox.cpus`. Limits are fixed at create time — if you
-already have a small sandbox (or the host feels progressively heavier from Apple’s
-partial memory ballooning), recreate once:
+`sandbox.memory` / `sandbox.cpus` in `.mugen/sandbox.yml`. Limits are fixed at create
+time — if you already have a small sandbox, recreate once:
 
 ```bash
 container stop yokai-<repo> && container rm yokai-<repo>
 yokai   # creates again with the configured size; re-login the agent in-VM
 ```
+
+`mugen doctor` checks the `container` CLI and system service; `--probe` can confirm
+the named container and gate prerequisites in-VM after the first `yokai` run.
 
 ### TUI controls
 
@@ -464,7 +477,7 @@ implementation against the gate, with an advisory review **judge**, up to
 `--tengu-max-iters` iterations — default 3) → **Seal** (the agent compacts the
 worklog and makes the one commit). If tengu can't converge, the run **halts before
 Seal** and leaves `FEEDBACK.md` in the repo for you to read. The on-disk contract
-check above is unchanged. Tune it in `.mugen/tengu.yml` (`max_iters`, `judge`,
+check above is unchanged. Tune it in `.mugen/run/tengu.yml` (`max_iters`, `judge`,
 `judge_model`, `guides`). Full detail in the [README](../README.md) and
 [ADR-0006](../crates/yokai/docs/adr/0006-anubis-self-correction-harness.md).
 
@@ -500,9 +513,9 @@ contract: only the gate + git say "done."
   diagnosis. It never writes `FEEDBACK.md` and never declares done.
 
 Both are conservative and bounded by `max_grants` (default 1). Each leaves an
-append-only `RECOVERY.md` note and a ledger row; `consolidate` removes it with the
-rest of `.mugen/`. Tune in a `recovery:` block in `config.yml` (`recovery.repair:
-false` restores the old unconditional halt):
+append-only `RECOVERY.md` note and a ledger row; `consolidate` removes it with
+`.mugen/run/` (durable project home stays). Tune in a `recovery:` block in
+`.mugen/run/config.yml` (`recovery.repair: false` restores the old unconditional halt):
 
 ```yaml
 recovery:
@@ -553,19 +566,19 @@ trail of an unattended run. Read it with `jq`:
 ```bash
 # cost + outcome per phase
 jq -r '"\(.phase)  gate=\(.gate_passed)  commit=\(.commit_made)  $\(.cost_usd // 0)"' \
-   .mugen/ledger.jsonl
+   .mugen/run/ledger.jsonl
 
 # total spend
-jq -s 'map(.cost_usd // 0) | add' .mugen/ledger.jsonl
+jq -s 'map(.cost_usd // 0) | add' .mugen/run/ledger.jsonl
 ```
 
 Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`,
 `gate_passed`, `advanced`, `commit_made`, `head_before`, `head_after`,
 `ended_at_unix`.
 
-> At project end, `/junji consolidate` collapses the working folder into the final
-> spec and **removes the folder** — including this ledger. Copy it out first if you
-> want the audit trail to live outside git history.
+> At project end, `/junji consolidate` collapses `.mugen/run/` into the final
+> spec and **removes only the working folder** — gate and sandbox config stay.
+> Copy the ledger out first if you want the audit trail outside git history.
 
 ---
 
@@ -579,8 +592,8 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 | `marked done but produced no commit` | agent edited but didn't commit | with the gate green, repair (default on) commits it automatically — you see this halt only if `recovery.repair: false` or the gate is red; then the phase playbook (`HOW-WE-WORK.md`) must commit, or fix the gate |
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
 | halts at a 🔒 phase | launched with `--guarded` (safer mode) | review it, then relaunch bare `yokai` (no `--guarded`) to proceed through gated phases |
-| `doctor` says working folder not found | no `.mugen/` here — wrong dir, or not scaffolded | run from your repo root, or `mugen init` then `/junji begin` |
-| `.mugen/WORKLOG.md` missing mid-run / worklog unreadable | the agent likely batched phases and ran `/junji consolidate` (`rm -rf .mugen`) in one turn | restore `.mugen/` from git history; re-run — the oni prompt and HOW-WE-WORK forbid consolidate in an unattended turn |
+| `doctor` says working folder not found | no `.mugen/run/` here — wrong dir, or not scaffolded | run from your repo root, or `mugen init` then `/junji begin` |
+| `.mugen/run/WORKLOG.md` missing mid-run / worklog unreadable | the agent likely batched phases and ran `/junji consolidate` (`git rm -r .mugen/run/`) in one turn | restore `.mugen/run/` from git history; re-run — the oni prompt and HOW-WE-WORK forbid consolidate in an unattended turn |
 | halts `cost ceiling reached` / `token ceiling reached` | the run hit `--max-cost` / `--max-tokens` | expected — raise the flag (or omit it) to continue |
 | `triage halted …` / `triage could not resolve …` | triage (opt-in) couldn't steer tengu to green | read the diagnosis in `RECOVERY.md`; fix the phase plan or gate, then re-run |
 

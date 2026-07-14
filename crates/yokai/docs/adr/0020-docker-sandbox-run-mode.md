@@ -1,9 +1,7 @@
 # 0020 — Docker Sandbox run mode (thin host launcher)
 
-Status: accepted — builds on [0007](0007-init-config-wizard-and-begin-reconnaissance.md) (config
-wizard + file surface) and the co-located topology validated in the Docker Sandboxes spike
-([USAGE](../../../../docs/USAGE.md)). Glossary: **Sandbox mode** / **Sandbox launcher** in
-[`CONTEXT.md`](../../CONTEXT.md).
+Status: superseded by [ADR-0027](0027-repo-owned-sandbox-image.md) for the kit/provision path;
+thin launcher + in-VM harness copy remain.
 
 ## Decision
 

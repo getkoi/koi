@@ -128,63 +128,59 @@ the gate is green. Verification trusts the contract, never the agent's self-repo
 _Avoid_: result, assertion
 
 **Working folder**:
-The `.mugen/` directory the junji framework maintains — git-committed durable memory the driver
-reads and verifies against (one junji project per repo). `consolidate` materializes the
-deliverable into the repo's native `specs/`/`docs/adr/` home and removes it.
-_Avoid_: workspace, project dir
+The `.mugen/run/` directory the junji framework maintains for one effort — git-committed volatile
+memory the driver reads and verifies against (one junji project per repo). `consolidate` materializes
+the deliverable into the repo's native `specs/`/`docs/adr/` home and removes only `run/` (framework
+ADR-0004). Sibling durable files live in the **project home**.
+_Avoid_: project home, workspace, project dir
+
+**Project home**:
+The `.mugen/` directory at the repo root — durable repo infrastructure (`gate.sh`, `sandbox.yml`,
+optional `sandbox-setup.sh`) that survives consolidate. The working folder is `.mugen/run/` under it.
+_Avoid_: working folder (say project home for the durable root)
 
 **Config file**:
-The driver's per-project settings inside the working folder: `config.yml` (agent, model, effort, flow,
-permission, sandbox including toolchains) and — only when flow is tengu — `tengu.yml` (the safe tengu
-tuning: max_iters, judge, judge_model, guides). Written by `mugen init`, read by `yokai`/`mugen doctor`.
-Driver-owned: the skill never reads them, and `consolidate` removes them with the rest of `.mugen/`.
-Per-run choices (`--once`, `--headless`, `--guarded`, `--host`) are deliberately *not* here — they stay
-launch flags.
-_Avoid_: settings, rc-file, preferences
+The driver's per-run settings inside the working folder: `config.yml` (agent, model, effort, flow,
+permission, recovery) and — only when flow is tengu — `tengu.yml` (the safe tengu tuning: max_iters,
+judge, judge_model, guides). Written by `mugen init`, read by `yokai`/`mugen doctor`. Driver-owned:
+the skill never reads them, and `consolidate` removes them with the rest of `run/`. Per-run choices
+(`--once`, `--headless`, `--guarded`, `--host`) stay launch flags.
+_Avoid_: settings, rc-file, preferences, sandbox config (that is `sandbox.yml`)
+
+**Sandbox config**:
+Durable isolation declaration at `.mugen/sandbox.yml` in the project home (ADR-0027): `enabled`,
+`backend`, required `image` when enabled, optional `name` / apple `memory`/`cpus`. Repo-owned; survives
+consolidate. Distinct from the volatile **config file**.
+_Avoid_: config file, sandbox block in config.yml
 
 **Sandbox mode**:
-When `config.yml` has `sandbox.enabled: true`, bare `yokai` runs the supervisor **inside** a Linux
-VM sandbox (co-located with the agent) rather than on the host (ADR-0020, ADR-0021, ADR-0024).
-Direct workspace mount. Which engine runs the VM is the **sandbox backend**. Distinct from the
-**Connector** (ACP port) and the **Agent** (coding tool) — the sandbox is where both run.
+When `sandbox.yml` has `enabled: true`, bare `yokai` runs the supervisor **inside** a Linux VM sandbox
+(co-located with the agent) rather than on the host (ADR-0020, ADR-0024, ADR-0027). Direct workspace
+mount. Which engine runs the VM is the **sandbox backend**. Distinct from the **Connector** (ACP port)
+and the **Agent** (coding tool) — the sandbox is where both run.
 _Avoid_: container mode, docker mode, isolation (say sandbox mode)
 
 **Sandbox backend**:
 Which host engine the **sandbox launcher** uses: `docker` (Docker Sandboxes via `sbx`) or `apple`
-(Apple Container via `container`). Declared as `sandbox.backend` in the config file; default
-`docker`. A launcher concern — not a second product mode.
+(Apple Container via `container`). Declared as `backend` in the sandbox config; default `docker`. A
+launcher concern — not a second product mode.
 _Avoid_: provider, runtime, engine (when meaning this choice), sandbox mode
 
 **Sandbox launcher**:
-The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox for the
-configured **sandbox backend**, copies Linux binaries in, and execs the inner supervisor
-(`YOKAI_SANDBOX_INNER=1`). Docker backend may stack kits and toolchain pins; Apple backend is MVP
-(base image + optional setup script). Not a second product — same binary, two roles. Escape hatch:
-`yokai --host`.
+The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox from the
+repo-declared **image**, copies Linux harness binaries in, runs the optional setup script once, and
+execs the inner supervisor (`YOKAI_SANDBOX_INNER=1`). Does not provision agents or languages — the
+image owns those (ADR-0027). Escape hatch: `yokai --host`.
 _Avoid_: wrapper, proxy, outer yokai (say sandbox launcher)
 
 **Sandbox name**:
 The sandbox instance id the launcher passes to the backend (`sbx --name` / `container --name`).
-Optional `sandbox.name` in the config file; default `yokai-<repo-basename>`. Distinct from kit
-names and OCI image tags.
-_Avoid_: kit name, container id, image, sandbox id (say sandbox name)
-
-**Toolchain**:
-A named catalog capability the project needs inside the sandbox so the gate and agent can run (e.g.
-`rust`, `node`). Declared in `config.yml` as always-pinned `@` strings under `sandbox.tools`
-(ADR-0021). Docker **sandbox backend** only in v1 — Apple rejects a non-empty list (ADR-0024).
-_Avoid_: technology, language pack, runtime (say toolchain)
-
-**Toolchain kit**:
-A Docker Sandbox mixin kit that provisions one **toolchain** (`yokai-toolchain-<id>`). Stacked with
-the **agent kit** (`yokai-<agent>`) on the Docker **sandbox backend**; language-agnostic agent kits
-stay separate. Not used on the Apple backend.
-_Avoid_: language pack, tool kit (say toolchain kit)
+Optional `name` in the sandbox config; default `yokai-<repo-basename>`. Distinct from OCI image tags.
+_Avoid_: container id, image, sandbox id (say sandbox name)
 
 **Sandbox setup script**:
-Optional project escape hatch at `.mugen/sandbox-setup.sh` for in-VM setup outside the toolchain
-catalog (or the whole provision path on Apple). The launcher runs it once per sandbox after
-toolchain pins when applicable (ADR-0021, ADR-0024).
+Optional project hook at `.mugen/sandbox-setup.sh` for in-VM setup the image does not cover. The
+launcher runs it once per sandbox after create (ADR-0027).
 _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Worklog**:

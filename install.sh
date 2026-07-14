@@ -31,18 +31,11 @@ cargo install --path "$here/crates/shinju" --force
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
 cp "$here/crates/shinju/shell/shinju.sh" "$bindir/shinju.sh"
 
-# 2b. Sandbox kits + Linux artifacts for sandbox mode (ADR-0020 / ADR-0024).
+# 2b. Linux artifacts for sandbox mode (ADR-0020 / ADR-0027).
+# Repo-owned OCI images replace framework kits — we only ship harness binaries.
 share="${MUGEN_DATA_DIR:-$HOME/.local/share/mugen}"
-kits_src="$here/crates/yokai/sandbox/kits"
-kits_dst="$share/kits"
 bin_dst="$share/bin"
-mkdir -p "$kits_dst" "$bin_dst"
-echo "▸ installing sandbox kits → ${kits_dst} …"
-for kit in yokai-claude yokai-cursor yokai-opencode yokai-toolchain-rust yokai-toolchain-node; do
-  mkdir -p "$kits_dst/$kit"
-  cp "$kits_src/$kit/spec.yaml" "$kits_dst/$kit/spec.yaml"
-done
-echo "✓ kits: $kits_dst/{yokai-claude,yokai-cursor,yokai-opencode,yokai-toolchain-rust,yokai-toolchain-node}"
+mkdir -p "$bin_dst"
 
 # Linux ELF copies used by the host launcher (`sbx cp` / `container cp` into the VM).
 # On macOS: docker, else sbx, else Apple container — no manual cross-linker.
@@ -83,8 +76,8 @@ command -v git >/dev/null 2>&1 || echo "⚠ git not found — needed at runtime 
 cat <<EOF
 
 Next — from your repo root (where .mugen/ lives):
-  mugen init             # config wizard → .mugen/config.yml
-  /junji begin           # scaffold working files (in Claude Code)
+  mugen init             # wizard → .mugen/run/config.yml + .mugen/sandbox.yml
+  /junji begin           # scaffold working files under .mugen/run/ (in Claude Code)
   mugen doctor --probe   # verify tools + login
   yokai                  # drive the project (gated phases allowed)
 

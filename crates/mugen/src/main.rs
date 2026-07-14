@@ -1,6 +1,6 @@
 //! mugen — product CLI for project setup.
 //!
-//!   `init`   — config wizard: write `.mugen/config.yml` (+ CONTEXT stub) for `/junji begin`
+//!   `init`   — config wizard: write `.mugen/run/config.yml` (+ CONTEXT stub) for `/junji begin`
 //!   `doctor` — preflight the environment before spending an agent turn
 //!
 //! The fail-fast phase runner is the separate `yokai` binary.
@@ -27,7 +27,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Config wizard: write .mugen/config.yml (+ a CONTEXT stub) for `/junji begin`.
+    /// Config wizard: write .mugen/run/config.yml (+ a CONTEXT stub) for `/junji begin`.
     Init(InitArgs),
     /// Check the environment is ready before running (tools, auth, files, config).
     Doctor(DoctorArgs),
@@ -35,7 +35,7 @@ enum Command {
 
 #[derive(Args, Debug)]
 struct InitArgs {
-    /// Working folder to create (default: .mugen).
+    /// Working folder to create (default: .mugen/run).
     #[arg(long, default_value = DEFAULT_WORKING_FOLDER)]
     working_folder: PathBuf,
 
@@ -70,7 +70,7 @@ struct InitArgs {
 
 #[derive(Args, Debug)]
 struct DoctorArgs {
-    /// Working folder (default: .mugen).
+    /// Working folder (default: .mugen/run).
     #[arg(long, default_value = DEFAULT_WORKING_FOLDER)]
     working_folder: PathBuf,
 
@@ -165,10 +165,10 @@ async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
     if probe {
         println!("running live auth probe (a tiny agent round-trip)…\n");
         checks.push(preflight::auth_probe(&cfg).await);
-        let tool_checks = preflight::toolchain_probe(&cfg).await;
-        if !tool_checks.is_empty() {
+        let sandbox_checks = preflight::sandbox_probe(&cfg).await;
+        if !sandbox_checks.is_empty() {
             println!("probing sandbox…\n");
-            checks.extend(tool_checks);
+            checks.extend(sandbox_checks);
         }
     }
 
@@ -195,17 +195,9 @@ async fn doctor(cfg: RunConfig, probe: bool) -> Result<()> {
         println!(
             "  auth is not verified end-to-end — run `mugen doctor --probe` to confirm a real login"
         );
-        if cfg.sandbox.enabled
-            && cfg.sandbox.backend == yokai::SandboxBackend::Docker
-            && !cfg.sandbox.tools.is_empty()
-        {
+        if cfg.sandbox.enabled {
             println!(
-                "  sandbox toolchains are not probed — `mugen doctor --probe` checks them in-VM"
-            );
-        }
-        if cfg.sandbox.enabled && cfg.sandbox.backend == yokai::SandboxBackend::Apple {
-            println!(
-                "  Apple sandbox adapter/auth are not probed — `mugen doctor --probe` checks in-VM"
+                "  sandbox in-VM checks are not probed — `mugen doctor --probe` verifies the sandbox image includes the agent"
             );
         }
     }

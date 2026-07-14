@@ -2,9 +2,9 @@
 
 Domain glossary for the **junji method** — the project-agnostic skill that teaches a coding agent to
 drive a long, decomposable project across disposable context windows from an on-disk working folder. The
-method is markdown and discipline only; everything project-specific lives in the `.mugen/` working folder
-it manages, never in the skill. The method rests on one idea: *the filesystem is the durable memory, the
-context window is a disposable cache.*
+method is markdown and discipline only; everything project-specific lives under `.mugen/` (project home +
+working folder), never in the skill. The method rests on one idea: *the filesystem is the durable memory,
+the context window is a disposable cache.*
 
 > This is the **method** context. The runtime **driver**'s vocabulary lives in
 > [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md); the implementation harnesses' in
@@ -16,11 +16,17 @@ context window is a disposable cache.*
 
 ### The folder and the windows
 
+**Project home**:
+The `.mugen/` directory at the repo root — durable repo infrastructure that survives `consolidate`
+(framework ADR-0004). Holds `gate.sh`, optional `sandbox.yml` / `sandbox-setup.sh`. One junji project
+per repo.
+_Avoid_: working folder (that is `.mugen/run/`), workspace, project dir
+
 **Working folder**:
-The `.mugen/` directory the method maintains — git-committed durable memory holding every plan, decision,
-learned fact, and the current position. One junji project per repo, at the fixed path `.mugen/`;
-`consolidate` removes it at the end. The deliverable does not live here.
-_Avoid_: workspace, project dir, scratch dir
+The `.mugen/run/` subtree the method maintains for one effort — git-committed volatile scaffolding
+(plans, decisions, position, driver run prefs). `consolidate` removes only this subtree
+(`git rm -r .mugen/run/`). The deliverable does not live here.
+_Avoid_: project home, workspace, scratch dir
 
 **Window**:
 One agent session working on the project — deliberately disposable: it can be thrown away and rebuilt by
@@ -41,8 +47,8 @@ _Avoid_: init (the driver's CLI wizard, a different thing), setup
 
 **plan**:
 The thinking verb: turns a source doc into `PLAN.md` after a reason + grill pass, defines the verification
-bar, writes `gate.sh`, and promotes locked decisions and the glossary into a managed project's
-`CONTEXT.md`. Where the load-bearing decisions are made.
+bar, scaffolds `gate.sh` once when absent (durable gate is then repo-owned), and promotes locked decisions
+and the glossary into a managed project's `CONTEXT.md`. Where the load-bearing decisions are made.
 _Avoid_: design, spec
 
 **grill**:
@@ -62,7 +68,8 @@ _Avoid_: run (the driver's CLI subcommand), execute-all, step
 
 **consolidate**:
 The final verb: collapses the working folder into one repo-native deliverable named for what was
-delivered, then removes `.mugen/` in a single commit. Destructive by design — git history is the archive.
+delivered, then removes `.mugen/run/` in a single commit. Project-home infrastructure (`gate.sh`,
+sandbox) survives. Destructive for the run; git history is the archive.
 _Avoid_: finalize, archive, cleanup
 
 ### The documents in the working folder
@@ -78,9 +85,10 @@ criteria. Written for a human; the north-star. `CONTEXT.md` wins for execution, 
 _Avoid_: spec, design doc, roadmap
 
 **CONTEXT.md** (of a managed project):
-The stable execution contract inside a managed project's `.mugen/` — orientation, locked decisions
+The stable execution contract inside a managed project's working folder — orientation, locked decisions
 (fact-form), verification bar, file map, deliverable spec model, standing overrides. A `next` window reads
-this and never needs `PLAN.md`. Not this repo's own root `CONTEXT.md`.
+this and never needs `PLAN.md`. Not this repo's own root `CONTEXT.md`. Verification-bar prose mirrors the
+durable `gate.sh` when one already exists.
 _Avoid_: spec, plan, config
 
 **HOW-WE-WORK.md**:
@@ -99,8 +107,9 @@ source of truth for "what's next". Advances `begin → plan → refine → next 
 _Avoid_: cursor, current step, status
 
 **gate.sh**:
-The verification bar in executable form (`exit 0 ⇒ pass`) — skill-authored by `plan`, only *run* by
-`next` and the driver. Kept in lockstep with `CONTEXT.md › Verification bar`.
+The verification bar in executable form (`exit 0 ⇒ pass`) at `.mugen/gate.sh` in the project home —
+repo-owned infrastructure. `plan` scaffolds it once when absent; later projects adopt it (CONTEXT
+verification bar mirrors the gate). Only *run* by `next` and the driver. Survives `consolidate`.
 _Avoid_: test script, CI script, check
 
 ### Phases and their contract
@@ -110,9 +119,10 @@ One coherent, independently-verifiable unit of work in the phase list — the un
 `next` runs. (Same meaning the driver uses.)
 _Avoid_: task, step, ticket, milestone
 
-**Phase plan** (`.mugen/phases/phase-NN-<slug>.md`):
+**Phase plan** (`.mugen/run/phases/phase-NN-<slug>.md`):
 The per-phase contract `next` writes before implementing — goal & scope, an Explicitly-out list, approach,
-tests/gate, and an Outcome section added on completion. `.mugen/phases/` is an append-only build log.
+tests/gate, and an Outcome section added on completion. `phases/` under the working folder is an
+append-only build log.
 _Avoid_: task file, subplan, spec
 
 **Explicitly out**:
@@ -134,8 +144,8 @@ _Avoid_: blocked, locked, paused
 
 **Verification bar**:
 The objective, automatable gate that proves a phase correct — commands that exit 0, never a judgment call.
-Recorded as prose in `CONTEXT.md › Verification bar` and, in runnable form, as `gate.sh`; the two stay in
-lockstep.
+Runnable form is durable `.mugen/gate.sh` (source of truth); prose in `CONTEXT.md › Verification bar`
+mirrors it.
 _Avoid_: acceptance criteria, definition of done, tests
 
 **Correctness oracle**:
@@ -168,8 +178,8 @@ _Avoid_: output format, template, schema
 
 **Deliverable**:
 The final repo-native document `consolidate` writes into the repo's spec home (`specs/`, `docs/adr/`,
-`rfcs/`), named for what was delivered — never `SPECIFICATION.md`. Distinct from the `.mugen/phases/`
-build log.
+`rfcs/`), named for what was delivered — never `SPECIFICATION.md`. Distinct from the working folder's
+`phases/` build log.
 _Avoid_: spec (overloaded — see below), output, artifact
 
 **Grilling**:

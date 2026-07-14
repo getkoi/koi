@@ -227,7 +227,10 @@ mod tests {
             pending_len <= PENDING_TEXT_CAP,
             "pending {pending_len} exceeds cap {PENDING_TEXT_CAP}"
         );
-        assert!(pending_len > 0, "expected coalesced pending under backpressure");
+        assert!(
+            pending_len > 0,
+            "expected coalesced pending under backpressure"
+        );
 
         let _ = rx.recv().await;
         em.flush();

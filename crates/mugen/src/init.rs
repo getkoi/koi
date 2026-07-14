@@ -1,12 +1,12 @@
 //! `mugen init` — an interactive **config wizard** that sets up how the driver runs
-//! a project (ADR-0007).
+//! a project (ADR-0007 / ADR-0004).
 //!
-//! It writes the driver's per-project config — `.mugen/config.yml` and, when the
-//! flow is tengu, `.mugen/tengu.yml` — plus a `CONTEXT.md` stub that points the
-//! reader at `/junji begin`. It does **not** lay the markdown skeleton: that stays
-//! the skill's `begin` verb (sourced from the skill's `references/`), which also
-//! surveys the repo. So `init` owns only driver-owned files; the skill owns the
-//! markdown.
+//! It writes the driver's per-project config under `.mugen/run/` — `config.yml` and,
+//! when the flow is tengu, `tengu.yml` — plus durable sandbox settings in
+//! `.mugen/sandbox.yml` and a `CONTEXT.md` stub that points the reader at
+//! `/junji begin`. It does **not** lay the markdown skeleton: that stays the skill's
+//! `begin` verb (sourced from the skill's `references/`), which also surveys the repo.
+//! So `init` owns only driver-owned files; the skill owns the markdown.
 //!
 //! Interaction: a TTY with no `--yes` gets the wizard; `--yes`, explicit flags, or
 //! no TTY (CI) write the resolved values without prompting (ADR-0004 — never hang
@@ -14,12 +14,14 @@
 //! (reconfigure); the skeleton (`WORKLOG.md`, a filled `CONTEXT.md`) is never
 //! touched.
 
-use anyhow::{Context, Result};
-use inquire::{Confirm, CustomType, InquireError, MultiSelect, Select, Text};
+use anyhow::{bail, Context, Result};
+use inquire::{Confirm, CustomType, InquireError, Select, Text};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use yokai::config::{self, Flow, PermissionChoice, SandboxBackend, APPLE_DEFAULT_IMAGE};
-use yokai::toolchain::{self, ToolPin};
+use yokai::config::{
+    self, load_sandbox, project_home_of, sandbox_config_path, Flow, PermissionChoice,
+    SandboxBackend,
+};
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
 /// `None` fields fall back to the existing config, then to built-in defaults.
@@ -48,8 +50,8 @@ struct Resolved {
     tengu_judge: bool,
     sandbox_enabled: bool,
     sandbox_backend: SandboxBackend,
-    /// Pinned toolchains when sandbox is enabled on the Docker backend (ADR-0021).
-    sandbox_tools: Vec<ToolPin>,
+    /// Repo-owned OCI image — required when [`Self::sandbox_enabled`].
+    sandbox_image: String,
 }
 
 /// One row in the model picker — displays as the agent's label (with its context window),
@@ -108,14 +110,15 @@ fn build_model_choices(menu: &tori::ModelMenu, want: Option<&str>) -> (Vec<Model
     (choices, start)
 }
 
-/// The placeholder written to `.mugen/CONTEXT.md`. Its only jobs are to exist
+/// The placeholder written to `.mugen/run/CONTEXT.md`. Its only jobs are to exist
 /// (marking the folder initialized) and to point a reader at `/junji begin`, which
 /// replaces it with the real skeleton.
 pub const CONTEXT_STUB: &str = r#"# junji — not scaffolded yet
 
-This folder was created by `mugen init`, which wrote the driver's config
-(`config.yml`). The junji *working files* have **not** been written yet — this
-`CONTEXT.md` is a placeholder.
+This folder was created by `mugen init`, which wrote the driver's config under
+`.mugen/run/` (`config.yml`) and durable sandbox settings in `.mugen/sandbox.yml`.
+The junji *working files* have **not** been written yet — this `CONTEXT.md` is a
+placeholder.
 
 ## Next step
 
@@ -139,23 +142,17 @@ Full pipeline: `begin → plan → refine → next ↺ → consolidate`.
 /// Run the wizard (or the non-interactive path) and write the config.
 pub async fn run(opts: InitOptions) -> Result<()> {
     let working_folder = opts.working_folder.clone();
+    let project_home = project_home_of(&working_folder);
+
+    maybe_print_migration_hint(&project_home, &working_folder);
 
     // Existing config becomes the defaults, so a re-run is a reconfigure rather than
     // a reset. The *wizard* defaults a new project's flow to tengu (ADR-0007); the
     // binary's no-config fallback stays oni (in `config::resolve`).
     let proj = config::load_project(&working_folder).unwrap_or_default();
     let anu = config::load_tengu(&working_folder).unwrap_or_default();
-    let sandbox_tools = proj
-        .sandbox
-        .as_ref()
-        .and_then(|s| s.tools.as_ref())
-        .map(|specs| toolchain::parse_tool_pins(specs).unwrap_or_default())
-        .unwrap_or_default();
-    let sandbox_backend = proj
-        .sandbox
-        .as_ref()
-        .and_then(|s| s.backend)
-        .unwrap_or_default();
+    let sandbox_file = load_sandbox(&project_home).unwrap_or_default();
+    let sandbox_backend = sandbox_file.backend.unwrap_or_default();
     let defaults = Resolved {
         agent: opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
         model: opts.model.or(proj.model),
@@ -167,13 +164,9 @@ pub async fn run(opts: InitOptions) -> Result<()> {
             .unwrap_or(PermissionChoice::ApproveAll),
         tengu_max_iters: opts.tengu_max_iters.or(anu.max_iters).unwrap_or(3),
         tengu_judge: anu.judge.unwrap_or(true),
-        sandbox_enabled: proj
-            .sandbox
-            .as_ref()
-            .and_then(|s| s.enabled)
-            .unwrap_or(false),
+        sandbox_enabled: sandbox_file.enabled.unwrap_or(false),
         sandbox_backend,
-        sandbox_tools,
+        sandbox_image: sandbox_file.image.unwrap_or_default(),
     };
 
     let interactive =
@@ -200,6 +193,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         defaults
     };
 
+    validate_sandbox(&resolved)?;
     write_config(&working_folder, &resolved)?;
     write_context_stub_if_absent(&working_folder)?;
     let wrote_gitignore = ensure_gitignore(&opts.repo)?;
@@ -215,6 +209,30 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         println!("  note: not inside a git repo — `.mugen/` is committed durable memory; `git init` first");
     }
     Ok(())
+}
+
+fn validate_sandbox(r: &Resolved) -> Result<()> {
+    if r.sandbox_enabled && r.sandbox_image.trim().is_empty() {
+        bail!(
+            "sandbox enabled requires an OCI `image` in .mugen/sandbox.yml \
+             (repo-owned template — ADR-0027)"
+        );
+    }
+    Ok(())
+}
+
+fn maybe_print_migration_hint(project_home: &Path, working_folder: &Path) {
+    let legacy_config = project_home.join("config.yml");
+    let run_dir = project_home.join("run");
+    if legacy_config.is_file() && !run_dir.is_dir() && working_folder != project_home {
+        eprintln!(
+            "  note: legacy flat layout detected at {} — move driver/skill files into {}/ \
+             and extract the sandbox block into {}/sandbox.yml, then re-run `mugen init`",
+            legacy_config.display(),
+            run_dir.display(),
+            project_home.display()
+        );
+    }
 }
 
 // ── the wizard ──────────────────────────────────────────────────────────────
@@ -238,7 +256,7 @@ fn banner() {
         "  {DIM}you are here{RESET}  {BOLD}init{RESET} — set how the driver runs this project."
     );
     println!("  {DIM}begin/plan/… run inside Claude Code via the /junji skill; this just{RESET}");
-    println!("  {DIM}writes .mugen/config.yml.{RESET}");
+    println!("  {DIM}writes .mugen/run/config.yml and .mugen/sandbox.yml.{RESET}");
     println!();
 }
 
@@ -323,12 +341,12 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         )
         .prompt()?;
 
-    let (sandbox_backend, sandbox_tools) = if sandbox_enabled {
+    let (sandbox_backend, sandbox_image) = if sandbox_enabled {
         let backend = {
             let choice = Select::new(
                 "Sandbox backend — which engine?",
                 vec![
-                    "docker — Docker Sandboxes (`sbx`; kits + toolchains)",
+                    "docker — Docker Sandboxes (`sbx`)",
                     "apple — Apple Container (`container`; macOS 26 + Apple silicon)",
                 ],
             )
@@ -336,7 +354,7 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
                 SandboxBackend::Docker => 0,
                 SandboxBackend::Apple => 1,
             })
-            .with_help_message("docker is the default; apple is an MVP without toolchain kits")
+            .with_help_message("docker is the default; apple uses repo-owned OCI images")
             .prompt()?;
             if choice.starts_with("apple") {
                 SandboxBackend::Apple
@@ -344,14 +362,10 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
                 SandboxBackend::Docker
             }
         };
-        let tools = if backend == SandboxBackend::Docker {
-            prompt_sandbox_tools(d)?
-        } else {
-            Vec::new()
-        };
-        (backend, tools)
+        let image = prompt_sandbox_image(d)?;
+        (backend, image)
     } else {
-        (SandboxBackend::Docker, Vec::new())
+        (SandboxBackend::Docker, String::new())
     };
 
     // tengu-only tuning (the safe subset; the gate stays authoritative, the judge
@@ -384,7 +398,7 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         tengu_judge,
         sandbox_enabled,
         sandbox_backend,
-        sandbox_tools,
+        sandbox_image,
     };
 
     // Final confirmation — show exactly what lands on disk.
@@ -397,6 +411,21 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
         return Err(InquireError::OperationCanceled.into());
     }
     Ok(resolved)
+}
+
+/// Ask for the repo-owned OCI image when sandbox is enabled (both backends).
+fn prompt_sandbox_image(d: &Resolved) -> Result<String> {
+    let v = Text::new("Sandbox OCI image — repo-owned template for the VM?")
+        .with_initial_value(&d.sandbox_image)
+        .with_help_message(
+            "e.g. node:22-bookworm — required when sandbox is enabled (ADR-0027); bake the agent in",
+        )
+        .prompt()?;
+    let v = v.trim().to_string();
+    if v.is_empty() {
+        bail!("sandbox enabled requires an OCI image");
+    }
+    Ok(v)
 }
 
 /// Ask for the model. When the agent can be reached, list its real models and let the
@@ -484,20 +513,11 @@ fn summary(r: &Resolved) -> String {
     s.push_str(&format!(
         "  {DIM}sandbox{RESET}    {}\n",
         if r.sandbox_enabled {
-            match r.sandbox_backend {
-                SandboxBackend::Apple => {
-                    format!("enabled (apple / {APPLE_DEFAULT_IMAGE}; in-VM auth)")
-                }
-                SandboxBackend::Docker => {
-                    if r.sandbox_tools.is_empty() {
-                        "enabled (docker, no toolchains)".to_string()
-                    } else {
-                        let pins: Vec<String> =
-                            r.sandbox_tools.iter().map(|p| p.as_spec()).collect();
-                        format!("enabled (docker) — tools: {}", pins.join(", "))
-                    }
-                }
-            }
+            format!(
+                "enabled ({}/{}; repo-owned OCI image)",
+                r.sandbox_backend.as_str(),
+                r.sandbox_image
+            )
         } else {
             "disabled (host)".into()
         }
@@ -505,57 +525,22 @@ fn summary(r: &Resolved) -> String {
     s
 }
 
-/// Catalog multiselect for sandbox toolchains (ADR-0021). Empty selection is valid.
-fn prompt_sandbox_tools(d: &Resolved) -> Result<Vec<ToolPin>> {
-    #[derive(Clone)]
-    struct ToolChoice {
-        id: &'static str,
-        label: String,
-    }
-    impl std::fmt::Display for ToolChoice {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            write!(f, "{}", self.label)
-        }
-    }
-
-    let choices: Vec<ToolChoice> = toolchain::CATALOG
-        .iter()
-        .map(|e| ToolChoice {
-            id: e.id,
-            label: format!("{} → {}@{}", e.label, e.id, e.default_version),
-        })
-        .collect();
-    let pre: Vec<usize> = choices
-        .iter()
-        .enumerate()
-        .filter_map(|(i, c)| d.sandbox_tools.iter().any(|p| p.id == c.id).then_some(i))
-        .collect();
-
-    let selected = MultiSelect::new(
-        "Sandbox toolchains (space to toggle; empty = agent-only)",
-        choices,
-    )
-    .with_default(&pre)
-    .with_help_message(
-        "installed into the VM so gate.sh can find cargo/node; extras → .mugen/sandbox-setup.sh",
-    )
-    .prompt()?;
-
-    Ok(selected
-        .into_iter()
-        .filter_map(|c| toolchain::default_pin_for_id(c.id))
-        .collect())
-}
-
 // ── writing the files ─────────────────────────────────────────────────────────
 
 fn write_config(working_folder: &Path, r: &Resolved) -> Result<()> {
+    let project_home = project_home_of(working_folder);
     std::fs::create_dir_all(working_folder)
         .with_context(|| format!("creating {}", working_folder.display()))?;
+    std::fs::create_dir_all(&project_home)
+        .with_context(|| format!("creating {}", project_home.display()))?;
 
     let cfg_path = config::project_config_path(working_folder);
     std::fs::write(&cfg_path, render_config_yml(r))
         .with_context(|| format!("writing {}", cfg_path.display()))?;
+
+    let sandbox_path = sandbox_config_path(&project_home);
+    std::fs::write(&sandbox_path, render_sandbox_yml(r))
+        .with_context(|| format!("writing {}", sandbox_path.display()))?;
 
     // tengu.yml is only meaningful when the flow is tengu; leave any existing one
     // alone otherwise (dormant, not clobbered).
@@ -579,73 +564,70 @@ fn render_config_yml(r: &Resolved) -> String {
         None => "# effort:               # opaque level, e.g. high — blank ⇒ agent default".into(),
     };
     format!(
-        "# .mugen/config.yml — how the junji driver runs this project (ADR-0007).
+        "# .mugen/run/config.yml — how the junji driver runs this project (ADR-0007 / ADR-0004).
 # Written by `mugen init`; read by `yokai` / `mugen doctor`.
 # Precedence: CLI flag > this file > built-in default.
 # Per-run choices (--once, --headless, --guarded, --host) are NOT here — they are
 # launch flags, never persisted.
+# Durable sandbox settings live in ../sandbox.yml (project home).
 
 agent: {agent}              # claude | cursor | opencode
 {model}
 {effort}
 flow: {flow}                # oni | tengu
 permission: {perm}          # approve-all | approve-reads | deny-all
-
-# Sandbox run mode (ADR-0020 / ADR-0021 / ADR-0024 / ADR-0026). When enabled, bare `yokai`
-# launches into a Linux VM (`backend: docker` needs `sbx`; `apple` needs Apple
-# Container). Use `yokai --host` to force the local supervisor.
-# tools: always-pinned id@version — Docker backend only.
-sandbox:
-  enabled: {sandbox}
-  backend: {backend}
-{image}  # name: yokai-myproj     # optional — default yokai-<repo-basename>
-{tools}
 ",
         agent = r.agent,
         model = model,
         effort = effort,
         flow = flow_kebab(r.flow),
         perm = perm_kebab(r.permission),
-        sandbox = r.sandbox_enabled,
-        backend = r.sandbox_backend.as_str(),
-        image = render_sandbox_image(r),
-        tools = render_sandbox_tools(r),
     )
 }
 
-fn render_sandbox_image(r: &Resolved) -> String {
-    if r.sandbox_enabled && r.sandbox_backend == SandboxBackend::Apple {
-        format!(
-            "  image: {APPLE_DEFAULT_IMAGE}\n  # memory: 8g           # Apple VM RAM (default 8g; ADR-0026)\n  # cpus: 4              # Apple VM CPUs (default 4)\n"
-        )
-    } else {
-        String::new()
-    }
-}
-
-fn render_sandbox_tools(r: &Resolved) -> String {
+fn render_sandbox_yml(r: &Resolved) -> String {
     if !r.sandbox_enabled {
-        return "  # tools: []             # docker only — e.g. [rust@stable, node@22]"
-            .into();
+        return "# .mugen/sandbox.yml — durable sandbox declaration (ADR-0027).
+# Written by `mugen init`; read by `yokai` / `mugen doctor`.
+# When enabled, bare `yokai` launches into a Linux VM from the repo-owned OCI image.
+# Use `yokai --host` to force the local supervisor.
+
+enabled: false
+# backend: docker          # docker | apple
+# name: yokai-myproj       # optional — default yokai-<repo-basename>
+# image: node:22-bookworm  # required when enabled — repo-owned OCI image
+# memory: 8g               # Apple VM RAM only (default 8g; ADR-0026)
+# cpus: 4                  # Apple VM CPUs only (default 4)
+"
+        .into();
     }
-    if r.sandbox_backend == SandboxBackend::Apple {
-        return "  # tools: []             # not supported on backend: apple (ADR-0024)".into();
-    }
-    if r.sandbox_tools.is_empty() {
-        return "  tools: []".into();
-    }
-    let mut s = String::from("  tools:\n");
-    for p in &r.sandbox_tools {
-        s.push_str(&format!("    - {}\n", p.as_spec()));
-    }
-    // trim trailing newline — format! block already ends the file section
-    s.pop();
-    s
+
+    let apple_hints = if r.sandbox_backend == SandboxBackend::Apple {
+        "\n# memory: 8g               # Apple VM RAM (default 8g; ADR-0026)\n# cpus: 4                  # Apple VM CPUs (default 4)"
+    } else {
+        ""
+    };
+
+    format!(
+        "# .mugen/sandbox.yml — durable sandbox declaration (ADR-0027).
+# Written by `mugen init`; read by `yokai` / `mugen doctor`.
+# When enabled, bare `yokai` launches into a Linux VM from the repo-owned OCI image.
+# Use `yokai --host` to force the local supervisor.
+
+enabled: true
+backend: {backend}
+image: {image}
+# name: yokai-myproj         # optional — default yokai-<repo-basename>{apple_hints}
+",
+        backend = r.sandbox_backend.as_str(),
+        image = r.sandbox_image,
+        apple_hints = apple_hints,
+    )
 }
 
 fn render_tengu_yml(r: &Resolved) -> String {
     format!(
-        "# .mugen/tengu.yml — tuning for the tengu flow (used only when flow: tengu).
+        "# .mugen/run/tengu.yml — tuning for the tengu flow (used only when flow: tengu).
 # The gate stays the authoritative sensor and the judge stays advisory — those are
 # junji's contract (ADR-0006), not configurable here.
 
@@ -680,7 +662,7 @@ const GITIGNORE_MARKER: &str = "# --- junji: coding-agent & tool droppings ---";
 /// post-phase clean-tree check (the `.cursor/` in the motivating halt). The
 /// driver's own `.mugen/*.jsonl` audit logs are deliberately NOT listed — the
 /// supervisor's dirty-check excludes them, and they must stay *tracked* so
-/// `consolidate`'s `git rm -r .mugen/` removes them.
+/// `consolidate`'s `git rm -r .mugen/run/` removes them; durable project-home files stay.
 const GITIGNORE_BLOCK: &str = "# --- junji: coding-agent & tool droppings ---
 # Written by `mugen init`. These dirty the tree but are never part of a phase's
 # deliverable; leaving them tripped junji's post-phase clean-tree check. Edit freely.
@@ -710,6 +692,7 @@ fn ensure_gitignore(repo: &Path) -> Result<bool> {
 }
 
 fn report(working_folder: &Path, r: &Resolved) {
+    let project_home = project_home_of(working_folder);
     let live = working_folder.join("WORKLOG.md").is_file();
     if live {
         println!(
@@ -720,13 +703,14 @@ fn report(working_folder: &Path, r: &Resolved) {
         println!("✓ initialized {}", working_folder.display());
     }
     println!(
-        "  wrote {}{}",
+        "  wrote {}{} + {}",
         config::project_config_path(working_folder).display(),
         if r.flow == Flow::Tengu {
             format!(" + {}", config::tengu_config_path(working_folder).display())
         } else {
             String::new()
-        }
+        },
+        sandbox_config_path(&project_home).display()
     );
     if !live {
         println!("  next: open this repo in Claude Code and run  /junji begin");
@@ -781,8 +765,16 @@ mod tests {
         }
     }
 
+    fn run_layout(tag: &str) -> (PathBuf, PathBuf) {
+        let repo = scratch(tag);
+        let _ = std::fs::remove_dir_all(&repo);
+        let home = repo.join(".mugen");
+        let run = home.join("run");
+        (repo, run)
+    }
+
     #[test]
-    fn render_config_includes_apple_backend_and_image() {
+    fn render_sandbox_enabled_apple_includes_image_and_hints() {
         let r = Resolved {
             agent: "claude".into(),
             model: None,
@@ -793,18 +785,18 @@ mod tests {
             tengu_judge: true,
             sandbox_enabled: true,
             sandbox_backend: SandboxBackend::Apple,
-            sandbox_tools: Vec::new(),
+            sandbox_image: "ubuntu:24.04".into(),
         };
-        let yml = render_config_yml(&r);
+        let yml = render_sandbox_yml(&r);
+        assert!(yml.contains("enabled: true"), "{yml}");
         assert!(yml.contains("backend: apple"), "{yml}");
-        assert!(yml.contains(&format!("image: {APPLE_DEFAULT_IMAGE}")), "{yml}");
+        assert!(yml.contains("image: ubuntu:24.04"), "{yml}");
         assert!(yml.contains("# memory: 8g"), "{yml}");
         assert!(yml.contains("# cpus: 4"), "{yml}");
-        assert!(!yml.contains("tools:\n"), "{yml}");
     }
 
     #[test]
-    fn render_config_docker_keeps_tools() {
+    fn render_sandbox_enabled_docker_includes_image() {
         let r = Resolved {
             agent: "claude".into(),
             model: None,
@@ -815,109 +807,171 @@ mod tests {
             tengu_judge: true,
             sandbox_enabled: true,
             sandbox_backend: SandboxBackend::Docker,
-            sandbox_tools: vec![toolchain::ToolPin::new("rust", "stable")],
+            sandbox_image: "node:22-bookworm".into(),
+        };
+        let yml = render_sandbox_yml(&r);
+        assert!(yml.contains("backend: docker"), "{yml}");
+        assert!(yml.contains("image: node:22-bookworm"), "{yml}");
+    }
+
+    #[test]
+    fn render_config_has_no_sandbox_block() {
+        let r = Resolved {
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            flow: Flow::Oni,
+            permission: PermissionChoice::ApproveAll,
+            tengu_max_iters: 3,
+            tengu_judge: true,
+            sandbox_enabled: true,
+            sandbox_backend: SandboxBackend::Docker,
+            sandbox_image: "node:22".into(),
         };
         let yml = render_config_yml(&r);
-        assert!(yml.contains("backend: docker"), "{yml}");
-        assert!(yml.contains("rust@stable"), "{yml}");
-        assert!(!yml.contains("image:"), "{yml}");
+        assert!(!yml.contains("sandbox:"), "{yml}");
+        assert!(yml.contains(".mugen/run/config.yml"), "{yml}");
+    }
+
+    #[test]
+    fn render_sandbox_disabled_stub() {
+        let r = Resolved {
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            flow: Flow::Oni,
+            permission: PermissionChoice::ApproveAll,
+            tengu_max_iters: 3,
+            tengu_judge: true,
+            sandbox_enabled: false,
+            sandbox_backend: SandboxBackend::Docker,
+            sandbox_image: String::new(),
+        };
+        let yml = render_sandbox_yml(&r);
+        assert!(yml.contains("enabled: false"), "{yml}");
+        assert!(yml.contains("# image: node:22-bookworm"), "{yml}");
     }
 
     #[tokio::test]
     async fn writes_config_stub_and_tengu_by_default() {
-        let wf = scratch("default");
-        let _ = std::fs::remove_dir_all(&wf);
+        let (repo, run_dir) = run_layout("default");
 
-        run(opts(wf.clone())).await.unwrap();
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        super::run(o).await.unwrap();
 
-        let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
         assert!(cfg.contains("agent: claude"));
         assert!(cfg.contains("flow: tengu")); // wizard/default flow is tengu
         assert!(
-            cfg.contains("enabled: false"),
-            "sandbox defaults off in --yes path: {cfg}"
+            !cfg.contains("sandbox:"),
+            "sandbox lives in sandbox.yml: {cfg}"
         );
-        assert!(
-            cfg.contains("backend: docker"),
-            "sandbox backend defaults to docker: {cfg}"
-        );
-        // tengu flow ⇒ tengu.yml written.
-        assert!(wf.join("tengu.yml").is_file());
-        // the stub is written, but no skeleton (no WORKLOG).
-        let ctx = std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap();
-        assert_eq!(ctx, CONTEXT_STUB);
-        assert!(!wf.join("WORKLOG.md").exists());
 
-        let _ = std::fs::remove_dir_all(&wf);
+        let sandbox = std::fs::read_to_string(repo.join(".mugen/sandbox.yml")).unwrap();
+        assert!(
+            sandbox.contains("enabled: false"),
+            "sandbox defaults off in --yes path: {sandbox}"
+        );
+
+        // tengu flow ⇒ tengu.yml written.
+        assert!(run_dir.join("tengu.yml").is_file());
+        // the stub is written, but no skeleton (no WORKLOG).
+        let ctx = std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap();
+        assert_eq!(ctx, CONTEXT_STUB);
+        assert!(!run_dir.join("WORKLOG.md").exists());
+
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[tokio::test]
     async fn oni_writes_no_tengu_yml() {
-        let wf = scratch("oni");
-        let _ = std::fs::remove_dir_all(&wf);
+        let (repo, run_dir) = run_layout("oni");
 
-        let mut o = opts(wf.clone());
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
         o.flow = Some(Flow::Oni);
-        run(o).await.unwrap();
+        super::run(o).await.unwrap();
 
-        let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
         assert!(cfg.contains("flow: oni"));
-        assert!(!wf.join("tengu.yml").exists());
+        assert!(!run_dir.join("tengu.yml").exists());
+        assert!(repo.join(".mugen/sandbox.yml").is_file());
 
-        let _ = std::fs::remove_dir_all(&wf);
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[tokio::test]
     async fn never_overwrites_an_existing_context() {
-        let wf = scratch("ctx");
-        let _ = std::fs::remove_dir_all(&wf);
-        std::fs::create_dir_all(&wf).unwrap();
-        std::fs::write(wf.join("CONTEXT.md"), "# hand-written\n").unwrap();
+        let (repo, run_dir) = run_layout("ctx");
+        std::fs::create_dir_all(&run_dir).unwrap();
+        std::fs::write(run_dir.join("CONTEXT.md"), "# hand-written\n").unwrap();
 
-        run(opts(wf.clone())).await.unwrap();
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        super::run(o).await.unwrap();
 
         // CONTEXT untouched; config still written.
         assert_eq!(
-            std::fs::read_to_string(wf.join("CONTEXT.md")).unwrap(),
+            std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap(),
             "# hand-written\n"
         );
-        assert!(wf.join("config.yml").is_file());
+        assert!(run_dir.join("config.yml").is_file());
 
-        let _ = std::fs::remove_dir_all(&wf);
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[tokio::test]
     async fn reconfigure_keeps_existing_values_as_defaults() {
-        let wf = scratch("reconf");
-        let _ = std::fs::remove_dir_all(&wf);
-        std::fs::create_dir_all(&wf).unwrap();
+        let (repo, run_dir) = run_layout("reconf");
+        std::fs::create_dir_all(&run_dir).unwrap();
         // A live project (WORKLOG present) with a cursor config.
-        std::fs::write(wf.join("WORKLOG.md"), "# live\n").unwrap();
-        std::fs::write(wf.join("config.yml"), "agent: cursor\nflow: oni\n").unwrap();
+        std::fs::write(run_dir.join("WORKLOG.md"), "# live\n").unwrap();
+        std::fs::write(run_dir.join("config.yml"), "agent: cursor\nflow: oni\n").unwrap();
 
         // Re-run with no overrides: existing values survive (no reset to claude/tengu).
-        run(opts(wf.clone())).await.unwrap();
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        super::run(o).await.unwrap();
 
-        let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
         assert!(cfg.contains("agent: cursor"));
         assert!(cfg.contains("flow: oni"));
 
-        let _ = std::fs::remove_dir_all(&wf);
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[tokio::test]
     async fn init_persists_opencode_agent_choice() {
-        let wf = scratch("opencode");
-        let _ = std::fs::remove_dir_all(&wf);
-        let mut options = opts(wf.clone());
+        let (repo, run_dir) = run_layout("opencode");
+
+        let mut options = opts(run_dir.clone());
+        options.repo = repo.clone();
         options.agent = Some("opencode".to_string());
 
-        run(options).await.unwrap();
+        super::run(options).await.unwrap();
 
-        let cfg = std::fs::read_to_string(wf.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
         assert!(cfg.contains("agent: opencode"));
 
-        let _ = std::fs::remove_dir_all(&wf);
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn enabled_sandbox_without_image_fails() {
+        let (repo, run_dir) = run_layout("sandbox-no-image");
+        std::fs::create_dir_all(repo.join(".mugen")).unwrap();
+        std::fs::write(
+            repo.join(".mugen/sandbox.yml"),
+            "enabled: true\nbackend: docker\n",
+        )
+        .unwrap();
+
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        assert!(super::run(o).await.is_err());
+
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[test]
@@ -967,10 +1021,10 @@ mod tests {
         let repo = scratch("gi-new");
         let _ = std::fs::remove_dir_all(&repo);
         std::fs::create_dir_all(&repo).unwrap();
-        let mut o = opts(repo.join(".mugen"));
+        let mut o = opts(repo.join(".mugen/run"));
         o.repo = repo.clone();
 
-        run(o).await.unwrap();
+        super::run(o).await.unwrap();
 
         let gi = std::fs::read_to_string(repo.join(".gitignore")).unwrap();
         assert!(
@@ -989,12 +1043,12 @@ mod tests {
         std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
 
         // Two runs (init, then a reconfigure) must not duplicate the block.
-        let mut first = opts(repo.join(".mugen"));
+        let mut first = opts(repo.join(".mugen/run"));
         first.repo = repo.clone();
-        run(first).await.unwrap();
-        let mut second = opts(repo.join(".mugen"));
+        super::run(first).await.unwrap();
+        let mut second = opts(repo.join(".mugen/run"));
         second.repo = repo.clone();
-        run(second).await.unwrap();
+        super::run(second).await.unwrap();
 
         let gi = std::fs::read_to_string(repo.join(".gitignore")).unwrap();
         assert!(gi.contains("target/"), "preserves the user's entries: {gi}");

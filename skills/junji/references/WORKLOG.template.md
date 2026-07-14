@@ -3,8 +3,8 @@
 **Next action:** `<the entry verb a fresh/headless window runs next — advanced by each verb as the project
 moves: /junji plan → /junji refine → /junji next … → /junji consolidate>`
 
-See `.mugen/CONTEXT.md` (orientation/decisions/verification bar), `.mugen/PLAN.md` (the strategy), and
-`.mugen/HOW-WE-WORK.md` (the "do the next task" protocol). **Living document — compacted as phases complete.**
+See `.mugen/run/CONTEXT.md` (orientation/decisions/verification bar), `.mugen/run/PLAN.md` (the strategy), and
+`.mugen/run/HOW-WE-WORK.md` (the "do the next task" protocol). **Living document — compacted as phases complete.**
 
 Status: `⬜ pending` · `🟡 in progress` · `✅ done (compacted)`. A phase that must not auto-run (destructive,
 irreversible, or needs a human decision) is flagged `🔒 gated`.
@@ -24,7 +24,7 @@ _(empty at begin)_
 
 ## Tasks
 
-> Empty after `begin`. `refine` decomposes `.mugen/PLAN.md` into the real, ordered phase list here — one
+> Empty after `begin`. `refine` decomposes `.mugen/run/PLAN.md` into the real, ordered phase list here — one
 > phase = one coherent, independently-verifiable unit of work, ordered so each depends only on earlier ones.
 > The examples below show the shape `refine` produces.
 
@@ -48,4 +48,4 @@ human go-ahead. The autonomous driver must halt here.>
 
 ### ✅ P0 — Build the verification oracle (2026-01-01)
 Stood up `<oracle command>` running old vs new over `<corpus>` under T0/T1 tiers; proven to catch injected
-drift (exits non-zero). Gate green. → `.mugen/phases/phase-00-oracle.md`.
+drift (exits non-zero). Gate green. → `.mugen/run/phases/phase-00-oracle.md`.

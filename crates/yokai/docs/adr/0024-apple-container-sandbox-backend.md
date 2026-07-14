@@ -1,8 +1,8 @@
 # 0024 — Apple Container as a second sandbox backend (MVP)
 
-Status: accepted — builds on [0020](0020-docker-sandbox-run-mode.md) and
-[0021](0021-sandbox-toolchains.md). Glossary: **Sandbox backend** in
-[`CONTEXT.md`](../../CONTEXT.md).
+Status: accepted for the Apple backend choice; kit/provision path superseded by
+[ADR-0027](0027-repo-owned-sandbox-image.md). Builds on [0020](0020-docker-sandbox-run-mode.md).
+Glossary: **Sandbox backend** in [`CONTEXT.md`](../../CONTEXT.md).
 
 ## Decision
 
