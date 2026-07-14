@@ -65,11 +65,12 @@ Before touching any UI in [`site/`](site/), read the two root design docs — ev
 traces back to them:
 
 - [`PRODUCT.md`](PRODUCT.md) — strategic: register, target users, brand personality
-  (an esoteric, exacting Japanese pixel-art game world — **The Sentinel**, four pastel hours
-  yoru / yoi / asa / hiru), anti-references, and the design principles that earn a developer's trust.
-  Product brand is **mugen**; **junji** is the method (順次).
+  (an esoteric, exacting Japanese pixel-art game world — **The Sentinel** as junji's mark, four pastel
+  hours yoru / yoi / asa / hiru), anti-references, and the design principles that earn a developer's
+  trust. Product brand is **mugen**; **junji** is the method (順次) with The Sentinel as its character.
 - [`DESIGN.md`](DESIGN.md) — visual system: sakura-mauve accent + Catppuccin-inspired pastel
-  neutrals (cooler Tokyo-Night darks), the DotGothic16 + Zen Kaku Gothic New + SF Mono type stack,
+  neutrals (cooler Tokyo-Night darks), the Geist + Geist Pixel Square + Geist Mono type stack
+  (DotGothic16 kanji fallback),
   soft emissive atmosphere (no gray soft-shadow lift), and the do/don't rules. Reference mood
   anchor: `.impeccable/refs/yoru-sentinel.png`.
 

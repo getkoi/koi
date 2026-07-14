@@ -1,6 +1,5 @@
 ---
-import Base from "../layouts/Base.astro";
-import Header from "../components/Header.astro";
+import Shell from "../layouts/Shell.astro";
 import Hero from "../components/Hero.astro";
 import OneIdea from "../components/OneIdea.astro";
 import Pipeline from "../components/Pipeline.astro";
@@ -11,23 +10,18 @@ import Install from "../components/Install.astro";
 import Footer from "../components/Footer.astro";
 ---
 
-<Base>
-  <Header />
-  <main id="main">
-    <Hero />
-    <OneIdea />
-    <Pipeline />
-    <MentalModel />
-    <InsideNext />
-    <Autopilot />
-    <Install />
-  </main>
+<Shell surface="junji">
+  <Hero />
+  <OneIdea />
+  <Pipeline />
+  <MentalModel />
+  <InsideNext />
+  <Autopilot />
+  <Install />
   <Footer />
-</Base>
+</Shell>
 
 <script>
-  // Reveal-on-scroll: enhances an already-visible default. Content is visible
-  // without JS; this only adds the entrance for capable, motion-allowing clients.
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const items = document.querySelectorAll<HTMLElement>(".reveal");
 
@@ -43,7 +37,7 @@ import Footer from "../components/Footer.astro";
           }
         });
       },
-      { threshold: 0.14 }
+      { threshold: 0.12 },
     );
     items.forEach((el) => io.observe(el));
   }

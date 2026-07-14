@@ -1,0 +1,64 @@
+---
+import { fade } from "astro:transitions";
+import Base from "./Base.astro";
+import IconRail from "../components/IconRail.astro";
+import CornerMark from "../components/CornerMark.astro";
+import { SURFACE_ORDER, type Surface } from "../lib/surface";
+import "../styles/shell.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+  ogImage?: string;
+  surface: Surface;
+  /** Extra class on the stage scroll container */
+  stageClass?: string;
+}
+
+const { title, description, ogImage, surface, stageClass } = Astro.props;
+
+const surfaceIndex = SURFACE_ORDER.indexOf(surface);
+---
+
+<Base title={title} description={description} ogImage={ogImage}>
+  <div class="site-shell" data-surface={surface} data-surface-index={surfaceIndex}>
+    <IconRail surface={surface} />
+    <div class:list={["site-stage", stageClass]}>
+      <div
+        class="site-stage__inner"
+        id="main"
+        tabindex="-1"
+        transition:animate={fade({ duration: "0.35s" })}
+      >
+        <slot />
+      </div>
+      <CornerMark surface={surface} />
+    </div>
+  </div>
+</Base>
+
+<script>
+  import { surfaceFromPath, SURFACE_ORDER } from "../lib/surface";
+
+  let lastIndex = 0;
+
+  document.addEventListener("astro:before-preparation", ((e: Event) => {
+    const ev = e as Event & { to?: URL; from?: URL };
+    const from = SURFACE_ORDER.indexOf(surfaceFromPath(ev.from?.pathname ?? location.pathname));
+    const to = SURFACE_ORDER.indexOf(surfaceFromPath(ev.to?.pathname ?? location.pathname));
+    document.documentElement.dataset.navDir = to >= from ? "forward" : "back";
+    lastIndex = to;
+  }) as EventListener);
+
+  document.addEventListener("astro:page-load", () => {
+    const shell = document.querySelector(".site-shell");
+    if (shell) {
+      lastIndex = Number((shell as HTMLElement).dataset.surfaceIndex ?? lastIndex);
+    }
+    const surface = surfaceFromPath(location.pathname);
+    document.querySelectorAll<HTMLAnchorElement>(".icon-rail__link").forEach((a) => {
+      if (a.dataset.surface === surface) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  });
+</script>

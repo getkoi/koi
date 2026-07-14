@@ -14,7 +14,7 @@ const sentinelMarkup = sentinelSvg
     <div
       class="scene"
       role="img"
-      aria-label="The Sentinel — an armored samurai rendered in pixel art, staring out with glowing eyes — the guardian that weighs every phase."
+      aria-label="The Sentinel — junji's armored samurai, rendered in pixel art, staring out with glowing eyes — the guardian that weighs every phase."
     >
       <Fragment set:html={sentinelMarkup} />
       <span class="eyes" aria-hidden="true"></span>
@@ -23,16 +23,16 @@ const sentinelMarkup = sentinelSvg
     <p class="eyebrow">for ports · migrations · big refactors · greenfield builds</p>
 
     <div class="wordmark" aria-hidden="true">
-      <span class="pixel jp">mugen</span>
+      <span class="pixel jp">junji</span>
     </div>
 
     <h1 class="thesis">Drive a huge project across <em>throwaway</em> sessions.</h1>
 
     <p class="lede">
-      mugen turns a long, scary effort into a list of small, independently-verifiable
-      phases — and keeps every decision on disk, so each phase can run in a brand-new,
-      forgetful session and still get it right. The method is <strong>junji</strong>; the
-      driver is <strong>yokai</strong>.
+      <strong>junji</strong> turns a long, scary effort into a list of small,
+      independently-verifiable phases — and keeps every decision on disk, so each phase can run in a
+      brand-new, forgetful session and still get it right. The product umbrella is
+      <strong>mugen</strong>; the driver is <strong>yokai</strong>.
     </p>
 
     <div class="cta">
@@ -160,13 +160,15 @@ const sentinelMarkup = sentinelSvg
   }
 
   .thesis {
-    font-family: var(--font-sans);
-    font-weight: 700;
-    font-size: clamp(1.5rem, 3.4vw, 2.3rem);
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(1.65rem, 3.6vw, 2.5rem);
     line-height: 1.12;
-    letter-spacing: -0.03em;
+    letter-spacing: 0;
     max-width: 16ch;
     margin: 0 0 20px;
+    -webkit-font-smoothing: none;
+    font-smooth: never;
   }
   .thesis em {
     font-style: normal;

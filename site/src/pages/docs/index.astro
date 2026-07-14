@@ -10,7 +10,8 @@ import { DOCS } from "../../docs/registry";
   hasToc={false}
 >
   <div class="docs-home">
-    <p class="docs-kicker">docs</p>
+    <p class="docs-home-mark pixel" aria-hidden="true">D</p>
+    <p class="docs-kicker">reading room</p>
     <h1 class="docs-page-title pixel">Documentation</h1>
     <p class="docs-home-lede">
       The same guides that live in the repository, rendered here for reading. Start with setup, then
@@ -18,9 +19,12 @@ import { DOCS } from "../../docs/registry";
     </p>
     <ul class="docs-card-list">
       {
-        DOCS.map((d) => (
+        DOCS.map((d, i) => (
           <li>
             <a class="docs-card" href={`/docs/${d.slug}`}>
+              <span class="docs-card-index pixel" aria-hidden="true">
+                {String(i + 1).padStart(2, "0")}
+              </span>
               <p class="docs-card-label">{d.navLabel}</p>
               <h2 class="docs-card-title">{d.title}</h2>
               <p class="docs-card-desc">{d.description}</p>

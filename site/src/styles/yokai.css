@@ -52,6 +52,8 @@
   letter-spacing: 0.02em;
   margin: 0 auto 18px;
   color: var(--bone);
+  -webkit-font-smoothing: none;
+  font-smooth: never;
 }
 
 .yokai-hero .lede {
@@ -99,12 +101,14 @@
 }
 
 .yokai-thesis h2 {
-  font-family: var(--font-sans);
-  font-size: clamp(1.4rem, 3vw, 1.85rem);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-family: var(--font-display);
+  font-size: clamp(1.55rem, 3.2vw, 2rem);
+  font-weight: 400;
+  letter-spacing: 0;
   margin: 0 0 14px;
   color: var(--bone);
+  -webkit-font-smoothing: none;
+  font-smooth: never;
 }
 
 .yokai-thesis p {

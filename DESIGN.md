@@ -42,25 +42,25 @@ colors:
   amber-hiru: "#df8e1d"
 typography:
   display:
-    fontFamily: "DotGothic16, 'Silkscreen', monospace"
+    fontFamily: "'Geist Pixel Square', DotGothic16, monospace"
     fontSize: "clamp(2.2rem, 6vw, 4.5rem)"
     fontWeight: 400
     lineHeight: 1.05
     letterSpacing: "normal"
   headline:
-    fontFamily: "Zen Kaku Gothic New, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "clamp(1.5rem, 3vw, 2.25rem)"
-    fontWeight: 700
+    fontFamily: "'Geist Pixel Square', DotGothic16, monospace"
+    fontSize: "clamp(1.75rem, 3.6vw, 2.6rem)"
+    fontWeight: 400
     lineHeight: 1.15
-    letterSpacing: "-0.02em"
+    letterSpacing: "0"
   body:
-    fontFamily: "Zen Kaku Gothic New, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "Geist, ui-sans-serif, system-ui, sans-serif"
     fontSize: "1.0625rem"
     fontWeight: 400
     lineHeight: 1.7
     letterSpacing: "-0.01em"
   label:
-    fontFamily: "'SF Mono', ui-monospace, Menlo, Consolas, monospace"
+    fontFamily: "'Geist Mono', ui-monospace, Menlo, Consolas, monospace"
     fontSize: "0.8125rem"
     fontWeight: 500
     lineHeight: 1.5
@@ -101,7 +101,8 @@ wind-blown cherry blossoms) with crisp interaction feedback. Social / OG art sta
 follows the same four hours (cockpit + The Kitsune intro), with best-effort terminal detect
 (dark → `yoru`, light → `hiru`) and an explicit `--theme` / `YOKAI_THEME` override. **The Kitsune**
 is yokai's mark (pale face + blood-lacquer markings from the shared theme tokens); **The Sentinel**
-remains the landing / OG / mood-anchor figure.
+is junji's mark on the landing / OG / mood-anchor. Site chrome is an icon rail (Sentinel, Kitsune,
+pixel `D`, pixel `T`) plus a rounded main stage with a dimmed corner mark per surface.
 
 This system rejects generic SaaS templates, AI-generated slop, enterprise stock imagery, cream/sand
 body backgrounds, and harsh high-contrast “hacker terminal” blacks. Within pixel art: no retro-8-bit
@@ -110,8 +111,9 @@ kitsch, NES clip-art, or crypto-NFT gloss.
 **Key Characteristics:**
 - One guardian, four hours: yoru / yoi / asa / hiru; sakura-mauve accent; soft pastel comfort.
 - Soft emissive atmosphere (not scarce single-fire) — still no gray drop-shadow lift.
-- Pixel display type + a fully legible sans body — atmosphere up top, WCAG-AA clarity in the prose.
-- Mono labels lead with SF Mono (TUI inherits the terminal face — prefer SF Mono / system mono).
+- Pixel display type (Geist Pixel Square) + a fully legible Geist sans body — atmosphere up top, WCAG-AA clarity in the prose.
+- Mono labels lead with Geist Mono (TUI inherits the terminal face — prefer SF Mono / system mono).
+- DotGothic16 remains only as the kanji / mythic-glyph fallback behind Geist Pixel Square.
 - Ambient life (eye-flicker, cherry blossoms), snappy interaction, zero scroll-jacking.
 - One idea per fold; nothing on the page that isn't doing work.
 
@@ -166,32 +168,34 @@ soft Mocha/Macchiato/Frappé voids — never harsh pure black. Mute text stays u
 
 ## 3. Typography
 
-**Display Font:** DotGothic16 (Japanese bitmap/pixel face; renders kana + kanji like 順次 natively),
-fallback Silkscreen → monospace.
-**Body / Headline Font:** Zen Kaku Gothic New (Japanese humanist gothic — legible, warm, distinctive;
-with `ui-sans-serif, system-ui` fallback).
-**Label / Mono Font:** SF Mono first (`'SF Mono', ui-monospace, Menlo, Consolas, monospace`).
+**Display Font:** Geist Pixel Square (Latin pixel display; self-hosted WOFF2 at
+`site/public/fonts/GeistPixel-Square.woff2` — Google Fonts currently serves only Pixel Regular via
+the CSS API), with DotGothic16 as the fallback for Japanese kana / kanji (順次 and mythic glyphs).
+**Body / Headline Font:** Geist (Google Fonts; `ui-sans-serif, system-ui` fallback).
+**Label / Mono Font:** Geist Mono (Google Fonts; `ui-monospace, Menlo, Consolas, monospace` fallback).
 The TUI cannot load a font — document that operators should prefer SF Mono or the system monospace
 face in their terminal emulator.
 
-**Character:** A pixel display face carries the game-world identity and the Japanese lineage up top;
-a Japanese humanist gothic carries the argument in the body; monospace marks the genuine technical
-texture. Do not add a fourth family.
+**Character:** A pixel display face carries the game-world identity up top; Geist carries the
+argument in the body; monospace marks the genuine technical texture. DotGothic16 is not a fourth
+voice — it is a kanji fallback only.
 
 ### Hierarchy
-- **Display** (DotGothic16 400, `clamp(2.2rem, 6vw, 4.5rem)`, line-height 1.05): Hero headline, the
-  wordmark `mugen`, section-opening statements. Pixel-native — keep letter-spacing at `normal`
-  or positive; never tighten.
-- **Headline** (Zen Kaku Gothic New 700, `clamp(1.5rem, 3vw, 2.25rem)`, 1.15, -0.02em): Section headings.
-- **Title** (Zen Kaku Gothic New 700, ~1.125rem, 1.3): Card titles, sub-section labels.
-- **Body** (Zen Kaku Gothic New 400, 1.0625rem / 17px, 1.7, -0.01em): All prose. Cap measure at 65–75ch.
-- **Label** (SF Mono 500, 0.8125rem, 1.5, +0.02em): Kickers, commands, file names, verb names.
+- **Display** (Geist Pixel Square 400, `clamp(2.2rem, 6vw, 4.5rem)`, line-height 1.05): Hero
+  wordmarks and mythic accents. Pixel-native — keep letter-spacing at `normal` or positive; never
+  tighten. Japanese display glyphs fall through to DotGothic16.
+- **Headline** (Geist Pixel Square 400, `clamp(1.75rem, 3.6vw, 2.6rem)`, 1.15, tracking 0): Section
+  headings (`.sec-h`, docs `h2`, page titles).
+- **Title** (Geist Pixel Square 400, ~1.25–1.55rem, 1.3): Card titles, docs `h3`/`h4`, sub-section
+  labels.
+- **Body** (Geist 400, 1.0625rem / 17px, 1.7, -0.01em): All prose. Cap measure at 65–75ch.
+- **Label** (Geist Mono 500, 0.8125rem, 1.5, +0.02em): Kickers, commands, file names, verb names.
 
 ### Named Rules
-**The Legible-Body Rule.** Pixel type is display-only. Body copy is *always* the humanist sans at ≥16px.
+**The Legible-Body Rule.** Pixel type is display-only. Body copy is *always* Geist at ≥16px.
 
 **The Kanji-as-Signature Rule.** Product wordmark is `mugen`. 順次 and mythic glyphs are sparingly
-rendered in the pixel display face as brand punctuation.
+rendered via the display stack — Geist Pixel Square for Latin, DotGothic16 for Japanese.
 
 ## 4. Elevation
 
@@ -213,7 +217,7 @@ Surfaces separate by tone and a 1px `steel` border. Glow is light (accent), not 
 
 Canonical primitives: accent-glow primary buttons (`.btn-accent`), flat charcoal cards with 1px steel
 borders, monospace verb chips, pixel-scene hero with The Sentinel (inlined SVG so eyes follow
-`--accent`), four-hour theme cycle in the header, ambient flicker. Docs and tengu share the same
+`--accent`), four-hour theme cycle in the icon rail, ambient flicker. Docs and tengu share the same
 tokens. TUI chrome is mouse-first (labeled hit chips) with keyboard chords as dim secondary hints;
 prefer generous spacing and clear hit targets.
 
@@ -222,8 +226,8 @@ prefer generous spacing and clear hit targets.
 ### Do:
 - **Do** use sakura-mauve `--accent` as the emissive family across all four hours.
 - **Do** keep `hiru` on a cool Latte canvas; put warmth in accent and craft, never cream body bg.
-- **Do** render display type and the product wordmark `mugen` in DotGothic16; keep **all body
-  copy in Zen Kaku Gothic New at ≥16px** with ≥4.5:1 contrast in every hour.
+- **Do** render **all headings** and the junji hero wordmark in Geist Pixel Square (DotGothic16
+  for Japanese glyphs); keep **all body copy in Geist at ≥16px** with ≥4.5:1 contrast in every hour.
 - **Do** convey depth with tonal layering + Accent Bloom, never with soft gray drop-shadows.
 - **Do** align art to a consistent pixel grid; scale sprites by integer factors with
   `image-rendering: pixelate`.

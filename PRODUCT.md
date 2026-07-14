@@ -28,11 +28,11 @@ effort becomes an ordered list of small, independently-verifiable phases, and ev
 mugen ships the **junji** method (skill + `.mugen/` working folder), the **yokai** driver CLI, the
 **oni** one-turn and **tengu** self-correction implementation harnesses, and the **tori** ACP port.
 
-This surface is the **landing page**, the short yokai brand page at `/yokai`, the interactive
-tengu guide at `/tengu`, and the `/docs` reading room — all live in `site/` under **The Sentinel**
-design system (four pastel hours: yoru / yoi / asa / hiru). Technical explainers remain markdown in
-the repo (`docs/USAGE.md`, `skills/junji/GUIDE.md`, `crates/tengu/GUIDE.md`); the docs site renders
-those files as the single source of truth.
+This surface is the **junji landing** (`/`), the short yokai brand page at `/yokai`, the interactive
+tengu guide at `/tengu`, and the `/docs` reading room — all live in `site/` under one icon-rail shell
+and the four pastel hours (yoru / yoi / asa / hiru). Technical explainers remain markdown in the repo
+(`docs/USAGE.md`, `skills/junji/GUIDE.md`, `crates/tengu/GUIDE.md`); the docs site renders those files
+as the single source of truth.
 Success is a skeptical evaluator leaving convinced mugen is rigorous enough to bet a real
 project on, and reaching for `npx skills add matheusps/mugen` or `./install.sh`. Not sign-ups,
 not a mailing list — earned technical trust, and the install.
@@ -46,9 +46,10 @@ pastel hours. The product name is **mugen**; the sequential method it exports is
 *in sequence, one after another*); its implementation harnesses are *oni* (the direct, one-turn path)
 and *tengu* (天, the protective judge who weighs the work); its driver CLI is *yokai*; its copy is
 aphoristic and terse (*"Windows are disposable. The folder is forever."*). The mythic cast splits
-by surface: **The Sentinel** (armored samurai) is the mugen courtyard figure on the landing page;
-**The Kitsune** (three-quarter kitsune mask) is yokai's mark (TUI intro, cockpit header, `/yokai`).
-**junji** stays wordmark-only — a method, not a character.
+by surface: **The Sentinel** (armored samurai) is **junji**'s mark on the landing (`/`);
+**The Kitsune** (three-quarter kitsune mask) is yokai's mark (TUI intro, cockpit header, `/yokai`);
+**tengu** gets a tengu mask (forthcoming — pixel `T` until then); docs use a pixel `D`. Product
+umbrella remains **mugen** (footer / install copy), not a character of its own.
 Nothing is hyped; everything is stated plainly and precisely, then proven.
 
 **Signature aesthetic — the defining creative choice: a beautiful Japanese pixel-art game world.**

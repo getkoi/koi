@@ -1,6 +1,5 @@
 ---
-import Base from "./Base.astro";
-import Header from "../components/Header.astro";
+import Shell from "./Shell.astro";
 import Footer from "../components/Footer.astro";
 import DocsNav from "../components/DocsNav.astro";
 import DocsToc from "../components/DocsToc.astro";
@@ -31,16 +30,13 @@ const pageTitle =
     : `${title} — mugen`;
 ---
 
-<Base title={pageTitle} description={description}>
-  <Header homeAnchors />
-  <main id="main">
-    <div class="docs-shell" data-has-toc={hasToc ? "true" : "false"}>
-      <DocsNav current={current} />
-      <div class="docs-main">
-        <slot />
-      </div>
-      {hasToc && <DocsToc items={toc} />}
+<Shell surface="docs" title={pageTitle} description={description} stageClass="docs-page">
+  <div class="docs-shell" data-has-toc={hasToc ? "true" : "false"}>
+    <DocsNav current={current} />
+    <div class="docs-main">
+      <slot />
     </div>
-  </main>
+    {hasToc && <DocsToc items={toc} />}
+  </div>
   <Footer />
-</Base>
+</Shell>

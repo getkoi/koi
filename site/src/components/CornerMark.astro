@@ -1,0 +1,28 @@
+---
+import type { Surface } from "../lib/surface";
+
+interface Props {
+  surface: Surface;
+}
+
+const { surface } = Astro.props;
+
+const marks: Record<Surface, { kind: "img" | "glyph"; src?: string; glyph?: string }> = {
+  junji: { kind: "img", src: "/yoru-sentinel.svg" },
+  yokai: { kind: "img", src: "/yoru-kitsune.svg" },
+  docs: { kind: "glyph", glyph: "D" },
+  tengu: { kind: "glyph", glyph: "T" },
+};
+
+const mark = marks[surface];
+---
+
+<div class="corner-mark" aria-hidden="true" transition:name="surface-mark" data-surface={surface}>
+  {
+    mark.kind === "img" ? (
+      <img class="corner-mark__img" src={mark.src} alt="" decoding="async" />
+    ) : (
+      <span class="corner-mark__glyph pixel">{mark.glyph}</span>
+    )
+  }
+</div>
