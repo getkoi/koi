@@ -357,6 +357,8 @@ sandbox:
   backend: apple
   # name: yokai-myproj
   image: node:22-bookworm  # default when omitted; override allowed
+  # memory: 8g             # VM RAM (default 8g; Apple CLI alone defaults to 1g)
+  # cpus: 4                # VM CPUs (default 4)
   # tools: []              # must be empty — toolchain kits are docker-only
 ```
 
@@ -374,6 +376,18 @@ container once). Extra gate tools beyond that still belong in
 `.mugen/sandbox-setup.sh` or a custom image. `mugen doctor` checks the
 `container` CLI and system service; `--probe` can confirm the named container
 and an adapter on PATH in-VM after the first `yokai` run.
+
+**VM size.** Yokai creates Apple sandboxes with `--memory 8g --cpus 4` by default
+([ADR-0026](../crates/yokai/docs/adr/0026-apple-sandbox-vm-sizing.md)) so long
+agent+TUI+gate runs do not thrash Apple’s 1 GiB CLI default. Override with
+`sandbox.memory` / `sandbox.cpus`. Limits are fixed at create time — if you
+already have a small sandbox (or the host feels progressively heavier from Apple’s
+partial memory ballooning), recreate once:
+
+```bash
+container stop yokai-<repo> && container rm yokai-<repo>
+yokai   # creates again with the configured size; re-login the agent in-VM
+```
 
 ### TUI controls
 

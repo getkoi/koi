@@ -139,4 +139,4 @@ pub mod native_acp;
 pub mod preflight;
 pub mod progress;
 pub use native_acp::{list_models, NativeAcpConnector};
-pub use progress::{progress_channel, ProgressEmitter, PROGRESS_CHANNEL_CAP};
+pub use progress::{progress_channel, ProgressEmitter, PENDING_TEXT_CAP, PROGRESS_CHANNEL_CAP};

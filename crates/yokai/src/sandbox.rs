@@ -1,14 +1,15 @@
-//! Sandbox launcher (ADR-0020 / ADR-0021 / ADR-0024) — host thin path that ensures a
+//! Sandbox launcher (ADR-0020 / ADR-0021 / ADR-0024 / ADR-0026) — host thin path that ensures a
 //! named Linux VM and execs the inner supervisor. Dispatches on
 //! [`crate::config::SandboxBackend`]: Docker Sandboxes (`sbx`) or Apple Container
 //! (`container`).
 
 use anyhow::{bail, Context, Result};
+use serde::Deserialize;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::config::{RunConfig, SandboxBackend};
+use crate::config::{parse_memory_bytes, RunConfig, SandboxBackend};
 use crate::toolchain::{
     self, ToolPin, IN_VM_KIT_STAMP_DIR, IN_VM_MUGEN_DIR, IN_VM_SETUP_MARKER,
     IN_VM_TOOLCHAINS_MARKER, SETUP_SCRIPT_NAME,
@@ -576,12 +577,14 @@ fn launch_apple(cfg: &RunConfig, argv: &[String]) -> Result<()> {
     ensure_container_system()?;
     let name = resolved_sandbox_name(cfg);
     let image = cfg.sandbox.resolved_image().to_string();
+    let memory = cfg.sandbox.resolved_memory().to_string();
+    let cpus = cfg.sandbox.resolved_cpus();
     let repo = cfg
         .repo
         .canonicalize()
         .with_context(|| format!("canonicalizing repo {}", cfg.repo.display()))?;
 
-    ensure_apple_container(&name, &image, &repo)?;
+    ensure_apple_container(&name, &image, &repo, &memory, cpus)?;
     ensure_linux_binaries_apple(&name)?;
     ensure_base_tools_apple(&name)?;
     ensure_agent_apple(&name, &cfg.agent)?;
@@ -675,7 +678,13 @@ fn apple_container_running(name: &str) -> Result<bool> {
     }))
 }
 
-fn ensure_apple_container(name: &str, image: &str, repo: &Path) -> Result<()> {
+fn ensure_apple_container(
+    name: &str,
+    image: &str,
+    repo: &Path,
+    memory: &str,
+    cpus: u32,
+) -> Result<()> {
     if apple_container_exists(name)? {
         if !apple_container_running(name)? {
             eprintln!("yokai: starting Apple Container `{name}` …");
@@ -687,25 +696,18 @@ fn ensure_apple_container(name: &str, image: &str, repo: &Path) -> Result<()> {
                 bail!("`container start {name}` failed");
             }
         }
+        warn_if_apple_undersized(name, memory, cpus);
         return Ok(());
     }
 
     let mount = format!("{}:{}", repo.display(), repo.display());
+    let args = apple_run_args(name, image, &mount, memory, cpus);
     eprintln!(
-        "yokai: creating Apple Container `{name}` from {image} (mount {mount}) …"
+        "yokai: creating Apple Container `{name}` from {image} \
+         (--memory {memory} --cpus {cpus}, mount {mount}) …"
     );
     let status = Command::new("container")
-        .args([
-            "run",
-            "-d",
-            "--name",
-            name,
-            "-v",
-            &mount,
-            image,
-            "sleep",
-            "infinity",
-        ])
+        .args(&args)
         .status()
         .context("running `container run`")?;
     if !status.success() {
@@ -715,6 +717,191 @@ fn ensure_apple_container(name: &str, image: &str, repo: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Build `container run …` argv for a new Apple sandbox (pure; unit-tested).
+pub(crate) fn apple_run_args(
+    name: &str,
+    image: &str,
+    mount: &str,
+    memory: &str,
+    cpus: u32,
+) -> Vec<String> {
+    vec![
+        "run".into(),
+        "-d".into(),
+        "--name".into(),
+        name.into(),
+        "--memory".into(),
+        memory.into(),
+        "--cpus".into(),
+        cpus.to_string(),
+        "-v".into(),
+        mount.into(),
+        image.into(),
+        "sleep".into(),
+        "infinity".into(),
+    ]
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppleLsEntry {
+    #[serde(default)]
+    configuration: Option<AppleLsConfiguration>,
+    /// Some CLI versions put limits on the root object.
+    #[serde(default)]
+    memory_in_bytes: Option<u64>,
+    #[serde(default)]
+    memory_limit_bytes: Option<u64>,
+    #[serde(default)]
+    cpus: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppleLsConfiguration {
+    #[serde(default)]
+    memory_in_bytes: Option<u64>,
+    #[serde(default)]
+    memory_limit_bytes: Option<u64>,
+    #[serde(default)]
+    cpus: Option<u32>,
+    #[serde(default)]
+    resources: Option<AppleLsResources>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppleLsResources {
+    #[serde(default)]
+    memory_in_bytes: Option<u64>,
+    #[serde(default)]
+    memory_limit_bytes: Option<u64>,
+    #[serde(default)]
+    cpus: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AppleVmLimits {
+    memory_bytes: Option<u64>,
+    cpus: Option<u32>,
+}
+
+fn apple_limits_from_ls_entry(entry: &AppleLsEntry) -> AppleVmLimits {
+    let cfg = entry.configuration.as_ref();
+    let res = cfg.and_then(|c| c.resources.as_ref());
+    let memory_bytes = entry
+        .memory_limit_bytes
+        .or(entry.memory_in_bytes)
+        .or_else(|| cfg.and_then(|c| c.memory_limit_bytes.or(c.memory_in_bytes)))
+        .or_else(|| res.and_then(|r| r.memory_limit_bytes.or(r.memory_in_bytes)));
+    let cpus = entry
+        .cpus
+        .or_else(|| cfg.and_then(|c| c.cpus))
+        .or_else(|| res.and_then(|r| r.cpus));
+    AppleVmLimits { memory_bytes, cpus }
+}
+
+/// Whether an existing Apple sandbox is below the configured target (ADR-0026).
+pub(crate) fn apple_vm_undersized(
+    limits: AppleVmLimits,
+    want_memory: &str,
+    want_cpus: u32,
+) -> Result<bool> {
+    let want_mem = parse_memory_bytes(want_memory)?;
+    // Allow 1 MiB slack for rounding in inspect output.
+    let mem_low = limits
+        .memory_bytes
+        .is_some_and(|have| have + 1024 * 1024 < want_mem);
+    let cpu_low = limits.cpus.is_some_and(|have| have < want_cpus);
+    Ok(mem_low || cpu_low)
+}
+
+fn warn_if_apple_undersized(name: &str, want_memory: &str, want_cpus: u32) {
+    let Ok(Some(limits)) = apple_container_limits(name) else {
+        return;
+    };
+    if !apple_vm_undersized(limits, want_memory, want_cpus).unwrap_or(false) {
+        return;
+    }
+    let have_mem = limits
+        .memory_bytes
+        .map(|b| format!("{:.1} GiB", b as f64 / (1024.0 * 1024.0 * 1024.0)))
+        .unwrap_or_else(|| "?".into());
+    let have_cpus = limits
+        .cpus
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "?".into());
+    eprintln!(
+        "yokai: warning: Apple Container `{name}` is undersized \
+         (have ~{have_mem} / {have_cpus} CPUs; want {want_memory} / {want_cpus} CPUs). \
+         VM limits are fixed at create — recreate to apply:\n  \
+         container stop {name} && container rm {name}\n  \
+         then re-run yokai (in-VM agent auth will need a fresh login)"
+    );
+}
+
+fn apple_container_limits(name: &str) -> Result<Option<AppleVmLimits>> {
+    let out = Command::new("container")
+        .args(["ls", "-a", "--format", "json"])
+        .output()
+        .context("running `container ls --format json`")?;
+    if !out.status.success() {
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(parse_apple_ls_limits_json(&text, name))
+}
+
+/// Parse `container ls --format json` for one sandbox's memory/CPU limits.
+pub(crate) fn parse_apple_ls_limits_json(text: &str, name: &str) -> Option<AppleVmLimits> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // CLI may emit a JSON array or NDJSON.
+    if trimmed.starts_with('[') {
+        let rows: Vec<serde_json::Value> = serde_json::from_str(trimmed).ok()?;
+        for row in rows {
+            if apple_ls_row_matches(&row, name) {
+                let entry: AppleLsEntry = serde_json::from_value(row).ok()?;
+                return Some(apple_limits_from_ls_entry(&entry));
+            }
+        }
+        return None;
+    }
+    for line in trimmed.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let row: serde_json::Value = serde_json::from_str(line).ok()?;
+        if apple_ls_row_matches(&row, name) {
+            let entry: AppleLsEntry = serde_json::from_value(row).ok()?;
+            return Some(apple_limits_from_ls_entry(&entry));
+        }
+    }
+    None
+}
+
+fn apple_ls_row_matches(row: &serde_json::Value, name: &str) -> bool {
+    for key in ["name", "id", "ID", "containerName"] {
+        if let Some(v) = row.get(key).and_then(|v| v.as_str()) {
+            if v == name || v.ends_with(&format!("/{name}")) {
+                return true;
+            }
+        }
+    }
+    // configuration.hostname / labels sometimes carry the name
+    if let Some(cfg) = row.get("configuration") {
+        if let Some(v) = cfg.get("hostname").and_then(|v| v.as_str()) {
+            if v == name {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn container_exec_bash(sandbox: &str, script: &str) -> Result<std::process::Output> {
@@ -987,5 +1174,65 @@ mod tests {
         let err = apple_agent_ensure_script("cursor").unwrap_err().to_string();
         assert!(err.contains("cursor-agent"), "{err}");
         assert!(err.contains("docker") || err.contains("sandbox-setup"), "{err}");
+    }
+
+    #[test]
+    fn apple_run_args_include_memory_and_cpus() {
+        let args = apple_run_args(
+            "yokai-demo",
+            "node:22-bookworm",
+            "/tmp/repo:/tmp/repo",
+            "8g",
+            4,
+        );
+        assert_eq!(
+            args,
+            vec![
+                "run",
+                "-d",
+                "--name",
+                "yokai-demo",
+                "--memory",
+                "8g",
+                "--cpus",
+                "4",
+                "-v",
+                "/tmp/repo:/tmp/repo",
+                "node:22-bookworm",
+                "sleep",
+                "infinity",
+            ]
+        );
+    }
+
+    #[test]
+    fn apple_vm_undersized_detects_1gib_vs_8g() {
+        let limits = AppleVmLimits {
+            memory_bytes: Some(1024 * 1024 * 1024),
+            cpus: Some(4),
+        };
+        assert!(apple_vm_undersized(limits, "8g", 4).unwrap());
+        let ok = AppleVmLimits {
+            memory_bytes: Some(8 * 1024 * 1024 * 1024),
+            cpus: Some(4),
+        };
+        assert!(!apple_vm_undersized(ok, "8g", 4).unwrap());
+    }
+
+    #[test]
+    fn parse_apple_ls_limits_json_array() {
+        let json = r#"[{
+            "name": "yokai-demo",
+            "configuration": {
+                "resources": {
+                    "memoryInBytes": 1073741824,
+                    "cpus": 4
+                }
+            }
+        }]"#;
+        let limits = parse_apple_ls_limits_json(json, "yokai-demo").expect("limits");
+        assert_eq!(limits.memory_bytes, Some(1073741824));
+        assert_eq!(limits.cpus, Some(4));
+        assert!(parse_apple_ls_limits_json(json, "other").is_none());
     }
 }

@@ -6,6 +6,8 @@
 //!
 //! - `AgentText` / `Thought`: on `try_send` Full, append into a pending buffer and
 //!   flush on the next successful send (or when a non-text event forces a flush).
+//!   Pending buffers themselves are hard-capped at [`PENDING_TEXT_CAP`] so a slow
+//!   consumer cannot grow RAM without bound.
 //! - `Notice` / `Raw`: dropped when the channel is full.
 //! - `Usage`: keep only the latest if Full (side-band gauge).
 //! - Other events: flush pending text first, then `try_send` (drop on Full).
@@ -16,6 +18,9 @@ use tokio::sync::mpsc::{self, Receiver, Sender};
 
 /// Default capacity for progress channels. Bounds in-flight events under a slow consumer.
 pub const PROGRESS_CHANNEL_CAP: usize = 256;
+
+/// Hard cap on coalesced pending `AgentText` / `Thought` bytes under backpressure.
+pub const PENDING_TEXT_CAP: usize = 256 * 1024;
 
 /// Create a bounded progress channel at [`PROGRESS_CHANNEL_CAP`].
 pub fn progress_channel() -> (Sender<ProgressEvent>, Receiver<ProgressEvent>) {
@@ -85,6 +90,7 @@ impl ProgressEmitter {
         } else {
             *pending = chunk;
         }
+        trim_pending_front(&mut pending, PENDING_TEXT_CAP);
         let to_send = std::mem::take(&mut *pending);
         let ev = if thought {
             ProgressEvent::Thought(to_send)
@@ -94,8 +100,10 @@ impl ProgressEmitter {
         match self.inner.tx.try_send(ev) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(ev)) => match ev {
-                ProgressEvent::AgentText(s) => *pending = s,
-                ProgressEvent::Thought(s) => *pending = s,
+                ProgressEvent::AgentText(s) | ProgressEvent::Thought(s) => {
+                    *pending = s;
+                    trim_pending_front(&mut pending, PENDING_TEXT_CAP);
+                }
                 _ => {}
             },
             Err(mpsc::error::TrySendError::Closed(_)) => {}
@@ -138,11 +146,41 @@ impl ProgressEmitter {
         match self.inner.tx.try_send(ev) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(ev)) => match ev {
-                ProgressEvent::AgentText(s) | ProgressEvent::Thought(s) => *pending = s,
+                ProgressEvent::AgentText(s) | ProgressEvent::Thought(s) => {
+                    *pending = s;
+                    trim_pending_front(&mut pending, PENDING_TEXT_CAP);
+                }
                 _ => {}
             },
             Err(mpsc::error::TrySendError::Closed(_)) => {}
         }
+    }
+}
+
+/// Drop oldest bytes from the front of `pending` so `len() <= cap`, keeping a
+/// leading `…` when anything was discarded.
+fn trim_pending_front(pending: &mut String, cap: usize) {
+    if pending.len() <= cap {
+        return;
+    }
+    let ellipsis = '…';
+    let ellipsis_len = ellipsis.len_utf8();
+    let keep = cap.saturating_sub(ellipsis_len);
+    let mut drop_to = pending.len() - keep;
+    while drop_to < pending.len() && !pending.is_char_boundary(drop_to) {
+        drop_to += 1;
+    }
+    let kept = pending[drop_to..].to_string();
+    pending.clear();
+    pending.push(ellipsis);
+    pending.push_str(&kept);
+    // Guard: if keep was 0, we may still exceed — truncate hard.
+    if pending.len() > cap {
+        let mut end = cap;
+        while end > 0 && !pending.is_char_boundary(end) {
+            end -= 1;
+        }
+        pending.truncate(end);
     }
 }
 
@@ -167,6 +205,40 @@ mod tests {
         em.flush();
         let second = rx.recv().await.expect("coalesced");
         assert!(matches!(second, ProgressEvent::AgentText(t) if t == "bc"));
+    }
+
+    #[tokio::test]
+    async fn pending_text_stays_within_cap_under_backpressure() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let em = ProgressEmitter::new(tx);
+
+        // Occupy the single slot so further text piles into pending.
+        em.emit(ProgressEvent::AgentText("head".into()));
+        let chunk = "x".repeat(64 * 1024);
+        for _ in 0..8 {
+            em.emit(ProgressEvent::AgentText(chunk.clone()));
+        }
+
+        let pending_len = {
+            let guard = em.inner.pending_text.lock().unwrap();
+            guard.len()
+        };
+        assert!(
+            pending_len <= PENDING_TEXT_CAP,
+            "pending {pending_len} exceeds cap {PENDING_TEXT_CAP}"
+        );
+        assert!(pending_len > 0, "expected coalesced pending under backpressure");
+
+        let _ = rx.recv().await;
+        em.flush();
+        let flushed = rx.recv().await.expect("flushed pending");
+        match flushed {
+            ProgressEvent::AgentText(t) => {
+                assert!(t.len() <= PENDING_TEXT_CAP);
+                assert!(t.starts_with('…') || t.len() == PENDING_TEXT_CAP);
+            }
+            other => panic!("expected AgentText, got {other:?}"),
+        }
     }
 
     #[tokio::test]

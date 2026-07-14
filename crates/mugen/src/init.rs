@@ -591,7 +591,7 @@ agent: {agent}              # claude | cursor | opencode
 flow: {flow}                # oni | tengu
 permission: {perm}          # approve-all | approve-reads | deny-all
 
-# Sandbox run mode (ADR-0020 / ADR-0021 / ADR-0024). When enabled, bare `yokai`
+# Sandbox run mode (ADR-0020 / ADR-0021 / ADR-0024 / ADR-0026). When enabled, bare `yokai`
 # launches into a Linux VM (`backend: docker` needs `sbx`; `apple` needs Apple
 # Container). Use `yokai --host` to force the local supervisor.
 # tools: always-pinned id@version — Docker backend only.
@@ -615,7 +615,9 @@ sandbox:
 
 fn render_sandbox_image(r: &Resolved) -> String {
     if r.sandbox_enabled && r.sandbox_backend == SandboxBackend::Apple {
-        format!("  image: {APPLE_DEFAULT_IMAGE}\n")
+        format!(
+            "  image: {APPLE_DEFAULT_IMAGE}\n  # memory: 8g           # Apple VM RAM (default 8g; ADR-0026)\n  # cpus: 4              # Apple VM CPUs (default 4)\n"
+        )
     } else {
         String::new()
     }
@@ -796,6 +798,8 @@ mod tests {
         let yml = render_config_yml(&r);
         assert!(yml.contains("backend: apple"), "{yml}");
         assert!(yml.contains(&format!("image: {APPLE_DEFAULT_IMAGE}")), "{yml}");
+        assert!(yml.contains("# memory: 8g"), "{yml}");
+        assert!(yml.contains("# cpus: 4"), "{yml}");
         assert!(!yml.contains("tools:\n"), "{yml}");
     }
 

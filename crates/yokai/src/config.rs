@@ -76,7 +76,14 @@ impl SandboxBackend {
 /// Default OCI image for the Apple Container sandbox backend (ADR-0024).
 pub const APPLE_DEFAULT_IMAGE: &str = "node:22-bookworm";
 
-/// Resolved sandbox settings (ADR-0020 / ADR-0021 / ADR-0024). `enabled` defaults off;
+/// Default VM RAM for Apple Container creates (ADR-0026). Apple's CLI default is
+/// 1 GiB — too tight for yokai + agent + gate; we raise it unless overridden.
+pub const APPLE_DEFAULT_MEMORY: &str = "8g";
+
+/// Default VM CPUs for Apple Container creates (ADR-0026). Matches Apple's CLI default.
+pub const APPLE_DEFAULT_CPUS: u32 = 4;
+
+/// Resolved sandbox settings (ADR-0020 / ADR-0021 / ADR-0024 / ADR-0026). `enabled` defaults off;
 /// `name` is derived from the repo basename when unset in the file. `tools` are
 /// always-pinned toolchain entries (`rust@stable`) — Docker backend only.
 #[derive(Debug, Clone, Default)]
@@ -88,6 +95,12 @@ pub struct SandboxConfig {
     pub name: Option<String>,
     /// OCI image for Apple backend; resolved to [`APPLE_DEFAULT_IMAGE`] when unset.
     pub image: Option<String>,
+    /// Apple VM memory for `container run --memory` (e.g. `8g`). Docker ignores.
+    /// Resolved via [`Self::resolved_memory`].
+    pub memory: Option<String>,
+    /// Apple VM CPUs for `container run --cpus`. Docker ignores.
+    /// Resolved via [`Self::resolved_cpus`].
+    pub cpus: Option<u32>,
     /// Declared toolchains to ensure inside the sandbox (ADR-0021). Docker only.
     pub tools: Vec<crate::toolchain::ToolPin>,
 }
@@ -101,7 +114,21 @@ impl SandboxConfig {
             .unwrap_or(APPLE_DEFAULT_IMAGE)
     }
 
-    /// Fail closed when Apple is asked to honor Docker-only toolchain kits.
+    /// Resolved Apple VM memory string for `container run --memory`.
+    pub fn resolved_memory(&self) -> &str {
+        self.memory
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(APPLE_DEFAULT_MEMORY)
+    }
+
+    /// Resolved Apple VM CPU count for `container run --cpus`.
+    pub fn resolved_cpus(&self) -> u32 {
+        self.cpus.unwrap_or(APPLE_DEFAULT_CPUS).max(1)
+    }
+
+    /// Fail closed when Apple is asked to honor Docker-only toolchain kits, or when
+    /// Apple memory/cpus are malformed (ADR-0026).
     pub fn validate(&self) -> Result<()> {
         if self.backend == SandboxBackend::Apple && !self.tools.is_empty() {
             anyhow::bail!(
@@ -110,8 +137,49 @@ impl SandboxConfig {
                  Clear tools, use .mugen/sandbox-setup.sh, or set backend: docker"
             );
         }
+        if self.backend == SandboxBackend::Apple {
+            let mem = self.resolved_memory();
+            parse_memory_bytes(mem).with_context(|| {
+                format!(
+                    "sandbox.memory `{mem}` is not a valid Apple Container size \
+                     (examples: 8g, 8192m, 4gb)"
+                )
+            })?;
+            if self.cpus == Some(0) {
+                anyhow::bail!("sandbox.cpus must be >= 1");
+            }
+        }
         Ok(())
     }
+}
+
+/// Parse an Apple/`container` memory string (`8g`, `8192m`, `2048mb`, …) into bytes.
+pub fn parse_memory_bytes(s: &str) -> Result<u64> {
+    let s = s.trim();
+    if s.is_empty() {
+        anyhow::bail!("empty memory size");
+    }
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == 0 {
+        anyhow::bail!("memory size must start with a number");
+    }
+    let n: u64 = s[..i]
+        .parse()
+        .with_context(|| format!("memory size number `{}`", &s[..i]))?;
+    let unit = s[i..].trim().to_ascii_lowercase();
+    let mult = match unit.as_str() {
+        "" | "b" => 1u64,
+        "k" | "kb" => 1024,
+        "m" | "mb" => 1024 * 1024,
+        "g" | "gb" => 1024 * 1024 * 1024,
+        other => anyhow::bail!("unknown memory unit `{other}` (use b/k/m/g or kb/mb/gb)"),
+    };
+    n.checked_mul(mult)
+        .ok_or_else(|| anyhow::anyhow!("memory size overflows u64"))
 }
 
 /// The Sentinel's four pastel hours — yoru / yoi / asa / hiru (ADR-0023).
@@ -266,7 +334,7 @@ pub struct ProjectConfig {
     pub sandbox: Option<SandboxFileConfig>,
 }
 
-/// The `sandbox:` block in `config.yml` (ADR-0020 / ADR-0021 / ADR-0024).
+/// The `sandbox:` block in `config.yml` (ADR-0020 / ADR-0021 / ADR-0024 / ADR-0026).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SandboxFileConfig {
@@ -275,6 +343,10 @@ pub struct SandboxFileConfig {
     pub name: Option<String>,
     /// OCI image for `backend: apple` (default `node:22-bookworm`).
     pub image: Option<String>,
+    /// Apple VM memory for `container run --memory` (default `8g`). Docker ignores.
+    pub memory: Option<String>,
+    /// Apple VM CPUs for `container run --cpus` (default 4). Docker ignores.
+    pub cpus: Option<u32>,
     /// Always-pinned `@` strings, e.g. `rust@stable`, `node@22`. Docker backend only.
     pub tools: Option<Vec<String>>,
 }
@@ -383,6 +455,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let tools = crate::toolchain::parse_tool_pins(sf.tools.as_deref().unwrap_or(&[]))?;
     let backend = sf.backend.unwrap_or_default();
     let image = sf.image.filter(|s| !s.is_empty());
+    let memory = sf.memory.filter(|s| !s.is_empty());
     let sandbox = SandboxConfig {
         enabled: sf.enabled.unwrap_or(false),
         backend,
@@ -392,6 +465,8 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         } else {
             image
         },
+        memory,
+        cpus: sf.cpus,
         tools,
     };
     sandbox.validate()?;
@@ -556,6 +631,8 @@ mod tests {
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert_eq!(cfg.sandbox.backend, SandboxBackend::Apple);
         assert_eq!(cfg.sandbox.resolved_image(), APPLE_DEFAULT_IMAGE);
+        assert_eq!(cfg.sandbox.resolved_memory(), APPLE_DEFAULT_MEMORY);
+        assert_eq!(cfg.sandbox.resolved_cpus(), APPLE_DEFAULT_CPUS);
 
         std::fs::write(
             dir.path().join("config.yml"),
@@ -563,6 +640,47 @@ mod tests {
         )
         .unwrap();
         assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
+    }
+
+    #[test]
+    fn sandbox_apple_memory_and_cpus_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  memory: 16g\n  cpus: 6\n",
+        )
+        .unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.sandbox.resolved_memory(), "16g");
+        assert_eq!(cfg.sandbox.resolved_cpus(), 6);
+    }
+
+    #[test]
+    fn sandbox_apple_rejects_bad_memory_and_zero_cpus() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  memory: lots\n",
+        )
+        .unwrap();
+        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
+
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  cpus: 0\n",
+        )
+        .unwrap();
+        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
+    }
+
+    #[test]
+    fn parse_memory_bytes_accepts_common_units() {
+        assert_eq!(parse_memory_bytes("8g").unwrap(), 8 * 1024 * 1024 * 1024);
+        assert_eq!(parse_memory_bytes("8192m").unwrap(), 8192 * 1024 * 1024);
+        assert_eq!(parse_memory_bytes("2048mb").unwrap(), 2048 * 1024 * 1024);
+        assert_eq!(parse_memory_bytes("1gb").unwrap(), 1024 * 1024 * 1024);
+        assert!(parse_memory_bytes("").is_err());
+        assert!(parse_memory_bytes("xg").is_err());
     }
 
     #[test]

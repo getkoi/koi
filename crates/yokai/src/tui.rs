@@ -66,13 +66,57 @@ use tachyonfx::{fx, CellFilter, Duration as FxDuration, Effect, Interpolation};
 use tokio::sync::mpsc::{unbounded_channel, Receiver, UnboundedSender};
 use tokio::time::MissedTickBehavior;
 
-const LOG_CAP: usize = 1000;
-/// In-memory sessions ring — disk keeps the full append-only log.
-const SESSION_CAP: usize = 500;
+/// Soft ceiling on agent-stream entries within the current phase (ADR-0025).
+const LOG_LINE_CAP: usize = 300;
+/// Hard budget on retained agent-stream text bytes within the current phase (ADR-0025).
+const LOG_BYTE_BUDGET: usize = 256 * 1024;
+/// Cap on in-flight `cur` / `cur_thought` before a newline flushes them (ADR-0025).
+const CUR_BYTE_CAP: usize = 64 * 1024;
+/// In-memory sessions ring — disk keeps the full append-only log (ADR-0025).
+const SESSION_CAP: usize = 80;
 
 /// How long The Kitsune title card holds before dissolving into the cockpit.
 /// Long enough to register the guardian, short enough not to tax a tool run often.
 const SPLASH_MS: u64 = 2100;
+
+/// Append `chunk` into `buf`, hard-capping at `cap` bytes with a trailing `…`
+/// so a newline-free dump cannot bypass the stream ring (ADR-0025).
+fn append_capped(buf: &mut String, chunk: &str, cap: usize) {
+    if chunk.is_empty() || cap == 0 {
+        return;
+    }
+    // Already truncated to the cap — ignore further chunks until a flush.
+    if buf.ends_with('…') && buf.len() >= cap {
+        return;
+    }
+    let room = cap.saturating_sub(buf.len());
+    if chunk.len() <= room {
+        buf.push_str(chunk);
+        return;
+    }
+    // Leave room for the ellipsis marker when we must truncate.
+    let ellipsis = '…';
+    let ellipsis_len = ellipsis.len_utf8();
+    let budget = cap.saturating_sub(ellipsis_len);
+    if buf.len() > budget {
+        // Truncate existing buffer to make room for …
+        while !buf.is_empty() && buf.len() > budget {
+            buf.pop();
+        }
+        // Ensure we land on a char boundary (pop already does).
+        if !buf.ends_with(ellipsis) {
+            buf.push(ellipsis);
+        }
+        return;
+    }
+    let take = budget.saturating_sub(buf.len());
+    let mut end = take.min(chunk.len());
+    while end > 0 && !chunk.is_char_boundary(end) {
+        end -= 1;
+    }
+    buf.push_str(&chunk[..end]);
+    buf.push(ellipsis);
+}
 
 /// Animation / coalesce frame budget (~30 FPS). Draws are skipped when settled and
 /// idle; when animating or streaming, redraws are capped to this period (ADR-0008).
@@ -429,6 +473,34 @@ enum Entry {
     System(String),
 }
 
+impl Entry {
+    /// Bytes counted toward [`LOG_BYTE_BUDGET`] — string payloads only.
+    fn retained_bytes(&self) -> usize {
+        match self {
+            Entry::Phase { id, title } => id.len() + title.len(),
+            Entry::Act(_) => 0,
+            Entry::Iter { .. } => 0,
+            Entry::Agent(s)
+            | Entry::Thought(s)
+            | Entry::Tool(s)
+            | Entry::File(s)
+            | Entry::Model(s)
+            | Entry::Notice(s)
+            | Entry::Raw(s)
+            | Entry::Driver(s)
+            | Entry::Halt(s)
+            | Entry::System(s) => s.len(),
+            Entry::Sensor { name, .. } => name.len(),
+            Entry::Judge { .. } => 0,
+            Entry::Verified { id, .. } => id.len(),
+        }
+    }
+
+    fn is_budget_notice(&self) -> bool {
+        matches!(self, Entry::Driver(m) if m.contains("memory budget"))
+    }
+}
+
 /// Which layout rect a transient effect plays over — resolved fresh each frame, so
 /// effects stay correct across a terminal resize.
 #[derive(Clone, Copy)]
@@ -510,6 +582,11 @@ struct UiState {
     /// `SessionRecorded`. The sessions view groups these under their phase (ADR-0009).
     sessions: Vec<SessionRecord>,
     log: VecDeque<Entry>,
+    /// Sum of [`Entry::retained_bytes`] in `log` — kept in sync by [`Self::push`] /
+    /// [`Self::clear_agent_stream`] for O(1) byte-budget eviction (ADR-0025).
+    log_bytes: usize,
+    /// Once per phase: we already told the watcher that older stream lines were dropped.
+    stream_budget_notified: bool,
     status: String,
     running: Option<String>,
     /// The model the running (or last) phase reported; shown in the header.
@@ -598,6 +675,8 @@ impl UiState {
             ledger: Vec::new(),
             sessions: Vec::new(),
             log: VecDeque::new(),
+            log_bytes: 0,
+            stream_budget_notified: false,
             status: "starting…".to_string(),
             running: None,
             model: None,
@@ -727,17 +806,83 @@ impl UiState {
         }
     }
 
+    /// Wipe the live agent stream for a new phase — disk audit stays the archive (ADR-0025).
+    fn clear_agent_stream(&mut self) {
+        self.log.clear();
+        self.log_bytes = 0;
+        self.cur.clear();
+        self.cur_thought.clear();
+        self.stream_cache = None;
+        self.stream_dirty = true;
+        self.stream_budget_notified = false;
+        self.stream_scroll = 0;
+        self.stream_follow = true;
+    }
+
     fn push(&mut self, e: Entry) {
+        let bytes = e.retained_bytes();
         self.log.push_back(e);
-        while self.log.len() > LOG_CAP {
-            self.log.pop_front();
+        self.log_bytes += bytes;
+        let mut evicted = false;
+        while self.log.len() > LOG_LINE_CAP || self.log_bytes > LOG_BYTE_BUDGET {
+            if !self.evict_oldest() {
+                break;
+            }
+            evicted = true;
+        }
+        if evicted && !self.stream_budget_notified {
+            self.stream_budget_notified = true;
+            self.pin_budget_notice();
         }
         self.stream_dirty = true;
     }
 
+    /// Drop the oldest stream entry, keeping a pinned budget-notice at the front
+    /// when one is already showing so later eviction does not erase it.
+    fn evict_oldest(&mut self) -> bool {
+        if self.log.is_empty() {
+            return false;
+        }
+        let notice_front = self
+            .log
+            .front()
+            .is_some_and(Entry::is_budget_notice);
+        if notice_front && self.log.len() >= 2 {
+            let notice = self.log.pop_front().expect("notice");
+            let old = self.log.pop_front().expect("second");
+            self.log_bytes = self.log_bytes.saturating_sub(old.retained_bytes());
+            self.log.push_front(notice);
+            return true;
+        }
+        if let Some(old) = self.log.pop_front() {
+            self.log_bytes = self.log_bytes.saturating_sub(old.retained_bytes());
+            true
+        } else {
+            false
+        }
+    }
+
+    fn pin_budget_notice(&mut self) {
+        if self.log.front().is_some_and(Entry::is_budget_notice) {
+            return;
+        }
+        let notice = Entry::Driver("… earlier stream dropped (memory budget)".into());
+        let nb = notice.retained_bytes();
+        while !self.log.is_empty()
+            && (self.log.len() >= LOG_LINE_CAP || self.log_bytes + nb > LOG_BYTE_BUDGET)
+        {
+            // Evict under the notice we are about to pin (no notice yet).
+            if let Some(old) = self.log.pop_front() {
+                self.log_bytes = self.log_bytes.saturating_sub(old.retained_bytes());
+            }
+        }
+        self.log.push_front(notice);
+        self.log_bytes += nb;
+    }
+
     /// Append streamed agent text, flushing complete lines into the stream.
     fn accumulate(&mut self, t: &str) {
-        self.cur.push_str(t);
+        append_capped(&mut self.cur, t, CUR_BYTE_CAP);
         while let Some(i) = self.cur.find('\n') {
             let line = self.cur[..i].trim_end().to_string();
             self.cur.replace_range(..=i, "");
@@ -756,7 +901,7 @@ impl UiState {
     /// Append streamed reasoning, flushing complete lines as thoughts. Blank lines
     /// are dropped so a thought block reads as quiet prose, not lone glyphs.
     fn accumulate_thought(&mut self, t: &str) {
-        self.cur_thought.push_str(t);
+        append_capped(&mut self.cur_thought, t, CUR_BYTE_CAP);
         while let Some(i) = self.cur_thought.find('\n') {
             let line = self.cur_thought[..i].trim_end().to_string();
             self.cur_thought.replace_range(..=i, "");
@@ -1230,6 +1375,8 @@ impl UiState {
                 self.ctx_seen = false;
                 self.ctx_shown = 0.0;
                 self.ctx_declared = known;
+                // Phase-scoped agent stream — prior phase chatter leaves RAM (ADR-0025).
+                self.clear_agent_stream();
                 self.refresh_phases();
                 self.start_pulse();
                 self.dissolve();
@@ -4163,5 +4310,86 @@ mod tests {
                 "cockpit chrome {chrome:?} must not show during the intro\n{text}"
             );
         }
+    }
+
+    #[test]
+    fn phase_start_wipes_prior_agent_stream() {
+        let mut s = UiState::new(test_cfg());
+        s.push(Entry::Agent("old chatter".into()));
+        s.cur = "partial".into();
+        s.cur_thought = "thinking".into();
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "next".into(),
+        });
+        assert!(
+            s.log
+                .iter()
+                .all(|e| !matches!(e, Entry::Agent(t) if t == "old chatter")),
+            "prior phase agent lines must leave RAM"
+        );
+        assert!(s.cur.is_empty() && s.cur_thought.is_empty());
+        assert!(
+            matches!(s.log.front(), Some(Entry::Phase { id, .. }) if id == "P1"),
+            "new phase banner is the stream start"
+        );
+        assert_eq!(s.log_bytes, s.log.iter().map(Entry::retained_bytes).sum::<usize>());
+    }
+
+    #[test]
+    fn stream_evicts_by_line_ceiling() {
+        let mut s = UiState::new(test_cfg());
+        for i in 0..(LOG_LINE_CAP + 50) {
+            s.push(Entry::Agent(format!("l{i}")));
+        }
+        assert!(s.log.len() <= LOG_LINE_CAP);
+        assert!(s.stream_budget_notified);
+        assert!(
+            s.log.iter().any(|e| matches!(
+                e,
+                Entry::Driver(m) if m.contains("memory budget")
+            )),
+            "first eviction notifies once"
+        );
+        assert_eq!(s.log_bytes, s.log.iter().map(Entry::retained_bytes).sum::<usize>());
+    }
+
+    #[test]
+    fn stream_evicts_by_byte_budget() {
+        let mut s = UiState::new(test_cfg());
+        // A few oversized lines exceed the byte budget without hitting the line ceiling.
+        let fat = "x".repeat(100 * 1024);
+        for _ in 0..4 {
+            s.push(Entry::Agent(fat.clone()));
+        }
+        assert!(s.log_bytes <= LOG_BYTE_BUDGET);
+        assert!(s.log.len() < 4, "oldest fat lines must have been dropped");
+        assert_eq!(s.log_bytes, s.log.iter().map(Entry::retained_bytes).sum::<usize>());
+    }
+
+    #[test]
+    fn in_flight_cur_truncates_without_newline() {
+        let mut s = UiState::new(test_cfg());
+        let big = "y".repeat(CUR_BYTE_CAP + 4096);
+        s.accumulate(&big);
+        assert!(s.cur.len() <= CUR_BYTE_CAP);
+        assert!(s.cur.ends_with('…'));
+        assert!(s.log.is_empty(), "no newline ⇒ nothing flushed to the ring");
+        // Further chunks are ignored once truncated.
+        s.accumulate("more");
+        assert!(s.cur.ends_with('…'));
+        assert!(s.cur.len() <= CUR_BYTE_CAP);
+    }
+
+    #[test]
+    fn sessions_ring_respects_cap() {
+        let mut s = UiState::new(test_cfg());
+        for i in 0..(SESSION_CAP + 20) {
+            let mut rec = sess(&format!("P{i}"), None, None, None, None, None);
+            rec.session_id = Some(format!("s{i}"));
+            s.push_session(rec);
+        }
+        assert_eq!(s.sessions.len(), SESSION_CAP);
+        assert_eq!(s.sessions[0].session_id.as_deref(), Some("s20"));
     }
 }

@@ -50,8 +50,14 @@ The ACP session a turn runs in — opened by `session/new`, identified by a `ses
 session is **1:1 with a turn**: every turn opens a fresh session and none are resumed, so a phase under the
 tengu flow spawns one session per act and per Build iteration (coder + judge), and an oni phase spawns
 one session per act (Plan + Implement). The **session log** (`sessions.jsonl`) and the TUI's sessions view key off it; the run
-ledger stays per-phase (ADR-0009).
+ledger stays per-phase (ADR-0009). The cockpit **agent stream** is separate — live, bounded, not the session log (ADR-0025).
 _Avoid_: turn (the unit of work the session hosts — 1:1 here, but a distinct concept), run
+
+**Agent stream**:
+The live attributed lines in the cockpit body (agent prose, thoughts, tools, banners) for the *current*
+phase. A monitor with bounded retention — wiped on each new phase, byte-budgeted within it — not an
+archive; durable turn history is the **session log** on disk (ADR-0025).
+_Avoid_: session log, log, scrollback, transcript, history
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
@@ -198,10 +204,11 @@ A single normalized update streamed from a connector during a turn — the agent
 (a **thought**), a tool call, a file edit, a context-window **usage** update (tokens-in-context vs. the
 model's window size), or the model's **declared** context window (its size read from the model's config
 metadata at session open, for agents that stream no live usage) — mapped from the agent's raw output so the
-TUI stays agent-agnostic. Message text and thoughts stream as raw chunks a consumer coalesces into lines; the
-window updates are side-band telemetry that drive the context gauge and never enter the line stream.
-Channels are **bounded** (tori's `ProgressEmitter`): under backpressure, text coalesces and notices may drop —
-the ACP handler never blocks on a full queue.
+TUI stays agent-agnostic. Message text and thoughts stream as raw chunks a consumer coalesces into the
+**agent stream**; the window updates are side-band telemetry that drive the context gauge and never enter
+that line stream. Channels and coalesced pending buffers are **bounded** (tori's `ProgressEmitter`): under
+backpressure, text coalesces within a cap and notices may drop — the ACP handler never blocks on a full
+queue (ADR-0025).
 _Avoid_: message, notification, token
 
 **Stall**:
@@ -263,6 +270,9 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   shows, grouped under their phase (ADR-0009). Say "turn" for the work, "session" for the ACP identity the
   view and logs record. The `[w]` key cycles three body views: Cockpit → Sessions → Deliverable
   (ADR-0019).
+- **"Agent stream" vs "session log"** — the **agent stream** is the ephemeral cockpit pane (current phase,
+  bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
+  scrollback (ADR-0025).
 - **"Deliverable" vs live edits** — a **deliverable** is the post-verify commit range on disk; live
   `FileEdit` progress events are path-only breadcrumbs during a turn, not a deliverable.
 - **"Recovery" vs "Stall"** — a **stall** is a *blind* liveness re-run when a phase makes no progress across
