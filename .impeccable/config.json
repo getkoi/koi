@@ -1,0 +1,28 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [
+      "site/src/layouts/Base.astro"
+    ],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "reason": "User confirmed Geist is intentional",
+        "createdAt": "2026-07-13T21:21:03.352Z"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "reason": "User confirmed Geist Mono is intentional",
+        "createdAt": "2026-07-13T21:21:03.424Z"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist pixel square",
+        "reason": "User confirmed Geist Pixel Square is intentional",
+        "createdAt": "2026-07-13T21:21:03.493Z"
+      }
+    ]
+  }
+}
