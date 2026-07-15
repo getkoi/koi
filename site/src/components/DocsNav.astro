@@ -1,11 +1,19 @@
 ---
-import { DOCS, type DocSlug } from "../docs/registry";
+import { docsByGroup, type DocSlug } from "../docs/registry";
 
 interface Props {
   current?: DocSlug | "home";
 }
 
 const { current = "home" } = Astro.props;
+const primary = docsByGroup("primary");
+const tutorials = docsByGroup("tutorials");
+
+const currentLabel =
+  current === "home"
+    ? "Overview"
+    : ([...primary, ...tutorials].find((d) => d.slug === current)?.navLabel ??
+      "Docs");
 ---
 
 <nav class="docs-nav docs-nav-desktop" aria-label="Documentation">
@@ -15,7 +23,19 @@ const { current = "home" } = Astro.props;
       <a href="/docs" aria-current={current === "home" ? "page" : undefined}>Overview</a>
     </li>
     {
-      DOCS.map((d) => (
+      primary.map((d) => (
+        <li>
+          <a href={`/docs/${d.slug}`} aria-current={current === d.slug ? "page" : undefined}>
+            {d.navLabel}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+  <p class="docs-nav-label docs-nav-label-sub">Tutorials</p>
+  <ul>
+    {
+      tutorials.map((d) => (
         <li>
           <a href={`/docs/${d.slug}`} aria-current={current === d.slug ? "page" : undefined}>
             {d.navLabel}
@@ -27,22 +47,31 @@ const { current = "home" } = Astro.props;
 </nav>
 
 <details class="docs-nav-mobile">
-  <summary>
-    {
-      current === "home"
-        ? "Overview"
-        : (DOCS.find((d) => d.slug === current)?.navLabel ?? "Docs")
-    }
-    {" · menu"}
-  </summary>
+  <summary>{currentLabel}{" · menu"}</summary>
   <div class="docs-nav-inner">
     <nav class="docs-nav" aria-label="Documentation">
+      <p class="docs-nav-label">Docs</p>
       <ul>
         <li>
           <a href="/docs" aria-current={current === "home" ? "page" : undefined}>Overview</a>
         </li>
         {
-          DOCS.map((d) => (
+          primary.map((d) => (
+            <li>
+              <a
+                href={`/docs/${d.slug}`}
+                aria-current={current === d.slug ? "page" : undefined}
+              >
+                {d.navLabel}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="docs-nav-label docs-nav-label-sub">Tutorials</p>
+      <ul>
+        {
+          tutorials.map((d) => (
             <li>
               <a
                 href={`/docs/${d.slug}`}

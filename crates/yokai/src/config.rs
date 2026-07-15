@@ -14,6 +14,9 @@ pub const DEFAULT_WORKING_FOLDER: &str = ".mugen/run";
 /// Optional once-per-sandbox setup hook in the project home.
 pub const SETUP_SCRIPT_NAME: &str = "sandbox-setup.sh";
 
+/// Durable project-home Dockerfile that builds the sandbox OCI image (ADR-0028).
+pub const SANDBOX_DOCKERFILE_NAME: &str = "Dockerfile.sandbox";
+
 /// Derive the project home from a working-folder path.
 ///
 /// `.mugen/run` → `.mugen`. A legacy flat `.mugen` working folder is its own project home.
@@ -276,6 +279,11 @@ impl RunConfig {
     /// Optional once-per-sandbox setup hook in the project home.
     pub fn sandbox_setup_script(&self) -> PathBuf {
         self.project_home().join(SETUP_SCRIPT_NAME)
+    }
+
+    /// Durable Dockerfile recipe for the sandbox image (ADR-0028).
+    pub fn sandbox_dockerfile(&self) -> PathBuf {
+        self.project_home().join(SANDBOX_DOCKERFILE_NAME)
     }
 
     pub fn ledger_path(&self) -> PathBuf {

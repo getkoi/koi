@@ -274,6 +274,23 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         if setup.is_file() {
             checks.push(Check::ok("sandbox setup", setup.display().to_string()));
         }
+
+        let dockerfile = cfg.sandbox_dockerfile();
+        if dockerfile.is_file() {
+            checks.push(Check::ok(
+                "sandbox Dockerfile",
+                dockerfile.display().to_string(),
+            ));
+        } else {
+            checks.push(Check::warn(
+                "sandbox Dockerfile",
+                format!(
+                    "{} missing — `mugen init` scaffolds it; build your agent into an image \
+                     (ADR-0028) or ensure `image:` already includes the agent CLI",
+                    dockerfile.display()
+                ),
+            ));
+        }
     }
 
     checks

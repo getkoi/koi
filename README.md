@@ -176,6 +176,9 @@ Post-install, from your repo root (where `.mugen/` lives): `mugen init`, then
 `/junji begin`, then `yokai` — it defaults the working folder to `./.mugen` and the
 repo to `.`. Developing locally? `cargo run -p mugen --` / `cargo run -p yokai --`.
 
+Step-by-step walkthroughs (greenfield, existing repos, Apple / Docker sandboxes):
+[`docs/tutorials/`](./docs/tutorials/README.md).
+
 For the method skill (separate from the CLI):
 
 ```bash

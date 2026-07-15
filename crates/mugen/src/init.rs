@@ -20,7 +20,7 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use yokai::config::{
     self, load_sandbox, project_home_of, sandbox_config_path, Flow, PermissionChoice,
-    SandboxBackend,
+    SandboxBackend, SANDBOX_DOCKERFILE_NAME,
 };
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
@@ -190,15 +190,22 @@ pub async fn run(opts: InitOptions) -> Result<()> {
             }
         }
     } else {
-        defaults
+        let mut r = defaults;
+        // Non-interactive: if sandbox is on but image unset, use the suggested local tag.
+        if r.sandbox_enabled && r.sandbox_image.trim().is_empty() {
+            r.sandbox_image = suggested_sandbox_image_tag(&opts.repo);
+        }
+        r
     };
 
     validate_sandbox(&resolved)?;
     write_config(&working_folder, &resolved)?;
+    let wrote_dockerfile =
+        write_sandbox_dockerfile_if_absent(&project_home, &resolved, &opts.repo)?;
     write_context_stub_if_absent(&working_folder)?;
     let wrote_gitignore = ensure_gitignore(&opts.repo)?;
 
-    report(&working_folder, &resolved);
+    report(&working_folder, &resolved, wrote_dockerfile, &opts.repo);
     if wrote_gitignore {
         println!(
             "  wrote {} (ignore coding-agent / tool droppings)",
@@ -362,7 +369,7 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
                 SandboxBackend::Docker
             }
         };
-        let image = prompt_sandbox_image(d)?;
+        let image = prompt_sandbox_image(d, repo)?;
         (backend, image)
     } else {
         (SandboxBackend::Docker, String::new())
@@ -414,18 +421,78 @@ async fn wizard(d: &Resolved, repo: &Path) -> Result<Resolved> {
 }
 
 /// Ask for the repo-owned OCI image when sandbox is enabled (both backends).
-fn prompt_sandbox_image(d: &Resolved) -> Result<String> {
-    let v = Text::new("Sandbox OCI image — repo-owned template for the VM?")
-        .with_initial_value(&d.sandbox_image)
-        .with_help_message(
-            "e.g. node:22-bookworm — required when sandbox is enabled (ADR-0027); bake the agent in",
-        )
+fn prompt_sandbox_image(d: &Resolved, repo: &Path) -> Result<String> {
+    let suggested = if d.sandbox_image.trim().is_empty() {
+        suggested_sandbox_image_tag(repo)
+    } else {
+        d.sandbox_image.clone()
+    };
+    let build_cmd = sandbox_build_command(d.sandbox_backend, &suggested);
+    let v = Text::new("Sandbox OCI image — tag built from .mugen/Dockerfile.sandbox?")
+        .with_initial_value(&suggested)
+        .with_help_message(&build_cmd)
         .prompt()?;
     let v = v.trim().to_string();
     if v.is_empty() {
         bail!("sandbox enabled requires an OCI image");
     }
+    if is_agentless_stock_image(&v) {
+        eprintln!(
+            "  {DIM}warning{RESET}: `{v}` is a stock base without a coding agent — \
+             build `.mugen/{SANDBOX_DOCKERFILE_NAME}` (agent baked in) or preflight will fail"
+        );
+    }
     Ok(v)
+}
+
+/// One-liner to build `.mugen/Dockerfile.sandbox` for the chosen backend.
+fn sandbox_build_command(backend: SandboxBackend, tag: &str) -> String {
+    match backend {
+        SandboxBackend::Apple => format!(
+            "container build -f .mugen/{SANDBOX_DOCKERFILE_NAME} -t {tag} .  (Apple — no Docker Desktop)"
+        ),
+        SandboxBackend::Docker => format!(
+            "docker build -f .mugen/{SANDBOX_DOCKERFILE_NAME} -t {tag} .  (needs Docker daemon)"
+        ),
+    }
+}
+
+/// Local image tag suggestion: `mugen-<repo-basename>-sandbox`.
+fn suggested_sandbox_image_tag(repo: &Path) -> String {
+    let base = repo
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("project");
+    let sanitized: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '.' {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!("mugen-{sanitized}-sandbox")
+}
+
+/// Stock bases that do not include a coding agent CLI (ADR-0028 footgun list).
+fn is_agentless_stock_image(image: &str) -> bool {
+    let lower = image.to_ascii_lowercase();
+    let name = lower.split('/').next_back().unwrap_or(&lower);
+    matches!(
+        name,
+        "node:22-bookworm"
+            | "node:22"
+            | "node:20-bookworm"
+            | "node:20"
+            | "ubuntu:24.04"
+            | "ubuntu:22.04"
+            | "debian:bookworm"
+            | "debian:12"
+    ) || name.starts_with("node:")
+        || name.starts_with("ubuntu:")
+        || name.starts_with("debian:")
 }
 
 /// Ask for the model. When the agent can be reached, list its real models and let the
@@ -587,17 +654,18 @@ permission: {perm}          # approve-all | approve-reads | deny-all
 
 fn render_sandbox_yml(r: &Resolved) -> String {
     if !r.sandbox_enabled {
-        return "# .mugen/sandbox.yml — durable sandbox declaration (ADR-0027).
+        return "# .mugen/sandbox.yml — durable sandbox declaration (ADR-0027 / ADR-0028).
 # Written by `mugen init`; read by `yokai` / `mugen doctor`.
-# When enabled, bare `yokai` launches into a Linux VM from the repo-owned OCI image.
-# Use `yokai --host` to force the local supervisor.
+# When enabled, bare `yokai` launches into a Linux VM from the image built via
+# .mugen/Dockerfile.sandbox. Use `yokai --host` to force the local supervisor.
 
 enabled: false
 # backend: docker          # docker | apple
 # name: yokai-myproj       # optional — default yokai-<repo-basename>
-# image: node:22-bookworm  # required when enabled — repo-owned OCI image
+# image: mugen-myproj-sandbox  # required when enabled — build .mugen/Dockerfile.sandbox
 # memory: 8g               # Apple VM RAM only (default 8g; ADR-0026)
 # cpus: 4                  # Apple VM CPUs only (default 4)
+# After rebuilding the image, recreate the named sandbox (ADR-0028).
 "
         .into();
     }
@@ -609,9 +677,10 @@ enabled: false
     };
 
     format!(
-        "# .mugen/sandbox.yml — durable sandbox declaration (ADR-0027).
+        "# .mugen/sandbox.yml — durable sandbox declaration (ADR-0027 / ADR-0028).
 # Written by `mugen init`; read by `yokai` / `mugen doctor`.
-# When enabled, bare `yokai` launches into a Linux VM from the repo-owned OCI image.
+# Build the image from .mugen/Dockerfile.sandbox, then set `image:` to that tag.
+# After rebuilding the image, recreate the named sandbox.
 # Use `yokai --host` to force the local supervisor.
 
 enabled: true
@@ -691,7 +760,89 @@ fn ensure_gitignore(repo: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn report(working_folder: &Path, r: &Resolved) {
+/// Write `.mugen/Dockerfile.sandbox` once when sandbox is enabled (ADR-0028).
+/// Never overwrites a hand-maintained file. Returns whether it wrote.
+fn write_sandbox_dockerfile_if_absent(
+    project_home: &Path,
+    r: &Resolved,
+    repo: &Path,
+) -> Result<bool> {
+    if !r.sandbox_enabled {
+        return Ok(false);
+    }
+    let path = project_home.join(SANDBOX_DOCKERFILE_NAME);
+    if path.is_file() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(project_home)
+        .with_context(|| format!("creating {}", project_home.display()))?;
+    let tag = if r.sandbox_image.trim().is_empty() {
+        suggested_sandbox_image_tag(repo)
+    } else {
+        r.sandbox_image.clone()
+    };
+    std::fs::write(&path, render_sandbox_dockerfile(r, &tag))
+        .with_context(|| format!("writing {}", path.display()))?;
+    Ok(true)
+}
+
+/// Agent-aware Dockerfile body for the project home (ADR-0028).
+fn render_sandbox_dockerfile(r: &Resolved, image_tag: &str) -> String {
+    let from = match r.sandbox_backend {
+        SandboxBackend::Docker => "docker/sandbox-templates:shell-docker",
+        SandboxBackend::Apple => "node:22-bookworm",
+    };
+    let agent_install = match r.agent.as_str() {
+        "opencode" => "# OpenCode CLI (tori drives `opencode acp`)\n\
+RUN npm install -g opencode-ai@latest \\\n\
+ && command -v opencode\n"
+            .to_string(),
+        "claude" => "# Claude ACP uses Node/npx; ensure node+npm+npx exist.\n\
+# Optional: RUN npm install -g @anthropic-ai/claude-code\n\
+RUN command -v node && command -v npm && command -v npx\n"
+            .to_string(),
+        "cursor" => "# Cursor Agent must be `cursor-agent` on PATH.\n\
+# Bake your vendor binary here, or use optional .mugen/sandbox-setup.sh.\n\
+RUN echo \"Install cursor-agent into this image before yokai preflight\" >&2 && false\n"
+            .to_string(),
+        other => {
+            format!("# Unknown agent `{other}` — install its CLI so preflight finds it on PATH.\n")
+        }
+    };
+    let user_footer = match r.sandbox_backend {
+        SandboxBackend::Docker => "USER agent\nWORKDIR /home/agent\n",
+        SandboxBackend::Apple => "WORKDIR /workspace\n",
+    };
+
+    format!(
+        "# .mugen/Dockerfile.sandbox — build the sandbox OCI image (ADR-0028).\n\
+# Scaffolded by `mugen init` for agent `{agent}` / backend `{backend}`.\n\
+# Edit freely; init will not overwrite this file.\n\
+#\n\
+#   {build_cmd}\n\
+#   # then ensure .mugen/sandbox.yml has: image: {tag}\n\
+# After rebuilding, recreate the named sandbox (sbx rm / container rm).\n\
+\n\
+FROM {from}\n\
+\n\
+USER root\n\
+RUN apt-get update -qq \\\n\
+ && apt-get install -y -qq curl ca-certificates git \\\n\
+ && rm -rf /var/lib/apt/lists/*\n\
+\n\
+{agent_install}\n\
+{user_footer}",
+        agent = r.agent,
+        backend = r.sandbox_backend.as_str(),
+        tag = image_tag,
+        build_cmd = sandbox_build_command(r.sandbox_backend, image_tag),
+        from = from,
+        agent_install = agent_install,
+        user_footer = user_footer,
+    )
+}
+
+fn report(working_folder: &Path, r: &Resolved, wrote_dockerfile: bool, repo: &Path) {
     let project_home = project_home_of(working_folder);
     let live = working_folder.join("WORKLOG.md").is_file();
     if live {
@@ -712,6 +863,21 @@ fn report(working_folder: &Path, r: &Resolved) {
         },
         sandbox_config_path(&project_home).display()
     );
+    if r.sandbox_enabled {
+        let df = project_home.join(SANDBOX_DOCKERFILE_NAME);
+        let tag = if r.sandbox_image.trim().is_empty() {
+            suggested_sandbox_image_tag(repo)
+        } else {
+            r.sandbox_image.clone()
+        };
+        if wrote_dockerfile {
+            println!("  wrote {}", df.display());
+        } else if df.is_file() {
+            println!("  kept  {} (already present)", df.display());
+        }
+        println!("  build: {}", sandbox_build_command(r.sandbox_backend, &tag));
+        println!("  note: after rebuilding the image, recreate the named sandbox before yokai");
+    }
     if !live {
         println!("  next: open this repo in Claude Code and run  /junji begin");
     }
@@ -834,6 +1000,67 @@ mod tests {
     }
 
     #[test]
+    fn render_sandbox_dockerfile_opencode_apple_installs_cli() {
+        let r = Resolved {
+            agent: "opencode".into(),
+            model: None,
+            effort: None,
+            flow: Flow::Oni,
+            permission: PermissionChoice::ApproveAll,
+            tengu_max_iters: 3,
+            tengu_judge: true,
+            sandbox_enabled: true,
+            sandbox_backend: SandboxBackend::Apple,
+            sandbox_image: "mugen-landing-sandbox".into(),
+        };
+        let df = render_sandbox_dockerfile(&r, "mugen-landing-sandbox");
+        assert!(df.contains("FROM node:22-bookworm"), "{df}");
+        assert!(df.contains("opencode-ai@latest"), "{df}");
+        assert!(df.contains("mugen-landing-sandbox"), "{df}");
+    }
+
+    #[test]
+    fn write_dockerfile_once_and_never_overwrite() {
+        let (repo, _run) = run_layout("df-once");
+        let home = repo.join(".mugen");
+        std::fs::create_dir_all(&home).unwrap();
+        let r = Resolved {
+            agent: "opencode".into(),
+            model: None,
+            effort: None,
+            flow: Flow::Tengu,
+            permission: PermissionChoice::ApproveAll,
+            tengu_max_iters: 3,
+            tengu_judge: true,
+            sandbox_enabled: true,
+            sandbox_backend: SandboxBackend::Apple,
+            sandbox_image: "mugen-df-once-sandbox".into(),
+        };
+        assert!(write_sandbox_dockerfile_if_absent(&home, &r, &repo).unwrap());
+        let path = home.join(SANDBOX_DOCKERFILE_NAME);
+        assert!(path.is_file());
+        std::fs::write(&path, "# hand-edited\n").unwrap();
+        assert!(!write_sandbox_dockerfile_if_absent(&home, &r, &repo).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# hand-edited\n");
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn suggested_tag_sanitizes_repo_basename() {
+        assert_eq!(
+            suggested_sandbox_image_tag(Path::new("/tmp/My Proj")),
+            "mugen-my-proj-sandbox"
+        );
+    }
+
+    #[test]
+    fn agentless_stock_images_detected() {
+        assert!(is_agentless_stock_image("node:22-bookworm"));
+        assert!(is_agentless_stock_image("ubuntu:24.04"));
+        assert!(!is_agentless_stock_image("mugen-landing-sandbox"));
+    }
+
+    #[test]
     fn render_sandbox_disabled_stub() {
         let r = Resolved {
             agent: "claude".into(),
@@ -849,7 +1076,8 @@ mod tests {
         };
         let yml = render_sandbox_yml(&r);
         assert!(yml.contains("enabled: false"), "{yml}");
-        assert!(yml.contains("# image: node:22-bookworm"), "{yml}");
+        assert!(yml.contains("# image: mugen-myproj-sandbox"), "{yml}");
+        assert!(yml.contains("Dockerfile.sandbox"), "{yml}");
     }
 
     #[tokio::test]
@@ -958,18 +1186,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn enabled_sandbox_without_image_fails() {
+    async fn enabled_sandbox_without_image_gets_suggested_tag() {
         let (repo, run_dir) = run_layout("sandbox-no-image");
         std::fs::create_dir_all(repo.join(".mugen")).unwrap();
         std::fs::write(
             repo.join(".mugen/sandbox.yml"),
-            "enabled: true\nbackend: docker\n",
+            "enabled: true\nbackend: apple\n",
         )
         .unwrap();
 
         let mut o = opts(run_dir.clone());
         o.repo = repo.clone();
-        assert!(super::run(o).await.is_err());
+        o.agent = Some("opencode".into());
+        super::run(o).await.unwrap();
+
+        let sandbox = std::fs::read_to_string(repo.join(".mugen/sandbox.yml")).unwrap();
+        assert!(
+            sandbox.contains("image: mugen-"),
+            "suggested local tag filled in: {sandbox}"
+        );
+        assert!(
+            sandbox.contains("-sandbox"),
+            "tag ends with -sandbox: {sandbox}"
+        );
+        let df = std::fs::read_to_string(repo.join(".mugen/Dockerfile.sandbox")).unwrap();
+        assert!(df.contains("opencode-ai@latest"), "{df}");
+        assert!(df.contains("FROM node:22-bookworm"), "{df}");
 
         let _ = std::fs::remove_dir_all(&repo);
     }

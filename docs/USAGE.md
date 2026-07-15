@@ -22,6 +22,10 @@ mugen doctor --probe         # 4. from your repo root (where .mugen/ lives), ver
 
 If `doctor --probe` ends in `✓ ready`, you're done — skip to [Running](#running).
 
+**Tutorials** (opencode, host-first projects, Apple / Docker sandboxes):
+[`docs/tutorials/`](tutorials/README.md) — start with the
+[mental model](tutorials/mental-model.md) or the [cheatsheet](tutorials/cheatsheet.md).
+
 ---
 
 ## Prerequisites
@@ -188,7 +192,8 @@ driver expects this shape:
 .mugen/                         # project home — survives consolidate (ADR-0004)
 ├── gate.sh                     # verification gate — exit 0 ⇒ phase passed (plan scaffolds once)
 ├── sandbox.yml                 # durable isolation: enabled, backend, image (required if enabled)
-├── sandbox-setup.sh?           # optional repo hook (runs once per sandbox)
+├── Dockerfile.sandbox?         # durable image recipe (init scaffolds when sandbox on; ADR-0028)
+├── sandbox-setup.sh?           # optional escape hatch (runs once per sandbox)
 └── run/                        # working folder — consolidate deletes ONLY this
     ├── WORKLOG.md              # ordered phase list with ⬜ 🟡 ✅ status + 🔒 gated markers (required)
     ├── HOW-WE-WORK.md          # the per-phase playbook the agent is told to read (strongly recommended)
@@ -298,19 +303,29 @@ primitive for a CI job or an external loop that drives one phase per invocation.
 With `enabled: true` in durable `.mugen/sandbox.yml` (written by `mugen init`), bare
 `yokai` is a **thin launcher** ([ADR-0020](../crates/yokai/docs/adr/0020-docker-sandbox-run-mode.md),
 [ADR-0024](../crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md),
-[ADR-0027](../crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md)):
-the **repository** owns the OCI image (coding agent + gate tools); mugen only ensures a
-named VM from that image, copies Linux harness binaries (`yokai` / `mugen`) into it,
-optionally runs `.mugen/sandbox-setup.sh` once, and execs the inner supervisor so the
-agent, git, and gate share one filesystem. There are no agent kits, no toolchain kits,
-and no `sandbox.tools` catalog — put everything the gate needs in your image.
+[ADR-0027](../crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md),
+[ADR-0028](../crates/yokai/docs/adr/0028-sandbox-dockerfile-scaffold.md)):
+the **repository** owns the OCI image (coding agent + gate tools baked in via
+`.mugen/Dockerfile.sandbox`); mugen only ensures a named VM from that image, copies
+Linux harness binaries (`yokai` / `mugen`) into it, optionally runs
+`.mugen/sandbox-setup.sh` once, and execs the inner supervisor. There are no agent
+kits and no published image catalog — a stock base like `node:22-bookworm` without
+the agent CLI will fail preflight.
+
+Walkthroughs: [Apple sandbox](tutorials/apple-sandbox.md),
+[Docker sbx](tutorials/docker-sbx.md), [mental model](tutorials/mental-model.md).
 
 ```bash
-mugen init                 # Yes to sandbox → pick docker | apple, set image
-./install.sh               # installs CLIs + Linux harness artifacts (not kits)
+mugen init                 # Yes to sandbox → scaffolds Dockerfile.sandbox + image tag
+# docker backend:
+docker build -f .mugen/Dockerfile.sandbox -t mugen-<repo>-sandbox .
+# apple backend (no Docker Desktop required):
+container build -f .mugen/Dockerfile.sandbox -t mugen-<repo>-sandbox .
+# ensure .mugen/sandbox.yml image: matches that tag
+./install.sh               # installs CLIs + Linux harness artifacts
 yokai                      # creates/reconnects sandbox, runs inside
 yokai --host               # escape hatch: local supervisor despite config
-mugen doctor --probe       # verifies image + in-VM gate prerequisites when enabled
+mugen doctor --probe       # verifies image + in-VM agent when enabled
 ```
 
 Inner runs set `YOKAI_SANDBOX_INNER=1` so the in-sandbox binary does not
@@ -327,7 +342,7 @@ Durable sandbox declaration (project home — survives `consolidate`):
 # .mugen/sandbox.yml
 enabled: true
 backend: docker          # docker | apple
-image: myorg/myproj-dev:latest   # required when enabled — fail closed if missing
+image: mugen-myproj-sandbox   # required — build from .mugen/Dockerfile.sandbox
 # name: yokai-myproj     # optional — default yokai-<repo-basename>
 # memory: 8g             # apple only (default 8g)
 # cpus: 4                # apple only (default 4)
@@ -335,36 +350,30 @@ image: myorg/myproj-dev:latest   # required when enabled — fail closed if miss
 
 Per-run driver prefs stay in `.mugen/run/config.yml` — **no `sandbox:` block there**.
 
-Optional `.mugen/sandbox-setup.sh` is a repo hook the launcher runs **once per
-sandbox** after copying harness binaries (install extra packages, warm caches, etc.).
+Optional `.mugen/sandbox-setup.sh` is an **escape hatch** the launcher runs **once per
+sandbox** for extras the image does not cover — not the primary way to install the agent.
 
-#### Own your image
+#### Own your image (Dockerfile.sandbox)
 
-Gate tools (`cargo`, `node`, the agent CLI, …) must exist **in the sandbox image**,
-not only on the host. Build and publish an image that already includes your agent and
-everything `bash .mugen/gate.sh` runs. A minimal starting point:
+Gate tools and the **agent CLI** must exist **in the sandbox image**, not only on the
+host. `mugen init` write-if-absent scaffolds `.mugen/Dockerfile.sandbox` for your
+chosen agent. Build it, point `image:` at the tag, then run yokai. After rebuilding
+the image (or changing agent), **recreate** the named sandbox.
 
-```dockerfile
-# Dockerfile.dev — example; adapt to your stack
-FROM rust:1-bookworm
-RUN apt-get update && apt-get install -y git nodejs npm && rm -rf /var/lib/apt/lists/*
-# Install your coding agent however you normally would (npm global, vendor tarball, …)
-# RUN npm install -g @anthropic-ai/claude-code   # example only
-WORKDIR /workspace
-```
-
-Build, tag, and reference it in `.mugen/sandbox.yml` (also see
-[`docs/examples/sandbox.Dockerfile`](examples/sandbox.Dockerfile)):
+Also see [`docs/examples/sandbox.Dockerfile`](examples/sandbox.Dockerfile).
 
 ```bash
-docker build -f Dockerfile.dev -t myorg/myproj-dev:latest .
-# docker push myorg/myproj-dev:latest   # or load locally for apple backend
+# docker backend (Docker Desktop / daemon must be running):
+docker build -f .mugen/Dockerfile.sandbox -t mugen-myproj-sandbox .
+# apple backend:
+container build -f .mugen/Dockerfile.sandbox -t mugen-myproj-sandbox .
 ```
 
-For **Apple Container** (`backend: apple`), the same `image:` field is required —
-import or pull the image your gate expects. Auth for the agent stays **in-VM** (e.g.
-run `opencode` then `/connect` inside the named container once). Anything beyond the
-base image belongs in the Dockerfile or `.mugen/sandbox-setup.sh`.
+Do **not** set `image: node:22-bookworm` (or other stock bases) unless that image
+already includes your agent — inner preflight will fail with e.g. `opencode not found`.
+
+For **Apple Container** (`backend: apple`), auth for the agent stays **in-VM** (e.g.
+run `opencode` then `/connect` inside the named container once).
 
 #### Docker backend (`backend: docker`)
 
@@ -593,6 +602,9 @@ Each line carries: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`
 | `made no progress in 2 runs` (stall) | the phase is too big or ambiguous | split it (`/junji refine`) or fix the phase plan, then re-run |
 | halts at a 🔒 phase | launched with `--guarded` (safer mode) | review it, then relaunch bare `yokai` (no `--guarded`) to proceed through gated phases |
 | `doctor` says working folder not found | no `.mugen/run/` here — wrong dir, or not scaffolded | run from your repo root, or `mugen init` then `/junji begin` |
+| `opencode not found` (or other agent) inside sandbox | `image:` is a stock base without the agent CLI | build `.mugen/Dockerfile.sandbox`, set `image:` to that tag, **recreate** the named sandbox, re-run |
+| `failed to connect to the docker API` / docker.sock | Docker daemon not running; or you're on Apple backend | start Docker Desktop, **or** use `container build -f .mugen/Dockerfile.sandbox -t <tag> .` |
+| sandbox Dockerfile missing (doctor warn) | never ran init with sandbox, or deleted the recipe | `mugen init` (sandbox on) scaffolds write-if-absent; or copy `docs/examples/sandbox.Dockerfile` |
 | `.mugen/run/WORKLOG.md` missing mid-run / worklog unreadable | the agent likely batched phases and ran `/junji consolidate` (`git rm -r .mugen/run/`) in one turn | restore `.mugen/run/` from git history; re-run — the oni prompt and HOW-WE-WORK forbid consolidate in an unattended turn |
 | halts `cost ceiling reached` / `token ceiling reached` | the run hit `--max-cost` / `--max-tokens` | expected — raise the flag (or omit it) to continue |
 | `triage halted …` / `triage could not resolve …` | triage (opt-in) couldn't steer tengu to green | read the diagnosis in `RECOVERY.md`; fix the phase plan or gate, then re-run |

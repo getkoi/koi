@@ -169,8 +169,9 @@ _Avoid_: provider, runtime, engine (when meaning this choice), sandbox mode
 **Sandbox launcher**:
 The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox from the
 repo-declared **image**, copies Linux harness binaries in, runs the optional setup script once, and
-execs the inner supervisor (`YOKAI_SANDBOX_INNER=1`). Does not provision agents or languages — the
-image owns those (ADR-0027). Escape hatch: `yokai --host`.
+execs the inner supervisor (`YOKAI_SANDBOX_INNER=1`). Does not provision agents — the **Sandbox
+Dockerfile** (or an equivalent repo-built image) owns those (ADR-0027, ADR-0028). Escape hatch:
+`yokai --host`.
 _Avoid_: wrapper, proxy, outer yokai (say sandbox launcher)
 
 **Sandbox name**:
@@ -178,9 +179,16 @@ The sandbox instance id the launcher passes to the backend (`sbx --name` / `cont
 Optional `name` in the sandbox config; default `yokai-<repo-basename>`. Distinct from OCI image tags.
 _Avoid_: container id, image, sandbox id (say sandbox name)
 
+**Sandbox Dockerfile**:
+Durable project-home recipe at `.mugen/Dockerfile.sandbox` that builds the OCI image declared in
+`sandbox.yml` — baking the **Agent** and gate tools in. Primary provision path (ADR-0028);
+`mugen init` scaffolds it write-if-absent when sandbox is enabled. Survives consolidate.
+_Avoid_: kit, framework image, sandbox setup script (that is the optional escape hatch)
+
 **Sandbox setup script**:
-Optional project hook at `.mugen/sandbox-setup.sh` for in-VM setup the image does not cover. The
-launcher runs it once per sandbox after create (ADR-0027).
+Optional project escape hatch at `.mugen/sandbox-setup.sh` for in-VM setup the image does not cover.
+Not the primary way to install the agent — prefer the **Sandbox Dockerfile**. The launcher runs it
+once per sandbox after create (ADR-0027, ADR-0028).
 _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Worklog**:

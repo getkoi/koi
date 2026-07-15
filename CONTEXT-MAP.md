@@ -84,4 +84,4 @@ decisions under the context they belong to:
   yokai/tengu/tori rebrand (ADR-0012), the project name **mugen** (ADR-0013), the oni/tengu
   implementation-harness split (ADR-0014), the `mugen` setup / fail-fast `yokai` split (ADR-0015),
   harness-owned turn prompts (ADR-0016), Amabie (ADR-0017), oni-flow Plan→Implement (ADR-0018),
-  and repo-owned sandbox images (ADR-0027).
+  and repo-owned sandbox images (ADR-0027), and sandbox Dockerfile scaffold (ADR-0028).

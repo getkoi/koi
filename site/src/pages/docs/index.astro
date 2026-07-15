@@ -1,11 +1,16 @@
 ---
 import Docs from "../../layouts/Docs.astro";
-import { DOCS } from "../../docs/registry";
+import { docsByGroup } from "../../docs/registry";
+
+const primary = docsByGroup("primary");
+const tutorials = docsByGroup("tutorials");
+const hub = tutorials.find((d) => d.slug === "tutorials");
+const tutorialCards = tutorials.filter((d) => d.slug !== "tutorials");
 ---
 
 <Docs
   title="Docs"
-  description="Setup, the method guide, and the tengu guide — rendered from the same markdown that lives in the repo."
+  description="Setup, the method guide, tengu, and tutorials — rendered from the same markdown that lives in the repo."
   current="home"
   hasToc={false}
 >
@@ -15,18 +20,50 @@ import { DOCS } from "../../docs/registry";
     <h1 class="docs-page-title pixel">Documentation</h1>
     <p class="docs-home-lede">
       The same guides that live in the repository, rendered here for reading. Start with setup, then
-      the method — or jump to tengu if you already know the loop.
+      the method — or jump into a tutorial when you want a concrete walkthrough.
     </p>
+
+    <h2 class="docs-home-section pixel">Guides</h2>
     <ul class="docs-card-list">
       {
-        DOCS.map((d, i) => (
+        primary.map((d, i) => (
           <li>
             <a class="docs-card" href={`/docs/${d.slug}`}>
               <span class="docs-card-index pixel" aria-hidden="true">
                 {String(i + 1).padStart(2, "0")}
               </span>
               <p class="docs-card-label">{d.navLabel}</p>
-              <h2 class="docs-card-title">{d.title}</h2>
+              <h3 class="docs-card-title">{d.title}</h3>
+              <p class="docs-card-desc">{d.description}</p>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+
+    <h2 class="docs-home-section pixel">Tutorials</h2>
+    <p class="docs-home-section-lede">
+      {
+        hub ? (
+          <>
+            Start at the{" "}
+            <a href={`/docs/${hub.slug}`}>{hub.title.toLowerCase()} hub</a>, or pick a walkthrough:
+          </>
+        ) : (
+          "Pick a walkthrough:"
+        )
+      }
+    </p>
+    <ul class="docs-card-list">
+      {
+        tutorialCards.map((d, i) => (
+          <li>
+            <a class="docs-card" href={`/docs/${d.slug}`}>
+              <span class="docs-card-index pixel" aria-hidden="true">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <p class="docs-card-label">{d.navLabel}</p>
+              <h3 class="docs-card-title">{d.title}</h3>
               <p class="docs-card-desc">{d.description}</p>
             </a>
           </li>

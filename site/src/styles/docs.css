@@ -38,6 +38,10 @@
   margin: 0 0 12px;
 }
 
+.docs-nav-label-sub {
+  margin-top: 20px;
+}
+
 .docs-nav ul {
   list-style: none;
   margin: 0;
@@ -458,6 +462,33 @@
   margin: 0 0 40px;
   font-size: 1.05rem;
   max-width: 55ch;
+}
+
+.docs-home-section {
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  color: var(--bone);
+  margin: 28px 0 12px;
+}
+
+.docs-home-section:first-of-type {
+  margin-top: 0;
+}
+
+.docs-home-section-lede {
+  font-size: 0.95rem;
+  color: var(--fog);
+  margin: 0 0 16px;
+  max-width: 55ch;
+}
+
+.docs-home-section-lede a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.docs-home-section-lede a:hover {
+  text-decoration: underline;
 }
 
 .docs-card-list {
