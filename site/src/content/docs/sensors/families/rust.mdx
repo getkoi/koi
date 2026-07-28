@@ -28,29 +28,11 @@ Rust sensors are thin **`cargo`** wrappers. Run them from the repo root. For cov
 
 ## fmt / clippy / test
 
-```bash
-#!/usr/bin/env bash
-# .koi/sensors/10-cargo-fmt.sh
-set -euo pipefail
+<RecipeCode path="rust/cargo-fmt.sh" />
 
-cargo fmt --all -- --check
-```
+<RecipeCode path="rust/cargo-clippy.sh" />
 
-```bash
-#!/usr/bin/env bash
-# .koi/sensors/20-cargo-clippy.sh
-set -euo pipefail
-
-cargo clippy --all-targets --all-features -- -D warnings
-```
-
-```bash
-#!/usr/bin/env bash
-# .koi/sensors/30-cargo-test.sh
-set -euo pipefail
-
-cargo test --all-features
-```
+<RecipeCode path="rust/cargo-test.sh" />
 
 ## Coverage floor (canonical)
 
