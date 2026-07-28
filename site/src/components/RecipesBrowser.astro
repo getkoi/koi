@@ -1,0 +1,191 @@
+---
+import RecipeCode from "./RecipeCode.astro";
+import { RECIPES, type Recipe } from "../data/recipes";
+
+const sensors = RECIPES.filter((recipe) => recipe.kind === "sensor");
+const sandboxes = RECIPES.filter((recipe) => recipe.kind === "sandbox");
+
+const groups: { id: string; label: string; blurb: string; recipes: Recipe[] }[] = [
+  {
+    id: "sensors",
+    label: "Sensors",
+    blurb: "Atomic verification scripts for .koi/sensors/ — one concern per file, exit 0 means pass.",
+    recipes: sensors,
+  },
+  {
+    id: "sandboxes",
+    label: "Sandboxes",
+    blurb:
+      "sandbox.yml + Dockerfile.sandbox pairs per stack, launcher, and agent — bake the agent and gate tools.",
+    recipes: sandboxes,
+  },
+];
+---
+
+<div class="recipes-layout">
+  <div class="recipes-main">
+    <slot name="intro" />
+    <div class="recipes-groups">
+    {
+      groups.map((group) => (
+        <section class="recipe-group" data-group={group.id}>
+          <header class="recipe-group__head">
+            <h2 class="pixel" id={`group-${group.id}`}>
+              {group.label}
+            </h2>
+            <p>{group.blurb}</p>
+          </header>
+          {group.recipes.map((recipe) => (
+            <article
+              class="recipe-card"
+              id={recipe.id}
+              data-stack={recipe.stack}
+              data-kind={recipe.kind}
+              data-launcher={recipe.launcher}
+              data-agent={recipe.agent}
+            >
+              <header class="recipe-card__head">
+                <div class="recipe-card__tags">
+                  <span class="recipe-tag">{recipe.stack}</span>
+                  {recipe.launcher && <span class="recipe-tag">{recipe.launcher}</span>}
+                  {recipe.agent && <span class="recipe-tag">{recipe.agent}</span>}
+                </div>
+                <h3>
+                  <a href={`#${recipe.id}`}>{recipe.title}</a>
+                </h3>
+                <p class="recipe-card__target">{recipe.target}</p>
+                <p class="recipe-card__summary">{recipe.summary}</p>
+              </header>
+              {recipe.files.map((file) => (
+                <div class="recipe-card__file">
+                  <p class="recipe-card__file-label">{file.label}</p>
+                  <RecipeCode
+                    path={file.path}
+                    root={recipe.kind === "sandbox" ? "sandboxes" : "sensors"}
+                    lang={file.lang}
+                  />
+                </div>
+              ))}
+            </article>
+          ))}
+        </section>
+      ))
+    }
+    <p class="recipes-empty" hidden>No recipes match those filters — loosen one to see more.</p>
+    </div>
+  </div>
+
+  <aside class="recipes-rail" aria-label="Recipe filters">
+    <form class="recipes-filters" id="recipes-filters">
+      <fieldset>
+        <legend class="pixel">Stack</legend>
+        <div class="recipes-filters__chips">
+          <label class="recipe-chip">
+            <input type="checkbox" name="stack" value="rust" checked />
+            <span>rust</span>
+          </label>
+          <label class="recipe-chip">
+            <input type="checkbox" name="stack" value="node" checked />
+            <span>node</span>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend class="pixel">Kind</legend>
+        <div class="recipes-filters__chips">
+          <label class="recipe-chip">
+            <input type="checkbox" name="kind" value="sensor" checked />
+            <span>sensors</span>
+          </label>
+          <label class="recipe-chip">
+            <input type="checkbox" name="kind" value="sandbox" checked />
+            <span>sandboxes</span>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend class="pixel">Launcher</legend>
+        <div class="recipes-filters__chips">
+          <label class="recipe-chip">
+            <input type="checkbox" name="launcher" value="docker" checked />
+            <span>docker</span>
+          </label>
+          <label class="recipe-chip">
+            <input type="checkbox" name="launcher" value="apple" checked />
+            <span>apple</span>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend class="pixel">Agent</legend>
+        <div class="recipes-filters__chips">
+          <label class="recipe-chip">
+            <input type="checkbox" name="agent" value="opencode" checked />
+            <span>opencode</span>
+          </label>
+          <label class="recipe-chip">
+            <input type="checkbox" name="agent" value="claude" checked />
+            <span>claude</span>
+          </label>
+          <label class="recipe-chip">
+            <input type="checkbox" name="agent" value="cursor" checked />
+            <span>cursor</span>
+          </label>
+        </div>
+      </fieldset>
+      <p class="recipes-filters__count" aria-live="polite" data-recipes-count></p>
+    </form>
+  </aside>
+</div>
+
+<script>
+  function initRecipesFilters() {
+    const form = document.getElementById("recipes-filters");
+    if (!(form instanceof HTMLFormElement) || form.dataset.bound === "true") return;
+    form.dataset.bound = "true";
+
+    const browser = form.closest(".recipes-layout");
+    const cards = Array.from(browser?.querySelectorAll<HTMLElement>(".recipe-card") ?? []);
+    const groups = Array.from(browser?.querySelectorAll<HTMLElement>(".recipe-group") ?? []);
+    const empty = browser?.querySelector<HTMLElement>(".recipes-empty") ?? null;
+    const count = form.querySelector<HTMLElement>("[data-recipes-count]");
+
+    const DIMENSIONS = ["stack", "kind", "launcher", "agent"];
+
+    function checked(name: string): Set<string> {
+      return new Set(
+        Array.from(
+          form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]:checked`),
+        ).map((input) => input.value),
+      );
+    }
+
+    function apply() {
+      const active = DIMENSIONS.map((dim) => checked(dim));
+      let visible = 0;
+      for (const card of cards) {
+        // A dimension only constrains cards that carry it — sensors have no
+        // launcher/agent, so those chips never hide sensor cards.
+        const show = DIMENSIONS.every((dim, index) => {
+          const value = card.dataset[dim];
+          return !value || active[index].has(value);
+        });
+        card.hidden = !show;
+        if (show) visible += 1;
+      }
+      for (const group of groups) {
+        group.hidden = !Array.from(group.querySelectorAll<HTMLElement>(".recipe-card")).some(
+          (card) => !card.hidden,
+        );
+      }
+      if (empty) empty.hidden = visible > 0;
+      if (count) count.textContent = `${visible} of ${cards.length} recipes`;
+    }
+
+    form.addEventListener("change", apply);
+    apply();
+  }
+
+  document.addEventListener("astro:page-load", initRecipesFilters);
+  initRecipesFilters();
+</script>

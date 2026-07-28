@@ -4,14 +4,21 @@ import { resolve, sep } from "node:path";
 
 interface Props {
   path: string;
+  /** Which recipe collection to read from. */
+  root?: "sensors" | "sandboxes";
+  /** Shiki language for the code block. */
+  lang?: string;
 }
 
-const { path } = Astro.props;
-const recipesRoot = resolve("src/data/sensor-recipes");
+const { path, root = "sensors", lang = "bash" } = Astro.props;
+const recipesRoot = resolve(
+  "src/data",
+  root === "sandboxes" ? "sandbox-recipes" : "sensor-recipes",
+);
 const recipePath = resolve(recipesRoot, path);
 
 if (!recipePath.startsWith(`${recipesRoot}${sep}`)) {
-  throw new Error(`sensor recipe escapes recipe root: ${path}`);
+  throw new Error(`recipe escapes recipe root: ${path}`);
 }
 
 const source = (await readFile(recipePath, "utf8")).trimEnd();
@@ -19,5 +26,5 @@ const source = (await readFile(recipePath, "utf8")).trimEnd();
 
 <figure class="code-frame recipe-code" data-recipe={path}>
   <button type="button" class="copy code-copy" aria-label={`Copy ${path}`}>copy</button>
-  <pre><code class="language-bash">{source}</code></pre>
+  <pre><code class={`language-${lang}`}>{source}</code></pre>
 </figure>

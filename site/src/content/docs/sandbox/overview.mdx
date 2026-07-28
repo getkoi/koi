@@ -17,7 +17,9 @@ it makes sure a **named Linux VM** exists from your declared OCI `image:`, copie
 **execs the inner supervisor** with `YOKAI_SANDBOX_INNER=1` so the in-VM binary does not re-launch.
 
 The repository owns the OCI image (coding agent + gate tools baked in via
-`.koi/Dockerfile.sandbox`). koi does **not** ship a framework image catalog.
+`.koi/Dockerfile.sandbox`). koi does **not** ship a framework image catalog. Copy-ready
+`sandbox.yml` + `Dockerfile.sandbox` pairs per stack and launcher live at
+[/recipes](/recipes#sandboxes).
 
 ```mermaid
 flowchart LR

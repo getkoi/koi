@@ -33,53 +33,17 @@ Node-family sensors assume dependencies are **already installed** (lockfile + `n
 
 ## Lint (example)
 
-```bash
-#!/usr/bin/env bash
-# .koi/sensors/10-eslint.sh
-set -euo pipefail
-
-if command -v pnpm >/dev/null 2>&1 && [[ -f pnpm-lock.yaml ]]; then
-  pnpm exec eslint .
-elif command -v bun >/dev/null 2>&1 && [[ -f bun.lockb || -f bun.lock ]]; then
-  bunx eslint .
-else
-  npx eslint .
-fi
-```
+<RecipeCode path="javascript/eslint.sh" />
 
 ## Typecheck (example)
 
-```bash
-#!/usr/bin/env bash
-# .koi/sensors/20-typecheck.sh
-set -euo pipefail
-
-if command -v pnpm >/dev/null 2>&1 && [[ -f pnpm-lock.yaml ]]; then
-  pnpm exec tsc --noEmit
-elif command -v bun >/dev/null 2>&1 && [[ -f bun.lockb || -f bun.lock ]]; then
-  bunx tsc --noEmit
-else
-  npx tsc --noEmit
-fi
-```
+<RecipeCode path="javascript/typecheck.sh" />
 
 ## Build & unit test (examples)
 
-```bash
-#!/usr/bin/env bash
-# .koi/sensors/30-build.sh
-set -euo pipefail
+<RecipeCode path="javascript/build.sh" />
 
-npm run build
-```
-
-```bash
-#!/usr/bin/env bash
-# .koi/sensors/40-test.sh
-set -euo pipefail
-
-npm test -- --runInBand
-```
+<RecipeCode path="javascript/test.sh" />
 
 Prefer **`npm run …`** when scripts already encode the right runner. Swap `npm` for `pnpm`/`bun` using the same detection pattern as above.
 
