@@ -1,0 +1,55 @@
+---
+import koiSvg from "../../../public/yoru-koi.svg?raw";
+
+const koiMarkup = koiSvg
+  .replace(/\srole="img"/, "")
+  .replace(/\saria-label="[^"]*"/, "")
+  .replace("<svg ", '<svg class="koi-art" aria-hidden="true" ');
+---
+
+<section class="koi-hero" id="top" aria-labelledby="koi-hero-h">
+  <div class="wrap">
+    <div
+      class="koi-hero__pond"
+      data-koi
+      role="img"
+      aria-label="Two koi circling a moonlit pond — the koi collection mark; endless phases traced on durable disk, not in a disposable window."
+    >
+      <Fragment set:html={koiMarkup} />
+      <span class="koi-hero__orbit koi-hero__orbit--outer" aria-hidden="true"></span>
+      <span class="koi-hero__orbit koi-hero__orbit--inner" aria-hidden="true"></span>
+      <span class="koi-hero__pond-glow" aria-hidden="true"></span>
+    </div>
+
+    <p class="koi-hero__scope dither-surface dither-alert reveal">
+      koi · junji · yokai · tengu · amabie · tori
+    </p>
+
+    <div class="koi-hero__wordmark reveal" aria-hidden="true">
+      <span class="pixel">koi</span>
+    </div>
+
+    <h1 class="koi-hero__thesis reveal" id="koi-hero-h">
+      Long engineering projects, <em>verified on disk</em> — not on faith.
+    </h1>
+
+    <p class="koi-hero__lede reveal">
+      <strong>koi</strong> is the framework — a collection of tools: the
+      <strong>junji</strong> method and
+      <code>.koi/</code> contract, the <strong>yokai</strong> thin driver, the
+      <strong>tengu</strong> implementation harness — Plan → Build loop → Seal — recovery through
+      <strong>amabie</strong>, and the shared <strong>tori</strong> ACP port. The coding agent
+      implements; yokai drives and verifies what landed in git — never the self-report.
+    </p>
+
+    <div class="koi-hero__cta reveal">
+      <a class="btn btn-accent dither-button" href="/junji">Explore junji</a>
+      <a class="btn dither-button" href="/docs">Read the docs</a>
+    </div>
+
+    <p class="koi-hero__principle reveal">
+      The filesystem is <strong>durable memory</strong>. The context window is a
+      <strong>disposable cache</strong>.
+    </p>
+  </div>
+</section>

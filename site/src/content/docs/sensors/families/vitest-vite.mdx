@@ -1,0 +1,85 @@
+---
+title: "Vitest & Vite sensors"
+navLabel: Vitest + Vite
+description: "Vitest run, watch-off CI mode, and native CLI coverage thresholds — no post-hoc Node gate scripts."
+section: sensors
+kind: reference
+order: 40
+---
+
+import RecipeCode from "../../../../components/RecipeCode.astro";
+
+Vitest sensors run through the same package-manager detection as [JavaScript](/docs/sensors/families/javascript). Use **`vitest run`** (not bare `vitest`) so watch mode does not hang the driver.
+
+## Prerequisites
+
+- Install Vitest and `@vitest/coverage-v8` (or istanbul) in devDependencies during setup.
+- Configure coverage thresholds in `vitest.config.ts` or pass them via the CLI flags below.
+- Tests and source on disk; no install in sensors.
+
+## Suggested filename / order
+
+| File | Concern |
+| --- | --- |
+| `40-vitest.sh` | Unit/integration tests |
+| `45-vitest-coverage-threshold.sh` | Tests + native threshold fail |
+
+## Vitest run (simple)
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/40-vitest.sh
+set -euo pipefail
+
+if command -v pnpm >/dev/null 2>&1 && [[ -f pnpm-lock.yaml ]]; then
+  pnpm exec vitest run
+elif command -v bun >/dev/null 2>&1 && [[ -f bun.lockb || -f bun.lock ]]; then
+  bunx vitest run
+else
+  npx vitest run
+fi
+```
+
+## Coverage with native thresholds (canonical)
+
+Prefer Vitest's built-in **`coverage.thresholds.*`** (CLI or config) so sub-threshold runs exit **1** without a custom Node parser.
+
+<RecipeCode path="vitest-vite/vitest-coverage-threshold.sh" />
+
+Config equivalent (setup, not rewritten by sensors):
+
+```typescript
+// vitest.config.ts — thresholds must live under coverage.thresholds (Vitest 1+)
+export default defineConfig({
+  test: {
+    coverage: {
+      provider: "v8",
+      thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
+    },
+  },
+});
+```
+
+## What exit 0 proves
+
+- **40:** All Vitest tests pass in CI (non-watch) mode.
+- **45:** Tests pass **and** every configured coverage metric meets its threshold.
+
+## Tuning
+
+- Export `VITEST_COVERAGE_LINES` (etc.) to set thresholds without editing the script.
+- Use `coverage.include` / `exclude` in config for stable denominators.
+- For [Vite+](/docs/sensors/families/vite-plus) monorepos, consider `vp test run --coverage` instead.
+
+## Generated / ignored artifacts
+
+- Add `coverage/` to `.gitignore`. HTML/JSON reports are disposable.
+
+## Sandbox tool requirements
+
+Node, package manager, Vitest, coverage provider. No network at runtime.
+
+## Official links
+
+- [Vitest CLI — coverage thresholds](https://vitest.dev/guide/cli-generated.html#coverage-thresholds-lines)
+- [Vitest coverage guide](https://vitest.dev/guide/coverage.html)

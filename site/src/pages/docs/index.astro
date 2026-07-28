@@ -1,0 +1,48 @@
+---
+export const prerender = true;
+
+import Docs from "../../layouts/Docs.astro";
+import { getCollection } from "astro:content";
+import { DOC_SECTIONS, docHref, sectionLanding } from "../../docs/registry";
+
+const all = await getCollection("docs");
+const sections = DOC_SECTIONS.map((section) => ({
+  ...section,
+  landing: sectionLanding(all, section.id),
+})).filter((section) => section.landing);
+---
+
+<Docs
+  title="Docs"
+  description="Learn the method, drive the loop, build a verification bar, and isolate the work."
+  current="home"
+  hasToc={false}
+>
+  <div class="docs-home">
+    <p class="docs-home-mark pixel" aria-hidden="true">D</p>
+    <p class="docs-kicker">reading room</p>
+    <h1 class="docs-page-title pixel">Documentation</h1>
+    <p class="docs-home-lede">
+      Start with the job in front of you. Learn the method, drive a project, copy a sensor, or
+      isolate the work. Machines: see
+      <a href="/llms.txt">llms.txt</a> and <a href="/llms-full.txt">llms-full.txt</a>.
+    </p>
+
+    <ul class="docs-card-list">
+      {
+        sections.map((section, i) => (
+          <li>
+            <a class="docs-card" href={docHref(section.landing!.id)}>
+              <span class="docs-card-index pixel" aria-hidden="true">
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <p class="docs-card-label">{section.landing!.data.kind}</p>
+              <h2 class="docs-card-title">{section.label}</h2>
+              <p class="docs-card-desc">{section.description}</p>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Docs>

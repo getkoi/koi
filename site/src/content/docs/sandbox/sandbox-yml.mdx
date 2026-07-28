@@ -1,0 +1,93 @@
+---
+title: sandbox.yml
+navLabel: sandbox.yml
+description: "Durable sandbox declaration: enabled, backend, image, name, and Apple-only VM sizing."
+section: sandbox
+kind: reference
+order: 20
+---
+
+Durable sandbox settings live in **`.koi/sandbox.yml`** in project home. They do not live under `.koi/run/`, and they are not a `sandbox:` block in `config.yml`. `koi setup` writes the file; `yokai` and `koi doctor` read it. It survives `/junji consolidate`.
+
+Overview: [Sandboxing](/docs/sandbox/overview). Full on-disk layout: [Configuration](/docs/reference/configuration).
+
+## Fields
+
+| Field | Type | Default when omitted | Notes |
+|-------|------|----------------------|-------|
+| `enabled` | boolean | `false` | When `true`, bare `yokai` uses the sandbox launcher unless `--host` |
+| `backend` | `docker` \| `apple` | `docker` | Host engine for the launcher ([ADR-0024](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md)) |
+| `image` | string | — | **Required when `enabled: true`** — repo-owned OCI tag; fail closed if empty ([ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md)) |
+| `name` | string | `yokai-<repo-basename>` | Named sandbox instance passed to `sbx` / `container` |
+| `memory` | string | `8g` | **Apple only** — `container run --memory` ([ADR-0026](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0026-apple-sandbox-vm-sizing.md)) |
+| `cpus` | integer | `4` | **Apple only** — `container run --cpus`; must be ≥ 1 |
+
+Docker Sandboxes **ignore** `memory` and `cpus`.
+
+### `image`
+
+Point `image` at an OCI image you built from `.koi/Dockerfile.sandbox` (or equivalent). It must include the configured agent CLI and gate tools. Setup suggests a local tag like `koi-<repo-basename>-sandbox`.
+
+Do not set `image` to a stock base (`node:22-bookworm`, bare `ubuntu:24.04`, …) unless that image already includes your agent. Inner preflight fails with e.g. `opencode not found`.
+
+### `name`
+
+When omitted, the name is the sanitized repo basename: non-alphanumeric characters in the directory name become `-`. Example: repo `my_proj` → default sandbox name `yokai-my-proj`.
+
+### Apple sizing
+
+Apple Container’s CLI defaults to **1 GiB**, which is too tight for long yokai + agent + gate runs. Yokai defaults to **8g / 4 cpus** at create time unless you override `memory` or `cpus` here.
+
+Limits are fixed at `container run`. Changing these keys does not resize an existing VM; recreate the named container (see [Apple sandbox](/docs/sandbox/apple)). If an existing VM is undersized, the launcher warns with recreate commands but does not auto-delete, because in-VM auth would be lost.
+
+Valid `memory` examples: `8g`, `8192m`, `4gb` (parsed as bytes for comparison).
+
+## Examples
+
+**Host-first (sandbox off):**
+
+```yaml
+# .koi/sandbox.yml
+enabled: false
+# backend: docker
+# image: koi-myproj-sandbox  # required when enabled
+```
+
+**Docker backend:**
+
+```yaml
+# .koi/sandbox.yml
+enabled: true
+backend: docker
+image: koi-myproj-sandbox
+# name: yokai-myproj
+```
+
+**Apple backend:**
+
+```yaml
+# .koi/sandbox.yml
+enabled: true
+backend: apple
+image: koi-myproj-sandbox
+# name: yokai-myproj
+# memory: 8g
+# cpus: 4
+```
+
+## Validation and doctor
+
+When `enabled: true`:
+
+- Missing or empty `image` → **fail closed** at launcher start and `koi doctor` ✗.
+- Malformed Apple `memory` or `cpus: 0` → validation error at launcher start.
+- `koi doctor` (host): confirms `image:` string, backend CLI (`sbx` or `container`), Linux harness artifact path, optional setup script and Dockerfile presence.
+- `koi doctor --probe`: additionally checks the named sandbox exists and the agent adapter is on PATH **inside** the VM.
+
+Per-run escape: `yokai --host` forces the local supervisor even when `enabled: true`. This is not stored in this file.
+
+## Related
+
+- [Dockerfile.sandbox](/docs/sandbox/sandbox-image): build the `image:` tag
+- [Recreate conditions](/docs/sandbox/overview#recreate-the-named-sandbox-when)
+- [CLI flags](/docs/reference/cli): `--host`, precedence

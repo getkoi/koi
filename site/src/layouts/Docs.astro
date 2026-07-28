@@ -1,0 +1,55 @@
+---
+import Shell from "./Shell.astro";
+import Footer from "../components/Footer.astro";
+import DocsNav from "../components/DocsNav.astro";
+import DocsToc from "../components/DocsToc.astro";
+import "../styles/docs.css";
+
+export interface TocItem {
+  id: string;
+  text: string;
+  level: 2 | 3;
+}
+
+interface Props {
+  title: string;
+  description: string;
+  current?: string | "home";
+  toc?: TocItem[];
+  /** When true, show three-column layout if toc is present. */
+  hasToc?: boolean;
+}
+
+const {
+  title,
+  description,
+  current = "home",
+  toc = [],
+  hasToc = toc.length > 2,
+} = Astro.props;
+
+const pageTitle =
+  title.includes("koi") || title.includes("junji") || title.includes("tengu")
+    ? title
+    : `${title} — koi`;
+---
+
+<Shell surface="docs" title={pageTitle} description={description} stageClass="docs-page">
+  <div class="docs-shell" data-has-toc={hasToc ? "true" : "false"}>
+    <DocsNav current={current} />
+    <div class="docs-main" transition:name="docs-content">
+      <slot />
+    </div>
+    {hasToc && <DocsToc items={toc} />}
+  </div>
+  <p class="docs-sr-status" aria-live="polite" data-copy-status></p>
+  <Footer />
+</Shell>
+
+<script>
+  import { initDocsLifecycle } from "../scripts/docs-lifecycle";
+  import { initMermaidLifecycle } from "../scripts/mermaid-render";
+
+  initDocsLifecycle();
+  initMermaidLifecycle();
+</script>

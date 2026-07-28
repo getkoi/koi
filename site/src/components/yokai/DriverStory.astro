@@ -1,0 +1,682 @@
+---
+const CONTRACT = [
+  ["WORKLOG", "the selected phase advanced to ✅"],
+  ["git HEAD", "one new commit exists"],
+  ["gate", "every .koi/sensors/*.sh exits 0"],
+  ["tree", "contract-attributed paths are clean"],
+] as const;
+
+const STAGES = [
+  {
+    id: "pick",
+    n: "01",
+    title: "Pick",
+    command: "parse WORKLOG.md",
+    body: "Select the first pending phase. If none remains, exit cleanly and suggest consolidate—the driver never runs it by itself.",
+    state: "phase-04 · pending",
+    result: "selected",
+    kind: "accent",
+  },
+  {
+    id: "gated",
+    n: "02",
+    title: "Read the gate flag",
+    command: "🔒 + --guarded?",
+    body: "Bare yokai treats gated phases as pre-authorized. Guarded mode halts before spending a turn and waits for a human.",
+    state: "authorization boundary",
+    result: "continue or halt",
+    kind: "amber",
+  },
+  {
+    id: "preflight",
+    n: "03",
+    title: "Preflight",
+    command: "sensors exist · budget remains",
+    body: "An empty .koi/sensors/ folder or exhausted cost ceiling halts before the coding agent starts.",
+    state: "zero agent turns spent",
+    result: "ready",
+    kind: "accent",
+  },
+  {
+    id: "run",
+    n: "04",
+    title: "Run tengu",
+    command: "Plan → Build → Seal",
+    body: "Every phase runs tengu: Plan writes the phase plan, Build self-corrects against the gate, Seal compacts and commits. Tengu's verdict informs yokai; it never replaces the driver contract.",
+    state: "fresh ACP session",
+    result: "agent returned",
+    kind: "accent",
+  },
+  {
+    id: "gather",
+    n: "05",
+    title: "Gather facts",
+    command: "read disk · read git · run gate",
+    body: "The agent’s final message is not evidence. yokai gathers phase state, HEAD movement, gate exit, and dirty paths itself.",
+    state: "contract facts",
+    result: "measured",
+    kind: "jade",
+  },
+  {
+    id: "classify",
+    n: "06",
+    title: "Classify",
+    command: "advanced → commit → gate → clean",
+    body: "Checks run in a fixed order and resolve to Advanced, Retry, or Halt. The same phase may fail to advance once; twice is a stall.",
+    state: "deterministic outcome",
+    result: "advanced",
+    kind: "jade",
+  },
+  {
+    id: "recover",
+    n: "07",
+    title: "Recover or loop",
+    command: "amabie · then reclassify",
+    body: "A final repair or triage pass can fix bookkeeping or diagnose non-convergence. yokai re-runs the same contract, then loops or halts.",
+    state: "same proof bar",
+    result: "next phase",
+    kind: "accent",
+  },
+] as const;
+
+const HALTS = [
+  ["gated", "🔒 under --guarded", "before turn"],
+  ["stalled", "same phase fails to advance twice", "halt"],
+  ["no commit", "WORKLOG advanced but HEAD did not", "halt"],
+  ["gate red", "gate exits non-zero after retry/recovery", "halt"],
+  ["dirty", "contract-attributed paths remain", "halt"],
+  ["ceiling", "cost or token budget exhausted", "phase boundary"],
+] as const;
+---
+
+<section id="thin" class="yokai-section reveal" aria-labelledby="thin-h">
+  <div class="section-copy">
+    <p class="kicker">thin by design</p>
+    <h2 class="sec-h" id="thin-h">The supervisor owns control, not intelligence.</h2>
+    <p class="sec-p">
+      The coding agent reasons. The junji folder remembers. Harnesses implement and judge.
+      yokai does the narrow work that must stay deterministic: <strong>pick, run, verify,
+      classify, repeat.</strong>
+    </p>
+  </div>
+  <div class="thin-ledger pixel-frame">
+    <div>
+      <span class="mono">yokai does</span>
+      <b>drive · observe · classify · halt</b>
+    </div>
+    <div>
+      <span class="mono">yokai never does</span>
+      <b>edit product code · trust prose · declare consolidate complete</b>
+    </div>
+  </div>
+</section>
+
+<section id="contract" class="yokai-section reveal" aria-labelledby="contract-h">
+  <p class="kicker">the post-phase invariant</p>
+  <h2 class="sec-h" id="contract-h">Four facts. One verdict.</h2>
+  <p class="sec-p">
+    A harness can say it finished. yokai still measures the repository. Every green run leaves
+    independent evidence that survives the session that produced it.
+  </p>
+  <ol class="contract-grid" aria-label="yokai contract checks">
+    {
+      CONTRACT.map(([name, detail], index) => (
+        <li class="pixel-node dither-surface dither-card">
+          <span class="contract-grid__n mono">{String(index + 1).padStart(2, "0")}</span>
+          <strong class="pixel">{name}</strong>
+          <span>{detail}</span>
+          <span class="badge" data-k="jade">verified</span>
+        </li>
+      ))
+    }
+  </ol>
+</section>
+
+<section id="lifecycle" class="driver-story" aria-labelledby="lifecycle-h">
+  <div class="driver-story__intro reveal">
+    <p class="kicker">one phase · end to end</p>
+    <h2 class="sec-h" id="lifecycle-h">The contract is a loop, not a promise.</h2>
+    <p class="sec-p">
+      Scroll one phase from selection to proof. The visual state changes with the document; no
+      scroll handler or animation library sits on the main thread.
+    </p>
+  </div>
+
+  <div class="driver-story__layout">
+    <div class="driver-story__visual pixel-frame" aria-hidden="true">
+      <div class="driver-cockpit__bar">
+        <span class="pixel">yokai</span>
+        <span class="mono">run 18 · phase 04</span>
+        <i></i>
+      </div>
+      <div class="driver-scenes">
+        {
+          STAGES.map((stage, index) => (
+            <div
+              class="driver-scene"
+              data-story-scene
+              data-active={index === 0 ? "true" : "false"}
+            >
+              <span class="driver-scene__number mono">{stage.n} / 07</span>
+              <strong class="pixel">{stage.title}</strong>
+              <code>{stage.command}</code>
+              <div class="driver-readout">
+                <span class="mono">state</span>
+                <b>{stage.state}</b>
+                <span class="mono">result</span>
+                <b class={`tone-${stage.kind}`}>{stage.result}</b>
+              </div>
+              <div class="driver-pulse" data-kind={stage.kind}>
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+
+    <ol class="driver-story__steps">
+      {
+        STAGES.map((stage, index) => (
+          <li
+            class="driver-story__step reveal"
+            data-story-step
+            data-active={index === 0 ? "true" : "false"}
+          >
+            <span class="mono">{stage.n}</span>
+            <p class="pixel">{stage.title}</p>
+            <code>{stage.command}</code>
+            <p>{stage.body}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<section id="halts" class="yokai-section reveal" aria-labelledby="halts-h">
+  <p class="kicker">fail fast</p>
+  <h2 class="sec-h" id="halts-h">A halt is useful output.</h2>
+  <p class="sec-p">
+    yokai stops at explicit boundaries instead of improvising around missing proof. The operator
+    gets the state, reason, and durable run ledger—not a cheerful guess.
+  </p>
+  <div class="halt-ledger pixel-frame" role="list">
+    {
+      HALTS.map(([name, condition, timing]) => (
+        <div role="listitem">
+          <b class="mono">{name}</b>
+          <span>{condition}</span>
+          <span class="badge" data-k="amber">{timing}</span>
+        </div>
+      ))
+    }
+  </div>
+</section>
+
+<section id="recovery" class="yokai-section reveal" aria-labelledby="recovery-h">
+  <p class="kicker">one last look</p>
+  <h2 class="sec-h" id="recovery-h">Recovery cannot lower the bar.</h2>
+  <p class="sec-p">
+    Amabie receives a bounded opportunity, then yokai reclassifies the repository with the same
+    contract facts.
+  </p>
+  <div class="recovery-flow">
+    <article class="pixel-frame dither-surface dither-card">
+      <span class="badge" data-k="jade">repair</span>
+      <h3>Gate green, bookkeeping wrong.</h3>
+      <p>Repair the phase marker, commit state, or other recoverable contract bookkeeping.</p>
+    </article>
+    <span class="recovery-flow__arrow mono" aria-hidden="true">→</span>
+    <article class="pixel-frame dither-surface dither-card">
+      <span class="badge" data-k="amber">triage</span>
+      <h3>tengu did not converge.</h3>
+      <p>Diagnose the durable evidence and leave a precise handoff when correction is exhausted.</p>
+    </article>
+  </div>
+</section>
+
+<section id="cockpit" class="yokai-section reveal" aria-labelledby="cockpit-h">
+  <p class="kicker">the read-only cockpit</p>
+  <h2 class="sec-h" id="cockpit-h">Four views of the same run.</h2>
+  <div class="cockpit-lanes pixel-frame">
+    <div><b class="pixel">stream</b><span>ephemeral agent output</span></div>
+    <div><b class="pixel">session</b><span>one ACP conversation</span></div>
+    <div><b class="pixel">ledger</b><span>durable driver facts</span></div>
+    <div><b class="pixel">deliverable</b><span>the repository being proven</span></div>
+  </div>
+  <p class="flow-handoff">
+    Every phase runs Plan → Build → Seal through tengu.
+    <a href="/tengu">See how tengu judges →</a>
+  </p>
+</section>
+
+<style>
+  .yokai-section,
+  .driver-story {
+    padding-block: clamp(68px, 10vw, 120px);
+  }
+
+  .section-copy {
+    max-width: 720px;
+  }
+
+  .thin-ledger {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    overflow: hidden;
+    background-color: var(--line);
+  }
+
+  .thin-ledger > div {
+    display: grid;
+    gap: 9px;
+    padding: clamp(20px, 4vw, 34px);
+    background: var(--obsidian);
+  }
+
+  .thin-ledger span {
+    color: var(--accent);
+    font-size: 0.78rem;
+  }
+
+  .thin-ledger b {
+    color: var(--fog);
+    font-weight: 400;
+  }
+
+  .contract-grid {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    padding: 0;
+    margin: 0;
+  }
+
+  .contract-grid li {
+    display: grid;
+    align-content: start;
+    gap: 11px;
+    min-height: 190px;
+    padding: 20px;
+  }
+
+  .contract-grid__n {
+    color: var(--fog);
+    font-size: 0.7rem;
+  }
+
+  .contract-grid strong {
+    color: var(--accent);
+  }
+
+  .contract-grid li > span:not(.badge, .contract-grid__n) {
+    color: var(--fog);
+    font-size: 0.9rem;
+  }
+
+  .contract-grid .badge {
+    justify-self: start;
+    margin-top: auto;
+  }
+
+  .driver-story__layout {
+    display: grid;
+    grid-template-columns: minmax(350px, 0.9fr) minmax(310px, 0.7fr);
+    gap: clamp(30px, 6vw, 76px);
+    align-items: start;
+    timeline-scope:
+      --driver-pick,
+      --driver-gated,
+      --driver-preflight,
+      --driver-run,
+      --driver-gather,
+      --driver-classify,
+      --driver-recover;
+  }
+
+  .driver-story__visual {
+    position: sticky;
+    top: 24px;
+    min-height: min(610px, calc(100dvh - 68px));
+    overflow: hidden;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 11px, var(--line) 12px),
+      var(--obsidian);
+  }
+
+  .driver-cockpit__bar {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 14px;
+    min-height: 52px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--line-2);
+    background: var(--charcoal);
+  }
+
+  .driver-cockpit__bar > span:first-child {
+    color: var(--accent);
+  }
+
+  .driver-cockpit__bar > span:nth-child(2) {
+    color: var(--fog);
+    font-size: 0.7rem;
+  }
+
+  .driver-cockpit__bar i {
+    width: 7px;
+    height: 7px;
+    background: var(--jade);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--jade) 60%, transparent);
+  }
+
+  .driver-scenes {
+    display: grid;
+    min-height: 540px;
+  }
+
+  .driver-scene {
+    grid-area: 1 / 1;
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    padding: clamp(28px, 5vw, 56px);
+    opacity: 0;
+    visibility: hidden;
+    transform: translate3d(10px, 0, 0);
+    transition:
+      opacity 0.16s ease,
+      transform 0.28s var(--ease-out-quint),
+      visibility 0s linear 0.28s;
+  }
+
+  .driver-scene[data-active="true"] {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition:
+      opacity 0.24s ease,
+      transform 0.34s var(--ease-out-quint),
+      visibility 0s;
+  }
+
+  .driver-scene__number {
+    color: var(--fog);
+    font-size: 0.72rem;
+  }
+
+  .driver-scene > strong {
+    margin: 12px 0 8px;
+    color: var(--bone);
+    font-size: clamp(1.6rem, 4vw, 2.7rem);
+  }
+
+  .driver-scene > code {
+    color: var(--accent);
+  }
+
+  .driver-readout {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 68px 1fr;
+    gap: 8px 16px;
+    margin: 36px 0;
+    padding: 18px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--charcoal) 74%, transparent);
+    font-size: 0.78rem;
+  }
+
+  .driver-readout span {
+    color: var(--fog);
+  }
+
+  .driver-readout b {
+    font-family: var(--font-mono);
+    font-weight: 500;
+  }
+
+  .tone-jade {
+    color: var(--jade);
+  }
+  .tone-amber {
+    color: var(--amber);
+  }
+  .tone-accent {
+    color: var(--accent);
+  }
+
+  .driver-pulse {
+    display: flex;
+    gap: 8px;
+  }
+
+  .driver-pulse span {
+    width: 22px;
+    height: 5px;
+    background: var(--steel);
+  }
+
+  .driver-pulse[data-kind="jade"] span {
+    background: var(--jade);
+  }
+  .driver-pulse[data-kind="amber"] span {
+    background: var(--amber);
+  }
+  .driver-pulse[data-kind="accent"] span {
+    background: var(--accent);
+  }
+
+  .driver-story__steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .driver-story__step {
+    min-height: min(80dvh, 740px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border-top: 1px solid var(--line);
+  }
+
+  .driver-story__step:first-child {
+    border-top: 0;
+  }
+
+  .driver-story__step > span {
+    color: var(--fog);
+    font-size: 0.72rem;
+  }
+
+  .driver-story__step > .pixel {
+    margin: 11px 0 4px;
+    color: var(--bone);
+    font-size: clamp(1.3rem, 2.5vw, 1.8rem);
+  }
+
+  .driver-story__step code {
+    color: var(--accent);
+    font-size: 0.78rem;
+  }
+
+  .driver-story__step > p:last-child {
+    max-width: 45ch;
+    color: var(--fog);
+  }
+
+  .halt-ledger {
+    overflow: hidden;
+  }
+
+  .halt-ledger > div {
+    display: grid;
+    grid-template-columns: minmax(88px, 0.35fr) 1fr auto;
+    align-items: center;
+    gap: 18px;
+    padding: 15px 18px;
+    border-top: 1px solid var(--line);
+  }
+
+  .halt-ledger > div:first-child {
+    border-top: 0;
+  }
+
+  .halt-ledger b {
+    color: var(--amber);
+    font-weight: 500;
+  }
+
+  .halt-ledger > div > span:nth-child(2) {
+    color: var(--fog);
+  }
+
+  .recovery-flow {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .recovery-flow article {
+    min-height: 220px;
+    padding: clamp(22px, 4vw, 34px);
+  }
+
+  .recovery-flow h3 {
+    margin: 24px 0 12px;
+    font-size: clamp(1.15rem, 2.2vw, 1.5rem);
+  }
+
+  .recovery-flow p {
+    color: var(--fog);
+  }
+
+  .recovery-flow__arrow {
+    color: var(--accent);
+  }
+
+  .cockpit-lanes {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    overflow: hidden;
+  }
+
+  .cockpit-lanes > div {
+    display: grid;
+    gap: 7px;
+    min-height: 130px;
+    padding: 20px;
+    border-left: 1px solid var(--line);
+  }
+
+  .cockpit-lanes > div:first-child {
+    border-left: 0;
+  }
+
+  .cockpit-lanes b {
+    color: var(--accent);
+    font-weight: 400;
+  }
+
+  .cockpit-lanes span {
+    color: var(--fog);
+    font-size: 0.86rem;
+  }
+
+  .flow-handoff {
+    margin: 24px 0 0;
+    color: var(--fog);
+  }
+
+  .flow-handoff a {
+    color: var(--accent);
+    text-underline-offset: 4px;
+  }
+
+  @media (max-width: 820px) {
+    .contract-grid,
+    .cockpit-lanes {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .driver-story__layout {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .driver-story__visual {
+      top: 10px;
+      min-height: 330px;
+      max-height: 46dvh;
+      z-index: 2;
+    }
+
+    .driver-scenes {
+      min-height: 278px;
+    }
+
+    .driver-scene {
+      padding: 24px;
+    }
+
+    .driver-readout {
+      margin: 20px 0;
+    }
+
+    .driver-story__step {
+      min-height: 64dvh;
+    }
+  }
+
+  @media (max-width: 580px) {
+    .thin-ledger,
+    .contract-grid,
+    .cockpit-lanes {
+      grid-template-columns: 1fr;
+    }
+
+    .halt-ledger > div {
+      grid-template-columns: 1fr;
+      gap: 7px;
+    }
+
+    .halt-ledger .badge {
+      justify-self: start;
+    }
+
+    .recovery-flow {
+      grid-template-columns: 1fr;
+    }
+
+    .recovery-flow__arrow {
+      rotate: 90deg;
+      justify-self: center;
+    }
+
+    .cockpit-lanes > div {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .driver-story__layout {
+      grid-template-columns: 1fr;
+    }
+
+    .driver-story__visual {
+      display: none;
+    }
+
+    .driver-story__step {
+      min-height: 0;
+      padding-block: 34px;
+    }
+  }
+</style>

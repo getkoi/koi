@@ -1,0 +1,108 @@
+---
+title: "JavaScript & Node sensors"
+navLabel: JavaScript
+description: "npm, pnpm, and bun — presence checks, lint, typecheck, build, and test without installing deps in sensors."
+section: sensors
+kind: reference
+order: 30
+---
+
+import RecipeCode from "../../../../components/RecipeCode.astro";
+
+Node-family sensors assume dependencies are **already installed** (lockfile + `node_modules` from setup). Scripts only **invoke** the package manager or `npx`/`pnpm exec`/`bunx`. They never run `npm ci`, `pnpm install`, or `bun install` inside the gate.
+
+## Prerequisites
+
+- Lockfile committed (`package-lock.json`, `pnpm-lock.yaml`, or `bun.lock`).
+- `node_modules` populated during sandbox image build or a one-time human/`sandbox-setup.sh` step.
+- `package.json` scripts for lint, typecheck, build, and test, or direct CLI invocations documented in CONTEXT.
+
+## Suggested filename / order
+
+| File | Concern |
+| --- | --- |
+| `05-package-manager-present.sh` | pnpm / bun / npm on PATH |
+| `10-eslint.sh` or `10-vp-check.sh` | Lint (or use [Vite+ check](/docs/sensors/families/vite-plus)) |
+| `20-typecheck.sh` | `tsc --noEmit` or `npm run typecheck` |
+| `30-build.sh` | `npm run build` |
+| `40-test.sh` | `npm test` / `pnpm test` / `bun test` |
+
+## Package manager present (no install)
+
+<RecipeCode path="javascript/package-manager-present.sh" />
+
+## Lint (example)
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/10-eslint.sh
+set -euo pipefail
+
+if command -v pnpm >/dev/null 2>&1 && [[ -f pnpm-lock.yaml ]]; then
+  pnpm exec eslint .
+elif command -v bun >/dev/null 2>&1 && [[ -f bun.lockb || -f bun.lock ]]; then
+  bunx eslint .
+else
+  npx eslint .
+fi
+```
+
+## Typecheck (example)
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/20-typecheck.sh
+set -euo pipefail
+
+if command -v pnpm >/dev/null 2>&1 && [[ -f pnpm-lock.yaml ]]; then
+  pnpm exec tsc --noEmit
+elif command -v bun >/dev/null 2>&1 && [[ -f bun.lockb || -f bun.lock ]]; then
+  bunx tsc --noEmit
+else
+  npx tsc --noEmit
+fi
+```
+
+## Build & unit test (examples)
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/30-build.sh
+set -euo pipefail
+
+npm run build
+```
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/40-test.sh
+set -euo pipefail
+
+npm test -- --runInBand
+```
+
+Prefer **`npm run …`** when scripts already encode the right runner. Swap `npm` for `pnpm`/`bun` using the same detection pattern as above.
+
+## What exit 0 proves
+
+- **05:** A supported package manager is available; the sandbox/host PATH is wired.
+- **10 to 40:** Lint is clean, types check, the production build succeeds, and unit tests pass, per script.
+
+## Tuning
+
+- Point ESLint/TypeScript at project config files; do not pass `--fix`.
+- Split `build` and `test` so a compile failure names `30-build.sh`, not a combined script.
+
+## Generated / ignored artifacts
+
+- `dist/`, `.next/`, and `build/` are usually gitignored; build sensors may create them.
+
+## Sandbox tool requirements
+
+Node LTS, chosen package manager, and project devDependencies baked into the image. No network at sensor run.
+
+## Official links
+
+- [npm scripts](https://docs.npmjs.com/cli/v10/using-npm/scripts)
+- [pnpm exec](https://pnpm.io/cli/exec)
+- [Bun test](https://bun.sh/docs/cli/test)

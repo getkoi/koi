@@ -1,0 +1,55 @@
+---
+title: "Docs & static site sensors"
+navLabel: Docs & static
+description: "Offline Markdown link integrity and astro check: site generators validated without mutating content."
+section: sensors
+kind: reference
+order: 110
+---
+
+import RecipeCode from "../../../../components/RecipeCode.astro";
+
+Docs sensors catch broken **local** links and Astro content/type errors. They skip remote URLs at run time unless you explicitly choose a checker that fetches them. Avoid those in gates.
+
+## Prerequisites
+
+- Install `mlc` during setup for Markdown repos; the canonical recipe uses its offline mode.
+- For Astro, install dependencies and ensure `astro.config.*` exists.
+
+## Suggested filename / order
+
+| File | Concern |
+| --- | --- |
+| `30-markdown-link-check.sh` | Local `.md` links |
+| `35-astro-check.sh` | Astro types + content |
+
+## Markdown links (canonical)
+
+<RecipeCode path="docs-static/markdown-link-check.sh" />
+
+## Astro check (canonical)
+
+<RecipeCode path="docs-static/astro-check.sh" />
+
+## What exit 0 proves
+
+- **markdown:** Relative links in tracked Markdown resolve; remote URLs are skipped in offline mode.
+- **astro check:** Content collections schema and frontmatter type-check; no production build is required.
+
+## Tuning
+
+- Tune `MARKDOWN_LINK_GLOB` when Markdown lives outside the default `**/*.md` pattern.
+- Run `astro build` as a **separate** sensor if static output must compile. Keep it distinct from `astro check`.
+
+## Generated / ignored artifacts
+
+The `.astro/` types cache is local only.
+
+## Sandbox tool requirements
+
+Node, site devDependencies, and the `mlc` binary.
+
+## Official links
+
+- [astro check](https://docs.astro.build/en/reference/cli-reference/#astro-check)
+- [mlc](https://github.com/becheran/mlc)

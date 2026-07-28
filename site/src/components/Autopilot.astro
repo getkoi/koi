@@ -1,0 +1,166 @@
+---
+---
+
+<section id="autopilot" aria-labelledby="auto-h">
+  <div class="wrap reveal">
+    <p class="kicker">the handoff</p>
+    <h2 class="sec-h" id="auto-h">yokai can loop next — under contract.</h2>
+    <p class="sec-p">
+      Because state lives on disk and each phase enforces its own contract, a thin
+      driver can run the whole project unattended. It carries no smarts — the
+      verification oracle does the real QA. Bare <code>yokai</code> pre-authorizes
+      <span class="lock">🔒 gated</span> phases; <code>yokai --guarded</code> halts before one.
+    </p>
+
+    <div class="auto">
+      <div class="flow panel" aria-label="the driver loop">
+        <div class="ln"><span class="tok accent">spawn</span> fresh: <code>claude -p "do the next task"</code></div>
+        <div class="pipe" aria-hidden="true">│</div>
+        <div class="ln">run <span class="tok accent">one</span> phase &nbsp;<code>(next)</code></div>
+        <div class="pipe" aria-hidden="true">│</div>
+        <div class="ln">verify <strong>on disk</strong>:</div>
+        <div class="checks">
+          <span class="chk">✓ phase done</span>
+          <span class="chk">✓ new commit</span>
+          <span class="chk">✓ sensors green</span>
+        </div>
+        <div class="pipe branch" aria-hidden="true">│ &nbsp;┌── contract fails / guarded phase ─►</div>
+        <div class="ln">
+          more phases? ─yes─► loop
+          <span class="tok amber halt">└─► halt for a human</span>
+        </div>
+        <div class="pipe" aria-hidden="true">│ no</div>
+        <div class="ln">complete → <span class="tok accent">suggest consolidate</span></div>
+      </div>
+
+      <aside class="say">
+        <p>
+          The single highest-leverage decision you make is the
+          <strong>verification bar</strong>, defined back in <code>plan</code>. A
+          differential oracle — run the old and new side by side and diff — is what
+          makes unattended runs trustworthy.
+        </p>
+        <p class="sentinel dither-surface dither-alert">
+          <span class="eye" aria-hidden="true"></span>
+          <span class="tx">
+            The gate is the aggregate of the project’s atomic sensors — every
+            <code>.koi/sensors/*.sh</code>, fail-fast. yokai names the red one; it never
+            takes the agent’s word for “done”.
+          </span>
+        </p>
+        <a class="btn btn-mono" href="/yokai">See the driver contract →</a>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<style>
+  .lock {
+    color: var(--amber);
+    white-space: nowrap;
+  }
+
+  .auto {
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .flow {
+    padding: 24px;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.9;
+    color: var(--fog);
+  }
+  .flow code {
+    color: var(--bone);
+  }
+  .flow strong {
+    color: var(--bone);
+    font-weight: 500;
+  }
+  .flow .pipe {
+    color: var(--fog);
+  }
+  .flow .branch {
+    color: var(--fog);
+  }
+  .tok {
+    font-weight: 500;
+  }
+  .tok.accent {
+    color: var(--accent);
+  }
+  .tok.amber {
+    color: var(--amber);
+  }
+  .tok.halt {
+    display: inline-block;
+  }
+  .checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0;
+  }
+  .chk {
+    color: var(--jade);
+    background: var(--jade-soft);
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+  }
+
+  .say {
+    padding: 8px 4px;
+  }
+  .say p {
+    color: var(--fog);
+    font-size: 1rem;
+    margin: 0 0 18px;
+  }
+  .say strong {
+    color: var(--bone);
+    font-weight: 500;
+  }
+  .say code {
+    color: var(--accent);
+  }
+  .sentinel {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 18px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    border-radius: var(--radius);
+    margin: 0 !important;
+  }
+  .sentinel .eye {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-top: 5px;
+    border-radius: 1px;
+    background: var(--accent);
+    box-shadow: var(--glow-accent);
+    animation: pulse 3.4s var(--ease-out) infinite;
+  }
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 0.65;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .auto {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

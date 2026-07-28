@@ -1,0 +1,4595 @@
+//! ratatui terminal UI — a live cockpit over the supervisor.
+//!
+//! On startup **The Kitsune** — yokai's mark ([`crate::kitsune`]) — coalesces out of
+//! the void as a title card, holds for a beat, then dissolves into the cockpit as
+//! it materializes in (any key or click skips it). That splash is the **only**
+//! tachyonfx motion; the cockpit itself stays a calm, snappy, read-only instrument.
+//! A compact Kitsune glyph stays in the header beside the wordmark for the rest of
+//! the run.
+//!
+//! Layout: header (kitsune · yokai · agent · model · cost · status) · a live context-window
+//! gauge strip · phases | agent stream · footer. The agent pane
+//! is **attributed** (ADR-0008): every line is tied to its
+//! phase → act → iteration context by a colour-keyed left rail, act/phase banners
+//! mark transitions, and per-source glyphs separate the agent's own prose from
+//! tengu instrumentation (sensors, the judge) and tool/file/driver lines. The live
+//! context shows in the pane's border title (`agent · P3 · BUILD · iter 2/3`).
+//!
+//! Post-splash UI snaps: no dissolves, pulse, or header flashes; `[t]` and the
+//! context gauge jump immediately. Steady-state parks with no tick when nothing is
+//! dirty, so an idle cockpit draws near-zero CPU (ADR-0008 / ADR-0034). The whole
+//! palette is a swappable [`Theme`] (yoru · yoi · asa · hiru) carrying its own
+//! background, so the cockpit stays legible on any terminal. Keys (and matching
+//! mouse reframes): [w] switch the body view (cockpit → sessions → deliverable) ·
+//! [t] cycle the theme · ↑/↓/PgUp/PgDn / wheel scroll the agent stream
+//! (or the deliverable tree/patch) · [x] abort the in-flight phase and halt ·
+//! [q]/Esc ask to quit (confirm in a popup) — escape hatches and reframes only
+//! (ADR-0004); the run is autonomous, with no pacing. The UI is just another
+//! `SupervisorEvent` consumer; the supervisor runs in a `drive` task.
+
+use crate::config::{RunConfig, SandboxBackend, ThemeHour};
+use crate::deliverable::{
+    short_sha, DeliverableFocus, DeliverableMsg, DeliverableState, LoadState, TreeRow,
+};
+use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
+use crate::highlight::HighlightPalette;
+use crate::kitsune::{KitsuneMark, KitsuneMascot};
+use crate::mascot;
+use crate::supervisor::{Control, Supervisor, SupervisorEvent};
+use crate::{ledger, sessions, worklog};
+use anyhow::Result;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tori::{AgentConnector, ProgressEvent, PROGRESS_CHANNEL_CAP};
+
+use ratatui::{
+    crossterm::{
+        event::{
+            self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind,
+            KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+        },
+        execute,
+    },
+    layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{
+        Block, Clear, LineGauge, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
+        ScrollbarState, Wrap,
+    },
+    Frame,
+};
+use tachyonfx::{fx, Duration as FxDuration, Effect, Interpolation};
+use tokio::sync::mpsc::{unbounded_channel, Receiver, UnboundedSender};
+use tokio::time::MissedTickBehavior;
+
+/// Soft ceiling on agent-stream entries within the current phase (ADR-0025).
+const LOG_LINE_CAP: usize = 300;
+/// Hard budget on retained agent-stream text bytes within the current phase (ADR-0025).
+const LOG_BYTE_BUDGET: usize = 256 * 1024;
+/// Cap on in-flight `cur` / `cur_thought` before a newline flushes them (ADR-0025).
+const CUR_BYTE_CAP: usize = 64 * 1024;
+/// In-memory sessions ring — disk keeps the full append-only log (ADR-0025).
+const SESSION_CAP: usize = 80;
+
+/// How long The Kitsune title card holds before dissolving into the cockpit.
+/// Long enough to register the guardian, short enough not to tax a tool run often.
+const SPLASH_MS: u64 = 2100;
+
+/// Append `chunk` into `buf`, hard-capping at `cap` bytes with a trailing `…`
+/// so a newline-free dump cannot bypass the stream ring (ADR-0025).
+fn append_capped(buf: &mut String, chunk: &str, cap: usize) {
+    if chunk.is_empty() || cap == 0 {
+        return;
+    }
+    // Already truncated to the cap — ignore further chunks until a flush.
+    if buf.ends_with('…') && buf.len() >= cap {
+        return;
+    }
+    let room = cap.saturating_sub(buf.len());
+    if chunk.len() <= room {
+        buf.push_str(chunk);
+        return;
+    }
+    // Leave room for the ellipsis marker when we must truncate.
+    let ellipsis = '…';
+    let ellipsis_len = ellipsis.len_utf8();
+    let budget = cap.saturating_sub(ellipsis_len);
+    if buf.len() > budget {
+        // Truncate existing buffer to make room for …
+        while !buf.is_empty() && buf.len() > budget {
+            buf.pop();
+        }
+        // Ensure we land on a char boundary (pop already does).
+        if !buf.ends_with(ellipsis) {
+            buf.push(ellipsis);
+        }
+        return;
+    }
+    let take = budget.saturating_sub(buf.len());
+    let mut end = take.min(chunk.len());
+    while end > 0 && !chunk.is_char_boundary(end) {
+        end -= 1;
+    }
+    buf.push_str(&chunk[..end]);
+    buf.push(ellipsis);
+}
+
+/// Animation / coalesce frame budget while the agent stream is active (~30 FPS).
+/// Draws are skipped when settled and idle; when animating or streaming, redraws
+/// are capped to this period (ADR-0008 / ADR-0034).
+const FRAME_MS: u64 = 33;
+/// Quieter cockpit while waiting on a silent agent turn or sensors (~5 FPS).
+const FRAME_MS_QUIET: u64 = 200;
+/// After this much silence, drop to the quiet frame budget and show wait status.
+const QUIET_AFTER: Duration = Duration::from_secs(1);
+
+// ── Theming ──────────────────────────────────────────────────────────────────
+// Every colour the cockpit draws lives in a `Theme`. The two visual axes the UI
+// encodes are: acts colour the left rail (the "where in the phase" axis); source
+// glyphs colour the line (the "what kind of line" axis) — together they answer
+// "which act?" and "agent or tengu?" at a glance. A theme also carries its own
+// `bg`, so the cockpit looks identical (and stays legible) on any terminal,
+// light or dark, rather than inheriting whatever the terminal background is.
+//
+// To add a theme: define another `const … : Theme` below and append it to
+// `THEMES`. `[t]` cycles the registry and snaps the palette immediately.
+
+/// A complete cockpit palette. `Copy` so the active theme is cheap to read.
+#[derive(Clone, Copy)]
+struct Theme {
+    /// Shown in the Theme chip so the active hour is named.
+    name: &'static str,
+    /// The whole-frame background — painted once so the theme is self-contained.
+    bg: Color,
+    // ── acts (the left-rail axis) ──
+    plan: Color,  // Plan act
+    build: Color, // Build act
+    seal: Color,  // Seal act
+    turn: Color,  // no act (driver) + accent (wordmark, keys)
+    // ── source kinds (the line axis) ──
+    agent: Color, // the agent's own prose (primary text)
+    tool: Color,  // tool calls
+    file: Color,  // file edits
+    tengu: Color, // tengu instrumentation (the judge)
+    think: Color, // the agent's reasoning (thoughts)
+    // ── status ──
+    pass: Color, // a sensor/gate green
+    fail: Color, // a sensor/gate red / halt
+    run: Color,  // the running phase row (static highlight)
+    done: Color, // a verified phase / completion
+    halt: Color, // a halt
+    // ── chrome ──
+    driver: Color, // driver log lines / least-important text
+    mute: Color,   // notices / model / secondary text
+    rule: Color,   // banner rules, dim fills, the unfilled gauge track
+    border: Color, // panel borders
+    /// Full-row selection wash (accent-tinted charcoal).
+    select: Color,
+    // ── the context gauge degrade (green → amber → red as it fills) ──
+    gauge_lo: (u8, u8, u8),
+    gauge_mid: (u8, u8, u8),
+    gauge_hi: (u8, u8, u8),
+    // ── the wordmark gradient endpoints ──
+    grad_a: (u8, u8, u8),
+    grad_b: (u8, u8, u8),
+}
+
+/// yoru (夜) — deep night. Tokyo-Night-cool Mocha void, sakura-mauve accent.
+const YORU: Theme = Theme {
+    name: "yoru",
+    bg: Color::Rgb(26, 27, 38),
+    plan: Color::Rgb(137, 180, 250),  // blue
+    build: Color::Rgb(249, 226, 175), // yellow
+    seal: Color::Rgb(166, 227, 161),  // green
+    turn: Color::Rgb(203, 166, 247),  // mauve accent
+    agent: Color::Rgb(192, 202, 245),
+    tool: Color::Rgb(137, 220, 235),  // sky
+    file: Color::Rgb(148, 226, 213),  // teal
+    tengu: Color::Rgb(180, 190, 254), // lavender
+    think: Color::Rgb(108, 112, 134),
+    pass: Color::Rgb(166, 227, 161),
+    fail: Color::Rgb(243, 139, 168),
+    run: Color::Rgb(249, 226, 175),
+    done: Color::Rgb(166, 227, 161),
+    halt: Color::Rgb(243, 139, 168),
+    driver: Color::Rgb(86, 95, 137),
+    mute: Color::Rgb(169, 177, 214),
+    rule: Color::Rgb(65, 72, 104),
+    border: Color::Rgb(65, 72, 104),
+    select: Color::Rgb(48, 42, 72),
+    gauge_lo: (166, 227, 161),
+    gauge_mid: (249, 226, 175),
+    gauge_hi: (243, 139, 168),
+    grad_a: (203, 166, 247),
+    grad_b: (245, 194, 231),
+};
+
+/// yoi (宵) — evening. Macchiato pastels.
+const YOI: Theme = Theme {
+    name: "yoi",
+    bg: Color::Rgb(36, 39, 58),
+    plan: Color::Rgb(138, 173, 244),
+    build: Color::Rgb(238, 212, 159),
+    seal: Color::Rgb(166, 218, 149),
+    turn: Color::Rgb(198, 160, 246),
+    agent: Color::Rgb(202, 211, 245),
+    tool: Color::Rgb(145, 215, 227),
+    file: Color::Rgb(139, 213, 202),
+    tengu: Color::Rgb(183, 189, 248),
+    think: Color::Rgb(110, 115, 141),
+    pass: Color::Rgb(166, 218, 149),
+    fail: Color::Rgb(237, 135, 150),
+    run: Color::Rgb(238, 212, 159),
+    done: Color::Rgb(166, 218, 149),
+    halt: Color::Rgb(237, 135, 150),
+    driver: Color::Rgb(110, 115, 141),
+    mute: Color::Rgb(165, 173, 203),
+    rule: Color::Rgb(73, 77, 100),
+    border: Color::Rgb(73, 77, 100),
+    select: Color::Rgb(54, 48, 82),
+    gauge_lo: (166, 218, 149),
+    gauge_mid: (238, 212, 159),
+    gauge_hi: (237, 135, 150),
+    grad_a: (198, 160, 246),
+    grad_b: (245, 189, 230),
+};
+
+/// asa (朝) — morning. Frappé mid-tones.
+const ASA: Theme = Theme {
+    name: "asa",
+    bg: Color::Rgb(48, 52, 70),
+    plan: Color::Rgb(140, 170, 238),
+    build: Color::Rgb(229, 200, 144),
+    seal: Color::Rgb(166, 209, 137),
+    turn: Color::Rgb(202, 158, 230),
+    agent: Color::Rgb(198, 208, 245),
+    tool: Color::Rgb(153, 209, 219),
+    file: Color::Rgb(129, 200, 190),
+    tengu: Color::Rgb(186, 187, 241),
+    think: Color::Rgb(115, 121, 148),
+    pass: Color::Rgb(166, 209, 137),
+    fail: Color::Rgb(231, 130, 132),
+    run: Color::Rgb(229, 200, 144),
+    done: Color::Rgb(166, 209, 137),
+    halt: Color::Rgb(231, 130, 132),
+    driver: Color::Rgb(115, 121, 148),
+    mute: Color::Rgb(165, 173, 206),
+    rule: Color::Rgb(81, 87, 109),
+    border: Color::Rgb(81, 87, 109),
+    select: Color::Rgb(62, 55, 90),
+    gauge_lo: (166, 209, 137),
+    gauge_mid: (229, 200, 144),
+    gauge_hi: (231, 130, 132),
+    grad_a: (202, 158, 230),
+    grad_b: (244, 184, 228),
+};
+
+/// hiru (昼) — day. Cool Latte courtyard.
+const HIRU: Theme = Theme {
+    name: "hiru",
+    bg: Color::Rgb(239, 241, 245),
+    plan: Color::Rgb(30, 102, 245),
+    build: Color::Rgb(223, 142, 29),
+    seal: Color::Rgb(64, 160, 43),
+    turn: Color::Rgb(136, 57, 239),
+    agent: Color::Rgb(76, 79, 105),
+    tool: Color::Rgb(4, 165, 229),
+    file: Color::Rgb(23, 146, 153),
+    tengu: Color::Rgb(114, 135, 253),
+    think: Color::Rgb(156, 160, 176),
+    pass: Color::Rgb(64, 160, 43),
+    fail: Color::Rgb(210, 15, 57),
+    run: Color::Rgb(223, 142, 29),
+    done: Color::Rgb(64, 160, 43),
+    halt: Color::Rgb(210, 15, 57),
+    driver: Color::Rgb(156, 160, 176),
+    mute: Color::Rgb(108, 111, 133),
+    rule: Color::Rgb(188, 192, 204),
+    border: Color::Rgb(188, 192, 204),
+    select: Color::Rgb(232, 224, 245),
+    gauge_lo: (64, 160, 43),
+    gauge_mid: (223, 142, 29),
+    gauge_hi: (210, 15, 57),
+    grad_a: (136, 57, 239),
+    grad_b: (234, 118, 203),
+};
+
+/// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
+const THEMES: &[Theme] = &[YORU, YOI, ASA, HIRU];
+
+fn theme_idx_for(hour: ThemeHour) -> usize {
+    match hour {
+        ThemeHour::Yoru => 0,
+        ThemeHour::Yoi => 1,
+        ThemeHour::Asa => 2,
+        ThemeHour::Hiru => 3,
+    }
+}
+
+fn hour_for_idx(idx: usize) -> ThemeHour {
+    match idx % THEMES.len() {
+        1 => ThemeHour::Yoi,
+        2 => ThemeHour::Asa,
+        3 => ThemeHour::Hiru,
+        _ => ThemeHour::Yoru,
+    }
+}
+
+/// Resolve the initial cockpit hour: explicit override → OSC detect → yoru.
+/// Must run **before** `ratatui::init` and the input thread (ADR-0023).
+pub fn resolve_theme_hour(override_hour: Option<ThemeHour>) -> ThemeHour {
+    if let Some(h) = override_hour {
+        return h;
+    }
+    detect_terminal_hour()
+}
+
+fn detect_terminal_hour() -> ThemeHour {
+    use std::io::IsTerminal;
+    if !std::io::stdout().is_terminal() {
+        return ThemeHour::Yoru;
+    }
+    match terminal_colorsaurus::theme_mode(terminal_colorsaurus::QueryOptions::default()) {
+        Ok(terminal_colorsaurus::ThemeMode::Light) => ThemeHour::Hiru,
+        Ok(terminal_colorsaurus::ThemeMode::Dark) | Err(_) => ThemeHour::Yoru,
+    }
+}
+
+/// A legible ink (near-black or near-white) for text set *on* a coloured pill —
+/// chosen by the pill colour's relative luminance, so an act banner stays readable
+/// whatever the theme paints the pill (amber wants dark ink; blue/teal want light).
+fn readable_ink(c: Color) -> Color {
+    let lum = match c {
+        Color::Rgb(r, g, b) => {
+            0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
+        }
+        _ => 255.0,
+    };
+    if lum > 128.0 {
+        Color::Rgb(17, 18, 28)
+    } else {
+        Color::Rgb(247, 248, 250)
+    }
+}
+
+/// Linear blend of two bytes.
+fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
+    (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8
+}
+
+/// Which layout rect a splash effect plays over — resolved fresh each frame.
+#[derive(Clone, Copy)]
+enum FxTarget {
+    /// Full-frame coalesce for the Kitsune intro / cockpit handoff only.
+    Full,
+}
+
+/// A transient (one-shot) splash effect plus the pane it animates.
+struct Anim {
+    target: FxTarget,
+    fx: Effect,
+}
+
+/// One attributed entry in the agent stream. Banners (`Phase`/`Act`/`Iter`) render
+/// as full-width rules and reset the rail context; the rest render as a rail +
+/// glyph + text, the glyph and colour keyed to the source.
+#[derive(Clone)]
+enum Entry {
+    Phase {
+        id: String,
+        title: String,
+    },
+    Act(Act),
+    Iter {
+        n: u32,
+        max: u32,
+    },
+    Agent(String),
+    Thought(String),
+    Tool(String),
+    File(String),
+    Model(String),
+    Notice(String),
+    Raw(String),
+    Driver(String),
+    Sensor {
+        name: String,
+        passed: bool,
+    },
+    Judge {
+        blocking: usize,
+        nits: usize,
+    },
+    Verified {
+        id: String,
+        gate: bool,
+        advanced: bool,
+        commit: bool,
+    },
+    Halt(String),
+    System(String),
+}
+
+impl Entry {
+    /// Bytes counted toward [`LOG_BYTE_BUDGET`] — string payloads only.
+    fn retained_bytes(&self) -> usize {
+        match self {
+            Entry::Phase { id, title } => id.len() + title.len(),
+            Entry::Act(_) => 0,
+            Entry::Iter { .. } => 0,
+            Entry::Agent(s)
+            | Entry::Thought(s)
+            | Entry::Tool(s)
+            | Entry::File(s)
+            | Entry::Model(s)
+            | Entry::Notice(s)
+            | Entry::Raw(s)
+            | Entry::Driver(s)
+            | Entry::Halt(s)
+            | Entry::System(s) => s.len(),
+            Entry::Sensor { name, .. } => name.len(),
+            Entry::Judge { .. } => 0,
+            Entry::Verified { id, .. } => id.len(),
+        }
+    }
+
+    fn is_budget_notice(&self) -> bool {
+        matches!(self, Entry::Driver(m) if m.contains("memory budget"))
+    }
+}
+
+/// Which body the cockpit is showing. `[w]` cycles through them (window switch); the
+/// shared header (with the live gauge) and footer stay put across views.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum View {
+    /// The default: phases + recent runs | the attributed agent stream.
+    Cockpit,
+    /// Every session (ledger rows + the live one): what it ran, when, and a
+    /// context-fill bar — the per-session view of the window the header gauges live.
+    Sessions,
+    /// Proving commits for a phase run — manifest + syntax-highlighted patch (ADR-0019).
+    Deliverable,
+}
+
+impl View {
+    /// The next view in the cycle — `[w]` walks this round-robin.
+    fn next(self) -> Self {
+        match self {
+            View::Cockpit => View::Sessions,
+            View::Sessions => View::Deliverable,
+            View::Deliverable => View::Cockpit,
+        }
+    }
+}
+
+/// Last-frame hit regions for mouse reframes (ADR-0004: no run control).
+#[derive(Clone, Copy, Default)]
+struct HitAreas {
+    header: Rect,
+    /// Footer zone covering the `[w]` hint.
+    footer_w: Rect,
+    /// Footer zone covering the `[t]` hint.
+    footer_t: Rect,
+    stream: Option<Rect>,
+    /// Deliverable left tree (inner content) — click selects a row (ADR-0019).
+    deliverable_tree: Option<Rect>,
+    /// Scroll offset applied when the tree was last painted (for click → row).
+    deliverable_tree_scroll: u16,
+    /// How many selectable tree rows were painted (excludes status footers).
+    deliverable_tree_rows: u16,
+    /// Deliverable right patch pane (inner) — wheel scrolls the patch.
+    deliverable_patch: Option<Rect>,
+    quit: Option<Rect>,
+}
+
+struct UiState {
+    cfg: RunConfig,
+    /// Which body the cockpit shows; cycled by `[w]`.
+    view: View,
+    // ── theming ──
+    /// Index into `THEMES` of the active theme; `[t]` advances it (snaps).
+    theme_idx: usize,
+    phases: Vec<Phase>,
+    ledger: Vec<RunRecord>,
+    /// Every recorded session (turn) — seeded from `sessions.jsonl`, appended live on
+    /// `SessionRecorded`. The sessions view groups these under their phase (ADR-0009).
+    sessions: Vec<SessionRecord>,
+    log: VecDeque<Entry>,
+    /// Sum of [`Entry::retained_bytes`] in `log` — kept in sync by [`Self::push`] /
+    /// [`Self::clear_agent_stream`] for O(1) byte-budget eviction (ADR-0025).
+    log_bytes: usize,
+    /// Once per phase: we already told the watcher that older stream lines were dropped.
+    stream_budget_notified: bool,
+    status: String,
+    running: Option<String>,
+    /// The model the running (or last) phase reported; shown in the header.
+    model: Option<String>,
+    total_cost: f64,
+    total_tokens: u64,
+    // ── live context-window gauge (per running model) ──
+    /// Tokens currently in the running model's context window (last `usage_update`).
+    ctx_used: u64,
+    /// The running model's context window size, in tokens (0 until the first update).
+    ctx_size: u64,
+    /// The running model's *declared* window — from `ProgressEvent::ContextWindow`
+    /// (parsed model metadata, e.g. cursor) or carried forward from a prior turn's
+    /// `usage_update.size` (e.g. OpenCode, which only reports usage at end-of-turn).
+    /// `ctx_declared > 0 && !ctx_seen` drives the honest "no live usage" message.
+    ctx_declared: u64,
+    /// Whether any usage update has arrived for the *current* phase/window — else
+    /// the bar shows declared-window / turn-end copy rather than a misleading 0%.
+    ctx_seen: bool,
+    /// Displayed fill ratio — snapped to the live target (no ease).
+    ctx_shown: f64,
+    /// The model the gauge is tracking; a switch resets the bar.
+    ctx_model: Option<String>,
+    done: bool,
+    /// Partial agent-text line being streamed (flushed on newline / next event).
+    cur: String,
+    /// Partial reasoning line being streamed — a stream separate from `cur`.
+    cur_thought: String,
+    // ── live attribution context (drives the pane title) ──
+    cur_phase: Option<String>,
+    cur_act: Option<Act>,
+    cur_iter: Option<(u32, u32)>,
+    // ── splash-only effects (Kitsune intro) ──
+    anims: Vec<Anim>,
+    /// While `Some`, The Kitsune title card owns the frame until this deadline
+    /// (or the first key/click). Armed by [`UiState::arm_intro`] from `run`, so the
+    /// headless render paths and tests — which construct state directly — never see it.
+    splash: Option<Instant>,
+    /// Top-line offset into the agent stream. When [`Self::stream_follow`] is set, the
+    /// render path pins this to the bottom each frame; otherwise ↑/↓/PgUp/PgDn / wheel
+    /// move it.
+    stream_scroll: u16,
+    /// Stick to the newest stream lines. Cleared when the user scrolls up; re-armed
+    /// when they reach the bottom again.
+    stream_follow: bool,
+    /// Last drawn stream viewport height (inner rows) — page-scroll uses this.
+    stream_viewport_h: u16,
+    /// Cached `build_stream` output; rebuilt when log/theme/width dirty.
+    stream_cache: Option<(usize, usize, Vec<Line<'static>>)>,
+    stream_dirty: bool,
+    /// Quit confirmation popup is open — `y` quits, `n`/`Esc` cancels; other keys idle.
+    quit_confirm: bool,
+    /// Hit-test rects from the last draw — mouse reframes only.
+    hits: HitAreas,
+    last_draw: Instant,
+    /// Set when state changed and the next loop iteration should paint (even if no
+    /// animation is running). Cleared after a successful `terminal.draw`.
+    dirty: bool,
+    /// Last time agent/stream progress arrived — drives adaptive FPS (ADR-0034).
+    last_progress: Instant,
+    /// What the cockpit is waiting on while a phase runs (`agent` / `sensors` / none).
+    wait_kind: WaitKind,
+    /// Cached wordmark spans for the current theme gradient endpoints.
+    wordmark: Option<WordmarkCache>,
+    /// Deliverable view state (ADR-0019) — lazy git/highlight off the draw path.
+    deliverable: DeliverableState,
+    /// Cockpit phase rail marks (plan→…→gate); see ADR-0037.
+    rail: [PhaseRailMark; 6],
+    /// Which station is current (`None` when muted / idle / skipped flash).
+    rail_current: Option<PhaseRailStation>,
+    /// When true, the rail paints fully dim (recovery / halt / between phases).
+    rail_muted: bool,
+}
+
+/// What a quiet cockpit is waiting on (shown in the status line).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum WaitKind {
+    #[default]
+    None,
+    Agent,
+    Sensors,
+}
+
+/// Stations on the cockpit **phase rail** (ADR-0037) — flattened Plan / Build-loop /
+/// Seal / gate path. Not domain "steps"; UI stations only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PhaseRailStation {
+    Plan,
+    Coder,
+    Sensors,
+    Judge,
+    Seal,
+    Gate,
+}
+
+const PHASE_RAIL_STATIONS: [PhaseRailStation; 6] = [
+    PhaseRailStation::Plan,
+    PhaseRailStation::Coder,
+    PhaseRailStation::Sensors,
+    PhaseRailStation::Judge,
+    PhaseRailStation::Seal,
+    PhaseRailStation::Gate,
+];
+
+impl PhaseRailStation {
+    fn index(self) -> usize {
+        match self {
+            PhaseRailStation::Plan => 0,
+            PhaseRailStation::Coder => 1,
+            PhaseRailStation::Sensors => 2,
+            PhaseRailStation::Judge => 3,
+            PhaseRailStation::Seal => 4,
+            PhaseRailStation::Gate => 5,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            PhaseRailStation::Plan => "plan",
+            PhaseRailStation::Coder => "coder",
+            PhaseRailStation::Sensors => "sensors",
+            PhaseRailStation::Judge => "judge",
+            PhaseRailStation::Seal => "seal",
+            PhaseRailStation::Gate => "gate",
+        }
+    }
+}
+
+/// Per-station mark on the phase rail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum PhaseRailMark {
+    #[default]
+    Upcoming,
+    Current,
+    Done,
+    Skipped,
+}
+
+/// Cached gradient wordmark: endpoints + prebuilt spans.
+struct WordmarkCache {
+    grad_a: (u8, u8, u8),
+    grad_b: (u8, u8, u8),
+    spans: Vec<Span<'static>>,
+}
+
+impl UiState {
+    fn new(cfg: RunConfig) -> Self {
+        // Prefer an already-resolved hour (from `run`); default yoru in tests / headless.
+        let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Yoru));
+        let mut s = Self {
+            cfg,
+            view: View::Cockpit,
+            theme_idx,
+            phases: Vec::new(),
+            ledger: Vec::new(),
+            sessions: Vec::new(),
+            log: VecDeque::new(),
+            log_bytes: 0,
+            stream_budget_notified: false,
+            status: "starting…".to_string(),
+            running: None,
+            model: None,
+            total_cost: 0.0,
+            total_tokens: 0,
+            ctx_used: 0,
+            ctx_size: 0,
+            ctx_declared: 0,
+            ctx_seen: false,
+            ctx_shown: 0.0,
+            ctx_model: None,
+            done: false,
+            cur: String::new(),
+            cur_thought: String::new(),
+            cur_phase: None,
+            cur_act: None,
+            cur_iter: None,
+            // Intro: full-frame coalesce over the Kitsune splash / first paint.
+            anims: vec![Anim {
+                target: FxTarget::Full,
+                fx: fx::coalesce((650, Interpolation::QuadOut)),
+            }],
+            splash: None,
+            stream_scroll: 0,
+            stream_follow: true,
+            stream_viewport_h: 20,
+            stream_cache: None,
+            stream_dirty: true,
+            quit_confirm: false,
+            hits: HitAreas::default(),
+            // Backdate so the first paint is not rate-limited.
+            last_draw: Instant::now() - Duration::from_millis(FRAME_MS),
+            dirty: true,
+            last_progress: Instant::now(),
+            wait_kind: WaitKind::None,
+            wordmark: None,
+            deliverable: DeliverableState::default(),
+            rail: [PhaseRailMark::Upcoming; 6],
+            rail_current: None,
+            rail_muted: true,
+        };
+        s.refresh_phases();
+        s.refresh_ledger();
+        s.refresh_sessions();
+        s
+    }
+
+    /// Attach the deliverable load channel (live `run` path only).
+    fn with_deliverable_tx(
+        mut self,
+        tx: tokio::sync::mpsc::UnboundedSender<DeliverableMsg>,
+    ) -> Self {
+        self.deliverable = DeliverableState::with_tx(tx);
+        self
+    }
+
+    /// Reset the phase rail for a new phase (all upcoming, unmuted, no current).
+    fn rail_reset(&mut self) {
+        self.rail = [PhaseRailMark::Upcoming; 6];
+        self.rail_current = None;
+        self.rail_muted = false;
+    }
+
+    /// Dim the whole rail (recovery / halt / verified / complete).
+    fn rail_mute(&mut self) {
+        self.rail_muted = true;
+        self.rail_current = None;
+    }
+
+    /// Mark `station` current; previous current becomes Done.
+    fn rail_advance(&mut self, station: PhaseRailStation) {
+        self.rail_muted = false;
+        if let Some(prev) = self.rail_current {
+            if prev != station {
+                let i = prev.index();
+                if self.rail[i] == PhaseRailMark::Current {
+                    self.rail[i] = PhaseRailMark::Done;
+                }
+            }
+        }
+        self.rail[station.index()] = PhaseRailMark::Current;
+        self.rail_current = Some(station);
+    }
+
+    /// Replay the Build segment: plan stays done; coder/sensors/judge reset; coder current.
+    fn rail_replay_build(&mut self) {
+        self.rail_muted = false;
+        self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
+        self.rail[PhaseRailStation::Coder.index()] = PhaseRailMark::Current;
+        self.rail[PhaseRailStation::Sensors.index()] = PhaseRailMark::Upcoming;
+        self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Upcoming;
+        // Seal/gate stay Upcoming until Build converges.
+        self.rail_current = Some(PhaseRailStation::Coder);
+    }
+
+    /// Authoritative sensors red (or judge off) — judge flashes skipped.
+    fn rail_skip_judge(&mut self) {
+        self.rail_muted = false;
+        if self.rail_current == Some(PhaseRailStation::Sensors) {
+            self.rail[PhaseRailStation::Sensors.index()] = PhaseRailMark::Done;
+        }
+        self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Skipped;
+        self.rail_current = None;
+    }
+
+    /// Scroll the agent stream by `delta` lines (negative = up). Leaving the bottom
+    /// clears follow; landing on the bottom re-arms it. No-op outside the cockpit.
+    fn scroll_stream(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let n_lines = stream_line_count(self);
+        let max = n_lines.saturating_sub(self.stream_viewport_h as usize) as u16;
+        let next = (i32::from(self.stream_scroll) + delta).clamp(0, i32::from(max)) as u16;
+        if next != self.stream_scroll || self.stream_follow != (next >= max) {
+            self.stream_scroll = next;
+            self.stream_follow = next >= max;
+            self.dirty = true;
+        }
+    }
+
+    /// Raise The Kitsune title card for the intro. Called only from `run` (the
+    /// live path), so the coalesce already queued in `new` plays *over the guardian*
+    /// first; when the card lifts, a fresh coalesce brings the cockpit in.
+    fn arm_intro(&mut self) {
+        self.splash = Some(Instant::now() + Duration::from_millis(SPLASH_MS));
+    }
+
+    /// Retire the title card once its beat has passed, materializing the cockpit in.
+    fn tick_splash(&mut self) {
+        if self
+            .splash
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.end_splash();
+        }
+    }
+
+    /// Dismiss the title card now (deadline reached, or a key pressed) and hand off to
+    /// the cockpit with its own coalesce — the guardian recedes as the instrument wakes.
+    fn end_splash(&mut self) {
+        if self.splash.take().is_some() {
+            self.anims.push(Anim {
+                target: FxTarget::Full,
+                fx: fx::coalesce((550, Interpolation::QuadOut)),
+            });
+            self.dirty = true;
+        }
+    }
+
+    fn refresh_phases(&mut self) {
+        if let Ok(p) = worklog::parse(&self.cfg.worklog_path()) {
+            self.phases = p;
+        }
+    }
+
+    fn refresh_ledger(&mut self) {
+        self.ledger = ledger::read(&self.cfg.ledger_path());
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let repo = self.cfg.repo.clone();
+        let pal = highlight_palette(&self.target_theme());
+        self.deliverable.on_proving_changed(&proving, repo, pal);
+    }
+
+    /// Seed the sessions view from the durable log (prior runs). During this run,
+    /// new sessions arrive as `SessionRecorded` events and are pushed on top — so we
+    /// seed once at startup and never re-read, avoiding double-counting (ADR-0009).
+    fn refresh_sessions(&mut self) {
+        let mut all = sessions::read(&self.cfg.sessions_path());
+        if all.len() > SESSION_CAP {
+            all.drain(..all.len() - SESSION_CAP);
+        }
+        self.sessions = all;
+    }
+
+    fn push_session(&mut self, rec: SessionRecord) {
+        self.sessions.push(rec);
+        while self.sessions.len() > SESSION_CAP {
+            self.sessions.remove(0);
+        }
+    }
+
+    /// Wipe the live agent stream for a new phase — disk audit stays the archive (ADR-0025).
+    fn clear_agent_stream(&mut self) {
+        self.log.clear();
+        self.log_bytes = 0;
+        self.cur.clear();
+        self.cur_thought.clear();
+        self.stream_cache = None;
+        self.stream_dirty = true;
+        self.stream_budget_notified = false;
+        self.stream_scroll = 0;
+        self.stream_follow = true;
+    }
+
+    fn push(&mut self, e: Entry) {
+        let bytes = e.retained_bytes();
+        self.log.push_back(e);
+        self.log_bytes += bytes;
+        let mut evicted = false;
+        while self.log.len() > LOG_LINE_CAP || self.log_bytes > LOG_BYTE_BUDGET {
+            if !self.evict_oldest() {
+                break;
+            }
+            evicted = true;
+        }
+        if evicted && !self.stream_budget_notified {
+            self.stream_budget_notified = true;
+            self.pin_budget_notice();
+        }
+        self.stream_dirty = true;
+    }
+
+    /// Drop the oldest stream entry, keeping a pinned budget-notice at the front
+    /// when one is already showing so later eviction does not erase it.
+    fn evict_oldest(&mut self) -> bool {
+        if self.log.is_empty() {
+            return false;
+        }
+        let notice_front = self.log.front().is_some_and(Entry::is_budget_notice);
+        if notice_front && self.log.len() >= 2 {
+            let notice = self.log.pop_front().expect("notice");
+            let old = self.log.pop_front().expect("second");
+            self.log_bytes = self.log_bytes.saturating_sub(old.retained_bytes());
+            self.log.push_front(notice);
+            return true;
+        }
+        if let Some(old) = self.log.pop_front() {
+            self.log_bytes = self.log_bytes.saturating_sub(old.retained_bytes());
+            true
+        } else {
+            false
+        }
+    }
+
+    fn pin_budget_notice(&mut self) {
+        if self.log.front().is_some_and(Entry::is_budget_notice) {
+            return;
+        }
+        let notice = Entry::Driver("… earlier stream dropped (memory budget)".into());
+        let nb = notice.retained_bytes();
+        while !self.log.is_empty()
+            && (self.log.len() >= LOG_LINE_CAP || self.log_bytes + nb > LOG_BYTE_BUDGET)
+        {
+            // Evict under the notice we are about to pin (no notice yet).
+            if let Some(old) = self.log.pop_front() {
+                self.log_bytes = self.log_bytes.saturating_sub(old.retained_bytes());
+            }
+        }
+        self.log.push_front(notice);
+        self.log_bytes += nb;
+    }
+
+    /// Append streamed agent text, flushing complete lines into the stream.
+    fn accumulate(&mut self, t: &str) {
+        append_capped(&mut self.cur, t, CUR_BYTE_CAP);
+        while let Some(i) = self.cur.find('\n') {
+            let line = self.cur[..i].trim_end().to_string();
+            self.cur.replace_range(..=i, "");
+            self.push(Entry::Agent(line));
+        }
+    }
+
+    /// Flush any partial agent-text line into the stream.
+    fn flush_cur(&mut self) {
+        if !self.cur.is_empty() {
+            let line = std::mem::take(&mut self.cur);
+            self.push(Entry::Agent(line.trim_end().to_string()));
+        }
+    }
+
+    /// Append streamed reasoning, flushing complete lines as thoughts. Blank lines
+    /// are dropped so a thought block reads as quiet prose, not lone glyphs.
+    fn accumulate_thought(&mut self, t: &str) {
+        append_capped(&mut self.cur_thought, t, CUR_BYTE_CAP);
+        while let Some(i) = self.cur_thought.find('\n') {
+            let line = self.cur_thought[..i].trim_end().to_string();
+            self.cur_thought.replace_range(..=i, "");
+            if !line.is_empty() {
+                self.push(Entry::Thought(line));
+            }
+        }
+    }
+
+    /// Flush any partial thought line into the stream.
+    fn flush_thought(&mut self) {
+        if !self.cur_thought.is_empty() {
+            let line = std::mem::take(&mut self.cur_thought).trim_end().to_string();
+            if !line.is_empty() {
+                self.push(Entry::Thought(line));
+            }
+        }
+    }
+
+    /// The gauge denominator: the live window size once usage has streamed, else the
+    /// model's declared window (so cursor's window still reads as a real size).
+    fn effective_size(&self) -> u64 {
+        if self.ctx_seen {
+            self.ctx_size
+        } else {
+            self.ctx_declared
+        }
+    }
+
+    /// Snap the displayed context ratio to the live target.
+    fn sync_ctx_shown(&mut self) {
+        self.ctx_shown = ctx_ratio(self.ctx_used, self.effective_size());
+    }
+
+    /// True while the Kitsune splash (or its coalesce handoff) still needs frames.
+    fn needs_anim(&self) -> bool {
+        self.splash.is_some() || !self.anims.is_empty()
+    }
+
+    /// Frame budget: full rate while streaming, quiet rate when waiting silently.
+    fn frame_ms(&self) -> u64 {
+        if self.wait_kind != WaitKind::None && self.last_progress.elapsed() >= QUIET_AFTER {
+            FRAME_MS_QUIET
+        } else {
+            FRAME_MS
+        }
+    }
+
+    /// Quiet wait on agent/sensors — refresh status at quiet FPS without motion.
+    fn quiet_waiting(&self) -> bool {
+        self.running.is_some()
+            && self.wait_kind != WaitKind::None
+            && self.last_progress.elapsed() >= QUIET_AFTER
+    }
+
+    fn note_progress(&mut self) {
+        self.last_progress = Instant::now();
+    }
+
+    fn set_wait(&mut self, kind: WaitKind) {
+        self.wait_kind = kind;
+        if kind != WaitKind::None {
+            if let Some(id) = &self.running {
+                self.status = match kind {
+                    WaitKind::Agent => format!("waiting on agent… ({id})"),
+                    WaitKind::Sensors => format!("waiting on sensors… ({id})"),
+                    WaitKind::None => self.status.clone(),
+                };
+            }
+        }
+    }
+
+    /// Wordmark spans for `th`, rebuilt only when the gradient endpoints change.
+    fn wordmark_spans_cached(&mut self, th: &Theme) -> &[Span<'static>] {
+        let stale = self
+            .wordmark
+            .as_ref()
+            .is_none_or(|w| w.grad_a != th.grad_a || w.grad_b != th.grad_b);
+        if stale {
+            self.wordmark = Some(WordmarkCache {
+                grad_a: th.grad_a,
+                grad_b: th.grad_b,
+                spans: wordmark_spans(th, " yokai"),
+            });
+        }
+        &self.wordmark.as_ref().unwrap().spans
+    }
+
+    /// Active palette — snaps on `[t]` (no cross-fade).
+    fn theme(&self) -> Theme {
+        THEMES[self.theme_idx]
+    }
+
+    /// Alias used by older call sites / highlight paths.
+    fn target_theme(&self) -> Theme {
+        self.theme()
+    }
+
+    /// Snap `[t]` to the next theme immediately.
+    fn switch_theme(&mut self) {
+        self.theme_idx = (self.theme_idx + 1) % THEMES.len();
+        self.stream_dirty = true;
+        self.dirty = true;
+        if self.view == View::Deliverable {
+            self.deliverable
+                .restyle_patch(highlight_palette(&self.target_theme()));
+        }
+    }
+
+    /// Cycle the body view — shared by `[w]` and footer click (no dissolve).
+    fn cycle_view(&mut self) {
+        self.view = self.view.next();
+        if self.view == View::Deliverable {
+            self.ensure_deliverable_loaded();
+        }
+        self.dirty = true;
+    }
+
+    /// Kick a commit load for the expanded proving run when entering the view.
+    fn ensure_deliverable_loaded(&mut self) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        if proving.is_empty() {
+            return;
+        }
+        // Default to the latest proving run when idle.
+        if matches!(
+            self.deliverable.commits,
+            LoadState::Idle | LoadState::Err(_)
+        ) {
+            let repo = self.cfg.repo.clone();
+            let pal = highlight_palette(&self.target_theme());
+            let idx = proving.len() - 1;
+            self.deliverable.select_run(idx, &proving, repo, pal);
+            // Cursor on that run row.
+            self.deliverable.cursor = idx;
+        }
+    }
+
+    fn apply_deliverable_msg(&mut self, msg: DeliverableMsg) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let repo = self.cfg.repo.clone();
+        let pal = highlight_palette(&self.target_theme());
+        if self.deliverable.apply_msg(msg, &proving, repo, pal) {
+            self.deliverable.clamp_cursor(proving.len());
+            self.dirty = true;
+        }
+    }
+
+    /// Navigate the deliverable tree; activates selection loads as the cursor moves.
+    fn deliverable_move(&mut self, delta: i32) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let n = proving.len();
+        self.deliverable.move_cursor(delta, n);
+        self.sync_deliverable_selection();
+        self.dirty = true;
+    }
+
+    /// Jump the tree cursor to an absolute row (mouse click) and load selection.
+    fn deliverable_click_row(&mut self, row: usize) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let n = self.deliverable.rows(proving.len()).len();
+        if n == 0 || row >= n {
+            return;
+        }
+        self.deliverable.cursor = row;
+        self.deliverable.focus = DeliverableFocus::Tree;
+        self.sync_deliverable_selection();
+        // Opening a file via click also focuses the patch pane for reading.
+        if matches!(
+            self.deliverable.current_row(proving.len()),
+            Some(TreeRow::File(_))
+        ) {
+            self.deliverable.focus = DeliverableFocus::Patch;
+        }
+        self.dirty = true;
+    }
+
+    fn deliverable_scroll_patch(&mut self, delta: i32) {
+        // Hit area is the full bordered pane; content viewport is inner (minus borders).
+        let vh = self
+            .hits
+            .deliverable_patch
+            .map(|r| r.height.saturating_sub(2))
+            .unwrap_or(20)
+            .max(1);
+        self.deliverable.scroll_patch(delta, vh);
+        self.deliverable.focus = DeliverableFocus::Patch;
+        self.dirty = true;
+    }
+
+    fn deliverable_scroll_patch_x(&mut self, delta: i32) {
+        let vw = self
+            .hits
+            .deliverable_patch
+            .map(|r| r.width.saturating_sub(2))
+            .unwrap_or(40)
+            .max(1);
+        self.deliverable.scroll_patch_x(delta, vw);
+        self.deliverable.focus = DeliverableFocus::Patch;
+        self.dirty = true;
+    }
+
+    fn sync_deliverable_selection(&mut self) {
+        let proving = DeliverableState::proving_runs(&self.ledger);
+        let n = proving.len();
+        let Some(row) = self.deliverable.current_row(n) else {
+            return;
+        };
+        let repo = self.cfg.repo.clone();
+        let pal = highlight_palette(&self.target_theme());
+        match row {
+            TreeRow::Run(i) => {
+                if self.deliverable.expand_run != i
+                    || matches!(
+                        self.deliverable.commits,
+                        LoadState::Idle | LoadState::Err(_)
+                    )
+                {
+                    self.deliverable.select_run(i, &proving, repo, pal);
+                }
+            }
+            TreeRow::Commit(i) => {
+                if self.deliverable.selected_commit != Some(i)
+                    || matches!(self.deliverable.files, LoadState::Idle | LoadState::Err(_))
+                {
+                    self.deliverable.select_commit(i, &proving, repo, pal);
+                }
+            }
+            TreeRow::File(i) => {
+                if self.deliverable.selected_file != Some(i)
+                    || matches!(self.deliverable.patch, LoadState::Idle | LoadState::Err(_))
+                {
+                    self.deliverable.select_file(i, repo, pal);
+                }
+            }
+        }
+    }
+
+    /// Handle a mouse reframe. Returns `Some(true)` when the quit confirm should exit
+    /// the run loop, `Some(false)` when the event was consumed without quitting, and
+    /// `None` when nothing matched.
+    fn handle_mouse(&mut self, mouse: MouseEvent) -> Option<bool> {
+        let col = mouse.column;
+        let row = mouse.row;
+        let contains = |r: Rect| {
+            col >= r.x
+                && col < r.x.saturating_add(r.width)
+                && row >= r.y
+                && row < r.y.saturating_add(r.height)
+        };
+
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                if self.splash.is_some() {
+                    self.end_splash();
+                    return Some(false);
+                }
+                if self.quit_confirm {
+                    if let Some(q) = self.hits.quit {
+                        if contains(q) {
+                            // Left half = yes, right half = cancel.
+                            let mid = q.x.saturating_add(q.width / 2);
+                            if col < mid {
+                                return Some(true);
+                            }
+                            self.quit_confirm = false;
+                            self.dirty = true;
+                            return Some(false);
+                        }
+                    }
+                    return Some(false);
+                }
+                if contains(self.hits.header) {
+                    self.switch_theme();
+                    return Some(false);
+                }
+                if contains(self.hits.footer_w) {
+                    self.cycle_view();
+                    return Some(false);
+                }
+                if contains(self.hits.footer_t) {
+                    self.switch_theme();
+                    return Some(false);
+                }
+                if let Some(tree) = self.hits.deliverable_tree {
+                    if contains(tree) {
+                        let local_y = row.saturating_sub(tree.y);
+                        let idx =
+                            usize::from(local_y.saturating_add(self.hits.deliverable_tree_scroll));
+                        if idx < usize::from(self.hits.deliverable_tree_rows) {
+                            self.deliverable_click_row(idx);
+                        } else {
+                            self.deliverable.focus = DeliverableFocus::Tree;
+                            self.dirty = true;
+                        }
+                        return Some(false);
+                    }
+                }
+                if self.hits.deliverable_patch.is_some_and(contains) {
+                    self.deliverable.focus = DeliverableFocus::Patch;
+                    self.dirty = true;
+                    return Some(false);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollUp => {
+                if self.hits.stream.is_some_and(contains) {
+                    self.scroll_stream(-3);
+                } else if self.hits.deliverable_patch.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Patch
+                        && !self.hits.deliverable_tree.is_some_and(contains))
+                {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.deliverable_scroll_patch_x(-4);
+                    } else {
+                        self.deliverable_scroll_patch(-3);
+                    }
+                } else if self.hits.deliverable_tree.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Tree)
+                {
+                    self.deliverable_move(-1);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollDown => {
+                if self.hits.stream.is_some_and(contains) {
+                    self.scroll_stream(3);
+                } else if self.hits.deliverable_patch.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Patch
+                        && !self.hits.deliverable_tree.is_some_and(contains))
+                {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.deliverable_scroll_patch_x(4);
+                    } else {
+                        self.deliverable_scroll_patch(3);
+                    }
+                } else if self.hits.deliverable_tree.is_some_and(contains)
+                    || (self.view == View::Deliverable
+                        && self.deliverable.focus == DeliverableFocus::Tree)
+                {
+                    self.deliverable_move(1);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollLeft => {
+                if self.view == View::Deliverable
+                    && (self.hits.deliverable_patch.is_some_and(contains)
+                        || self.deliverable.focus == DeliverableFocus::Patch)
+                {
+                    self.deliverable_scroll_patch_x(-4);
+                }
+                Some(false)
+            }
+            MouseEventKind::ScrollRight => {
+                if self.view == View::Deliverable
+                    && (self.hits.deliverable_patch.is_some_and(contains)
+                        || self.deliverable.focus == DeliverableFocus::Patch)
+                {
+                    self.deliverable_scroll_patch_x(4);
+                }
+                Some(false)
+            }
+            _ => None,
+        }
+    }
+
+    fn apply_event(&mut self, ev: SupervisorEvent) {
+        // Coalesce streamed text and reasoning into flowing lines. Agent text and
+        // thoughts are separate streams: starting one flushes the other, and any
+        // non-streaming event flushes both, so arrival order is preserved.
+        match &ev {
+            SupervisorEvent::Progress(ProgressEvent::AgentText(_)) => self.flush_thought(),
+            SupervisorEvent::Progress(ProgressEvent::Thought(_)) => self.flush_cur(),
+            // Usage and the declared context window are side-band telemetry — they
+            // drive the gauge and must neither flush nor appear in the streams.
+            SupervisorEvent::Progress(ProgressEvent::Usage { .. })
+            | SupervisorEvent::Progress(ProgressEvent::ContextWindow { .. }) => {}
+            _ => {
+                self.flush_cur();
+                self.flush_thought();
+            }
+        }
+        match ev {
+            SupervisorEvent::Log(m) => {
+                if m.contains("gate: running sensors") || m.contains("waiting on sensors") {
+                    self.set_wait(WaitKind::Sensors);
+                }
+                self.push(Entry::Driver(m));
+            }
+            SupervisorEvent::PhaseStarted { id, title } => {
+                self.running = Some(id.clone());
+                self.status = format!("running {id}");
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                self.cur_phase = Some(id.clone());
+                self.cur_act = None;
+                self.cur_iter = None;
+                self.rail_reset();
+                // Fresh ACP session per phase: clear live occupancy so P0's fill
+                // does not masquerade as P1. Keep a known window size as declared
+                // so agents that only emit usage_update at end-of-turn (OpenCode)
+                // can show "no live usage · — / N" instead of "awaiting usage".
+                let known = if self.ctx_size > 0 {
+                    self.ctx_size
+                } else {
+                    self.ctx_declared
+                };
+                self.ctx_used = 0;
+                self.ctx_size = 0;
+                self.ctx_seen = false;
+                self.ctx_shown = 0.0;
+                self.ctx_declared = known;
+                // Phase-scoped agent stream — prior phase chatter leaves RAM (ADR-0025).
+                self.clear_agent_stream();
+                self.refresh_phases();
+                self.push(Entry::Phase { id, title });
+            }
+            SupervisorEvent::ActStarted { act } => {
+                self.cur_act = Some(act);
+                self.cur_iter = None;
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                match act {
+                    Act::Plan => self.rail_advance(PhaseRailStation::Plan),
+                    Act::Build => {
+                        // Plan is done; IterationStarted will light coder.
+                        if self.rail_current == Some(PhaseRailStation::Plan) {
+                            self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
+                            self.rail_current = None;
+                        } else {
+                            self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
+                        }
+                    }
+                    Act::Seal => self.rail_advance(PhaseRailStation::Seal),
+                }
+                self.push(Entry::Act(act));
+            }
+            SupervisorEvent::IterationStarted { n, max } => {
+                self.cur_iter = Some((n, max));
+                // After the coder turn, sensors run next — mark wait before results arrive.
+                self.set_wait(WaitKind::Sensors);
+                self.note_progress();
+                self.rail_replay_build();
+                self.push(Entry::Iter { n, max });
+            }
+            SupervisorEvent::SensorResult { name, passed } => {
+                self.set_wait(WaitKind::Sensors);
+                self.note_progress();
+                // Advance coder→sensors if SessionRecorded hasn't yet (race with sensor loop).
+                if self.cur_act == Some(Act::Build)
+                    && self.rail[PhaseRailStation::Sensors.index()] != PhaseRailMark::Done
+                    && self.rail[PhaseRailStation::Sensors.index()] != PhaseRailMark::Current
+                    && matches!(
+                        self.rail[PhaseRailStation::Coder.index()],
+                        PhaseRailMark::Current | PhaseRailMark::Done
+                    )
+                {
+                    self.rail_advance(PhaseRailStation::Sensors);
+                }
+                self.push(Entry::Sensor { name, passed })
+            }
+            SupervisorEvent::JudgeStarted => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                self.rail_advance(PhaseRailStation::Judge);
+            }
+            SupervisorEvent::JudgeSkipped => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                self.rail_skip_judge();
+            }
+            SupervisorEvent::JudgeReviewed { blocking, nits } => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                if self.rail_current == Some(PhaseRailStation::Judge) {
+                    self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Done;
+                    self.rail_current = None;
+                } else {
+                    self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Done;
+                }
+                self.push(Entry::Judge { blocking, nits })
+            }
+            SupervisorEvent::GateStarted => {
+                self.set_wait(WaitKind::Sensors);
+                self.note_progress();
+                self.rail_advance(PhaseRailStation::Gate);
+            }
+            // A turn finished and was recorded — append it so the sessions view shows
+            // it live, grouped under its phase. Already persisted by the emitter.
+            SupervisorEvent::SessionRecorded(rec) => {
+                if rec.act == Some(Act::Build) && rec.role.as_deref() == Some("coder") {
+                    self.rail_advance(PhaseRailStation::Sensors);
+                }
+                self.push_session(rec);
+            }
+            SupervisorEvent::Progress(p) => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                match p {
+                    ProgressEvent::AgentText(t) => self.accumulate(&t),
+                    ProgressEvent::Thought(t) => self.accumulate_thought(&t),
+                    ProgressEvent::ToolCall { name, detail } => {
+                        let text = if detail.is_empty() {
+                            name
+                        } else {
+                            format!("{name} · {detail}")
+                        };
+                        self.push(Entry::Tool(text));
+                    }
+                    ProgressEvent::FileEdit { path } => self.push(Entry::File(path)),
+                    ProgressEvent::Model(m) => {
+                        // A model switch (e.g. opus coder → sonnet judge) starts a fresh
+                        // context window: reset the gauge so the change reads.
+                        if self.ctx_model.as_deref() != Some(m.as_str()) {
+                            self.ctx_used = 0;
+                            self.ctx_size = 0;
+                            self.ctx_declared = 0;
+                            self.ctx_seen = false;
+                            self.ctx_shown = 0.0;
+                            self.ctx_model = Some(m.clone());
+                        }
+                        self.model = Some(m.clone());
+                        self.push(Entry::Model(m));
+                    }
+                    ProgressEvent::Usage { used, size } => {
+                        // Side-band: update the gauge, never push a stream line.
+                        self.ctx_used = used;
+                        self.ctx_size = size;
+                        self.ctx_seen = true;
+                        self.sync_ctx_shown();
+                    }
+                    ProgressEvent::ContextWindow { size } => {
+                        // Side-band: the model's declared window — the gauge denominator for
+                        // an agent that streams no live usage (cursor). No stream line.
+                        self.ctx_declared = size;
+                    }
+                    ProgressEvent::Notice(n) => self.push(Entry::Notice(n)),
+                    ProgressEvent::Raw(r) => {
+                        let r: String = r.chars().take(200).collect();
+                        self.push(Entry::Raw(r));
+                    }
+                }
+            }
+            SupervisorEvent::PhaseVerified {
+                id,
+                gate_passed,
+                advanced,
+                commit_made,
+                cost_usd,
+                tokens,
+            } => {
+                self.running = None;
+                self.cur_act = None;
+                self.cur_iter = None;
+                self.rail_mute();
+                self.total_cost += cost_usd.unwrap_or(0.0);
+                self.total_tokens += tokens.unwrap_or(0);
+                self.refresh_phases();
+                self.refresh_ledger();
+                self.push(Entry::Verified {
+                    id,
+                    gate: gate_passed,
+                    advanced,
+                    commit: commit_made,
+                });
+            }
+            SupervisorEvent::Recovering { phase, mode } => {
+                // Defined in P2, emitted in P3/P5. Minimal render for now — a driver
+                // line; the attributed last-look rendering is P3's "surface it" work.
+                self.rail_mute();
+                self.push(Entry::Driver(format!(
+                    "↻ recovering {phase} — {} mode",
+                    mode.as_str()
+                )));
+            }
+            SupervisorEvent::Halted(r) => {
+                self.running = None;
+                self.wait_kind = WaitKind::None;
+                self.rail_mute();
+                // Prefer the start of the reason (phase + sensor id) — the header is
+                // narrow; the full string stays in the stream Halt entry.
+                self.status = format!("HALT — {r}");
+                self.push(Entry::Halt(r));
+            }
+            SupervisorEvent::Completed => {
+                self.running = None;
+                self.wait_kind = WaitKind::None;
+                self.rail_mute();
+                self.done = true;
+                self.status = "complete — no pending phases".into();
+                self.push(Entry::System("complete — all phases ✅".to_string()));
+            }
+        }
+        self.dirty = true;
+    }
+}
+
+/// The rail colour for a line, by the act it belongs to.
+fn act_color(th: &Theme, a: Option<Act>) -> Color {
+    match a {
+        None => th.turn,
+        Some(Act::Plan) => th.plan,
+        Some(Act::Build) => th.build,
+        Some(Act::Seal) => th.seal,
+    }
+}
+
+/// Per-character RGB-interpolated spans — the "degrade" used for the wordmark.
+/// Prefer [`wordmark_spans`] for the fixed " yokai" / splash strings so we don't
+/// reallocate per frame.
+fn gradient_spans(
+    text: &str,
+    a: (u8, u8, u8),
+    b: (u8, u8, u8),
+    modifier: Modifier,
+) -> Vec<Span<'static>> {
+    let count = text.chars().count();
+    let last = count.saturating_sub(1).max(1) as f32;
+    text.chars()
+        .enumerate()
+        .map(|(i, ch)| {
+            let t = i as f32 / last;
+            let lerp = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+            let c = Color::Rgb(lerp(a.0, b.0), lerp(a.1, b.1), lerp(a.2, b.2));
+            Span::styled(
+                ch.to_string(),
+                Style::default().fg(c).add_modifier(modifier),
+            )
+        })
+        .collect()
+}
+
+/// Wordmark spans for the active theme gradient — rebuilt only when grad endpoints change.
+fn wordmark_spans(th: &Theme, text: &str) -> Vec<Span<'static>> {
+    gradient_spans(text, th.grad_a, th.grad_b, Modifier::BOLD)
+}
+
+fn fg(c: Color) -> Style {
+    Style::default().fg(c)
+}
+fn bold(c: Color) -> Style {
+    Style::default().fg(c).add_modifier(Modifier::BOLD)
+}
+
+/// Full-row selection chrome: heat-tinted background + bold foreground.
+fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
+    Style::default()
+        .fg(fg_color)
+        .bg(th.select)
+        .add_modifier(Modifier::BOLD)
+}
+
+/// Header chip for where the supervisor is running (host vs sandbox instance).
+fn execution_locus_label(inner: bool, backend: SandboxBackend, sandbox_name: &str) -> String {
+    if !inner {
+        return "host".into();
+    }
+    let tag = match backend {
+        SandboxBackend::Docker => "sbx",
+        SandboxBackend::Apple => "apple",
+    };
+    format!("▣ {tag} {sandbox_name}")
+}
+
+/// Soft add/del washes for quiet pretty diffs (hour-tinted charcoal / stone).
+fn highlight_add_del_bg(th: &Theme) -> (Color, Color) {
+    match th.name {
+        "hiru" => (Color::Rgb(220, 236, 228), Color::Rgb(240, 220, 220)),
+        "asa" => (Color::Rgb(48, 72, 56), Color::Rgb(72, 48, 52)),
+        "yoi" => (Color::Rgb(40, 58, 48), Color::Rgb(64, 40, 48)),
+        _ => (Color::Rgb(30, 48, 40), Color::Rgb(52, 32, 40)), // yoru
+    }
+}
+
+/// Compact token count: `18.0k`, `950`, `1.2M`.
+fn fmt_tokens(n: u64) -> String {
+    match n {
+        0 => "0".to_string(),
+        n if n >= 1_000_000 => format!("{:.1}M", n as f64 / 1_000_000.0),
+        n if n >= 1_000 => format!("{:.1}k", n as f64 / 1_000.0),
+        n => n.to_string(),
+    }
+}
+
+/// Context fill ratios where the gauge turns watchful (amber) and urgent (red).
+const CTX_WARN: f64 = 0.70;
+const CTX_ALERT: f64 = 0.85;
+
+/// Context fill ratio, clamped to `0..=1` (LineGauge panics outside it). `0` when no
+/// window size is known yet.
+fn ctx_ratio(used: u64, size: u64) -> f64 {
+    if size == 0 {
+        0.0
+    } else {
+        (used as f64 / size as f64).clamp(0.0, 1.0)
+    }
+}
+
+/// The "fuller is hotter" degrade: green → amber → red across the fill ratio (using
+/// the active theme's gauge stops), so the bar's colour alone reads how close the
+/// window is to full.
+fn ctx_color(th: &Theme, ratio: f64) -> Color {
+    let lerp = |a: (u8, u8, u8), b: (u8, u8, u8), t: f64| {
+        let t = t.clamp(0.0, 1.0) as f32;
+        Color::Rgb(
+            lerp_u8(a.0, b.0, t),
+            lerp_u8(a.1, b.1, t),
+            lerp_u8(a.2, b.2, t),
+        )
+    };
+    if ratio < CTX_WARN {
+        lerp(th.gauge_lo, th.gauge_mid, ratio / CTX_WARN)
+    } else {
+        lerp(
+            th.gauge_mid,
+            th.gauge_hi,
+            (ratio - CTX_WARN) / (1.0 - CTX_WARN),
+        )
+    }
+}
+
+/// Pad a label out to `width` with a box-drawing rule, returned as a styled span.
+fn rule_to(width: usize, used: usize, color: Color) -> Span<'static> {
+    let n = width.saturating_sub(used);
+    Span::styled("─".repeat(n), fg(color))
+}
+
+/// Render one entry to a styled line, given the theme and the act context for its rail.
+fn entry_line(th: &Theme, e: &Entry, act: Option<Act>) -> Line<'static> {
+    let rail = act_color(th, act);
+    // The rail: a thin coloured bar + space, tying the line to its act column.
+    let bar = |spans: Vec<Span<'static>>| {
+        let mut v = vec![Span::styled("▎ ", fg(rail))];
+        v.extend(spans);
+        Line::from(v)
+    };
+    match e {
+        Entry::Agent(t) => bar(vec![Span::styled(t.clone(), fg(th.agent))]),
+        Entry::Thought(t) => bar(vec![
+            Span::styled("✻ ", fg(th.think)),
+            Span::styled(
+                t.clone(),
+                Style::default().fg(th.think).add_modifier(Modifier::ITALIC),
+            ),
+        ]),
+        Entry::Tool(t) => bar(vec![
+            Span::styled("⚙ ", bold(th.tool)),
+            Span::styled(t.clone(), fg(th.tool)),
+        ]),
+        Entry::File(p) => bar(vec![
+            Span::styled("✎ ", bold(th.file)),
+            Span::styled(p.clone(), fg(th.file)),
+        ]),
+        Entry::Model(m) => bar(vec![
+            Span::styled("⊙ ", fg(th.mute)),
+            Span::styled(format!("model {m}"), fg(th.mute)),
+        ]),
+        Entry::Notice(n) => bar(vec![
+            Span::styled("… ", fg(th.mute)),
+            Span::styled(n.clone(), fg(th.mute)),
+        ]),
+        Entry::Raw(r) => bar(vec![Span::styled(format!("? {r}"), fg(th.driver))]),
+        Entry::Driver(m) => bar(vec![
+            Span::styled("· ", fg(th.driver)),
+            Span::styled(m.clone(), fg(th.driver)),
+        ]),
+        Entry::Sensor { name, passed } => {
+            let c = if *passed { th.pass } else { th.fail };
+            bar(vec![
+                Span::styled(if *passed { "✓ " } else { "✗ " }, bold(c)),
+                Span::styled(format!("sensor {name}"), fg(c)),
+                Span::styled(
+                    if *passed { "  green" } else { "  red" },
+                    fg(c).add_modifier(Modifier::BOLD),
+                ),
+            ])
+        }
+        Entry::Judge { blocking, nits } => {
+            let c = if *blocking > 0 { th.fail } else { th.tengu };
+            bar(vec![
+                Span::styled("⚖ ", bold(th.tengu)),
+                Span::styled(
+                    format!("judge — {blocking} blocking · {nits} nit(s)"),
+                    fg(c),
+                ),
+            ])
+        }
+        Entry::Verified {
+            id,
+            gate,
+            advanced,
+            commit,
+        } => {
+            let ok = *gate && *advanced && *commit;
+            let c = if ok { th.done } else { th.halt };
+            Line::from(vec![
+                Span::styled(if ok { "✔ " } else { "✗ " }, bold(c)),
+                Span::styled(format!("{id} verified"), bold(c)),
+                Span::styled(
+                    format!(
+                        "  ·  gate {}  ·  advanced {}  ·  commit {}",
+                        if *gate { "green" } else { "red" },
+                        if *advanced { "yes" } else { "no" },
+                        if *commit { "yes" } else { "no" },
+                    ),
+                    fg(th.mute),
+                ),
+            ])
+        }
+        Entry::Halt(r) => Line::from(vec![
+            Span::styled("⚠ ", bold(th.halt)),
+            Span::styled(r.clone(), fg(th.halt)),
+        ]),
+        Entry::System(m) => Line::from(vec![
+            Span::styled("✓ ", bold(th.done)),
+            Span::styled(m.clone(), bold(th.done)),
+        ]),
+        // Banners are handled in `build_stream` (they need blank-line spacing and
+        // reset the rail context); never reached here.
+        Entry::Phase { .. } | Entry::Act(_) | Entry::Iter { .. } => Line::from(""),
+    }
+}
+
+/// A phase banner: a heavy left mark, the id + title, then a rule to the edge.
+fn phase_banner(th: &Theme, id: &str, title: &str, width: usize) -> Line<'static> {
+    let used = 2 + id.len() + 3 + title.len() + 1;
+    Line::from(vec![
+        Span::styled("▌ ", bold(th.turn)),
+        Span::styled(id.to_string(), bold(th.turn)),
+        Span::styled(" · ", fg(th.rule)),
+        Span::styled(title.to_string(), bold(th.agent)),
+        Span::raw(" "),
+        rule_to(width, used, th.rule),
+    ])
+}
+
+/// An act banner: a reversed-video pill in the act colour (with legible ink chosen for
+/// the pill's luminance), then a tinted rule.
+fn act_banner(th: &Theme, act: Act, width: usize) -> Line<'static> {
+    let c = act_color(th, Some(act));
+    let label = format!(" {} ", act.label());
+    let used = 2 + label.len() + 1;
+    Line::from(vec![
+        Span::raw("  "),
+        Span::styled(
+            label,
+            Style::default()
+                .fg(readable_ink(c))
+                .bg(c)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        rule_to(width, used, c),
+    ])
+}
+
+/// An iteration sub-banner inside the Build act.
+fn iter_banner(th: &Theme, n: u32, max: u32, act: Option<Act>, width: usize) -> Line<'static> {
+    let c = act_color(th, act);
+    let label = format!("◦ iteration {n}/{max} ");
+    let used = 4 + label.len();
+    Line::from(vec![
+        Span::raw("    "),
+        Span::styled(label, fg(c).add_modifier(Modifier::ITALIC)),
+        rule_to(width, used, th.rule),
+    ])
+}
+
+/// Line count for scroll-key handling — uses the cached stream when available.
+fn stream_line_count(s: &UiState) -> usize {
+    if let Some((_, _, ref lines)) = s.stream_cache {
+        return lines.len();
+    }
+    // Before the first draw: one logical line per entry (banners don't wrap).
+    s.log.len()
+}
+
+/// Ensure the stream cache matches `theme` + `width`, rebuilding when dirty.
+fn ensure_stream_cache(th: &Theme, s: &mut UiState, width: usize) {
+    let theme_key = s.theme_idx;
+    let rebuild = s.stream_dirty
+        || s.stream_cache
+            .as_ref()
+            .is_none_or(|(t, w, _)| *t != theme_key || *w != width);
+    if rebuild {
+        let lines = build_stream(th, s, width);
+        s.stream_cache = Some((theme_key, width, lines));
+        s.stream_dirty = false;
+    }
+}
+
+/// Build the full set of stream lines, folding the rail/act context as we go and
+/// expanding banners with a blank line of separation above them.
+fn build_stream(th: &Theme, s: &UiState, width: usize) -> Vec<Line<'static>> {
+    let mut out: Vec<Line> = Vec::new();
+    let mut act: Option<Act> = None;
+    for e in &s.log {
+        match e {
+            Entry::Phase { id, title } => {
+                if !out.is_empty() {
+                    out.push(Line::from(""));
+                }
+                act = None;
+                out.push(phase_banner(th, id, title, width));
+            }
+            Entry::Act(a) => {
+                if !out.is_empty() {
+                    out.push(Line::from(""));
+                }
+                act = Some(*a);
+                out.push(act_banner(th, *a, width));
+            }
+            Entry::Iter { n, max } => out.push(iter_banner(th, *n, *max, act, width)),
+            other => out.push(entry_line(th, other, act)),
+        }
+    }
+    out
+}
+
+/// The agent pane's border title — the live attribution context.
+fn stream_title(th: &Theme, s: &UiState) -> Line<'static> {
+    let mut spans = vec![Span::styled(" agent ", bold(th.agent))];
+    if let Some(p) = &s.cur_phase {
+        spans.push(Span::styled(format!("· {p} "), fg(th.turn)));
+    }
+    if let Some(a) = s.cur_act {
+        let c = act_color(th, Some(a));
+        spans.push(Span::styled(format!("· {} ", a.label()), bold(c)));
+        if a == Act::Build {
+            if let Some((n, m)) = s.cur_iter {
+                spans.push(Span::styled(format!("· iter {n}/{m} "), fg(c)));
+            }
+        }
+    }
+    Line::from(spans)
+}
+
+/// The phase glyph: lock prefix + status mark.
+fn glyph(p: &Phase) -> &'static str {
+    match (p.gated, p.status) {
+        (true, PhaseStatus::Pending) => "🔒⬜",
+        (true, PhaseStatus::InProgress) => "🔒🟡",
+        (true, PhaseStatus::Done) => "🔒✅",
+        (false, PhaseStatus::InProgress) => "  🟡",
+        (false, PhaseStatus::Done) => "  ✅",
+        (false, PhaseStatus::Pending) => "  ⬜",
+    }
+}
+
+/// One ledger row as styled spans: outcome mark · phase · model · cost · tokens.
+fn ledger_line(th: &Theme, r: &RunRecord) -> Line<'static> {
+    let ok = r.advanced && r.commit_made && r.gate_passed;
+    let (mark, mc) = if ok {
+        ("✔", th.done)
+    } else {
+        ("✗", th.fail)
+    };
+    let cost = r
+        .cost_usd
+        .map(|c| format!("${c:.4}"))
+        .unwrap_or_else(|| "—".into());
+    let toks = r.tokens.map(fmt_tokens).unwrap_or_else(|| "—".into());
+    let model = r.model.as_deref().unwrap_or("—").to_string();
+    Line::from(vec![
+        Span::styled(format!("{mark} "), bold(mc)),
+        Span::styled(format!("{} ", r.phase), fg(th.agent)),
+        Span::styled(format!("{model} "), fg(th.mute)),
+        Span::styled(format!("{cost} "), fg(th.seal)),
+        Span::styled(toks, fg(th.tool)),
+    ])
+}
+
+/// A compact, display-only model label for the gauge title. Opaque ids can be long
+/// (`claude-sonnet-4-6[thinking=true,context=200k,…]`); show the bare name before any
+/// `[config]` suffix, then hard-cap with an ellipsis. Cosmetic only — the full id
+/// stays opaque everywhere it matters (header, ledger, config, the stream).
+fn short_model(m: &str) -> String {
+    const CAP: usize = 28;
+    let base = m.split('[').next().unwrap_or(m).trim();
+    let chars: Vec<char> = base.chars().collect();
+    if chars.len() <= CAP {
+        base.to_string()
+    } else {
+        let mut s: String = chars[..CAP.saturating_sub(1)].iter().collect();
+        s.push('…');
+        s
+    }
+}
+
+/// Render the live context-window gauge into `area` (the padded interior of the
+/// context panel): the eased colour-graded bar, then a right-hand readout. States:
+/// - **live** (the agent streams `usage_update`, e.g. claude) — a coloured bar and
+///   `pct  used / size` (red past the alert line);
+/// - **declared, but no live usage** (`ctx_declared > 0 && !ctx_seen`, e.g. cursor, or
+///   OpenCode between end-of-turn reports) — a dim bar and an honest, agent-named note
+///   plus the window size, rather than a blank or a fake 0 %;
+/// - **phase running, window unknown** — "usage at turn end" (OpenCode before the first
+///   `usage_update` of the run);
+/// - **idle / nothing yet** — "awaiting usage".
+fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
+    let shown = s.ctx_shown.clamp(0.0, 1.0);
+    let size = s.effective_size();
+    let live = ctx_ratio(s.ctx_used, size);
+
+    let (right, rstyle, filled) = if s.ctx_seen && s.ctx_size > 0 {
+        let style = if live >= CTX_ALERT {
+            bold(th.fail)
+        } else {
+            fg(th.mute)
+        };
+        (
+            format!(
+                " {:>3.0}%   {} / {} ",
+                live * 100.0,
+                fmt_tokens(s.ctx_used),
+                fmt_tokens(s.ctx_size)
+            ),
+            style,
+            fg(ctx_color(th, shown)).add_modifier(Modifier::BOLD),
+        )
+    } else if s.ctx_declared > 0 {
+        // The window size is known but live occupancy has not arrived for this phase:
+        // show the window and say so, naming the agent. The fill is unknown, so the
+        // bar stays dim.
+        (
+            format!(
+                " {} sends no live usage   — / {} ",
+                s.cfg.agent,
+                fmt_tokens(s.ctx_declared)
+            ),
+            fg(th.mute),
+            fg(th.rule),
+        )
+    } else if s.running.is_some() {
+        // A phase is in flight but no window size is known yet (typical for OpenCode
+        // before the first end-of-turn usage_update). Do not invent a fill %.
+        (" usage at turn end ".to_string(), fg(th.mute), fg(th.rule))
+    } else {
+        (" awaiting usage ".to_string(), fg(th.driver), fg(th.rule))
+    };
+
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(10),
+            Constraint::Length(right.chars().count() as u16),
+        ])
+        .split(area);
+
+    f.render_widget(
+        LineGauge::default()
+            // No left label — the model lives in the panel title; the bar spans the
+            // full width. An empty label suppresses LineGauge's default percent.
+            .label("")
+            .ratio(shown)
+            .filled_style(filled)
+            .unfilled_style(fg(th.rule))
+            .filled_symbol("━")
+            .unfilled_symbol("─"),
+        cols[0],
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(right, rstyle))),
+        cols[1],
+    );
+}
+
+/// Paint the cockpit phase rail: `plan → coder → sensors → judge → seal → gate`.
+fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
+    let muted = s.rail_muted;
+    let mut spans: Vec<Span<'static>> = Vec::with_capacity(20);
+    for (i, station) in PHASE_RAIL_STATIONS.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled(" → ", fg(th.rule)));
+        }
+        let mark = s.rail[station.index()];
+        let label = if mark == PhaseRailMark::Skipped {
+            format!("—{}", station.label())
+        } else {
+            station.label().to_string()
+        };
+        let style = if muted {
+            fg(th.mute)
+        } else {
+            match mark {
+                PhaseRailMark::Current => bold(rail_station_color(th, *station)),
+                PhaseRailMark::Done => fg(rail_station_color(th, *station)),
+                PhaseRailMark::Skipped => fg(th.mute),
+                PhaseRailMark::Upcoming => fg(th.rule),
+            }
+        };
+        spans.push(Span::styled(label, style));
+    }
+    if !muted {
+        if let Some((n, max)) = s.cur_iter {
+            if s.cur_act == Some(Act::Build) {
+                spans.push(Span::styled("  ", fg(th.mute)));
+                spans.push(Span::styled(format!("iter {n}/{max}"), fg(th.build)));
+            }
+        }
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn rail_station_color(th: &Theme, station: PhaseRailStation) -> Color {
+    match station {
+        PhaseRailStation::Plan => th.plan,
+        PhaseRailStation::Coder | PhaseRailStation::Sensors | PhaseRailStation::Judge => th.build,
+        PhaseRailStation::Seal => th.seal,
+        PhaseRailStation::Gate => th.pass,
+    }
+}
+
+fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
+    let th = s.theme();
+
+    // The Kitsune title card owns the frame during the intro; once it lifts, the
+    // cockpit takes over. Only ever armed on the live path (`run`), so headless renders
+    // and tests fall straight through to the cockpit.
+    s.tick_splash();
+    if s.splash.is_some() {
+        render_kitsune_splash(f, s, dt);
+        return;
+    }
+
+    // Paint the theme's background across the whole frame first; every panel draws over
+    // it with transparent (fg-only) styling, so the cockpit is self-contained and stays
+    // legible on any terminal — light or dark — instead of inheriting the terminal's bg.
+    f.render_widget(Block::default().style(Style::default().bg(th.bg)), f.area());
+
+    // Cockpit gets a phase-rail band under the context gauge (ADR-0037). Other views
+    // keep the four-band split so Sessions / Deliverable don't grow a live path strip.
+    let cockpit = s.view == View::Cockpit;
+    let outer = if cockpit {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3), // header
+                Constraint::Length(4), // context-window gauge
+                Constraint::Length(3), // phase rail
+                Constraint::Min(0),    // body
+                Constraint::Length(4), // footer
+            ])
+            .split(f.area())
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3), // header
+                Constraint::Length(4), // context-window gauge
+                Constraint::Min(0),    // body
+                Constraint::Length(4), // footer
+            ])
+            .split(f.area())
+    };
+    let (header_a, ctx_a, body_a, footer_a) = if cockpit {
+        (outer[0], outer[1], outer[3], outer[4])
+    } else {
+        (outer[0], outer[1], outer[2], outer[3])
+    };
+
+    // ── Header: kitsune mark + gradient wordmark + segmented status ──
+    let model = s.model.clone().unwrap_or_else(|| "—".into());
+    let status_color = if s.done {
+        th.done
+    } else if s.status.starts_with("HALT") {
+        th.halt
+    } else if s.running.is_some() {
+        th.run
+    } else {
+        th.mute
+    };
+    let agent = s.cfg.agent.clone();
+    let total_cost = s.total_cost;
+    let total_tokens = s.total_tokens;
+    let status = s.status.clone();
+    let inner = crate::sandbox::is_inner();
+    let locus = execution_locus_label(
+        inner,
+        s.cfg.sandbox.backend,
+        &crate::sandbox::resolved_sandbox_name(&s.cfg),
+    );
+    let locus_color = if inner { th.turn } else { th.mute };
+
+    let header_block = Block::bordered().border_style(fg(th.border));
+    let header_inner = header_block.inner(header_a);
+    f.render_widget(header_block, header_a);
+    s.hits.header = header_a;
+
+    let mark_w = KitsuneMark::WIDTH + 1;
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(mark_w), Constraint::Min(0)])
+        .split(header_inner);
+    f.render_widget(KitsuneMark::new(), cols[0]);
+
+    let mut hspans = s.wordmark_spans_cached(&th).to_vec();
+    hspans.extend([
+        Span::styled(" │ ", fg(th.rule)),
+        Span::styled(format!("{agent} · {model}"), fg(th.turn)),
+        Span::styled(" │ ", fg(th.rule)),
+        Span::styled(locus, bold(locus_color)),
+        Span::styled(" │ ", fg(th.rule)),
+        Span::styled(format!("${total_cost:.4}"), fg(th.seal)),
+        Span::styled(" │ ", fg(th.rule)),
+        // Σ = cumulative tokens spent this run (the gauge below shows *live* context).
+        Span::styled(format!("Σ {} tok", fmt_tokens(total_tokens)), fg(th.tool)),
+        Span::styled(" │ ", fg(th.rule)),
+        Span::styled(status, bold(status_color)),
+    ]);
+    f.render_widget(Paragraph::new(Line::from(hspans)), cols[1]);
+
+    // ── Context-window gauge: its own padded strip, titled with the model it tracks
+    //    so the bar reads as "this model's window" and has room to breathe. ──
+    let ctx_model = short_model(s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—"));
+    let ctx_block = Block::bordered()
+        .title(Line::from(vec![
+            Span::styled(" context ", bold(th.agent)),
+            Span::styled(format!("· {ctx_model} "), fg(th.mute)),
+        ]))
+        .border_style(fg(th.border));
+    let ctx_inner = ctx_block.inner(ctx_a).inner(Margin::new(1, 0));
+    f.render_widget(ctx_block, ctx_a);
+    render_context(f, ctx_inner, s, &th);
+
+    if cockpit {
+        let rail_a = outer[2];
+        let rail_block = Block::bordered()
+            .title(Line::from(Span::styled(" rail ", bold(th.agent))))
+            .border_style(fg(th.border));
+        let rail_inner = rail_block.inner(rail_a).inner(Margin::new(1, 0));
+        f.render_widget(rail_block, rail_a);
+        render_phase_rail(f, rail_inner, s, &th);
+    }
+
+    // ── Body: the active view; [w] cycles cockpit → sessions → deliverable. ──
+    let stream_area = match s.view {
+        View::Cockpit => Some(render_cockpit_body(f, s, body_a, &th)),
+        View::Sessions => {
+            render_sessions(f, s, body_a, &th);
+            None
+        }
+        View::Deliverable => {
+            render_deliverable(f, s, body_a, &th);
+            None
+        }
+    };
+    if s.view != View::Deliverable {
+        s.hits.deliverable_tree = None;
+        s.hits.deliverable_patch = None;
+        s.hits.deliverable_tree_rows = 0;
+        s.hits.deliverable_tree_scroll = 0;
+    }
+
+    // ── Footer: mouse-first chips (View / Theme) with dim key hints; escape hatches. ──
+    let other_view = match s.view {
+        View::Cockpit => "sessions",
+        View::Sessions => "deliverable",
+        View::Deliverable => "cockpit",
+    };
+    let active_theme = th.name;
+    let prefix = if s.done {
+        " done — "
+    } else {
+        " autonomous — "
+    };
+    // Chip labels include padding so hit targets feel roomy.
+    let w_chip = format!(" View {other_view} ");
+    let t_chip = format!(" Theme {active_theme} ");
+    let mut fspans = vec![Span::styled(prefix, fg(th.mute))];
+    fspans.extend([
+        Span::styled(w_chip.clone(), bold(th.turn).bg(th.select)),
+        Span::styled(" w ", fg(th.think)),
+        Span::styled("  ", fg(th.mute)),
+        Span::styled(t_chip.clone(), bold(th.turn).bg(th.select)),
+        Span::styled(" t ", fg(th.think)),
+        Span::styled("  ", fg(th.mute)),
+    ]);
+    if s.view == View::Cockpit {
+        fspans.extend([
+            Span::styled("wheel", bold(th.turn)),
+            Span::styled(" scroll  ", fg(th.mute)),
+        ]);
+    }
+    if s.view == View::Deliverable {
+        fspans.extend([
+            Span::styled("click", bold(th.turn)),
+            Span::styled(" tree  ", fg(th.mute)),
+            Span::styled("wheel", bold(th.turn)),
+            Span::styled(" patch  ", fg(th.mute)),
+            Span::styled("Tab", fg(th.think)),
+            Span::styled(" pane  ", fg(th.mute)),
+        ]);
+    }
+    if !s.done {
+        fspans.extend([
+            Span::styled(" x ", bold(th.halt).bg(th.select)),
+            Span::styled("stop  ", fg(th.mute)),
+        ]);
+    }
+    fspans.extend([
+        Span::styled(" Quit ", bold(th.turn).bg(th.select)),
+        Span::styled(" q ", fg(th.think)),
+    ]);
+    f.render_widget(
+        Paragraph::new(Line::from(fspans)).block(
+            Block::bordered()
+                .border_style(fg(th.border))
+                .padding(ratatui::widgets::Padding::horizontal(1)),
+        ),
+        footer_a,
+    );
+    // Hit zones cover the full View / Theme chips (not just a key glyph).
+    let footer_inner = Block::bordered()
+        .padding(ratatui::widgets::Padding::horizontal(1))
+        .inner(footer_a);
+    let w_start = prefix.chars().count() as u16;
+    let w_width = w_chip.chars().count() as u16;
+    let gap_after_w = 4u16; // " w " + "  "
+    let t_start = w_start + w_width + gap_after_w;
+    let t_width = t_chip.chars().count() as u16;
+    s.hits.footer_w = Rect {
+        x: footer_inner.x.saturating_add(w_start),
+        y: footer_inner.y,
+        width: w_width.min(footer_inner.width.saturating_sub(w_start)),
+        height: footer_inner.height.max(1),
+    };
+    s.hits.footer_t = Rect {
+        x: footer_inner.x.saturating_add(t_start),
+        y: footer_inner.y,
+        width: t_width.min(footer_inner.width.saturating_sub(t_start)),
+        height: footer_inner.height.max(1),
+    };
+    s.hits.stream = stream_area;
+
+    // ── Splash effects only (full-frame coalesce). ──
+    let full = f.area();
+    for anim in &mut s.anims {
+        if matches!(anim.target, FxTarget::Full) {
+            anim.fx.process(dt, f.buffer_mut(), full);
+        }
+    }
+    s.anims.retain(|a| !a.fx.done());
+
+    // Quit confirmation sits above everything else (Clear + bordered prompt).
+    if s.quit_confirm {
+        s.hits.quit = Some(render_quit_popup(f, &th));
+    } else {
+        s.hits.quit = None;
+    }
+}
+
+/// Centered quit-confirm dialog — Clear the region, then a bordered prompt.
+/// Returns the popup rect for mouse hit-testing (left half = yes, right = cancel).
+fn render_quit_popup(f: &mut Frame, th: &Theme) -> Rect {
+    let area = f
+        .area()
+        .centered(Constraint::Length(42), Constraint::Length(5));
+    f.render_widget(Clear, area);
+    let body = Line::from(vec![
+        Span::styled(" leave the run?  ", fg(th.agent)),
+        Span::styled("[y]", bold(th.halt)),
+        Span::styled(" yes  ", fg(th.mute)),
+        Span::styled("[n]", bold(th.turn)),
+        Span::styled(" cancel ", fg(th.mute)),
+    ]);
+    f.render_widget(
+        Paragraph::new(body).alignment(Alignment::Center).block(
+            Block::bordered()
+                .title(Span::styled(" quit ", bold(th.halt)))
+                .border_style(fg(th.halt))
+                .style(Style::default().bg(th.bg)),
+        ),
+        area,
+    );
+    area
+}
+
+/// Draw the intro title card and play the splash coalesce over it. The void ground
+/// follows the active hour (yoru / yoi / asa / hiru).
+fn render_kitsune_splash(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
+    let full = f.area();
+    let hour = hour_for_idx(s.theme_idx);
+    f.render_widget(
+        Block::default().style(Style::default().bg(mascot::void_for(hour))),
+        full,
+    );
+    render_kitsune_card(f, full, hour);
+    for anim in &mut s.anims {
+        if matches!(anim.target, FxTarget::Full) {
+            anim.fx.process(dt, f.buffer_mut(), full);
+        }
+    }
+    s.anims.retain(|a| !a.fx.done());
+}
+
+/// The Kitsune centered on the hour's void, with the yokai wordmark beneath.
+/// Clips gracefully in a cramped terminal — the figure draws from the top-left
+/// of its slot and shows only what fits, and the wordmark skips when there's no room.
+fn render_kitsune_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
+    let (mw, mh) = (KitsuneMascot::WIDTH, KitsuneMascot::HEIGHT);
+    // Center the figure + wordmark stack in the frame.
+    let stack_h = mh + 1;
+    let top = area.y + area.height.saturating_sub(stack_h) / 2;
+    let mx = area.x + area.width.saturating_sub(mw) / 2;
+    f.render_widget(
+        KitsuneMascot::new(hour),
+        Rect {
+            x: mx,
+            y: top,
+            width: mw.min(area.width),
+            height: mh.min(area.height),
+        },
+    );
+
+    let caption = |line: Line<'static>| Paragraph::new(line).alignment(Alignment::Center);
+    let row = |y: u16| Rect {
+        x: area.x,
+        y,
+        width: area.width,
+        height: 1,
+    };
+    let wm_y = top + mh + 1;
+    if wm_y < area.bottom() {
+        let (ga, gb) = mascot::accent_gradient(hour);
+        let wm = Line::from(gradient_spans("y o k a i", ga, gb, Modifier::BOLD));
+        f.render_widget(caption(wm), row(wm_y));
+    }
+}
+
+/// Render the cockpit body — phases + recent runs (left) | the attributed agent stream
+/// (right) — into `area`. Returns the stream rect for mouse hit-testing.
+fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -> Rect {
+    let body = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
+        .split(area);
+
+    let left = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
+        .split(body[0]);
+
+    // Phases — the running row gets full-row heat selection chrome.
+    let items: Vec<ListItem> = s
+        .phases
+        .iter()
+        .map(|p| {
+            let running = s.running.as_deref() == Some(p.id.as_str());
+            let body_style = if running {
+                selected_row_style(th, th.run)
+            } else if p.status == PhaseStatus::Done {
+                fg(th.done)
+            } else {
+                fg(th.mute)
+            };
+            let marker = if running { "▶ " } else { "  " };
+            ListItem::new(Line::from(vec![
+                Span::styled(format!("{}{} ", marker, glyph(p)), body_style),
+                Span::styled(format!("{} — {}", p.id, p.title), body_style),
+            ]))
+        })
+        .collect();
+    f.render_widget(
+        List::new(items).block(
+            Block::bordered()
+                .title(Span::styled(" phases ", bold(th.agent)))
+                .border_style(fg(th.border)),
+        ),
+        left[0],
+    );
+
+    // Recent runs (ledger), newest last, scrolled to the bottom.
+    let runs: Vec<Line> = s.ledger.iter().map(|r| ledger_line(th, r)).collect();
+    let runs_h = left[1].height.saturating_sub(2);
+    let runs_scroll = (runs.len() as u16).saturating_sub(runs_h);
+    f.render_widget(
+        Paragraph::new(runs)
+            .block(
+                Block::bordered()
+                    .title(Span::styled(" runs · ledger ", bold(th.agent)))
+                    .border_style(fg(th.border)),
+            )
+            .scroll((runs_scroll, 0)),
+        left[1],
+    );
+
+    // Agent stream — attributed lines, with a vertical scrollbar. Follow pins to the
+    // bottom; otherwise the user's scroll offset is clamped to the content.
+    let stream_w = body[1].width.saturating_sub(2) as usize;
+    ensure_stream_cache(th, s, stream_w);
+    let lines = s.stream_cache.as_ref().unwrap().2.clone();
+    let n_lines = lines.len();
+    let inner_h = body[1].height.saturating_sub(2);
+    s.stream_viewport_h = inner_h;
+    let max_scroll = (n_lines as u16).saturating_sub(inner_h);
+    if s.stream_follow {
+        s.stream_scroll = max_scroll;
+    } else {
+        s.stream_scroll = s.stream_scroll.min(max_scroll);
+    }
+    let scroll = s.stream_scroll;
+    let block = Block::bordered()
+        .title(stream_title(th, s))
+        .border_style(fg(th.border));
+    let inner = block.inner(body[1]);
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .wrap(Wrap { trim: false })
+            .scroll((scroll, 0)),
+        body[1],
+    );
+    // Thumb only when content overflows the viewport.
+    if max_scroll > 0 {
+        let mut sb_state = ScrollbarState::new(n_lines)
+            .position(scroll as usize)
+            .viewport_content_length(inner_h as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓"))
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            inner,
+            &mut sb_state,
+        );
+    }
+
+    body[1]
+}
+
+/// A human age for a past timestamp: "just now", "45s ago", "12m ago", "3h ago", "2d ago".
+fn fmt_age(secs_ago: u64) -> String {
+    match secs_ago {
+        0..=4 => "just now".to_string(),
+        5..=59 => format!("{secs_ago}s ago"),
+        60..=3599 => format!("{}m ago", secs_ago / 60),
+        3600..=86_399 => format!("{}h ago", secs_ago / 3600),
+        _ => format!("{}d ago", secs_ago / 86_400),
+    }
+}
+
+/// A fixed-width inline context bar as styled spans — `width` cells, the filled portion
+/// coloured by fill (green→amber→red), the remainder dim. `ratio` is clamped to `0..=1`.
+fn inline_bar(th: &Theme, ratio: f64, width: usize) -> Vec<Span<'static>> {
+    let ratio = ratio.clamp(0.0, 1.0);
+    let filled = ((ratio * width as f64).round() as usize).min(width);
+    vec![
+        Span::styled(
+            "━".repeat(filled),
+            fg(ctx_color(th, ratio)).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("─".repeat(width - filled), fg(th.rule)),
+    ]
+}
+
+/// The context-fill portion of a session row: a bar + occupancy stat. `used`/`size`
+/// pair *coherently* here because they're one session's own window (a fresh ACP
+/// session = a fresh window, ADR-0009). When `size` is known but `used` isn't — an
+/// agent that streams no live usage (cursor) — the bar stays dim and the stat shows
+/// the window only, never a fake 0 %.
+fn ctx_bar_spans(
+    th: &Theme,
+    used: Option<u64>,
+    size: Option<u64>,
+    bar_w: usize,
+) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    match (used, size) {
+        (Some(u), Some(sz)) if sz > 0 => {
+            let ratio = ctx_ratio(u, sz);
+            spans.extend(inline_bar(th, ratio, bar_w));
+            let stat = if ratio >= CTX_ALERT { th.fail } else { th.mute };
+            spans.push(Span::styled(
+                format!(
+                    "  {:>3.0}% {} / {}",
+                    ratio * 100.0,
+                    fmt_tokens(u),
+                    fmt_tokens(sz)
+                ),
+                fg(stat),
+            ));
+        }
+        (_, Some(sz)) if sz > 0 => {
+            spans.extend(inline_bar(th, 0.0, bar_w));
+            spans.push(Span::styled(
+                format!("  — / {}", fmt_tokens(sz)),
+                fg(th.driver),
+            ));
+        }
+        _ => {
+            spans.extend(inline_bar(th, 0.0, bar_w));
+            spans.push(Span::styled("  —".to_string(), fg(th.driver)));
+        }
+    }
+    spans
+}
+
+/// A collapsed sessions-view row — one line for a phase that spawned a single turn:
+/// outcome · age · phase — title · model · context bar.
+#[allow(clippy::too_many_arguments)]
+fn session_line(
+    th: &Theme,
+    mark: &str,
+    mark_color: Color,
+    when: &str,
+    label: &str,
+    used: Option<u64>,
+    size: Option<u64>,
+    bar_w: usize,
+    selected: bool,
+) -> Line<'static> {
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        fg(th.agent)
+    };
+    let mut spans = vec![
+        Span::styled(format!("{mark} "), bold(mark_color)),
+        Span::styled(format!("{when:>9}  "), fg(th.driver)),
+        Span::styled(format!("{label}  "), label_style),
+    ];
+    spans.extend(ctx_bar_spans(th, used, size, bar_w));
+    Line::from(spans)
+}
+
+/// A phase header in the grouped sessions view: outcome · age · "P1 — Title" ·
+/// session count · rolled-up cost. It carries no bar — per-session occupancy lives
+/// on the rows nested beneath it, the only place `used`/`size` pair coherently.
+#[allow(clippy::too_many_arguments)]
+fn phase_header_line(
+    th: &Theme,
+    mark: &str,
+    mark_color: Color,
+    when: &str,
+    label: &str,
+    n: usize,
+    cost: f64,
+    selected: bool,
+) -> Line<'static> {
+    let sess = if n == 1 {
+        "1 session".to_string()
+    } else {
+        format!("{n} sessions")
+    };
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        bold(th.agent)
+    };
+    Line::from(vec![
+        Span::styled(format!("{mark} "), bold(mark_color)),
+        Span::styled(format!("{when:>9}  "), fg(th.driver)),
+        Span::styled(format!("{label}  "), label_style),
+        Span::styled(format!("· {sess}"), fg(th.mute)),
+        Span::styled(format!(" · ${cost:.4}"), fg(th.driver)),
+    ])
+}
+
+/// One nested session (turn) row under a phase header: indent · mark · turn label
+/// (Plan / Build · iter 2 · judge / Seal) · model · its own context bar. Used for
+/// recorded turns and for the live in-flight turn.
+#[allow(clippy::too_many_arguments)]
+fn turn_line(
+    th: &Theme,
+    mark: &str,
+    mark_color: Color,
+    label: &str,
+    model: &str,
+    used: Option<u64>,
+    size: Option<u64>,
+    bar_w: usize,
+    selected: bool,
+) -> Line<'static> {
+    let label_style = if selected {
+        selected_row_style(th, th.agent)
+    } else {
+        fg(th.agent)
+    };
+    let mut spans = vec![
+        Span::styled(format!("    {mark} "), fg(mark_color)),
+        // Trailing space in the field guarantees a gap even when a label fills it.
+        Span::styled(format!("{label:<23} "), label_style),
+        Span::styled(format!("{model:<14} "), fg(th.mute)),
+    ];
+    spans.extend(ctx_bar_spans(th, used, size, bar_w));
+    Line::from(spans)
+}
+
+/// Label for the live in-flight turn, from the current act/iteration. The coder vs
+/// judge split within a Build iteration only resolves when each turn completes (a
+/// recorded row), so the running row reads at iteration granularity.
+fn live_turn_label(s: &UiState) -> String {
+    match s.cur_act {
+        Some(Act::Plan) => "Plan (running)".to_string(),
+        Some(Act::Seal) => "Seal (running)".to_string(),
+        Some(Act::Build) => match s.cur_iter {
+            Some((n, _)) => format!("Build · iter {n} (running)"),
+            None => "Build (running)".to_string(),
+        },
+        None => "(running)".to_string(),
+    }
+}
+
+/// The sessions view: **every session (turn) spawned**, grouped under the phase that
+/// spawned it (ADR-0009). A phase header rolls up outcome/age/count/cost; nested rows
+/// show each turn — Plan, every Build coder + judge iteration, Seal — with its own
+/// model and a coherent context bar. The running phase's rows fill in live as each
+/// turn completes, capped by the in-flight `● … (running)` row. A phase that spawned
+/// a single turn collapses to one row. `[w]` toggles it with the cockpit.
+fn highlight_palette(th: &Theme) -> HighlightPalette {
+    let (add_bg, del_bg) = highlight_add_del_bg(th);
+    HighlightPalette {
+        text: th.agent,
+        mute: th.mute,
+        add: th.pass,
+        del: th.fail,
+        hunk: th.build,
+        keyword: th.turn,
+        string: th.seal,
+        comment: th.think,
+        number: th.tool,
+        function: th.file,
+        typ: th.tengu,
+        add_bg,
+        del_bg,
+    }
+}
+
+fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
+        .split(area);
+
+    let proving = DeliverableState::proving_runs(&s.ledger);
+    let rows = s.deliverable.rows(proving.len());
+    let selectable_rows = rows.len() as u16;
+    let mut tree_lines: Vec<Line<'static>> = Vec::new();
+
+    if proving.is_empty() {
+        tree_lines.push(Line::from(Span::styled(
+            "  no proving commits yet".to_string(),
+            Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
+        )));
+    } else {
+        for (i, row) in rows.iter().enumerate() {
+            let selected =
+                i == s.deliverable.cursor && s.deliverable.focus == DeliverableFocus::Tree;
+            let marker = if selected { "▶ " } else { "  " };
+            let line = match row {
+                TreeRow::Run(ri) => {
+                    let r = &proving[*ri];
+                    let title = s
+                        .phases
+                        .iter()
+                        .find(|p| p.id == r.phase)
+                        .map(|p| p.title.as_str())
+                        .unwrap_or("");
+                    let mark = if r.gate_passed && r.advanced {
+                        "✔"
+                    } else {
+                        "·"
+                    };
+                    let text = format!("{marker}{mark} {} · {title}", r.phase);
+                    let style = if selected {
+                        selected_row_style(th, th.agent)
+                    } else {
+                        fg(th.agent)
+                    };
+                    Line::from(Span::styled(text, style))
+                }
+                TreeRow::Commit(ci) => {
+                    let LoadState::Ready(commits) = &s.deliverable.commits else {
+                        continue;
+                    };
+                    let c = &commits[*ci];
+                    let text = format!("{marker}  {} {}", short_sha(&c.sha), c.subject);
+                    let style = if selected {
+                        selected_row_style(th, th.build)
+                    } else {
+                        fg(th.mute)
+                    };
+                    Line::from(Span::styled(text, style))
+                }
+                TreeRow::File(fi) => {
+                    let LoadState::Ready(files) = &s.deliverable.files else {
+                        continue;
+                    };
+                    let file = &files[*fi];
+                    let stats = match (file.additions, file.deletions) {
+                        (Some(a), Some(d)) => format!(" +{a}/−{d}"),
+                        _ => String::new(),
+                    };
+                    let text = format!("{marker}    {} {}{stats}", file.status, file.path);
+                    let style = if selected {
+                        selected_row_style(th, th.file)
+                    } else {
+                        fg(th.file)
+                    };
+                    Line::from(Span::styled(text, style))
+                }
+            };
+            tree_lines.push(line);
+        }
+        match &s.deliverable.commits {
+            LoadState::Loading => tree_lines.push(Line::from(Span::styled(
+                "  loading commits…".to_string(),
+                fg(th.mute),
+            ))),
+            LoadState::Err(e) => {
+                tree_lines.push(Line::from(Span::styled(format!("  {e}"), fg(th.fail))))
+            }
+            _ => {}
+        }
+        match &s.deliverable.files {
+            LoadState::Loading => tree_lines.push(Line::from(Span::styled(
+                "  loading files…".to_string(),
+                fg(th.mute),
+            ))),
+            LoadState::Err(e) => {
+                tree_lines.push(Line::from(Span::styled(format!("  {e}"), fg(th.fail))))
+            }
+            LoadState::Ready(_) if s.deliverable.files_truncated => {
+                tree_lines.push(Line::from(Span::styled(
+                    "  … (file list truncated)".to_string(),
+                    fg(th.mute),
+                )));
+            }
+            _ => {}
+        }
+    }
+
+    let tree_border = if s.deliverable.focus == DeliverableFocus::Tree {
+        th.turn
+    } else {
+        th.border
+    };
+    let tree_block = Block::bordered()
+        .title(Line::from(vec![
+            Span::styled(" deliverable ", bold(th.agent)),
+            Span::styled("· proving runs ", fg(th.mute)),
+        ]))
+        .border_style(fg(tree_border));
+    let tree_inner = tree_block.inner(cols[0]);
+    let tree_inner_h = tree_inner.height as usize;
+    let tree_scroll = s
+        .deliverable
+        .cursor
+        .saturating_sub(tree_inner_h.saturating_sub(1) / 2)
+        .min(tree_lines.len().saturating_sub(tree_inner_h)) as u16;
+    f.render_widget(
+        Paragraph::new(tree_lines)
+            .block(tree_block)
+            .scroll((tree_scroll, 0)),
+        cols[0],
+    );
+    s.hits.deliverable_tree = Some(tree_inner);
+    s.hits.deliverable_tree_scroll = tree_scroll;
+    s.hits.deliverable_tree_rows = selectable_rows;
+
+    let patch_border = if s.deliverable.focus == DeliverableFocus::Patch {
+        th.turn
+    } else {
+        th.border
+    };
+    let patch_lines: Vec<Line<'static>> = match &s.deliverable.patch {
+        LoadState::Idle => vec![Line::from(Span::styled(
+            "  select a file to read its patch".to_string(),
+            Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
+        ))],
+        LoadState::Loading => vec![Line::from(Span::styled(
+            "  highlighting…".to_string(),
+            fg(th.mute),
+        ))],
+        LoadState::Err(e) => vec![Line::from(Span::styled(e.clone(), fg(th.fail)))],
+        LoadState::Ready(lines) => lines.clone(),
+    };
+    let n_patch = patch_lines.len();
+    let max_w = crate::highlight::max_line_width(&patch_lines);
+    let patch_title = s
+        .deliverable
+        .patch_raw
+        .as_ref()
+        .map(|(p, _)| format!(" {p} "))
+        .unwrap_or_else(|| " patch ".into());
+    let patch_block = Block::bordered()
+        .title(Line::from(vec![Span::styled(patch_title, bold(th.agent))]))
+        .border_style(fg(patch_border));
+    let patch_inner = patch_block.inner(cols[1]);
+    // Clamp scroll to the live viewport so wheel/keys never overshoot.
+    s.deliverable.scroll_patch(0, patch_inner.height.max(1));
+    s.deliverable.scroll_patch_x(0, patch_inner.width.max(1));
+    let scroll_y = s.deliverable.patch_scroll;
+    let scroll_x = s.deliverable.patch_scroll_x;
+    f.render_widget(
+        Paragraph::new(patch_lines)
+            .block(patch_block)
+            .scroll((scroll_y, scroll_x)),
+        cols[1],
+    );
+    // Vertical scrollbar (right edge).
+    let max_v = n_patch.saturating_sub(patch_inner.height as usize);
+    if max_v > 0 {
+        let mut sb_state = ScrollbarState::new(n_patch)
+            .position(scroll_y as usize)
+            .viewport_content_length(patch_inner.height as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓"))
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            patch_inner,
+            &mut sb_state,
+        );
+    }
+    // Horizontal scrollbar (bottom edge) — thin single-line track, not DOUBLE blocks.
+    let max_h = max_w.saturating_sub(patch_inner.width as usize);
+    if max_h > 0 {
+        let mut sb_state = ScrollbarState::new(max_w)
+            .position(scroll_x as usize)
+            .viewport_content_length(patch_inner.width as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
+                .begin_symbol(None)
+                .end_symbol(None)
+                .track_symbol(Some("─"))
+                .thumb_symbol("━")
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            patch_inner,
+            &mut sb_state,
+        );
+    }
+    // Full pane (incl. border) so wheel/click match what the user sees.
+    s.hits.deliverable_patch = Some(cols[1]);
+}
+
+fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
+    use std::collections::HashSet;
+
+    const BAR_W: usize = 14;
+    let now = ledger::now_unix();
+    let phase_label = |id: &str| -> String {
+        let t = s
+            .phases
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.title.as_str())
+            .unwrap_or("");
+        if t.is_empty() {
+            id.to_string()
+        } else {
+            format!("{id} — {t}")
+        }
+    };
+
+    // Phase order = first appearance in the session log (chronological).
+    let mut seen = HashSet::new();
+    let mut order: Vec<&str> = Vec::new();
+    for r in &s.sessions {
+        if seen.insert(r.phase.as_str()) {
+            order.push(r.phase.as_str());
+        }
+    }
+    if let Some(id) = &s.running {
+        if seen.insert(id.as_str()) {
+            order.push(id.as_str());
+        }
+    }
+
+    let mut lines: Vec<Line> = Vec::new();
+    for id in &order {
+        let recs: Vec<&SessionRecord> = s.sessions.iter().filter(|r| r.phase == *id).collect();
+        let is_running = s.running.as_deref() == Some(*id);
+        let ledger_rec = s.ledger.iter().find(|r| r.phase == *id);
+
+        let (mark, mc) = if is_running {
+            ("●", th.run)
+        } else if let Some(lr) = ledger_rec {
+            if lr.advanced && lr.commit_made && lr.gate_passed {
+                ("✔", th.done)
+            } else {
+                ("✗", th.fail)
+            }
+        } else {
+            ("·", th.mute)
+        };
+        let when = if is_running {
+            "live".to_string()
+        } else {
+            let ended = ledger_rec
+                .map(|r| r.ended_at_unix)
+                .or_else(|| recs.last().map(|r| r.ended_at_unix))
+                .unwrap_or(now);
+            fmt_age(now.saturating_sub(ended))
+        };
+        let model = ledger_rec
+            .and_then(|r| r.model.as_deref())
+            .or_else(|| recs.first().and_then(|r| r.model.as_deref()))
+            .map(short_model)
+            .unwrap_or_default();
+        let cost: f64 = recs.iter().filter_map(|r| r.cost_usd).sum();
+
+        // A single recorded turn and not running ⇒ collapse to one row so it
+        // doesn't render a redundant header + lone child.
+        if recs.len() == 1 && !is_running {
+            let r = recs[0];
+            let tl = r.turn_label();
+            let label = if tl.is_empty() {
+                format!("{} · {model}", phase_label(id))
+            } else {
+                format!("{} · {model} · {tl}", phase_label(id))
+            };
+            lines.push(session_line(
+                th,
+                mark,
+                mc,
+                &when,
+                &label,
+                r.tokens,
+                r.context_size,
+                BAR_W,
+                is_running,
+            ));
+            continue;
+        }
+
+        // Count the in-flight turn too, so a just-started phase reads "1 session",
+        // not "0 sessions" with a live row beneath it.
+        let n_sessions = recs.len() + usize::from(is_running);
+        lines.push(phase_header_line(
+            th,
+            mark,
+            mc,
+            &when,
+            &phase_label(id),
+            n_sessions,
+            cost,
+            is_running,
+        ));
+        for r in &recs {
+            let m = r.model.as_deref().map(short_model).unwrap_or_default();
+            let tl = r.turn_label();
+            let label = if tl.is_empty() {
+                "turn".to_string()
+            } else {
+                tl
+            };
+            let (tmark, tmc) = if r.is_error {
+                ("✗", th.fail)
+            } else {
+                ("·", th.done)
+            };
+            lines.push(turn_line(
+                th,
+                tmark,
+                tmc,
+                &label,
+                &m,
+                r.tokens,
+                r.context_size,
+                BAR_W,
+                false,
+            ));
+        }
+        if is_running {
+            let m = s
+                .ctx_model
+                .as_deref()
+                .or(s.model.as_deref())
+                .map(short_model)
+                .unwrap_or_default();
+            let used = s.ctx_seen.then_some(s.ctx_used);
+            let size = (s.effective_size() > 0).then(|| s.effective_size());
+            lines.push(turn_line(
+                th,
+                "●",
+                th.run,
+                &live_turn_label(s),
+                &m,
+                used,
+                size,
+                BAR_W,
+                true,
+            ));
+        }
+    }
+
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  no sessions yet — they appear here as phases run",
+            fg(th.driver),
+        )));
+    }
+
+    let inner_h = area.height.saturating_sub(2);
+    let scroll = (lines.len() as u16).saturating_sub(inner_h);
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(
+                Block::bordered()
+                    .title(Line::from(vec![
+                        Span::styled(" sessions ", bold(th.agent)),
+                        Span::styled("· every turn, grouped by phase ", fg(th.mute)),
+                    ]))
+                    .border_style(fg(th.border)),
+            )
+            .scroll((scroll, 0)),
+        area,
+    );
+}
+
+/// Spawn a blocking thread that forwards terminal events (keys + mouse) to the async loop.
+fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        while !quit.load(Ordering::Relaxed) {
+            match event::poll(Duration::from_millis(100)) {
+                Ok(true) => {
+                    if let Ok(ev) = event::read() {
+                        if tx.send(ev).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Ok(false) => {}
+                Err(_) => break,
+            }
+        }
+    });
+}
+
+/// Apply one supervisor event, then drain any further events already queued so a
+/// burst of streamed text becomes a single dirty flag (redraw paced by FRAME_MS).
+fn drain_supervisor(
+    state: &mut UiState,
+    ev_rx: &mut Receiver<SupervisorEvent>,
+    first: SupervisorEvent,
+) {
+    state.apply_event(first);
+    while let Ok(ev) = ev_rx.try_recv() {
+        state.apply_event(ev);
+    }
+}
+
+/// Outcome of a key/mouse reframe.
+enum InputOutcome {
+    Quit,
+    Continue,
+}
+
+/// Handle one terminal input event. Sets `dirty` when the view changes.
+fn handle_input(
+    state: &mut UiState,
+    ctrl_tx: &UnboundedSender<Control>,
+    ev: Event,
+) -> InputOutcome {
+    match ev {
+        Event::Key(k) if k.kind == KeyEventKind::Press => {
+            // During the intro, any key but quit skips the kitsune to the cockpit.
+            if state.splash.is_some() && !matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) {
+                state.end_splash();
+                return InputOutcome::Continue;
+            }
+            // Quit popup owns the keyboard while open.
+            if state.quit_confirm {
+                match k.code {
+                    KeyCode::Char('y') | KeyCode::Char('Y') => {
+                        let _ = ctrl_tx.send(Control::Quit);
+                        return InputOutcome::Quit;
+                    }
+                    KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Char('q') => {
+                        state.quit_confirm = false;
+                        state.dirty = true;
+                    }
+                    _ => {}
+                }
+                return InputOutcome::Continue;
+            }
+            match k.code {
+                KeyCode::Char('q') => {
+                    state.quit_confirm = true;
+                    state.dirty = true;
+                }
+                KeyCode::Esc => {
+                    if state.view == View::Deliverable
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable.focus = DeliverableFocus::Tree;
+                        state.dirty = true;
+                    } else {
+                        state.quit_confirm = true;
+                        state.dirty = true;
+                    }
+                }
+                KeyCode::Char('x') => {
+                    let _ = ctrl_tx.send(Control::Abort);
+                }
+                KeyCode::Char('w') => {
+                    state.cycle_view();
+                }
+                KeyCode::Char('t') => {
+                    if state.splash.is_some() {
+                        state.end_splash();
+                    }
+                    state.switch_theme();
+                }
+                KeyCode::Tab if state.view == View::Deliverable => {
+                    state.deliverable.toggle_focus();
+                    state.dirty = true;
+                }
+                KeyCode::Up => {
+                    if state.view == View::Deliverable {
+                        match state.deliverable.focus {
+                            DeliverableFocus::Tree => state.deliverable_move(-1),
+                            DeliverableFocus::Patch => state.deliverable_scroll_patch(-1),
+                        }
+                    } else {
+                        state.scroll_stream(-1);
+                    }
+                }
+                KeyCode::Down => {
+                    if state.view == View::Deliverable {
+                        match state.deliverable.focus {
+                            DeliverableFocus::Tree => state.deliverable_move(1),
+                            DeliverableFocus::Patch => state.deliverable_scroll_patch(1),
+                        }
+                    } else {
+                        state.scroll_stream(1);
+                    }
+                }
+                KeyCode::Left
+                    if state.view == View::Deliverable
+                        && state.deliverable.focus == DeliverableFocus::Patch =>
+                {
+                    state.deliverable_scroll_patch_x(-4);
+                }
+                KeyCode::Right
+                    if state.view == View::Deliverable
+                        && state.deliverable.focus == DeliverableFocus::Patch =>
+                {
+                    state.deliverable_scroll_patch_x(4);
+                }
+                KeyCode::PageUp => {
+                    if state.view == View::Deliverable {
+                        match state.deliverable.focus {
+                            DeliverableFocus::Tree => state.deliverable_move(-10),
+                            DeliverableFocus::Patch => state.deliverable_scroll_patch(-20),
+                        }
+                    } else {
+                        let page = i32::from(state.stream_viewport_h).max(1);
+                        state.scroll_stream(-page);
+                    }
+                }
+                KeyCode::PageDown => {
+                    if state.view == View::Deliverable {
+                        match state.deliverable.focus {
+                            DeliverableFocus::Tree => state.deliverable_move(10),
+                            DeliverableFocus::Patch => state.deliverable_scroll_patch(20),
+                        }
+                    } else {
+                        let page = i32::from(state.stream_viewport_h).max(1);
+                        state.scroll_stream(page);
+                    }
+                }
+                KeyCode::Enter if state.view == View::Deliverable => {
+                    state.sync_deliverable_selection();
+                    if matches!(
+                        state
+                            .deliverable
+                            .current_row(DeliverableState::proving_runs(&state.ledger).len()),
+                        Some(TreeRow::File(_))
+                    ) {
+                        state.deliverable.focus = DeliverableFocus::Patch;
+                        state.dirty = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Event::Mouse(m) => {
+            if let Some(true) = state.handle_mouse(m) {
+                let _ = ctrl_tx.send(Control::Quit);
+                return InputOutcome::Quit;
+            }
+        }
+        _ => {}
+    }
+    InputOutcome::Continue
+}
+
+pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
+    // Resolve the hour *before* ratatui init / the input thread so OSC replies
+    // don't race with key events (ADR-0023).
+    let hour = resolve_theme_hour(cfg.theme);
+    let mut cfg = cfg;
+    cfg.theme = Some(hour);
+
+    let sup = Supervisor::new(cfg.clone(), connector);
+
+    let (ev_tx, mut ev_rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
+    let (ctrl_tx, ctrl_rx) = unbounded_channel::<Control>();
+    let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
+
+    let (input_tx, mut input_rx) = unbounded_channel::<Event>();
+    let (deliv_tx, mut deliv_rx) = unbounded_channel::<DeliverableMsg>();
+    let quit = Arc::new(AtomicBool::new(false));
+    spawn_input(input_tx, quit.clone());
+
+    let mut terminal = ratatui::init();
+    // Always-on mouse capture for the TUI session (reframe-only clicks; ADR-0008).
+    execute!(std::io::stdout(), EnableMouseCapture)?;
+    let mut state = UiState::new(cfg).with_deliverable_tx(deliv_tx);
+    // Raise The Kitsune intro (live path only — never in headless/tests).
+    state.arm_intro();
+    // Adaptive FPS: ~30 while streaming, ~5 while quietly waiting (ADR-0034).
+    let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
+    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+
+    let res: Result<()> = 'main: loop {
+        let frame_ms = state.frame_ms();
+        // Recreate the interval when the budget changes so quiet waits don't
+        // keep waking at 30 Hz.
+        if tick.period() != Duration::from_millis(frame_ms) {
+            tick = tokio::time::interval(Duration::from_millis(frame_ms));
+            tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        }
+
+        // Soften CPU while quietly waiting: refresh wait status at quiet FPS only.
+        let animating = state.needs_anim();
+
+        // ── Draw when dirty or animating; rate-cap while coalescing ──
+        if state.dirty || animating {
+            let since = state.last_draw.elapsed();
+            if since < Duration::from_millis(frame_ms) {
+                // Too soon for another paint: wait out the remainder while draining
+                // streamed progress (and still accepting input for snappy keys).
+                let wait = Duration::from_millis(frame_ms) - since;
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {}
+                    Some(ev) = ev_rx.recv() => {
+                        drain_supervisor(&mut state, &mut ev_rx, ev);
+                    }
+                    Some(ev) = input_rx.recv() => {
+                        if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
+                            break 'main Ok(());
+                        }
+                    }
+                    Some(msg) = deliv_rx.recv() => {
+                        state.apply_deliverable_msg(msg);
+                    }
+                }
+                while let Ok(ev) = ev_rx.try_recv() {
+                    state.apply_event(ev);
+                }
+                while let Ok(msg) = deliv_rx.try_recv() {
+                    state.apply_deliverable_msg(msg);
+                }
+            }
+
+            let now = Instant::now();
+            let dt: FxDuration = now.duration_since(state.last_draw).into();
+            state.last_draw = now;
+            state.dirty = false;
+            if let Err(e) = terminal.draw(|f| ui(f, &mut state, dt)) {
+                break 'main Err(e.into());
+            }
+        }
+
+        // ── Wait for the next wake reason ─────────────────────────────────────
+        if animating || state.quiet_waiting() {
+            tokio::select! {
+                _ = tick.tick() => {
+                    if state.quiet_waiting() {
+                        state.dirty = true; // refresh wait status at quiet FPS
+                    }
+                }
+                Some(ev) = ev_rx.recv() => {
+                    drain_supervisor(&mut state, &mut ev_rx, ev);
+                }
+                Some(ev) = input_rx.recv() => {
+                    if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
+                        break 'main Ok(());
+                    }
+                }
+                Some(msg) = deliv_rx.recv() => {
+                    state.apply_deliverable_msg(msg);
+                }
+            }
+        } else {
+            // Settled idle — no tick; park until supervisor, input, or deliverable load.
+            tokio::select! {
+                Some(ev) = ev_rx.recv() => {
+                    drain_supervisor(&mut state, &mut ev_rx, ev);
+                }
+                Some(ev) = input_rx.recv() => {
+                    if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
+                        break 'main Ok(());
+                    }
+                }
+                Some(msg) = deliv_rx.recv() => {
+                    state.apply_deliverable_msg(msg);
+                }
+            }
+        }
+    };
+
+    quit.store(true, Ordering::Relaxed);
+    ratatui::restore();
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
+    drive.abort();
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_cfg() -> RunConfig {
+        cfg_for("claude")
+    }
+
+    fn cfg_for(agent: &str) -> RunConfig {
+        RunConfig {
+            repo: std::path::PathBuf::from("."),
+            working_folder: std::path::PathBuf::from(".koi"),
+            agent: agent.into(),
+            model: None,
+            effort: None,
+            session_options: Default::default(),
+            agent_timeout: None,
+            sensor_timeout: None,
+            allow_gated: false,
+            run_once: false,
+            permission: tori::PermissionMode::default(),
+            tengu: crate::config::TenguConfig {
+                max_iters: 1,
+                judge: false,
+                judge_model: None,
+                guides: vec![],
+            },
+            recovery: crate::config::RecoveryConfig::default(),
+            max_cost: None,
+            max_tokens: None,
+            theme: None,
+            sandbox: crate::config::SandboxConfig::default(),
+        }
+    }
+
+    #[test]
+    fn tokens_format_compactly() {
+        assert_eq!(fmt_tokens(0), "0");
+        assert_eq!(fmt_tokens(950), "950");
+        assert_eq!(fmt_tokens(18_000), "18.0k");
+        assert_eq!(fmt_tokens(1_200_000), "1.2M");
+    }
+
+    #[test]
+    fn context_ratio_clamps_to_unit() {
+        assert_eq!(ctx_ratio(0, 0), 0.0); // no window known yet
+        assert_eq!(ctx_ratio(100, 200), 0.5);
+        assert_eq!(ctx_ratio(300, 200), 1.0); // never exceeds full — LineGauge would panic
+    }
+
+    #[test]
+    fn context_colour_degrades_green_to_red() {
+        assert_eq!(
+            ctx_color(&YORU, 0.0),
+            Color::Rgb(YORU.gauge_lo.0, YORU.gauge_lo.1, YORU.gauge_lo.2)
+        );
+        assert_eq!(
+            ctx_color(&YORU, CTX_WARN),
+            Color::Rgb(YORU.gauge_mid.0, YORU.gauge_mid.1, YORU.gauge_mid.2)
+        );
+        assert_eq!(
+            ctx_color(&YORU, 1.0),
+            Color::Rgb(YORU.gauge_hi.0, YORU.gauge_hi.1, YORU.gauge_hi.2)
+        );
+    }
+
+    #[test]
+    fn short_model_strips_config_and_caps() {
+        // cursor packs config into the id — the gauge title shows just the bare name.
+        assert_eq!(
+            short_model("claude-sonnet-4-6[thinking=true,context=200k,effort=medium]"),
+            "claude-sonnet-4-6"
+        );
+        // a short id passes through untouched.
+        assert_eq!(short_model("opus"), "opus");
+        // a pathologically long bare id is capped with an ellipsis.
+        let out = short_model(&"a".repeat(40));
+        assert!(out.chars().count() <= 28);
+        assert!(out.ends_with('…'));
+    }
+
+    #[test]
+    fn usage_drives_the_gauge_off_stream() {
+        let mut s = UiState::new(test_cfg());
+        s.log.clear();
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "opus".into(),
+        )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            used: 120_000,
+            size: 200_000,
+        }));
+        // The gauge tracks the live window…
+        assert_eq!(s.ctx_used, 120_000);
+        assert_eq!(s.ctx_size, 200_000);
+        assert!(s.ctx_seen);
+        assert_eq!(s.ctx_model.as_deref(), Some("opus"));
+        // …and usage never becomes a stream line (only the model entry was pushed).
+        assert_eq!(s.log.len(), 1);
+    }
+
+    #[test]
+    fn model_switch_resets_the_gauge() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "opus".into(),
+        )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
+            size: 200_000,
+        }));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            used: 180_000,
+            size: 200_000,
+        }));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "sonnet".into(),
+        )));
+        // A new model means a fresh window: the bar starts over.
+        assert_eq!(s.ctx_model.as_deref(), Some("sonnet"));
+        assert_eq!(s.ctx_used, 0);
+        assert_eq!(s.ctx_size, 0);
+        assert_eq!(s.ctx_declared, 0);
+        assert!(!s.ctx_seen);
+        assert_eq!(s.ctx_shown, 0.0);
+    }
+
+    #[test]
+    fn declared_window_without_live_usage() {
+        // cursor declares its window (parsed from the model id) but streams no usage.
+        let mut s = UiState::new(cfg_for("cursor"));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "claude-sonnet-4-6[context=200k]".into(),
+        )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
+            size: 200_000,
+        }));
+        // The window is known (the denominator), but no live occupancy arrived…
+        assert_eq!(s.ctx_declared, 200_000);
+        assert!(!s.ctx_seen);
+        // …so the gauge falls back to the declared window for its denominator.
+        assert_eq!(s.effective_size(), 200_000);
+    }
+
+    #[test]
+    fn gauge_names_the_agent_when_it_streams_no_usage() {
+        // A cursor frame: declared window, no usage_update — the gauge says so by name.
+        let frame = render_with(cfg_for("cursor"), 90, 12, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P1".into(),
+                title: "do it".into(),
+            });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+                "claude-sonnet-4-6[context=200k]".into(),
+            )));
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
+                size: 200_000,
+            }));
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("cursor sends no live usage"),
+            "expected the agent-named no-live-usage note\n{frame}"
+        );
+        assert!(
+            frame.contains("200.0k"),
+            "expected the declared window\n{frame}"
+        );
+    }
+
+    #[test]
+    fn phase_start_clears_occupancy_but_keeps_known_window() {
+        // OpenCode-style: usage arrives only at end-of-turn. After P0's usage_update,
+        // P1 must not keep P0's fill, but should retain the window size as declared.
+        let mut s = UiState::new(cfg_for("opencode"));
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P0".into(),
+            title: "scaffold".into(),
+        });
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            "opencode/deepseek-v4-flash-free".into(),
+        )));
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            used: 35_709,
+            size: 200_000,
+        }));
+        assert!(s.ctx_seen);
+        assert_eq!(s.ctx_used, 35_709);
+
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "build".into(),
+        });
+        assert!(!s.ctx_seen);
+        assert_eq!(s.ctx_used, 0);
+        assert_eq!(s.ctx_size, 0);
+        assert_eq!(s.ctx_declared, 200_000);
+        assert_eq!(s.effective_size(), 200_000);
+        assert_eq!(s.ctx_shown, 0.0);
+    }
+
+    #[test]
+    fn gauge_shows_no_live_usage_after_phase_reset_with_known_window() {
+        let frame = render_with(cfg_for("opencode"), 100, 12, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P0".into(),
+                title: "scaffold".into(),
+            });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+                used: 35_709,
+                size: 200_000,
+            }));
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P1".into(),
+                title: "build".into(),
+            });
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("opencode sends no live usage"),
+            "expected declared-window fallback after phase reset\n{frame}"
+        );
+        assert!(
+            frame.contains("200.0k"),
+            "expected carried-forward window size\n{frame}"
+        );
+        assert!(
+            !frame.contains("awaiting usage"),
+            "must not fall back to awaiting usage once the window is known\n{frame}"
+        );
+    }
+
+    #[test]
+    fn gauge_says_usage_at_turn_end_while_phase_runs_without_window() {
+        // First OpenCode phase: no ContextWindow, no usage_update yet.
+        let frame = render_with(cfg_for("opencode"), 90, 12, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P0".into(),
+                title: "scaffold".into(),
+            });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+                "opencode/deepseek-v4-flash-free".into(),
+            )));
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("usage at turn end"),
+            "expected turn-end copy while a phase runs with no window yet\n{frame}"
+        );
+        assert!(
+            !frame.contains("awaiting usage"),
+            "awaiting usage is for idle, not an in-flight phase\n{frame}"
+        );
+    }
+
+    #[test]
+    fn view_cycles_with_w() {
+        assert_eq!(View::Cockpit.next(), View::Sessions);
+        assert_eq!(View::Sessions.next(), View::Deliverable);
+        assert_eq!(View::Deliverable.next(), View::Cockpit);
+    }
+
+    #[test]
+    fn proving_runs_filter_commit_made_only() {
+        let rows = vec![
+            RunRecord {
+                phase: "P1".into(),
+                agent: "a".into(),
+                model: None,
+                session_id: None,
+                tokens: None,
+                context_size: None,
+                cost_usd: None,
+                gate_passed: true,
+                advanced: true,
+                commit_made: false,
+                head_before: None,
+                head_after: None,
+                recovery: None,
+                ended_at_unix: 0,
+            },
+            RunRecord {
+                phase: "P2".into(),
+                agent: "a".into(),
+                model: None,
+                session_id: None,
+                tokens: None,
+                context_size: None,
+                cost_usd: None,
+                gate_passed: false,
+                advanced: false,
+                commit_made: true,
+                head_before: Some("aaa".into()),
+                head_after: Some("bbb".into()),
+                recovery: None,
+                ended_at_unix: 1,
+            },
+        ];
+        let proving = DeliverableState::proving_runs(&rows);
+        assert_eq!(proving.len(), 1);
+        assert_eq!(proving[0].phase, "P2");
+    }
+
+    #[test]
+    fn deliverable_view_renders_empty_without_panic() {
+        let frame = render(80, 24, |s| {
+            s.view = View::Deliverable;
+        });
+        assert!(
+            frame.contains("deliverable") || frame.contains("proving"),
+            "deliverable chrome missing\n{frame}"
+        );
+    }
+
+    #[test]
+    fn execution_locus_label_host_vs_sandbox() {
+        assert_eq!(
+            execution_locus_label(false, SandboxBackend::Docker, "yokai-koi"),
+            "host"
+        );
+        assert_eq!(
+            execution_locus_label(true, SandboxBackend::Docker, "yokai-koi"),
+            "▣ sbx yokai-koi"
+        );
+        assert_eq!(
+            execution_locus_label(true, SandboxBackend::Apple, "yokai-project"),
+            "▣ apple yokai-project"
+        );
+    }
+
+    #[test]
+    fn header_shows_host_locus_by_default() {
+        let frame = render(100, 24, |_| {});
+        assert!(
+            frame.contains("host"),
+            "header should show host when not inner\n{frame}"
+        );
+    }
+
+    #[test]
+    fn age_formats_human() {
+        assert_eq!(fmt_age(2), "just now");
+        assert_eq!(fmt_age(45), "45s ago");
+        assert_eq!(fmt_age(125), "2m ago");
+        assert_eq!(fmt_age(7200), "2h ago");
+        assert_eq!(fmt_age(172_800), "2d ago");
+    }
+
+    #[test]
+    fn inline_bar_fills_proportionally() {
+        // 0.5 of a 10-wide bar = 5 filled + 5 unfilled cells.
+        let spans = inline_bar(&YORU, 0.5, 10);
+        assert_eq!(spans[0].content.chars().count(), 5);
+        assert_eq!(spans[1].content.chars().count(), 5);
+        // clamped at the ends.
+        assert_eq!(inline_bar(&YORU, 0.0, 8)[0].content.chars().count(), 0);
+        assert_eq!(inline_bar(&YORU, 2.0, 8)[1].content.chars().count(), 0);
+    }
+
+    fn ledger_record(
+        phase: &str,
+        advanced: bool,
+        tokens: Option<u64>,
+        context_size: Option<u64>,
+        ended_at_unix: u64,
+    ) -> RunRecord {
+        RunRecord {
+            phase: phase.to_string(),
+            agent: "claude".to_string(),
+            model: Some("opus".to_string()),
+            session_id: Some("s1".to_string()),
+            tokens,
+            context_size,
+            cost_usd: Some(0.05),
+            gate_passed: advanced,
+            advanced,
+            commit_made: advanced,
+            head_before: None,
+            head_after: None,
+            recovery: None,
+            ended_at_unix,
+        }
+    }
+
+    fn sess(
+        phase: &str,
+        act: Option<Act>,
+        iter: Option<u32>,
+        role: Option<&str>,
+        tokens: Option<u64>,
+        context_size: Option<u64>,
+    ) -> SessionRecord {
+        sess_model(phase, act, iter, role, "opus", tokens, context_size)
+    }
+
+    fn sess_model(
+        phase: &str,
+        act: Option<Act>,
+        iter: Option<u32>,
+        role: Option<&str>,
+        model: &str,
+        tokens: Option<u64>,
+        context_size: Option<u64>,
+    ) -> SessionRecord {
+        SessionRecord {
+            phase: phase.to_string(),
+            act,
+            iter,
+            role: role.map(str::to_string),
+            agent: "claude".to_string(),
+            model: Some(model.to_string()),
+            session_id: Some("s".to_string()),
+            tokens,
+            context_size,
+            cost_usd: Some(0.01),
+            is_error: false,
+            ended_at_unix: 1,
+        }
+    }
+
+    #[test]
+    fn sessions_view_groups_every_turn_under_its_phase() {
+        let now = ledger::now_unix();
+        let frame = render(110, 18, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P0".into(),
+                title: "scaffold".into(),
+                status: PhaseStatus::Done,
+                gated: false,
+            }];
+            // The phase's rollup outcome/age come from the ledger row.
+            s.ledger = vec![ledger_record(
+                "P0",
+                true,
+                Some(120_000),
+                Some(200_000),
+                now.saturating_sub(125),
+            )];
+            // Every turn the tengu phase spawned — Plan, Build (coder + judge), Seal —
+            // each its own session, not collapsed into one phase row.
+            s.sessions = vec![
+                sess(
+                    "P0",
+                    Some(Act::Plan),
+                    None,
+                    None,
+                    Some(40_000),
+                    Some(200_000),
+                ),
+                // coder: used + window ⇒ a real 60% bar.
+                sess(
+                    "P0",
+                    Some(Act::Build),
+                    Some(1),
+                    Some("coder"),
+                    Some(120_000),
+                    Some(200_000),
+                ),
+                // judge: its own session, no live usage ⇒ "— / 200.0k", no fake 0 %.
+                sess(
+                    "P0",
+                    Some(Act::Build),
+                    Some(1),
+                    Some("judge"),
+                    None,
+                    Some(200_000),
+                ),
+                sess(
+                    "P0",
+                    Some(Act::Seal),
+                    None,
+                    None,
+                    Some(30_000),
+                    Some(200_000),
+                ),
+            ];
+        });
+        eprintln!("\n{frame}");
+        // A phase header that rolls the turns up…
+        for needle in ["sessions", "P0", "scaffold", "4 sessions", "ago"] {
+            assert!(
+                frame.contains(needle),
+                "sessions frame missing {needle:?}\n{frame}"
+            );
+        }
+        // …with every spawned turn nested beneath it, the judge turn included.
+        for needle in [
+            "Plan",
+            "Build · iter 1 · coder",
+            "Build · iter 1 · judge",
+            "Seal",
+        ] {
+            assert!(
+                frame.contains(needle),
+                "sessions frame missing nested turn {needle:?}\n{frame}"
+            );
+        }
+        // A coherent per-session bar (coder 120k/200k = 60%) and the judge's
+        // window-only stat (no live usage), proving each turn carries its own window.
+        assert!(frame.contains("60%"), "expected the coder 60% bar\n{frame}");
+        assert!(
+            frame.contains("— / 200.0k"),
+            "expected the judge window-only stat\n{frame}"
+        );
+        assert!(
+            frame.contains('━') && frame.contains('─'),
+            "expected bar glyphs\n{frame}"
+        );
+    }
+
+    #[test]
+    fn sessions_view_shows_the_running_phase_live() {
+        let frame = render(110, 16, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P2".into(),
+                title: "wire it".into(),
+                status: PhaseStatus::InProgress,
+                gated: false,
+            }];
+            s.running = Some("P2".into());
+            s.cur_act = Some(Act::Build);
+            s.cur_iter = Some((2, 3));
+            // The first iteration's coder turn already recorded; the second is in flight.
+            s.sessions = vec![sess(
+                "P2",
+                Some(Act::Build),
+                Some(1),
+                Some("coder"),
+                Some(50_000),
+                Some(200_000),
+            )];
+            // Live gauge data for the in-flight turn.
+            s.ctx_seen = true;
+            s.ctx_used = 90_000;
+            s.ctx_size = 200_000;
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("P2 — wire it"),
+            "missing running phase header\n{frame}"
+        );
+        // The header counts the in-flight turn (1 recorded + 1 live) and reads live.
+        assert!(
+            frame.contains("2 sessions"),
+            "running count should include the in-flight turn\n{frame}"
+        );
+        assert!(
+            frame.contains("live"),
+            "running phase header should read live\n{frame}"
+        );
+        // The recorded coder turn and the live in-flight row both show.
+        assert!(
+            frame.contains("Build · iter 1 · coder"),
+            "missing the recorded turn\n{frame}"
+        );
+        assert!(
+            frame.contains("Build · iter 2 (running)"),
+            "missing the live in-flight row\n{frame}"
+        );
+    }
+
+    #[test]
+    fn rail_colour_tracks_the_act() {
+        assert_eq!(act_color(&YORU, None), YORU.turn);
+        assert_eq!(act_color(&YORU, Some(Act::Plan)), YORU.plan);
+        assert_eq!(act_color(&YORU, Some(Act::Build)), YORU.build);
+        assert_eq!(act_color(&YORU, Some(Act::Seal)), YORU.seal);
+    }
+
+    #[test]
+    fn gradient_spans_one_per_char() {
+        let spans = gradient_spans("yokai", YORU.grad_a, YORU.grad_b, Modifier::BOLD);
+        assert_eq!(spans.len(), 5);
+    }
+
+    #[test]
+    fn theme_cycles_through_the_registry_with_t() {
+        let mut s = UiState::new(test_cfg());
+        assert_eq!(s.theme_idx, 0);
+        assert_eq!(s.target_theme().name, "yoru"); // default
+        s.switch_theme();
+        assert_eq!(s.target_theme().name, "yoi");
+        s.switch_theme();
+        assert_eq!(s.target_theme().name, "asa");
+        s.switch_theme();
+        assert_eq!(s.target_theme().name, "hiru");
+        s.switch_theme(); // wraps back to the first theme
+        assert_eq!(s.theme_idx, 0);
+        assert_eq!(s.target_theme().name, "yoru");
+    }
+
+    #[test]
+    fn theme_switch_snaps_immediately() {
+        let mut s = UiState::new(test_cfg());
+        s.anims.clear();
+        assert_eq!(s.theme().bg, YORU.bg);
+        s.switch_theme(); // yoru → yoi
+        assert_eq!(s.theme().bg, YOI.bg);
+        assert_eq!(s.target_theme().name, "yoi");
+        assert!(
+            !s.needs_anim(),
+            "theme snap must not keep the anim tick alive"
+        );
+    }
+
+    #[test]
+    fn readable_ink_keeps_pills_legible() {
+        // Bright pills (dark theme) take near-black ink; amber stays dark-ink even in
+        // the light theme (its luminance is high); the light theme's blue pill flips to
+        // near-white ink. So an act banner is always readable, whatever the palette.
+        assert_eq!(readable_ink(YORU.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(HIRU.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(HIRU.plan), Color::Rgb(247, 248, 250));
+    }
+
+    #[test]
+    fn needs_anim_is_false_when_settled() {
+        let mut s = UiState::new(test_cfg());
+        // Drop the intro coalesce queued by `new`.
+        s.anims.clear();
+        s.ctx_shown = 0.0;
+        s.ctx_used = 0;
+        s.ctx_size = 0;
+        assert!(
+            !s.needs_anim(),
+            "settled idle must not request a frame tick"
+        );
+        s.anims.push(Anim {
+            target: FxTarget::Full,
+            fx: fx::coalesce((100, Interpolation::Linear)),
+        });
+        assert!(s.needs_anim(), "splash coalesce keeps the anim tick alive");
+        s.anims.clear();
+        s.arm_intro();
+        assert!(s.needs_anim(), "armed splash needs frames");
+    }
+
+    #[test]
+    fn usage_snaps_context_gauge() {
+        let mut s = UiState::new(test_cfg());
+        s.anims.clear();
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            used: 50,
+            size: 100,
+        }));
+        assert!((s.ctx_shown - 0.5).abs() < f64::EPSILON);
+        assert!(!s.needs_anim());
+    }
+
+    #[test]
+    fn view_switch_snaps_without_extra_anims() {
+        let mut s = UiState::new(test_cfg());
+        s.anims.clear();
+        let before = s.anims.len();
+        s.cycle_view();
+        assert_eq!(s.anims.len(), before);
+        assert_eq!(s.view, View::Sessions);
+    }
+
+    #[test]
+    fn stream_scroll_clears_follow_and_rearms_at_bottom() {
+        let mut s = UiState::new(test_cfg());
+        for i in 0..40 {
+            s.push(Entry::Agent(format!("line {i}")));
+        }
+        s.stream_viewport_h = 10;
+        assert!(s.stream_follow);
+        // Pin as if a frame had followed to the bottom.
+        let max = stream_line_count(&s).saturating_sub(10) as u16;
+        s.stream_scroll = max;
+        s.scroll_stream(-5);
+        assert!(!s.stream_follow, "scrolling up leaves follow");
+        assert_eq!(s.stream_scroll, max.saturating_sub(5));
+        // Overshoot past the bottom — clamp and re-arm follow.
+        s.scroll_stream(100);
+        assert_eq!(s.stream_scroll, max);
+        assert!(s.stream_follow, "reaching the bottom re-arms follow");
+    }
+
+    #[test]
+    fn stream_scroll_clamps_to_content() {
+        let mut s = UiState::new(test_cfg());
+        s.push(Entry::Agent("only one".into()));
+        s.stream_viewport_h = 20;
+        s.stream_follow = false;
+        s.stream_scroll = 99;
+        s.scroll_stream(0);
+        assert_eq!(s.stream_scroll, 0, "empty overflow clamps to 0");
+        assert!(s.stream_follow, "already at bottom ⇒ follow");
+    }
+
+    #[test]
+    fn quit_confirm_toggles_without_side_effects() {
+        let mut s = UiState::new(test_cfg());
+        assert!(!s.quit_confirm);
+        s.quit_confirm = true;
+        assert!(s.quit_confirm);
+        s.quit_confirm = false;
+        assert!(!s.quit_confirm);
+        // Scroll keys must idle while the popup is open.
+        for i in 0..30 {
+            s.push(Entry::Agent(format!("l{i}")));
+        }
+        s.stream_viewport_h = 5;
+        s.stream_scroll = 10;
+        s.stream_follow = false;
+        s.quit_confirm = true;
+        s.scroll_stream(-3);
+        assert_eq!(s.stream_scroll, 10, "scroll ignored while confirming quit");
+        assert!(!s.stream_follow);
+    }
+
+    #[test]
+    fn sessions_view_shows_recorded_model_and_window() {
+        // A turn recorded with the ACP-reported id + its 1M window must render those
+        // values — not invent a different size, and not invent a bar when size is None.
+        let frame = render(110, 14, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P1".into(),
+                title: "ship it".into(),
+                status: PhaseStatus::Done,
+                gated: false,
+            }];
+            s.ledger = vec![ledger_record(
+                "P1",
+                true,
+                Some(500_000),
+                Some(1_000_000),
+                ledger::now_unix(),
+            )];
+            s.sessions = vec![sess_model(
+                "P1",
+                None,
+                None,
+                None,
+                "opus[1m]",
+                Some(500_000),
+                Some(1_000_000),
+            )];
+        });
+        eprintln!("\n{frame}");
+        assert!(
+            frame.contains("opus"),
+            "expected the recorded model (short form)\n{frame}"
+        );
+        assert!(
+            frame.contains("P1") && frame.contains("ship it"),
+            "expected the phase label\n{frame}"
+        );
+        assert!(
+            frame.contains("1.0M") || frame.contains("50%"),
+            "expected the recorded 1M window / occupancy\n{frame}"
+        );
+
+        let bare = render(110, 14, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P2".into(),
+                title: "unknown window".into(),
+                status: PhaseStatus::Done,
+                gated: false,
+            }];
+            s.sessions = vec![sess_model(
+                "P2",
+                None,
+                None,
+                None,
+                "haiku",
+                Some(12_000),
+                None,
+            )];
+        });
+        eprintln!("\n{bare}");
+        assert!(
+            bare.contains("haiku"),
+            "expected the recorded model\n{bare}"
+        );
+        // No invented denominator when context_size is absent — only the dim "—"
+        // occupancy placeholder from ctx_bar_spans.
+        assert!(
+            !bare.contains("200.0k") && !bare.contains("1.0M"),
+            "must not invent a window size when context_size is None\n{bare}"
+        );
+    }
+
+    #[test]
+    fn quit_popup_renders_when_confirming() {
+        let frame = render(80, 20, |s| {
+            s.quit_confirm = true;
+        });
+        eprintln!("\n{frame}");
+        assert!(frame.contains("quit"), "popup title missing\n{frame}");
+        assert!(
+            frame.contains("leave the run?"),
+            "popup body missing\n{frame}"
+        );
+        assert!(frame.contains("[y]"), "confirm key missing\n{frame}");
+        assert!(frame.contains("[n]"), "cancel key missing\n{frame}");
+    }
+
+    #[test]
+    fn intro_is_off_by_default_and_armed_only_explicitly() {
+        // The headless/test path constructs state directly and must never see the card.
+        let mut s = UiState::new(test_cfg());
+        assert!(s.splash.is_none(), "no intro unless `run` arms it");
+        s.arm_intro();
+        assert!(s.splash.is_some(), "arm_intro raises the title card");
+    }
+
+    #[test]
+    fn ending_the_splash_hands_off_to_a_cockpit_coalesce() {
+        let mut s = UiState::new(test_cfg());
+        s.arm_intro();
+        s.anims.clear(); // drop the intro coalesce queued by `new`
+        s.end_splash();
+        assert!(s.splash.is_none(), "the card lifts");
+        assert!(
+            matches!(s.anims.last(), Some(a) if matches!(a.target, FxTarget::Full)),
+            "the cockpit materializes in with a full-frame coalesce"
+        );
+        // Idempotent: a second dismissal (deadline after a key) adds nothing.
+        let n = s.anims.len();
+        s.end_splash();
+        assert_eq!(s.anims.len(), n);
+    }
+
+    #[test]
+    fn hiru_theme_paints_a_light_ground_and_dark_text() {
+        use ratatui::layout::Position;
+        use ratatui::{backend::TestBackend, Terminal};
+        let (w, h) = (70u16, 16u16);
+        let mut state = UiState::new(test_cfg());
+        state.theme_idx = theme_idx_for(ThemeHour::Hiru);
+        state.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "make it pretty".into(),
+        });
+        state.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+            "Designing the hiru theme.\n".into(),
+        )));
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let painted_light = (0..h)
+            .any(|y| (0..w).any(|x| buf.cell(Position::new(x, y)).map(|c| c.bg) == Some(HIRU.bg)));
+        assert!(painted_light, "hiru theme must paint its light background");
+        let dark_text = (0..h).any(|y| {
+            (0..w).any(|x| {
+                matches!(
+                    buf.cell(Position::new(x, y)).map(|c| c.fg),
+                    Some(Color::Rgb(r, g, b)) if r < 100 && g < 100 && b < 120
+                )
+            })
+        });
+        assert!(
+            dark_text,
+            "light theme must render dark, legible foreground text"
+        );
+    }
+
+    #[test]
+    fn stream_folds_act_context_and_separates_banners() {
+        let mut s = UiState::new(test_cfg());
+        s.log.clear();
+        s.push(Entry::Phase {
+            id: "P3".into(),
+            title: "wire it".into(),
+        });
+        s.push(Entry::Act(Act::Build));
+        s.push(Entry::Agent("hello".into()));
+        let lines = build_stream(&YORU, &s, 40);
+        // phase banner + (blank + act banner) + agent line = 4 (no leading blank).
+        assert_eq!(lines.len(), 4);
+    }
+
+    /// Render a frame to a string of cell symbols, driving the live `ui` path
+    /// (including the effects pass) headlessly. `dt` is large so one-shot effects
+    /// complete and reveal their content.
+    fn render(width: u16, height: u16, build: impl FnOnce(&mut UiState)) -> String {
+        render_with(test_cfg(), width, height, build)
+    }
+
+    fn render_with(
+        cfg: RunConfig,
+        width: u16,
+        height: u16,
+        build: impl FnOnce(&mut UiState),
+    ) -> String {
+        use ratatui::layout::Position;
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut state = UiState::new(cfg);
+        build(&mut state);
+        let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+        term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let mut out = String::new();
+        for y in 0..height {
+            for x in 0..width {
+                if let Some(cell) = buf.cell(Position::new(x, y)) {
+                    out.push_str(cell.symbol());
+                }
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn renders_attributed_frame_without_panicking() {
+        let frame = render(90, 30, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P3".into(),
+                title: "wire the gate".into(),
+            });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+                "opus".into(),
+            )));
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+                used: 124_000,
+                size: 200_000,
+            }));
+            s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Thought(
+                "The gate oracle must compare stdout byte-for-byte.\n".into(),
+            )));
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+                "Reading HOW-WE-WORK and drafting the plan…\n".into(),
+            )));
+            s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+            s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: 3 });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::ToolCall {
+                name: "edit".into(),
+                detail: "src/lib.rs".into(),
+            }));
+            s.apply_event(SupervisorEvent::SensorResult {
+                name: "gate".into(),
+                passed: false,
+            });
+            s.apply_event(SupervisorEvent::JudgeReviewed {
+                blocking: 1,
+                nits: 2,
+            });
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+                "Fixing the off-by-one in the parser.\n".into(),
+            )));
+        });
+        // Dumped for manual inspection under `--nocapture`.
+        eprintln!("\n{frame}");
+        for needle in [
+            "yokai",
+            "phases",
+            "agent",
+            "P3",
+            "PLAN",
+            "BUILD",
+            "iteration 2/3",
+            "sensor gate",
+            "judge",
+            "wire the gate",
+            "The gate oracle must compare",
+            "context", // the live context-window gauge panel title
+            "62%",     // 124k / 200k of the window, rendered in the gauge stats
+        ] {
+            assert!(frame.contains(needle), "frame missing {needle:?}\n{frame}");
+        }
+        // Reasoning renders as text, never the raw 💭 emoji.
+        assert!(
+            !frame.contains('💭'),
+            "thoughts must render as text, not 💭\n{frame}"
+        );
+    }
+
+    #[test]
+    fn intro_shows_the_kitsune_and_holds_back_the_cockpit() {
+        use ratatui::layout::Position;
+        use ratatui::style::Color;
+        use ratatui::{backend::TestBackend, Terminal};
+        let (w, h) = (60u16, 30u16);
+        let mut state = UiState::new(test_cfg());
+        state.arm_intro(); // deadline is ~2.1s out, so one immediate frame is the card
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
+            .unwrap();
+        let buf = term.backend().buffer();
+
+        let mut text = String::new();
+        let mut half_blocks = 0usize;
+        let mut blood = false;
+        let mut face = false;
+        for y in 0..h {
+            for x in 0..w {
+                if let Some(c) = buf.cell(Position::new(x, y)) {
+                    text.push_str(c.symbol());
+                    if c.symbol() == "▀" || c.symbol() == "▄" {
+                        half_blocks += 1;
+                    }
+                    // Blood lacquer markings.
+                    if matches!(c.fg, Color::Rgb(230, 69, 83))
+                        || matches!(c.bg, Color::Rgb(230, 69, 83))
+                    {
+                        blood = true;
+                    }
+                    // Pale face (bone / face bright).
+                    if matches!(c.fg, Color::Rgb(192, 202, 245))
+                        || matches!(c.bg, Color::Rgb(192, 202, 245))
+                    {
+                        face = true;
+                    }
+                }
+            }
+        }
+        eprintln!("\n{text}");
+        assert!(half_blocks > 40, "the figure renders in half blocks");
+        assert!(blood, "the kitsune's blood markings must show");
+        assert!(face, "the kitsune's pale face must show");
+        assert!(text.contains("y o k a i"), "the wordmark sits below");
+        assert!(
+            !text.contains("the sentinel stands watch"),
+            "the splash has no tagline"
+        );
+        // The cockpit is held back — none of its chrome shows during the intro.
+        for chrome in ["phases", "context", "autonomous"] {
+            assert!(
+                !text.contains(chrome),
+                "cockpit chrome {chrome:?} must not show during the intro\n{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn phase_start_wipes_prior_agent_stream() {
+        let mut s = UiState::new(test_cfg());
+        s.push(Entry::Agent("old chatter".into()));
+        s.cur = "partial".into();
+        s.cur_thought = "thinking".into();
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "next".into(),
+        });
+        assert!(
+            s.log
+                .iter()
+                .all(|e| !matches!(e, Entry::Agent(t) if t == "old chatter")),
+            "prior phase agent lines must leave RAM"
+        );
+        assert!(s.cur.is_empty() && s.cur_thought.is_empty());
+        assert!(
+            matches!(s.log.front(), Some(Entry::Phase { id, .. }) if id == "P1"),
+            "new phase banner is the stream start"
+        );
+        assert_eq!(
+            s.log_bytes,
+            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn stream_evicts_by_line_ceiling() {
+        let mut s = UiState::new(test_cfg());
+        for i in 0..(LOG_LINE_CAP + 50) {
+            s.push(Entry::Agent(format!("l{i}")));
+        }
+        assert!(s.log.len() <= LOG_LINE_CAP);
+        assert!(s.stream_budget_notified);
+        assert!(
+            s.log.iter().any(|e| matches!(
+                e,
+                Entry::Driver(m) if m.contains("memory budget")
+            )),
+            "first eviction notifies once"
+        );
+        assert_eq!(
+            s.log_bytes,
+            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn stream_evicts_by_byte_budget() {
+        let mut s = UiState::new(test_cfg());
+        // A few oversized lines exceed the byte budget without hitting the line ceiling.
+        let fat = "x".repeat(100 * 1024);
+        for _ in 0..4 {
+            s.push(Entry::Agent(fat.clone()));
+        }
+        assert!(s.log_bytes <= LOG_BYTE_BUDGET);
+        assert!(s.log.len() < 4, "oldest fat lines must have been dropped");
+        assert_eq!(
+            s.log_bytes,
+            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn in_flight_cur_truncates_without_newline() {
+        let mut s = UiState::new(test_cfg());
+        let big = "y".repeat(CUR_BYTE_CAP + 4096);
+        s.accumulate(&big);
+        assert!(s.cur.len() <= CUR_BYTE_CAP);
+        assert!(s.cur.ends_with('…'));
+        assert!(s.log.is_empty(), "no newline ⇒ nothing flushed to the ring");
+        // Further chunks are ignored once truncated.
+        s.accumulate("more");
+        assert!(s.cur.ends_with('…'));
+        assert!(s.cur.len() <= CUR_BYTE_CAP);
+    }
+
+    #[test]
+    fn sessions_ring_respects_cap() {
+        let mut s = UiState::new(test_cfg());
+        for i in 0..(SESSION_CAP + 20) {
+            let mut rec = sess(&format!("P{i}"), None, None, None, None, None);
+            rec.session_id = Some(format!("s{i}"));
+            s.push_session(rec);
+        }
+        assert_eq!(s.sessions.len(), SESSION_CAP);
+        assert_eq!(s.sessions[0].session_id.as_deref(), Some("s20"));
+    }
+
+    #[test]
+    fn phase_rail_advances_through_happy_path() {
+        let mut s = UiState::new(test_cfg());
+        assert!(s.rail_muted);
+
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "wire".into(),
+        });
+        assert!(!s.rail_muted);
+        assert_eq!(s.rail_current, None);
+
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Plan));
+        assert_eq!(s.rail[0], PhaseRailMark::Current);
+
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+        assert_eq!(s.rail[0], PhaseRailMark::Done);
+
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: 3 });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
+        assert_eq!(s.rail[1], PhaseRailMark::Current);
+        assert_eq!(s.rail[2], PhaseRailMark::Upcoming);
+        assert_eq!(s.rail[3], PhaseRailMark::Upcoming);
+
+        let mut coder = sess("P1", Some(Act::Build), Some(1), Some("coder"), None, None);
+        coder.session_id = Some("c1".into());
+        s.apply_event(SupervisorEvent::SessionRecorded(coder));
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Sensors));
+        assert_eq!(s.rail[1], PhaseRailMark::Done);
+
+        s.apply_event(SupervisorEvent::JudgeStarted);
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Judge));
+        assert_eq!(s.rail[2], PhaseRailMark::Done);
+
+        s.apply_event(SupervisorEvent::JudgeReviewed {
+            blocking: 0,
+            nits: 0,
+        });
+        assert_eq!(s.rail[3], PhaseRailMark::Done);
+
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Seal });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Seal));
+
+        s.apply_event(SupervisorEvent::GateStarted);
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Gate));
+        assert_eq!(s.rail[4], PhaseRailMark::Done);
+
+        s.apply_event(SupervisorEvent::PhaseVerified {
+            id: "P1".into(),
+            gate_passed: true,
+            advanced: true,
+            commit_made: true,
+            cost_usd: None,
+            tokens: None,
+        });
+        assert!(s.rail_muted);
+        assert_eq!(s.rail_current, None);
+    }
+
+    #[test]
+    fn phase_rail_replays_build_and_skips_judge() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P2".into(),
+            title: "loop".into(),
+        });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: 5 });
+        s.apply_event(SupervisorEvent::SensorResult {
+            name: "gate".into(),
+            passed: false,
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Sensors));
+
+        s.apply_event(SupervisorEvent::JudgeSkipped);
+        assert_eq!(s.rail[3], PhaseRailMark::Skipped);
+        assert_eq!(s.rail_current, None);
+
+        s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: 5 });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
+        assert_eq!(s.rail[1], PhaseRailMark::Current);
+        assert_eq!(s.rail[2], PhaseRailMark::Upcoming);
+        assert_eq!(s.rail[3], PhaseRailMark::Upcoming);
+        assert_eq!(s.cur_iter, Some((2, 5)));
+
+        s.apply_event(SupervisorEvent::Recovering {
+            phase: "P2".into(),
+            mode: crate::domain::RecoveryMode::Triage,
+        });
+        assert!(s.rail_muted);
+    }
+
+    #[test]
+    fn phase_rail_renders_in_cockpit_frame() {
+        let frame = render(90, 30, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P3".into(),
+                title: "rail".into(),
+            });
+            s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+            s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: 3 });
+        });
+        assert!(
+            frame.contains("plan") && frame.contains("coder") && frame.contains("gate"),
+            "cockpit must paint phase rail stations: {frame}"
+        );
+        assert!(
+            frame.contains("iter 1/3"),
+            "Build iter badge should appear on the rail: {frame}"
+        );
+    }
+}

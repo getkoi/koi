@@ -1,0 +1,114 @@
+---
+const NODES = [
+  {
+    id: "junji",
+    title: "junji",
+    role: "method + .koi/ contract",
+    body: "Seven verbs scaffold durable markdown under .koi/run/ and project-home sensors. In human-led junji, only next writes product code; everything before it is cheap, redoable text.",
+    kind: "accent",
+  },
+  {
+    id: "yokai",
+    title: "yokai",
+    role: "thin driver · supervisor",
+    body: "Picks the pending phase, runs tengu, gathers facts from disk and git, classifies Advanced / Retry / Halt. Edits no product code — drives, verifies, shows the run.",
+    kind: "neutral",
+  },
+  {
+    id: "tengu",
+    title: "tengu",
+    role: "Plan → Build loop → Seal",
+    body: "Plan and Seal are one fresh agent turn each; Build loops coding turns against sensors and feedback. Tengu orchestrates the acts and returns a verdict. Yokai still checks the project contract.",
+    kind: "accent",
+  },
+  {
+    id: "agent",
+    title: "coding agent",
+    role: "implements · reasons",
+    body: "Claude, Cursor, OpenCode — whatever speaks ACP. Implementation intelligence lives here and in the contract folder. yokai and tengu stay thin around it; an optional read-only judge can veto convergence.",
+    kind: "neutral",
+  },
+] as const;
+
+const LINKS = [
+  { from: "junji", to: "yokai", label: "WORKLOG + sensors" },
+  { from: "yokai", to: "tengu", label: "one phase" },
+  { from: "tengu", to: "agent", label: "Build loop" },
+  { from: "agent", to: "yokai", label: "facts on disk" },
+] as const;
+---
+
+<section
+  id="composition"
+  class="koi-composition"
+  aria-labelledby="composition-h"
+  data-koi-composition
+>
+  <div class="wrap">
+    <div class="koi-composition__intro reveal">
+      <p class="kicker">how the pieces compose</p>
+      <h2 class="sec-h" id="composition-h">The agent implements. yokai drives and verifies.</h2>
+      <p class="sec-p">
+        Scroll the assembly: junji fills the folder, yokai supervises each phase through tengu, the
+        external agent does the reasoning — and every green run leaves proof in git and
+        <code>.koi/sensors/</code>, not in chat prose.
+      </p>
+    </div>
+
+    <div class="koi-composition__stage pixel-frame dither-surface dither-diagram reveal reveal--scale">
+      <svg
+        class="koi-composition__wires"
+        viewBox="0 0 640 360"
+        aria-hidden="true"
+        preserveAspectRatio="xMidYMid meet"
+      >
+        {
+          LINKS.map((link, index) => (
+            <path
+              class="koi-compose-link"
+              data-compose-link
+              data-from={link.from}
+              data-to={link.to}
+              d={
+                index === 0
+                  ? "M 120 180 L 280 180"
+                  : index === 1
+                    ? "M 360 180 L 520 180"
+                    : index === 2
+                      ? "M 580 210 L 580 300 L 60 300 L 60 230"
+                      : "M 60 150 L 60 60 L 580 60 L 580 150"
+              }
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="square"
+              pathLength="100"
+            />
+          ))
+        }
+      </svg>
+
+      <ol class="koi-composition__nodes" aria-label="koi tool chain">
+        {
+          NODES.map((node, index) => (
+            <li
+              class="koi-compose-node pixel-node"
+              data-compose-node={node.id}
+              data-kind={node.kind}
+              style={`--i:${index}`}
+            >
+              <span class="mono">{node.role}</span>
+              <strong class="pixel">{node.title}</strong>
+              <p>{node.body}</p>
+            </li>
+          ))
+        }
+      </ol>
+
+      <p class="koi-composition__ledger mono">
+        <span class="badge" data-k="jade">verified</span>
+        phase ✅ · git HEAD +1 · gate exits 0 · tree clean
+      </p>
+    </div>
+  </div>
+</section>

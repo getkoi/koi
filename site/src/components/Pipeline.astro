@@ -1,0 +1,402 @@
+---
+const VERBS = [
+  {
+    id: "begin",
+    glyph: "+",
+    verb: "/junji begin",
+    label: "Survey before deciding.",
+    body: "Scaffold the working folder and record observable repository facts. No product or architecture decision is made here.",
+    reads: "the repository",
+    writes: "HOW-WE-WORK · CONTEXT skeleton · WORKLOG · phases/",
+    then: "/junji plan",
+    tree: ["CONTEXT.md  ░ skeleton", "HOW-WE-WORK.md  ✓", "WORKLOG.md  ∅", "phases/  ∅"],
+  },
+  {
+    id: "plan",
+    glyph: "✦",
+    verb: "/junji plan",
+    label: "Make the expensive decisions in cheap text.",
+    body: "Turn a source document into PLAN.md (reading research notes when present), lock the verification bar in CONTEXT.md, and scaffold the sensors if the project has none.",
+    reads: "source document + researches/ + repository",
+    writes: "PLAN.md · CONTEXT.md · .koi/sensors/",
+    then: "/junji refine",
+    tree: ["PLAN.md  ✎ written", "CONTEXT.md  ✎ contract", "../sensors/  ✓ executable", "grill  ✦ on demand"],
+  },
+  {
+    id: "refine",
+    glyph: "≡",
+    verb: "/junji refine",
+    label: "Cut the plan into verifiable phases.",
+    body: "Decompose PLAN.md into an ordered phase list. This is still markdown-only, so phase boundaries remain cheap to resize or reorder.",
+    reads: "PLAN.md + CONTEXT.md",
+    writes: "ordered phases in WORKLOG.md",
+    then: "/junji next",
+    tree: ["PLAN.md  ✓ source", "WORKLOG.md  ✎ phase list", "phases/  ∅", "code  — untouched"],
+  },
+  {
+    id: "next",
+    glyph: "↻",
+    verb: "/junji next",
+    label: "One phase, all the way through.",
+    body: "Phase-research the named sources, write the phase plan, implement, run the gate, mark the phase complete, compact the worklog, and create one real commit. Then stop.",
+    reads: "CONTEXT.md + WORKLOG.md",
+    writes: "phase plan · code · ✅ marker · one commit",
+    then: "/junji next or consolidate",
+    tree: ["WORKLOG.md  1 of n ✓", "phases/phase-01.md  ✓", "code  ✎ verified", "git HEAD  +1 commit"],
+  },
+  {
+    id: "consolidate",
+    glyph: "◆",
+    verb: "/junji consolidate",
+    label: "Leave the repository with the artifact it earned.",
+    body: "Distill the working history into one repo-native deliverable, then remove only the volatile .koi/run/ scaffolding. The project sensors and sandbox survive.",
+    reads: "the completed working folder",
+    writes: "repo-native spec · removes .koi/run/",
+    then: "done",
+    tree: [".koi/run/  — removed", ".koi/sensors/  ✓ survives", ".koi/sandbox.yml  ✓ survives", "delivered spec  ✓"],
+  },
+] as const;
+---
+
+<section id="verbs" class="verb-story" aria-labelledby="verbs-h">
+  <div class="wrap">
+    <div class="reveal verb-story__intro">
+      <p class="kicker">seven verbs · one direction</p>
+      <h2 class="sec-h" id="verbs-h">Watch durable memory take shape.</h2>
+      <p class="sec-p">
+        <code>koi init</code> prepares the driver. Then junji moves through seven method verbs:
+        <strong>begin, research, plan, grill, refine, next, consolidate.</strong> Research and grill
+        run on demand; neither advances the next-action pointer. Only <strong>next</strong> writes code.
+      </p>
+    </div>
+
+    <div class="verb-story__layout">
+      <div class="verb-story__visual pixel-frame" aria-hidden="true">
+        <div class="verb-track">
+          {
+            VERBS.map((item, index) => (
+              <span class="verb-track__node pixel-node">
+                <b class="pixel">{item.glyph}</b>
+                <small class="mono">{index + 1}</small>
+              </span>
+            ))
+          }
+        </div>
+        <div class="story-scenes">
+          {
+            VERBS.map((item, index) => (
+              <div
+                class="story-scene"
+                data-story-scene
+                data-active={index === 0 ? "true" : "false"}
+              >
+                <div class="story-scene__head">
+                  <strong class="pixel">{item.verb}</strong>
+                  <span class="badge" data-k={item.id === "next" ? "jade" : "accent"}>
+                    {item.id === "next" ? "writes code" : item.id}
+                  </span>
+                </div>
+                <dl>
+                  <dt>reads</dt><dd>{item.reads}</dd>
+                  <dt>writes</dt><dd>{item.writes}</dd>
+                  <dt>then</dt><dd>{item.then}</dd>
+                </dl>
+                <div class="story-tree mono">
+                  <p><b>.koi/</b> state</p>
+                  {item.tree.map((line) => <span>{line}</span>)}
+                </div>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+
+      <ol class="verb-story__steps">
+        {
+          VERBS.map((item, index) => (
+            <li
+              class="verb-story__step reveal"
+              data-story-step
+              data-active={index === 0 ? "true" : "false"}
+            >
+              <span class="verb-story__count mono">{String(index + 1).padStart(2, "0")}</span>
+              <p class="verb-story__command pixel">{item.verb}</p>
+              <h3>{item.label}</h3>
+              <p>{item.body}</p>
+              {item.id === "begin" && (
+                <aside class="grill-note pixel-frame dither-surface dither-alert">
+                  <b class="mono">/junji research</b>
+                  <span>Optional primary-source notes under researches/—before plan, or any time.</span>
+                </aside>
+              )}
+              {item.id === "plan" && (
+                <aside class="grill-note pixel-frame dither-surface dither-alert">
+                  <b class="mono">/junji grill</b>
+                  <span>Frontier-round stress-test here—or later—without moving the pointer.</span>
+                </aside>
+              )}
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </div>
+</section>
+
+<style>
+  .verb-story {
+    padding-bottom: clamp(80px, 12vw, 150px);
+  }
+
+  .verb-story__intro {
+    max-width: 760px;
+  }
+
+  .verb-story__layout {
+    display: grid;
+    grid-template-columns: minmax(340px, 0.92fr) minmax(320px, 0.78fr);
+    gap: clamp(28px, 5vw, 72px);
+    align-items: start;
+    timeline-scope:
+      --verb-begin,
+      --verb-plan,
+      --verb-refine,
+      --verb-next,
+      --verb-consolidate;
+  }
+
+  .verb-story__visual {
+    position: sticky;
+    top: 24px;
+    min-height: min(620px, calc(100dvh - 68px));
+    padding: clamp(18px, 3vw, 30px);
+    overflow: hidden;
+    background:
+      linear-gradient(90deg, transparent 49.8%, var(--line) 50%, transparent 50.2%),
+      var(--obsidian);
+  }
+
+  .verb-track {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+    margin-bottom: 22px;
+  }
+
+  .verb-track::before {
+    content: "";
+    position: absolute;
+    inset: 50% 8% auto;
+    border-top: 1px dashed var(--steel);
+    z-index: -1;
+  }
+
+  .verb-track__node {
+    justify-self: center;
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    color: var(--fog);
+  }
+
+  .verb-track__node small {
+    position: absolute;
+    translate: 0 31px;
+    font-size: 0.6rem;
+    color: var(--fog);
+  }
+
+  .story-scenes {
+    display: grid;
+    min-height: 475px;
+  }
+
+  .story-scene {
+    grid-area: 1 / 1;
+    align-self: stretch;
+    display: grid;
+    align-content: start;
+    padding-top: clamp(18px, 4vw, 46px);
+    opacity: 0;
+    visibility: hidden;
+    transform: translate3d(10px, 0, 0);
+    transition:
+      opacity 0.16s ease,
+      transform 0.28s var(--ease-out-quint),
+      visibility 0s linear 0.28s;
+  }
+
+  .story-scene[data-active="true"] {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition:
+      opacity 0.24s ease,
+      transform 0.34s var(--ease-out-quint),
+      visibility 0s;
+  }
+
+  .story-scene__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line-2);
+  }
+
+  .story-scene__head strong {
+    color: var(--accent);
+    font-size: clamp(1rem, 2vw, 1.35rem);
+  }
+
+  .story-scene dl {
+    display: grid;
+    grid-template-columns: 62px 1fr;
+    gap: 10px 14px;
+    margin: 22px 0;
+  }
+
+  .story-scene dt,
+  .story-scene dd {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+  }
+
+  .story-scene dt {
+    color: var(--fog);
+  }
+
+  .story-scene dd {
+    color: var(--bone);
+  }
+
+  .story-tree {
+    display: grid;
+    gap: 9px;
+    margin-top: auto;
+    padding: 18px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--charcoal) 62%, transparent);
+    font-size: 0.76rem;
+  }
+
+  .story-tree p {
+    margin: 0 0 5px;
+    color: var(--fog);
+  }
+
+  .story-tree b {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .story-tree span {
+    color: var(--bone);
+  }
+
+  .verb-story__steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .verb-story__step {
+    min-height: min(82dvh, 760px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border-top: 1px solid var(--line);
+  }
+
+  .verb-story__step:first-child {
+    border-top: 0;
+  }
+
+  .verb-story__count {
+    color: var(--fog);
+    font-size: 0.75rem;
+  }
+
+  .verb-story__command {
+    color: var(--accent);
+    margin: 10px 0 8px;
+    font-size: 0.9rem;
+  }
+
+  .verb-story__step h3 {
+    margin: 0 0 14px;
+    font-size: clamp(1.35rem, 2.5vw, 1.9rem);
+    line-height: 1.2;
+  }
+
+  .verb-story__step > p:last-of-type {
+    margin: 0;
+    color: var(--fog);
+    max-width: 46ch;
+  }
+
+  .grill-note {
+    display: grid;
+    gap: 6px;
+    margin-top: 24px;
+    padding: 14px;
+    color: var(--fog);
+    font-size: 0.85rem;
+  }
+
+  .grill-note b {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  @media (max-width: 800px) {
+    .verb-story__layout {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .verb-story__visual {
+      top: 10px;
+      min-height: 350px;
+      max-height: 48dvh;
+      z-index: 2;
+    }
+
+    .story-scenes {
+      min-height: 255px;
+    }
+
+    .story-scene {
+      padding-top: 16px;
+    }
+
+    .story-tree {
+      display: none;
+    }
+
+    .verb-story__step {
+      min-height: 66dvh;
+      padding-inline: 4px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .verb-story__layout {
+      grid-template-columns: 1fr;
+    }
+
+    .verb-story__visual {
+      display: none;
+    }
+
+    .verb-story__step {
+      min-height: 0;
+      padding-block: 36px;
+    }
+  }
+</style>

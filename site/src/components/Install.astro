@@ -1,0 +1,202 @@
+---
+const paths = [
+  {
+    label: "the method — install the skills",
+    cmd: "npx skills add getkoi/koi",
+    note: "Two skills in one install: junji teaches your agent the method; the yokai helper wires your .koi/sensors/ verification bar. Both project-agnostic — everything project-specific lives in the .koi/ folder they manage.",
+  },
+  {
+    label: "the driver — install the supervisor",
+    cmd: "./install.sh",
+    note: "Release-builds koi (init/doctor) and yokai (runner) into ~/.cargo/bin. Yokai runs each phase through an agent and verifies it on disk — never trusting the self-report.",
+  },
+];
+---
+
+<section id="install" aria-labelledby="install-h">
+  <div class="wrap reveal">
+    <p class="kicker">get started</p>
+    <h2 class="sec-h" id="install-h">Bet a real project on it.</h2>
+    <p class="sec-p">
+      Two halves, install either or both. The method drives the thinking; the driver
+      runs it unattended. Then point it at a repo and let the phases fall.
+    </p>
+
+    <div class="paths" data-reveal-group>
+      {
+        paths.map((p, i) => (
+          <div class="term panel reveal reveal--scale" style={`--i:${i}`}>
+            <div class="bar">
+              <span class="lights" aria-hidden="true">
+                <i /><i /><i />
+              </span>
+              <span class="label mono">{p.label}</span>
+            </div>
+            <div class="body">
+              <code class="cmd mono"><span class="prompt" aria-hidden="true">$</span> <span class="ct">{p.cmd}</span></code>
+              <button
+                class="copy dither-button"
+                type="button"
+                data-cmd={p.cmd}
+                aria-label={`Copy: ${p.cmd}`}
+              >
+                copy
+              </button>
+            </div>
+            <p class="note">{p.note}</p>
+          </div>
+        ))
+      }
+    </div>
+
+    <div class="then panel">
+      <span class="mono">then</span>
+      <code class="mono"><span class="prompt" aria-hidden="true">$</span> koi init</code>
+      <span class="arrow mono" aria-hidden="true">→</span>
+      <code class="mono">/junji begin</code>
+      <span class="tail mono">and you’re running.</span>
+    </div>
+
+    <nav class="links" aria-label="Learn more">
+      <a href="/docs/junji/guide">Guide — the written method</a>
+      <a href="https://github.com/getkoi/koi/blob/main/skills/junji/SKILL.md">junji SKILL.md — the spec</a>
+      <a href="https://github.com/getkoi/koi/blob/main/skills/yokai/SKILL.md">yokai SKILL.md — wire sensors</a>
+      <a href="/tengu">tengu 天 — the interactive guide</a>
+      <a href="https://github.com/getkoi/koi">repository ↗</a>
+    </nav>
+  </div>
+</section>
+
+<style>
+  .paths {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .term {
+    padding: 0;
+    overflow: hidden;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--charcoal);
+    border-bottom: 1px solid var(--line);
+  }
+  .lights {
+    display: inline-flex;
+    gap: 6px;
+  }
+  .lights i {
+    width: 9px;
+    height: 9px;
+    border-radius: 1px;
+    background: var(--steel);
+  }
+  .lights i:first-child {
+    background: var(--accent);
+  }
+  .bar .label {
+    font-size: 0.76rem;
+    color: var(--fog);
+  }
+  .body {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 20px 16px;
+  }
+  .cmd {
+    flex: 1;
+    font-size: 0.92rem;
+    color: var(--bone);
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .cmd .prompt {
+    color: var(--accent);
+    margin-right: 8px;
+  }
+  .copy {
+    flex: none;
+    font: inherit;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--fog);
+    background: var(--obsidian);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    min-height: 40px;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition:
+      color 0.2s ease,
+      border-color 0.2s ease,
+      background 0.2s ease;
+  }
+  .copy:hover {
+    color: var(--accent);
+    border-color: var(--accent-line);
+  }
+  .copy[data-copied="true"] {
+    color: var(--jade);
+    border-color: transparent;
+    background: var(--jade-soft);
+  }
+  .note {
+    margin: 0;
+    padding: 0 16px 18px;
+    font-size: 0.82rem;
+    color: var(--fog);
+    line-height: 1.55;
+  }
+
+  .then {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-top: 16px;
+    padding: 16px 20px;
+    font-size: 0.88rem;
+    color: var(--fog);
+  }
+  .then code {
+    color: var(--bone);
+  }
+  .then .prompt {
+    color: var(--accent);
+    margin-right: 6px;
+  }
+  .then .arrow {
+    color: var(--fog);
+  }
+  .then .tail {
+    color: var(--fog);
+  }
+
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 26px;
+    margin-top: 30px;
+  }
+  .links a {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    color: var(--fog);
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
+  .links a:hover {
+    color: var(--accent);
+  }
+
+  @media (max-width: 680px) {
+    .paths {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

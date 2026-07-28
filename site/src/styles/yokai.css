@@ -1,0 +1,142 @@
+/*
+  /yokai — explanatory brand page for the driver.
+  Uses The Sentinel tokens from global.css; The Kitsune is the mark.
+*/
+
+.yokai-page {
+  min-height: 70vh;
+}
+
+.yokai-hero {
+  min-height: min(860px, calc(100dvh - 20px));
+  padding: clamp(52px, 8vw, 86px) 0 48px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.yokai-hero .kitsune {
+  display: flex;
+  justify-content: center;
+  margin: 0 auto 28px;
+  width: min(360px, 78vw);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.yokai-hero .kitsune-art {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.yokai-hero .eyebrow {
+  display: inline-flex;
+  align-self: center;
+  width: max-content;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  padding: 6px 14px;
+  border-radius: 2px;
+  letter-spacing: 0.02em;
+  margin-bottom: 22px;
+}
+
+.yokai-hero h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2.6rem, 8vw, 4.2rem);
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  margin: 0 auto 18px;
+  color: var(--bone);
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+}
+
+.yokai-hero .lede {
+  font-size: clamp(1.05rem, 2.1vw, 1.25rem);
+  color: var(--fog);
+  max-width: 48ch;
+  margin: 0 auto 14px;
+}
+
+.yokai-hero .principle {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  color: var(--fog);
+  margin: 28px auto 0;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  max-width: 52ch;
+}
+
+.yokai-hero .principle b {
+  color: var(--bone);
+  font-weight: 500;
+}
+
+.yokai-hero .cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 32px;
+}
+
+.yokai-foot {
+  margin-top: 48px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 32px;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  color: var(--fog);
+}
+
+.yokai-foot .links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.yokai-foot a {
+  color: var(--fog);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.yokai-foot a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent-line);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .yokai-hero .kitsune {
+    animation: yokai-rise 0.65s var(--ease-out-quint) both;
+  }
+  .yokai-hero h1 {
+    animation: yokai-rise 0.65s var(--ease-out-quint) 0.08s both;
+  }
+  .yokai-hero .lede,
+  .yokai-hero .eyebrow {
+    animation: yokai-rise 0.65s var(--ease-out-quint) 0.14s both;
+  }
+}
+
+@keyframes yokai-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

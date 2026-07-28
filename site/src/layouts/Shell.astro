@@ -1,0 +1,40 @@
+---
+import Base from "./Base.astro";
+import IconRail from "../components/IconRail.astro";
+import { SURFACE_ORDER, type Surface } from "../lib/surface";
+import "../styles/shell.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+  ogImage?: string;
+  surface: Surface;
+  /** Extra class on the stage scroll container */
+  stageClass?: string;
+}
+
+const { title, description, ogImage, surface, stageClass } = Astro.props;
+
+const surfaceIndex = SURFACE_ORDER.indexOf(surface);
+---
+
+<Base title={title} description={description} ogImage={ogImage}>
+  <div class="site-shell" data-surface={surface} data-surface-index={surfaceIndex}>
+    <IconRail surface={surface} />
+    <div class:list={["site-stage", stageClass]}>
+      <main class="site-stage__inner" id="main" tabindex="-1">
+        <slot />
+      </main>
+    </div>
+  </div>
+</Base>
+
+<script>
+  import { initSiteLifecycle } from "../scripts/site-lifecycle";
+  import { initMotionLifecycle } from "../scripts/motion";
+  import { initInteractionLifecycle } from "../scripts/interactions";
+
+  initSiteLifecycle();
+  initMotionLifecycle();
+  initInteractionLifecycle();
+</script>

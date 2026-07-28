@@ -1,0 +1,80 @@
+---
+title: Start here
+navLabel: Start here
+description: "What koi is, when to use it, and where to go next in the reading room."
+section: start
+kind: hub
+order: 10
+---
+
+## What koi is
+
+**koi** is the product: a framework for driving long, multi-session engineering projects across disposable context windows. It includes these pieces:
+
+| Piece | What it is |
+|-------|------------|
+| **junji** | The **method** — a coding-agent skill that runs a big effort from an on-disk working folder |
+| **koi** (CLI) | The **setup CLI** — `koi setup` scaffolds the durable project home; `koi init` and `koi doctor` write and check driver config |
+| **yokai** (CLI) | The **driver** — a fail-fast supervisor that runs phases through an agent and verifies each one on disk |
+| **tengu** | The **implementation harness** — Plan → Build → Seal self-correction inside each phase |
+| **amabie** | The **recovery harness** — one bounded repair or triage turn before a halt |
+
+The filesystem is durable memory. The context window is a disposable cache. State lives under `.koi/` at the repo root, git-committed, one junji project per repo.
+
+## Two folders to keep straight
+
+```
+.koi/                    project home — survives consolidate
+  sensors/                 atomic *.sh scripts = verification bar (durable)
+  sandbox.yml              optional isolation declaration (durable)
+  run/                     working folder — consolidate deletes ONLY this
+    config.yml             driver prefs (agent, model, recovery, …)
+    CONTEXT.md             execution contract (stable)
+    PLAN.md                strategy (stable)
+    WORKLOG.md             living position + phase list
+    phases/                one plan per phase (append-only)
+```
+
+The project home (`.koi/`) holds sensors and sandbox config. The working folder (`.koi/run/`) holds plans, the worklog, and driver run prefs. The junji skill owns the markdown convention. The driver owns `config.yml`, `ledger.jsonl`, and harness artifacts like `FEEDBACK.md`.
+
+## When to use koi
+
+Use koi when the work is too large for one sitting or one context window, such as ports, migrations, large refactors, or greenfield builds, and you want:
+
+- Phases you can verify independently, each with an objective gate: every `.koi/sensors/*.sh` exits 0.
+- A durable position on disk so a fresh agent session, or an unattended driver, can pick up without chat history.
+- Fail-fast supervision that checks the on-disk contract, not the agent's self-report.
+
+Skip koi for one-off edits, spikes with no verification bar, or work with no automatable correctness oracle.
+
+## How the pieces fit
+
+```
+you ──► junji verbs (plan, refine, next, …)     human or agent in the seat
+          │
+          ▼
+     .koi/run/  +  .koi/sensors/            durable memory + gate
+          │
+          ▼
+     yokai ──► tengu (Plan → Build → Seal)       per phase
+          │         amabie (repair | triage)      optional recovery
+          ▼
+     contract check on disk                       ✅ + commit + green gate + clean tree
+```
+
+Bare `yokai` loops until halt or completion. It pre-authorizes gated phases. Use `yokai --guarded` when you want a non-interactive stop before each gated phase.
+
+## Where to go next
+
+| Goal | Start here |
+|------|------------|
+| Install and run your first project | [Quickstart](/docs/start-here/quickstart) |
+| Learn the junji method verb by verb | [junji hub](/docs/junji) → [Guide](/docs/junji/guide) |
+| Install or invoke the agent skills | [junji skills reference](/docs/junji/skills) |
+| Run phases unattended | [yokai hub](/docs/yokai) → [Setup](/docs/yokai/setup) → [Run](/docs/yokai/run) |
+| Wire the verification bar | [Sensors](/docs/sensors) |
+| Run inside a Linux VM sandbox | [Sandbox overview](/docs/sandbox/overview) |
+| Understand tengu and amabie | [Harnesses overview](/docs/harnesses/overview) |
+| Deep glossaries and ADRs | [Reference glossaries](/docs/reference/glossaries) and [decision records](/docs/reference/decision-records) |
+
+Precise driver vocabulary: [yokai CONTEXT.md](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md). Method vocabulary: [junji CONTEXT.md](https://github.com/getkoi/koi/blob/main/skills/junji/CONTEXT.md).

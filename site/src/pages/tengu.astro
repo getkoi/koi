@@ -1,0 +1,67 @@
+---
+export const prerender = true;
+
+import Shell from "../layouts/Shell.astro";
+import Hero from "../components/tengu/Hero.astro";
+import Shape from "../components/tengu/Shape.astro";
+import LoopSim from "../components/tengu/LoopSim.astro";
+import Sensors from "../components/tengu/Sensors.astro";
+import Judge from "../components/tengu/Judge.astro";
+import Flow from "../components/tengu/Flow.astro";
+import Vocab from "../components/tengu/Vocab.astro";
+import "../styles/tengu.css";
+
+const GH = "https://github.com/getkoi/koi/blob/main";
+---
+
+<Shell
+  surface="tengu"
+  title="tengu — make the agent fix its own work"
+  description="tengu loops a coding agent — implement, check, correct — until the working tree passes every sensor, then hands back a verdict. It judges; it never decides done."
+  ogImage="/yoru-tengu.png"
+  stageClass="tengu-page"
+>
+  <div class="wrap">
+    <Hero />
+    <Shape />
+    <LoopSim />
+    <Sensors />
+    <Judge />
+    <Flow />
+    <Vocab />
+
+    <footer class="tengu-foot">
+      <div class="links">
+        <a href={`${GH}/crates/tengu/CONTEXT.md`}>CONTEXT.md — the glossary</a>
+        <a href={`${GH}/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md`}
+          >ADR-0006 — the decision</a
+        >
+        <a href="/docs/harnesses/tengu">tengu — the written guide</a>
+        <a href="/docs/junji/guide">junji — the written guide</a>
+        <a href="/junji">← junji</a>
+      </div>
+      <div>
+        tengu's standalone loop is junji-agnostic — it knows nothing of phases, commits, or worklogs.
+        Under yokai, tengu orchestrates Plan → Build → Seal; Build is that same standalone loop.
+      </div>
+    </footer>
+  </div>
+</Shell>
+
+<script>
+  import { initTenguMark } from "../scripts/tengu-mark";
+  import { initTenguSim } from "../scripts/tengu-sim";
+
+  document.addEventListener("koi:page-ready", () => {
+    const stopMark = initTenguMark();
+    const stopSim = initTenguSim();
+    document.addEventListener(
+      "koi:before-swap",
+      () => {
+        stopMark();
+        stopSim();
+      },
+      { once: true },
+    );
+  });
+</script>

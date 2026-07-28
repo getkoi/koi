@@ -1,0 +1,173 @@
+---
+title: Run yokai
+navLabel: Run
+description: Launch the driver, override config, sandboxes, permissions, and budgets.
+section: yokai
+kind: how-to
+order: 30
+---
+
+Run the supervisor from your repo root (where `.koi/` lives). Settings layer: **CLI flag** >
+`.koi/run/config.yml` + `.koi/sandbox.yml` > built-in defaults.
+
+## Prerequisites
+
+- [Setup](/docs/yokai/setup) complete, `koi doctor --probe` green
+- pending phases in `.koi/run/WORKLOG.md`
+- gate scripts under `.koi/sensors/` (project home)
+
+## Outcome
+
+Phases execute unattended until a halt condition or completion. Each verified phase appends one
+line to `.koi/run/ledger.jsonl`.
+
+## Launch
+
+```bash
+yokai                  # TUI (default); 🔒 gated phases pre-authorized
+yokai --guarded        # halt before each 🔒 gated phase
+yokai --once           # one phase, then exit (CI / external loop)
+yokai --headless       # plain text (also when stdout is not a TTY)
+yokai --host           # local supervisor even when sandbox.enabled
+```
+
+Defaults: `--working-folder .koi/run`, `--repo .`.
+
+### Agent, model, effort
+
+```bash
+yokai --agent claude --model opus --effort high
+```
+
+Omit flags to use `.koi/run/config.yml`. Unknown model or effort ⇒ halt **pre-turn** with the
+agent's offered list. Model is shown live in TUI header and ledger.
+
+### Permissions
+
+Unattended default is `--permission approve-all`. The safety net is gate + git, not prompts.
+
+| Value | Effect |
+|-------|--------|
+| `approve-all` | auto-approve everything (default) |
+| `approve-reads` | approve reads; deny writes |
+| `deny-all` | deny all; dry run |
+
+Headless runs deny anything that would need an interactive prompt. `--policy-file` is not supported.
+
+Set once in `config.yml`; flags override for one run.
+
+### Tengu budget
+
+```bash
+yokai --tengu-max-iters 3
+```
+
+Overrides `.koi/run/tengu.yml`. Each phase runs Plan → Build → Seal via
+[tengu](/docs/harnesses/tengu). Non-convergence halts before Seal and leaves
+`.koi/run/FEEDBACK.md` for you (or [triage](/docs/yokai/recovery)).
+
+### Run-wide cost ceiling
+
+Launch only, not in `config.yml`:
+
+```bash
+yokai --max-cost 5.00
+yokai --max-tokens 2000000
+```
+
+Before each phase turn the driver sums the ledger and halts pre-turn at the ceiling. Cost is
+preferred; tokens are the fallback when the agent reports no cost. Both unset ⇒ unbounded.
+
+### Theme
+
+```bash
+yokai --theme hiru
+# or: YOKAI_THEME=asa yokai
+```
+
+Hours: `yoru` | `yoi` | `asa` | `hiru`. See [TUI](/docs/yokai/tui).
+
+## What "done" means
+
+After each phase the supervisor checks the **contract**:
+
+1. phase marked `✅` in `WORKLOG.md`
+2. new commit (`HEAD` moved)
+3. gate green (every `.koi/sensors/*.sh` exit 0)
+4. clean working tree
+
+Failure ⇒ halt (or [recovery](/docs/yokai/recovery) when classified remediable).
+
+**Stall:** two consecutive runs fail to advance the same phase ⇒ halt.
+
+## Sandbox mode
+
+When `.koi/sandbox.yml` has `enabled: true`, bare `yokai` is a **thin launcher**: it ensures the
+named VM from your repo **image**, copies Linux harness binaries in, optionally runs
+`.koi/sandbox-setup.sh` once, then execs the inner supervisor (`YOKAI_SANDBOX_INNER=1`).
+
+```bash
+yokai --host    # escape hatch: run on host despite enabled sandbox
+```
+
+Gate tools and the **agent CLI** must be in the **sandbox image** (`.koi/Dockerfile.sandbox`), not
+just on the host. Stock bases like `node:22-bookworm` without the agent fail inner preflight.
+
+Full walkthroughs: [sandbox docs](/docs/sandbox/overview).
+
+Durable declaration (project home):
+
+```yaml
+# .koi/sandbox.yml
+enabled: true
+backend: docker          # docker | apple
+image: koi-myproj-sandbox
+# name: yokai-myproj     # default yokai-<repo-basename>
+# memory: 8g             # apple only
+# cpus: 4                # apple only
+```
+
+Per-run driver prefs stay in `.koi/run/config.yml`. Do not put a `sandbox:` block there.
+
+After rebuilding the image or changing agent, **recreate** the named sandbox.
+
+## Run ledger
+
+One JSON line per phase in `.koi/run/ledger.jsonl`:
+
+```bash
+jq -r '"\(.phase)  gate=\(.gate_passed)  commit=\(.commit_made)  $\(.cost_usd // 0)"' \
+  .koi/run/ledger.jsonl
+jq -s 'map(.cost_usd // 0) | add' .koi/run/ledger.jsonl
+```
+
+Fields include: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`, `gate_passed`,
+`advanced`, `commit_made`, `head_before`, `head_after`, `ended_at_unix`.
+
+Per-turn detail: `.koi/run/sessions.jsonl` (see [TUI](/docs/yokai/tui)).
+
+`/junji consolidate` removes `.koi/run/`. Copy the ledger first if you want it outside git.
+
+## Verify a run
+
+- TUI header: cumulative cost, model, phase progress
+- `ledger.jsonl` last line: `gate_passed`, `commit_made`, `advanced`
+- headless exit: `0` on advance/complete, `2` on halt
+
+## Common failures
+
+| Symptom | Fix |
+|---------|-----|
+| preflight ✗ on launch | run `koi doctor --probe` |
+| every phase gate red | fix `.koi/sensors/*.sh`; run each by hand |
+| halt at 🔒 | expected with `--guarded`; relaunch bare `yokai` |
+| `cost ceiling reached` | raise or omit `--max-cost` / `--max-tokens` |
+| sandbox agent not found | build `.koi/Dockerfile.sandbox`; recreate VM |
+
+More: [Troubleshooting](/docs/yokai/troubleshooting).
+
+## Next
+
+- [TUI](/docs/yokai/tui): observe a live run
+- [Recovery](/docs/yokai/recovery): repair and triage
+- [Reference: yokai flags](/docs/reference/cli): full flag list

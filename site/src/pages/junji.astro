@@ -1,0 +1,40 @@
+---
+export const prerender = true;
+
+import Shell from "../layouts/Shell.astro";
+import Hero from "../components/Hero.astro";
+import OneIdea from "../components/OneIdea.astro";
+import Pipeline from "../components/Pipeline.astro";
+import Sensors from "../components/Sensors.astro";
+import MentalModel from "../components/MentalModel.astro";
+import InsideNext from "../components/InsideNext.astro";
+import Autopilot from "../components/Autopilot.astro";
+import Install from "../components/Install.astro";
+import Footer from "../components/Footer.astro";
+---
+
+<Shell
+  surface="junji"
+  title="junji — drive a huge project across throwaway sessions"
+  description="junji turns a long, scary engineering effort into small, independently-verifiable phases — every decision kept on disk, every phase verified on disk, never trusted from the agent's self-report. Product: koi. Driver: yokai."
+  ogImage="/yoru-sentinel.png"
+>
+  <Hero />
+  <OneIdea />
+  <Pipeline />
+  <Sensors />
+  <MentalModel />
+  <InsideNext />
+  <Autopilot />
+  <Install />
+  <Footer />
+</Shell>
+
+<script>
+  import { initOneIdeaLoop } from "../scripts/one-idea-loop";
+
+  document.addEventListener("koi:page-ready", () => {
+    const stop = initOneIdeaLoop();
+    document.addEventListener("koi:before-swap", stop, { once: true });
+  });
+</script>

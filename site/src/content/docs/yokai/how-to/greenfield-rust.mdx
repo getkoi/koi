@@ -1,0 +1,125 @@
+---
+title: Greenfield Rust (host-first)
+navLabel: Greenfield Rust
+description: New Rust crate → koi setup with sandbox off → koi init → gate → begin → yokai.
+section: yokai
+kind: how-to
+order: 70
+---
+
+Set up koi in a **new Rust** git repo and run yokai on the **host** without a sandbox. If you want isolation later, see [sandbox](/docs/sandbox/overview).
+
+> **Agent:** **opencode** below. If you use claude or cursor, pick that agent in `koi init` and log in ([Setup](/docs/yokai/setup)).
+
+## Prerequisites
+
+- git, Rust toolchain (`cargo`, `rustfmt`, `clippy`)
+- OpenCode CLI (`npm install -g opencode-ai@latest`)
+- `koi` + `yokai` ([Setup](/docs/yokai/setup))
+- junji skill in your coding agent
+
+## Outcome
+
+Host-first Rust project with fmt/clippy/test gate, junji working folder, successful doctor probe, and yokai driving at least one phase.
+
+## Steps
+
+### 1. Empty repo + crate
+
+```bash
+cargo new my-rust-app
+cd my-rust-app
+git add -A && git commit -m "chore: cargo new"
+```
+
+### 2. Log the agent in
+
+```bash
+opencode
+# /connect — then exit
+```
+
+### 3. `koi setup` + `koi init` (sandbox off)
+
+Run this once per repo to scaffold the durable project home: the sensors folder and sandbox declaration.
+
+```bash
+koi setup
+```
+
+| Prompt | Choice |
+|--------|--------|
+| Sandbox | **No** |
+
+Then write the volatile driver config:
+
+```bash
+koi init
+```
+
+| Prompt | Choice |
+|--------|--------|
+| Agent | `opencode` |
+| Tengu max iters | `3` |
+
+### 4. Gate (project home)
+
+```bash
+mkdir -p .koi/sensors
+cat > .koi/sensors/10-cargo-fmt.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cargo fmt --check
+EOF
+cat > .koi/sensors/20-cargo-clippy.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cargo clippy -- -D warnings
+EOF
+cat > .koi/sensors/30-cargo-test.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cargo test
+EOF
+bash .koi/sensors/30-cargo-test.sh
+```
+
+If the sensors are missing, `/junji plan` scaffolds them. If they already exist, plan mirrors them into CONTEXT. Treat sensors as the source of truth. The **yokai skill** can split or refine atomics.
+
+### 5. Begin
+
+```text
+/junji begin
+```
+
+The working folder lives under `.koi/run/`. See the [junji guide](/docs/junji/guide) for verbs.
+
+### 6. Doctor, then yokai
+
+```bash
+koi doctor --probe
+yokai --once
+# or: yokai
+```
+
+## Verify
+
+```bash
+for s in .koi/sensors/*.sh; do bash "$s"; done
+koi doctor --probe
+```
+
+## Common failures
+
+| Symptom | Fix |
+|---------|-----|
+| clippy/fmt missing | `rustup component add rustfmt clippy` |
+| doctor fails on agent | install `opencode`; `/connect` on host |
+| gate red | run each sensor locally until green |
+| sandbox later | re-run `koi setup` with sandbox Yes; bake `cargo` + agent into `.koi/Dockerfile.sandbox`; [sandbox](/docs/sandbox/overview) |
+
+## Next
+
+- [Greenfield Node](/docs/yokai/how-to/greenfield-node)
+- [Sensors](/docs/sensors): catalog patterns
+- [Run](/docs/yokai/run)

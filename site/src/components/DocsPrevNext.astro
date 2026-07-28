@@ -1,0 +1,31 @@
+---
+import { docHref, type DocEntryLike } from "../docs/registry";
+
+interface Props {
+  previous?: DocEntryLike;
+  next?: DocEntryLike;
+}
+
+const { previous, next } = Astro.props;
+---
+
+{
+  (previous || next) && (
+    <nav class="docs-neighbors" aria-label="Adjacent documentation">
+      {previous ? (
+        <a class="docs-neighbor docs-neighbor-previous" href={docHref(previous.id)} rel="prev">
+          <span>Previous</span>
+          <strong>{previous.data.navLabel}</strong>
+        </a>
+      ) : (
+        <span />
+      )}
+      {next && (
+        <a class="docs-neighbor docs-neighbor-next" href={docHref(next.id)} rel="next">
+          <span>Next</span>
+          <strong>{next.data.navLabel}</strong>
+        </a>
+      )}
+    </nav>
+  )
+}

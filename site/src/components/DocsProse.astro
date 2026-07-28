@@ -1,0 +1,18 @@
+---
+interface Props {
+  /** Pre-rendered HTML string. Prefer the default slot. */
+  html?: string;
+}
+
+const { html } = Astro.props;
+---
+
+{
+  html ? (
+    <div class="docs-prose" set:html={html} />
+  ) : (
+    <div class="docs-prose">
+      <slot />
+    </div>
+  )
+}

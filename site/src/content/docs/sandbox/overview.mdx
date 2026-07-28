@@ -1,0 +1,154 @@
+---
+title: Sandboxing
+navLabel: Overview
+description: "Run yokai and the agent inside a repo-owned Linux VM — thin launcher, inner supervisor, backends, and limits."
+section: sandbox
+kind: hub
+order: 10
+---
+
+## What sandbox mode is
+
+When `enabled: true` is set in durable `.koi/sandbox.yml`, bare `yokai` on the host becomes a **thin
+launcher** ([ADR-0024](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md),
+[ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md)):
+it makes sure a **named Linux VM** exists from your declared OCI `image:`, copies Linux `yokai` /
+`koi` harness binaries into it, optionally runs `.koi/sandbox-setup.sh` **once**, then
+**execs the inner supervisor** with `YOKAI_SANDBOX_INNER=1` so the in-VM binary does not re-launch.
+
+The repository owns the OCI image (coding agent + gate tools baked in via
+`.koi/Dockerfile.sandbox`). koi does **not** ship a framework image catalog.
+
+```mermaid
+flowchart LR
+  accTitle: Sandbox launcher flow
+  accDescr: Host yokai ensures a named VM from the repo image, copies Linux harness ELFs, optionally runs setup once, then execs inner yokai at the same repo path.
+  repo[Repository]
+  image[OCI image from Dockerfile.sandbox]
+  host[yokai host launcher]
+  vm[Named sandbox VM]
+  inner[Inner yokai supervisor]
+
+  repo -->|"build + tag"| image
+  host -->|"ensure from image:"| vm
+  host -->|"copy yokai-linux / koi-linux"| vm
+  vm --> inner
+```
+
+## Project home vs working folder
+
+Sandbox files live in **project home** (`.koi/` root) and survive `/junji consolidate`. Driver
+prefs stay in `.koi/run/config.yml`. There is **no `sandbox:` block there**.
+
+| Path | Role | Survives consolidate? |
+|------|------|------------------------|
+| `.koi/sandbox.yml` | `enabled`, `backend`, `image`, optional `name` / Apple sizing | Yes |
+| `.koi/Dockerfile.sandbox` | Repo-owned image recipe (primary agent + tools path) | Yes |
+| `.koi/sandbox-setup.sh` | Optional once-per-sandbox escape hatch | Yes |
+| `.koi/sensors/` | Gate scripts the inner run executes | Yes |
+| `.koi/run/` | Worklog, phases, ledger — volatile working folder | No |
+
+Layout detail: [Configuration](/docs/reference/configuration).
+
+## Backends
+
+| Backend | Host tooling | Build image with | Agent auth (typical) |
+|---------|--------------|------------------|----------------------|
+| **Host** (`enabled: false`) | none | n/a | Host agent login |
+| **`docker`** (default) | Docker Desktop + `sbx` | `docker build -f .koi/Dockerfile.sandbox …` | Host via `sbx login` / `sbx secret` when configured |
+| **`apple`** | Apple Container (`container` CLI) | `container build -f .koi/Dockerfile.sandbox …` | **In-VM** once (e.g. `opencode` → `/connect`) |
+
+Walkthroughs: [Apple sandbox](/docs/sandbox/apple) · [Docker sandbox](/docs/sandbox/docker).
+
+## VM lifecycle (both backends)
+
+On each host `yokai` run (unless `--host`):
+
+1. **Validate** `.koi/sandbox.yml` (`image` required when enabled; Apple `memory` / `cpus` parsed).
+2. **Ensure** the named sandbox exists. The default name is `yokai-<repo-basename>` (override with `name:`).
+   - **Docker:** `sbx create --name <name> --template <image> shell <repo>` if missing.
+   - **Apple:** `container run -d --name <name> --memory … --cpus … -v <repo>:<repo> <image> sleep infinity` if missing; `container start` if stopped.
+3. **Copy** Linux ELFs from the host (`~/.local/share/koi/bin/yokai-linux-<arch>` and
+   `koi-linux-<arch>`) into the VM (Docker: `/home/agent/.local/bin`; Apple: `/usr/local/bin`).
+4. **Setup hook:** if `.koi/sandbox-setup.sh` exists and the setup marker is absent, run it once
+   (see [Host & escape](/docs/sandbox/host-and-escape)).
+5. **Exec** inner `yokai` with `YOKAI_SANDBOX_INNER=1`, working directory = repo root at the **same
+   absolute path** as on the host (read-write bind mount).
+
+Inner preflight requires the **agent CLI on PATH in the VM**. A stock base without the agent fails
+with something like `opencode not found`. Bake the agent into `.koi/Dockerfile.sandbox`
+([ADR-0028](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0028-sandbox-dockerfile-scaffold.md)).
+
+## Recreate the named sandbox when…
+
+VM filesystem and Apple VM limits are fixed at **create** time. **Recreate** (remove the named
+instance, rebuild if needed, run `yokai` again) after:
+
+| Change | Why |
+|--------|-----|
+| Rebuilt OCI image or changed `image:` tag | Old VM keeps previous layers / tag |
+| Changed agent or gate tools in the Dockerfile | Inner PATH and tooling come from the image |
+| Apple `memory` / `cpus` in `sandbox.yml` | Limits apply only at `container run` |
+| Apple undersized VM warning | Launcher warns but does **not** auto-delete (in-VM auth would be lost) |
+
+Commands: [Apple](/docs/sandbox/apple#5-recreate-after-image-or-agent-changes) ·
+[Docker](/docs/sandbox/docker#5-recreate-after-rebuilds) ·
+[Cheatsheet](/docs/reference/cheatsheet).
+
+## Linux harness artifacts (host)
+
+The launcher copies **Linux** ELFs built for the host CPU arch (`aarch64` or `x86_64`):
+
+```
+${KOI_DATA_DIR:-$HOME/.local/share/koi}/bin/yokai-linux-<arch>
+${KOI_DATA_DIR:-$HOME/.local/share/koi}/bin/koi-linux-<arch>
+```
+
+On macOS, `./install.sh` (or the first `yokai` run if artifacts are missing) invokes
+`scripts/build-linux-artifacts.sh`, trying **docker → sbx → Apple `container`**. A koi checkout
+must be visible from cwd for the first build. Override backend: `KOI_LINUX_BUILD_BACKEND=container`.
+
+## What sandboxing does **not** guarantee
+
+Sandbox mode puts the inner supervisor, agent, and gate in a Linux VM with a **direct read-write
+repo bind mount** at the same absolute path. koi does **not** promise:
+
+- **Network isolation.** The VM may reach the network for agent APIs, package installs, and gate
+  tools. koi does not document or enforce an air-gapped boundary.
+- **Filesystem isolation from the host.** The workspace is bind-mounted **read-write**; changes in
+  the VM are changes on the host checkout.
+- **Credential containment on Apple.** Auth stays **in-VM**; there is no `sbx secret` parity in v1
+  ([ADR-0024](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md)).
+- **Protection from a malicious agent.** The safety model remains the **gate** (`.koi/sensors/`)
+  plus **git** contract checks, not VM hardening.
+
+Use sandbox mode for a reproducible Linux gate environment and co-located agent runs, not as a
+security sandbox.
+
+## Doctor: host checks vs in-VM probes
+
+| Command | Host (structural) | With `--probe` |
+|---------|-------------------|----------------|
+| `koi doctor` | `sbx` or `container` CLI; sandbox `image:`; Linux artifact path; Dockerfile warn if missing; Apple: `container system` + in-VM auth hint | — |
+| `koi doctor --probe` | same | **Live auth probe on the host** (one capped agent turn) **plus** in-VM checks: named sandbox present; agent adapter on PATH inside the VM |
+
+Without `--probe`, doctor prints that auth and in-VM agent presence are not verified end-to-end.
+For **Apple + in-VM auth**, a green host auth probe does not replace logging the agent in inside the
+named container once.
+
+Detail: [Host & escape](/docs/sandbox/host-and-escape) · [Troubleshooting](/docs/sandbox/troubleshooting).
+
+## Where to go next
+
+| Doc | Topic |
+|-----|--------|
+| [sandbox.yml](/docs/sandbox/sandbox-yml) | Every declaration field |
+| [Dockerfile.sandbox](/docs/sandbox/sandbox-image) | Image recipe, USER rules, agent install |
+| [Apple sandbox](/docs/sandbox/apple) | `container build`, in-VM `/connect`, sizing |
+| [Docker sandbox](/docs/sandbox/docker) | `docker build`, `sbx login`, secrets |
+| [Host & escape](/docs/sandbox/host-and-escape) | `--host`, setup marker, mount, artifacts |
+| [Troubleshooting](/docs/sandbox/troubleshooting) | Symptom → fix |
+| [yokai setup](/docs/yokai/setup) | Host-first setup, init, and doctor |
+| [Sensors](/docs/sensors) | Gate scripts the inner run needs in the image |
+
+Decision records: [ADRs](/docs/reference/decision-records) (0024, 0026, 0027, 0028, 0032).

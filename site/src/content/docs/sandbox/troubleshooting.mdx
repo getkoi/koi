@@ -1,0 +1,85 @@
+---
+title: Sandbox troubleshooting
+navLabel: Troubleshooting
+description: "Symptom → fix for builds, auth, sizing, harness install, stale VMs, and doctor probes."
+section: sandbox
+kind: reference
+order: 70
+---
+
+Start with `koi doctor` (add `--probe`) from the repo root. Sandbox checks run only when
+`.koi/sandbox.yml` has `enabled: true` and you are not inside an inner run.
+
+Setup context: [yokai setup](/docs/yokai/setup) · Overview: [Sandboxing](/docs/sandbox/overview).
+
+## Backend and build
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| `docker.sock` / docker API error on Apple backend | Ran `docker build` without a daemon | Use `container build -f .koi/Dockerfile.sandbox -t <tag> .` ([Apple](/docs/sandbox/apple)) |
+| `failed to connect to the docker API` on docker backend | Docker Desktop not running | Start Docker Desktop; `docker version`; retry `docker build` |
+| `sbx` not found or not working | Docker Sandboxes CLI missing | Install Docker Sandboxes; `sbx login`; or `yokai --host` / `enabled: false` |
+| `container` not found | Apple Container not installed | Install on macOS 26 + Apple silicon; `container system start` |
+| `container system` doctor ⚠ | Service not running | `container system start` before `yokai` |
+| wrong tools in-VM after Dockerfile edit | Named sandbox not recreated | `sbx rm <name>` or `container rm <name>`; rebuild image; `yokai` |
+| `image:` mismatch | Tag in yml ≠ built tag | Rebuild; align `.koi/sandbox.yml` `image:` with `docker build -t` / `container build -t` |
+
+## Image, agent, and harness
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| `opencode not found` (or other agent) in-VM | Stock `image:` without agent CLI | Build [Dockerfile.sandbox](/docs/sandbox/sandbox-image); set `image:`; **recreate** sandbox |
+| `chmod … /usr/local/bin/yokai: Operation not permitted` | Apple image ends as non-root USER | Leave final USER **root** (Apple) or writable harness dir; rebuild; recreate ([Dockerfile](/docs/sandbox/sandbox-image)) |
+| `chmod` / harness copy fails on docker | Final USER cannot write `/home/agent/.local/bin` | Use template `agent` user or writable install dir |
+| gate red for missing toolchain in VM | Compiler/runtime not in image | Add `RUN` lines to Dockerfile for what [sensors](/docs/sensors) need |
+| Dockerfile missing (doctor ⚠) | Never set up with sandbox or file deleted | `koi setup` (sandbox on); or copy [`docs/examples/sandbox.Dockerfile`](https://github.com/getkoi/koi/blob/main/docs/examples/sandbox.Dockerfile) |
+| `Linux yokai missing` / build failed | No docker/sbx/container for artifact build | Run `./install.sh` from a koi clone; or `bash scripts/build-linux-artifacts.sh`; set `KOI_LINUX_BUILD_BACKEND` |
+
+## Auth and doctor
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| auth fails inside yokai (Apple) | Agent not logged in **in-VM** | `container exec -it yokai-<repo> opencode` → `/connect`; recreate wipes auth |
+| doctor ✓ auth hint but run halts (Apple) | Host hint ≠ in-VM credentials | Login inside named container; ignore host-only OpenCode state |
+| `sbx` auth / secret errors (docker) | Not logged in or missing secret | `sbx login`; `sbx secret set -g …` per [Docker credentials guide](https://docs.docker.com/ai/sandboxes/security/credentials/) |
+| sandbox `{name}` not created yet (probe ⚠) | Never ran `yokai` after enabling | Run `yokai` once to create from `image:`; retry `koi doctor --probe` |
+| agent adapter ✗ on `--probe` | Agent binary not on PATH in VM | Bake agent in Dockerfile or one-time [sandbox-setup.sh](/docs/sandbox/host-and-escape); recreate |
+| host auth probe ✗, sandbox ✓ | Host agent login missing | Log agent in on host **and** in-VM for Apple opencode |
+
+Doctor has two modes. Host structural checks run with `koi doctor`. In-VM adapter checks run with
+`koi doctor --probe`. See [Host & escape](/docs/sandbox/host-and-escape#host-doctor-vs-in-vm-checks).
+
+## Apple sizing and lifecycle
+
+| Symptom | Likely cause | Fix |
+|---------|--------------|-----|
+| OOM / thrash / slow reclaim | VM too small (1 GiB CLI default on old containers) | Set `memory` / `cpus` in [sandbox.yml](/docs/sandbox/sandbox-yml); **recreate** container |
+| undersized warning on reconnect | Existing VM below configured limits | `container stop <name> && container rm <name>`; `yokai` (re-auth in-VM) |
+| limits unchanged after editing yml | Limits fixed at `container run` | Recreate. The launcher does not auto-resize. |
+| inner run re-launches sandbox | Missing inner env | Inner should set `YOKAI_SANDBOX_INNER=1`; use `yokai --host` to debug on host |
+
+Default size on create is **8g / 4 cpus** ([ADR-0026](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0026-apple-sandbox-vm-sizing.md)).
+
+## Recreate cheat sheet
+
+Recreate the sandbox after an image rebuild, agent change, `image:` tag change, or Apple sizing change:
+
+```bash
+# docker backend
+sbx rm yokai-<repo>       # see `sbx --help` for exact syntax
+docker build -f .koi/Dockerfile.sandbox -t koi-<repo>-sandbox .
+yokai
+
+# apple backend
+container stop yokai-<repo> && container rm yokai-<repo>
+container build -f .koi/Dockerfile.sandbox -t koi-<repo>-sandbox .
+yokai
+# re-run in-VM agent login if the VM was wiped
+```
+
+More commands: [Cheatsheet](/docs/reference/cheatsheet).
+
+## Related
+
+- [Apple sandbox](/docs/sandbox/apple) · [Docker sandbox](/docs/sandbox/docker)
+- [yokai troubleshooting](/docs/yokai/troubleshooting). Gate, tengu, recovery (host-centric).

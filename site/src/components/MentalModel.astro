@@ -1,0 +1,106 @@
+---
+const plan = [
+  "The <b>problem</b> &amp; the request, in plain terms",
+  "The <b>chosen approach</b> + the reasoning",
+  "Decisions <b>with their rationale</b>",
+  "High-level <b>success criteria</b>",
+];
+const context = [
+  "One-line <b>orientation</b>",
+  "Locked decisions, as <b>terse facts</b>",
+  "The <b>verification bar</b> — commands that exit 0",
+  "File map · deliverable model · overrides",
+];
+---
+
+<section id="model" aria-labelledby="model-h">
+  <div class="wrap reveal">
+    <p class="kicker">the mental model</p>
+    <h2 class="sec-h" id="model-h">PLAN is the why. CONTEXT is the contract.</h2>
+    <p class="sec-p">
+      This split is the heart of koi. Get it, and the rest is easy.
+    </p>
+
+    <div class="two" data-reveal-group>
+      <article class="doc panel plan dither-surface dither-card reveal reveal--scale" style="--i:0">
+        <h3>PLAN.md</h3>
+        <p class="who mono">the why · a human reads it</p>
+        <ul>{plan.map((li) => <li set:html={li} />)}</ul>
+      </article>
+      <article class="doc panel context dither-surface dither-card reveal reveal--scale" style="--i:1">
+        <h3>CONTEXT.md</h3>
+        <p class="who mono">the contract · a fresh window obeys it</p>
+        <ul>{context.map((li) => <li set:html={li} />)}</ul>
+      </article>
+    </div>
+
+    <p class="rule mono">
+      <b>CONTEXT wins for execution, PLAN wins for rationale.</b> When a decision moves,
+      edit both together.
+    </p>
+  </div>
+</section>
+
+<style>
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .doc {
+    padding: 26px;
+  }
+  .doc.plan {
+    border-top: 2px solid var(--jade);
+  }
+  .doc.context {
+    border-top: 2px solid var(--accent);
+  }
+  .doc h3 {
+    margin: 0 0 4px;
+    font-size: 1.35rem;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .doc .who {
+    color: var(--fog);
+    font-size: 0.8rem;
+    margin: 0 0 18px;
+  }
+  .doc ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .doc li {
+    padding: 9px 0;
+    border-top: 1px solid var(--line);
+    color: var(--fog);
+    font-size: 0.95rem;
+  }
+  .doc li:first-child {
+    border-top: 0;
+  }
+  .doc li :global(b) {
+    color: var(--bone);
+    font-weight: 500;
+  }
+
+  .rule {
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--fog);
+    margin: 26px auto 0;
+    max-width: 60ch;
+  }
+  .rule b {
+    color: var(--bone);
+    font-weight: 500;
+  }
+
+  @media (max-width: 680px) {
+    .two {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

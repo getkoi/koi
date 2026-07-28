@@ -1,0 +1,34 @@
+---
+import kitsuneSvg from "../../../public/yoru-kitsune.svg?raw";
+
+const kitsuneMarkup = kitsuneSvg
+  .replace(/\srole="img"/, "")
+  .replace(/\saria-label="[^"]*"/, "")
+  .replace("<svg ", '<svg class="kitsune-art" aria-hidden="true" ');
+---
+
+<section class="yokai-hero">
+  <div
+    class="kitsune"
+    role="img"
+    aria-label="The Kitsune — a three-quarter kitsune mask rendered in pixel art — yokai's mark."
+  >
+    <Fragment set:html={kitsuneMarkup} />
+  </div>
+
+  <p class="eyebrow dither-surface dither-alert">the driver · part of koi</p>
+  <h1>yokai</h1>
+  <p class="lede">
+    A thin supervisor that runs a junji project unattended — one phase at a time through a coding
+    agent, verified on disk, never trusted from the self-report.
+  </p>
+  <p class="principle">
+    All engineering intelligence lives in the <b>agent</b> and the <b>working folder</b>. yokai
+    itself is <b>thin</b> — it edits nothing of the product, only drives, verifies, and shows the
+    run.
+  </p>
+  <div class="cta">
+    <a class="btn btn-accent" href="/junji#install">Install</a>
+    <a class="btn" href="/docs">Docs</a>
+  </div>
+</section>

@@ -1,0 +1,1491 @@
+//! OpenCode-style ratatui step strip for interactive `koi init` and `koi setup`
+//! (ADR-0030 / ADR-0032) — one strip, two flows.
+//!
+//! Full-terminal panel: banner, horizontal step tabs, select / custom-text body,
+//! Confirm review. Defaults are pre-filled; Esc cancels with nothing written.
+//! The `Init` flow configures the volatile run prefs; the `Setup` flow scaffolds
+//! the durable project home (sandbox steps) and never spawns a model fetch.
+
+use crate::init::{build_model_choices, perm_kebab, ModelChoice, Resolved};
+use crate::setup::{is_agentless_stock_image, sandbox_build_command, suggested_sandbox_image_tag};
+use anyhow::Result;
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+    MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::crossterm::execute;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::{DefaultTerminal, Frame};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::sync::mpsc;
+use yokai::config::{PermissionChoice, SandboxBackend};
+
+/// Sakura mauve — DESIGN.md `--accent` (dark hours).
+const ACCENT: Color = Color::Rgb(0xcb, 0xa6, 0xf7);
+const BONE: Color = Color::Rgb(0xc0, 0xca, 0xf5);
+const MUTED: Color = Color::Rgb(0x56, 0x5f, 0x89);
+const STEEL: Color = Color::Rgb(0x41, 0x48, 0x68);
+const CANVAS: Color = Color::Rgb(0x1a, 0x1b, 0x26);
+
+const TYPE_YOUR_OWN: &str = "Type your own…";
+
+fn is_type_your_own(label: &str) -> bool {
+    label.starts_with("Type your own")
+}
+
+/// Apply an Effort-step choice: bare values → `effort` (ThoughtLevel); `key=value` →
+/// `session_options` (and ThoughtLevel keys also set `effort` for back-compat).
+fn apply_session_option_choice(draft: &mut Resolved, choice: &str) {
+    if let Some((k, v)) = choice.split_once('=') {
+        let k = k.trim();
+        let v = v.trim();
+        if k.eq_ignore_ascii_case("ThoughtLevel") || k.eq_ignore_ascii_case("effort") {
+            draft.effort = Some(v.to_string());
+            draft.session_options.remove("ThoughtLevel");
+        } else {
+            draft.session_options.insert(k.to_string(), v.to_string());
+        }
+    } else {
+        draft.effort = Some(choice.to_string());
+    }
+}
+
+/// Which command the strip is driving — decides the step list, banner, and
+/// whether a model fetch is spawned (never for `Setup`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WizardFlow {
+    Init,
+    Setup,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StepId {
+    Agent,
+    Model,
+    Effort,
+    Permission,
+    Sandbox,
+    Backend,
+    Image,
+    TenguIters,
+    TenguJudge,
+    Confirm,
+}
+
+impl StepId {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Agent => "Agent",
+            Self::Model => "Model",
+            Self::Effort => "Effort",
+            Self::Permission => "Permission",
+            Self::Sandbox => "Sandbox",
+            Self::Backend => "Backend",
+            Self::Image => "Image",
+            Self::TenguIters => "Tengu iters",
+            Self::TenguJudge => "Tengu judge",
+            Self::Confirm => "Confirm",
+        }
+    }
+}
+
+enum ModelFetch {
+    Loading,
+    Ready(Vec<ModelChoice>),
+    /// Agent unreachable or empty menu — select-first + Custom… only.
+    Failed(String),
+}
+
+struct OptionRow {
+    label: String,
+    detail: Option<String>,
+}
+
+enum BodyMode {
+    Select,
+    /// Inline free-text edit; `Esc` cancels back to select.
+    TextEdit {
+        buffer: String,
+        for_step: StepId,
+    },
+}
+
+struct Wizard {
+    flow: WizardFlow,
+    draft: Resolved,
+    repo: PathBuf,
+    steps: Vec<StepId>,
+    step_idx: usize,
+    option_idx: usize,
+    /// Vertical scroll for the Confirm review (and tall status panes).
+    body_scroll: u16,
+    mode: BodyMode,
+    model_fetch: ModelFetch,
+    /// Non-Model ACP session options discovered with the model menu (ADR-0033).
+    session_options_menu: Vec<tori::SessionOptionInfo>,
+    model_gen: u64,
+    model_tx: mpsc::UnboundedSender<ModelMsg>,
+    model_rx: mpsc::UnboundedReceiver<ModelMsg>,
+    status: Option<String>,
+    /// Last known list viewport height (rows) — used for PageUp/PageDown.
+    list_viewport_rows: u16,
+    /// Persisted so scroll offset survives frames (needed for click hit-testing).
+    list_state: ListState,
+    /// Hit targets from the last draw — mouse routing.
+    hits: HitMap,
+}
+
+#[derive(Default, Clone)]
+struct HitMap {
+    tabs: Rect,
+    /// Absolute terminal columns: [x0, x1) → step index.
+    tab_hits: Vec<(u16, u16, usize)>,
+    /// Option list viewport (absolute).
+    list: Rect,
+    /// Body content area (list / confirm / text edit).
+    body: Rect,
+    /// Row height per option (1 or 2) for mapping click Y → option index.
+    option_heights: Vec<u16>,
+}
+
+fn rect_contains(r: Rect, col: u16, row: u16) -> bool {
+    col >= r.x
+        && col < r.x.saturating_add(r.width)
+        && row >= r.y
+        && row < r.y.saturating_add(r.height)
+}
+
+struct ModelMsg {
+    gen: u64,
+    result: Result<tori::ModelMenu, String>,
+    session_options: Result<tori::SessionOptionsMenu, String>,
+}
+
+/// Run the interactive stepper for `koi init`. `None` = user cancelled (Esc).
+pub async fn run_init(defaults: &Resolved, repo: &Path) -> Result<Option<Resolved>> {
+    run_flow(WizardFlow::Init, defaults, repo).await
+}
+
+/// Run the interactive stepper for `koi setup`. `None` = user cancelled (Esc).
+pub async fn run_setup(defaults: &Resolved, repo: &Path) -> Result<Option<Resolved>> {
+    run_flow(WizardFlow::Setup, defaults, repo).await
+}
+
+async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<Option<Resolved>> {
+    let mut draft = defaults.clone();
+    if draft.sandbox_enabled && draft.sandbox_image.trim().is_empty() {
+        draft.sandbox_image = suggested_sandbox_image_tag(repo);
+    }
+
+    let (model_tx, model_rx) = mpsc::unbounded_channel();
+    let mut w = Wizard {
+        flow,
+        draft,
+        repo: repo.to_path_buf(),
+        steps: Vec::new(),
+        step_idx: 0,
+        option_idx: 0,
+        body_scroll: 0,
+        mode: BodyMode::Select,
+        // Setup has no Model step — park the fetch state so cursor sync
+        // (which skips while `Loading`) works from the first frame.
+        model_fetch: match flow {
+            WizardFlow::Init => ModelFetch::Loading,
+            WizardFlow::Setup => ModelFetch::Failed("not used".into()),
+        },
+        session_options_menu: Vec::new(),
+        model_gen: 0,
+        model_tx,
+        model_rx,
+        status: None,
+        list_viewport_rows: 8,
+        list_state: ListState::default(),
+        hits: HitMap::default(),
+    };
+    w.rebuild_steps(None);
+    if flow == WizardFlow::Init {
+        // Setup must never open an agent session — the fetch is init-only.
+        w.start_model_fetch();
+    }
+
+    let mut terminal = ratatui::init();
+    execute!(std::io::stdout(), EnableMouseCapture)?;
+    let outcome = w.event_loop(&mut terminal).await;
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
+    ratatui::restore();
+    outcome
+}
+
+impl Wizard {
+    fn rebuild_steps(&mut self, prefer: Option<StepId>) {
+        let mut steps = match self.flow {
+            WizardFlow::Init => vec![
+                StepId::Agent,
+                StepId::Model,
+                StepId::Effort,
+                StepId::Permission,
+                StepId::TenguIters,
+                StepId::TenguJudge,
+            ],
+            WizardFlow::Setup => {
+                let mut s = vec![StepId::Sandbox];
+                if self.draft.sandbox_enabled {
+                    s.push(StepId::Backend);
+                    s.push(StepId::Image);
+                }
+                s
+            }
+        };
+        steps.push(StepId::Confirm);
+
+        let want = prefer.or_else(|| self.steps.get(self.step_idx).copied());
+        self.steps = steps;
+        self.step_idx = want
+            .and_then(|id| self.steps.iter().position(|&s| s == id))
+            .unwrap_or_else(|| self.steps.len().saturating_sub(1).min(self.step_idx));
+        self.clamp_option_idx();
+    }
+
+    fn current_step(&self) -> StepId {
+        self.steps[self.step_idx]
+    }
+
+    fn start_model_fetch(&mut self) {
+        self.model_gen += 1;
+        let gen = self.model_gen;
+        self.model_fetch = ModelFetch::Loading;
+        self.session_options_menu.clear();
+        let agent = self.draft.agent.clone();
+        let repo = self.repo.clone();
+        let tx = self.model_tx.clone();
+        tokio::spawn(async move {
+            let result = tori::list_models(&agent, &repo)
+                .await
+                .map_err(|e| e.to_string());
+            let session_options = tori::list_session_options(&agent, &repo)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(ModelMsg {
+                gen,
+                result,
+                session_options,
+            });
+        });
+    }
+
+    fn apply_model_msg(&mut self, msg: ModelMsg) {
+        if msg.gen != self.model_gen {
+            return;
+        }
+        match msg.session_options {
+            Ok(menu) => self.session_options_menu = menu.options,
+            Err(_) => self.session_options_menu.clear(),
+        }
+        match msg.result {
+            Ok(menu) if !menu.models.is_empty() => {
+                let (choices, start) = build_model_choices(&menu, self.draft.model.as_deref());
+                self.model_fetch = ModelFetch::Ready(choices);
+                if self.current_step() == StepId::Model {
+                    self.option_idx = start;
+                }
+            }
+            Ok(_) => {
+                self.model_fetch = ModelFetch::Failed(format!(
+                    "{} exposes no model menu over ACP — pick Custom… or leave agent default",
+                    self.draft.agent
+                ));
+                if self.current_step() == StepId::Model {
+                    self.option_idx = 0;
+                }
+            }
+            Err(e) => {
+                let why = e.lines().next().unwrap_or("unavailable");
+                self.model_fetch = ModelFetch::Failed(format!(
+                    "couldn't list {}'s models ({why}) — Custom… or agent default",
+                    self.draft.agent
+                ));
+                if self.current_step() == StepId::Model {
+                    self.option_idx = 0;
+                }
+            }
+        }
+    }
+
+    fn options_for(&self, step: StepId) -> Vec<OptionRow> {
+        match step {
+            StepId::Agent => ["claude", "cursor", "opencode"]
+                .into_iter()
+                .map(|a| OptionRow {
+                    label: a.to_string(),
+                    detail: None,
+                })
+                .collect(),
+            StepId::Model => match &self.model_fetch {
+                ModelFetch::Loading => vec![OptionRow {
+                    label: "loading models…".into(),
+                    detail: Some("opens a session; no turn is spent".into()),
+                }],
+                ModelFetch::Ready(choices) => {
+                    let mut rows: Vec<OptionRow> = choices
+                        .iter()
+                        .map(|c| OptionRow {
+                            label: c.label.clone(),
+                            detail: None,
+                        })
+                        .collect();
+                    // Keep a typed-in id visible when it isn't on the agent menu.
+                    if let Some(ref m) = self.draft.model {
+                        let on_menu = choices.iter().any(|c| c.id.as_deref() == Some(m.as_str()));
+                        if !on_menu {
+                            rows.push(OptionRow {
+                                label: m.clone(),
+                                detail: Some("custom".into()),
+                            });
+                        }
+                    }
+                    rows.push(OptionRow {
+                        label: TYPE_YOUR_OWN.into(),
+                        detail: Some("opaque model id".into()),
+                    });
+                    rows
+                }
+                ModelFetch::Failed(_) => {
+                    let mut rows = vec![OptionRow {
+                        label: "(agent default)".into(),
+                        detail: Some("leave model unset".into()),
+                    }];
+                    if let Some(ref m) = self.draft.model {
+                        rows.push(OptionRow {
+                            label: m.clone(),
+                            detail: Some("current".into()),
+                        });
+                    }
+                    rows.push(OptionRow {
+                        label: TYPE_YOUR_OWN.into(),
+                        detail: Some("opaque model id".into()),
+                    });
+                    rows
+                }
+            },
+            StepId::Effort => {
+                let mut rows = vec![OptionRow {
+                    label: "(agent default)".into(),
+                    detail: Some("leave session options unset".into()),
+                }];
+                // Prefer ThoughtLevel values when the agent offers them; otherwise
+                // surface other discovered selects/booleans (Cursor reasoning/fast).
+                let thought = self.session_options_menu.iter().find(|o| {
+                    o.category
+                        .as_deref()
+                        .is_some_and(|c| c.eq_ignore_ascii_case("ThoughtLevel"))
+                        || o.name.to_ascii_lowercase().contains("thought")
+                        || o.name.to_ascii_lowercase().contains("effort")
+                });
+                if let Some(opt) = thought {
+                    for v in &opt.values {
+                        rows.push(OptionRow {
+                            label: v.clone(),
+                            detail: Some(format!("ThoughtLevel · {}", opt.name)),
+                        });
+                    }
+                } else {
+                    for opt in &self.session_options_menu {
+                        let key = opt.category.clone().unwrap_or_else(|| opt.id.clone());
+                        for v in &opt.values {
+                            rows.push(OptionRow {
+                                label: format!("{key}={v}"),
+                                detail: Some(opt.name.clone()),
+                            });
+                        }
+                    }
+                }
+                if let Some(ref e) = self.draft.effort {
+                    if !rows.iter().any(|r| r.label == *e) {
+                        rows.push(OptionRow {
+                            label: e.clone(),
+                            detail: Some("current effort".into()),
+                        });
+                    }
+                }
+                for (k, v) in &self.draft.session_options {
+                    let label = format!("{k}={v}");
+                    if !rows.iter().any(|r| r.label == label) {
+                        rows.push(OptionRow {
+                            label,
+                            detail: Some("current session option".into()),
+                        });
+                    }
+                }
+                rows.push(OptionRow {
+                    label: TYPE_YOUR_OWN.into(),
+                    detail: Some("ThoughtLevel value, or key=value (e.g. fast=true)".into()),
+                });
+                rows
+            }
+            StepId::Permission => vec![
+                OptionRow {
+                    label: "approve-all".into(),
+                    detail: Some("auto-approve everything (unattended default)".into()),
+                },
+                OptionRow {
+                    label: "approve-reads".into(),
+                    detail: Some("approve reads, deny writes".into()),
+                },
+                OptionRow {
+                    label: "deny-all".into(),
+                    detail: Some("a dry run".into()),
+                },
+            ],
+            StepId::Sandbox => vec![
+                OptionRow {
+                    label: "No".into(),
+                    detail: Some("run on the host (default)".into()),
+                },
+                OptionRow {
+                    label: "Yes".into(),
+                    detail: Some("isolate agent + supervisor in a Linux VM".into()),
+                },
+            ],
+            StepId::Backend => vec![
+                OptionRow {
+                    label: "docker".into(),
+                    detail: Some("Docker Sandboxes (`sbx`)".into()),
+                },
+                OptionRow {
+                    label: "apple".into(),
+                    detail: Some("Apple Container (macOS 26 + Apple silicon)".into()),
+                },
+            ],
+            StepId::Image => {
+                let suggested = suggested_sandbox_image_tag(&self.repo);
+                let mut rows = vec![OptionRow {
+                    label: suggested.clone(),
+                    detail: Some("recommended".into()),
+                }];
+                if !self.draft.sandbox_image.is_empty() && self.draft.sandbox_image != suggested {
+                    rows.push(OptionRow {
+                        label: self.draft.sandbox_image.clone(),
+                        detail: Some("current".into()),
+                    });
+                }
+                rows.push(OptionRow {
+                    label: TYPE_YOUR_OWN.into(),
+                    detail: Some(sandbox_build_command(
+                        self.draft.sandbox_backend,
+                        &suggested,
+                    )),
+                });
+                rows
+            }
+            StepId::TenguIters => {
+                let presets = [1u32, 2, 3, 5];
+                let mut rows: Vec<OptionRow> = presets
+                    .into_iter()
+                    .map(|n| OptionRow {
+                        label: n.to_string(),
+                        detail: None,
+                    })
+                    .collect();
+                if !presets.contains(&self.draft.tengu_max_iters) {
+                    rows.push(OptionRow {
+                        label: self.draft.tengu_max_iters.to_string(),
+                        detail: Some("current".into()),
+                    });
+                }
+                rows.push(OptionRow {
+                    label: TYPE_YOUR_OWN.into(),
+                    detail: Some("positive integer".into()),
+                });
+                rows
+            }
+            StepId::TenguJudge => vec![
+                OptionRow {
+                    label: "Yes".into(),
+                    detail: Some("advisory review judge each iteration".into()),
+                },
+                OptionRow {
+                    label: "No".into(),
+                    detail: Some("skip the judge".into()),
+                },
+            ],
+            StepId::Confirm => Vec::new(),
+        }
+    }
+
+    fn selected_option_idx(&self, step: StepId) -> usize {
+        let opts = self.options_for(step);
+        match step {
+            StepId::Agent => opts
+                .iter()
+                .position(|o| o.label == self.draft.agent)
+                .unwrap_or(0),
+            StepId::Model => match &self.model_fetch {
+                ModelFetch::Loading => 0,
+                ModelFetch::Ready(choices) => {
+                    if let Some(ref m) = self.draft.model {
+                        if let Some(i) = choices
+                            .iter()
+                            .position(|c| c.id.as_deref() == Some(m.as_str()))
+                        {
+                            return i;
+                        }
+                        // Orphan custom sits right after the menu entries.
+                        return choices.len();
+                    }
+                    0
+                }
+                ModelFetch::Failed(_) => {
+                    if self.draft.model.is_none() {
+                        0
+                    } else {
+                        1
+                    }
+                }
+            },
+            StepId::Effort => {
+                if self.draft.effort.is_none() {
+                    0
+                } else {
+                    1
+                }
+            }
+            StepId::Permission => match self.draft.permission {
+                PermissionChoice::ApproveAll => 0,
+                PermissionChoice::ApproveReads => 1,
+                PermissionChoice::DenyAll => 2,
+            },
+            StepId::Sandbox => {
+                if self.draft.sandbox_enabled {
+                    1
+                } else {
+                    0
+                }
+            }
+            StepId::Backend => match self.draft.sandbox_backend {
+                SandboxBackend::Docker => 0,
+                SandboxBackend::Apple => 1,
+            },
+            StepId::Image => {
+                let suggested = suggested_sandbox_image_tag(&self.repo);
+                if self.draft.sandbox_image == suggested || self.draft.sandbox_image.is_empty() {
+                    0
+                } else {
+                    1
+                }
+            }
+            StepId::TenguIters => {
+                let presets = [1u32, 2, 3, 5];
+                presets
+                    .iter()
+                    .position(|&n| n == self.draft.tengu_max_iters)
+                    .unwrap_or(presets.len())
+            }
+            StepId::TenguJudge => {
+                if self.draft.tengu_judge {
+                    0
+                } else {
+                    1
+                }
+            }
+            StepId::Confirm => 0,
+        }
+    }
+
+    fn clamp_option_idx(&mut self) {
+        let step = self.current_step();
+        if step == StepId::Confirm {
+            self.option_idx = 0;
+            return;
+        }
+        let n = self.options_for(step).len().max(1);
+        if self.option_idx >= n {
+            self.option_idx = n - 1;
+        }
+    }
+
+    fn sync_option_cursor_to_draft(&mut self) {
+        let step = self.current_step();
+        if step != StepId::Confirm && !matches!(self.model_fetch, ModelFetch::Loading) {
+            self.option_idx = self.selected_option_idx(step);
+        }
+        self.clamp_option_idx();
+    }
+
+    fn question_for(&self, step: StepId) -> (&'static str, &'static str) {
+        match step {
+            StepId::Agent => (
+                "Agent — which coding tool should the driver drive?",
+                "it does the actual work; configure authentication before running",
+            ),
+            StepId::Model => (
+                "Model — pick from what the agent offers",
+                "context window shown when available; (agent default) leaves it unset",
+            ),
+            StepId::Effort => (
+                "Session options",
+                "ThoughtLevel / reasoning / fast — discovered from the agent over ACP",
+            ),
+            StepId::Permission => (
+                "Permission — how much may the agent do unattended?",
+                "the safety net is sensors + git, not per-action prompts",
+            ),
+            StepId::Sandbox => (
+                "Run yokai inside a sandbox?",
+                "isolates the agent + supervisor in a Linux VM; default is host",
+            ),
+            StepId::Backend => (
+                "Sandbox backend — which engine?",
+                "docker is the default; apple uses repo-owned OCI images",
+            ),
+            StepId::Image => (
+                "Sandbox OCI image — tag built from .koi/Dockerfile.sandbox?",
+                "repo-owned template; stock bases without an agent CLI will fail preflight",
+            ),
+            StepId::TenguIters => (
+                "Tengu: max correction iterations per phase?",
+                "passes to turn sensors green before halting",
+            ),
+            StepId::TenguJudge => (
+                "Tengu: run the advisory review judge each iteration?",
+                "read-only reviewer; never bypasses sensors",
+            ),
+            StepId::Confirm => (
+                "Review",
+                "Enter writes config; Esc dismisses without writing",
+            ),
+        }
+    }
+
+    fn apply_selection(&mut self) -> ApplyResult {
+        let step = self.current_step();
+        if step == StepId::Confirm {
+            if let Err(msg) = self.validate_draft() {
+                self.status = Some(msg);
+                return ApplyResult::Stay;
+            }
+            return ApplyResult::Done;
+        }
+
+        let opts = self.options_for(step);
+        let Some(row) = opts.get(self.option_idx) else {
+            return ApplyResult::Stay;
+        };
+
+        if is_type_your_own(&row.label) {
+            // Start empty so it's obvious we're editing; prior value stays in the draft until commit.
+            self.mode = BodyMode::TextEdit {
+                buffer: String::new(),
+                for_step: step,
+            };
+            self.status = None;
+            return ApplyResult::Stay;
+        }
+
+        if matches!(step, StepId::Model) && matches!(self.model_fetch, ModelFetch::Loading) {
+            return ApplyResult::Stay;
+        }
+
+        match step {
+            StepId::Agent => {
+                let prev = self.draft.agent.clone();
+                self.draft.agent = row.label.clone();
+                if self.draft.agent != prev {
+                    self.draft.model = None;
+                    self.start_model_fetch();
+                }
+            }
+            StepId::Model => match &self.model_fetch {
+                ModelFetch::Ready(choices) => {
+                    if let Some(c) = choices.get(self.option_idx) {
+                        self.draft.model = c.id.clone();
+                    } else if row.label == "(agent default)" {
+                        self.draft.model = None;
+                    } else if !is_type_your_own(&row.label) {
+                        // Orphan / custom id row (not on the agent menu).
+                        self.draft.model = Some(row.label.clone());
+                    }
+                }
+                ModelFetch::Failed(_) => {
+                    if row.label == "(agent default)" {
+                        self.draft.model = None;
+                    } else if !is_type_your_own(&row.label) {
+                        self.draft.model = Some(row.label.clone());
+                    }
+                }
+                ModelFetch::Loading => {}
+            },
+            StepId::Effort => {
+                if row.label == "(agent default)" {
+                    self.draft.effort = None;
+                    self.draft.session_options.clear();
+                } else if !is_type_your_own(&row.label) {
+                    apply_session_option_choice(&mut self.draft, &row.label);
+                }
+            }
+            StepId::Permission => {
+                self.draft.permission = match row.label.as_str() {
+                    "approve-reads" => PermissionChoice::ApproveReads,
+                    "deny-all" => PermissionChoice::DenyAll,
+                    _ => PermissionChoice::ApproveAll,
+                };
+            }
+            StepId::Sandbox => {
+                let enabled = row.label == "Yes";
+                let prev = self.draft.sandbox_enabled;
+                self.draft.sandbox_enabled = enabled;
+                if enabled && self.draft.sandbox_image.trim().is_empty() {
+                    self.draft.sandbox_image = suggested_sandbox_image_tag(&self.repo);
+                }
+                if enabled != prev {
+                    self.rebuild_steps(Some(StepId::Sandbox));
+                }
+            }
+            StepId::Backend => {
+                self.draft.sandbox_backend = if row.label == "apple" {
+                    SandboxBackend::Apple
+                } else {
+                    SandboxBackend::Docker
+                };
+            }
+            StepId::Image => {
+                self.draft.sandbox_image = row.label.clone();
+                if is_agentless_stock_image(&self.draft.sandbox_image) {
+                    self.status = Some(format!(
+                        "warning: `{}` looks like a stock base without a coding agent",
+                        self.draft.sandbox_image
+                    ));
+                } else {
+                    self.status = None;
+                }
+            }
+            StepId::TenguIters => {
+                if let Ok(n) = row.label.parse::<u32>() {
+                    self.draft.tengu_max_iters = n.max(1);
+                }
+            }
+            StepId::TenguJudge => {
+                self.draft.tengu_judge = row.label == "Yes";
+            }
+            StepId::Confirm => {}
+        }
+        ApplyResult::Advance
+    }
+
+    /// Returns true when the edit was committed (caller should advance).
+    fn commit_text_edit(&mut self) -> bool {
+        let BodyMode::TextEdit { buffer, for_step } = &self.mode else {
+            return false;
+        };
+        let raw = buffer.trim().to_string();
+        let for_step = *for_step;
+        match for_step {
+            StepId::Model => {
+                self.draft.model = if raw.is_empty() { None } else { Some(raw) };
+            }
+            StepId::Effort => {
+                if raw.is_empty() {
+                    self.draft.effort = None;
+                    self.draft.session_options.clear();
+                } else {
+                    apply_session_option_choice(&mut self.draft, &raw);
+                }
+            }
+            StepId::Image => {
+                if raw.is_empty() {
+                    self.status = Some("sandbox image cannot be empty".into());
+                    return false;
+                }
+                self.draft.sandbox_image = raw;
+                if is_agentless_stock_image(&self.draft.sandbox_image) {
+                    self.status = Some(format!(
+                        "warning: `{}` looks like a stock base without a coding agent",
+                        self.draft.sandbox_image
+                    ));
+                } else {
+                    self.status = None;
+                }
+            }
+            StepId::TenguIters => match raw.parse::<u32>() {
+                Ok(n) if n >= 1 => {
+                    self.draft.tengu_max_iters = n;
+                    self.status = None;
+                }
+                _ => {
+                    self.status = Some("enter a positive integer".into());
+                    return false;
+                }
+            },
+            _ => {}
+        }
+        self.mode = BodyMode::Select;
+        true
+    }
+
+    fn validate_draft(&self) -> Result<(), String> {
+        if self.draft.sandbox_enabled && self.draft.sandbox_image.trim().is_empty() {
+            return Err("sandbox enabled requires an OCI image".into());
+        }
+        Ok(())
+    }
+
+    fn move_step(&mut self, delta: isize) {
+        if matches!(self.mode, BodyMode::TextEdit { .. }) {
+            return;
+        }
+        let n = self.steps.len() as isize;
+        let next = (self.step_idx as isize + delta).rem_euclid(n) as usize;
+        self.step_idx = next;
+        self.mode = BodyMode::Select;
+        self.status = None;
+        self.body_scroll = 0;
+        self.sync_option_cursor_to_draft();
+    }
+
+    fn move_option(&mut self, delta: isize) {
+        if matches!(self.mode, BodyMode::TextEdit { .. }) {
+            return;
+        }
+        let step = self.current_step();
+        if step == StepId::Confirm {
+            if delta > 0 {
+                self.body_scroll = self.body_scroll.saturating_add(delta as u16);
+            } else {
+                self.body_scroll = self.body_scroll.saturating_sub((-delta) as u16);
+            }
+            return;
+        }
+        let n = self.options_for(step).len() as isize;
+        if n == 0 {
+            return;
+        }
+        self.option_idx = (self.option_idx as isize + delta).rem_euclid(n) as usize;
+        self.list_state.select(Some(self.option_idx));
+    }
+
+    fn page_delta(&self) -> isize {
+        // Roughly one viewport of options (each option is often 1–2 rows).
+        (self.list_viewport_rows.max(3) / 2).max(3) as isize
+    }
+
+    /// Map a click inside the list viewport to an option index, honouring scroll offset.
+    fn option_at_list_row(&self, abs_row: u16) -> Option<usize> {
+        let list = self.hits.list;
+        if list.height == 0 || abs_row < list.y || abs_row >= list.y.saturating_add(list.height) {
+            return None;
+        }
+        let local_y = abs_row.saturating_sub(list.y);
+        let offset = self.list_state.offset();
+        let mut y = 0u16;
+        for (i, h) in self.hits.option_heights.iter().enumerate().skip(offset) {
+            let h = (*h).max(1);
+            if local_y >= y && local_y < y.saturating_add(h) {
+                return Some(i);
+            }
+            y = y.saturating_add(h);
+            if y >= list.height {
+                break;
+            }
+        }
+        None
+    }
+
+    fn jump_to_step(&mut self, idx: usize) {
+        if idx >= self.steps.len() || idx == self.step_idx {
+            return;
+        }
+        self.step_idx = idx;
+        self.mode = BodyMode::Select;
+        self.status = None;
+        self.body_scroll = 0;
+        self.sync_option_cursor_to_draft();
+    }
+
+    /// Returns `Some(resolved)` when a click commits Confirm.
+    fn handle_mouse(&mut self, mouse: MouseEvent) -> Option<Resolved> {
+        let col = mouse.column;
+        let row = mouse.row;
+
+        match mouse.kind {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let up = matches!(mouse.kind, MouseEventKind::ScrollUp);
+                let delta: isize = if up { -1 } else { 1 };
+
+                if matches!(self.mode, BodyMode::TextEdit { .. }) {
+                    return None;
+                }
+
+                // Prefer scrolling the pane under the cursor.
+                if rect_contains(self.hits.tabs, col, row) {
+                    self.move_step(delta);
+                } else {
+                    // List, confirm body, or anywhere else → scroll active content.
+                    self.move_option(delta);
+                }
+                None
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                // Click outside text edit cancels the edit.
+                if matches!(self.mode, BodyMode::TextEdit { .. }) {
+                    if !rect_contains(self.hits.body, col, row) {
+                        self.mode = BodyMode::Select;
+                        self.status = None;
+                    }
+                    return None;
+                }
+
+                // Tab strip — jump to step.
+                if rect_contains(self.hits.tabs, col, row) {
+                    for &(x0, x1, idx) in &self.hits.tab_hits {
+                        if col >= x0 && col < x1 {
+                            self.jump_to_step(idx);
+                            return None;
+                        }
+                    }
+                    return None;
+                }
+
+                // Confirm: left-click commits (same as Enter).
+                if self.current_step() == StepId::Confirm && rect_contains(self.hits.body, col, row)
+                {
+                    if let Err(msg) = self.validate_draft() {
+                        self.status = Some(msg);
+                        return None;
+                    }
+                    return Some(self.draft.clone());
+                }
+
+                // Option list — select; click again on the selected row to apply.
+                if let Some(idx) = self.option_at_list_row(row) {
+                    if !rect_contains(self.hits.list, col, row) {
+                        return None;
+                    }
+                    if idx == self.option_idx {
+                        match self.apply_selection() {
+                            ApplyResult::Stay => {}
+                            ApplyResult::Advance => self.move_step(1),
+                            ApplyResult::Done => return Some(self.draft.clone()),
+                        }
+                    } else {
+                        self.option_idx = idx;
+                        self.list_state.select(Some(idx));
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    async fn event_loop(&mut self, terminal: &mut DefaultTerminal) -> Result<Option<Resolved>> {
+        // Align cursor with defaults on first paint.
+        self.sync_option_cursor_to_draft();
+
+        loop {
+            while let Ok(msg) = self.model_rx.try_recv() {
+                self.apply_model_msg(msg);
+            }
+
+            terminal.draw(|f| self.draw(f))?;
+
+            if !event::poll(Duration::from_millis(50))? {
+                continue;
+            }
+            match event::read()? {
+                Event::Key(key) => {
+                    if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+                        continue;
+                    }
+
+                    let editing = matches!(self.mode, BodyMode::TextEdit { .. });
+                    if editing {
+                        match key.code {
+                            KeyCode::Esc => {
+                                self.mode = BodyMode::Select;
+                                self.status = None;
+                            }
+                            KeyCode::Enter if self.commit_text_edit() => {
+                                self.move_step(1);
+                            }
+                            KeyCode::Backspace | KeyCode::Delete => {
+                                if let BodyMode::TextEdit { buffer, .. } = &mut self.mode {
+                                    buffer.pop();
+                                }
+                            }
+                            KeyCode::Char(c)
+                                if !key.modifiers.contains(KeyModifiers::CONTROL)
+                                    && !key.modifiers.contains(KeyModifiers::ALT)
+                                    && !key.modifiers.contains(KeyModifiers::SUPER) =>
+                            {
+                                if let BodyMode::TextEdit { buffer, .. } = &mut self.mode {
+                                    buffer.push(c);
+                                }
+                            }
+                            _ => {}
+                        }
+                    } else {
+                        match key.code {
+                            KeyCode::Esc => return Ok(None),
+                            KeyCode::Left => self.move_step(-1),
+                            KeyCode::Right | KeyCode::Tab => self.move_step(1),
+                            KeyCode::BackTab => self.move_step(-1),
+                            KeyCode::Up => self.move_option(-1),
+                            KeyCode::Down => self.move_option(1),
+                            KeyCode::PageUp => self.move_option(-self.page_delta()),
+                            KeyCode::PageDown => self.move_option(self.page_delta()),
+                            KeyCode::Home => {
+                                if self.current_step() == StepId::Confirm {
+                                    self.body_scroll = 0;
+                                } else {
+                                    self.option_idx = 0;
+                                }
+                            }
+                            KeyCode::End if self.current_step() != StepId::Confirm => {
+                                let n = self.options_for(self.current_step()).len();
+                                if n > 0 {
+                                    self.option_idx = n - 1;
+                                }
+                            }
+                            KeyCode::Enter => match self.apply_selection() {
+                                ApplyResult::Stay => {}
+                                ApplyResult::Advance => self.move_step(1),
+                                ApplyResult::Done => return Ok(Some(self.draft.clone())),
+                            },
+                            _ => {}
+                        }
+                    }
+                }
+                Event::Mouse(mouse) => {
+                    if let Some(resolved) = self.handle_mouse(mouse) {
+                        return Ok(Some(resolved));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn draw(&mut self, f: &mut Frame<'_>) {
+        let area = f.area();
+        f.render_widget(Clear, area);
+        f.render_widget(
+            Block::default().style(Style::default().bg(CANVAS).fg(BONE)),
+            area,
+        );
+
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(7),
+                Constraint::Length(3),
+                Constraint::Min(8),
+                Constraint::Length(2),
+            ])
+            .split(area);
+
+        self.draw_banner(f, chunks[0]);
+        self.draw_tabs(f, chunks[1]);
+        self.draw_body(f, chunks[2]);
+        self.draw_footer(f, chunks[3]);
+    }
+
+    fn draw_banner(&self, f: &mut Frame<'_>, area: Rect) {
+        let (title, here, here_detail) = match self.flow {
+            WizardFlow::Init => (
+                " koi init ",
+                "init",
+                " — set how the driver runs this effort",
+            ),
+            WizardFlow::Setup => (
+                " koi setup ",
+                "setup",
+                " — scaffold the durable project home (once per repo)",
+            ),
+        };
+        let lines = vec![
+            Line::from(vec![
+                Span::styled(
+                    " koi",
+                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    " — durable memory for long engineering projects",
+                    Style::default().fg(BONE),
+                ),
+            ]),
+            Line::from(Span::styled(
+                " the filesystem is memory; the context window is cache",
+                Style::default().fg(MUTED),
+            )),
+            Line::from(""),
+            Line::from(vec![
+                Span::styled(" pipeline  ", Style::default().fg(MUTED)),
+                Span::raw("setup → init → begin → plan → refine → next ↺ → consolidate"),
+            ]),
+            Line::from(vec![
+                Span::styled(" you are here  ", Style::default().fg(MUTED)),
+                Span::styled(
+                    here,
+                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(here_detail, Style::default().fg(BONE)),
+            ]),
+        ];
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(STEEL))
+            .title(Span::styled(title, Style::default().fg(ACCENT)));
+        f.render_widget(
+            Paragraph::new(lines)
+                .block(block)
+                .style(Style::default().fg(BONE)),
+            area,
+        );
+    }
+
+    fn draw_tabs(&mut self, f: &mut Frame<'_>, area: Rect) {
+        let block = Block::default()
+            .borders(Borders::LEFT | Borders::RIGHT | Borders::TOP)
+            .border_style(Style::default().fg(STEEL));
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+        self.hits.tabs = inner;
+        self.hits.tab_hits.clear();
+
+        // Build tab labels with widths so we can scroll the active tab into view.
+        let labels: Vec<(String, bool)> = self
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(i, step)| (format!(" {} ", step.title()), i == self.step_idx))
+            .collect();
+        let widths: Vec<usize> = labels.iter().map(|(s, _)| s.chars().count()).collect();
+        let total: usize = widths.iter().sum::<usize>() + labels.len().saturating_sub(1);
+        let view_w = inner.width as usize;
+
+        let mut start_col = 0usize;
+        if total > view_w && view_w > 0 {
+            // Scroll so the selected tab is visible (prefer left-aligning it when possible).
+            let mut selected_start = 0usize;
+            for (i, w) in widths.iter().enumerate() {
+                if i == self.step_idx {
+                    break;
+                }
+                selected_start += w + 1; // +1 gap
+            }
+            let selected_end = selected_start + widths.get(self.step_idx).copied().unwrap_or(0);
+            if selected_end > start_col + view_w {
+                start_col = selected_end.saturating_sub(view_w);
+            }
+            if selected_start < start_col {
+                start_col = selected_start;
+            }
+        }
+
+        let mut spans: Vec<Span<'_>> = Vec::new();
+        let mut col = 0usize;
+        for (i, ((label, active), w)) in labels.into_iter().zip(widths).enumerate() {
+            if i > 0 {
+                if col >= start_col && col < start_col + view_w {
+                    spans.push(Span::styled(" ", Style::default().fg(MUTED)));
+                }
+                col += 1;
+            }
+            let tab_start = col;
+            let tab_end = col + w;
+            col = tab_end;
+            if tab_end <= start_col || tab_start >= start_col + view_w {
+                continue;
+            }
+            // Clip label if partially visible.
+            let skip = start_col.saturating_sub(tab_start);
+            let take = (tab_end.min(start_col + view_w)) - tab_start.max(start_col);
+            let clipped: String = label.chars().skip(skip).take(take).collect();
+
+            // Absolute screen X for this visible slice.
+            let vis_start = tab_start.max(start_col) - start_col;
+            let screen_x0 = inner.x.saturating_add(vis_start as u16);
+            let screen_x1 = screen_x0.saturating_add(take as u16);
+            self.hits.tab_hits.push((screen_x0, screen_x1, i));
+
+            if active {
+                spans.push(Span::styled(
+                    clipped,
+                    Style::default()
+                        .bg(ACCENT)
+                        .fg(Color::Black)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            } else {
+                spans.push(Span::styled(clipped, Style::default().fg(MUTED)));
+            }
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), inner);
+    }
+
+    fn draw_body(&mut self, f: &mut Frame<'_>, area: Rect) {
+        let step = self.current_step();
+        let (question, help) = self.question_for(step);
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(STEEL))
+            .title(Span::styled(
+                format!(" {question} "),
+                Style::default().fg(BONE).add_modifier(Modifier::BOLD),
+            ));
+
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+        self.hits.body = inner;
+        self.hits.list = Rect::default();
+        self.hits.option_heights.clear();
+
+        if let BodyMode::TextEdit { buffer, for_step } = &self.mode {
+            let hint = match for_step {
+                StepId::Effort | StepId::Model => {
+                    "type a value · blank = agent default · Enter keep · Esc cancel"
+                }
+                StepId::TenguIters => "type a positive integer · Enter keep · Esc cancel",
+                StepId::Image => "type an OCI image tag · Enter keep · Esc cancel",
+                _ => "type a value · Enter keep · Esc cancel",
+            };
+            let placeholder = match for_step {
+                StepId::Model => self.draft.model.as_deref().unwrap_or("(agent default)"),
+                StepId::Effort => self.draft.effort.as_deref().unwrap_or("(agent default)"),
+                StepId::Image => {
+                    if self.draft.sandbox_image.is_empty() {
+                        "koi-<repo>-sandbox"
+                    } else {
+                        self.draft.sandbox_image.as_str()
+                    }
+                }
+                StepId::TenguIters => "3",
+                _ => "",
+            };
+            let input_line = if buffer.is_empty() {
+                Line::from(vec![
+                    Span::styled("> ", Style::default().fg(ACCENT)),
+                    Span::styled(
+                        format!("{placeholder} "),
+                        Style::default().fg(MUTED).add_modifier(Modifier::ITALIC),
+                    ),
+                    Span::styled("█", Style::default().fg(ACCENT)),
+                ])
+            } else {
+                Line::from(vec![
+                    Span::styled("> ", Style::default().fg(ACCENT)),
+                    Span::styled(buffer.clone(), Style::default().fg(BONE)),
+                    Span::styled("█", Style::default().fg(ACCENT)),
+                ])
+            };
+            let lines = vec![
+                Line::from(Span::styled(
+                    "Type your own answer",
+                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(Span::styled(help, Style::default().fg(MUTED))),
+                Line::from(""),
+                input_line,
+                Line::from(""),
+                Line::from(Span::styled(hint, Style::default().fg(MUTED))),
+            ];
+            f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+            return;
+        }
+
+        if step == StepId::Confirm {
+            self.draw_confirm(f, inner, help);
+            return;
+        }
+
+        let mut lines: Vec<Line<'_>> = vec![
+            Line::from(Span::styled(help, Style::default().fg(MUTED))),
+            Line::from(""),
+        ];
+        if let ModelFetch::Failed(msg) = &self.model_fetch {
+            if step == StepId::Model {
+                lines.push(Line::from(Span::styled(
+                    msg.clone(),
+                    Style::default().fg(Color::Rgb(0xf9, 0xe2, 0xaf)),
+                )));
+                lines.push(Line::from(""));
+            }
+        }
+        if let Some(status) = &self.status {
+            lines.push(Line::from(Span::styled(
+                status.clone(),
+                Style::default().fg(Color::Rgb(0xf9, 0xe2, 0xaf)),
+            )));
+            lines.push(Line::from(""));
+        }
+
+        let opts = self.options_for(step);
+        let list_area = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(lines.len() as u16), Constraint::Min(3)])
+            .split(inner);
+
+        f.render_widget(Paragraph::new(lines), list_area[0]);
+
+        self.list_viewport_rows = list_area[1].height;
+        self.hits.list = list_area[1];
+        self.hits.option_heights = opts
+            .iter()
+            .map(|row| if row.detail.is_some() { 2 } else { 1 })
+            .collect();
+
+        let n = opts.len();
+        let items: Vec<ListItem<'_>> = opts
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let selected = i == self.option_idx;
+                let mark = if selected { "✔ " } else { "  " };
+                let title_style = if selected {
+                    Style::default()
+                        .bg(ACCENT)
+                        .fg(Color::Black)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(BONE)
+                };
+                let detail_style = if selected {
+                    Style::default().bg(ACCENT).fg(Color::Rgb(0x30, 0x28, 0x40))
+                } else {
+                    Style::default().fg(MUTED)
+                };
+                let mut text_lines = vec![Line::from(Span::styled(
+                    format!("{mark}{}. {}", i + 1, row.label),
+                    title_style,
+                ))];
+                if let Some(detail) = &row.detail {
+                    text_lines.push(Line::from(Span::styled(
+                        format!("     {detail}"),
+                        detail_style,
+                    )));
+                }
+                ListItem::new(text_lines)
+            })
+            .collect();
+
+        self.list_state.select(Some(self.option_idx));
+        let scroll_hint = if n > list_area[1].height as usize {
+            format!(" ↑↓ scroll · {}/{} ", self.option_idx + 1, n)
+        } else {
+            String::new()
+        };
+        let list = List::new(items)
+            .style(Style::default().bg(CANVAS))
+            .highlight_symbol(""); // we paint selection ourselves
+        f.render_stateful_widget(list, list_area[1], &mut self.list_state);
+
+        // Corner scroll position when the list overflows the viewport.
+        if !scroll_hint.is_empty() && list_area[1].height > 0 {
+            let hint_area = Rect {
+                x: list_area[1]
+                    .x
+                    .saturating_add(list_area[1].width.saturating_sub(scroll_hint.len() as u16)),
+                y: list_area[1]
+                    .y
+                    .saturating_add(list_area[1].height.saturating_sub(1)),
+                width: scroll_hint.len() as u16,
+                height: 1,
+            };
+            f.render_widget(
+                Paragraph::new(Span::styled(scroll_hint, Style::default().fg(MUTED))),
+                hint_area,
+            );
+        }
+    }
+
+    fn draw_confirm(&mut self, f: &mut Frame<'_>, area: Rect, help: &str) {
+        let r = &self.draft;
+        let mut lines = vec![
+            Line::from(Span::styled(help, Style::default().fg(MUTED))),
+            Line::from(""),
+        ];
+        match self.flow {
+            WizardFlow::Init => {
+                let model = r.model.clone().unwrap_or_else(|| "(agent default)".into());
+                let effort = r.effort.clone().unwrap_or_else(|| "(agent default)".into());
+                let tengu = format!("max_iters={}, judge={}", r.tengu_max_iters, r.tengu_judge);
+                lines.push(review_line("agent", &r.agent));
+                lines.push(review_line("model", &model));
+                lines.push(review_line("effort", &effort));
+                lines.push(review_line("permission", perm_kebab(r.permission)));
+                lines.push(review_line("tengu", &tengu));
+            }
+            WizardFlow::Setup => {
+                let sandbox = if r.sandbox_enabled {
+                    format!(
+                        "enabled ({}/{})",
+                        r.sandbox_backend.as_str(),
+                        r.sandbox_image
+                    )
+                } else {
+                    "disabled (host)".into()
+                };
+                lines.push(review_line("sandbox", &sandbox));
+                lines.push(review_line(
+                    "sensors",
+                    "scaffold folder + README (authoring: yokai skill / junji plan)",
+                ));
+                lines.push(review_line(
+                    "gitignore",
+                    "ensure the tool-droppings block at the repo root",
+                ));
+            }
+        }
+        if let Some(status) = &self.status {
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                status.clone(),
+                Style::default().fg(Color::Rgb(0xf9, 0xe2, 0xaf)),
+            )));
+        }
+
+        let max_scroll = lines.len().saturating_sub(area.height as usize) as u16;
+        if self.body_scroll > max_scroll {
+            self.body_scroll = max_scroll;
+        }
+        let scroll = self.body_scroll;
+        f.render_widget(
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .scroll((scroll, 0)),
+            area,
+        );
+    }
+
+    fn draw_footer(&self, f: &mut Frame<'_>, area: Rect) {
+        let text = if matches!(self.mode, BodyMode::TextEdit { .. }) {
+            " type to edit  ·  enter keep  ·  esc / click away cancel"
+        } else if self.current_step() == StepId::Confirm {
+            " ←→ / click tabs  ·  ↑↓ / wheel scroll  ·  enter / click write  ·  esc dismiss"
+        } else {
+            " click / ↑↓ select  ·  click again next  ·  wheel scroll  ·  esc dismiss"
+        };
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(text, Style::default().fg(MUTED)))),
+            area,
+        );
+    }
+}
+
+fn review_line(key: &str, value: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("  {key:<12}"), Style::default().fg(MUTED)),
+        Span::styled(value.to_string(), Style::default().fg(BONE)),
+    ])
+}
+
+enum ApplyResult {
+    /// Stay on this step (custom text, loading, validation error).
+    Stay,
+    /// Selection applied — move to the next step.
+    Advance,
+    Done,
+}

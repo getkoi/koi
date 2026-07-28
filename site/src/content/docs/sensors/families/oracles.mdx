@@ -1,0 +1,74 @@
+---
+title: "Oracle sensors"
+navLabel: Oracles
+description: "Differential and golden-file oracles for ports and rewrites — compare outputs, not agent opinion."
+section: sensors
+kind: reference
+order: 120
+---
+
+import RecipeCode from "../../../../components/RecipeCode.astro";
+
+Oracles check ports, migrations, and rewrites by comparing outputs. Run two implementations against each other, or run a command against a committed golden file. If the outputs differ, `diff` fails the sensor. They do not need network access. Commands come from environment variables or from thin wrappers you document in CONTEXT.
+
+## Prerequisites
+
+- Differential oracles need stable commands for the legacy and new paths (`KOI_ORACLE_LEGACY`, `KOI_ORACLE_NEW`).
+- Golden oracles need a committed golden file and the generator command (`KOI_ORACLE_CMD`, `KOI_ORACLE_GOLDEN`).
+- Update goldens as part of setup or in a human commit. Never add `--update` inside a sensor.
+
+## Suggested filename and order
+
+| File | Concern |
+| --- | --- |
+| `90-differential-oracle.sh` | Legacy vs new stdout match |
+| `91-golden-file-oracle.sh` | stdout matches golden file |
+
+Set env vars in the sensor file or export them before yokai runs (document the wiring in Verification bar prose).
+
+## Differential oracle (canonical)
+
+<RecipeCode path="oracles/differential-oracle.sh" />
+
+Example wiring, defined in CONTEXT so tracked files stay unchanged while the sensor runs:
+
+```bash
+export KOI_ORACLE_LEGACY='./bin/legacy-cli summarize fixtures/input.txt'
+export KOI_ORACLE_NEW='./target/debug/my-cli summarize fixtures/input.txt'
+bash .koi/sensors/90-differential-oracle.sh
+```
+
+## Golden file oracle (canonical)
+
+<RecipeCode path="oracles/golden-file-oracle.sh" />
+
+Example:
+
+```bash
+export KOI_ORACLE_CMD='./target/debug/cli render --format json tests/fixtures/a.toml'
+export KOI_ORACLE_GOLDEN='tests/golden/a.json'
+```
+
+Regenerate goldens only when the spec changes intentionally, as a human commit. Do not weaken the sensor to make it pass.
+
+## What exit 0 proves
+
+- Differential: the new implementation matches the legacy one on the fixture set (byte-identical stdout).
+- Golden: the current CLI output matches the committed oracle file.
+
+## Tuning
+
+- Normalize timestamps and locale in the command, for example with `TZ=UTC`, rather than ignoring diffs in the sensor.
+- Split large fixture sets into multiple oracle scripts so `failed_sensor` names are clearer.
+
+## Generated and ignored artifacts
+
+- mktemp files are ephemeral only.
+
+## Sandbox tool requirements
+
+Both implementations and build artifacts must be on PATH. No network is required.
+
+## Official links
+
+- [junji CONTEXT — differential oracle](https://github.com/getkoi/koi/blob/main/skills/junji/CONTEXT.md)

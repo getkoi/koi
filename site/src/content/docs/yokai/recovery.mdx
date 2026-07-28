@@ -1,0 +1,79 @@
+---
+title: Recovery
+navLabel: Recovery
+description: Repair and triage — bounded last looks before a halt becomes final.
+section: yokai
+kind: reference
+order: 50
+---
+
+A remediable post-phase miss gets one bounded, re-verified agent turn instead of an immediate halt ([amabie](/docs/harnesses/amabie)). yokai classifies the miss, amabie runs the recovery turn, and yokai re-checks the contract. Recovery does not relax the gate: only sensors and git declare done.
+
+Each event appends to `.koi/run/RECOVERY.md` and the ledger. Both files are in the working folder and are removed with `consolidate`.
+
+## Modes
+
+### Repair (default on)
+
+Repair runs when the gate is green, the phase is marked done, but the tree is still dirty (no commit, or contract-attributed dirty paths). Paths the supervisor's own gate run just dirtied do not count.
+
+It runs a scoped turn that commits a left-behind deliverable, or gitignores and untracks regenerable noise. It never discards product source.
+
+Set `recovery.repair: true` to enable repair (default). Set it to `false` to halt instead.
+
+### Triage (opt-in)
+
+Triage runs when tengu Build did not converge: the run halts before Seal with `.koi/run/FEEDBACK.md` present.
+
+It runs a read-only turn that reads `FEEDBACK.md`, diagnoses the miss, and either grants one more steered tengu run (diagnosis injected as a guide) or halts with a diagnosis. Triage never writes `FEEDBACK.md` and never declares done.
+
+Set `recovery.triage: false` to disable triage (default). Enable it explicitly to use triage.
+
+## Configuration
+
+In `.koi/run/config.yml`:
+
+```yaml
+recovery:
+  repair: true      # restore clean tree when gate is green (default)
+  triage: false     # one steered tengu re-run on non-convergence (opt-in)
+  model:            # opaque; omitted ⇒ reuse phase model
+  max_grants: 1     # hard cap on recovery turns per phase
+```
+
+Recovery is also bounded by run-wide `--max-cost` and `--max-tokens`. These are summed from the ledger and checked before the turn.
+
+## On-disk artifacts
+
+| File | Role |
+|------|------|
+| `.koi/run/FEEDBACK.md` | tengu scratch during Build; sole writer is tengu; removed on convergence before Seal |
+| `.koi/run/RECOVERY.md` | append-only recovery notes (repair/triage outcomes) |
+| `.koi/run/ledger.jsonl` | per-phase audit including recovery rows |
+
+## Standalone amabie (debug)
+
+yokai embeds amabie in-process during normal runs. For manual turns:
+
+```bash
+amabie run --mode repair --phase P3 --dirty path/to/file
+amabie run --mode triage --phase P3 --feedback .koi/run/FEEDBACK.md
+```
+
+Flags: `--repo`, `--agent`, `--model`, `--effort`. Triage requires `--feedback`.
+
+## Quick lookup
+
+| Situation | Default behavior |
+|-----------|------------------|
+| gate red | halt — no recovery |
+| gate green, dirty tree | **repair** turn, then re-verify |
+| tengu not converged | halt with `FEEDBACK.md`; **triage** if enabled |
+| repair disabled | halt on green-gate dirty tree |
+| triage exhausted / declined | halt; read `RECOVERY.md` |
+
+## Related
+
+- [Run](/docs/yokai/run): `--max-cost`, halt conditions
+- [Troubleshooting](/docs/yokai/troubleshooting): triage / repair symptom rows
+- [Harnesses: amabie](/docs/harnesses/amabie)

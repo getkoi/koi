@@ -1,0 +1,112 @@
+---
+title: Dockerfile.sandbox
+navLabel: Sandbox image
+description: "Repo-owned OCI image — bake the agent and gate tools; backend-specific USER and harness paths."
+section: sandbox
+kind: reference
+order: 30
+---
+
+`.koi/Dockerfile.sandbox` is the path for the coding agent CLI and gate tools in the sandbox VM
+([ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md),
+[ADR-0028](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0028-sandbox-dockerfile-scaffold.md)).
+The repository owns the OCI tag declared in `.koi/sandbox.yml`; koi does not publish a stock catalog.
+
+Optional `.koi/sandbox-setup.sh` is a once-per-sandbox escape hatch for extras the image does not cover,
+not how you install the agent.
+
+Overview: [Sandboxing](/docs/sandbox/overview). Example copy in repo:
+[`docs/examples/sandbox.Dockerfile`](https://github.com/getkoi/koi/blob/main/docs/examples/sandbox.Dockerfile).
+
+## Setup scaffold
+
+When `koi setup` enables sandbox, it write-if-absent scaffolds `.koi/Dockerfile.sandbox` for your chosen
+**agent** (`--agent`, recipe only) and backend
+([ADR-0032](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0032-koi-setup-owns-project-home.md)).
+Setup does not auto-build the image, overwrite a hand-maintained file, or scaffold `sandbox-setup.sh`.
+
+Suggested local tag: `koi-<repo-basename>-sandbox` (must match `image:` in `sandbox.yml`).
+
+Build commands printed by setup:
+
+| Backend | Build |
+|---------|-------|
+| **docker** | `docker build -f .koi/Dockerfile.sandbox -t <tag> .` (Docker daemon must be running) |
+| **apple** | `container build -f .koi/Dockerfile.sandbox -t <tag> .` (no Docker Desktop required) |
+
+After any rebuild or agent change, recreate the named sandbox to see the new layers inside the VM.
+
+## Backend-specific bases and USER
+
+Scaffolded `FROM` lines differ by backend:
+
+| Backend | Scaffold `FROM` | Final USER (scaffold) | Harness ELF install dir (launcher copies here) |
+|---------|-----------------|----------------------|--------------------------------------------------|
+| **docker** | `docker/sandbox-templates:shell-docker` | `agent` | `/home/agent/.local/bin` |
+| **apple** | `node:22-bookworm` (example stack base) | root (no final `USER` switch) | `/usr/local/bin` |
+
+The launcher copies host Linux `yokai` / `koi` into the backend’s install dir and `chmod +x` via
+`exec` as the image’s default USER. That user must be able to write the install directory.
+
+### Rules
+
+- `USER root` during `RUN` is fine on either backend. The constraint is the last `USER` (the default
+  for `sbx exec` / `container exec`).
+- **Apple:** leave the final USER `root`, or ensure `/usr/local/bin` is writable. A non-root final
+  USER commonly causes `chmod … /usr/local/bin/yokai: Operation not permitted`.
+- **Docker:** the sandbox template expects USER `agent` with a writable home layout.
+- **Bake the gate toolchain** the same way you bake the agent: compilers, runtimes, linters your
+  `.koi/sensors/*.sh` need must exist in the image, not only on the host.
+
+### Agent install blocks (scaffold)
+
+Setup scaffolds agent-aware `RUN` lines:
+
+| Agent | Scaffold intent |
+|-------|-----------------|
+| **opencode** | `npm install -g opencode-ai@latest` + `command -v opencode` |
+| **claude** | Ensure `node`, `npm`, `npx` on PATH (ACP adapter); optional `claude-code` install commented |
+| **cursor** | Scaffold fails build until you bake `cursor-agent` (no reliable headless Linux install) |
+
+Inner preflight runs `command -v` probes in-VM for the configured agent.
+
+## Minimal shape (reference)
+
+```dockerfile
+# .koi/Dockerfile.sandbox — edit freely; setup will not overwrite.
+#
+#   docker build -f .koi/Dockerfile.sandbox -t koi-myproj-sandbox .
+#   # ensure .koi/sandbox.yml: image: koi-myproj-sandbox
+# After rebuilding, recreate the named sandbox (sbx rm / container rm).
+
+FROM docker/sandbox-templates:shell-docker   # or a stack base for apple
+
+USER root
+RUN apt-get update -qq \
+ && apt-get install -y -qq curl ca-certificates git \
+ && rm -rf /var/lib/apt/lists/*
+
+# Bake ONE agent + gate tools here (setup scaffolds for your agent).
+
+USER agent          # docker backend scaffold
+WORKDIR /home/agent
+```
+
+Apple scaffold omits the final `USER agent` line and uses `WORKDIR /workspace`.
+
+## Doctor
+
+When sandbox is enabled, `koi doctor`:
+
+- ✓ if `.koi/Dockerfile.sandbox` exists
+- ⚠ if missing: suggests `koi setup` (sandbox on) or copying the repo example. You can still run
+  if `image:` already includes the agent CLI
+
+`koi doctor --probe` verifies the agent adapter is reachable inside the named sandbox, not merely
+that the Dockerfile exists on the host.
+
+## Related
+
+- [sandbox.yml](/docs/sandbox/sandbox-yml): point `image:` at your build tag
+- [Apple sandbox](/docs/sandbox/apple) · [Docker sandbox](/docs/sandbox/docker): build + first run
+- [Troubleshooting](/docs/sandbox/troubleshooting): `opencode not found`, chmod errors

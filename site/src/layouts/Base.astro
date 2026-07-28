@@ -1,0 +1,92 @@
+---
+import { ClientRouter } from "astro:transitions";
+import { SITE_ORIGIN } from "../lib/site";
+import "../styles/global.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+  /** Open Graph image path (defaults to the koi social card). */
+  ogImage?: string;
+}
+
+const {
+  title = "koi — drive long projects across disposable context windows",
+  description = "koi is the framework for driving long, multi-session engineering projects — junji (method), yokai (driver), tengu (harness). The filesystem is durable memory; the context window is a disposable cache.",
+  ogImage = "/yoru-koi.png",
+} = Astro.props;
+
+const canonicalPath =
+  Astro.url.pathname.length > 1 ? Astro.url.pathname.replace(/\/$/, "") : "/";
+const canonicalUrl = `${SITE_ORIGIN}${canonicalPath}`;
+const absoluteOgImage = ogImage.startsWith("http") ? ogImage : `${SITE_ORIGIN}${ogImage}`;
+
+/** Two koi in a loop — koi product mark favicon. */
+const faviconSvg =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231a1b26'/%3E%3Crect x='5' y='3' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='7' y='4' width='2' height='1' fill='%23cba6f7'/%3E%3Crect x='9' y='5' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='10' y='7' width='1' height='2' fill='%23cba6f7'/%3E%3Crect x='9' y='9' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='7' y='11' width='2' height='1' fill='%23cba6f7'/%3E%3Crect x='5' y='11' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='3' y='9' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='2' y='7' width='1' height='2' fill='%23cba6f7'/%3E%3Crect x='3' y='5' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='5' y='4' width='2' height='1' fill='%23e78284'/%3E%3Crect x='9' y='10' width='2' height='1' fill='%23e78284'/%3E%3C/svg%3E";
+---
+
+<!doctype html>
+<html lang="en" data-theme="yoru" transition:animate="none">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#1a1b26" />
+
+    <script is:inline>
+      (function () {
+        try {
+          var key = "koi-theme";
+          var hours = ["yoru", "yoi", "asa", "hiru"];
+          var colors = { yoru: "#1a1b26", yoi: "#24273a", asa: "#303446", hiru: "#eff1f5" };
+          var stored = localStorage.getItem(key);
+          var theme =
+            hours.indexOf(stored) >= 0
+              ? stored
+              : window.matchMedia("(prefers-color-scheme: light)").matches
+                ? "hiru"
+                : "yoru";
+          document.documentElement.dataset.theme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", colors[theme] || colors.yoru);
+          if (
+            !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+            !CSS.supports("animation-timeline: view()")
+          ) {
+            document.documentElement.dataset.motion = "fallback";
+          }
+        } catch (e) {
+          document.documentElement.dataset.theme = "yoru";
+        }
+      })();
+    </script>
+
+    <title>{title}</title>
+    <link rel="canonical" href={canonicalUrl} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={absoluteOgImage} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={absoluteOgImage} />
+
+    <link rel="icon" href={faviconSvg} />
+
+    <link
+      rel="preload"
+      href="/fonts/Geist-Latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <ClientRouter />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <slot />
+  </body>
+</html>

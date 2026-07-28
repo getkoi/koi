@@ -1,0 +1,31 @@
+# Verb: `next` — run one phase end to end
+
+The core per-phase protocol. **One phase per execution — never start the next one.** A human types "do the
+next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, and recovery:
+`references/autonomous-driver.md`.
+
+1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/WORKLOG.md` (status + Carry-forward), and
+   `.koi/run/HOW-WE-WORK.md`. Pick the first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask the
+   human — do not proceed** (unless this run pre-authorized gated phases — e.g. bare `yokai` states so in
+   the prompt; `yokai --guarded` restores the halt).
+2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice.
+   Bar: faithful to current behavior **and** idiomatic, clean, lint-passing. (Distinct from the optional
+   `research` verb — that writes cited notes under `.koi/run/researches/` for plan/grill.)
+3. **Write the phase plan.** Create `.koi/run/phases/phase-NN-<slug>.md` from
+   `templates/phase-plan.template.md`. Fill "Goal & scope" with an explicit **Explicitly out** list — that
+   list stops scope creep. Never write under repo-root `phases/`.
+4. **Implement.** On the project's fixed branch (from `.koi/run/CONTEXT.md › Standing overrides`), scoped
+   strictly to this phase. Resist adjacent improvements — record them as follow-ups in the phase plan.
+5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (runnable form of
+   `.koi/run/CONTEXT.md › Verification bar`; keep the two in sync). Every command exits 0, including the
+   differential/correctness oracle. **Never weaken a gate to pass** — fix the root cause or halt.
+6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move any decision or discovered
+   fact later phases depend on into **"Carry-forward decisions"**. Trim the finished phase; keep the next
+   one detailed. Add an **Outcome** section to the phase plan. Update `Next action` (`/junji next` while
+   `⬜` phases remain, else `/junji consolidate`). _If a driver is running unattended, make carry-forward
+   and Outcome fatter and self-contained — they are the only memory the next window inherits._
+7. **Commit.** Conventional commit, honoring Standing overrides (e.g. "commit locally, never push").
+   Open/update the phase PR if that's the project's flow. Before staging: put regenerable noise (deps,
+   build outs, test/tool caches) in `.gitignore` and do not commit it as part of the phase deliverable.
+
+Report: the phase completed, the gate result, and the one-line summary now in `.koi/run/WORKLOG.md`.

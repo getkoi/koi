@@ -1,0 +1,116 @@
+---
+title: junji
+navLabel: junji
+description: "The junji method — seven verbs, on-disk memory, phases, sensors, and the gate."
+section: junji
+kind: hub
+order: 10
+---
+
+## What junji is
+
+**junji** (順次) is the **method**: a project-agnostic coding-agent skill that runs a long, decomposable effort from an on-disk working folder. It is only markdown and discipline. Everything project-specific lives under `.koi/`, not in the skill.
+
+> The filesystem holds durable memory. The context window is only a disposable cache.
+
+Install the skill:
+
+```bash
+npx skills add getkoi/koi
+```
+
+Invoke it with `/junji` and an optional verb. Say "do the next task" when the worklog points at `next`.
+
+**junji is not yokai.** The method skill plans one phase and executes it through `next` in a single agent session. The **yokai driver** loops phases unattended and verifies the **contract** after each one. Both read the same `.koi/run/` files.
+
+## When to use junji
+
+Use junji when:
+
+- The work spans many sessions or context windows
+- Each slice should be **independently verifiable** with an objective **gate**
+- You want plans, decisions, and position to survive `/compact` or a fresh process
+
+Use it for ports, migrations, large refactors, or greenfield builds. It works best when you have a clear correctness oracle: differential, golden output, or tests that exit 0.
+
+## The pipeline
+
+```
+koi setup ──► koi init ──► /junji begin ──► plan ──► refine ──► next ↺ ──► consolidate
+                                    │              ▲
+                                    │              └── grill      (any time)
+                                    └── research*                 (optional, any time)
+```
+
+| Stage | Verb | Writes code? | Advances Next action? |
+|-------|------|:------------:|:---------------------:|
+| Setup CLI (once per repo) | `koi setup` | no | — |
+| Setup CLI (per effort) | `koi init` | no | — |
+| Scaffold + survey | `begin` | no | → `plan` |
+| Primary-source notes | `research` | no | no |
+| Strategy + bar | `plan` | no | → `refine` |
+| Sharpen plan | `grill` | no | no |
+| Phase list | `refine` | no | → `next` |
+| One phase end-to-end | `next` | **yes** | → `next` or `consolidate` |
+| Deliverable + remove run/ | `consolidate` | no | (done) |
+
+Only `next` writes product code. Everything before it is markdown, so changes are cheap.
+
+Check **Next action:** at the top of `.koi/run/WORKLOG.md` to see where you are.
+
+## Memory model
+
+```
+.koi/                         project home (survives consolidate)
+  sensors/*.sh                  one atomic check each; aggregate = gate
+  sandbox.yml                   optional VM isolation
+  run/                          working folder (deleted on consolidate)
+    PLAN.md                     strategy — why and rationale
+    CONTEXT.md                  contract — locked facts, verification bar, overrides
+    HOW-WE-WORK.md              per-phase protocol (verbatim from begin; never edited)
+    WORKLOG.md                  phase list + status + carry-forward
+    phases/phase-NN-*.md        per-phase plans + Outcome on completion
+    researches/                 optional cited notes from research verb
+```
+
+Use `CONTEXT.md` for execution and `PLAN.md` for rationale. A `next` window reads `CONTEXT.md` and does not need `PLAN.md`.
+
+Status markers in the worklog: `⬜ pending · 🟡 in progress · ✅ done (compacted) · 🔒 gated`.
+
+## Gate, sensor, phase, contract
+
+| Term | Meaning |
+|------|---------|
+| **Sensor** | One script `.koi/sensors/<name>.sh` — single concern, `exit 0` ⇒ pass |
+| **Gate** | Aggregate verdict: green iff every sensor passes (filename order, fail-fast). Not a file on disk |
+| **Phase** | One coherent, independently-verifiable unit in the worklog — what `refine` produces and `next` runs |
+| **Contract** (driver) | After a phase: worklog `✅`, new commit, gate green, clean tree — verified by yokai, never self-report |
+
+Never weaken a sensor to make the gate pass. Flag irreversible steps with `🔒 gated`. Bare `yokai` pre-authorizes them. `yokai --guarded` halts instead.
+
+## Disposable windows
+
+```
+  ┌─ window A ─┐    ┌─ window B ─┐    ┌─ window C ─┐
+  │  phase 0   │    │  phase 1   │    │  phase 2   │
+  └─────┬──────┘    └─────┬──────┘    └─────┬──────┘
+        │ read/write      │                 │
+        ▼                 ▼                 ▼
+  ╔═══════════════════════════════════════════════╗
+  ║  .koi/run/  +  .koi/sensors/             ║
+  ╚═══════════════════════════════════════════════╝
+```
+
+An autonomous driver spawns a fresh agent per phase. Rehydration means re-reading the folder. See [yokai run](/docs/yokai/run) and [Harnesses overview](/docs/harnesses/overview).
+
+## Where to go next
+
+| Doc | Use when |
+|-----|----------|
+| [Guide](/docs/junji/guide) | Walking the seven verbs step by step |
+| [Skills](/docs/junji/skills) | Installing junji vs yokai skill; who writes sensors |
+| [Quickstart](/docs/start-here/quickstart) | First install and `yokai` |
+| [Sensors](/docs/sensors) | Gate aggregation, fail-fast, attribution |
+| [yokai](/docs/yokai) | Unattended phase loop and contract check |
+
+The skill spec is [skills/junji/SKILL.md](https://github.com/getkoi/koi/blob/main/skills/junji/SKILL.md). The glossary is [skills/junji/CONTEXT.md](https://github.com/getkoi/koi/blob/main/skills/junji/CONTEXT.md).

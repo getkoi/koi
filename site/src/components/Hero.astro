@@ -1,0 +1,208 @@
+---
+import Sakura from "./Sakura.astro";
+import sentinelSvg from "../../public/yoru-sentinel.svg?raw";
+
+const sentinelMarkup = sentinelSvg
+  .replace(/\srole="img"/, "")
+  .replace(/\saria-label="[^"]*"/, "")
+  .replace("<svg ", '<svg class="sentinel-art" aria-hidden="true" ');
+---
+
+<section class="hero" id="top">
+  <Sakura layer="back" count={12} />
+  <div class="wrap">
+    <div
+      class="scene"
+      role="img"
+      aria-label="The Sentinel — junji's armored samurai, rendered in pixel art, staring out with glowing eyes — the guardian that weighs every phase."
+    >
+      <Fragment set:html={sentinelMarkup} />
+      <span class="eyes" aria-hidden="true"></span>
+    </div>
+
+    <p class="eyebrow dither-surface dither-alert">
+      for ports · migrations · big refactors · greenfield builds
+    </p>
+
+    <div class="wordmark" aria-hidden="true">
+      <span class="pixel jp">junji</span>
+    </div>
+
+    <h1 class="thesis">Drive a huge project across <em>throwaway</em> sessions.</h1>
+
+    <p class="lede">
+      <strong>junji</strong> turns a long, scary effort into a list of small,
+      independently-verifiable phases — and keeps every decision on disk, so each phase can run in a
+      brand-new, forgetful session and still get it right. The product umbrella is
+      <strong>koi</strong>; the driver is <strong>yokai</strong>.
+    </p>
+
+    <div class="cta">
+      <a class="btn btn-accent" href="#install">Install koi</a>
+      <a class="btn" href="#idea">See how it works</a>
+    </div>
+
+    <p class="principle">
+      The filesystem is the <strong>durable memory</strong>. The context window is a
+      <strong>disposable cache</strong>.
+    </p>
+  </div>
+  <Sakura layer="front" count={4} />
+</section>
+
+<style>
+  .hero {
+    position: relative;
+    overflow: hidden;
+    padding-top: clamp(24px, 4vw, 44px);
+    padding-bottom: clamp(48px, 8vw, 88px);
+    text-align: center;
+  }
+  .hero .wrap {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* --- the sentinel, floating (no frame) --- */
+  .scene {
+    position: relative;
+    width: clamp(200px, 38vw, 300px);
+    aspect-ratio: 1;
+    margin-bottom: clamp(22px, 3vw, 30px);
+    /* soft heat pool so the guardian reads while floating */
+    background: radial-gradient(
+      circle at 50% 46%,
+      rgba(var(--accent-rgb), 0.12),
+      rgba(var(--accent-rgb), 0.04) 40%,
+      transparent 66%
+    );
+  }
+  .scene :global(.sentinel-art) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  /* accent bloom over the eyes — follows the active hour */
+  .eyes {
+    position: absolute;
+    top: 48.5%;
+    left: 50%;
+    width: 48%;
+    height: 16%;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(
+      ellipse at center,
+      color-mix(in srgb, var(--accent-core) 72%, transparent),
+      color-mix(in srgb, var(--accent) 42%, transparent) 40%,
+      transparent 72%
+    );
+    mix-blend-mode: screen;
+    filter: blur(2.5px);
+    animation: flicker 4.2s var(--ease-out) infinite;
+    pointer-events: none;
+  }
+  :global([data-theme="hiru"]) .eyes {
+    mix-blend-mode: normal;
+    opacity: 0.9;
+  }
+  @keyframes flicker {
+    0%,
+    100% {
+      opacity: 0.72;
+    }
+    43% {
+      opacity: 1;
+    }
+    47% {
+      opacity: 0.55;
+    }
+    52% {
+      opacity: 0.95;
+    }
+    70% {
+      opacity: 0.8;
+    }
+  }
+
+  /* --- type --- */
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    padding: 6px 14px;
+    border-radius: 999px;
+    margin: 0 0 26px;
+  }
+
+  .wordmark {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0.35em;
+    margin-bottom: 18px;
+    line-height: 1;
+  }
+  .wordmark .jp {
+    font-size: clamp(3.2rem, 11vw, 6rem);
+    color: var(--bone);
+    text-shadow: 0 0 40px rgba(var(--accent-rgb), 0.18);
+  }
+  .wordmark .kanji {
+    font-size: clamp(1.6rem, 5vw, 2.6rem);
+    color: var(--accent);
+  }
+
+  .thesis {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-size: clamp(1.65rem, 3.6vw, 2.5rem);
+    line-height: 1.12;
+    letter-spacing: 0;
+    max-width: 16ch;
+    margin: 0 0 20px;
+    -webkit-font-smoothing: none;
+    font-smooth: never;
+  }
+  .thesis em {
+    font-style: normal;
+    color: var(--accent);
+  }
+
+  .lede {
+    color: var(--fog);
+    font-size: clamp(1rem, 1.6vw, 1.15rem);
+    max-width: 56ch;
+    margin: 0 0 32px;
+  }
+
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+  }
+
+  .principle {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.7;
+    color: var(--fog);
+    max-width: 52ch;
+    margin: clamp(32px, 5vw, 46px) auto 0;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+  }
+  .principle strong {
+    color: var(--bone);
+    font-weight: 500;
+  }
+</style>

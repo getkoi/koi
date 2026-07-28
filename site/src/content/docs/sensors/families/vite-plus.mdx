@@ -1,0 +1,93 @@
+---
+title: "Vite+ sensors"
+navLabel: Vite+
+description: "vp check, vp test, vp build, and coverage — unified toolchain gates without separate ESLint/Prettier/tsc scripts."
+section: sensors
+kind: reference
+order: 50
+---
+
+import RecipeCode from "../../../../components/RecipeCode.astro";
+
+[Vite+](https://viteplus.dev/) wraps format, lint, type-check, test, and build into **`vp`**. Sensors call only **`vp`** subcommands, not `vp install`, `vp check --fix`, or config rewrites at run time.
+
+## Prerequisites
+
+- `vp` on PATH (global or devDependency) from sandbox image setup.
+- A single `vite.config.ts` with `check`, `test`, and `coverage` blocks, configured during project setup.
+- Pin or alias Vitest as shown in the [Vite+ migration docs](https://github.com/voidzero-dev/vite_plus) so `vp test` uses one Vitest copy.
+
+## Suggested filename / order
+
+| File | Concern |
+| --- | --- |
+| `10-vp-check.sh` | Format + lint + types |
+| `40-vp-test.sh` | Tests (non-watch default) |
+| `45-vp-test-coverage.sh` | Tests + coverage gate |
+| `50-vp-build.sh` | Production build |
+
+## vp check
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/10-vp-check.sh
+set -euo pipefail
+
+command -v vp >/dev/null 2>&1 || { echo "vp not on PATH" >&2; exit 1; }
+vp check
+```
+
+## vp test
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/40-vp-test.sh
+set -euo pipefail
+
+command -v vp >/dev/null 2>&1 || { echo "vp not on PATH" >&2; exit 1; }
+vp test
+```
+
+(`vp test` does not watch by default. Use `vp test watch` only for local dev, not in sensors.)
+
+## vp test + coverage (canonical)
+
+Set thresholds in **`vite.config.ts`** under `test.coverage.thresholds` using Vitest's usual semantics. The sensor just runs the gate.
+
+<RecipeCode path="vite-plus/vp-test-coverage.sh" />
+
+## vp build
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/50-vp-build.sh
+set -euo pipefail
+
+command -v vp >/dev/null 2>&1 || { echo "vp not on PATH" >&2; exit 1; }
+vp build
+```
+
+## What exit 0 proves
+
+- **check:** Formatting, Oxlint rules, and type-checks pass with no auto-fix.
+- **test / coverage:** Vitest suite is green; config enforces coverage thresholds.
+- **build:** Production bundle succeeds.
+
+## Tuning
+
+- Keep thresholds in `vite.config.ts` and ratchet them there, not by weakening sensors.
+- Split `check` from `test` so lint failures name `10-vp-check.sh`.
+
+## Generated / ignored artifacts
+
+- `dist/`, `coverage/`, `.vite/` are gitignored. Sensors may create them.
+
+## Sandbox tool requirements
+
+`vp`, plus the Node version managed by `vp env` if you use it. Install during image build, not in sensors.
+
+## Official links
+
+- [Vite+ home](https://viteplus.dev/)
+- [vp test](https://viteplus.dev/guide/test)
+- [Vite+ GitHub](https://github.com/voidzero-dev/vite_plus)

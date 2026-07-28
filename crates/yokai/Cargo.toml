@@ -1,0 +1,34 @@
+[package]
+name = "yokai"
+version = "0.1.0"
+edition = "2021"
+description = "Thin supervisor that runs a junji project's phases through a coding agent (over ACP), verifying each on disk."
+license = "MIT"
+
+[lib]
+name = "yokai"
+path = "src/lib.rs"
+
+[[bin]]
+name = "yokai"
+path = "src/main.rs"
+
+[dependencies]
+tori = { path = "../tori" }
+tengu = { path = "../tengu" }
+amabie = { path = "../amabie" }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+anyhow = "1"
+tempfile = "3"
+clap = { version = "4", features = ["derive", "env"] }
+ratatui = "0.30"
+tachyonfx = "0.25" # shader-like effects for the TUI (ADR-0008); tracks ratatui 0.30
+terminal-colorsaurus = "1" # OSC 10/11 terminal light/dark detect (ADR-0023)
+syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+
+[dev-dependencies]
+tempfile = "3"
+async-trait = "0.1"

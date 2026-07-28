@@ -1,0 +1,76 @@
+---
+---
+
+<footer>
+  <div class="wrap">
+    <div class="top">
+      <a class="brand" href="/">
+        <span class="name">koi</span>
+      </a>
+      <nav class="links" aria-label="Footer">
+        <a href="/junji#install">install</a>
+        <a href="/docs/junji/guide">guide</a>
+        <a href="/docs/start-here">start here</a>
+        <a href="https://github.com/getkoi/koi">GitHub ↗</a>
+      </nav>
+    </div>
+    <p class="fine">
+      <strong>koi</strong> ships a method and composable runtimes: <strong>junji</strong> keeps the
+      project contract on disk, <strong>yokai</strong> drives it, and <strong>tengu</strong>
+      orchestrates Plan → Build loop → Seal. The separately exported yokai helper skill wires the
+      <code>.koi/sensors/</code> verification bar.
+    </p>
+  </div>
+</footer>
+
+<style>
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 44px 0 72px;
+    margin-top: 20px;
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 20px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 9px;
+    text-decoration: none;
+  }
+  .brand .name {
+    font-weight: 700;
+    font-size: 1.1rem;
+    letter-spacing: -0.03em;
+    color: var(--bone);
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 24px;
+  }
+  .links a {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    color: var(--bone);
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
+  .links a:hover {
+    color: var(--accent);
+  }
+  .fine {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--bone);
+    max-width: 60ch;
+  }
+  .fine code {
+    color: var(--bone);
+  }
+</style>

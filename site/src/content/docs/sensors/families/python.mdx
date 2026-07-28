@@ -1,0 +1,84 @@
+---
+title: "Python sensors"
+navLabel: Python
+description: "ruff, mypy, pytest, and pytest-cov --cov-fail-under — virtualenv and deps from setup only."
+section: sensors
+kind: reference
+order: 70
+---
+
+import RecipeCode from "../../../../components/RecipeCode.astro";
+
+Python sensors assume an activated venv (or system install) with tools already present. Never `pip install` inside a sensor.
+
+## Prerequisites
+
+- Virtualenv or container with `ruff`, `mypy`, `pytest`, `pytest-cov` installed during setup.
+- `pyproject.toml` / `ruff.toml` / `mypy.ini` committed; test layout stable.
+
+## Suggested filename / order
+
+| File | Concern |
+| --- | --- |
+| `10-ruff-check.sh` | Lint (no fix) |
+| `20-mypy.sh` | Static types |
+| `30-pytest.sh` | Tests |
+| `40-pytest-cov-fail-under.sh` | Tests + coverage floor |
+
+## ruff / mypy / pytest
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/10-ruff-check.sh
+set -euo pipefail
+
+ruff check .
+```
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/20-mypy.sh
+set -euo pipefail
+
+mypy .
+```
+
+```bash
+#!/usr/bin/env bash
+# .koi/sensors/30-pytest.sh
+set -euo pipefail
+
+pytest
+```
+
+Use `ruff check` only. Do not run `ruff check --fix` or `ruff format` unless formatting is a separate concern with check-only flags.
+
+## Coverage floor (canonical)
+
+<RecipeCode path="python/pytest-cov-fail-under.sh" />
+
+## What exit 0 proves
+
+- **ruff:** No lint violations.
+- **mypy:** Type-check clean at configured strictness.
+- **pytest:** Tests pass.
+- **40:** Tests pass **and** line coverage ≥ `PYTEST_COV_FAIL_UNDER` (default 80).
+
+## Tuning
+
+- Set `PYTEST_COV_SOURCE` to package root (e.g. `src/myapp`).
+- Adjust `PYTEST_COV_FAIL_UNDER` via env for ratcheting.
+
+## Generated / ignored artifacts
+
+- `.pytest_cache/`, `.coverage`, and `htmlcov/` belong in `.gitignore`.
+
+## Sandbox tool requirements
+
+Python 3.x, venv with dev tools baked into image.
+
+## Official links
+
+- [Ruff](https://docs.astral.sh/ruff/)
+- [mypy](https://mypy.readthedocs.io/)
+- [pytest-cov](https://pytest-cov.readthedocs.io/)

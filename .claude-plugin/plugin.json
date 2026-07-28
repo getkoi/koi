@@ -1,0 +1,7 @@
+{
+  "name": "getkoi-koi",
+  "skills": [
+    "./skills/junji",
+    "./skills/yokai"
+  ]
+}

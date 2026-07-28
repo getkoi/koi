@@ -1,0 +1,76 @@
+---
+title: Drive with yokai
+navLabel: Overview
+description: What the yokai driver is, when to use it, and where to go next.
+section: yokai
+kind: hub
+order: 10
+---
+
+yokai is the fail-fast driver. It is a Rust supervisor that reads the junji working folder (`.koi/run/`), runs phases one at a time through a coding agent, verifies each against an objective gate, and shows the run in a terminal UI. It does not plan work. That is [junji](/docs/junji/guide). It does not own turn prompts. [tengu](/docs/harnesses/tengu) and [amabie](/docs/harnesses/amabie) do.
+
+koi is the setup CLI (`setup`, `init`, `doctor`). yokai is the runner. Install both with `./install.sh` from the koi checkout.
+
+## What it does
+
+Every phase runs tengu as Plan → Build → Seal. After each phase the driver checks the contract on disk: the phase is marked `✅`, there is a new commit, the gate is green, and the tree is clean. It never trusts the agent's self-report. The driver halts fail-fast for a red gate, stall, gated phase under `--guarded`, cost ceiling, or completion.
+
+Durable infrastructure lives in project home `.koi/` (`sensors/`, `sandbox.yml`). Volatile junji and driver state lives in working folder `.koi/run/` (`WORKLOG.md`, `config.yml`, `ledger.jsonl`, …). `consolidate` removes only `run/`.
+
+## yokai driver vs yokai skill
+
+| | **yokai driver** (binary) | **yokai skill** (coding agent) |
+|---|---------------------------|--------------------------------|
+| Runs phases | yes — unattended supervisor | no — not a junji verb |
+| Owns | config, ledger, TUI, contract checks | atomic `.koi/sensors/*.sh`, sandbox image recipe |
+| Invoke | `yokai` from repo root | in your agent when wiring the verification bar |
+
+Use the skill to survey the repo and propose sensors. Use the driver to execute phases. See [sensors](/docs/sensors) and [wire your bar](/docs/sensors/how-to/wire-your-bar).
+
+## When to use it
+
+- You have or will scaffold a junji working folder and a machine-runnable gate under `.koi/sensors/`.
+- You want unattended phase execution with objective verification, not chat-driven one-offs.
+- You are ready to log the agent in (Claude, Cursor, or OpenCode). There is no separate "driver login."
+
+Fastest first green run: [quickstart](/docs/start-here/quickstart).
+
+## Prerequisites (summary)
+
+| Tool | Why |
+|------|-----|
+| Rust (cargo) | builds `koi` + `yokai` |
+| Node.js 18+ | Claude ACP adapter only (`npx @agentclientprotocol/claude-agent-acp`) |
+| git | driver proves each phase committed |
+| an agent | `claude` (default), `cursor`, or `opencode` |
+
+`koi doctor` checks these. `koi doctor --probe` confirms auth with a tiny live turn.
+
+> Connector: native ACP only (`claude`, `cursor`, `opencode`). codex/gemini and `--policy-file` are not supported.
+
+## Typical flow
+
+```bash
+./install.sh
+koi setup                  # once per repo → .koi/sensors/ + .koi/sandbox.yml
+koi init                   # per effort → .koi/run/config.yml
+# in your coding agent:
+/junji begin                 # → .koi/run/ skeleton (skill, not yokai)
+koi doctor --probe         # from repo root
+yokai                        # or yokai --once for a single phase
+```
+
+## Where to go next
+
+| Goal | Doc |
+|------|-----|
+| Install, setup, init, doctor, agent login | [Setup](/docs/yokai/setup) |
+| Flags, sandboxes, permissions, ledger | [Run](/docs/yokai/run) |
+| Cockpit keys, themes, views | [TUI](/docs/yokai/tui) |
+| Repair + triage | [Recovery](/docs/yokai/recovery) |
+| Greenfield Node / Rust, brownfield | [how-tos](/docs/yokai/how-to/greenfield-node) |
+| Symptom → fix | [Troubleshooting](/docs/yokai/troubleshooting) |
+| Method verbs | [junji guide](/docs/junji/guide) |
+| Gate scripts | [sensors](/docs/sensors) |
+| VM isolation | [sandbox](/docs/sandbox/overview) |
+| tengu / amabie internals | [harnesses](/docs/harnesses/overview) |

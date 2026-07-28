@@ -1,0 +1,104 @@
+# Verb: `grill` — grilling method (SSOT)
+
+Junji's relentless interview for sharpening a plan **and** building the project's domain model as it goes.
+Self-contained — no external skill required. Invoked two ways, same method:
+
+- **Inside `plan`** (step 3) — harden the freshly-reasoned approach before decisions are locked.
+- **As the `grill` verb** — a standalone pass any time the plan feels soft, scope is fuzzy, or terminology
+  is drifting.
+
+**When run as the `grill` verb:** requires `.koi/run/PLAN.md` — if missing, say so and stop. Does **not**
+move the `Next action` pointer; it sharpens whatever stage you're already in.
+
+The "with-docs" half is the point: grilling **writes to disk as it goes** — glossary into
+`CONTEXT.md › Language`, rationale into `PLAN.md › Key decisions`, binding fact into
+`CONTEXT.md › Locked decisions`. Nothing settled stays only in the conversation.
+
+## Before the interview
+
+If `.koi/run/researches/` exists, **read every research note** first. Treat cited primary-source findings
+as factual context — don't re-litigate them without cause. Missing folder is fine (skip; no error).
+
+## The interview — frontier rounds
+
+Map the work as a **design tree**: every decision branches into the decisions that hang off it.
+
+Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled —
+the questions you can ask *now* without guessing at answers you haven't heard yet.
+
+1. **Ask the whole frontier in one round.** Number each question and give your **recommended answer** (and
+   why). Then wait for the user's answers before the next round.
+2. **Recompute.** Each round of answers reshapes the tree — settled decisions push the frontier outward and
+   unblock questions that depended on them. A question whose answer depends on another still open in *this*
+   round belongs to a *later* round, not this one.
+3. **Facts vs decisions.** Finding *facts* is your job, never the user's. If the codebase (or a quick local
+   lookup) can answer it, read it — don't ask. When a frontier item needs durable primary-source dig (API
+   docs, external specs), follow **`verbs/research.md`** for that gap (write a note under
+   `.koi/run/researches/`) — **don't block the rest of the round**: only questions downstream of that
+   exploration wait; ask the other frontier questions now. The *decisions* are the user's — put each to them
+   and wait.
+4. **Done when empty.** The session is done when the frontier is empty: every branch visited, nothing left
+   silently assumed. Do **not** act on the plan until the user confirms you have reached a shared
+   understanding.
+
+Output: **locked decisions** plus a sharpened glossary.
+
+## Build the domain model as you go
+
+Treat the codebase as the source of truth for what words mean.
+
+- **Challenge against the glossary.** When a term clashes with `CONTEXT.md › Language`, call it out.
+- **Sharpen fuzzy language.** When a word is vague or overloaded, propose the precise canonical term.
+- **Stress-test with scenarios.** Concrete edge cases that force precision about concept boundaries.
+- **Cross-reference with the code.** When the user states how something works, check the code agrees; on
+  contradiction, surface it.
+
+## Crystallize on disk — don't batch
+
+The moment something settles, write it where it belongs.
+
+- **A term resolves →** `CONTEXT.md › Language` — `**Term**:` / definition / `_Avoid_:` aliases. Terms are
+  the glossary; choices are locked decisions — keep the sections apart.
+- **A decision settles →** rationale (and rejected alternatives) into `PLAN.md › Key decisions`, terse
+  binding form into `CONTEXT.md › Locked decisions`. PLAN wins for the *why*, CONTEXT for execution — edit
+  both together.
+- **A goal gets reframed →** directive into `CONTEXT.md › Standing overrides`.
+- **The verification bar changes →** edit `.koi/sensors/*.sh` and `CONTEXT.md › Verification bar` in the same
+  breath — one bar in two forms, never drift.
+
+`CONTEXT.md › Language` is a glossary and nothing else — no implementation detail, not a spec or scratchpad.
+
+## ADR-worthy decisions — record richly, not separately
+
+A decision is **ADR-worthy** when all three hold:
+
+1. **Hard to reverse** — changing your mind later costs real work.
+2. **Surprising without context** — a future reader will ask why this way.
+3. **The result of a real trade-off** — genuine alternatives, picked for reasons.
+
+When all three hold, give a **full `PLAN.md › Key decisions` entry** — alternatives, trade-off, reason —
+not just the terse CONTEXT fact. junji keeps **no `docs/adr/` inside `.koi/`**: PLAN is the decision
+record during the project; `consolidate` may render these as ADRs in the host repo's format if that's the
+Deliverable spec model. If any of the three is missing, a Locked-decisions line is enough.
+
+## Worked example (junji's own vocabulary)
+
+> Round 1 frontier might include: "Is the connector's unit a **phase** or a **turn**?" Recommended: turn —
+> one prompt→stop exchange; a phase runs as one or more turns.
+
+That resolved into two glossary entries, written to `CONTEXT.md › Language` on the spot:
+
+```
+**Turn**:
+One prompt→stop exchange with an agent — the connector's unit of work. A phase runs as one or more turns;
+the connector knows turns, not phases.
+_Avoid_: phase, request, run
+
+**Phase**:
+Junji's unit of work — one coherent, independently-verifiable slice. Runs as one or more turns.
+_Avoid_: turn, step, task
+```
+
+The *decision* that followed — rename in the connector so junji vocabulary stops leaking into the agnostic
+port — went to `PLAN.md › Key decisions` with rationale, and its fact-form to
+`CONTEXT.md › Locked decisions`.

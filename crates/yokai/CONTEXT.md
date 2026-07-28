@@ -1,0 +1,326 @@
+# yokai — context
+
+Domain glossary for the **yokai driver** — the supervisor application that runs a junji project
+unattended: it reads the on-disk working folder, runs phases one at a time through a coding agent,
+verifies each against an objective gate, and surfaces the whole run in a terminal UI. It is a *thin*
+orchestrator — all engineering intelligence lives in the agent and the working folder, never in the
+driver.
+
+> **Multi-context repo.** [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md) is the entry point — it lists every
+> context and how they relate. This file is the **driver** context. The **method's** own vocabulary (verbs,
+> working folder, phases as the agent runs them) lives in
+> [`skills/junji/CONTEXT.md`](../../skills/junji/CONTEXT.md) (fuller reference:
+> [`skills/junji/SKILL.md`](../../skills/junji/SKILL.md) and its templates); the implementation
+> harnesses have their own glossaries under [`crates/tengu/`](../tengu/CONTEXT.md) and
+> [`crates/amabie/`](../amabie/CONTEXT.md).
+
+## Language
+
+**Driver**:
+The whole application — TUI, supervisor, and connectors together.
+_Avoid_: tool, runner
+
+**The Kitsune**:
+yokai's mark — a three-quarter kitsune mask in pixel art (TUI intro splash, cockpit header glyph,
+`/yokai` page). Pale face and blood-lacquer markings from the shared theme tokens; eyes stay
+outline (no sakura accent glow). Distinct from **The Sentinel** (**junji**'s mark on `/junji` and in the method guide).
+_Avoid_: fox logo, yokai logo, mascot (when meaning this figure), Sentinel
+
+**Supervisor**:
+The control loop that picks the next phase, runs it, verifies the contract, and decides continue / halt /
+complete. The driver's brain; carries no knowledge of *what* the code should be.
+_Avoid_: orchestrator, controller, manager
+
+**Connector**:
+A swappable component — the agent-facing port — that runs one turn against an agent and streams progress
+back. There is one, the native ACP client (it speaks ACP directly); the port stays open for others. What a
+connector *talks to* is an ACP adapter (below), which is not the connector itself. Lives in the
+`tori` crate (ADR-0005), shared by the supervisor, tengu, and amabie.
+_Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserved for the ACP shim, below)
+
+**Turn**:
+One prompt→stop exchange with an agent — the connector's unit of work (`TurnRequest` → `TurnSummary`). A
+junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005). Each turn opens
+its own **session** (below).
+_Avoid_: phase (junji's unit, above a turn), request, run.
+
+**Session**:
+The ACP session a turn runs in — opened by `session/new`, identified by a `session_id`. In this driver a
+session is **1:1 with a turn**: every turn opens a fresh session and none are resumed, so a phase
+spawns one session per act and per Build iteration (coder + judge). The **session log** (`sessions.jsonl`) and the TUI's sessions view key off it; the run
+ledger stays per-phase (ADR-0009). The cockpit **agent stream** is separate — live, bounded, not the session log (ADR-0025).
+_Avoid_: turn (the unit of work the session hosts — 1:1 here, but a distinct concept), run
+
+**Agent stream**:
+The live attributed lines in the cockpit body (agent prose, thoughts, tools, banners) for the *current*
+phase. A monitor with bounded retention — wiped on each new phase, byte-budgeted within it — not an
+archive; durable turn history is the **session log** on disk (ADR-0025).
+_Avoid_: session log, log, scrollback, transcript, history
+
+**Phase rail**:
+The Cockpit-only strip under the context gauge that shows where the live phase is on the flattened
+path `plan → coder → sensors → judge → seal → gate`. Build iterations replay the middle three
+stations in place; recovery leaves the rail muted (ADR-0037).
+_Avoid_: step map, progress bar, act banner (those live in the agent stream)
+
+**ACP adapter**:
+The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
+program the connector launches (Claude Code needs one); sometimes built into the agent itself (Cursor CLI and
+OpenCode serve ACP natively). Whether an agent's adapter is external is what decides if that agent drags in
+its own runtime.
+_Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
+
+**Agent**:
+The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini, OpenCode.
+_Avoid_: model, harness, LLM, assistant, bot
+
+**Model**:
+The specific LLM an Agent runs for a phase — e.g. opus or sonnet inside Claude Code, or one of
+Cursor's models. A separate axis from the Agent: one Agent can run different Models. The driver
+treats a model as an opaque, agent-supplied identifier — it never enumerates or interprets them.
+_Avoid_: agent, harness, LLM
+
+**Effort**:
+The Claude-shaped alias for ACP `ThoughtLevel` — still accepted as `effort:` /
+`--effort` for back-compat. Merged into **session options** as `ThoughtLevel` when
+that key is absent. If the agent exposes no ThoughtLevel selector, the connector
+skips with a notice rather than pre-turn-halting (Cursor often has none).
+_Avoid_: reasoning (one of several session options), temperature, max-tokens
+
+**Session option**:
+An opaque ACP session-config override keyed by category name, option id, or
+display name (e.g. `ThoughtLevel`, `Mode`, `reasoning`, `fast`). Discovered from
+the agent at `session/new` / `list_session_options`; applied before the prompt.
+Boolean values are the strings `true` / `false`. Stored in `config.yml` as
+`session_options`.
+_Avoid_: effort (the ThoughtLevel alias only), model (separate axis)
+
+**Phase**:
+One independently-verifiable unit of work from the worklog — the unit the supervisor runs and the human
+reasons about.
+_Avoid_: task, step, job, ticket
+
+**Gated phase**:
+A phase flagged 🔒 that must not auto-run — destructive, irreversible, or needing a human decision. Bare
+`yokai` pre-authorizes gated phases (the unattended default). `yokai --guarded` restores the halt-before-
+gated behavior — a non-interactive stop, like a red gate — when the human wants a safer run.
+_Avoid_: blocked, locked, paused
+
+**Gate**:
+The verification bar — the commands that must all exit 0 for a phase to count as done (language checks +
+the correctness oracle + repo gates).
+_Avoid_: tests, checks, CI, build
+
+**Implementation harness**:
+A runtime that delegates work to coding-agent Turns through tori. Yokai uses two:
+**tengu** (bounded self-correction loop with a Verdict) and **amabie** (recovery:
+repair + triage).
+_Avoid_: method (junji is the method), agent, driver, yokai, flow.
+
+**Act**:
+A sub-unit of a phase under tengu: **Plan** / **Build** / **Seal**. An act sits
+between a **phase** and a **turn**: Plan and Seal are one turn each; Build is many
+(one per tengu **iteration**).
+_Avoid_: step, stage, phase, iteration (a tengu unit, one level below an act), flow.
+
+**Turn prompt**:
+Markdown-shaped agent instruction text owned by a harness crate (`crates/*/prompts/`).
+Yokai does not embed turn-prompt strings; it calls harness builders when composing a Turn.
+_Avoid_: skill, subagent, system prompt.
+
+**Contract**:
+The on-disk invariant the supervisor checks after a phase: the phase is marked ✅, a new commit exists, and
+the gate is green. Verification trusts the contract, never the agent's self-report. Seal's WORKLOG ✅ is
+provisional until the gate is green — on gate red the supervisor un-marks the phase (ADR-0036) so a
+relaunch retries instead of skipping.
+_Avoid_: result, assertion
+
+**Working folder**:
+The `.koi/run/` directory the junji framework maintains for one effort — git-committed volatile
+memory the driver reads and verifies against (one junji project per repo). `consolidate` materializes
+the deliverable into the repo's native `specs/`/`docs/adr/` home and removes only `run/` (framework
+ADR-0004). Sibling durable files live in the **project home**.
+_Avoid_: project home, workspace, project dir
+
+**Project home**:
+The `.koi/` directory at the repo root — durable repo infrastructure (`sensors/`, `sandbox.yml`,
+optional `sandbox-setup.sh`) that survives consolidate. The working folder is `.koi/run/` under it.
+_Avoid_: working folder (say project home for the durable root)
+
+**Sensor** (project-home script):
+One atomic `*.sh` under `.koi/sensors/` — exit 0 ⇒ pass. The driver runs them in filename order,
+fail-fast; the aggregate verdict is the **gate**.
+_Avoid_: gate.sh, check, CI step
+
+**Gate** (aggregate verdict):
+Green iff every discovered sensor passed. Not a single on-disk script.
+_Avoid_: gated phase, sensor (one script)
+
+**Config file**:
+The driver's per-run settings inside the working folder: `config.yml` (agent, model, effort,
+session options, timeouts, permission, recovery) and `tengu.yml` (the safe tengu tuning: max_iters, judge, judge_model, guides).
+Written by `koi init`, read by `yokai`/`koi doctor`. Driver-owned: the skill never reads them, and
+`consolidate` removes them with the rest of `run/`. Per-run choices (`--once`, `--headless`, `--guarded`,
+`--host`) stay launch flags.
+_Avoid_: settings, rc-file, preferences, sandbox config (that is `sandbox.yml`)
+
+**Sandbox config**:
+Durable isolation declaration at `.koi/sandbox.yml` in the project home (ADR-0027): `enabled`,
+`backend`, required `image` when enabled, optional `name` / apple `memory`/`cpus`. Written by
+`koi setup` (ADR-0032); repo-owned; survives consolidate. Distinct from the volatile **config file**.
+_Avoid_: config file, sandbox block in config.yml
+
+**Sandbox mode**:
+When `sandbox.yml` has `enabled: true`, bare `yokai` runs the supervisor **inside** a Linux VM sandbox
+(co-located with the agent) rather than on the host (ADR-0024, ADR-0027). Direct workspace
+mount. Which engine runs the VM is the **sandbox backend**. Distinct from the **Connector** (ACP port)
+and the **Agent** (coding tool) — the sandbox is where both run.
+_Avoid_: container mode, docker mode, isolation (say sandbox mode)
+
+**Sandbox backend**:
+Which host engine the **sandbox launcher** uses: `docker` (Docker Sandboxes via `sbx`) or `apple`
+(Apple Container via `container`). Declared as `backend` in the sandbox config; default `docker`. A
+launcher concern — not a second product mode.
+_Avoid_: provider, runtime, engine (when meaning this choice), sandbox mode
+
+**Sandbox launcher**:
+The host-side thin path of `yokai` that, under sandbox mode, ensures the named sandbox from the
+repo-declared **image**, copies Linux harness binaries in, runs the optional setup script once, and
+execs the inner supervisor (`YOKAI_SANDBOX_INNER=1`). Does not provision agents — the **Sandbox
+Dockerfile** (or an equivalent repo-built image) owns those (ADR-0027, ADR-0028). Escape hatch:
+`yokai --host`.
+_Avoid_: wrapper, proxy, outer yokai (say sandbox launcher)
+
+**Sandbox name**:
+The sandbox instance id the launcher passes to the backend (`sbx --name` / `container --name`).
+Optional `name` in the sandbox config; default `yokai-<repo-basename>`. Distinct from OCI image tags.
+_Avoid_: container id, image, sandbox id (say sandbox name)
+
+**Sandbox Dockerfile**:
+Durable project-home recipe at `.koi/Dockerfile.sandbox` that builds the OCI image declared in
+`sandbox.yml` — baking the **Agent** and gate tools in. Primary provision path (ADR-0028);
+`koi setup` scaffolds it write-if-absent when sandbox is enabled (ADR-0032). Survives consolidate.
+_Avoid_: kit, framework image, sandbox setup script (that is the optional escape hatch)
+
+**Sandbox setup script**:
+Optional project escape hatch at `.koi/sandbox-setup.sh` for in-VM setup the image does not cover.
+Not the primary way to install the agent — prefer the **Sandbox Dockerfile**. The launcher runs it
+once per sandbox after create (ADR-0027, ADR-0028).
+_Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
+
+**Worklog**:
+The living `WORKLOG.md` inside the working folder: the ordered phase list with status markers and
+carry-forward decisions. The supervisor's source of truth for "what's next".
+_Avoid_: backlog, todo, log
+
+**Run ledger**:
+The append-only audit record the driver writes, one line per phase run (phase id, agent, model, session id,
+tokens, cost, gate result) — so a human can audit an unattended run afterward. Its per-turn counterpart is
+the **session log** (`sessions.jsonl`, one line per turn/session — ADR-0009); the ledger stays one line per
+phase.
+_Avoid_: log, history, session log (its finer-grained per-turn sibling, not the ledger)
+
+**Progress event**:
+A single normalized update streamed from a connector during a turn — the agent's message text, its reasoning
+(a **thought**), a tool call, a file edit, a context-window **usage** update (tokens-in-context vs. the
+model's window size), or the model's **declared** context window (its size read from the model's config
+metadata at session open, for agents that stream no live usage) — mapped from the agent's raw output so the
+TUI stays agent-agnostic. Message text and thoughts stream as raw chunks a consumer coalesces into the
+**agent stream**; the window updates are side-band telemetry that drive the context gauge and never enter
+that line stream. Channels and coalesced pending buffers are **bounded** (tori's `ProgressEmitter`): under
+backpressure, text coalesces within a cap and notices may drop — the ACP handler never blocks on a full
+queue (ADR-0025).
+_Avoid_: message, notification, token
+
+**Stall**:
+A phase that two consecutive fresh runs both fail to advance. A stall halts the supervisor (the liveness
+guard) instead of respawning forever.
+_Avoid_: hang, deadlock, retry-loop
+
+**Recovery**:
+The supervisor's intelligent *last look* before a halt becomes final. Yokai classifies the miss and
+dispatches to **Amabie**, which runs the recovery Turn; yokai then re-verifies the **contract** on disk.
+Two modes, split by gate state: **repair** (gate green — restore a clean tree) and **triage**
+(tengu non-converged — read-only adjudication that may grant one more tengu run). Conservative by default;
+bounded by a **count cap** and optional **cost ceiling**; never declares "done" — only the gate does.
+_Avoid_: fix-agent (triage fixes nothing), retry (blind; recovery is targeted), self-heal, repair (one of its
+two modes, not the whole concept), amabie-as-driver.
+
+**Repair**:
+Green-gate bookkeeping that restores a clean tree: commit a left-behind **deliverable**, or
+gitignore + `git rm --cached` **regenerable noise**. Not a code fix; success is ledgered as **resolved**.
+Contract dirtiness excludes paths the supervisor's own gate run just dirtied (ADR-0022).
+_Avoid_: fix, patch, commit-only (too narrow), discard (out of bounds).
+
+**Theme**:
+The TUI's complete colour palette — one of four Japanese day-cycle hours: **yoru** (夜, deep night,
+default), **yoi** (宵, evening), **asa** (朝, morning), or **hiru** (昼, day) — each carrying its
+own background so the cockpit stays legible on any terminal. The initial hour follows `--theme` /
+`YOKAI_THEME`, else a best-effort terminal light/dark query (dark → yoru, light → hiru), else yoru
+(ADR-0023). The `[t]` key (and mouse Theme chip) cycles the theme registry, cross-fading the whole
+palette smoothly to the next one. A presentation concern only: switching a theme never changes what
+the supervisor does (ADR-0004, ADR-0008).
+_Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the theme itself);
+dark/light as theme names (say yoru / yoi / asa / hiru)
+
+**Deliverable**:
+The commit range (`head_before`→`head_after`) that proved a phase run moved HEAD — what the
+TUI's Deliverable view reads (ADR-0019). Distinct from the live `FileEdit` stream (paths only,
+during a turn) and from the contract's `commit_made` boolean (whether HEAD moved, not what it
+left).
+_Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliverable)
+
+## Flagged ambiguities
+
+- **"Gate" vs "gated" vs "sensor"** — the **gate** is the aggregate verification-bar verdict (all sensors
+  exit 0). A **sensor** is one `.koi/sensors/*.sh` script. A **gated phase** is one flagged 🔒 for human
+  approval. A gated phase must *also* pass the gate; the checks are unrelated. Never write "gate" to mean
+  "gated phase" or a single sensor file.
+- **"Driver"** — the application, not a connector. The driver *contains* connectors. A connector is never a driver.
+- **"Agent" vs "Model" vs "Implementation harness"** — three orthogonal concepts. The **agent** is the tool
+  that does
+  the work (Claude Code, Cursor, OpenCode); the **model** is the *LLM that tool runs* (opus, sonnet). One agent can
+  run different models; an **implementation harness** decides how many Turns to use and what feedback
+  structure surrounds them. Switching one never implies switching either of the others.
+- **"Step"** — not a domain term, though it's natural to reach for ("which step is it on?"). The named
+  sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, tengu **iterations**. The
+  cockpit **phase rail** shows flattened *stations* (plan/coder/sensors/judge/seal/gate) for live
+  watching — UI chrome, not a fourth domain unit. Say which one; never "step".
+- **"Turn" vs "Session"** — 1:1 in this driver, but distinct concepts. A **turn** is the unit of *work* (one
+  prompt→stop exchange); a **session** is the ACP *container* it runs in (its `session_id`). Because every
+  turn opens a fresh session, a phase fans out into many sessions — exactly what the `[w]` sessions view
+  shows, grouped under their phase (ADR-0009). Say "turn" for the work, "session" for the ACP identity the
+  view and logs record. The `[w]` key cycles three body views: Cockpit → Sessions → Deliverable
+  (ADR-0019).
+- **"Agent stream" vs "session log"** — the **agent stream** is the ephemeral cockpit pane (current phase,
+  bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
+  scrollback (ADR-0025).
+- **"Deliverable" vs live edits** — a **deliverable** is the post-verify commit range on disk; live
+  `FileEdit` progress events are path-only breadcrumbs during a turn, not a deliverable.
+- **"Recovery" vs "Stall"** — a **stall** is a *blind* liveness re-run when a phase makes no progress across
+  two fresh runs; **recovery** is a *targeted* intervention on a *classified* contract violation. Recovery's
+  *repair* mode pre-empts the stall for a green-gate phase that only failed bookkeeping; the stall still owns
+  the no-progress case. Never call a recovery a retry.
+- **"Recovery" vs "tengu loop"** — recovery's *triage* mode sits *above* a loop: it decides whether to grant
+  another bounded run; it is not an **iteration** within one. *Repair* is outside tengu entirely —
+  post-gate-green bookkeeping.
+- **"Recovery" vs "Judge"** — the **judge** vetoes within a single Build **iteration**'s diff; **triage**
+  adjudicates the whole halted loop's outcome, after Build. Both are conservative-only: neither can grant
+  "done".
+- **"Dirty tree" vs gate side-effects** — the clean-tree contract only counts paths that were already dirty
+  *before* the supervisor ran the gate. Files the gate itself rewrote are not a bookkeeping miss and must
+  not trigger repair.
+
+## Example dialogue
+
+**Dev:** The supervisor picked phase 7 but it's gated — what happens?
+**Expert:** Bare `yokai` pre-authorizes gated phases and runs phase 7 like any other. If you launched with
+`--guarded`, it halts instead — a non-interactive stop so a human can decide. There's no per-phase prompt;
+`--guarded` is the safer mode when you want that halt.
+**Dev:** And once the agent says it's finished?
+**Expert:** Doesn't matter what the agent says. The supervisor checks the contract — phase marked ✅, a new
+commit, gate green. If the gate's red, the phase isn't done: Seal's ✅ is provisional, and the supervisor
+un-marks the worklog so a relaunch retries that phase (ADR-0036). The Seal commit stays on disk.
+**Dev:** Where do I see why it stopped?
+**Expert:** The run ledger — one line per run with the gate result and cost. The tool calls scrolling by
+live were progress events; the ledger is the durable record.

@@ -1,0 +1,85 @@
+---
+title: yokai TUI
+navLabel: TUI
+description: Cockpit layout, keyboard and mouse controls, themes, and views.
+section: yokai
+kind: reference
+order: 40
+---
+
+The default interface is a **read-only cockpit**: it monitors the supervisor, but it does not pace
+phases. Launch with bare `yokai`; use `--headless` or a non-TTY stdout for plain text.
+
+**Font:** use a crisp monospace font, such as SF Mono on macOS. The TUI draws into the cell grid and
+cannot load fonts.
+
+## Layout
+
+| Region | Content |
+|--------|---------|
+| Header | agent · model, cumulative cost + tokens, theme chip |
+| Left | phase list + recent runs from ledger (outcome · cost) |
+| Gauge strip | live context-window occupancy (green → amber → red) |
+| Body | current **view** (below) |
+| Right (Cockpit) | **agent stream**: prose, tools, act banners (`Plan` / `Build` / `Seal`, iteration) |
+
+**Agent stream** is ephemeral and bounded per phase. Durable per-turn history is
+`sessions.jsonl` and the **Sessions** view.
+
+### Context gauge
+
+Updates live when the agent emits ACP `usage_update` (Claude does). Otherwise it shows the declared
+window size with an agent-specific note, for example when cursor sends no live usage. OpenCode reports
+usage at **turn end** only, so during a long phase the strip may read `usage at turn end`.
+
+Header `Σ` and ledger remain authoritative for cost.
+
+## Views (`w` / View chip)
+
+`w` cycles **Cockpit → Sessions → Deliverable** (round-robin). Mouse: click **View**.
+
+| View | Shows |
+|------|-------|
+| **Cockpit** | phases + attributed agent stream (default) |
+| **Sessions** | every session a phase spawned (Plan, each Build coder/judge iter, Seal), with per-session context bar |
+| **Deliverable** | proving commit range for a ledger row: file tree + highlighted patch |
+
+**Deliverable view keys** (when focused): `↑`/`↓` tree or patch scroll, `Tab` toggle tree/patch,
+`←`/`→` patch horizontal scroll, `Enter` open file patch, `Esc` back to tree focus.
+
+## Themes (`t` / Theme chip)
+
+Four pastel **hours** (ADR-0023): **yoru** (night) → **yoi** → **asa** → **hiru** (day).
+
+The initial hour comes from `--theme` or `YOKAI_THEME`. Otherwise yokai detects the terminal's
+light/dark mode: dark uses yoru, light uses hiru. If detection fails, it falls back to yoru. Press
+`t` or click the Theme chip to cross-fade the whole frame.
+
+## Controls
+
+Mouse clicks on **Theme** and **View** chips are primary; keys are secondary hints.
+
+| Key | Action |
+|-----|--------|
+| any key (splash) | skip intro to cockpit |
+| `w` | cycle view (Cockpit / Sessions / Deliverable) |
+| `t` | cycle theme hour |
+| `x` | abort the in-flight phase: kills the agent and halts the run for inspection |
+| `q` / `Esc` | quit confirm (then `y` confirm, `n` cancel) |
+| `↑` / `↓` | scroll agent stream (Cockpit/Sessions) or deliverable tree/patch |
+| `PgUp` / `PgDn` | page scroll |
+
+Quit kills the in-flight agent run.
+
+## Headless mode
+
+`yokai --headless` prints supervisor events as plain lines: phase start, acts, iterations,
+sensor/judge results, streamed agent text, verification summary. Exit code `2` on halt.
+
+Implied automatically when stdout is not a terminal.
+
+## Related
+
+- [Run](/docs/yokai/run): launch flags
+- [Harnesses](/docs/harnesses/overview): what Plan / Build / Seal mean in the stream
+- [Reference: driver glossary](/docs/reference/glossaries): session vs turn vs agent stream

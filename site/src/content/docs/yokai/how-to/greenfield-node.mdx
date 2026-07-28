@@ -1,0 +1,122 @@
+---
+title: Greenfield Node (host-first)
+navLabel: Greenfield Node
+description: New Node repo → koi setup with sandbox off → koi init → gate → begin → yokai.
+section: yokai
+kind: how-to
+order: 60
+---
+
+Set up koi on a new Node git repo and run yokai on the host with the sandbox off. For isolation later, see [sandbox](/docs/sandbox/overview).
+
+> **Agent:** this walkthrough uses opencode. For claude or cursor, choose that agent in `koi init` and use its login ([Setup](/docs/yokai/setup)).
+
+## Prerequisites
+
+- git, Node.js 18+, npm
+- OpenCode CLI on PATH (`npm install -g opencode-ai@latest`)
+- `koi` + `yokai` installed ([Setup](/docs/yokai/setup))
+- junji skill in your coding agent
+
+## Outcome
+
+You get a host-first project with a green gate, a junji working folder, and one successful `yokai --once` or full run.
+
+## Steps
+
+### 1. Empty repo and package
+
+```bash
+mkdir my-node-app && cd my-node-app
+git init
+npm init -y
+# e.g. "test": "node -e \"process.exit(0)\""
+git add -A && git commit -m "chore: empty node package"
+```
+
+### 2. Log the agent in
+
+```bash
+opencode
+# /connect — configure a provider, then exit
+```
+
+### 3. Run `koi setup` and `koi init` with sandbox off
+
+Run once per repo to create the durable project home (the sensors folder and the sandbox declaration):
+
+```bash
+koi setup
+```
+
+| Prompt | Choice |
+|--------|--------|
+| Sandbox | **No** |
+
+Then write the volatile driver config:
+
+```bash
+koi init
+```
+
+| Prompt | Choice |
+|--------|--------|
+| Agent | `opencode` |
+| Tengu max iters | `3` (default) |
+
+`setup` writes `.koi/sensors/` (README pointer) and `.koi/sandbox.yml` (`enabled: false`). `setup` does not create `Dockerfile.sandbox` when sandbox is off. `init` writes `.koi/run/config.yml`.
+
+### 4. Sensors
+
+`/junji plan` scaffolds `.koi/sensors/` when the folder is empty. Set a minimal bar now:
+
+```bash
+mkdir -p .koi/sensors
+cat > .koi/sensors/npm-test.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+npm test
+EOF
+bash .koi/sensors/npm-test.sh
+```
+
+Or invoke the yokai skill in your agent to propose atomics. See [wire your bar](/docs/sensors/how-to/wire-your-bar).
+
+### 5. Begin the junji effort
+
+```text
+/junji begin
+```
+
+`/junji begin` scaffolds `.koi/run/` (CONTEXT, WORKLOG, and so on). Run `plan` and `refine` before expecting useful `next` phases. See [junji guide](/docs/junji/guide).
+
+### 6. Doctor, then yokai
+
+```bash
+koi doctor --probe
+yokai --once
+# or: yokai
+```
+
+The working folder is `.koi/run`; the repo is `.`.
+
+## Verify
+
+- `koi doctor --probe` → `✓ ready`
+- `bash .koi/sensors/npm-test.sh` → exit 0
+- first phase: ledger line with `gate_passed: true` (if phase completes)
+
+## Common failures
+
+| Symptom | Fix |
+|---------|-----|
+| doctor fails on agent | install `opencode`; `/connect` on host |
+| every phase gate red | run each sensor by hand; fix `npm test` |
+| not a git repo | `git init` + commit |
+| sandbox later | re-run `koi setup` with sandbox Yes, or [sandbox](/docs/sandbox/overview) |
+
+## Next
+
+- [Existing project](/docs/yokai/how-to/existing-project): brownfield adoption
+- [Run](/docs/yokai/run): `--guarded`, `--headless`
+- [junji guide](/docs/junji/guide)

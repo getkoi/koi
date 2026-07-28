@@ -1,0 +1,593 @@
+//! `koi init` — an interactive **config wizard** that sets up how the driver runs
+//! one effort (ADR-0007 / ADR-0004 / ADR-0030 / ADR-0032).
+//!
+//! It writes the driver's **volatile** per-effort config under `.koi/run/` —
+//! `config.yml` and `tengu.yml` — plus a `CONTEXT.md` stub that points the reader
+//! at `/junji begin`. It does **not** lay the markdown skeleton: that stays the
+//! skill's `begin` verb (sourced from the skill's `templates/`), which also surveys
+//! the repo. Durable project-home files (`.koi/sensors/`, `sandbox.yml`,
+//! `Dockerfile.sandbox`) are owned by `koi setup` (ADR-0032); `init` only ensures
+//! the shared `.gitignore` block as a safety net.
+//!
+//! Interaction: a TTY with no `--yes` gets the ratatui step-strip wizard (ADR-0030);
+//! flags pre-seed the wizard, while `--yes` or no TTY (CI) writes the resolved
+//! values without prompting (ADR-0004 — never hang unattended). Re-running loads
+//! the existing config as the wizard's defaults (reconfigure); the skeleton
+//! (`WORKLOG.md`, a filled `CONTEXT.md`) is never touched.
+
+use anyhow::{Context, Result};
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
+use yokai::config::{self, project_home_of, sandbox_config_path, PermissionChoice, SandboxBackend};
+use yokai::sensors::SENSORS_DIR_NAME;
+
+/// What `init` was asked for: where to write, and any pre-supplied values (flags).
+/// `None` fields fall back to the existing config, then to built-in defaults.
+pub struct InitOptions {
+    pub working_folder: PathBuf,
+    pub repo: PathBuf,
+    /// Skip the wizard; write the resolved values silently (CI / scripting).
+    pub yes: bool,
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub permission: Option<PermissionChoice>,
+    pub tengu_max_iters: Option<u32>,
+}
+
+/// The fully-resolved settings the wizard confirms and writes.
+#[derive(Debug, Clone)]
+pub(crate) struct Resolved {
+    pub(crate) agent: String,
+    pub(crate) model: Option<String>,
+    pub(crate) effort: Option<String>,
+    /// Opaque ACP session-config overrides (Cursor reasoning/fast, Mode, …).
+    pub(crate) session_options: std::collections::BTreeMap<String, String>,
+    pub(crate) permission: PermissionChoice,
+    pub(crate) tengu_max_iters: u32,
+    pub(crate) tengu_judge: bool,
+    pub(crate) sandbox_enabled: bool,
+    pub(crate) sandbox_backend: SandboxBackend,
+    /// Repo-owned OCI image — required when [`Self::sandbox_enabled`].
+    pub(crate) sandbox_image: String,
+}
+
+/// One row in the model picker — displays as the agent's label (with its context window),
+/// and carries the opaque id to write (`None` = "(agent default)", leave it unset).
+pub(crate) struct ModelChoice {
+    pub(crate) label: String,
+    pub(crate) id: Option<String>,
+}
+
+impl std::fmt::Display for ModelChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.label)
+    }
+}
+
+/// Compact token count for the picker label: `200k`, `1M`, `1.5M`.
+fn human_tokens(n: u64) -> String {
+    if n >= 1_000_000 && n.is_multiple_of(1_000_000) {
+        format!("{}M", n / 1_000_000)
+    } else if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{}k", n / 1_000)
+    } else {
+        n.to_string()
+    }
+}
+
+/// Build the model picker from the agent's menu: a leading "(agent default)" (unset) then
+/// each model, labelled with its context window and a "(current)" tag for the agent's
+/// default. The second value is the cursor's start index — the configured model if it's
+/// still offered, else "(agent default)". Pure, so it's unit-tested without a live agent.
+pub(crate) fn build_model_choices(
+    menu: &tori::ModelMenu,
+    want: Option<&str>,
+) -> (Vec<ModelChoice>, usize) {
+    let mut choices = vec![ModelChoice {
+        label: "(agent default)".to_string(),
+        id: None,
+    }];
+    for m in &menu.models {
+        let win = m
+            .context_window
+            .map(|w| format!("  ·  {} ctx", human_tokens(w)))
+            .unwrap_or_default();
+        let current = if menu.current.as_deref() == Some(m.id.as_str()) {
+            "  (current)"
+        } else {
+            ""
+        };
+        choices.push(ModelChoice {
+            label: format!("{}{}{}", m.name, win, current),
+            id: Some(m.id.clone()),
+        });
+    }
+    let start = want
+        .and_then(|w| choices.iter().position(|c| c.id.as_deref() == Some(w)))
+        .unwrap_or(0);
+    (choices, start)
+}
+
+/// The placeholder written to `.koi/run/CONTEXT.md`. Its only jobs are to exist
+/// (marking the folder initialized) and to point a reader at `/junji begin`, which
+/// replaces it with the real skeleton.
+pub const CONTEXT_STUB: &str = r#"# junji — not scaffolded yet
+
+This folder was created by `koi init`, which wrote the driver's per-effort run
+prefs under `.koi/run/` (`config.yml`, `tengu.yml`). The durable project home
+(`.koi/sensors/`, `sandbox.yml`) is scaffolded separately by `koi setup`.
+The junji *working files* have **not** been written yet — this `CONTEXT.md` is a
+placeholder.
+
+## Next step
+
+Open this repo in Claude Code and run:
+
+    /junji begin
+
+`begin` replaces this stub with the real `CONTEXT.md` skeleton, lays down
+`HOW-WE-WORK.md`, `WORKLOG.md`, and `phases/`, and surveys the repo to pre-fill the
+observable parts of `CONTEXT.md` (orientation, file map, toolchain). After that:
+
+- `/junji plan` — turn your RFC/ADR/PRD/idea into `PLAN.md` (reason + grill), and
+  pin the verification bar.
+- `/junji refine` — break the plan into an ordered phase list.
+- `/junji next` — run one phase end to end (repeat until done).
+- `/junji consolidate` — collapse everything into one repo-native spec.
+
+Full pipeline: `begin → plan → refine → next ↺ → consolidate`.
+"#;
+
+/// Run the wizard (or the non-interactive path) and write the config.
+pub async fn run(opts: InitOptions) -> Result<()> {
+    let working_folder = opts.working_folder.clone();
+    let project_home = project_home_of(&working_folder);
+
+    // Existing config becomes the defaults, so a re-run is a reconfigure rather than
+    // a reset.
+    let proj = config::load_project(&working_folder).unwrap_or_default();
+    let tengu = config::load_tengu(&working_folder).unwrap_or_default();
+    let defaults = Resolved {
+        agent: opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
+        model: opts.model.or(proj.model),
+        effort: opts.effort.or(proj.effort),
+        session_options: proj.session_options.unwrap_or_default(),
+        permission: opts
+            .permission
+            .or(proj.permission)
+            .unwrap_or(PermissionChoice::ApproveAll),
+        tengu_max_iters: opts.tengu_max_iters.or(tengu.max_iters).unwrap_or(3),
+        tengu_judge: tengu.judge.unwrap_or(true),
+        // Inert for init — sandbox is `koi setup`'s concern (ADR-0032); the shared
+        // wizard draft carries the fields but init never writes them.
+        sandbox_enabled: false,
+        sandbox_backend: SandboxBackend::default(),
+        sandbox_image: String::new(),
+    };
+
+    let interactive =
+        !opts.yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+
+    let resolved = if interactive {
+        match crate::wizard::run_init(&defaults, &opts.repo).await? {
+            Some(r) => r,
+            None => {
+                println!("\n… init cancelled — nothing written.");
+                return Ok(());
+            }
+        }
+    } else {
+        defaults
+    };
+
+    write_config(&working_folder, &resolved)?;
+    write_context_stub_if_absent(&working_folder)?;
+    // Safety net for init-only repos: same idempotent block `koi setup` owns.
+    let wrote_gitignore = crate::setup::ensure_gitignore(&opts.repo)?;
+
+    report(&working_folder);
+    if wrote_gitignore {
+        println!(
+            "  wrote {} (ignore coding-agent / tool droppings)",
+            opts.repo.join(".gitignore").display()
+        );
+    }
+    if !sandbox_config_path(&project_home).is_file()
+        && !project_home.join(SENSORS_DIR_NAME).is_dir()
+    {
+        println!(
+            "  note: project home not set up — run `koi setup` for sensors + sandbox scaffolding"
+        );
+    }
+    if !is_git_repo(&opts.repo).await {
+        println!(
+            "  note: not inside a git repo — `.koi/` is committed durable memory; `git init` first"
+        );
+    }
+    Ok(())
+}
+
+// ── writing the files ─────────────────────────────────────────────────────────
+
+fn write_config(working_folder: &Path, r: &Resolved) -> Result<()> {
+    std::fs::create_dir_all(working_folder)
+        .with_context(|| format!("creating {}", working_folder.display()))?;
+
+    let cfg_path = config::project_config_path(working_folder);
+    std::fs::write(&cfg_path, render_config_yml(r))
+        .with_context(|| format!("writing {}", cfg_path.display()))?;
+
+    let tengu_path = config::tengu_config_path(working_folder);
+    std::fs::write(&tengu_path, render_tengu_yml(r))
+        .with_context(|| format!("writing {}", tengu_path.display()))?;
+    Ok(())
+}
+
+fn render_config_yml(r: &Resolved) -> String {
+    // Optional fields render as a live key when set, else a commented hint so the
+    // reader sees the knob exists.
+    let model = match &r.model {
+        Some(m) => format!("model: {m}"),
+        None => "# model:                # opaque id, e.g. opus — blank ⇒ agent default".into(),
+    };
+    let effort = match &r.effort {
+        Some(e) => format!("effort: {e}"),
+        None => "# effort:               # ThoughtLevel alias — blank ⇒ agent default".into(),
+    };
+    let session_options = if r.session_options.is_empty() {
+        "# session_options:      # opaque ACP knobs, e.g. Mode / reasoning / fast\n\
+         #   Mode: agent\n\
+         #   fast: \"true\""
+            .into()
+    } else {
+        let mut s = String::from("session_options:\n");
+        for (k, v) in &r.session_options {
+            s.push_str(&format!("  {k}: {v:?}\n"));
+        }
+        s
+    };
+    let timeouts = "# agent_timeout_secs: 1800   # wall-clock per agent turn (default 30m)\n\
+         # sensor_timeout_secs: 900    # wall-clock per sensor script (default 15m)";
+    format!(
+        "# .koi/run/config.yml — how the junji driver runs this project (ADR-0007 / ADR-0004).
+# Written by `koi init`; read by `yokai` / `koi doctor`.
+# Precedence: CLI flag > this file > built-in default.
+# Per-run choices (--once, --headless, --guarded, --host) are NOT here — they are
+# launch flags, never persisted.
+# Durable project-home files (../sandbox.yml, ../sensors/) are written by `koi setup`.
+
+agent: {agent}              # claude | cursor | opencode
+{model}
+{effort}
+{session_options}
+{timeouts}
+permission: {perm}          # approve-all | approve-reads | deny-all
+",
+        agent = r.agent,
+        model = model,
+        effort = effort,
+        session_options = session_options,
+        timeouts = timeouts,
+        perm = perm_kebab(r.permission),
+    )
+}
+
+fn render_tengu_yml(r: &Resolved) -> String {
+    format!(
+        "# .koi/run/tengu.yml — tuning for the tengu harness (ADR-0007).
+# The gate stays the authoritative sensor and the judge stays advisory — those are
+# junji's contract (ADR-0006), not configurable here.
+
+max_iters: {iters}          # coder iterations to turn the gate green before halting
+judge: {judge}              # run the advisory review judge each iteration
+# judge_model:              # optional — judge on a different model; blank ⇒ reuse model
+# guides:                   # feedforward files the coder reads first
+#   - docs/style.md
+",
+        iters = r.tengu_max_iters,
+        judge = r.tengu_judge,
+    )
+}
+
+/// Write the `CONTEXT.md` stub only if no `CONTEXT.md` exists — never overwrite a
+/// stub the user filled in, or a real skeleton `begin` laid (ADR-0007: `init` never
+/// touches skill-owned markdown).
+fn write_context_stub_if_absent(working_folder: &Path) -> Result<()> {
+    let path = working_folder.join("CONTEXT.md");
+    if path.exists() {
+        return Ok(());
+    }
+    std::fs::write(&path, CONTEXT_STUB).with_context(|| format!("writing {}", path.display()))
+}
+
+fn report(working_folder: &Path) {
+    let live = working_folder.join("WORKLOG.md").is_file();
+    if live {
+        println!(
+            "✓ reconfigured {} (config only — the working files were left untouched)",
+            working_folder.display()
+        );
+    } else {
+        println!("✓ initialized {}", working_folder.display());
+    }
+    println!(
+        "  wrote {} + {}",
+        config::project_config_path(working_folder).display(),
+        config::tengu_config_path(working_folder).display(),
+    );
+    if !live {
+        println!("  next: open this repo in Claude Code and run  /junji begin");
+    }
+}
+
+pub(crate) fn perm_kebab(p: PermissionChoice) -> &'static str {
+    match p {
+        PermissionChoice::ApproveAll => "approve-all",
+        PermissionChoice::ApproveReads => "approve-reads",
+        PermissionChoice::DenyAll => "deny-all",
+    }
+}
+
+/// Best-effort "is the target inside a git work tree?" — a non-fatal hint only.
+pub(crate) async fn is_git_repo(repo: &Path) -> bool {
+    tokio::process::Command::new("git")
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .current_dir(repo)
+        .output()
+        .await
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("koi-init-{}-{tag}", std::process::id()))
+    }
+
+    fn opts(working_folder: PathBuf) -> InitOptions {
+        InitOptions {
+            // `repo` defaults to the working folder itself so `ensure_gitignore`
+            // writes into the per-test temp dir, never the real cwd. Tests that
+            // exercise the `.gitignore` set `repo` to a proper temp repo.
+            repo: working_folder.clone(),
+            working_folder,
+            yes: true, // non-interactive: no prompts in tests
+            agent: None,
+            model: None,
+            effort: None,
+            permission: None,
+            tengu_max_iters: None,
+        }
+    }
+
+    fn run_layout(tag: &str) -> (PathBuf, PathBuf) {
+        let repo = scratch(tag);
+        let _ = std::fs::remove_dir_all(&repo);
+        let home = repo.join(".koi");
+        let run = home.join("run");
+        (repo, run)
+    }
+
+    #[test]
+    fn render_config_has_no_sandbox_block() {
+        let r = Resolved {
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            session_options: Default::default(),
+            permission: PermissionChoice::ApproveAll,
+            tengu_max_iters: 3,
+            tengu_judge: true,
+            sandbox_enabled: true,
+            sandbox_backend: SandboxBackend::Docker,
+            sandbox_image: "node:22".into(),
+        };
+        let yml = render_config_yml(&r);
+        assert!(!yml.contains("sandbox:"), "{yml}");
+        assert!(yml.contains(".koi/run/config.yml"), "{yml}");
+    }
+
+    #[tokio::test]
+    async fn writes_config_stub_and_tengu_by_default() {
+        let (repo, run_dir) = run_layout("default");
+
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        super::run(o).await.unwrap();
+
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        assert!(cfg.contains("agent: claude"));
+        assert!(
+            !cfg.contains("sandbox:"),
+            "sandbox is koi setup's concern: {cfg}"
+        );
+
+        // init is volatile-only (ADR-0032): no durable sandbox.yml, no sensors dir.
+        assert!(
+            !repo.join(".koi/sandbox.yml").exists(),
+            "sandbox.yml is written by `koi setup`, not init"
+        );
+        assert!(!repo.join(".koi/sensors").exists());
+
+        // tengu.yml always written.
+        assert!(run_dir.join("tengu.yml").is_file());
+        // the stub is written, but no skeleton (no WORKLOG).
+        let ctx = std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap();
+        assert_eq!(ctx, CONTEXT_STUB);
+        assert!(!run_dir.join("WORKLOG.md").exists());
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn never_overwrites_an_existing_context() {
+        let (repo, run_dir) = run_layout("ctx");
+        std::fs::create_dir_all(&run_dir).unwrap();
+        std::fs::write(run_dir.join("CONTEXT.md"), "# hand-written\n").unwrap();
+
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        super::run(o).await.unwrap();
+
+        // CONTEXT untouched; config still written.
+        assert_eq!(
+            std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap(),
+            "# hand-written\n"
+        );
+        assert!(run_dir.join("config.yml").is_file());
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn reconfigure_keeps_existing_values_as_defaults() {
+        let (repo, run_dir) = run_layout("reconf");
+        std::fs::create_dir_all(&run_dir).unwrap();
+        // A live project (WORKLOG present) with a cursor config.
+        std::fs::write(run_dir.join("WORKLOG.md"), "# live\n").unwrap();
+        std::fs::write(run_dir.join("config.yml"), "agent: cursor\n").unwrap();
+
+        // Re-run with no overrides: existing agent survives.
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        super::run(o).await.unwrap();
+
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        assert!(cfg.contains("agent: cursor"));
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn init_persists_opencode_agent_choice() {
+        let (repo, run_dir) = run_layout("opencode");
+
+        let mut options = opts(run_dir.clone());
+        options.repo = repo.clone();
+        options.agent = Some("opencode".to_string());
+
+        super::run(options).await.unwrap();
+
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        assert!(cfg.contains("agent: opencode"));
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn init_never_touches_an_existing_sandbox_declaration() {
+        let (repo, run_dir) = run_layout("sandbox-untouched");
+        std::fs::create_dir_all(repo.join(".koi")).unwrap();
+        std::fs::write(
+            repo.join(".koi/sandbox.yml"),
+            "enabled: true\nbackend: apple\nimage: hand-picked\n",
+        )
+        .unwrap();
+
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        super::run(o).await.unwrap();
+
+        // Durable declaration untouched byte-for-byte (ADR-0032: setup owns it).
+        assert_eq!(
+            std::fs::read_to_string(repo.join(".koi/sandbox.yml")).unwrap(),
+            "enabled: true\nbackend: apple\nimage: hand-picked\n"
+        );
+        assert!(!repo.join(".koi/Dockerfile.sandbox").exists());
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn human_tokens_compact() {
+        assert_eq!(human_tokens(200_000), "200k");
+        assert_eq!(human_tokens(1_000_000), "1M");
+        assert_eq!(human_tokens(1_500_000), "1.5M");
+        assert_eq!(human_tokens(512), "512");
+    }
+
+    #[test]
+    fn model_choices_label_window_and_select_default() {
+        let menu = tori::ModelMenu {
+            current: Some("opus".to_string()),
+            models: vec![
+                tori::ModelInfo {
+                    id: "opus".to_string(),
+                    name: "Claude Opus".to_string(),
+                    description: None,
+                    context_window: Some(200_000),
+                },
+                tori::ModelInfo {
+                    id: "sonnet".to_string(),
+                    name: "Claude Sonnet".to_string(),
+                    description: None,
+                    context_window: None,
+                },
+            ],
+        };
+        // "(agent default)" + the two models.
+        let (choices, start) = build_model_choices(&menu, Some("sonnet"));
+        assert_eq!(choices.len(), 3);
+        assert!(choices[0].id.is_none());
+        // opus shows its window and a "(current)" tag.
+        assert!(choices[1].label.contains("200k"));
+        assert!(choices[1].label.contains("(current)"));
+        // the cursor starts on the configured model (sonnet, index 2).
+        assert_eq!(start, 2);
+        assert_eq!(choices[2].id.as_deref(), Some("sonnet"));
+        // an unknown configured model falls back to "(agent default)".
+        let (_c, start0) = build_model_choices(&menu, Some("haiku"));
+        assert_eq!(start0, 0);
+    }
+
+    #[tokio::test]
+    async fn init_writes_a_repo_root_gitignore_for_tool_noise() {
+        let repo = scratch("gi-new");
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        let mut o = opts(repo.join(".koi/run"));
+        o.repo = repo.clone();
+
+        super::run(o).await.unwrap();
+
+        let gi = std::fs::read_to_string(repo.join(".gitignore")).unwrap();
+        assert!(
+            gi.contains(".cursor/"),
+            "should ignore cursor droppings: {gi}"
+        );
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn init_gitignore_preserves_existing_and_is_idempotent() {
+        let repo = scratch("gi-idem");
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+
+        // Two runs (init, then a reconfigure) must not duplicate the block.
+        let mut first = opts(repo.join(".koi/run"));
+        first.repo = repo.clone();
+        super::run(first).await.unwrap();
+        let mut second = opts(repo.join(".koi/run"));
+        second.repo = repo.clone();
+        super::run(second).await.unwrap();
+
+        let gi = std::fs::read_to_string(repo.join(".gitignore")).unwrap();
+        assert!(gi.contains("target/"), "preserves the user's entries: {gi}");
+        assert_eq!(
+            gi.matches(".cursor/").count(),
+            1,
+            "a reconfigure re-run must not duplicate the block: {gi}"
+        );
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+}

@@ -1,0 +1,33 @@
+---
+---
+
+<section class="reveal" aria-labelledby="shape-h">
+  <p class="sec-k">// the shape</p>
+  <h2 class="sec-h" id="shape-h">In: a task and some checks. Out: a verdict.</h2>
+  <p class="sec-p">
+    tengu takes four things, runs the loop, and returns what happened — never a decision. The
+    caller (junji, or you) owns the consequence.
+  </p>
+  <div class="panel tengu-io">
+    <div>
+      <div class="lbl">you give tengu</div>
+      <div class="row">
+        <b>spec</b> — the task to converge toward<br />
+        <b>sensors</b> — the checks (computational + judge)<br />
+        <b>guides</b> — read these first<br />
+        <b>budget</b> — the loop bound
+      </div>
+    </div>
+    <div class="arrow">→<small>loop</small></div>
+    <div>
+      <div class="lbl">tengu returns</div>
+      <div class="row">
+        <b>verdict</b> — converged, or not<br />
+        · iterations used<br />
+        · per-sensor states<br />
+        · the judge’s findings
+      </div>
+    </div>
+  </div>
+  <p class="tengu-io-note">“done” is never tengu’s word — only the caller’s.</p>
+</section>

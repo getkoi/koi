@@ -1,0 +1,25 @@
+---
+import type { DocCrumb } from "../docs/registry";
+
+interface Props {
+  items: DocCrumb[];
+}
+
+const { items } = Astro.props;
+---
+
+<nav class="docs-breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    {
+      items.map((item, index) => (
+        <li>
+          {index === items.length - 1 ? (
+            <span aria-current="page">{item.label}</span>
+          ) : (
+            <a href={item.href}>{item.label}</a>
+          )}
+        </li>
+      ))
+    }
+  </ol>
+</nav>

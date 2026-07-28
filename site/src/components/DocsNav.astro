@@ -1,0 +1,44 @@
+---
+import { getCollection } from "astro:content";
+import DocsSearch from "./DocsSearch.astro";
+import DocsNavContents from "./DocsNavContents.astro";
+import {
+  DOC_SECTIONS,
+  docsBySection,
+} from "../docs/registry";
+
+interface Props {
+  current?: string | "home";
+}
+
+const { current = "home" } = Astro.props;
+const all = await getCollection("docs");
+const currentLabel =
+  current === "home"
+    ? "Overview"
+    : (all.find((doc) => doc.id === current)?.data.navLabel ?? "Docs");
+
+const sections = DOC_SECTIONS.map((section) => ({
+  ...section,
+  entries: docsBySection(all, section.id),
+})).filter((section) => section.entries.length > 0);
+---
+
+<nav
+  class="docs-nav docs-nav-desktop"
+  aria-label="Documentation"
+  data-docs-nav-scroll
+  transition:persist="docs-nav-desktop"
+>
+  <DocsNavContents current={current} sections={sections} />
+</nav>
+
+<details class="docs-nav-mobile" transition:persist="docs-nav-mobile">
+  <summary data-docs-nav-summary>{currentLabel}{" · menu"}</summary>
+  <div class="docs-nav-inner">
+    <DocsSearch />
+    <nav class="docs-nav" aria-label="Documentation">
+      <DocsNavContents current={current} sections={sections} mobile />
+    </nav>
+  </div>
+</details>

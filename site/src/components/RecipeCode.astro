@@ -1,0 +1,23 @@
+---
+import { readFile } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+
+interface Props {
+  path: string;
+}
+
+const { path } = Astro.props;
+const recipesRoot = resolve("src/data/sensor-recipes");
+const recipePath = resolve(recipesRoot, path);
+
+if (!recipePath.startsWith(`${recipesRoot}${sep}`)) {
+  throw new Error(`sensor recipe escapes recipe root: ${path}`);
+}
+
+const source = (await readFile(recipePath, "utf8")).trimEnd();
+---
+
+<figure class="code-frame recipe-code" data-recipe={path}>
+  <button type="button" class="copy code-copy" aria-label={`Copy ${path}`}>copy</button>
+  <pre><code class="language-bash">{source}</code></pre>
+</figure>

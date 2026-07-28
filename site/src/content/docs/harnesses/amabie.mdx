@@ -1,0 +1,156 @@
+---
+title: amabie
+navLabel: Amabie
+description: "Recovery harness — one bounded repair or triage turn before halt; never declares done; contract re-checked on disk."
+section: harnesses
+kind: concept
+order: 30
+---
+
+## What amabie is
+
+**amabie** is the **recovery harness**: a scoped agent **Turn** that either **repairs** a green-gate bookkeeping miss or **triages** tengu non-convergence, then returns. It never declares a phase done. yokai always re-checks the **contract** on disk.
+
+Yokai **classifies** whether recovery is allowed; amabie owns turn phrasing and emitted notes (`RECOVERY.md`). Its audit is conservative, bounded, and append-only.
+
+Glossary: [crates/amabie/CONTEXT.md](https://github.com/getkoi/koi/blob/main/crates/amabie/CONTEXT.md). ADRs: [0010](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0010-recovery-last-look-before-halt.md), [0017](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0017-amabie-recovery-harness.md), [0022](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0022-repair-clean-tree-and-gate-dirty-attribution.md).
+
+Turn prompts: `crates/amabie/prompts/repair.md`, `prompts/triage.md`.
+
+## When yokai calls amabie
+
+After tengu Plan → Build → Seal (or a contract miss), the supervisor gathers **ContractFacts** (worklog advanced?, commit made?, gate state, dirty paths) and classifies the outcome:
+
+| Outcome | Typical cause | Recovery |
+|---------|---------------|----------|
+| **Advanced** | ✅ + commit + green gate + clean tree | None — ledger, next phase |
+| **Repairable** | Green gate, phase marked done, tree still dirty | **repair** (if enabled) |
+| **Triage candidate** | tengu `not-converged` before Seal | **triage** (if enabled) |
+| **Halt** | Red gate, no progress, exhausted retry, non-remediable dirty | Stop for human |
+
+Recovery never relaxes sensors or skips the gate. Success is ledgered as `resolved` only after the contract passes again.
+
+## Repair mode
+
+**Default: on** (`recovery.repair: true` in `.koi/run/config.yml`).
+
+**When:** Gate **green**, phase **advanced** (`✅`), but the tree is still dirty. For example, the phase is marked done with no commit, or a deliverable is left unstaged. A red gate or stall (`!advanced`) is **never** repairable.
+
+**What the turn does:** Restore a clean tree scoped to attributed paths:
+
+- Commit a genuine left-behind deliverable, **or**
+- Add regenerable noise to `.gitignore` and `git rm --cached`. It never discards product source.
+
+Paths the supervisor's own gate run just dirtied are excluded from attribution ([ADR-0022](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0022-repair-clean-tree-and-gate-dirty-attribution.md)).
+
+**What it does not do:** Weaken the gate, blindly commit editor/driver noise, or mark the phase done without re-verification.
+
+Disable automatic repair:
+
+```yaml
+recovery:
+  repair: false
+```
+
+Standalone (debug):
+
+```bash
+amabie run --mode repair --phase P0 --dirty leftover.txt
+```
+
+## Triage mode
+
+**Default: off** (`recovery.triage: false`).
+
+**When:** tengu Build returned **`not-converged`**: budget exhausted with red gate and/or unresolved blocking judge findings. yokai halts **before Seal**; `FEEDBACK.md` remains for diagnosis.
+
+**What the turn does:** Read-only pass over `FEEDBACK.md`:
+
+- Grant **one** more bounded tengu run with diagnosis injected as a **guide**, **or**
+- Halt with a written diagnosis
+
+**What it does not do:** Edit code, write `FEEDBACK.md`, or declare done.
+
+Enable:
+
+```yaml
+recovery:
+  triage: true
+  max_grants: 1
+```
+
+Standalone (debug):
+
+```bash
+amabie run --mode triage --phase P0 --feedback .koi/run/FEEDBACK.md
+```
+
+## Limits and tuning
+
+All recovery is bounded:
+
+| Knob | Meaning |
+|------|---------|
+| `max_grants` | Hard cap on recovery turns **per phase** (default `1`) |
+| `recovery.model` | Optional model pass-through; omitted ⇒ reuse phase model |
+| `--max-cost <usd>` | Run-wide spend ceiling (ledger-summed, checked pre-turn) |
+| `--max-tokens <n>` | Fallback when agent reports no cost |
+
+Each recovery appends to `.koi/run/RECOVERY.md` and a ledger row.
+
+Full `config.yml` example:
+
+```yaml
+recovery:
+  repair: true
+  triage: false
+  model:
+  max_grants: 1
+```
+
+## Repair vs triage
+
+```
+                    tengu Build finished?
+                           │
+              ┌────────────┴────────────┐
+              ▼                         ▼
+        converged                  not-converged
+              │                         │
+              ▼                         ▼
+         Seal turn              halt before Seal
+              │                         │
+              ▼                         ├── triage off → HALT
+    contract check                      └── triage on → amabie
+              │                                    │
+    green + dirty? ──yes──► repair (if on)        one steered tengu OR halt
+              │
+              no dirty → Advanced
+```
+
+| | **repair** | **triage** |
+|---|------------|------------|
+| Gate | Green | N/A (Build didn't converge) |
+| Tree | Dirty after ✅ | N/A |
+| Turn writes code? | Yes (scoped cleanup) | **No** (read-only) |
+| Default | **on** | **off** |
+
+## Contract (unchanged)
+
+Recovery success still requires the same on-disk **contract** yokai always checks:
+
+1. Phase `✅` in worklog
+2. New commit
+3. **Gate** green: every `.koi/sensors/*.sh` exit 0
+4. Clean tree
+
+Amabie gives one last look before halt. It is not a bypass.
+
+## Next
+
+- [Harnesses overview](/docs/harnesses/overview): tengu Plan → Build → Seal
+- [tengu](/docs/harnesses/tengu): `FEEDBACK.md`, judge, `not-converged`
+- [yokai run](/docs/yokai/run): supervisor loop and ledger
+- [junji guide](/docs/junji/guide): human `next` commit and verify steps
+
+Driver recovery ADRs: [crates/yokai/docs/adr/](https://github.com/getkoi/koi/tree/main/crates/yokai/docs/adr)

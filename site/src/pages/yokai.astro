@@ -1,0 +1,33 @@
+---
+export const prerender = true;
+
+import Shell from "../layouts/Shell.astro";
+import Hero from "../components/yokai/Hero.astro";
+import DriverStory from "../components/yokai/DriverStory.astro";
+import "../styles/yokai.css";
+
+const GH = "https://github.com/getkoi/koi/blob/main";
+---
+
+<Shell
+  surface="yokai"
+  title="yokai — the thin driver that verifies on disk"
+  description="yokai runs a junji project unattended: one phase at a time through a coding agent, verified on disk, never trusted from the self-report. Its mark is The Kitsune."
+  ogImage="/yoru-kitsune.png"
+  stageClass="yokai-page"
+>
+  <div class="wrap">
+    <Hero />
+    <DriverStory />
+
+    <footer class="yokai-foot">
+      <div class="links">
+        <a href={`${GH}/crates/yokai/CONTEXT.md`}>CONTEXT.md — the glossary</a>
+        <a href="/docs">docs — setup &amp; usage</a>
+        <a href="/tengu">tengu — the judge loop</a>
+        <a href="/junji">← junji</a>
+      </div>
+      <div>The Kitsune is yokai's mark. The Sentinel is junji's.</div>
+    </footer>
+  </div>
+</Shell>

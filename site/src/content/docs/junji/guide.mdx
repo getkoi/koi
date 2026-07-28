@@ -1,0 +1,209 @@
+---
+title: junji guide
+navLabel: Guide
+description: "Walk the seven verbs — begin through consolidate — with prerequisites, steps, and verification."
+section: junji
+kind: how-to
+order: 20
+---
+
+## Prerequisites
+
+- **junji skill** installed: `npx skills add getkoi/koi`
+- **`koi setup`** run once per repo (durable project home), then **`koi init`** (or you accept cold `begin` without driver config yet)
+- A **source doc** or rough idea for `plan` (RFC, ADR, PRD, ticket prose)
+- Repo root as the anchor: paths are always repo-root-relative; never create `phases/` or `WORKLOG.md` at the repo root or `.koi/` root
+
+## Outcome
+
+A git-committed `.koi/run/` working folder with:
+
+- Stable **PLAN.md** (strategy) and **CONTEXT.md** (execution contract)
+- An ordered **phase list** in **WORKLOG.md**
+- Runnable **sensors** under `.koi/sensors/`
+- Phases executed one at a time via `next` (or `yokai`), then **consolidate** collapses `run/` into a repo-native deliverable
+
+## The verb pipeline
+
+```
+  begin ──► plan ──► refine ──► next ↺ ──► consolidate
+     │         ▲
+     │         └── grill
+     └── research*   (* optional, any time)
+```
+
+`begin` gathers facts only. `plan` and `grill` think. `refine` shapes markdown. `next` executes **one** phase.
+
+---
+
+## `begin`: scaffold + survey
+
+**Prerequisites:** None (idempotent after `koi setup` + `koi init` or cold).
+
+**Steps:**
+
+1. In the agent: `/junji begin`
+2. Skill creates `.koi/run/` from templates: `HOW-WE-WORK.md`, skeleton `CONTEXT.md`, `WORKLOG.md` with empty phase list, empty `phases/`
+3. Surveys the repo for observable facts only: file map, toolchain commands, spec conventions. **No load-bearing decisions.**
+4. Leaves `.koi/run/config.yml` and existing `.koi/sensors/*.sh` untouched
+
+**Verification:** `WORKLOG.md` shows `Next action: /junji plan`. No `PLAN.md` yet.
+
+**Failure:** Files at wrong paths (repo root or `.koi/` root). Delete them and re-run `begin`.
+
+---
+
+## `research`: optional cited notes
+
+**Prerequisites:** Working folder exists.
+
+**Steps:**
+
+1. `/junji research "question one?" "question two?"`
+2. One cited note per question under `.koi/run/researches/NN-<slug>.md` from primary sources
+
+**Verification:** Notes on disk; **Next action unchanged**.
+
+Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **phase research** inside `next` (reads files named by the phase plan).
+
+---
+
+## `plan`: strategy + verification bar
+
+**Prerequisites:** `begin` done; user points at a source doc or idea.
+
+**Steps:**
+
+1. `/junji plan` (with the source doc in context)
+2. Reason, then **grill** (frontier rounds) until decisions are solid
+3. Write `.koi/run/PLAN.md`: problem, approach, decisions, **with rationale**, success criteria
+4. Move binding facts into `.koi/run/CONTEXT.md`: locked decisions, verification bar, deliverable spec model, standing overrides
+5. Create **sensors**: if `.koi/sensors/` has no `*.sh`, write one atomic script per bar concern; if scripts exist, mirror them into CONTEXT prose (no silent overwrite)
+
+**Verification:** Verification bar in CONTEXT matches `.koi/sensors/*.sh`. `Next action: /junji refine`.
+
+**Failure:** Judgment-call "bar" with no exit-code commands. Rewrite it as automatable sensors. No oracle yet? `refine` must make building it phase 0.
+
+Prefer a **differential oracle**: run old + new, diff outputs.
+
+---
+
+## `grill`: sharpen on demand
+
+**Prerequisites:** `PLAN.md` exists.
+
+**Steps:**
+
+1. `/junji grill` when terminology or decisions feel soft
+2. Frontier rounds: numbered questions, recommended answers, wait for confirmation
+3. New terms → CONTEXT › Language; new decisions → PLAN (rationale) + CONTEXT (terse fact)
+
+**Verification:** Updated PLAN/CONTEXT; **Next action unchanged**.
+
+---
+
+## `refine`: phase list
+
+**Prerequisites:** `PLAN.md` and filled `CONTEXT.md`.
+
+**Steps:**
+
+1. `/junji refine`. First run decomposes; later runs split/merge/reorder.
+2. Each phase is one **independently-verifiable** unit, ordered by dependency.
+3. Missing oracle → **phase 0** builds it.
+4. Irreversible steps → flag `🔒 gated`.
+5. Writes phase list to `WORKLOG.md` only. No code, no `phases/` plans yet.
+
+**Verification:** Ordered list with status markers; `Next action: /junji next`.
+
+---
+
+## `next`: one phase end-to-end
+
+**Prerequisites:** Phase list in `WORKLOG.md`; gate scripts present.
+
+**Steps (same every run):**
+
+```
+1 load       read CONTEXT + WORKLOG; pick first ⬜ phase (halt on 🔒 unless pre-authorized)
+2 research   read files the phase will touch; study idioms for this slice
+3 plan       write .koi/run/phases/phase-NN-<slug>.md with Explicitly out list
+4 implement  scoped to this phase only
+5 verify     run every .koi/sensors/*.sh — all exit 0
+6 compact    mark ✅; Outcome on phase plan; carry-forward; update Next action
+7 commit     one conventional commit; honor standing overrides (e.g. never push)
+```
+
+Invoke: `/junji next` or "do the next task". The **yokai driver** splits this into tengu Plan → Build → Seal. See [Harnesses overview](/docs/harnesses/overview).
+
+**Verification:** Phase `✅`, gate green, one new commit, clean tree (driver contract).
+
+**Failure:**
+
+- Red gate → fix root cause; never weaken sensors
+- `🔒 gated` → human decision, or `yokai` without `--guarded`
+- Started two phases in one run → violation; only one phase per `next`
+
+**Next action:** `/junji next` while `⬜` remain; else `/junji consolidate`.
+
+---
+
+## `consolidate`: deliverable + remove run/
+
+**Prerequisites:** Every phase `✅`.
+
+**Steps:**
+
+1. `/junji consolidate`
+2. Rewrite the build log into the repo's native spec home (per CONTEXT › Deliverable spec model)
+3. `git rm -r .koi/run/` in one commit. **Project home** (`sensors/`, `sandbox.yml`) stays.
+
+**Verification:** Deliverable on disk; `.koi/run/` gone; history retains phases.
+
+This step is destructive by design. Git history is the archive.
+
+---
+
+## PLAN vs CONTEXT
+
+| | **PLAN.md** | **CONTEXT.md** |
+|---|-------------|----------------|
+| Audience | Human understanding | Fresh execution window |
+| Holds | Why, rationale, success criteria | Locked facts, **verification bar**, overrides |
+| Read by `next`? | No | **Always** |
+
+When a decision moves, update both: rationale in PLAN, binding fact in CONTEXT.
+
+---
+
+## Running unattended
+
+When sensors and phases are reliable, **yokai** loops without a human:
+
+```
+spawn agent → one phase → contract on disk?
+  ✅ + commit + green gate + clean tree → next ⬜ or done
+  else → halt (or amabie recovery once — see [amabie](/docs/harnesses/amabie))
+```
+
+The driver carries no engineering smarts. The gate does QA. Define a strong oracle in `plan`. That is the decision with the most leverage.
+
+---
+
+## Cheat sheet
+
+| Question | Answer |
+|----------|--------|
+| Where do I start? | [Quickstart](/docs/start-here/quickstart): `koi setup`, `koi init`, `/junji begin` |
+| What are we doing? | `/junji plan` |
+| Turn plan into tasks? | `/junji refine` |
+| Do one slice? | `/junji next` or `yokai` |
+| Which step am I on? | `WORKLOG.md` › Next action |
+| Done? | `/junji consolidate` |
+
+## Next
+
+- [Skills reference](/docs/junji/skills): junji vs yokai skill, sensor wiring
+- [Sensors](/docs/sensors): gate semantics
+- [yokai run](/docs/yokai/run): driver flags and contract details
+- Verb specs: [skills/junji/verbs/](https://github.com/getkoi/koi/tree/main/skills/junji/verbs)

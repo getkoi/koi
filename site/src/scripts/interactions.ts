@@ -1,0 +1,40 @@
+const boundCopyButtons = new WeakSet<HTMLButtonElement>();
+let initialized = false;
+
+function bindCopyButtons() {
+  document.querySelectorAll<HTMLButtonElement>(".copy").forEach((button) => {
+    if (boundCopyButtons.has(button)) return;
+    boundCopyButtons.add(button);
+    button.addEventListener("click", async () => {
+      const command =
+        button.dataset.cmd ??
+        button.dataset.copy ??
+        button.closest(".code-frame")?.querySelector("pre")?.textContent ??
+        "";
+      try {
+        await navigator.clipboard.writeText(command);
+      } catch {
+        return;
+      }
+
+      const previous = button.textContent;
+      button.textContent = "copied ✓";
+      button.dataset.copied = "true";
+      const status = document.querySelector<HTMLElement>("[data-copy-status]");
+      if (status) status.textContent = "Code copied to clipboard.";
+      window.setTimeout(() => {
+        if (!button.isConnected) return;
+        button.textContent = previous;
+        button.removeAttribute("data-copied");
+        if (status) status.textContent = "";
+      }, 1600);
+    });
+  });
+}
+
+export function initInteractionLifecycle() {
+  if (initialized) return;
+  initialized = true;
+  document.addEventListener("koi:page-ready", bindCopyButtons);
+  bindCopyButtons();
+}
