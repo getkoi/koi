@@ -59,7 +59,8 @@ Setup and run:
 ## Quick start
 
 ```bash
-./install.sh
+brew tap getkoi/tap && brew install koi   # macOS — installs koi + yokai
+# or from a clone: ./install.sh
 koi setup                # once per repo → .koi/ (sensors/, sandbox.yml)
 koi init                 # per effort   → .koi/run/config.yml + tengu.yml
 # in your coding agent:
@@ -71,6 +72,7 @@ yokai                      # defaults: working folder ./.koi/run, repo .
 ```
 
 Full walkthrough: [docs/start-here/quickstart](https://koi.deno.dev/docs/start-here/quickstart).
+Release process: [`RELEASE.md`](RELEASE.md).
 
 ## Verification vocabulary
 
@@ -116,7 +118,8 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
-`./install.sh` release-builds `koi` and `yokai` into `~/.cargo/bin`. Optional standalone tengu:
-`cargo install --path crates/tengu`.
+**Install (macOS):** `brew tap getkoi/tap && brew install koi` (ships `koi` + `yokai`).
+**From source:** `./install.sh` release-builds both into `~/.cargo/bin`. Optional standalone
+tengu: `cargo install --path crates/tengu`.
 
 Site (Astro, Deno Deploy): `cd site && deno task dev` / `deno task build`.

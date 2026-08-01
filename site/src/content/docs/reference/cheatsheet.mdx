@@ -12,13 +12,18 @@ This page lists common commands. For the concepts behind them, see the [Sandbox 
 ## Install (once)
 
 ```bash
-# from a koi checkout
+# macOS (preferred) — installs koi + yokai
+brew tap getkoi/tap && brew install koi
+```
+
+```bash
+# from a koi checkout (from source)
 ./install.sh
 # ensures koi + yokai on PATH (~/.cargo/bin)
 ```
 
 ```bash
-cargo install --path crates/tengu   # optional — standalone harness, not in install.sh
+cargo install --path crates/tengu   # optional — standalone harness, not in brew/install.sh
 ```
 
 ```bash

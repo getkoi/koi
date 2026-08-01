@@ -7,8 +7,8 @@ const paths = [
   },
   {
     label: "the driver — install the supervisor",
-    cmd: "./install.sh",
-    note: "Release-builds koi (init/doctor) and yokai (runner) into ~/.cargo/bin. Yokai runs each phase through an agent and verifies it on disk — never trusting the self-report.",
+    cmd: "brew tap getkoi/tap && brew install koi",
+    note: "Installs koi (init/doctor) and yokai (runner) on macOS. From source: clone the repo and run ./install.sh instead.",
   },
 ];
 ---

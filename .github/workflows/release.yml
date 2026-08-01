@@ -1,0 +1,177 @@
+# Build macOS koi + yokai binaries, publish a GitHub Release, optionally bump the Homebrew tap.
+#
+# Triggers:
+#   - push of annotated tags matching v*.*.*
+#   - workflow_dispatch (builds + packages; creates a release only when run on a v*.*.* tag ref)
+#
+# Optional secret: HOMEBREW_TAP_TOKEN — contents:write on getkoi/homebrew-tap.
+# If unset, the release still publishes and the tap-bump step is skipped.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAP_REPO: getkoi/homebrew-tap
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: ver
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            version="${ref#v}"
+            create_release=true
+          else
+            version="0.0.0-dev.${GITHUB_SHA::7}"
+            create_release=false
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+          echo "create_release=${create_release}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${version} create_release=${create_release}"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        run: |
+          set -euo pipefail
+          cargo build --release -p koi -p yokai --target aarch64-apple-darwin
+          cargo build --release -p koi -p yokai --target x86_64-apple-darwin
+
+      - name: Package artifacts
+        id: pkg
+        run: |
+          set -euo pipefail
+          version="${{ steps.ver.outputs.version }}"
+          out="${RUNNER_TEMP}/koi-dist"
+          mkdir -p "${out}"
+          checksums="${out}/SHA256SUMS"
+          : > "${checksums}"
+
+          package() {
+            local triple="$1"
+            local stage="${RUNNER_TEMP}/stage-${triple}"
+            local archive="koi-v${version}-${triple}.tar.gz"
+            mkdir -p "${stage}"
+            cp "target/${triple}/release/koi" "${stage}/koi"
+            cp "target/${triple}/release/yokai" "${stage}/yokai"
+            chmod +x "${stage}/koi" "${stage}/yokai"
+            if command -v strip >/dev/null 2>&1; then
+              strip -x "${stage}/koi" "${stage}/yokai" || true
+            fi
+            tar -C "${stage}" -czf "${out}/${archive}" koi yokai
+            (
+              cd "${out}"
+              shasum -a 256 "${archive}" >> SHA256SUMS
+            )
+            echo "Packed ${archive}"
+          }
+
+          package aarch64-apple-darwin
+          package x86_64-apple-darwin
+
+          echo "dir=${out}" >> "$GITHUB_OUTPUT"
+          echo "arm_archive=koi-v${version}-aarch64-apple-darwin.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "intel_archive=koi-v${version}-x86_64-apple-darwin.tar.gz" >> "$GITHUB_OUTPUT"
+          arm_sha="$(awk '/aarch64-apple-darwin/{print $1; exit}' "${checksums}")"
+          intel_sha="$(awk '/x86_64-apple-darwin/{print $1; exit}' "${checksums}")"
+          echo "arm_sha=${arm_sha}" >> "$GITHUB_OUTPUT"
+          echo "intel_sha=${intel_sha}" >> "$GITHUB_OUTPUT"
+          cat "${checksums}"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: koi-macos-${{ steps.ver.outputs.version }}
+          path: |
+            ${{ steps.pkg.outputs.dir }}/*.tar.gz
+            ${{ steps.pkg.outputs.dir }}/SHA256SUMS
+
+      - name: Extract release notes
+        if: steps.ver.outputs.create_release == 'true'
+        id: notes
+        run: |
+          set -euo pipefail
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          python3 scripts/extract-changelog-section.py \
+            "${{ steps.ver.outputs.version }}" \
+            -o "${notes_file}"
+          echo "file=${notes_file}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        if: steps.ver.outputs.create_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.ver.outputs.tag }}"
+          version="${{ steps.ver.outputs.version }}"
+          dist="${{ steps.pkg.outputs.dir }}"
+          gh release create "${tag}" \
+            --title "v${version}" \
+            --notes-file "${{ steps.notes.outputs.file }}" \
+            "${dist}/${{ steps.pkg.outputs.arm_archive }}" \
+            "${dist}/${{ steps.pkg.outputs.intel_archive }}" \
+            "${dist}/SHA256SUMS"
+
+      - name: Bump Homebrew tap
+        if: steps.ver.outputs.create_release == 'true'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          ARM_SHA: ${{ steps.pkg.outputs.arm_sha }}
+          INTEL_SHA: ${{ steps.pkg.outputs.intel_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${HOMEBREW_TAP_TOKEN:-}" ]]; then
+            echo "HOMEBREW_TAP_TOKEN not set — skipping tap bump. See RELEASE.md for the manual steps."
+            exit 0
+          fi
+
+          tap_dir="${RUNNER_TEMP}/homebrew-tap"
+          git clone --depth 1 \
+            "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git" \
+            "${tap_dir}"
+
+          formula="${tap_dir}/Formula/koi.rb"
+          python3 scripts/write-homebrew-formula.py "${formula}" \
+            --version "${VERSION}" \
+            --arm-sha "${ARM_SHA}" \
+            --intel-sha "${INTEL_SHA}"
+
+          cd "${tap_dir}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/koi.rb
+          if git diff --cached --quiet; then
+            echo "Formula already up to date for v${VERSION}"
+            exit 0
+          fi
+          git commit -m "koi ${VERSION}"
+          git push origin HEAD:main
+          echo "Updated ${TAP_REPO} Formula/koi.rb to ${VERSION}"

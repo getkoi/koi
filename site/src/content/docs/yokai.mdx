@@ -9,7 +9,8 @@ order: 10
 
 yokai is the fail-fast driver. It is a Rust supervisor that reads the junji working folder (`.koi/run/`), runs phases one at a time through a coding agent, verifies each against an objective gate, and shows the run in a terminal UI. It does not plan work. That is [junji](/docs/junji/guide). It does not own turn prompts. [tengu](/docs/harnesses/tengu) and [amabie](/docs/harnesses/amabie) do.
 
-koi is the setup CLI (`setup`, `init`, `doctor`). yokai is the runner. Install both with `./install.sh` from the koi checkout.
+koi is the setup CLI (`setup`, `init`, `doctor`). yokai is the runner. Install both with
+`brew tap getkoi/tap && brew install koi` (macOS) or `./install.sh` from a koi checkout.
 
 ## What it does
 
@@ -51,7 +52,7 @@ Fastest first green run: [quickstart](/docs/start-here/quickstart).
 ## Typical flow
 
 ```bash
-./install.sh
+brew tap getkoi/tap && brew install koi   # or ./install.sh from a clone
 koi setup                  # once per repo → .koi/sensors/ + .koi/sandbox.yml
 koi init                   # per effort → .koi/run/config.yml
 # in your coding agent:

@@ -12,7 +12,7 @@ Put `koi` and `yokai` on PATH, set up the durable project home, configure the dr
 ## Prerequisites
 
 - git repo at your project root (`.koi/` is committed project home)
-- Rust toolchain (`cargo`)
+- Homebrew (macOS) or a Rust toolchain (`cargo`) for from-source installs
 - Node.js 18+ if you will drive **Claude** (Cursor and OpenCode need no Node adapter)
 - your chosen agent installed and logged in (see below)
 - [junji skill](/docs/junji/skills) available in your coding agent
@@ -30,13 +30,22 @@ Put `koi` and `yokai` on PATH, set up the durable project home, configure the dr
 
 ### 1. Install the CLIs
 
+**macOS (preferred):**
+
+```bash
+brew tap getkoi/tap && brew install koi
+```
+
+**From source** (clone [getkoi/koi](https://github.com/getkoi/koi)):
+
 ```bash
 ./install.sh
 ```
 
-Release-builds `koi` and `yokai` into `~/.cargo/bin`. Re-run to upgrade; `cargo uninstall koi && cargo uninstall yokai` removes them.
+Release-builds `koi` and `yokai` into `~/.cargo/bin`. Re-run to upgrade; `brew uninstall koi` or
+`cargo uninstall koi && cargo uninstall yokai` removes them.
 
-`tengu` is **not** in `install.sh`. Install it separately when needed outside yokai:
+`tengu` is **not** on the brew formula or in `install.sh`. Install it separately when needed outside yokai:
 
 ```bash
 cargo install --path crates/tengu

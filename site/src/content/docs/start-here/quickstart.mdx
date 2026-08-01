@@ -11,7 +11,7 @@ order: 20
 
 | Tool | Why |
 |------|-----|
-| **Rust** (`cargo`) | Builds `koi` and `yokai` |
+| **Homebrew** (macOS) or **Rust** (`cargo`) | Installs `koi` and `yokai` (brew preferred; cargo for from-source) |
 | **git** | The driver proves each phase with a new commit |
 | **Node.js 18+** | Required at runtime for the **Claude** ACP adapter (`npx @agentclientprotocol/claude-agent-acp` on first use). **Cursor** and **OpenCode** serve ACP natively without a Node adapter |
 | **A coding agent** | `claude` (default), `cursor`, or `opencode`, installed and logged in |
@@ -36,13 +36,20 @@ After these steps, your repo root has:
 
 ### 1. Install the CLIs
 
-From the [koi repo](https://github.com/getkoi/koi) root:
+**macOS (preferred):**
+
+```bash
+brew tap getkoi/tap && brew install koi
+```
+
+This installs **`koi`** (setup) and **`yokai`** (driver). **From source**, clone the
+[koi repo](https://github.com/getkoi/koi) and run:
 
 ```bash
 ./install.sh
 ```
 
-This release-builds and installs **`koi`** (setup) and **`yokai`** (driver) into `~/.cargo/bin`. Standalone **tengu** is optional:
+Standalone **tengu** is optional and not on the brew formula:
 
 ```bash
 cargo install --path crates/tengu
