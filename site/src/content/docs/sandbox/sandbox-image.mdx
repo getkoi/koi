@@ -21,9 +21,12 @@ Overview: [Sandboxing](/docs/sandbox/overview). Example copy in repo:
 ## Setup scaffold
 
 When `koi setup` enables sandbox, it write-if-absent scaffolds `.koi/Dockerfile.sandbox` for your chosen
-**agent** (`--agent`, recipe only) and backend
-([ADR-0032](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0032-koi-setup-owns-project-home.md)).
-Setup does not auto-build the image, overwrite a hand-maintained file, or scaffold `sandbox-setup.sh`.
+**agent(s)** (repeatable `--agent`, plus agents from `.koi/run/config.yml` default + `roles.*`) and backend
+([ADR-0032](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0032-koi-setup-owns-project-home.md),
+[ADR-0038](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0038-multi-agent-role-profiles.md)).
+Single-agent scaffolds remain the default; a multi-agent config produces a **union bake** (every referenced
+CLI install block in one image). Setup does not auto-build the image, overwrite a hand-maintained file, or
+scaffold `sandbox-setup.sh`.
 
 Suggested local tag: `koi-<repo-basename>-sandbox` (must match `image:` in `sandbox.yml`).
 
@@ -60,7 +63,7 @@ The launcher copies host Linux `yokai` / `koi` into the backend’s install dir 
 
 ### Agent install blocks (scaffold)
 
-Setup scaffolds agent-aware `RUN` lines:
+Setup scaffolds agent-aware `RUN` lines (concatenated when more than one agent is in use):
 
 | Agent | Scaffold intent |
 |-------|-----------------|
@@ -68,7 +71,11 @@ Setup scaffolds agent-aware `RUN` lines:
 | **claude** | Ensure `node`, `npm`, `npx` on PATH (ACP adapter); optional `claude-code` install commented |
 | **cursor** | Scaffold fails build until you bake `cursor-agent` (no reliable headless Linux install) |
 
-Inner preflight runs `command -v` probes in-VM for the configured agent.
+Inner preflight / `koi doctor --probe` runs `command -v` probes **in-VM for every distinct agent** referenced by the default or any role — missing any one fails closed.
+
+### Multi-agent union bake
+
+When `config.yml` uses `roles:` with different agents (or you pass repeated `koi setup --agent …`), the scaffold emits every matching install block. Keep the single-agent [recipes](/recipes) matrix for one-agent images; compose blocks by hand or re-run setup against a multi-agent config when you need three CLIs in one OCI tag.
 
 ## Minimal shape (reference)
 

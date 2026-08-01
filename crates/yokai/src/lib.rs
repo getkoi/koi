@@ -27,8 +27,9 @@ pub mod worklog;
 pub use config::{
     load_project, load_sandbox, load_tengu, parse_memory_bytes, project_config_path,
     project_home_of, resolve, sandbox_config_path, tengu_config_path, Overrides, PermissionChoice,
-    ProjectConfig, RecoveryConfig, RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig,
-    TenguConfig, ThemeHour, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME,
+    ProjectConfig, RecoveryConfig, ResolvedRole, RoleKind, RoleOverride, RoleProfiles,
+    RolesFileConfig, RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, TenguConfig,
+    ThemeHour, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME,
     DEFAULT_WORKING_FOLDER, SANDBOX_DOCKERFILE_NAME, SETUP_SCRIPT_NAME,
 };
 pub use preflight::{Check, Level};

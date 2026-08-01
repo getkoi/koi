@@ -92,11 +92,11 @@ All recovery is bounded:
 | Knob | Meaning |
 |------|---------|
 | `max_grants` | Hard cap on recovery turns **per phase** (default `1`) |
-| `recovery.model` | Optional model pass-through; omitted ⇒ reuse phase model |
+| `roles.triage` | Optional agent/model/effort for triage (ADR-0038); `recovery.model` still folds in for back-compat |
 | `--max-cost <usd>` | Run-wide spend ceiling (ledger-summed, checked pre-turn) |
 | `--max-tokens <n>` | Fallback when agent reports no cost |
 
-Each recovery appends to `.koi/run/RECOVERY.md` and a ledger row.
+Repair always uses the run defaults (no dedicated role). Each recovery appends to `.koi/run/RECOVERY.md` and a ledger row.
 
 Full `config.yml` example:
 
@@ -104,8 +104,11 @@ Full `config.yml` example:
 recovery:
   repair: true
   triage: false
-  model:
+  # model:          # deprecated — prefer roles.triage.model
   max_grants: 1
+roles:
+  triage:
+    model: opus     # optional; agent inherits default
 ```
 
 ## Repair vs triage

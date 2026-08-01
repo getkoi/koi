@@ -291,9 +291,9 @@ async fn run_judge(
 ) -> Result<(JudgeReport, TurnSummary)> {
     let turn = TurnRequest {
         repo: req.repo.clone(),
-        agent: req.agent.clone(),
+        agent: judge.agent.clone().unwrap_or_else(|| req.agent.clone()),
         model: judge.model.clone().or_else(|| req.model.clone()),
-        effort: req.effort.clone(),
+        effort: judge.effort.clone().or_else(|| req.effort.clone()),
         session_options: req.session_options.clone(),
         timeout: req.turn_timeout,
         prompt: prompts::judge(&req.spec),

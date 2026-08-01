@@ -30,13 +30,106 @@ pub fn project_home_of(working_folder: &Path) -> PathBuf {
     }
 }
 
+/// Which turn role a profile applies to (ADR-0038). Repair inherits run defaults
+/// and is not a first-class slot; sensors are non-agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RoleKind {
+    Plan,
+    Coder,
+    Judge,
+    Seal,
+    Triage,
+}
+
+impl RoleKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Plan => "plan",
+            Self::Coder => "coder",
+            Self::Judge => "judge",
+            Self::Seal => "seal",
+            Self::Triage => "triage",
+        }
+    }
+}
+
+/// Fully resolved agent/model/effort for one role after inheritance (ADR-0038).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedRole {
+    pub agent: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// Per-role profiles for plan / coder / judge / seal / triage (ADR-0038).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleProfiles {
+    pub plan: ResolvedRole,
+    pub coder: ResolvedRole,
+    pub judge: ResolvedRole,
+    pub seal: ResolvedRole,
+    pub triage: ResolvedRole,
+}
+
+impl RoleProfiles {
+    /// All five roles copy the same agent/model/effort (test and single-agent defaults).
+    pub fn from_defaults(
+        agent: impl Into<String>,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Self {
+        let role = ResolvedRole {
+            agent: agent.into(),
+            model,
+            effort,
+        };
+        Self {
+            plan: role.clone(),
+            coder: role.clone(),
+            judge: role.clone(),
+            seal: role.clone(),
+            triage: role,
+        }
+    }
+
+    pub fn get(&self, kind: RoleKind) -> &ResolvedRole {
+        match kind {
+            RoleKind::Plan => &self.plan,
+            RoleKind::Coder => &self.coder,
+            RoleKind::Judge => &self.judge,
+            RoleKind::Seal => &self.seal,
+            RoleKind::Triage => &self.triage,
+        }
+    }
+}
+
+/// Optional per-role overrides in `config.yml` `roles:` (ADR-0038).
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleOverride {
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// The `roles:` block — unknown role keys fail parse via `deny_unknown_fields`.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RolesFileConfig {
+    pub plan: Option<RoleOverride>,
+    pub coder: Option<RoleOverride>,
+    pub judge: Option<RoleOverride>,
+    pub seal: Option<RoleOverride>,
+    pub triage: Option<RoleOverride>,
+}
+
 #[derive(Debug, Clone)]
 pub struct RunConfig {
     /// Git repo the agent works in (cwd for the connector). Default: current dir.
     pub repo: PathBuf,
     /// Junji working folder. Default: [`.koi/run`](DEFAULT_WORKING_FOLDER).
     pub working_folder: PathBuf,
-    /// Agent name to drive (`claude` | `cursor` | `opencode`).
+    /// Default agent (`claude` | `cursor` | `opencode`) — inheritance root for roles.
     pub agent: String,
     /// Desired model id, passed opaquely to the agent (`--model`). `None` ⇒ the
     /// agent's default. The driver never enumerates or interprets this string.
@@ -67,6 +160,9 @@ pub struct RunConfig {
     /// becomes final. Always present (resolved from defaults): `repair` ships on,
     /// `triage` is opt-in.
     pub recovery: RecoveryConfig,
+    /// Resolved per-role agent/model/effort (ADR-0038). Plan/coder/judge/seal/triage
+    /// turns use these; repair uses the top-level defaults.
+    pub roles: RoleProfiles,
     /// Run-wide cost ceiling in US dollars (`--max-cost`); `None` ⇒ unbounded (the
     /// account balance is the only bound). A per-run launch choice, never config
     /// (ADR-0010) — checked pre-turn against the ledger's summed `cost_usd`. The
@@ -314,6 +410,100 @@ impl RunConfig {
     pub fn feedback_path(&self) -> PathBuf {
         self.working_folder.join("FEEDBACK.md")
     }
+
+    /// Resolved profile for a turn role (ADR-0038).
+    pub fn role(&self, kind: RoleKind) -> &ResolvedRole {
+        self.roles.get(kind)
+    }
+
+    /// Distinct agents referenced by the default or any role — for doctor / sandbox
+    /// union bake (ADR-0038). Stable order: default first, then role order.
+    pub fn agents_in_use(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let push = |out: &mut Vec<String>, a: &str| {
+            if !out.iter().any(|x| x == a) {
+                out.push(a.to_string());
+            }
+        };
+        push(&mut out, &self.agent);
+        for kind in [
+            RoleKind::Plan,
+            RoleKind::Coder,
+            RoleKind::Judge,
+            RoleKind::Seal,
+            RoleKind::Triage,
+        ] {
+            push(&mut out, &self.role(kind).agent);
+        }
+        out
+    }
+}
+
+/// Resolve one role override against the top-level inheritance root (ADR-0038).
+///
+/// Same-agent: omitted model/effort inherit from the root. Cross-agent: omitted
+/// model/effort become `None` (agent defaults) — do not carry the previous agent's
+/// values. `legacy_model` folds `judge_model` / `recovery.model` when the role omits
+/// `model`.
+fn resolve_role(
+    root_agent: &str,
+    root_model: &Option<String>,
+    root_effort: &Option<String>,
+    ov: Option<&RoleOverride>,
+    legacy_model: Option<&str>,
+) -> ResolvedRole {
+    let agent = ov
+        .and_then(|o| o.agent.as_deref())
+        .unwrap_or(root_agent)
+        .to_string();
+    let same_agent = agent == root_agent;
+    let model = ov
+        .and_then(|o| o.model.clone())
+        .or_else(|| legacy_model.map(str::to_string))
+        .or_else(|| if same_agent { root_model.clone() } else { None });
+    let effort = ov.and_then(|o| o.effort.clone()).or_else(|| {
+        if same_agent {
+            root_effort.clone()
+        } else {
+            None
+        }
+    });
+    ResolvedRole {
+        agent,
+        model,
+        effort,
+    }
+}
+
+fn resolve_roles(
+    root_agent: &str,
+    root_model: &Option<String>,
+    root_effort: &Option<String>,
+    file: Option<&RolesFileConfig>,
+    judge_model_legacy: Option<&str>,
+    triage_model_legacy: Option<&str>,
+) -> RoleProfiles {
+    let empty = RolesFileConfig::default();
+    let f = file.unwrap_or(&empty);
+    RoleProfiles {
+        plan: resolve_role(root_agent, root_model, root_effort, f.plan.as_ref(), None),
+        coder: resolve_role(root_agent, root_model, root_effort, f.coder.as_ref(), None),
+        judge: resolve_role(
+            root_agent,
+            root_model,
+            root_effort,
+            f.judge.as_ref(),
+            judge_model_legacy,
+        ),
+        seal: resolve_role(root_agent, root_model, root_effort, f.seal.as_ref(), None),
+        triage: resolve_role(
+            root_agent,
+            root_model,
+            root_effort,
+            f.triage.as_ref(),
+            triage_model_legacy,
+        ),
+    }
 }
 
 /// How much the agent may do without a human — the config-file spelling of
@@ -353,6 +543,8 @@ pub struct ProjectConfig {
     pub sensor_timeout_secs: Option<u64>,
     pub permission: Option<PermissionChoice>,
     pub recovery: Option<RecoveryFileConfig>,
+    /// Per-role agent/model/effort overrides (ADR-0038).
+    pub roles: Option<RolesFileConfig>,
 }
 
 /// `.koi/sandbox.yml` — durable sandbox declaration (ADR-0027). Flat keys (not nested).
@@ -487,12 +679,23 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         cpus: sf.cpus,
     };
     sandbox.validate()?;
+    let agent = cli.agent.or(proj.agent).unwrap_or_else(|| "claude".into());
+    let model = cli.model.or(proj.model);
+    let effort = cli.effort.or(proj.effort);
+    let roles = resolve_roles(
+        &agent,
+        &model,
+        &effort,
+        proj.roles.as_ref(),
+        tengu.judge_model.as_deref(),
+        recovery.model.as_deref(),
+    );
     Ok(RunConfig {
         repo: cli.repo,
         working_folder: cli.working_folder,
-        agent: cli.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
-        model: cli.model.or(proj.model),
-        effort: cli.effort.or(proj.effort),
+        agent,
+        model,
+        effort,
         session_options: proj.session_options.unwrap_or_default(),
         agent_timeout: proj.agent_timeout_secs.map(std::time::Duration::from_secs),
         sensor_timeout: proj.sensor_timeout_secs.map(std::time::Duration::from_secs),
@@ -504,6 +707,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
             .unwrap_or_default(),
         tengu,
         recovery,
+        roles,
         // Per-run launch choices (ADR-0010): straight from the flags, no file
         // fallback — like `allow_gated` / `run_once`.
         max_cost: cli.max_cost,
@@ -703,5 +907,114 @@ mod tests {
             PathBuf::from(".koi")
         );
         assert_eq!(project_home_of(Path::new(".koi")), PathBuf::from(".koi"));
+    }
+
+    #[test]
+    fn roles_same_agent_inherits_model_and_effort() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "agent: claude\nmodel: opus\neffort: high\nroles:\n  plan:\n    model: fable\n",
+        )
+        .unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.role(RoleKind::Plan).agent, "claude");
+        assert_eq!(cfg.role(RoleKind::Plan).model.as_deref(), Some("fable"));
+        assert_eq!(cfg.role(RoleKind::Plan).effort.as_deref(), Some("high"));
+        // Unmentioned roles fully inherit.
+        assert_eq!(cfg.role(RoleKind::Coder).model.as_deref(), Some("opus"));
+        assert_eq!(cfg.role(RoleKind::Coder).effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn roles_cross_agent_does_not_inherit_model_or_effort() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "agent: claude\nmodel: opus\neffort: high\nroles:\n  coder:\n    agent: cursor\n",
+        )
+        .unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.role(RoleKind::Coder).agent, "cursor");
+        assert_eq!(cfg.role(RoleKind::Coder).model, None);
+        assert_eq!(cfg.role(RoleKind::Coder).effort, None);
+        // Default role still inherits.
+        assert_eq!(cfg.role(RoleKind::Plan).model.as_deref(), Some("opus"));
+    }
+
+    #[test]
+    fn roles_unknown_key_is_rejected() {
+        let parsed = serde_yaml::from_str::<ProjectConfig>("roles:\n  repair:\n    model: x\n");
+        assert!(parsed.is_err(), "unknown role keys must hard-fail");
+    }
+
+    #[test]
+    fn roles_legacy_judge_model_and_recovery_model() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "agent: claude\nmodel: opus\nrecovery:\n  model: triage-opus\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("tengu.yml"), "judge_model: sonnet\n").unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.role(RoleKind::Judge).model.as_deref(), Some("sonnet"));
+        assert_eq!(
+            cfg.role(RoleKind::Triage).model.as_deref(),
+            Some("triage-opus")
+        );
+    }
+
+    #[test]
+    fn roles_file_overrides_legacy_judge_and_recovery_model() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "agent: claude\nmodel: opus\nrecovery:\n  model: legacy-triage\nroles:\n  judge:\n    model: role-judge\n  triage:\n    model: role-triage\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("tengu.yml"), "judge_model: legacy-judge\n").unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(
+            cfg.role(RoleKind::Judge).model.as_deref(),
+            Some("role-judge")
+        );
+        assert_eq!(
+            cfg.role(RoleKind::Triage).model.as_deref(),
+            Some("role-triage")
+        );
+    }
+
+    #[test]
+    fn roles_cli_defaults_plus_roles_on_top() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "agent: claude\nmodel: opus\nroles:\n  seal:\n    agent: opencode\n    model: flash\n",
+        )
+        .unwrap();
+        let mut o = overrides_in(dir.path().to_path_buf());
+        o.agent = Some("cursor".into());
+        o.model = Some("grok".into());
+        let cfg = resolve(o).unwrap();
+        assert_eq!(cfg.agent, "cursor");
+        assert_eq!(cfg.model.as_deref(), Some("grok"));
+        // Seal keeps its own agent+model; plan inherits CLI defaults (same agent as root).
+        assert_eq!(cfg.role(RoleKind::Seal).agent, "opencode");
+        assert_eq!(cfg.role(RoleKind::Seal).model.as_deref(), Some("flash"));
+        assert_eq!(cfg.role(RoleKind::Plan).agent, "cursor");
+        assert_eq!(cfg.role(RoleKind::Plan).model.as_deref(), Some("grok"));
+    }
+
+    #[test]
+    fn agents_in_use_lists_distinct_agents() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "agent: claude\nroles:\n  coder:\n    agent: cursor\n  seal:\n    agent: opencode\n  judge:\n    agent: cursor\n",
+        )
+        .unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.agents_in_use(), vec!["claude", "cursor", "opencode"]);
     }
 }

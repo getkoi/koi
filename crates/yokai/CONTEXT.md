@@ -80,6 +80,13 @@ Cursor's models. A separate axis from the Agent: one Agent can run different Mod
 treats a model as an opaque, agent-supplied identifier — it never enumerates or interprets them.
 _Avoid_: agent, harness, LLM
 
+**Role profile**:
+The resolved `agent` / `model` / `effort` for one turn kind — plan, coder, judge, seal, or
+triage — from top-level defaults plus optional `roles:` overrides in `config.yml` (ADR-0038).
+Repair inherits the run defaults (no dedicated slot). Same-agent omissions inherit; cross-agent
+omissions use that agent's defaults. The cockpit shows the **active** profile for the live turn.
+_Avoid_: permission mode (run-global), session options map (run-global in v1)
+
 **Effort**:
 The Claude-shaped alias for ACP `ThoughtLevel` — still accepted as `effort:` /
 `--effort` for back-compat. Merged into **session options** as `ThoughtLevel` when
@@ -158,7 +165,7 @@ _Avoid_: gated phase, sensor (one script)
 
 **Config file**:
 The driver's per-run settings inside the working folder: `config.yml` (agent, model, effort,
-session options, timeouts, permission, recovery) and `tengu.yml` (the safe tengu tuning: max_iters, judge, judge_model, guides).
+session options, timeouts, permission, recovery, optional **role profiles**) and `tengu.yml` (the safe tengu tuning: max_iters, judge, guides).
 Written by `koi init`, read by `yokai`/`koi doctor`. Driver-owned: the skill never reads them, and
 `consolidate` removes them with the rest of `run/`. Per-run choices (`--once`, `--headless`, `--guarded`,
 `--host`) stay launch flags.

@@ -65,10 +65,11 @@ struct SetupArgs {
     /// Pre-set the sandbox OCI image tag instead of asking.
     #[arg(long)]
     image: Option<String>,
-    /// Agent the Dockerfile scaffold targets (claude | cursor | opencode). Omit to
-    /// read .koi/run/config.yml (else claude). Not written anywhere.
+    /// Agent(s) the Dockerfile scaffold targets (claude | cursor | opencode).
+    /// Repeatable for a multi-agent union bake (ADR-0038). Omit to read
+    /// `.koi/run/config.yml` default + roles (else claude). Not written anywhere.
     #[arg(long)]
-    agent: Option<String>,
+    agent: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -171,7 +172,7 @@ async fn main() -> Result<()> {
                 sandbox: a.sandbox.map(|s| matches!(s, SandboxToggle::On)),
                 backend: a.backend.map(Into::into),
                 image: a.image,
-                agent: a.agent,
+                agents: a.agent,
             };
             setup::run(opts).await
         }

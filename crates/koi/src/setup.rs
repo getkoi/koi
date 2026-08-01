@@ -38,8 +38,9 @@ pub struct SetupOptions {
     pub sandbox: Option<bool>,
     pub backend: Option<SandboxBackend>,
     pub image: Option<String>,
-    /// Steers the Dockerfile scaffold recipe only — never written anywhere.
-    pub agent: Option<String>,
+    /// Agents the Dockerfile scaffold targets (repeatable). Unioned with agents from
+    /// `.koi/run/config.yml` roles when present. Not written anywhere.
+    pub agents: Vec<String>,
 }
 
 /// The pointer written once into `.koi/sensors/README.md`. Deliberately not a
@@ -74,6 +75,55 @@ struct Wrote {
     gitignore: bool,
 }
 
+/// Collect distinct agents for the Dockerfile scaffold (ADR-0038): CLI `--agent`
+/// values, then config.yml default + `roles.*.agent`, else `claude`.
+fn collect_scaffold_agents(cli_agents: &[String], project_home: &Path) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let push = |out: &mut Vec<String>, a: &str| {
+        let a = a.trim();
+        if a.is_empty() {
+            return;
+        }
+        if !out.iter().any(|x| x == a) {
+            out.push(a.to_string());
+        }
+    };
+    for a in cli_agents {
+        push(&mut out, a);
+    }
+    let proj = config::load_project(&project_home.join("run")).unwrap_or_default();
+    if let Some(a) = &proj.agent {
+        push(&mut out, a);
+    }
+    if let Some(roles) = &proj.roles {
+        for ov in [
+            roles.plan.as_ref(),
+            roles.coder.as_ref(),
+            roles.judge.as_ref(),
+            roles.seal.as_ref(),
+            roles.triage.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(a) = &ov.agent {
+                push(&mut out, a);
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push("claude".into());
+    }
+    // Stable order: claude → cursor → opencode → others.
+    out.sort_by_key(|a| match a.as_str() {
+        "claude" => 0,
+        "cursor" => 1,
+        "opencode" => 2,
+        _ => 3,
+    });
+    out
+}
+
 /// Run the wizard (or the non-interactive path) and scaffold the project home.
 pub async fn run(opts: SetupOptions) -> Result<()> {
     let project_home = opts.project_home.clone();
@@ -81,14 +131,11 @@ pub async fn run(opts: SetupOptions) -> Result<()> {
     // The existing declaration becomes the defaults, so a re-run is a reconfigure
     // rather than a reset.
     let sandbox_file = load_sandbox(&project_home).unwrap_or_default();
-    let agent = match opts.agent {
-        Some(a) => a,
-        // Soft, informational read only: the Dockerfile recipe is agent-aware.
-        None => config::load_project(&project_home.join("run"))
-            .unwrap_or_default()
-            .agent
-            .unwrap_or_else(|| "claude".into()),
-    };
+    let scaffold_agents = collect_scaffold_agents(&opts.agents, &project_home);
+    let agent = scaffold_agents
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "claude".into());
     let defaults = Resolved {
         agent,
         model: None,
@@ -100,6 +147,9 @@ pub async fn run(opts: SetupOptions) -> Result<()> {
         sandbox_enabled: opts.sandbox.or(sandbox_file.enabled).unwrap_or(false),
         sandbox_backend: opts.backend.or(sandbox_file.backend).unwrap_or_default(),
         sandbox_image: opts.image.or(sandbox_file.image).unwrap_or_default(),
+        role_overrides_enabled: false,
+        roles: Default::default(),
+        scaffold_agents,
     };
 
     let interactive =
@@ -331,29 +381,23 @@ pub(crate) fn write_sandbox_dockerfile_if_absent(
     Ok(true)
 }
 
-/// Agent-aware Dockerfile body for the project home (ADR-0028).
+/// Agent-aware Dockerfile body for the project home (ADR-0028 / ADR-0038).
 fn render_sandbox_dockerfile(r: &Resolved, image_tag: &str) -> String {
     let from = match r.sandbox_backend {
         SandboxBackend::Docker => "docker/sandbox-templates:shell-docker",
         SandboxBackend::Apple => "node:22-bookworm",
     };
-    let agent_install = match r.agent.as_str() {
-        "opencode" => "# OpenCode CLI (tori drives `opencode acp`)\n\
-RUN npm install -g opencode-ai@latest \\\n\
- && command -v opencode\n"
-            .to_string(),
-        "claude" => "# Claude ACP uses Node/npx; ensure node+npm+npx exist.\n\
-# Optional: RUN npm install -g @anthropic-ai/claude-code\n\
-RUN command -v node && command -v npm && command -v npx\n"
-            .to_string(),
-        "cursor" => "# Cursor Agent must be `cursor-agent` on PATH.\n\
-# Bake your vendor binary here, or use optional .koi/sandbox-setup.sh.\n\
-RUN echo \"Install cursor-agent into this image before yokai preflight\" >&2 && false\n"
-            .to_string(),
-        other => {
-            format!("# Unknown agent `{other}` — install its CLI so preflight finds it on PATH.\n")
-        }
+    let agents = if r.scaffold_agents.is_empty() {
+        vec![r.agent.clone()]
+    } else {
+        r.scaffold_agents.clone()
     };
+    let agent_install = agents
+        .iter()
+        .map(|a| agent_install_block(a))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let agents_label = agents.join("+");
     let user_footer = match r.sandbox_backend {
         SandboxBackend::Docker => "USER agent\nWORKDIR /home/agent\n",
         SandboxBackend::Apple => "WORKDIR /workspace\n",
@@ -361,7 +405,7 @@ RUN echo \"Install cursor-agent into this image before yokai preflight\" >&2 && 
 
     format!(
         "# .koi/Dockerfile.sandbox — build the sandbox OCI image (ADR-0028).\n\
-# Scaffolded by `koi setup` for agent `{agent}` / backend `{backend}`.\n\
+# Scaffolded by `koi setup` for agent(s) `{agents}` / backend `{backend}`.\n\
 # Edit freely; setup will not overwrite this file.\n\
 #\n\
 #   {build_cmd}\n\
@@ -377,7 +421,7 @@ RUN apt-get update -qq \\\n\
 \n\
 {agent_install}\n\
 {user_footer}",
-        agent = r.agent,
+        agents = agents_label,
         backend = r.sandbox_backend.as_str(),
         tag = image_tag,
         build_cmd = sandbox_build_command(r.sandbox_backend, image_tag),
@@ -385,6 +429,26 @@ RUN apt-get update -qq \\\n\
         agent_install = agent_install,
         user_footer = user_footer,
     )
+}
+
+fn agent_install_block(agent: &str) -> String {
+    match agent {
+        "opencode" => "# OpenCode CLI (tori drives `opencode acp`)\n\
+RUN npm install -g opencode-ai@latest \\\n\
+ && command -v opencode\n"
+            .to_string(),
+        "claude" => "# Claude ACP uses Node/npx; ensure node+npm+npx exist.\n\
+# Optional: RUN npm install -g @anthropic-ai/claude-code\n\
+RUN command -v node && command -v npm && command -v npx\n"
+            .to_string(),
+        "cursor" => "# Cursor Agent must be `cursor-agent` on PATH.\n\
+# Bake your vendor binary here, or use optional .koi/sandbox-setup.sh.\n\
+RUN echo \"Install cursor-agent into this image before yokai preflight\" >&2 && false\n"
+            .to_string(),
+        other => {
+            format!("# Unknown agent `{other}` — install its CLI so preflight finds it on PATH.\n")
+        }
+    }
 }
 
 fn report(project_home: &Path, r: &Resolved, wrote: &Wrote, repo: &Path) {
@@ -467,7 +531,7 @@ mod tests {
             sandbox: None,
             backend: None,
             image: None,
-            agent: None,
+            agents: Vec::new(),
         }
     }
 
@@ -483,6 +547,9 @@ mod tests {
             sandbox_enabled: enabled,
             sandbox_backend: backend,
             sandbox_image: image.into(),
+            role_overrides_enabled: false,
+            roles: Default::default(),
+            scaffold_agents: vec![agent.into()],
         }
     }
 
@@ -520,6 +587,19 @@ mod tests {
         assert!(yml.contains("# image: koi-myproj-sandbox"), "{yml}");
         assert!(yml.contains("Dockerfile.sandbox"), "{yml}");
         assert!(yml.contains("koi setup"), "{yml}");
+    }
+
+    #[test]
+    fn render_sandbox_dockerfile_union_bakes_multiple_agents() {
+        let mut r = resolved(true, SandboxBackend::Docker, "koi-union-sandbox", "claude");
+        r.scaffold_agents = vec!["claude".into(), "opencode".into()];
+        let df = render_sandbox_dockerfile(&r, "koi-union-sandbox");
+        assert!(df.contains("agent(s) `claude+opencode`"), "{df}");
+        assert!(
+            df.contains("command -v node && command -v npm && command -v npx"),
+            "{df}"
+        );
+        assert!(df.contains("opencode-ai@latest"), "{df}");
     }
 
     #[test]
@@ -650,7 +730,7 @@ mod tests {
         let mut o = opts(home.clone(), repo.clone());
         o.sandbox = Some(true);
         o.backend = Some(SandboxBackend::Apple);
-        o.agent = Some("opencode".into());
+        o.agents = vec!["opencode".into()];
         super::run(o).await.unwrap();
 
         // Image unset ⇒ suggested local tag; Dockerfile scaffolded agent-aware.

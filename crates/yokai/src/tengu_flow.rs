@@ -13,7 +13,7 @@
 //! convergence we delete it before Seal so it is not committed, and on a halt we
 //! leave it for the human.
 
-use crate::config::{RunConfig, TenguConfig};
+use crate::config::{RoleKind, RunConfig, TenguConfig};
 use crate::domain::{Act, Phase};
 use crate::sessions;
 use crate::supervisor::SupervisorEvent;
@@ -79,7 +79,7 @@ pub(crate) async fn run(
         &cfg.sessions_path(),
         tx,
         &phase.id,
-        &cfg.agent,
+        &cfg.role(RoleKind::Plan).agent,
         Some(Act::Plan),
         None,
         None,
@@ -197,7 +197,7 @@ async fn build_and_seal(
         &cfg.sessions_path(),
         tx,
         &phase.id,
-        &cfg.agent,
+        &cfg.role(RoleKind::Seal).agent,
         Some(Act::Seal),
         None,
         None,
@@ -232,7 +232,7 @@ async fn plan(
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
     let prompt = tengu::plan(&hww.display().to_string(), cfg.allow_gated);
-    agent_turn(connector, cfg, prompt, tx).await
+    agent_turn(connector, cfg, RoleKind::Plan, prompt, tx).await
 }
 
 /// Act 3: compact the worklog + the phase Outcome, then make the one commit.
@@ -244,7 +244,7 @@ async fn seal(
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
     let prompt = tengu::seal(&phase.id, &hww.display().to_string());
-    agent_turn(connector, cfg, prompt, tx).await
+    agent_turn(connector, cfg, RoleKind::Seal, prompt, tx).await
 }
 
 /// Act 2: converge the implementation with tengu — gate authoritative, judge
@@ -282,18 +282,22 @@ async fn build(
     // Caller-supplied guides (triage injects its diagnosis as an inline steer).
     guides.extend(extra_guides.iter().cloned());
     // The judge stays advisory-only — its authority is junji's contract, not config;
-    // tengu.yml only toggles whether it runs and which model it reviews with.
+    // tengu.yml toggles whether it runs; roles.judge (ADR-0038) supplies agent/model/effort.
+    let judge_role = cfg.role(RoleKind::Judge);
     let judge = acfg.judge.then(|| tengu::Judge {
-        model: acfg.judge_model.clone(),
+        agent: Some(judge_role.agent.clone()),
+        model: judge_role.model.clone(),
+        effort: judge_role.effort.clone(),
     });
 
+    let coder = cfg.role(RoleKind::Coder);
     let req = tengu::LoopRequest {
         repo: cfg.repo.clone(),
         // FEEDBACK.md goes in the working folder, not loose at the repo root.
         feedback_dir: cfg.working_folder.clone(),
-        agent: cfg.agent.clone(),
-        model: cfg.model.clone(),
-        effort: cfg.effort.clone(),
+        agent: coder.agent.clone(),
+        model: coder.model.clone(),
+        effort: coder.effort.clone(),
         session_options: cfg.session_options.clone(),
         turn_timeout: cfg.agent_timeout,
         sensor_timeout: cfg.sensor_timeout,
@@ -317,7 +321,8 @@ async fn build(
         let tx = tx.clone();
         let sessions_path = cfg.sessions_path();
         let phase_id = phase.id.clone();
-        let agent = cfg.agent.clone();
+        let coder_agent = coder.agent.clone();
+        let judge_agent = judge_role.agent.clone();
         tokio::spawn(async move {
             while let Some(ev) = lrx.recv().await {
                 match ev {
@@ -326,11 +331,15 @@ async fn build(
                         role,
                         summary,
                     } => {
+                        let agent = match role {
+                            tengu::TurnRole::Coder => coder_agent.as_str(),
+                            tengu::TurnRole::Judge => judge_agent.as_str(),
+                        };
                         sessions::record(
                             &sessions_path,
                             &tx,
                             &phase_id,
-                            &agent,
+                            agent,
                             Some(Act::Build),
                             Some(iter),
                             Some(role.as_str()),
@@ -371,10 +380,11 @@ async fn build(
     Ok(verdict)
 }
 
-/// Run one agent turn, forwarding its progress to the supervisor's consumer.
+/// Run one agent turn for a role profile, forwarding progress to the supervisor.
 async fn agent_turn(
     connector: &dyn AgentConnector,
     cfg: &RunConfig,
+    role: RoleKind,
     prompt: String,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
@@ -387,11 +397,12 @@ async fn agent_turn(
             }
         })
     };
+    let profile = cfg.role(role);
     let req = TurnRequest {
         repo: cfg.repo.clone(),
-        agent: cfg.agent.clone(),
-        model: cfg.model.clone(),
-        effort: cfg.effort.clone(),
+        agent: profile.agent.clone(),
+        model: profile.model.clone(),
+        effort: profile.effort.clone(),
         session_options: cfg.session_options.clone(),
         timeout: cfg.agent_timeout,
         prompt,

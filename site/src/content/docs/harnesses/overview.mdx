@@ -64,7 +64,7 @@ Every phase runs tengu as Plan → Build → Seal ([ADR-0031](https://github.com
 
 Convergence (tengu verdict) means every authoritative computational sensor is green and no unresolved blocking judge finding remains. The judge can veto, but only sensors can say yes.
 
-Tune Build in `.koi/run/tengu.yml` (`max_iters`, `judge`, `judge_model`, `guides`) or `yokai --tengu-max-iters`.
+Tune Build in `.koi/run/tengu.yml` (`max_iters`, `judge`, `guides`) or `yokai --tengu-max-iters`. Per-role agent/model (including the judge) live under `config.yml` `roles:` — `judge_model` remains a deprecated alias.
 
 Standalone binary (any repo):
 

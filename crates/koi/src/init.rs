@@ -18,7 +18,10 @@
 use anyhow::{Context, Result};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use yokai::config::{self, project_home_of, sandbox_config_path, PermissionChoice, SandboxBackend};
+use yokai::config::{
+    self, project_home_of, sandbox_config_path, PermissionChoice, RoleOverride, RolesFileConfig,
+    SandboxBackend,
+};
 use yokai::sensors::SENSORS_DIR_NAME;
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
@@ -50,6 +53,12 @@ pub(crate) struct Resolved {
     pub(crate) sandbox_backend: SandboxBackend,
     /// Repo-owned OCI image — required when [`Self::sandbox_enabled`].
     pub(crate) sandbox_image: String,
+    /// When true, the wizard walked per-role overrides (ADR-0038).
+    pub(crate) role_overrides_enabled: bool,
+    /// Per-role agent/model/effort overrides; only written when enabled and non-empty.
+    pub(crate) roles: RolesFileConfig,
+    /// Agents to bake into the Dockerfile scaffold (union; setup only). Empty ⇒ use [`Self::agent`].
+    pub(crate) scaffold_agents: Vec<String>,
 }
 
 /// One row in the model picker — displays as the agent's label (with its context window),
@@ -150,6 +159,8 @@ pub async fn run(opts: InitOptions) -> Result<()> {
     // a reset.
     let proj = config::load_project(&working_folder).unwrap_or_default();
     let tengu = config::load_tengu(&working_folder).unwrap_or_default();
+    let roles = proj.roles.unwrap_or_default();
+    let role_overrides_enabled = roles_any_set(&roles);
     let defaults = Resolved {
         agent: opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
         model: opts.model.or(proj.model),
@@ -166,6 +177,9 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         sandbox_enabled: false,
         sandbox_backend: SandboxBackend::default(),
         sandbox_image: String::new(),
+        role_overrides_enabled,
+        roles,
+        scaffold_agents: Vec::new(),
     };
 
     let interactive =
@@ -251,6 +265,11 @@ fn render_config_yml(r: &Resolved) -> String {
     };
     let timeouts = "# agent_timeout_secs: 1800   # wall-clock per agent turn (default 30m)\n\
          # sensor_timeout_secs: 900    # wall-clock per sensor script (default 15m)";
+    let roles = if r.role_overrides_enabled && roles_any_set(&r.roles) {
+        format!("\n{}", render_roles_yml(&r.roles))
+    } else {
+        String::new()
+    };
     format!(
         "# .koi/run/config.yml — how the junji driver runs this project (ADR-0007 / ADR-0004).
 # Written by `koi init`; read by `yokai` / `koi doctor`.
@@ -265,13 +284,75 @@ agent: {agent}              # claude | cursor | opencode
 {session_options}
 {timeouts}
 permission: {perm}          # approve-all | approve-reads | deny-all
-",
+{roles}",
         agent = r.agent,
         model = model,
         effort = effort,
         session_options = session_options,
         timeouts = timeouts,
         perm = perm_kebab(r.permission),
+        roles = roles,
+    )
+}
+
+fn role_override_is_set(o: &RoleOverride) -> bool {
+    o.agent.is_some() || o.model.is_some() || o.effort.is_some()
+}
+
+pub(crate) fn roles_any_set(r: &RolesFileConfig) -> bool {
+    [
+        r.plan.as_ref(),
+        r.coder.as_ref(),
+        r.judge.as_ref(),
+        r.seal.as_ref(),
+        r.triage.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(role_override_is_set)
+}
+
+fn render_role_override(name: &str, o: &RoleOverride) -> Option<String> {
+    if !role_override_is_set(o) {
+        return None;
+    }
+    let mut lines = vec![format!("  {name}:")];
+    if let Some(a) = &o.agent {
+        lines.push(format!("    agent: {a}"));
+    }
+    if let Some(m) = &o.model {
+        lines.push(format!("    model: {m}"));
+    }
+    if let Some(e) = &o.effort {
+        lines.push(format!("    effort: {e}"));
+    }
+    Some(lines.join("\n"))
+}
+
+fn render_roles_yml(roles: &RolesFileConfig) -> String {
+    let mut parts = Vec::new();
+    for (name, ov) in [
+        ("plan", roles.plan.as_ref()),
+        ("coder", roles.coder.as_ref()),
+        ("judge", roles.judge.as_ref()),
+        ("seal", roles.seal.as_ref()),
+        ("triage", roles.triage.as_ref()),
+    ] {
+        if let Some(o) = ov {
+            if let Some(block) = render_role_override(name, o) {
+                parts.push(block);
+            }
+        }
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!(
+        "# Per-role agent/model/effort (ADR-0038). Omit a role to inherit top-level defaults.\n\
+         # Cross-agent: omit model/effort ⇒ that agent's defaults (do not carry the previous agent's).\n\
+roles:\n\
+{}\n",
+        parts.join("\n")
     )
 }
 
@@ -283,7 +364,7 @@ fn render_tengu_yml(r: &Resolved) -> String {
 
 max_iters: {iters}          # coder iterations to turn the gate green before halting
 judge: {judge}              # run the advisory review judge each iteration
-# judge_model:              # optional — judge on a different model; blank ⇒ reuse model
+# judge_model:              # deprecated — prefer roles.judge.model in config.yml (ADR-0038)
 # guides:                   # feedforward files the coder reads first
 #   - docs/style.md
 ",
@@ -387,6 +468,9 @@ mod tests {
             sandbox_enabled: true,
             sandbox_backend: SandboxBackend::Docker,
             sandbox_image: "node:22".into(),
+            role_overrides_enabled: false,
+            roles: RolesFileConfig::default(),
+            scaffold_agents: Vec::new(),
         };
         let yml = render_config_yml(&r);
         assert!(!yml.contains("sandbox:"), "{yml}");

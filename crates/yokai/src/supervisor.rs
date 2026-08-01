@@ -461,6 +461,7 @@ impl Supervisor {
                 .run_recovery_turn(
                     recovery::repair_prompt(&phase_id, &facts.dirty),
                     PermissionMode::ApproveAll,
+                    /* triage */ false,
                     tx,
                 )
                 .await?;
@@ -472,7 +473,7 @@ impl Supervisor {
                 &self.cfg.agent,
                 None,
                 None,
-                Some("recovery"),
+                Some("repair"),
                 &summary,
             );
             if summary.is_error {
@@ -576,6 +577,7 @@ impl Supervisor {
                 .run_recovery_turn(
                     recovery::triage_prompt(&phase_id, &feedback),
                     PermissionMode::ApproveReads,
+                    /* triage */ true,
                     tx,
                 )
                 .await?;
@@ -583,10 +585,10 @@ impl Supervisor {
                 &self.cfg.sessions_path(),
                 tx,
                 &phase_id,
-                &self.cfg.agent,
+                &self.cfg.role(crate::config::RoleKind::Triage).agent,
                 None,
                 None,
-                Some("recovery"),
+                Some("triage"),
                 &summary,
             );
             if summary.is_error {
@@ -729,12 +731,13 @@ impl Supervisor {
     }
 
     /// Run one recovery turn via **amabie**: forward progress and capture agent text.
-    /// The model is `recovery.model` over the phase `model`. Repair runs `ApproveAll`;
-    /// triage runs `ApproveReads`.
+    /// Repair uses run defaults; triage uses `roles.triage` (ADR-0038). Repair runs
+    /// `ApproveAll`; triage runs `ApproveReads`.
     async fn run_recovery_turn(
         &self,
         prompt: String,
         permission: PermissionMode,
+        triage: bool,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<(TurnSummary, String)> {
         let (ptx, mut prx) = progress_channel();
@@ -746,16 +749,21 @@ impl Supervisor {
                 }
             })
         };
+        let (agent, model, effort) = if triage {
+            let r = self.cfg.role(crate::config::RoleKind::Triage);
+            (r.agent.clone(), r.model.clone(), r.effort.clone())
+        } else {
+            (
+                self.cfg.agent.clone(),
+                self.cfg.model.clone(),
+                self.cfg.effort.clone(),
+            )
+        };
         let req = amabie::RunRequest {
             repo: self.cfg.repo.clone(),
-            agent: self.cfg.agent.clone(),
-            model: self
-                .cfg
-                .recovery
-                .model
-                .clone()
-                .or_else(|| self.cfg.model.clone()),
-            effort: self.cfg.effort.clone(),
+            agent,
+            model,
+            effort,
             session_options: self.cfg.session_options.clone(),
             timeout: self.cfg.agent_timeout,
             prompt,
@@ -1217,6 +1225,7 @@ mod tests {
             permission: PermissionMode::default(),
             tengu: default_tengu(),
             recovery: RecoveryConfig::default(),
+            roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,
             max_tokens: None,
             theme: None,
@@ -1487,6 +1496,7 @@ mod tests {
             permission: PermissionMode::default(),
             tengu: default_tengu(),
             recovery: RecoveryConfig::default(),
+            roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,
             max_tokens: None,
             theme: None,

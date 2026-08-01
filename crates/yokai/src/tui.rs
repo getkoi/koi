@@ -27,11 +27,11 @@
 //! (ADR-0004); the run is autonomous, with no pacing. The UI is just another
 //! `SupervisorEvent` consumer; the supervisor runs in a `drive` task.
 
-use crate::config::{RunConfig, SandboxBackend, ThemeHour};
+use crate::config::{RoleKind, RunConfig, SandboxBackend, ThemeHour};
 use crate::deliverable::{
     short_sha, DeliverableFocus, DeliverableMsg, DeliverableState, LoadState, TreeRow,
 };
-use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
+use crate::domain::{Act, Phase, PhaseStatus, RecoveryMode, RunRecord, SessionRecord};
 use crate::highlight::HighlightPalette;
 use crate::kitsune::{KitsuneMark, KitsuneMascot};
 use crate::mascot;
@@ -507,6 +507,8 @@ struct UiState {
     running: Option<String>,
     /// The model the running (or last) phase reported; shown in the header.
     model: Option<String>,
+    /// The agent for the live turn (ADR-0038); falls back to run default in the header.
+    active_agent: Option<String>,
     total_cost: f64,
     total_tokens: u64,
     // ── live context-window gauge (per running model) ──
@@ -665,6 +667,7 @@ impl UiState {
             status: "starting…".to_string(),
             running: None,
             model: None,
+            active_agent: None,
             total_cost: 0.0,
             total_tokens: 0,
             ctx_used: 0,
@@ -1363,8 +1366,12 @@ impl UiState {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
                 match act {
-                    Act::Plan => self.rail_advance(PhaseRailStation::Plan),
+                    Act::Plan => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Plan).agent.clone());
+                        self.rail_advance(PhaseRailStation::Plan);
+                    }
                     Act::Build => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
                         // Plan is done; IterationStarted will light coder.
                         if self.rail_current == Some(PhaseRailStation::Plan) {
                             self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
@@ -1373,12 +1380,16 @@ impl UiState {
                             self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
                         }
                     }
-                    Act::Seal => self.rail_advance(PhaseRailStation::Seal),
+                    Act::Seal => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Seal).agent.clone());
+                        self.rail_advance(PhaseRailStation::Seal);
+                    }
                 }
                 self.push(Entry::Act(act));
             }
             SupervisorEvent::IterationStarted { n, max } => {
                 self.cur_iter = Some((n, max));
+                self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
                 // After the coder turn, sensors run next — mark wait before results arrive.
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
@@ -1404,6 +1415,7 @@ impl UiState {
             SupervisorEvent::JudgeStarted => {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
+                self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
                 self.rail_advance(PhaseRailStation::Judge);
             }
             SupervisorEvent::JudgeSkipped => {
@@ -1433,6 +1445,7 @@ impl UiState {
                 if rec.act == Some(Act::Build) && rec.role.as_deref() == Some("coder") {
                     self.rail_advance(PhaseRailStation::Sensors);
                 }
+                self.active_agent = Some(rec.agent.clone());
                 self.push_session(rec);
             }
             SupervisorEvent::Progress(p) => {
@@ -1510,6 +1523,10 @@ impl UiState {
                 // Defined in P2, emitted in P3/P5. Minimal render for now — a driver
                 // line; the attributed last-look rendering is P3's "surface it" work.
                 self.rail_mute();
+                self.active_agent = Some(match mode {
+                    RecoveryMode::Repair => self.cfg.agent.clone(),
+                    RecoveryMode::Triage => self.cfg.role(RoleKind::Triage).agent.clone(),
+                });
                 self.push(Entry::Driver(format!(
                     "↻ recovering {phase} — {} mode",
                     mode.as_str()
@@ -2112,7 +2129,10 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     } else {
         th.mute
     };
-    let agent = s.cfg.agent.clone();
+    let agent = s
+        .active_agent
+        .clone()
+        .unwrap_or_else(|| s.cfg.agent.clone());
     let total_cost = s.total_cost;
     let total_tokens = s.total_tokens;
     let status = s.status.clone();
@@ -2601,15 +2621,14 @@ fn phase_header_line(
 }
 
 /// One nested session (turn) row under a phase header: indent · mark · turn label
-/// (Plan / Build · iter 2 · judge / Seal) · model · its own context bar. Used for
-/// recorded turns and for the live in-flight turn.
+/// (Plan / Build · iter 2 · judge / Seal) · agent · model · its own context bar.
 #[allow(clippy::too_many_arguments)]
 fn turn_line(
     th: &Theme,
     mark: &str,
     mark_color: Color,
     label: &str,
-    model: &str,
+    agent_model: &str,
     used: Option<u64>,
     size: Option<u64>,
     bar_w: usize,
@@ -2624,10 +2643,18 @@ fn turn_line(
         Span::styled(format!("    {mark} "), fg(mark_color)),
         // Trailing space in the field guarantees a gap even when a label fills it.
         Span::styled(format!("{label:<23} "), label_style),
-        Span::styled(format!("{model:<14} "), fg(th.mute)),
+        Span::styled(format!("{agent_model:<22} "), fg(th.mute)),
     ];
     spans.extend(ctx_bar_spans(th, used, size, bar_w));
     Line::from(spans)
+}
+
+/// Format `agent · model` for session rows (ADR-0038).
+fn agent_model_label(agent: &str, model: Option<&str>) -> String {
+    match model.map(short_model).filter(|m| !m.is_empty()) {
+        Some(m) => format!("{agent} · {m}"),
+        None => agent.to_string(),
+    }
 }
 
 /// Label for the live in-flight turn, from the current act/iteration. The coder vs
@@ -2939,22 +2966,18 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 .unwrap_or(now);
             fmt_age(now.saturating_sub(ended))
         };
-        let model = ledger_rec
-            .and_then(|r| r.model.as_deref())
-            .or_else(|| recs.first().and_then(|r| r.model.as_deref()))
-            .map(short_model)
-            .unwrap_or_default();
         let cost: f64 = recs.iter().filter_map(|r| r.cost_usd).sum();
 
         // A single recorded turn and not running ⇒ collapse to one row so it
         // doesn't render a redundant header + lone child.
         if recs.len() == 1 && !is_running {
             let r = recs[0];
+            let am = agent_model_label(&r.agent, r.model.as_deref());
             let tl = r.turn_label();
             let label = if tl.is_empty() {
-                format!("{} · {model}", phase_label(id))
+                format!("{} · {am}", phase_label(id))
             } else {
-                format!("{} · {model} · {tl}", phase_label(id))
+                format!("{} · {am} · {tl}", phase_label(id))
             };
             lines.push(session_line(
                 th,
@@ -2984,7 +3007,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             is_running,
         ));
         for r in &recs {
-            let m = r.model.as_deref().map(short_model).unwrap_or_default();
+            let am = agent_model_label(&r.agent, r.model.as_deref());
             let tl = r.turn_label();
             let label = if tl.is_empty() {
                 "turn".to_string()
@@ -3001,7 +3024,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 tmark,
                 tmc,
                 &label,
-                &m,
+                &am,
                 r.tokens,
                 r.context_size,
                 BAR_W,
@@ -3009,12 +3032,8 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             ));
         }
         if is_running {
-            let m = s
-                .ctx_model
-                .as_deref()
-                .or(s.model.as_deref())
-                .map(short_model)
-                .unwrap_or_default();
+            let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
+            let am = agent_model_label(agent, s.ctx_model.as_deref().or(s.model.as_deref()));
             let used = s.ctx_seen.then_some(s.ctx_used);
             let size = (s.effective_size() > 0).then(|| s.effective_size());
             lines.push(turn_line(
@@ -3022,7 +3041,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 "●",
                 th.run,
                 &live_turn_label(s),
-                &m,
+                &am,
                 used,
                 size,
                 BAR_W,
@@ -3384,6 +3403,7 @@ mod tests {
                 guides: vec![],
             },
             recovery: crate::config::RecoveryConfig::default(),
+            roles: crate::config::RoleProfiles::from_defaults(agent, None, None),
             max_cost: None,
             max_tokens: None,
             theme: None,

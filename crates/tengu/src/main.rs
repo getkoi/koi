@@ -61,6 +61,14 @@ struct RunArgs {
     #[arg(long)]
     judge_model: Option<String>,
 
+    /// Agent for the judge's review turn; omit to reuse --agent.
+    #[arg(long)]
+    judge_agent: Option<String>,
+
+    /// Effort for the judge's review turn; omit to reuse --effort.
+    #[arg(long)]
+    judge_effort: Option<String>,
+
     /// A guide file the coder reads and follows first (by reference). Repeatable.
     #[arg(long)]
     guide: Vec<PathBuf>,
@@ -92,7 +100,9 @@ async fn cmd_run(a: RunArgs) -> Result<()> {
         .collect();
 
     let judge = a.judge.then_some(Judge {
+        agent: a.judge_agent,
         model: a.judge_model,
+        effort: a.judge_effort,
     });
 
     // File guides are canonicalized so the path is meaningful from the agent's cwd

@@ -59,21 +59,26 @@ async fn probe_version(program: &str, args: &[&str]) -> Option<String> {
 pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     let mut checks = Vec::new();
 
-    // The connector spawns the agent's own ACP adapter; it owns the knowledge of
-    // which PATH tool each adapter needs (claude → node; cursor → cursor-agent;
-    // opencode → opencode).
-    match tori::preflight::adapter_tool(&cfg.agent) {
-        Some(t) => match probe_version(t.program, t.version_args).await {
-            Some(v) => checks.push(Check::ok(t.program, v)),
-            None => checks.push(Check::fail(t.program, t.install_hint)),
-        },
-        None => checks.push(Check::warn(
-            "agent",
-            format!(
-                "`{}` is unsupported — claude, cursor, and opencode have adapter recipes (ADR-0003)",
-                cfg.agent
-            ),
-        )),
+    // Probe every distinct agent in use (default + roles) — fail closed (ADR-0038).
+    for agent in cfg.agents_in_use() {
+        match tori::preflight::adapter_tool(&agent) {
+            Some(t) => match probe_version(t.program, t.version_args).await {
+                Some(v) => checks.push(Check::ok(
+                    format!("{} ({agent})", t.program),
+                    v,
+                )),
+                None => checks.push(Check::fail(
+                    format!("{} ({agent})", t.program),
+                    t.install_hint,
+                )),
+            },
+            None => checks.push(Check::warn(
+                format!("agent ({agent})"),
+                format!(
+                    "`{agent}` is unsupported — claude, cursor, and opencode have adapter recipes (ADR-0003)"
+                ),
+            )),
+        }
     }
 
     // git — the supervisor proves commits via HEAD before/after.
@@ -349,42 +354,66 @@ fn sandbox_agent_probe(cfg: &RunConfig) -> Vec<Check> {
         }
     }
 
-    let probe = match cfg.agent.as_str() {
-        "claude" => "command -v node && command -v npx",
-        "cursor" => "command -v cursor-agent",
-        "opencode" => "command -v opencode",
-        other => {
-            checks.push(Check::warn(
-                "agent adapter",
-                format!("no in-VM probe for agent `{other}`"),
-            ));
-            return checks;
+    for agent in cfg.agents_in_use() {
+        let probe = match agent.as_str() {
+            "claude" => "command -v node && command -v npx",
+            "cursor" => "command -v cursor-agent",
+            "opencode" => "command -v opencode",
+            other => {
+                checks.push(Check::warn(
+                    format!("agent adapter ({other})"),
+                    format!("no in-VM probe for agent `{other}`"),
+                ));
+                continue;
+            }
+        };
+        match crate::sandbox::exec_bash_capture(backend, &name, probe) {
+            Ok(_) => checks.push(Check::ok(
+                format!("agent adapter ({agent})"),
+                format!("{agent} reachable in-VM (image must include it — ADR-0027 / ADR-0038)"),
+            )),
+            Err(e) => checks.push(Check::fail(
+                format!("agent adapter ({agent})"),
+                format!(
+                    "{e} — bake `{agent}` into your sandbox image or install via .koi/sandbox-setup.sh"
+                ),
+            )),
         }
-    };
-    match crate::sandbox::exec_bash_capture(backend, &name, probe) {
-        Ok(_) => checks.push(Check::ok(
-            "agent adapter",
-            format!(
-                "{} reachable in-VM (image must include it — ADR-0027)",
-                cfg.agent
-            ),
-        )),
-        Err(e) => checks.push(Check::fail(
-            "agent adapter",
-            format!(
-                "{e} — bake the agent into your sandbox image or install via .koi/sandbox-setup.sh"
-            ),
-        )),
     }
     checks
 }
 
-/// Structural auth hint — what we can say without spending a turn.
+/// Structural auth hint — what we can say without spending a turn. One summary
+/// covering every distinct agent in use (ADR-0038).
 pub fn auth_hint(cfg: &RunConfig) -> Check {
-    match cfg.agent.as_str() {
-        "claude" if std::env::var("ANTHROPIC_API_KEY")
-            .map(|value| !value.is_empty())
-            .unwrap_or(false) =>
+    let agents = cfg.agents_in_use();
+    if agents.len() == 1 {
+        return auth_hint_for(&agents[0]);
+    }
+    let mut details = Vec::new();
+    let mut worst = Level::Ok;
+    for a in &agents {
+        let c = auth_hint_for(a);
+        if c.level == Level::Fail {
+            worst = Level::Fail;
+        } else if c.level == Level::Warn && worst != Level::Fail {
+            worst = Level::Warn;
+        }
+        details.push(format!("{a}: {}", c.detail));
+    }
+    Check::at(
+        worst,
+        "auth",
+        format!("multi-agent — {}", details.join(" · ")),
+    )
+}
+
+fn auth_hint_for(agent: &str) -> Check {
+    match agent {
+        "claude"
+            if std::env::var("ANTHROPIC_API_KEY")
+                .map(|value| !value.is_empty())
+                .unwrap_or(false) =>
         {
             Check::ok(
                 "auth",
@@ -408,30 +437,37 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
     }
 }
 
-/// Live auth round-trip: one tiny capped turn through the real connector. Costs
-/// a fraction of a cent. The only honest way to prove auth, since credentials
-/// live inside the agent's adapter, not anywhere we can read.
+/// Live auth round-trip for every distinct agent in use (ADR-0038). Fail closed if
+/// any agent fails.
 pub async fn auth_probe(cfg: &RunConfig) -> Check {
-    let p = tori::preflight::auth_probe(&cfg.agent, &cfg.repo).await;
-    if p.responded {
-        let cost = p
-            .cost_usd
-            .map(|c| format!(" (~${c:.4})"))
-            .unwrap_or_default();
-        Check::ok("auth probe", format!("{} responded{cost}", cfg.agent))
-    } else if p.agent_error {
-        Check::fail(
-            "auth probe",
-            format!(
-                "the agent ran but {} reported an error — configure the agent's own credentials, then retry `koi doctor --probe`",
-                cfg.agent
-            ),
-        )
+    let agents = cfg.agents_in_use();
+    let mut details = Vec::new();
+    let mut all_ok = true;
+    for agent in &agents {
+        let p = tori::preflight::auth_probe(agent, &cfg.repo).await;
+        if p.responded {
+            let cost = p
+                .cost_usd
+                .map(|c| format!(" (~${c:.4})"))
+                .unwrap_or_default();
+            details.push(format!("{agent}: ok{cost}"));
+        } else if p.agent_error {
+            all_ok = false;
+            details.push(format!(
+                "{agent}: ran but reported an error — configure credentials, then retry"
+            ));
+        } else {
+            all_ok = false;
+            details.push(format!(
+                "{agent}: could not run — {}",
+                p.error.unwrap_or_default()
+            ));
+        }
+    }
+    if all_ok {
+        Check::ok("auth probe", details.join(" · "))
     } else {
-        Check::fail(
-            "auth probe",
-            format!("could not run the agent: {}", p.error.unwrap_or_default()),
-        )
+        Check::fail("auth probe", details.join(" · "))
     }
 }
 
