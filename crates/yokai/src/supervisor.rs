@@ -1457,8 +1457,8 @@ mod tests {
     }
 
     /// A temp git repo with a committed `.koi/` working folder holding one
-    /// pending phase, a phase plan (so Plan can skip writing one in tests), and a
-    /// passing gate. Keep the returned TempDir alive.
+    /// pending phase, a phase plan (Plan act is skipped when it already exists),
+    /// and a passing gate. Keep the returned TempDir alive.
     fn setup_repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
@@ -1553,13 +1553,13 @@ mod tests {
         let repo = dir.path().to_path_buf();
         let mut cfg = cfg_in_repo(&repo);
         cfg.recovery.repair = false;
-        // Plan + Build leave sensors green; Seal marks ✅, commits product, then
+        // Build leaves sensors green; Seal marks ✅, commits product, then
         // breaks the sensor so the supervisor gate re-runs red (ADR-0036).
+        // (Plan is skipped — setup_repo already has the phase plan.)
         let sup = Supervisor::new(
             cfg,
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}),
-                TurnBehavior::effect(|_| {}),
+                TurnBehavior::effect(|_| {}), // Build coder
                 TurnBehavior::effect(|repo| {
                     let wl = repo.join(".koi/WORKLOG.md");
                     let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
@@ -1628,14 +1628,14 @@ mod tests {
             "the driver should have written its sessions log"
         );
         let session_rows = sessions::read(&repo.join(".koi/sessions.jsonl"));
+        // Plan is skipped when the phase plan already exists (setup_repo seeds one).
         assert_eq!(
             session_rows.len(),
-            3,
-            "tengu records Plan + Build coder + Seal"
+            2,
+            "tengu records Build coder + Seal (Plan skipped)"
         );
-        assert_eq!(session_rows[0].turn_label(), "Plan");
-        assert_eq!(session_rows[1].turn_label(), "Build · iter 1 · coder");
-        assert_eq!(session_rows[2].turn_label(), "Seal");
+        assert_eq!(session_rows[0].turn_label(), "Build · iter 1 · coder");
+        assert_eq!(session_rows[1].turn_label(), "Seal");
         let _ledger_rows = ledger::read(&repo.join(".koi/ledger.jsonl"));
     }
 
@@ -1663,7 +1663,6 @@ mod tests {
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}), // Plan
                 phase_leaves_an_uncommitted_deliverable(), // Build coder
                 TurnBehavior::effect(|_| {}), // Seal
                 // The recovery turn commits the leftover and emits a structured note.
@@ -1735,7 +1734,6 @@ mod tests {
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}), // Plan
                 TurnBehavior::effect(|_| {}), // Build coder — sensors dirty cache.txt
                 TurnBehavior::effect(|repo| {
                     // Seal adds deliverable (not present at Build fingerprint) and
@@ -1788,7 +1786,6 @@ mod tests {
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}), // Plan
                 TurnBehavior::effect(|repo| {
                     let wl = repo.join(".koi/WORKLOG.md");
                     let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
@@ -1850,7 +1847,6 @@ mod tests {
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}),              // Plan
                 phase_leaves_an_uncommitted_deliverable(), // Build coder
                 TurnBehavior::effect(|_| {}),              // Seal
                 // A recovery turn that does NOT commit — the tree stays dirty.
@@ -1878,7 +1874,6 @@ mod tests {
         let sup = Supervisor::new(
             cfg,
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}),              // Plan
                 phase_leaves_an_uncommitted_deliverable(), // Build coder
                 TurnBehavior::effect(|_| {}),              // Seal
                 // Every recovery turn fails to clean the tree.
@@ -2039,8 +2034,7 @@ mod tests {
         let sup = Supervisor::new(
             tengu_triage_cfg(&repo),
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}), // Plan (the plan file already exists)
-                TurnBehavior::effect(|_| {}), // Build coder — stays red
+                TurnBehavior::effect(|_| {}), // Build coder — stays red (Plan skipped)
                 // Triage adjudication: conservatively declines.
                 TurnBehavior::effect(|_| {}).with_text(
                     "{\"grant\":false,\"diagnosis\":\"the failing assertion needs a fixture that does not exist yet\"}",
@@ -2073,7 +2067,6 @@ mod tests {
         let sup = Supervisor::new(
             tengu_triage_cfg(&repo),
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}), // Plan
                 TurnBehavior::effect(|_| {}), // first Build coder — no marker, gate red
                 // Triage grants, steered by a guide.
                 TurnBehavior::effect(|_| {}).with_text(
@@ -2122,7 +2115,6 @@ mod tests {
         let sup = Supervisor::new(
             tengu_triage_cfg(&repo),
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}), // Plan
                 TurnBehavior::effect(|_| {}), // first Build coder — red
                 TurnBehavior::effect(|_| {}).with_text(
                     "{\"grant\":true,\"diagnosis\":\"looks fixable\",\"guide\":\"try X\"}",
