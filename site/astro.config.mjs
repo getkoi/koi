@@ -31,6 +31,10 @@ export default defineConfig({
       type: 'shiki',
       excludeLangs: ['mermaid'],
     },
+    shikiConfig: {
+      themes: { light: 'github-light', dark: 'github-dark' },
+      defaultColor: false,
+    },
     processor: satteri({
       hastPlugins: [
         mermaidFramesPlugin(),

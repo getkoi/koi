@@ -1,6 +1,8 @@
 ---
 import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import { Code } from "astro:components";
+import type { CodeLanguage } from "astro";
 
 interface Props {
   path: string;
@@ -26,5 +28,10 @@ const source = (await readFile(recipePath, "utf8")).trimEnd();
 
 <figure class="code-frame recipe-code" data-recipe={path}>
   <button type="button" class="copy code-copy" aria-label={`Copy ${path}`}>copy</button>
-  <pre><code class={`language-${lang}`}>{source}</code></pre>
+  <Code
+    code={source}
+    lang={lang as CodeLanguage}
+    themes={{ light: "github-light", dark: "github-dark" }}
+    defaultColor={false}
+  />
 </figure>
