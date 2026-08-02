@@ -13,7 +13,7 @@
 //! convergence we delete it before Seal so it is not committed, and on a halt we
 //! leave it for the human.
 
-use crate::config::{RunConfig, TenguConfig};
+use crate::config::{RoleKind, RunConfig, TenguConfig};
 use crate::domain::{Act, Phase};
 use crate::sessions;
 use crate::supervisor::SupervisorEvent;
@@ -34,6 +34,7 @@ pub(crate) struct BuildGateCache {
 }
 
 /// Result of the three acts.
+#[derive(Debug)]
 pub(crate) enum ActsOutcome {
     /// All three ran; carries the aggregate cost of Plan + Build + Seal for the ledger,
     /// plus an optional green Build sensor snapshot for gate reuse.
@@ -63,6 +64,11 @@ impl ActsOutcome {
 /// Run Plan → Build → Seal for `phase`. Plan writes the phase plan, then
 /// [`build_and_seal`] converges + commits, folding the Plan act's cost into the
 /// ledger summary.
+///
+/// When exactly one matching `phases/phase-NN-*.md` already exists (e.g. a prior
+/// Plan wrote the file then hung/was killed), Plan is skipped — same reuse as
+/// triage's [`rerun_with_guide`]. A Plan turn that errors still proceeds when the
+/// artifact is on disk; otherwise it fails closed before Build.
 pub(crate) async fn run(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
@@ -70,21 +76,60 @@ pub(crate) async fn run(
     acfg: &TenguConfig,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
-    // ── Act 1: Plan ──
-    let _ = tx
-        .send(SupervisorEvent::ActStarted { act: Act::Plan })
-        .await;
-    let plan_summary = plan(cfg, connector, tx).await?;
-    sessions::record(
-        &cfg.sessions_path(),
-        tx,
-        &phase.id,
-        &cfg.agent,
-        Some(Act::Plan),
-        None,
-        None,
-        &plan_summary,
-    );
+    // ── Act 1: Plan (skipped when the phase plan is already on disk) ──
+    let plan_summary = match existing_phase_plan(cfg, phase)? {
+        Some(path) => {
+            let _ = tx
+                .send(SupervisorEvent::Log(format!(
+                    "reusing existing {} — skipping Plan",
+                    path.display()
+                )))
+                .await;
+            TurnSummary::default()
+        }
+        None => {
+            let _ = tx
+                .send(SupervisorEvent::ActStarted { act: Act::Plan })
+                .await;
+            let summary = plan(cfg, connector, tx).await?;
+            sessions::record(
+                &cfg.sessions_path(),
+                tx,
+                &phase.id,
+                &cfg.role(RoleKind::Plan).agent,
+                Some(Act::Plan),
+                None,
+                None,
+                &summary,
+            );
+            if summary.is_error {
+                match existing_phase_plan(cfg, phase)? {
+                    Some(path) => {
+                        let _ = tx
+                            .send(SupervisorEvent::Log(format!(
+                                "Plan turn errored but {} is on disk — continuing to Build",
+                                path.display()
+                            )))
+                            .await;
+                        // Artifact rescues Plan: don't let the error flag poison
+                        // Seal's aggregate (supervisor halts on summary.is_error).
+                        TurnSummary {
+                            is_error: false,
+                            ..summary
+                        }
+                    }
+                    None => {
+                        anyhow::bail!(
+                            "Plan act failed for {} and wrote no phases/phase-NN-*.md — cannot build",
+                            phase.id
+                        );
+                    }
+                }
+            } else {
+                summary
+            }
+        }
+    };
     // ── Acts 2–3: Build → Seal, folding the Plan cost in, no extra guides. ──
     build_and_seal(cfg, connector, phase, acfg, &plan_summary, &[], tx).await
 }
@@ -197,7 +242,7 @@ async fn build_and_seal(
         &cfg.sessions_path(),
         tx,
         &phase.id,
-        &cfg.agent,
+        &cfg.role(RoleKind::Seal).agent,
         Some(Act::Seal),
         None,
         None,
@@ -232,7 +277,7 @@ async fn plan(
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
     let prompt = tengu::plan(&hww.display().to_string(), cfg.allow_gated);
-    agent_turn(connector, cfg, prompt, tx).await
+    agent_turn(connector, cfg, RoleKind::Plan, prompt, tx).await
 }
 
 /// Act 3: compact the worklog + the phase Outcome, then make the one commit.
@@ -244,7 +289,7 @@ async fn seal(
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.how_we_work_path());
     let prompt = tengu::seal(&phase.id, &hww.display().to_string());
-    agent_turn(connector, cfg, prompt, tx).await
+    agent_turn(connector, cfg, RoleKind::Seal, prompt, tx).await
 }
 
 /// Act 2: converge the implementation with tengu — gate authoritative, judge
@@ -282,18 +327,22 @@ async fn build(
     // Caller-supplied guides (triage injects its diagnosis as an inline steer).
     guides.extend(extra_guides.iter().cloned());
     // The judge stays advisory-only — its authority is junji's contract, not config;
-    // tengu.yml only toggles whether it runs and which model it reviews with.
+    // tengu.yml toggles whether it runs; roles.judge (ADR-0038) supplies agent/model/effort.
+    let judge_role = cfg.role(RoleKind::Judge);
     let judge = acfg.judge.then(|| tengu::Judge {
-        model: acfg.judge_model.clone(),
+        agent: Some(judge_role.agent.clone()),
+        model: judge_role.model.clone(),
+        effort: judge_role.effort.clone(),
     });
 
+    let coder = cfg.role(RoleKind::Coder);
     let req = tengu::LoopRequest {
         repo: cfg.repo.clone(),
         // FEEDBACK.md goes in the working folder, not loose at the repo root.
         feedback_dir: cfg.working_folder.clone(),
-        agent: cfg.agent.clone(),
-        model: cfg.model.clone(),
-        effort: cfg.effort.clone(),
+        agent: coder.agent.clone(),
+        model: coder.model.clone(),
+        effort: coder.effort.clone(),
         session_options: cfg.session_options.clone(),
         turn_timeout: cfg.agent_timeout,
         sensor_timeout: cfg.sensor_timeout,
@@ -317,7 +366,8 @@ async fn build(
         let tx = tx.clone();
         let sessions_path = cfg.sessions_path();
         let phase_id = phase.id.clone();
-        let agent = cfg.agent.clone();
+        let coder_agent = coder.agent.clone();
+        let judge_agent = judge_role.agent.clone();
         tokio::spawn(async move {
             while let Some(ev) = lrx.recv().await {
                 match ev {
@@ -326,11 +376,15 @@ async fn build(
                         role,
                         summary,
                     } => {
+                        let agent = match role {
+                            tengu::TurnRole::Coder => coder_agent.as_str(),
+                            tengu::TurnRole::Judge => judge_agent.as_str(),
+                        };
                         sessions::record(
                             &sessions_path,
                             &tx,
                             &phase_id,
-                            &agent,
+                            agent,
                             Some(Act::Build),
                             Some(iter),
                             Some(role.as_str()),
@@ -371,10 +425,11 @@ async fn build(
     Ok(verdict)
 }
 
-/// Run one agent turn, forwarding its progress to the supervisor's consumer.
+/// Run one agent turn for a role profile, forwarding progress to the supervisor.
 async fn agent_turn(
     connector: &dyn AgentConnector,
     cfg: &RunConfig,
+    role: RoleKind,
     prompt: String,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
@@ -387,11 +442,12 @@ async fn agent_turn(
             }
         })
     };
+    let profile = cfg.role(role);
     let req = TurnRequest {
         repo: cfg.repo.clone(),
-        agent: cfg.agent.clone(),
-        model: cfg.model.clone(),
-        effort: cfg.effort.clone(),
+        agent: profile.agent.clone(),
+        model: profile.model.clone(),
+        effort: profile.effort.clone(),
         session_options: cfg.session_options.clone(),
         timeout: cfg.agent_timeout,
         prompt,
@@ -410,12 +466,29 @@ fn build_spec(plan_path: &Path) -> Result<String> {
     Ok(tengu::build_spec(&plan))
 }
 
-/// Find the `phases/phase-NN-*.md` the Plan act wrote for this phase, matching by
-/// phase number (robust to zero-padding). Halts on zero or multiple matches.
-fn locate_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<PathBuf> {
+/// Exactly one matching `phases/phase-NN-*.md`, or `None` when the dir is missing
+/// / empty for this phase. Multiple matches fail closed (ambiguous spec).
+fn existing_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<Option<PathBuf>> {
+    let matches = find_phase_plans(cfg, phase)?;
+    match matches.len() {
+        0 => Ok(None),
+        1 => Ok(Some(matches.into_iter().next().unwrap())),
+        n => anyhow::bail!(
+            "{n} phase plans match {} ({matches:?}) — expected exactly one",
+            phase.id
+        ),
+    }
+}
+
+/// Collect `phases/phase-NN-*.md` matches for `phase` (by numeric id, padding-robust).
+/// Missing `phases/` ⇒ empty vec (Plan still needs to run).
+fn find_phase_plans(cfg: &RunConfig, phase: &Phase) -> Result<Vec<PathBuf>> {
     let num = phase_number(&phase.id)
         .with_context(|| format!("phase id `{}` has no numeric part", phase.id))?;
     let dir = cfg.working_folder.join("phases");
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
     let mut matches: Vec<PathBuf> = Vec::new();
     for entry in std::fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))? {
         let path = entry?.path();
@@ -424,17 +497,19 @@ fn locate_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<PathBuf> {
             matches.push(path);
         }
     }
-    match matches.len() {
-        1 => Ok(matches.pop().unwrap()),
-        0 => anyhow::bail!(
+    Ok(matches)
+}
+
+/// Find the `phases/phase-NN-*.md` the Plan act wrote for this phase, matching by
+/// phase number (robust to zero-padding). Halts on zero or multiple matches.
+fn locate_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<PathBuf> {
+    let num = phase_number(&phase.id)
+        .with_context(|| format!("phase id `{}` has no numeric part", phase.id))?;
+    match existing_phase_plan(cfg, phase)? {
+        Some(path) => Ok(path),
+        None => anyhow::bail!(
             "Plan act wrote no phases/phase-{num:02}-*.md for {} — cannot build",
             phase.id
-        ),
-        _ => anyhow::bail!(
-            "{} phase plans match {} ({:?}) — expected exactly one",
-            matches.len(),
-            phase.id,
-            matches
         ),
     }
 }
@@ -533,6 +608,100 @@ fn sum_f64(a: Option<f64>, b: Option<f64>) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{RoleProfiles, RunConfig, TenguConfig};
+    use crate::domain::{Phase, PhaseStatus};
+    use async_trait::async_trait;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tori::{PermissionMode, ProgressEvent, PROGRESS_CHANNEL_CAP};
+
+    fn phase_p0() -> Phase {
+        Phase {
+            id: "P0".into(),
+            title: "Test".into(),
+            status: PhaseStatus::Pending,
+            gated: false,
+        }
+    }
+
+    fn cfg_with_wf(repo: &Path, wf: PathBuf) -> RunConfig {
+        RunConfig {
+            repo: repo.to_path_buf(),
+            working_folder: wf,
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            session_options: Default::default(),
+            agent_timeout: None,
+            sensor_timeout: None,
+            allow_gated: false,
+            run_once: false,
+            permission: PermissionMode::default(),
+            tengu: TenguConfig {
+                max_iters: 1,
+                judge: false,
+                judge_model: None,
+                guides: vec![],
+            },
+            recovery: crate::config::RecoveryConfig::default(),
+            roles: RoleProfiles::from_defaults("claude", None, None),
+            max_cost: None,
+            max_tokens: None,
+            theme: None,
+            sandbox: crate::config::SandboxConfig::default(),
+        }
+    }
+
+    fn event_tx() -> Sender<SupervisorEvent> {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        tx
+    }
+
+    /// Scripted connector: each turn runs an optional side effect and returns a
+    /// canned summary (optionally `is_error`). Last behavior repeats.
+    type TurnEffect = Box<dyn Fn(&Path) + Send + Sync>;
+    type TurnBehavior = (Option<TurnEffect>, TurnSummary);
+
+    struct FakeConnector {
+        behaviors: Vec<TurnBehavior>,
+        calls: AtomicUsize,
+    }
+
+    impl FakeConnector {
+        fn with_summaries(summaries: Vec<TurnSummary>) -> Self {
+            Self {
+                behaviors: summaries.into_iter().map(|s| (None, s)).collect(),
+                calls: AtomicUsize::new(0),
+            }
+        }
+
+        fn scripted(behaviors: Vec<TurnBehavior>) -> Self {
+            Self {
+                behaviors,
+                calls: AtomicUsize::new(0),
+            }
+        }
+
+        fn call_count(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+    }
+
+    #[async_trait]
+    impl AgentConnector for FakeConnector {
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            _events: Sender<ProgressEvent>,
+        ) -> Result<TurnSummary> {
+            let i = self.calls.fetch_add(1, Ordering::SeqCst);
+            let (effect, summary) = &self.behaviors[i.min(self.behaviors.len() - 1)];
+            if let Some(f) = effect {
+                f(&req.repo);
+            }
+            Ok(summary.clone())
+        }
+    }
 
     #[test]
     fn phase_number_parses_worklog_ids() {
@@ -570,5 +739,135 @@ mod tests {
             ".koi/run"
         ));
         assert!(seal_only_touched_working_folder(&[], ".koi/run"));
+    }
+
+    #[test]
+    fn existing_phase_plan_none_when_missing_or_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let wf = dir.path().join(".koi");
+        std::fs::create_dir_all(wf.join("phases")).unwrap();
+        let cfg = cfg_with_wf(dir.path(), wf);
+        assert!(existing_phase_plan(&cfg, &phase_p0()).unwrap().is_none());
+    }
+
+    #[test]
+    fn existing_phase_plan_some_when_exactly_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let wf = dir.path().join(".koi");
+        std::fs::create_dir_all(wf.join("phases")).unwrap();
+        let plan = wf.join("phases/phase-00-test.md");
+        std::fs::write(&plan, "# plan\n").unwrap();
+        let cfg = cfg_with_wf(dir.path(), wf);
+        let got = existing_phase_plan(&cfg, &phase_p0()).unwrap().unwrap();
+        assert_eq!(got, plan);
+    }
+
+    #[test]
+    fn existing_phase_plan_errors_on_ambiguous_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let wf = dir.path().join(".koi");
+        std::fs::create_dir_all(wf.join("phases")).unwrap();
+        std::fs::write(wf.join("phases/phase-00-a.md"), "# a\n").unwrap();
+        std::fs::write(wf.join("phases/phase-00-b.md"), "# b\n").unwrap();
+        let cfg = cfg_with_wf(dir.path(), wf);
+        let err = existing_phase_plan(&cfg, &phase_p0()).unwrap_err().to_string();
+        assert!(err.contains("2 phase plans match"), "{err}");
+    }
+
+    /// Repo scaffold for `run()`: phase plan optional, green sensor, HOW-WE-WORK.
+    fn setup_run_repo(with_plan: bool) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let wf = repo.join(".koi");
+        std::fs::create_dir_all(wf.join("phases")).unwrap();
+        std::fs::create_dir_all(wf.join("sensors")).unwrap();
+        std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+        std::fs::write(wf.join("HOW-WE-WORK.md"), "# how\n").unwrap();
+        std::fs::write(wf.join("CONTEXT.md"), "# context\n").unwrap();
+        if with_plan {
+            std::fs::write(wf.join("phases/phase-00-test.md"), "# Phase 00\n").unwrap();
+        }
+        // git init so Build's product fingerprint / Seal paths don't trip
+        let _ = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(repo)
+            .status();
+        dir
+    }
+
+    #[tokio::test]
+    async fn run_skips_plan_when_artifact_exists() {
+        let dir = setup_run_repo(true);
+        let cfg = cfg_with_wf(dir.path(), dir.path().join(".koi"));
+        let connector = FakeConnector::with_summaries(vec![TurnSummary::default()]);
+        let tx = event_tx();
+        let _ = run(&cfg, &connector, &phase_p0(), &cfg.tengu, &tx).await;
+        assert!(
+            connector.call_count() >= 1,
+            "Build should run after skipping Plan"
+        );
+        let sessions = crate::sessions::read(&cfg.sessions_path());
+        assert!(
+            sessions.iter().all(|s| s.act != Some(Act::Plan)),
+            "Plan session must not be recorded when skipped: {sessions:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_halts_when_plan_errors_without_artifact() {
+        let dir = setup_run_repo(false);
+        let cfg = cfg_with_wf(dir.path(), dir.path().join(".koi"));
+        let connector = FakeConnector::with_summaries(vec![TurnSummary {
+            is_error: true,
+            ..TurnSummary::default()
+        }]);
+        let tx = event_tx();
+        let err = run(&cfg, &connector, &phase_p0(), &cfg.tengu, &tx)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("Plan act failed") && err.contains("wrote no"),
+            "{err}"
+        );
+        assert_eq!(connector.call_count(), 1, "only the Plan turn should run");
+    }
+
+    #[tokio::test]
+    async fn run_continues_when_plan_errors_but_artifact_present() {
+        let dir = setup_run_repo(false);
+        let wf = dir.path().join(".koi");
+        let cfg = cfg_with_wf(dir.path(), wf.clone());
+        // Plan turn errors *after* writing the artifact (wrote-then-timeout).
+        let connector = FakeConnector::scripted(vec![
+            (
+                Some(Box::new(move |repo: &Path| {
+                    let p = repo.join(".koi/phases/phase-00-late.md");
+                    std::fs::write(p, "# Phase 00 — late write\n").unwrap();
+                })),
+                TurnSummary {
+                    is_error: true,
+                    ..TurnSummary::default()
+                },
+            ),
+            // Subsequent Build/Seal turns succeed.
+            (None, TurnSummary::default()),
+        ]);
+        let tx = event_tx();
+        let outcome = run(&cfg, &connector, &phase_p0(), &cfg.tengu, &tx).await;
+        // Must not fail closed on Plan is_error — artifact rescues the flow.
+        assert!(
+            outcome.is_ok(),
+            "expected continue to Build, got {outcome:?}"
+        );
+        assert!(
+            connector.call_count() >= 2,
+            "Plan + at least Build should have run"
+        );
+        let sessions = crate::sessions::read(&cfg.sessions_path());
+        assert!(
+            sessions.iter().any(|s| s.act == Some(Act::Plan) && s.is_error),
+            "Plan session should be recorded as error: {sessions:?}"
+        );
     }
 }

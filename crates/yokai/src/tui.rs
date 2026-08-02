@@ -27,11 +27,11 @@
 //! (ADR-0004); the run is autonomous, with no pacing. The UI is just another
 //! `SupervisorEvent` consumer; the supervisor runs in a `drive` task.
 
-use crate::config::{RunConfig, SandboxBackend, ThemeHour};
+use crate::config::{RoleKind, RunConfig, SandboxBackend, ThemeHour};
 use crate::deliverable::{
     short_sha, DeliverableFocus, DeliverableMsg, DeliverableState, LoadState, TreeRow,
 };
-use crate::domain::{Act, Phase, PhaseStatus, RunRecord, SessionRecord};
+use crate::domain::{Act, Phase, PhaseStatus, RecoveryMode, RunRecord, SessionRecord};
 use crate::highlight::HighlightPalette;
 use crate::kitsune::{KitsuneMark, KitsuneMascot};
 use crate::mascot;
@@ -117,10 +117,10 @@ fn append_capped(buf: &mut String, chunk: &str, cap: usize) {
     buf.push(ellipsis);
 }
 
-/// Animation / coalesce frame budget while the agent stream is active (~30 FPS).
+/// Animation / coalesce frame budget while the agent stream is active (~15 FPS).
 /// Draws are skipped when settled and idle; when animating or streaming, redraws
 /// are capped to this period (ADR-0008 / ADR-0034).
-const FRAME_MS: u64 = 33;
+const FRAME_MS: u64 = 66;
 /// Quieter cockpit while waiting on a silent agent turn or sensors (~5 FPS).
 const FRAME_MS_QUIET: u64 = 200;
 /// After this much silence, drop to the quiet frame budget and show wait status.
@@ -507,6 +507,8 @@ struct UiState {
     running: Option<String>,
     /// The model the running (or last) phase reported; shown in the header.
     model: Option<String>,
+    /// The agent for the live turn (ADR-0038); falls back to run default in the header.
+    active_agent: Option<String>,
     total_cost: f64,
     total_tokens: u64,
     // ── live context-window gauge (per running model) ──
@@ -551,7 +553,8 @@ struct UiState {
     /// Last drawn stream viewport height (inner rows) — page-scroll uses this.
     stream_viewport_h: u16,
     /// Cached `build_stream` output; rebuilt when log/theme/width dirty.
-    stream_cache: Option<(usize, usize, Vec<Line<'static>>)>,
+    /// `Arc` so paints share the cache and only clone the visible window.
+    stream_cache: Option<(usize, usize, Arc<Vec<Line<'static>>>)>,
     stream_dirty: bool,
     /// Quit confirmation popup is open — `y` quits, `n`/`Esc` cancels; other keys idle.
     quit_confirm: bool,
@@ -665,6 +668,7 @@ impl UiState {
             status: "starting…".to_string(),
             running: None,
             model: None,
+            active_agent: None,
             total_cost: 0.0,
             total_tokens: 0,
             ctx_used: 0,
@@ -1363,8 +1367,12 @@ impl UiState {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
                 match act {
-                    Act::Plan => self.rail_advance(PhaseRailStation::Plan),
+                    Act::Plan => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Plan).agent.clone());
+                        self.rail_advance(PhaseRailStation::Plan);
+                    }
                     Act::Build => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
                         // Plan is done; IterationStarted will light coder.
                         if self.rail_current == Some(PhaseRailStation::Plan) {
                             self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
@@ -1373,12 +1381,16 @@ impl UiState {
                             self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
                         }
                     }
-                    Act::Seal => self.rail_advance(PhaseRailStation::Seal),
+                    Act::Seal => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Seal).agent.clone());
+                        self.rail_advance(PhaseRailStation::Seal);
+                    }
                 }
                 self.push(Entry::Act(act));
             }
             SupervisorEvent::IterationStarted { n, max } => {
                 self.cur_iter = Some((n, max));
+                self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
                 // After the coder turn, sensors run next — mark wait before results arrive.
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
@@ -1404,6 +1416,7 @@ impl UiState {
             SupervisorEvent::JudgeStarted => {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
+                self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
                 self.rail_advance(PhaseRailStation::Judge);
             }
             SupervisorEvent::JudgeSkipped => {
@@ -1433,11 +1446,21 @@ impl UiState {
                 if rec.act == Some(Act::Build) && rec.role.as_deref() == Some("coder") {
                     self.rail_advance(PhaseRailStation::Sensors);
                 }
+                self.active_agent = Some(rec.agent.clone());
                 self.push_session(rec);
             }
             SupervisorEvent::Progress(p) => {
-                self.set_wait(WaitKind::Agent);
-                self.note_progress();
+                // Usage / ContextWindow are side-band gauge telemetry — they must not
+                // reset the quiet-FPS timer, or periodic usage_update heartbeats keep
+                // the cockpit at full streaming FPS forever (ADR-0034).
+                let side_band = matches!(
+                    &p,
+                    ProgressEvent::Usage { .. } | ProgressEvent::ContextWindow { .. }
+                );
+                if !side_band {
+                    self.set_wait(WaitKind::Agent);
+                    self.note_progress();
+                }
                 match p {
                     ProgressEvent::AgentText(t) => self.accumulate(&t),
                     ProgressEvent::Thought(t) => self.accumulate_thought(&t),
@@ -1451,8 +1474,8 @@ impl UiState {
                     }
                     ProgressEvent::FileEdit { path } => self.push(Entry::File(path)),
                     ProgressEvent::Model(m) => {
-                        // A model switch (e.g. opus coder → sonnet judge) starts a fresh
-                        // context window: reset the gauge so the change reads.
+                        // A model switch (e.g. opus coder → sonnet judge) starts a
+                        // fresh context window: reset the gauge so the change reads.
                         if self.ctx_model.as_deref() != Some(m.as_str()) {
                             self.ctx_used = 0;
                             self.ctx_size = 0;
@@ -1465,15 +1488,14 @@ impl UiState {
                         self.push(Entry::Model(m));
                     }
                     ProgressEvent::Usage { used, size } => {
-                        // Side-band: update the gauge, never push a stream line.
                         self.ctx_used = used;
                         self.ctx_size = size;
                         self.ctx_seen = true;
                         self.sync_ctx_shown();
                     }
                     ProgressEvent::ContextWindow { size } => {
-                        // Side-band: the model's declared window — the gauge denominator for
-                        // an agent that streams no live usage (cursor). No stream line.
+                        // Declared window — gauge denominator when the agent streams
+                        // no live usage (cursor). No stream line.
                         self.ctx_declared = size;
                     }
                     ProgressEvent::Notice(n) => self.push(Entry::Notice(n)),
@@ -1510,6 +1532,10 @@ impl UiState {
                 // Defined in P2, emitted in P3/P5. Minimal render for now — a driver
                 // line; the attributed last-look rendering is P3's "surface it" work.
                 self.rail_mute();
+                self.active_agent = Some(match mode {
+                    RecoveryMode::Repair => self.cfg.agent.clone(),
+                    RecoveryMode::Triage => self.cfg.role(RoleKind::Triage).agent.clone(),
+                });
                 self.push(Entry::Driver(format!(
                     "↻ recovering {phase} — {} mode",
                     mode.as_str()
@@ -1817,6 +1843,16 @@ fn stream_line_count(s: &UiState) -> usize {
     s.log.len()
 }
 
+/// Clone only the rows that can appear in the viewport (+1 pad for wrap overflow).
+fn visible_window(lines: &[Line<'static>], scroll: u16, viewport_h: u16) -> Vec<Line<'static>> {
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let start = (scroll as usize).min(lines.len().saturating_sub(1));
+    let end = (start + viewport_h as usize + 1).min(lines.len());
+    lines[start..end].to_vec()
+}
+
 /// Ensure the stream cache matches `theme` + `width`, rebuilding when dirty.
 fn ensure_stream_cache(th: &Theme, s: &mut UiState, width: usize) {
     let theme_key = s.theme_idx;
@@ -1825,7 +1861,7 @@ fn ensure_stream_cache(th: &Theme, s: &mut UiState, width: usize) {
             .as_ref()
             .is_none_or(|(t, w, _)| *t != theme_key || *w != width);
     if rebuild {
-        let lines = build_stream(th, s, width);
+        let lines = Arc::new(build_stream(th, s, width));
         s.stream_cache = Some((theme_key, width, lines));
         s.stream_dirty = false;
     }
@@ -2112,7 +2148,10 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     } else {
         th.mute
     };
-    let agent = s.cfg.agent.clone();
+    let agent = s
+        .active_agent
+        .clone()
+        .unwrap_or_else(|| s.cfg.agent.clone());
     let total_cost = s.total_cost;
     let total_tokens = s.total_tokens;
     let status = s.status.clone();
@@ -2431,8 +2470,8 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     // bottom; otherwise the user's scroll offset is clamped to the content.
     let stream_w = body[1].width.saturating_sub(2) as usize;
     ensure_stream_cache(th, s, stream_w);
-    let lines = s.stream_cache.as_ref().unwrap().2.clone();
-    let n_lines = lines.len();
+    let cache = Arc::clone(&s.stream_cache.as_ref().expect("stream cache after ensure").2);
+    let n_lines = cache.len();
     let inner_h = body[1].height.saturating_sub(2);
     s.stream_viewport_h = inner_h;
     let max_scroll = (n_lines as u16).saturating_sub(inner_h);
@@ -2442,15 +2481,16 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
         s.stream_scroll = s.stream_scroll.min(max_scroll);
     }
     let scroll = s.stream_scroll;
+    // Paint only the visible window — avoid cloning the full attributed log each frame.
+    let visible = visible_window(&cache, scroll, inner_h);
     let block = Block::bordered()
         .title(stream_title(th, s))
         .border_style(fg(th.border));
     let inner = block.inner(body[1]);
     f.render_widget(
-        Paragraph::new(lines)
+        Paragraph::new(visible)
             .block(block)
-            .wrap(Wrap { trim: false })
-            .scroll((scroll, 0)),
+            .wrap(Wrap { trim: false }),
         body[1],
     );
     // Thumb only when content overflows the viewport.
@@ -2601,15 +2641,14 @@ fn phase_header_line(
 }
 
 /// One nested session (turn) row under a phase header: indent · mark · turn label
-/// (Plan / Build · iter 2 · judge / Seal) · model · its own context bar. Used for
-/// recorded turns and for the live in-flight turn.
+/// (Plan / Build · iter 2 · judge / Seal) · agent · model · its own context bar.
 #[allow(clippy::too_many_arguments)]
 fn turn_line(
     th: &Theme,
     mark: &str,
     mark_color: Color,
     label: &str,
-    model: &str,
+    agent_model: &str,
     used: Option<u64>,
     size: Option<u64>,
     bar_w: usize,
@@ -2624,10 +2663,18 @@ fn turn_line(
         Span::styled(format!("    {mark} "), fg(mark_color)),
         // Trailing space in the field guarantees a gap even when a label fills it.
         Span::styled(format!("{label:<23} "), label_style),
-        Span::styled(format!("{model:<14} "), fg(th.mute)),
+        Span::styled(format!("{agent_model:<22} "), fg(th.mute)),
     ];
     spans.extend(ctx_bar_spans(th, used, size, bar_w));
     Line::from(spans)
+}
+
+/// Format `agent · model` for session rows (ADR-0038).
+fn agent_model_label(agent: &str, model: Option<&str>) -> String {
+    match model.map(short_model).filter(|m| !m.is_empty()) {
+        Some(m) => format!("{agent} · {m}"),
+        None => agent.to_string(),
+    }
 }
 
 /// Label for the live in-flight turn, from the current act/iteration. The coder vs
@@ -2807,20 +2854,6 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     } else {
         th.border
     };
-    let patch_lines: Vec<Line<'static>> = match &s.deliverable.patch {
-        LoadState::Idle => vec![Line::from(Span::styled(
-            "  select a file to read its patch".to_string(),
-            Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
-        ))],
-        LoadState::Loading => vec![Line::from(Span::styled(
-            "  highlighting…".to_string(),
-            fg(th.mute),
-        ))],
-        LoadState::Err(e) => vec![Line::from(Span::styled(e.clone(), fg(th.fail)))],
-        LoadState::Ready(lines) => lines.clone(),
-    };
-    let n_patch = patch_lines.len();
-    let max_w = crate::highlight::max_line_width(&patch_lines);
     let patch_title = s
         .deliverable
         .patch_raw
@@ -2836,10 +2869,40 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     s.deliverable.scroll_patch_x(0, patch_inner.width.max(1));
     let scroll_y = s.deliverable.patch_scroll;
     let scroll_x = s.deliverable.patch_scroll_x;
+    let (n_patch, max_w, patch_visible) = match &s.deliverable.patch {
+        LoadState::Idle => (
+            1usize,
+            0usize,
+            vec![Line::from(Span::styled(
+                "  select a file to read its patch".to_string(),
+                Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
+            ))],
+        ),
+        LoadState::Loading => (
+            1usize,
+            0usize,
+            vec![Line::from(Span::styled(
+                "  highlighting…".to_string(),
+                fg(th.mute),
+            ))],
+        ),
+        LoadState::Err(e) => (
+            1usize,
+            0usize,
+            vec![Line::from(Span::styled(e.clone(), fg(th.fail)))],
+        ),
+        LoadState::Ready(lines) => {
+            let n = lines.len();
+            let max_w = crate::highlight::max_line_width(lines);
+            let visible = visible_window(lines, scroll_y, patch_inner.height);
+            (n, max_w, visible)
+        }
+    };
     f.render_widget(
-        Paragraph::new(patch_lines)
+        // Vertical window already sliced; keep horizontal scroll on Paragraph.
+        Paragraph::new(patch_visible)
             .block(patch_block)
-            .scroll((scroll_y, scroll_x)),
+            .scroll((0, scroll_x)),
         cols[1],
     );
     // Vertical scrollbar (right edge).
@@ -2939,22 +3002,18 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 .unwrap_or(now);
             fmt_age(now.saturating_sub(ended))
         };
-        let model = ledger_rec
-            .and_then(|r| r.model.as_deref())
-            .or_else(|| recs.first().and_then(|r| r.model.as_deref()))
-            .map(short_model)
-            .unwrap_or_default();
         let cost: f64 = recs.iter().filter_map(|r| r.cost_usd).sum();
 
         // A single recorded turn and not running ⇒ collapse to one row so it
         // doesn't render a redundant header + lone child.
         if recs.len() == 1 && !is_running {
             let r = recs[0];
+            let am = agent_model_label(&r.agent, r.model.as_deref());
             let tl = r.turn_label();
             let label = if tl.is_empty() {
-                format!("{} · {model}", phase_label(id))
+                format!("{} · {am}", phase_label(id))
             } else {
-                format!("{} · {model} · {tl}", phase_label(id))
+                format!("{} · {am} · {tl}", phase_label(id))
             };
             lines.push(session_line(
                 th,
@@ -2984,7 +3043,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             is_running,
         ));
         for r in &recs {
-            let m = r.model.as_deref().map(short_model).unwrap_or_default();
+            let am = agent_model_label(&r.agent, r.model.as_deref());
             let tl = r.turn_label();
             let label = if tl.is_empty() {
                 "turn".to_string()
@@ -3001,7 +3060,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 tmark,
                 tmc,
                 &label,
-                &m,
+                &am,
                 r.tokens,
                 r.context_size,
                 BAR_W,
@@ -3009,12 +3068,8 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             ));
         }
         if is_running {
-            let m = s
-                .ctx_model
-                .as_deref()
-                .or(s.model.as_deref())
-                .map(short_model)
-                .unwrap_or_default();
+            let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
+            let am = agent_model_label(agent, s.ctx_model.as_deref().or(s.model.as_deref()));
             let used = s.ctx_seen.then_some(s.ctx_used);
             let size = (s.effective_size() > 0).then(|| s.effective_size());
             lines.push(turn_line(
@@ -3022,7 +3077,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 "●",
                 th.run,
                 &live_turn_label(s),
-                &m,
+                &am,
                 used,
                 size,
                 BAR_W,
@@ -3257,7 +3312,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     let mut state = UiState::new(cfg).with_deliverable_tx(deliv_tx);
     // Raise The Kitsune intro (live path only — never in headless/tests).
     state.arm_intro();
-    // Adaptive FPS: ~30 while streaming, ~5 while quietly waiting (ADR-0034).
+    // Adaptive FPS: ~15 while streaming, ~5 while quietly waiting (ADR-0034).
     let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
@@ -3384,6 +3439,7 @@ mod tests {
                 guides: vec![],
             },
             recovery: crate::config::RecoveryConfig::default(),
+            roles: crate::config::RoleProfiles::from_defaults(agent, None, None),
             max_cost: None,
             max_tokens: None,
             theme: None,
@@ -4004,6 +4060,40 @@ mod tests {
         }));
         assert!((s.ctx_shown - 0.5).abs() < f64::EPSILON);
         assert!(!s.needs_anim());
+    }
+
+    #[test]
+    fn usage_does_not_reset_quiet_fps_timer() {
+        let mut s = UiState::new(test_cfg());
+        s.anims.clear();
+        s.running = Some("P0".into());
+        s.set_wait(WaitKind::Agent);
+        s.last_progress = Instant::now() - QUIET_AFTER - Duration::from_millis(50);
+        assert_eq!(s.frame_ms(), FRAME_MS_QUIET);
+        assert!(s.quiet_waiting());
+        for i in 0..5 {
+            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+                used: 10 + i,
+                size: 100,
+            }));
+        }
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
+            size: 200_000,
+        }));
+        assert_eq!(
+            s.frame_ms(),
+            FRAME_MS_QUIET,
+            "side-band usage must not re-arm streaming FPS"
+        );
+        assert!(s.quiet_waiting());
+        assert_eq!(s.ctx_used, 14);
+        assert_eq!(s.ctx_declared, 200_000);
+        // Real stream progress re-arms the full streaming budget.
+        s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+            "hi\n".into(),
+        )));
+        assert_eq!(s.frame_ms(), FRAME_MS);
+        assert!(!s.quiet_waiting());
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! The `Init` flow configures the volatile run prefs; the `Setup` flow scaffolds
 //! the durable project home (sandbox steps) and never spawns a model fetch.
 
-use crate::init::{build_model_choices, perm_kebab, ModelChoice, Resolved};
+use crate::init::{build_model_choices, perm_kebab, roles_any_set, ModelChoice, Resolved};
 use crate::setup::{is_agentless_stock_image, sandbox_build_command, suggested_sandbox_image_tag};
 use anyhow::Result;
 use ratatui::crossterm::event::{
@@ -22,7 +22,7 @@ use ratatui::{DefaultTerminal, Frame};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::sync::mpsc;
-use yokai::config::{PermissionChoice, SandboxBackend};
+use yokai::config::{PermissionChoice, RoleOverride, RolesFileConfig, SandboxBackend};
 
 /// Sakura mauve — DESIGN.md `--accent` (dark hours).
 const ACCENT: Color = Color::Rgb(0xcb, 0xa6, 0xf7);
@@ -63,6 +63,38 @@ enum WizardFlow {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum RoleSlot {
+    Plan,
+    Coder,
+    Judge,
+    Seal,
+    Triage,
+}
+
+impl RoleSlot {
+    fn all() -> [Self; 5] {
+        [
+            Self::Plan,
+            Self::Coder,
+            Self::Judge,
+            Self::Seal,
+            Self::Triage,
+        ]
+    }
+
+    #[allow(dead_code)]
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Plan => "plan",
+            Self::Coder => "coder",
+            Self::Judge => "judge",
+            Self::Seal => "seal",
+            Self::Triage => "triage",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum StepId {
     Agent,
     Model,
@@ -73,6 +105,10 @@ enum StepId {
     Image,
     TenguIters,
     TenguJudge,
+    RoleOverrides,
+    RoleAgent(RoleSlot),
+    RoleModel(RoleSlot),
+    RoleEffort(RoleSlot),
     Confirm,
 }
 
@@ -88,6 +124,22 @@ impl StepId {
             Self::Image => "Image",
             Self::TenguIters => "Tengu iters",
             Self::TenguJudge => "Tengu judge",
+            Self::RoleOverrides => "Role overrides",
+            Self::RoleAgent(RoleSlot::Plan) => "Plan agent",
+            Self::RoleAgent(RoleSlot::Coder) => "Coder agent",
+            Self::RoleAgent(RoleSlot::Judge) => "Judge agent",
+            Self::RoleAgent(RoleSlot::Seal) => "Seal agent",
+            Self::RoleAgent(RoleSlot::Triage) => "Triage agent",
+            Self::RoleModel(RoleSlot::Plan) => "Plan model",
+            Self::RoleModel(RoleSlot::Coder) => "Coder model",
+            Self::RoleModel(RoleSlot::Judge) => "Judge model",
+            Self::RoleModel(RoleSlot::Seal) => "Seal model",
+            Self::RoleModel(RoleSlot::Triage) => "Triage model",
+            Self::RoleEffort(RoleSlot::Plan) => "Plan effort",
+            Self::RoleEffort(RoleSlot::Coder) => "Coder effort",
+            Self::RoleEffort(RoleSlot::Judge) => "Judge effort",
+            Self::RoleEffort(RoleSlot::Seal) => "Seal effort",
+            Self::RoleEffort(RoleSlot::Triage) => "Triage effort",
             Self::Confirm => "Confirm",
         }
     }
@@ -125,11 +177,15 @@ struct Wizard {
     body_scroll: u16,
     mode: BodyMode,
     model_fetch: ModelFetch,
+    /// Agent the current [`Self::model_fetch`] / session-options menu targets.
+    model_fetch_agent: String,
     /// Non-Model ACP session options discovered with the model menu (ADR-0033).
     session_options_menu: Vec<tori::SessionOptionInfo>,
     model_gen: u64,
     model_tx: mpsc::UnboundedSender<ModelMsg>,
     model_rx: mpsc::UnboundedReceiver<ModelMsg>,
+    /// In-flight ACP model/session-options fetch — aborted on exit so init cannot hang.
+    fetch_task: Option<tokio::task::JoinHandle<()>>,
     status: Option<String>,
     /// Last known list viewport height (rows) — used for PageUp/PageDown.
     list_viewport_rows: u16,
@@ -182,6 +238,7 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
     }
 
     let (model_tx, model_rx) = mpsc::unbounded_channel();
+    let model_fetch_agent = draft.agent.clone();
     let mut w = Wizard {
         flow,
         draft,
@@ -197,10 +254,12 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
             WizardFlow::Init => ModelFetch::Loading,
             WizardFlow::Setup => ModelFetch::Failed("not used".into()),
         },
+        model_fetch_agent,
         session_options_menu: Vec::new(),
         model_gen: 0,
         model_tx,
         model_rx,
+        fetch_task: None,
         status: None,
         list_viewport_rows: 8,
         list_state: ListState::default(),
@@ -215,6 +274,9 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
     let mut terminal = ratatui::init();
     execute!(std::io::stdout(), EnableMouseCapture)?;
     let outcome = w.event_loop(&mut terminal).await;
+    // Kill any still-running ACP list_models / list_session_options so #[tokio::main]
+    // does not wait on the agent child after we print success / cancel.
+    w.abort_model_fetch().await;
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     outcome
@@ -223,14 +285,25 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
 impl Wizard {
     fn rebuild_steps(&mut self, prefer: Option<StepId>) {
         let mut steps = match self.flow {
-            WizardFlow::Init => vec![
-                StepId::Agent,
-                StepId::Model,
-                StepId::Effort,
-                StepId::Permission,
-                StepId::TenguIters,
-                StepId::TenguJudge,
-            ],
+            WizardFlow::Init => {
+                let mut s = vec![
+                    StepId::Agent,
+                    StepId::Model,
+                    StepId::Effort,
+                    StepId::Permission,
+                    StepId::TenguIters,
+                    StepId::TenguJudge,
+                    StepId::RoleOverrides,
+                ];
+                if self.draft.role_overrides_enabled {
+                    for slot in RoleSlot::all() {
+                        s.push(StepId::RoleAgent(slot));
+                        s.push(StepId::RoleModel(slot));
+                        s.push(StepId::RoleEffort(slot));
+                    }
+                }
+                s
+            }
             WizardFlow::Setup => {
                 let mut s = vec![StepId::Sandbox];
                 if self.draft.sandbox_enabled {
@@ -254,15 +327,64 @@ impl Wizard {
         self.steps[self.step_idx]
     }
 
+    fn role_override(&self, slot: RoleSlot) -> Option<&RoleOverride> {
+        match slot {
+            RoleSlot::Plan => self.draft.roles.plan.as_ref(),
+            RoleSlot::Coder => self.draft.roles.coder.as_ref(),
+            RoleSlot::Judge => self.draft.roles.judge.as_ref(),
+            RoleSlot::Seal => self.draft.roles.seal.as_ref(),
+            RoleSlot::Triage => self.draft.roles.triage.as_ref(),
+        }
+    }
+
+    fn role_override_mut(&mut self, slot: RoleSlot) -> &mut Option<RoleOverride> {
+        match slot {
+            RoleSlot::Plan => &mut self.draft.roles.plan,
+            RoleSlot::Coder => &mut self.draft.roles.coder,
+            RoleSlot::Judge => &mut self.draft.roles.judge,
+            RoleSlot::Seal => &mut self.draft.roles.seal,
+            RoleSlot::Triage => &mut self.draft.roles.triage,
+        }
+    }
+
+    fn ensure_role_override(&mut self, slot: RoleSlot) -> &mut RoleOverride {
+        self.role_override_mut(slot)
+            .get_or_insert_with(RoleOverride::default)
+    }
+
+    fn effective_role_agent(&self, slot: RoleSlot) -> &str {
+        self.role_override(slot)
+            .and_then(|o| o.agent.as_deref())
+            .unwrap_or(self.draft.agent.as_str())
+    }
+
     fn start_model_fetch(&mut self) {
+        self.start_model_fetch_for(self.draft.agent.clone());
+    }
+
+    fn start_model_fetch_for(&mut self, agent: String) {
+        if self.model_fetch_agent == agent
+            && !matches!(
+                self.model_fetch,
+                ModelFetch::Loading | ModelFetch::Failed(_)
+            )
+        {
+            // Already have a Ready menu for this agent.
+            if matches!(self.model_fetch, ModelFetch::Ready(_)) {
+                return;
+            }
+        }
+        if let Some(prev) = self.fetch_task.take() {
+            prev.abort();
+        }
         self.model_gen += 1;
         let gen = self.model_gen;
         self.model_fetch = ModelFetch::Loading;
+        self.model_fetch_agent = agent.clone();
         self.session_options_menu.clear();
-        let agent = self.draft.agent.clone();
         let repo = self.repo.clone();
         let tx = self.model_tx.clone();
-        tokio::spawn(async move {
+        self.fetch_task = Some(tokio::spawn(async move {
             let result = tori::list_models(&agent, &repo)
                 .await
                 .map_err(|e| e.to_string());
@@ -274,7 +396,36 @@ impl Wizard {
                 result,
                 session_options,
             });
-        });
+        }));
+    }
+
+    /// Abort any in-flight ACP model fetch and wait briefly for ChildGuard drop/kill.
+    async fn abort_model_fetch(&mut self) {
+        self.model_gen = self.model_gen.saturating_add(1);
+        if let Some(handle) = self.fetch_task.take() {
+            handle.abort();
+            let _ = tokio::time::timeout(Duration::from_millis(500), handle).await;
+        }
+    }
+
+    fn ensure_role_model_fetch(&mut self, slot: RoleSlot) {
+        let agent = self.effective_role_agent(slot).to_string();
+        if self.model_fetch_agent != agent || matches!(self.model_fetch, ModelFetch::Failed(_)) {
+            self.start_model_fetch_for(agent);
+        } else if matches!(self.model_fetch, ModelFetch::Loading) {
+            // in flight
+        } else if !matches!(self.model_fetch, ModelFetch::Ready(_)) {
+            self.start_model_fetch_for(agent);
+        }
+    }
+
+    fn prune_empty_role(&mut self, slot: RoleSlot) {
+        let empty = self
+            .role_override(slot)
+            .is_none_or(|o| o.agent.is_none() && o.model.is_none() && o.effort.is_none());
+        if empty {
+            *self.role_override_mut(slot) = None;
+        }
     }
 
     fn apply_model_msg(&mut self, msg: ModelMsg) {
@@ -512,6 +663,119 @@ impl Wizard {
                     detail: Some("skip the judge".into()),
                 },
             ],
+            StepId::RoleOverrides => vec![
+                OptionRow {
+                    label: "No".into(),
+                    detail: Some("one agent + model for every turn (default)".into()),
+                },
+                OptionRow {
+                    label: "Yes".into(),
+                    detail: Some("advanced: per-role agent / model / effort".into()),
+                },
+            ],
+            StepId::RoleAgent(slot) => {
+                let mut rows = vec![OptionRow {
+                    label: "Inherit".into(),
+                    detail: Some(format!("use run default ({})", self.draft.agent)),
+                }];
+                for a in ["claude", "cursor", "opencode"] {
+                    rows.push(OptionRow {
+                        label: a.into(),
+                        detail: None,
+                    });
+                }
+                let _ = slot;
+                rows
+            }
+            StepId::RoleModel(slot) => {
+                let want = self.role_override(slot).and_then(|o| o.model.as_deref());
+                match &self.model_fetch {
+                    ModelFetch::Loading => vec![OptionRow {
+                        label: "loading models…".into(),
+                        detail: Some(format!("for {}", self.effective_role_agent(slot))),
+                    }],
+                    ModelFetch::Ready(choices) => {
+                        let mut rows = vec![OptionRow {
+                            label: "Inherit".into(),
+                            detail: Some("omit model for this role".into()),
+                        }];
+                        for c in choices {
+                            if c.id.is_none() {
+                                continue; // skip top-level "(agent default)" — Inherit covers omit
+                            }
+                            rows.push(OptionRow {
+                                label: c.label.clone(),
+                                detail: None,
+                            });
+                        }
+                        if let Some(m) = want {
+                            let on_menu = choices.iter().any(|c| c.id.as_deref() == Some(m));
+                            if !on_menu {
+                                rows.push(OptionRow {
+                                    label: m.to_string(),
+                                    detail: Some("custom".into()),
+                                });
+                            }
+                        }
+                        rows.push(OptionRow {
+                            label: TYPE_YOUR_OWN.into(),
+                            detail: Some("opaque model id".into()),
+                        });
+                        rows
+                    }
+                    ModelFetch::Failed(_) => {
+                        let mut rows = vec![OptionRow {
+                            label: "Inherit".into(),
+                            detail: Some("omit model for this role".into()),
+                        }];
+                        if let Some(m) = want {
+                            rows.push(OptionRow {
+                                label: m.to_string(),
+                                detail: Some("current".into()),
+                            });
+                        }
+                        rows.push(OptionRow {
+                            label: TYPE_YOUR_OWN.into(),
+                            detail: Some("opaque model id".into()),
+                        });
+                        rows
+                    }
+                }
+            }
+            StepId::RoleEffort(slot) => {
+                let mut rows = vec![OptionRow {
+                    label: "Inherit".into(),
+                    detail: Some("omit effort for this role".into()),
+                }];
+                let thought = self.session_options_menu.iter().find(|o| {
+                    o.category
+                        .as_deref()
+                        .is_some_and(|c| c.eq_ignore_ascii_case("ThoughtLevel"))
+                        || o.name.to_ascii_lowercase().contains("thought")
+                        || o.name.to_ascii_lowercase().contains("effort")
+                });
+                if let Some(opt) = thought {
+                    for v in &opt.values {
+                        rows.push(OptionRow {
+                            label: v.clone(),
+                            detail: Some(format!("ThoughtLevel · {}", opt.name)),
+                        });
+                    }
+                }
+                if let Some(e) = self.role_override(slot).and_then(|o| o.effort.as_deref()) {
+                    if !rows.iter().any(|r| r.label == e) {
+                        rows.push(OptionRow {
+                            label: e.to_string(),
+                            detail: Some("current".into()),
+                        });
+                    }
+                }
+                rows.push(OptionRow {
+                    label: TYPE_YOUR_OWN.into(),
+                    detail: Some("ThoughtLevel value".into()),
+                });
+                rows
+            }
             StepId::Confirm => Vec::new(),
         }
     }
@@ -591,6 +855,49 @@ impl Wizard {
                     1
                 }
             }
+            StepId::RoleOverrides => {
+                if self.draft.role_overrides_enabled {
+                    1
+                } else {
+                    0
+                }
+            }
+            StepId::RoleAgent(slot) => {
+                match self.role_override(slot).and_then(|o| o.agent.as_deref()) {
+                    None => 0,
+                    Some(a) => ["claude", "cursor", "opencode"]
+                        .iter()
+                        .position(|&x| x == a)
+                        .map(|i| i + 1)
+                        .unwrap_or(0),
+                }
+            }
+            StepId::RoleModel(slot) => {
+                let want = self.role_override(slot).and_then(|o| o.model.as_deref());
+                match (&self.model_fetch, want) {
+                    (_, None) => 0,
+                    (ModelFetch::Ready(choices), Some(m)) => {
+                        let mut idx = 1usize; // after Inherit
+                        for c in choices {
+                            if c.id.is_none() {
+                                continue;
+                            }
+                            if c.id.as_deref() == Some(m) {
+                                return idx;
+                            }
+                            idx += 1;
+                        }
+                        0
+                    }
+                    _ => 0,
+                }
+            }
+            StepId::RoleEffort(slot) => {
+                match self.role_override(slot).and_then(|o| o.effort.as_deref()) {
+                    None => 0,
+                    Some(_) => 1,
+                }
+            }
             StepId::Confirm => 0,
         }
     }
@@ -609,6 +916,9 @@ impl Wizard {
 
     fn sync_option_cursor_to_draft(&mut self) {
         let step = self.current_step();
+        if let StepId::RoleModel(slot) | StepId::RoleEffort(slot) = step {
+            self.ensure_role_model_fetch(slot);
+        }
         if step != StepId::Confirm && !matches!(self.model_fetch, ModelFetch::Loading) {
             self.option_idx = self.selected_option_idx(step);
         }
@@ -652,6 +962,40 @@ impl Wizard {
             StepId::TenguJudge => (
                 "Tengu: run the advisory review judge each iteration?",
                 "read-only reviewer; never bypasses sensors",
+            ),
+            StepId::RoleOverrides => (
+                "Advanced: per-role agent / model / effort overrides?",
+                "default path stays one agent · one model; Yes walks plan/coder/judge/seal/triage",
+            ),
+            StepId::RoleAgent(slot) => (
+                match slot {
+                    RoleSlot::Plan => "Plan role — which agent?",
+                    RoleSlot::Coder => "Coder role — which agent?",
+                    RoleSlot::Judge => "Judge role — which agent?",
+                    RoleSlot::Seal => "Seal role — which agent?",
+                    RoleSlot::Triage => "Triage role — which agent?",
+                },
+                "Inherit keeps the run default; a different agent does not carry the previous model",
+            ),
+            StepId::RoleModel(slot) => (
+                match slot {
+                    RoleSlot::Plan => "Plan role — which model?",
+                    RoleSlot::Coder => "Coder role — which model?",
+                    RoleSlot::Judge => "Judge role — which model?",
+                    RoleSlot::Seal => "Seal role — which model?",
+                    RoleSlot::Triage => "Triage role — which model?",
+                },
+                "Inherit omits the field; menu is fetched for this role's agent",
+            ),
+            StepId::RoleEffort(slot) => (
+                match slot {
+                    RoleSlot::Plan => "Plan role — effort / ThoughtLevel?",
+                    RoleSlot::Coder => "Coder role — effort / ThoughtLevel?",
+                    RoleSlot::Judge => "Judge role — effort / ThoughtLevel?",
+                    RoleSlot::Seal => "Seal role — effort / ThoughtLevel?",
+                    RoleSlot::Triage => "Triage role — effort / ThoughtLevel?",
+                },
+                "Inherit omits the field; skipped when the agent has no ThoughtLevel",
             ),
             StepId::Confirm => (
                 "Review",
@@ -770,6 +1114,72 @@ impl Wizard {
             StepId::TenguJudge => {
                 self.draft.tengu_judge = row.label == "Yes";
             }
+            StepId::RoleOverrides => {
+                let enabled = row.label == "Yes";
+                let prev = self.draft.role_overrides_enabled;
+                self.draft.role_overrides_enabled = enabled;
+                if !enabled {
+                    self.draft.roles = RolesFileConfig::default();
+                }
+                if enabled != prev {
+                    self.rebuild_steps(Some(StepId::RoleOverrides));
+                }
+            }
+            StepId::RoleAgent(slot) => {
+                if row.label == "Inherit" {
+                    if let Some(o) = self.role_override_mut(slot).as_mut() {
+                        o.agent = None;
+                    }
+                    self.prune_empty_role(slot);
+                } else {
+                    let prev = self.effective_role_agent(slot).to_string();
+                    let agent = row.label.clone();
+                    let o = self.ensure_role_override(slot);
+                    o.agent = Some(agent.clone());
+                    if agent != prev {
+                        // Cross-agent: clear model/effort so they do not carry over.
+                        o.model = None;
+                        o.effort = None;
+                        self.start_model_fetch_for(agent);
+                    }
+                }
+            }
+            StepId::RoleModel(slot) => {
+                if matches!(self.model_fetch, ModelFetch::Loading) {
+                    return ApplyResult::Stay;
+                }
+                if row.label == "Inherit" {
+                    if let Some(o) = self.role_override_mut(slot).as_mut() {
+                        o.model = None;
+                    }
+                    self.prune_empty_role(slot);
+                } else if let ModelFetch::Ready(choices) = &self.model_fetch {
+                    let with_id: Vec<Option<String>> = choices
+                        .iter()
+                        .filter(|c| c.id.is_some())
+                        .map(|c| c.id.clone())
+                        .collect();
+                    if self.option_idx >= 1 {
+                        if let Some(Some(id)) = with_id.get(self.option_idx - 1) {
+                            self.ensure_role_override(slot).model = Some(id.clone());
+                        } else if !is_type_your_own(&row.label) {
+                            self.ensure_role_override(slot).model = Some(row.label.clone());
+                        }
+                    }
+                } else if !is_type_your_own(&row.label) {
+                    self.ensure_role_override(slot).model = Some(row.label.clone());
+                }
+            }
+            StepId::RoleEffort(slot) => {
+                if row.label == "Inherit" {
+                    if let Some(o) = self.role_override_mut(slot).as_mut() {
+                        o.effort = None;
+                    }
+                    self.prune_empty_role(slot);
+                } else if !is_type_your_own(&row.label) {
+                    self.ensure_role_override(slot).effort = Some(row.label.clone());
+                }
+            }
             StepId::Confirm => {}
         }
         ApplyResult::Advance
@@ -819,6 +1229,26 @@ impl Wizard {
                     return false;
                 }
             },
+            StepId::RoleModel(slot) => {
+                if raw.is_empty() {
+                    if let Some(o) = self.role_override_mut(slot).as_mut() {
+                        o.model = None;
+                    }
+                    self.prune_empty_role(slot);
+                } else {
+                    self.ensure_role_override(slot).model = Some(raw);
+                }
+            }
+            StepId::RoleEffort(slot) => {
+                if raw.is_empty() {
+                    if let Some(o) = self.role_override_mut(slot).as_mut() {
+                        o.effort = None;
+                    }
+                    self.prune_empty_role(slot);
+                } else {
+                    self.ensure_role_override(slot).effort = Some(raw);
+                }
+            }
             _ => {}
         }
         self.mode = BodyMode::Select;
@@ -1248,6 +1678,9 @@ impl Wizard {
                 StepId::Effort | StepId::Model => {
                     "type a value · blank = agent default · Enter keep · Esc cancel"
                 }
+                StepId::RoleModel(_) | StepId::RoleEffort(_) => {
+                    "type a value · blank = Inherit · Enter keep · Esc cancel"
+                }
                 StepId::TenguIters => "type a positive integer · Enter keep · Esc cancel",
                 StepId::Image => "type an OCI image tag · Enter keep · Esc cancel",
                 _ => "type a value · Enter keep · Esc cancel",
@@ -1255,6 +1688,14 @@ impl Wizard {
             let placeholder = match for_step {
                 StepId::Model => self.draft.model.as_deref().unwrap_or("(agent default)"),
                 StepId::Effort => self.draft.effort.as_deref().unwrap_or("(agent default)"),
+                StepId::RoleModel(slot) => self
+                    .role_override(*slot)
+                    .and_then(|o| o.model.as_deref())
+                    .unwrap_or("Inherit"),
+                StepId::RoleEffort(slot) => self
+                    .role_override(*slot)
+                    .and_then(|o| o.effort.as_deref())
+                    .unwrap_or("Inherit"),
                 StepId::Image => {
                     if self.draft.sandbox_image.is_empty() {
                         "koi-<repo>-sandbox"
@@ -1417,6 +1858,11 @@ impl Wizard {
                 lines.push(review_line("effort", &effort));
                 lines.push(review_line("permission", perm_kebab(r.permission)));
                 lines.push(review_line("tengu", &tengu));
+                if r.role_overrides_enabled && roles_any_set(&r.roles) {
+                    lines.push(review_line("roles", &format_roles_summary(&r.roles)));
+                } else {
+                    lines.push(review_line("roles", "(inherit defaults)"));
+                }
             }
             WizardFlow::Setup => {
                 let sandbox = if r.sandbox_enabled {
@@ -1480,6 +1926,38 @@ fn review_line(key: &str, value: &str) -> Line<'static> {
         Span::styled(format!("  {key:<12}"), Style::default().fg(MUTED)),
         Span::styled(value.to_string(), Style::default().fg(BONE)),
     ])
+}
+
+fn format_roles_summary(roles: &RolesFileConfig) -> String {
+    let mut parts = Vec::new();
+    for (name, ov) in [
+        ("plan", roles.plan.as_ref()),
+        ("coder", roles.coder.as_ref()),
+        ("judge", roles.judge.as_ref()),
+        ("seal", roles.seal.as_ref()),
+        ("triage", roles.triage.as_ref()),
+    ] {
+        if let Some(o) = ov {
+            let mut bits = Vec::new();
+            if let Some(a) = &o.agent {
+                bits.push(a.as_str());
+            }
+            if let Some(m) = &o.model {
+                bits.push(m.as_str());
+            }
+            if let Some(e) = &o.effort {
+                bits.push(e.as_str());
+            }
+            if !bits.is_empty() {
+                parts.push(format!("{name}={}", bits.join("/")));
+            }
+        }
+    }
+    if parts.is_empty() {
+        "(none)".into()
+    } else {
+        parts.join(" · ")
+    }
 }
 
 enum ApplyResult {

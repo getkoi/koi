@@ -26,7 +26,7 @@ Framework ADR: [0004: project home vs run](https://github.com/getkoi/koi/blob/ma
 ├── Dockerfile.sandbox?         # repo-owned OCI image recipe (when sandbox on)
 ├── sandbox-setup.sh?           # optional once-per-sandbox hook
 └── run/                        # working folder — consolidate deletes ONLY this
-    ├── config.yml              # driver: agent, model, effort, permission, recovery
+    ├── config.yml              # driver: agent, model, effort, permission, recovery, roles?
     ├── tengu.yml               # tengu tuning: max_iters, judge, guides
     ├── CONTEXT.md              # glossary / domain language (skill-owned prose)
     ├── HOW-WE-WORK.md          # per-phase playbook
@@ -54,6 +54,7 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 | `sensor_timeout_secs` | wall-clock seconds per sensor script | `900` (15m) |
 | `permission` | `approve-all` \| `approve-reads` \| `deny-all` | `approve-all` |
 | `recovery` | block (below) | repair on, triage off, `max_grants: 1` |
+| `roles` | per-role `agent` / `model` / `effort` (below) | inherit top-level defaults |
 
 **Not in this file:** sandbox (`../sandbox.yml`), tengu tuning (`tengu.yml`), launch-only flags, theme, cost/token ceilings.
 
@@ -73,9 +74,42 @@ permission: approve-all
 recovery:
   repair: true      # green gate + dirty tree → one repair turn (default on)
   triage: false     # tengu non-convergence → one steered re-run (opt-in)
-  model:            # omitted ⇒ reuse phase model
+  # model:          # deprecated — prefer roles.triage.model (ADR-0038)
   max_grants: 1
+# Optional multi-agent / multi-model profiles (ADR-0038):
+# roles:
+#   plan:
+#     agent: claude
+#     model: fable
+#   coder:
+#     agent: cursor
+#     model: grok-4.5
+#   judge:
+#     agent: cursor
+#     model: gpt-sol
+#     effort: xhigh
+#   seal:
+#     agent: opencode
+#     model: deepseek-v4-flash
+#   triage:
+#     model: opus            # agent inherits default
 ```
+
+### `roles:` (ADR-0038)
+
+First-class turn profiles for `plan`, `coder`, `judge`, `seal`, and `triage`. Each may set `agent`, `model`, and/or `effort`. Omit a role (or a field) to inherit.
+
+| Rule | Behavior |
+|------|----------|
+| Same agent as top-level | omitted `model` / `effort` inherit the top-level values |
+| Different agent | omitted `model` / `effort` use that agent's defaults — do **not** carry the previous agent's values |
+| Unknown role key | hard error (`deny_unknown_fields`) |
+| Repair | always uses top-level defaults (no dedicated slot) |
+| Permission / timeouts / `session_options` | run-global in v1 |
+
+`koi init` keeps a simple one-agent path; **Advanced: per-role overrides** is opt-in. CLI `--agent` / `--model` / `--effort` override the defaults only; file `roles:` still apply on top. The cockpit header and session log show the **active** agent · model for the live turn.
+
+Legacy: `tengu.yml` `judge_model` folds into `roles.judge.model`; `recovery.model` folds into `roles.triage.model`. Prefer `roles:` when both are set.
 
 Unknown keys are rejected (`deny_unknown_fields`).
 
@@ -87,10 +121,10 @@ Tengu Plan → Build → Seal tuning for every phase. Written by `koi init`; ove
 |-------|----------------------|
 | `max_iters` | `3` |
 | `judge` | `true` (advisory review each Build iteration) |
-| `judge_model` | reuse phase `model` |
+| `judge_model` | **deprecated** — prefer `roles.judge.model` in `config.yml`; still read for back-compat |
 | `guides` | `[]` — extra feedforward files for the coder |
 
-**Not configurable here:** the gate (authoritative sensors) and the judge's advisory-only role are junji's contract ([ADR-0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md)).
+**Not configurable here:** the gate (authoritative sensors) and the judge's advisory-only role are junji's contract ([ADR-0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md)). Agent/model for plan/coder/judge/seal live under `config.yml` `roles:` ([ADR-0038](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0038-multi-agent-role-profiles.md)).
 
 Example:
 
@@ -98,7 +132,7 @@ Example:
 # .koi/run/tengu.yml
 max_iters: 3
 judge: true
-# judge_model: sonnet
+# judge_model: sonnet       # deprecated — use roles.judge.model
 # guides:
 #   - docs/style.md
 ```

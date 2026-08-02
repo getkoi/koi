@@ -1,6 +1,7 @@
-# Sample / reference for `.koi/Dockerfile.sandbox` (ADR-0028).
-# `koi init` (sandbox enabled) scaffolds an agent-aware copy into the project home.
-# Bake your coding agent + gate tools into THIS image — the repository owns the
+# Sample / reference for `.koi/Dockerfile.sandbox` (ADR-0028 / ADR-0038).
+# `koi setup` scaffolds an agent-aware copy into the project home (union of agents
+# from --agent flags and config.yml roles when present).
+# Bake your coding agent(s) + gate tools into THIS image — the repository owns the
 # OCI tag; koi does not publish a stock catalog.
 #
 #   docker build -f .koi/Dockerfile.sandbox -t koi-<repo>-sandbox .
@@ -25,7 +26,8 @@ RUN apt-get update -qq \
  && apt-get install -y -qq curl ca-certificates git \
  && rm -rf /var/lib/apt/lists/*
 
-# Pick ONE agent (init scaffolds the matching block for your config.yml agent):
+# Single-agent: pick ONE block. Multi-agent (roles:): concatenate every agent you use
+# (setup does this automatically for the union of default + roles.*.agent).
 #
 # OpenCode:
 RUN npm install -g opencode-ai@latest && command -v opencode

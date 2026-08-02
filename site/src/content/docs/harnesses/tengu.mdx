@@ -104,13 +104,21 @@ yokai maps junji `next` to three **acts**:
 
 On convergence, yokai deletes `FEEDBACK.md` before Seal so it is not committed. `verdict.converged` is an **input** to junji's contract, not a substitute for ✅ + commit + gate + clean tree.
 
-Tune Build in `.koi/run/tengu.yml`:
+Tune Build in `.koi/run/tengu.yml` (loop knobs) and per-role agent/model in `config.yml` `roles:` ([ADR-0038](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0038-multi-agent-role-profiles.md)):
 
 ```yaml
+# tengu.yml — loop only
 max_iters: 3
 judge: true
-judge_model:        # optional
+# judge_model:      # deprecated — prefer roles.judge.model
 guides: []          # feedforward references
+```
+
+```yaml
+# config.yml — judge (and other roles) live here
+roles:
+  judge:
+    model: sonnet   # optional agent / effort too
 ```
 
 ## Standalone CLI

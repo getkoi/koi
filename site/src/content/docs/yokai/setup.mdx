@@ -93,7 +93,7 @@ koi setup --yes
 koi setup --sandbox on --backend apple --image koi-myproj-sandbox
 ```
 
-Flags: `--project-home` (default `.koi`), `--repo`, `--yes`, `--sandbox on|off`, `--backend docker|apple`, `--image <tag>`, `--agent` (steers the Dockerfile recipe only).
+Flags: `--project-home` (default `.koi`), `--repo`, `--yes`, `--sandbox on|off`, `--backend docker|apple`, `--image <tag>`, `--agent` (repeatable; steers the Dockerfile recipe / union bake only).
 
 ### 4. `koi init` (per effort)
 
@@ -103,11 +103,11 @@ koi init
 
 Interactive wizard (TTY): step strip with defaults pre-filled. Writes the volatile working folder only:
 
-- `.koi/run/config.yml`: agent, model, effort, permission, recovery
+- `.koi/run/config.yml`: agent, model, effort, permission, recovery, optional `roles:`
 - `.koi/run/tengu.yml`: `max_iters`, `judge`, …
 - `.koi/run/CONTEXT.md` stub (skipped if you already filled CONTEXT)
 
-It does **not** write `WORKLOG.md` or phase plans. Use `/junji begin` for that. It also does **not** touch `.koi/sandbox.yml` or `Dockerfile.sandbox`; those belong to `koi setup`. If the project home is not set up, `init` prints a hint to run `koi setup`.
+The default path is one agent + one model. An **Advanced: per-role overrides** step (opt-in) walks plan / coder / judge / seal / triage. It does **not** write `WORKLOG.md` or phase plans. Use `/junji begin` for that. It also does **not** touch `.koi/sandbox.yml` or `Dockerfile.sandbox`; those belong to `koi setup`. If the project home is not set up, `init` prints a hint to run `koi setup`.
 
 Non-interactive:
 
@@ -145,7 +145,7 @@ koi doctor
 koi doctor --probe    # + live auth round-trip (~fractions of a cent)
 ```
 
-Checks: agent tool, git, git repo, working folder files, sensors, auth hint. With `--probe`: live auth and (when sandbox enabled) in-VM sandbox checks.
+Checks: every distinct agent in use (default + `roles.*`), git, git repo, working folder files, sensors, auth hint. With `--probe`: live auth for each used agent and (when sandbox enabled) in-VM probes for each — fail closed if any is missing.
 
 `✗` = fix before running. `⚠` = runs but expect trouble.
 

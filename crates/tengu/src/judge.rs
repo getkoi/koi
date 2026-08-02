@@ -13,11 +13,13 @@
 
 use serde::Deserialize;
 
-/// Caller-supplied judge config. Minimal in v1: an optional model override for the
-/// review turn (else it reuses the run's coder model).
+/// Caller-supplied judge config. Optional agent / model / effort overrides for the
+/// review turn; omitted fields reuse the Build (coder) request values (ADR-0038).
 #[derive(Debug, Clone, Default)]
 pub struct Judge {
+    pub agent: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 /// How serious a finding is. Only `Blocking` vetoes convergence.
