@@ -2,14 +2,14 @@
 name: junji
 description: >-
   junji — long multi-session engineering projects (ports, migrations, large refactors, greenfield)
-  driven from an on-disk working folder (.koi/run/) with durable project home at .koi/. Seven verbs:
-  begin, research, plan, grill, refine, next, consolidate. Use when the user wants a phased/junji project,
-  says "do the next task", or invokes /junji (optionally with a verb).
+  driven from an on-disk working folder (.koi/run/) with durable project home at .koi/. Eight verbs:
+  begin, research, design, plan, grill, refine, next, consolidate. Use when the user wants a phased/junji
+  project, says "do the next task", or invokes /junji (optionally with a verb).
 license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # Junji execution
@@ -35,10 +35,12 @@ can spawn a fresh process per phase — see `references/autonomous-driver.md`.
     tengu.yml?             # tengu tuning (max_iters, judge, …)
     CONTEXT.md             STABLE — orientation, locked decisions, verification bar, file map, overrides
     PLAN.md                STRATEGY — problem, approach, reasoning, decisions+rationale, success criteria
+    DESIGN.md?             OPTIONAL — binding visual / experiential contract (design verb)
     HOW-WE-WORK.md         STABLE — per-phase protocol a fresh window follows (copied verbatim by begin)
     WORKLOG.md             LIVING — Next-action pointer + phase list + status + "Carry-forward decisions"
     phases/                APPEND — one plan per phase (phase-00-*.md, …), gains Outcome on completion
     researches/            OPTIONAL — cited primary-source notes from the research verb (NN-<slug>.md)
+    designs/               OPTIONAL — design notes from the design verb (NN-<slug>.md)
     ledger.jsonl sessions.jsonl …   # driver audit (auto-created)
 ```
 
@@ -58,7 +60,8 @@ no `*.sh`; if scripts exist, `plan` mirrors them into `.koi/run/CONTEXT.md › V
 **PLAN.md vs CONTEXT.md.** PLAN is the *strategy* (why, for a human); CONTEXT is the *execution contract*
 (binding facts a fresh window obeys). A locked decision lives in both — rationale in PLAN, terse fact in
 CONTEXT. **CONTEXT wins for execution, PLAN wins for rationale.** A `next` window reads
-`.koi/run/CONTEXT.md`, never needs PLAN.
+`.koi/run/CONTEXT.md`, never needs PLAN. When present, `.koi/run/DESIGN.md` is the binding visual /
+experiential contract for human-facing surfaces (CONTEXT › Design contract points at it).
 
 Scaffolds live in this skill's `templates/` folder. Status vocabulary in `.koi/run/WORKLOG.md`:
 `⬜ pending · 🟡 in progress · ✅ done (compacted)`. A phase that must not auto-run is flagged `🔒 gated`.
@@ -73,6 +76,7 @@ Two senses of "compact":
 |---|---|---|
 | `begin` | Scaffold working folder + survey repo (facts only, no decisions) | [verbs/begin.md](verbs/begin.md) |
 | `research` | Optional primary-source notes under `researches/` (does not advance Next action) | [verbs/research.md](verbs/research.md) |
+| `design` | Optional visual / experiential contract → `DESIGN.md` (does not advance Next action) | [verbs/design.md](verbs/design.md) |
 | `plan` | Reason + grill → PLAN.md, verification bar, CONTEXT | [verbs/plan.md](verbs/plan.md) |
 | `grill` | Extra grilling pass on demand (does not advance Next action) | [verbs/grill.md](verbs/grill.md) |
 | `refine` | Decompose / reshape the phase list (markdown only) | [verbs/refine.md](verbs/refine.md) |
@@ -87,8 +91,9 @@ Parse the first argument as the verb (table above).
 - No verb and `.koi/run/` is absent, or holds only an `init` stub (no `.koi/run/WORKLOG.md` yet) → **`begin`**.
 - No verb but the user said "do the next task" (or similar) → **`next`**.
 - No verb otherwise → read `.koi/run/WORKLOG.md › Next action` and run (or confirm) the verb it names.
-  That pointer advances `begin → plan → refine → next … → consolidate` (`research` and `grill` never move it).
-- Ambiguous → ask which verb in one line, listing the seven.
+  That pointer advances `begin → plan → refine → next … → consolidate` (`research`, `design`, and `grill`
+  never move it).
+- Ambiguous → ask which verb in one line, listing the eight.
 
 Then **read that verb's reference and follow it.**
 
@@ -98,8 +103,8 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
 ## Rules
 
 - Stages don't collapse: `begin` scaffolds + surveys (facts only), optional `research` gathers cited notes,
-  `plan`/`grill` think, `refine` shapes the phase list, `next` executes one phase. The Next-action pointer
-  tracks where you are.
+  optional `design` synthesizes the visual contract, `plan`/`grill` think, `refine` shapes the phase list,
+  `next` executes one phase. The Next-action pointer tracks where you are.
 - One phase per `next`. Never start the following phase.
 - `.koi/run/PLAN.md`, `CONTEXT.md`, and `HOW-WE-WORK.md` are stable (PLAN/CONTEXT move only when a decision
   changes); churn lives in `WORKLOG.md` (compacted) and `phases/`. Never create those files at the repo root
@@ -107,3 +112,4 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
 - The verification gate is sacred — never weakened to pass.
 - Encode candor as data (`🔒 gated` flags; honest gate reporting). An unattended loop amplifies whatever you encode.
 - Honor standing overrides in `.koi/run/CONTEXT.md` verbatim (branch, push policy, scope boundaries).
+- When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).

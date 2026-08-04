@@ -4,6 +4,8 @@ Junji's relentless interview for sharpening a plan **and** building the project'
 Self-contained — no external skill required. Invoked two ways, same method:
 
 - **Inside `plan`** (step 3) — harden the freshly-reasoned approach before decisions are locked.
+- **Inside `design`** (analyse) — settle soft visual / experiential direction before consolidating
+  `.koi/run/DESIGN.md`.
 - **As the `grill` verb** — a standalone pass any time the plan feels soft, scope is fuzzy, or terminology
   is drifting.
 
@@ -19,9 +21,14 @@ The "with-docs" half is the point: grilling **writes to disk as it goes** — gl
 If `.koi/run/researches/` exists, **read every research note** first. Treat cited primary-source findings
 as factual context — don't re-litigate them without cause. Missing folder is fine (skip; no error).
 
+If `.koi/run/DESIGN.md` exists, **read it** — binding visual / experiential contract for human-facing
+surfaces. Missing file is fine (skip; no error). When the soft spot is visual direction, prefer settling
+those decisions into `DESIGN.md` (see Crystallize below) rather than overloading PLAN.
+
 ## The interview — frontier rounds
 
-Map the work as a **design tree**: every decision branches into the decisions that hang off it.
+Map the work as a **design tree** (decision topology — not the `design` verb, not `DESIGN.md`): every
+decision branches into the decisions that hang off it.
 
 Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled —
 the questions you can ask *now* without guessing at answers you haven't heard yet.
@@ -62,6 +69,10 @@ The moment something settles, write it where it belongs.
 - **A decision settles →** rationale (and rejected alternatives) into `PLAN.md › Key decisions`, terse
   binding form into `CONTEXT.md › Locked decisions`. PLAN wins for the *why*, CONTEXT for execution — edit
   both together.
+- **A visual / experiential decision settles →** update `.koi/run/DESIGN.md` (create via `verbs/design.md`
+  consolidate sections if the file is missing mid-grill and the work is human-facing) and keep
+  `CONTEXT.md › Design contract` pointing at it. Put the same choice into PLAN / Locked decisions **only**
+  when it is also a product/strategy lock.
 - **A goal gets reframed →** directive into `CONTEXT.md › Standing overrides`.
 - **The verification bar changes →** edit `.koi/sensors/*.sh` and `CONTEXT.md › Verification bar` in the same
   breath — one bar in two forms, never drift.

@@ -19,6 +19,9 @@ Durable (project home root):
 Volatile (working folder `.koi/run/`):
 
 - skill markdown (`PLAN.md`, `CONTEXT.md`, `HOW-WE-WORK.md`, `WORKLOG.md`, `phases/`)
+- optional design artifacts (`DESIGN.md`, `designs/`) — binding visual/experiential contract for a run
+  (method ADR-0003); created on first `design` use
+- optional research notes (`researches/`) — created on first `research` use
 - driver run prefs (`config.yml`, optional `tengu.yml`)
 - audit/recovery artifacts (`ledger.jsonl`, `sessions.jsonl`, `RECOVERY.md`, `FEEDBACK.md`)
 

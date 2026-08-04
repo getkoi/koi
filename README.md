@@ -15,7 +15,7 @@ disk**: a passing **gate** plus a real commit, never trusted from the agent's se
 
 | Piece | Role |
 |-------|------|
-| **junji** | Method skill — seven verbs; teaches an agent to run a phased effort from `.koi/run/` |
+| **junji** | Method skill — eight verbs; teaches an agent to run a phased effort from `.koi/run/` |
 | **yokai skill** | Helper skill — wire `.koi/sensors/` and related project-home setup; not a second method |
 | **koi** (CLI) | Setup — `koi setup` scaffolds the durable project home (`.koi/`: sensors, sandbox); `koi init` writes run prefs under `.koi/run/`; `koi doctor` preflights |
 | **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent; verifies the on-disk **contract** after each |
@@ -46,7 +46,7 @@ and harness artifacts like `FEEDBACK.md`.
 
 ## Two paths
 
-**Manual junji**: you (or your agent) drive verbs in chat: `begin → (research*) → plan → refine`,
+**Manual junji**: you (or your agent) drive verbs in chat: `begin → (research*|design*) → plan → refine`,
 then loop `next` until every phase is ✅, then `consolidate`. Install the method:
 `npx skills add getkoi/koi`. Guide:
 [docs/junji/guide](https://koi.deno.dev/docs/junji/guide).

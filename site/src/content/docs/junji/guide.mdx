@@ -1,7 +1,7 @@
 ---
 title: junji guide
 navLabel: Guide
-description: "Walk the seven verbs — begin through consolidate — with prerequisites, steps, and verification."
+description: "Walk the eight verbs — begin through consolidate — with prerequisites, steps, and verification."
 section: junji
 kind: how-to
 order: 20
@@ -19,6 +19,7 @@ order: 20
 A git-committed `.koi/run/` working folder with:
 
 - Stable **PLAN.md** (strategy) and **CONTEXT.md** (execution contract)
+- Optional **DESIGN.md** (visual / experiential contract) when the run ships human-facing surfaces
 - An ordered **phase list** in **WORKLOG.md**
 - Runnable **sensors** under `.koi/sensors/`
 - Phases executed one at a time via `next` (or `yokai`), then **consolidate** collapses `run/` into a repo-native deliverable
@@ -29,10 +30,12 @@ A git-committed `.koi/run/` working folder with:
   begin ──► plan ──► refine ──► next ↺ ──► consolidate
      │         ▲
      │         └── grill
-     └── research*   (* optional, any time)
+     ├── research*   (* optional, any time)
+     └── design*     (* optional; plan may activate for UI)
 ```
 
-`begin` gathers facts only. `plan` and `grill` think. `refine` shapes markdown. `next` executes **one** phase.
+`begin` gathers facts only. Optional `research` and `design` gather cited notes and a visual contract.
+`plan` and `grill` think. `refine` shapes markdown. `next` executes **one** phase.
 
 ---
 
@@ -68,6 +71,22 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 
 ---
 
+## `design`: optional visual contract
+
+**Prerequisites:** Working folder exists.
+
+**Steps:**
+
+1. `/junji design` with reference URLs/paths, a brief, and/or the project `DESIGN.md`
+2. Research notes under `.koi/run/designs/NN-<slug>.md`; analyse directions; consolidate binding `.koi/run/DESIGN.md`
+3. Updates `CONTEXT.md › Design contract` to point at the run file (inherits project design doc when present; never overwrites it)
+
+**Verification:** `.koi/run/DESIGN.md` on disk; **Next action unchanged**.
+
+`plan` may activate this when the work is human-facing and `DESIGN.md` is missing. `next` obeys it for UI phases.
+
+---
+
 ## `plan`: strategy + verification bar
 
 **Prerequisites:** `begin` done; user points at a source doc or idea.
@@ -75,10 +94,11 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 **Steps:**
 
 1. `/junji plan` (with the source doc in context)
-2. Reason, then **grill** (frontier rounds) until decisions are solid
-3. Write `.koi/run/PLAN.md`: problem, approach, decisions, **with rationale**, success criteria
-4. Move binding facts into `.koi/run/CONTEXT.md`: locked decisions, verification bar, deliverable spec model, standing overrides
-5. Create **sensors**: if `.koi/sensors/` has no `*.sh`, write one atomic script per bar concern; if scripts exist, mirror them into CONTEXT prose (no silent overwrite)
+2. Read `researches/` and `DESIGN.md` when present; if human-facing work and no `DESIGN.md`, run/ask for `design` first
+3. Reason, then **grill** (frontier rounds) until decisions are solid
+4. Write `.koi/run/PLAN.md`: problem, approach, decisions, **with rationale**, success criteria
+5. Move binding facts into `.koi/run/CONTEXT.md`: locked decisions, verification bar, deliverable spec model, standing overrides
+6. Create **sensors**: if `.koi/sensors/` has no `*.sh`, write one atomic script per bar concern; if scripts exist, mirror them into CONTEXT prose (no silent overwrite)
 
 **Verification:** Verification bar in CONTEXT matches `.koi/sensors/*.sh`. `Next action: /junji refine`.
 
@@ -96,9 +116,9 @@ Prefer a **differential oracle**: run old + new, diff outputs.
 
 1. `/junji grill` when terminology or decisions feel soft
 2. Frontier rounds: numbered questions, recommended answers, wait for confirmation
-3. New terms → CONTEXT › Language; new decisions → PLAN (rationale) + CONTEXT (terse fact)
+3. New terms → CONTEXT › Language; new decisions → PLAN (rationale) + CONTEXT (terse fact); visual decisions → `DESIGN.md` when that contract exists
 
-**Verification:** Updated PLAN/CONTEXT; **Next action unchanged**.
+**Verification:** Updated PLAN/CONTEXT (and DESIGN.md if visual); **Next action unchanged**.
 
 ---
 
