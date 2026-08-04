@@ -16,15 +16,18 @@ below); from then on every "do the next task" runs `next`.
 ## On "do the next task" (= `/junji next`)
 
 1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/WORKLOG.md` (status + "Carry-forward decisions"), and
-   this file (`.koi/run/HOW-WE-WORK.md`). Find the first `⬜ pending` phase. **If it is `🔒 gated`, stop and
-   ask a human — do not proceed** (unless this run says gated phases are pre-authorized — e.g. bare
-   `yokai`, which states so in the prompt; `yokai --guarded` restores the halt).
+   this file (`.koi/run/HOW-WE-WORK.md`). If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract`
+   names it), read it — binding for human-facing output. Find the first `⬜ pending` phase. **If it is
+   `🔒 gated`, stop and ask a human — do not proceed** (unless this run says gated phases are
+   pre-authorized — e.g. bare `yokai`, which states so in the prompt; `yokai --guarded` restores the halt).
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice. The
    bar: faithful to current behavior AND idiomatic, clean, lint-passing.
 3. **Write the phase plan.** Create `.koi/run/phases/phase-NN-<slug>.md` from the phase-plan template. Fill
-   the **Explicitly out** list — it is what prevents scope creep. Never write under repo-root `phases/`.
+   the **Explicitly out** list — it is what prevents scope creep. If the phase ships UI and `DESIGN.md`
+   exists, cite it under constraints. Never write under repo-root `phases/`.
 4. **Implement.** On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped strictly to
-   this phase. Do not start the next phase. Record adjacent ideas as follow-ups, don't act on them.
+   this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Do not start the next
+   phase. Record adjacent ideas as follow-ups, don't act on them.
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (keep them in lockstep with
    `.koi/run/CONTEXT.md › Verification bar`). Every script exits 0, including the correctness/differential
    oracle. Never weaken a sensor to pass — fix the root cause or halt.

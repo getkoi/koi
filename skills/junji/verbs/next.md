@@ -5,17 +5,20 @@ next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, a
 `references/autonomous-driver.md`.
 
 1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/WORKLOG.md` (status + Carry-forward), and
-   `.koi/run/HOW-WE-WORK.md`. Pick the first `⬜ pending` phase. **If it is `🔒 gated`, stop and ask the
-   human — do not proceed** (unless this run pre-authorized gated phases — e.g. bare `yokai` states so in
-   the prompt; `yokai --guarded` restores the halt).
+   `.koi/run/HOW-WE-WORK.md`. If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it),
+   **read it** — binding for any human-facing output in this phase. Pick the first `⬜ pending` phase.
+   **If it is `🔒 gated`, stop and ask the human — do not proceed** (unless this run pre-authorized gated
+   phases — e.g. bare `yokai` states so in the prompt; `yokai --guarded` restores the halt).
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice.
    Bar: faithful to current behavior **and** idiomatic, clean, lint-passing. (Distinct from the optional
    `research` verb — that writes cited notes under `.koi/run/researches/` for plan/grill.)
 3. **Write the phase plan.** Create `.koi/run/phases/phase-NN-<slug>.md` from
    `templates/phase-plan.template.md`. Fill "Goal & scope" with an explicit **Explicitly out** list — that
-   list stops scope creep. Never write under repo-root `phases/`.
+   list stops scope creep. If the phase touches a human-facing surface and `DESIGN.md` exists, cite it
+   under constraints / approach. Never write under repo-root `phases/`.
 4. **Implement.** On the project's fixed branch (from `.koi/run/CONTEXT.md › Standing overrides`), scoped
-   strictly to this phase. Resist adjacent improvements — record them as follow-ups in the phase plan.
+   strictly to this phase. When shipping human-facing UI, obey `.koi/run/DESIGN.md` with the same weight as
+   Locked decisions. Resist adjacent improvements — record them as follow-ups in the phase plan.
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (runnable form of
    `.koi/run/CONTEXT.md › Verification bar`; keep the two in sync). Every command exits 0, including the
    differential/correctness oracle. **Never weaken a gate to pass** — fix the root cause or halt.

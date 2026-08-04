@@ -1,7 +1,7 @@
 ---
 title: junji
 navLabel: junji
-description: "The junji method — seven verbs, on-disk memory, phases, sensors, and the gate."
+description: "The junji method — eight verbs, on-disk memory, phases, sensors, and the gate."
 section: junji
 kind: hub
 order: 10
@@ -39,7 +39,8 @@ Use it for ports, migrations, large refactors, or greenfield builds. It works be
 koi setup ──► koi init ──► /junji begin ──► plan ──► refine ──► next ↺ ──► consolidate
                                     │              ▲
                                     │              └── grill      (any time)
-                                    └── research*                 (optional, any time)
+                                    ├── research*                 (optional, any time)
+                                    └── design*                   (optional; plan may activate for UI)
 ```
 
 | Stage | Verb | Writes code? | Advances Next action? |
@@ -48,6 +49,7 @@ koi setup ──► koi init ──► /junji begin ──► plan ──► ref
 | Setup CLI (per effort) | `koi init` | no | — |
 | Scaffold + survey | `begin` | no | → `plan` |
 | Primary-source notes | `research` | no | no |
+| Visual / experiential contract | `design` | no | no |
 | Strategy + bar | `plan` | no | → `refine` |
 | Sharpen plan | `grill` | no | no |
 | Phase list | `refine` | no | → `next` |
@@ -67,13 +69,15 @@ Check **Next action:** at the top of `.koi/run/WORKLOG.md` to see where you are.
   run/                          working folder (deleted on consolidate)
     PLAN.md                     strategy — why and rationale
     CONTEXT.md                  contract — locked facts, verification bar, overrides
+    DESIGN.md?                  optional visual / experiential contract (design verb)
     HOW-WE-WORK.md              per-phase protocol (verbatim from begin; never edited)
     WORKLOG.md                  phase list + status + carry-forward
     phases/phase-NN-*.md        per-phase plans + Outcome on completion
     researches/                 optional cited notes from research verb
+    designs/                    optional design notes from design verb
 ```
 
-Use `CONTEXT.md` for execution and `PLAN.md` for rationale. A `next` window reads `CONTEXT.md` and does not need `PLAN.md`.
+Use `CONTEXT.md` for execution and `PLAN.md` for rationale. A `next` window reads `CONTEXT.md` and does not need `PLAN.md`. When `DESIGN.md` exists, human-facing phases must obey it.
 
 Status markers in the worklog: `⬜ pending · 🟡 in progress · ✅ done (compacted) · 🔒 gated`.
 
@@ -107,7 +111,7 @@ An autonomous driver spawns a fresh agent per phase. Rehydration means re-readin
 
 | Doc | Use when |
 |-----|----------|
-| [Guide](/docs/junji/guide) | Walking the seven verbs step by step |
+| [Guide](/docs/junji/guide) | Walking the eight verbs step by step |
 | [Skills](/docs/junji/skills) | Installing junji vs yokai skill; who writes sensors |
 | [Quickstart](/docs/start-here/quickstart) | First install and `yokai` |
 | [Sensors](/docs/sensors) | Gate aggregation, fail-fast, attribution |

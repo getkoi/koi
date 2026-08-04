@@ -6,6 +6,12 @@ pass. **Load-bearing decisions happen here.** Writes `.koi/run/PLAN.md` and fill
 1. **Gather the source.** Read the RFC/ADR/PRD/idea the user points at; skim the target codebase enough to
    name what's changing and what it depends on. If `.koi/run/researches/` exists, **read every research
    note** — treat cited findings as factual context for the reasoning that follows (missing folder: skip).
+   If `.koi/run/DESIGN.md` exists, **read it** — treat it as the binding visual / experiential contract for
+   any human-facing surface (missing file: skip unless step 1b applies).
+1b. **Activate design when needed.** If the work clearly includes a human-facing surface (web, mobile,
+   desktop, TUI, docs UI) **and** `.koi/run/DESIGN.md` is missing, follow **`verbs/design.md`** now (or
+   instruct the user to `/junji design …` with references) **before** locking surface-related decisions.
+   Pure backend / library / non-UI work: skip entirely.
 2. **Reason.** Work out the approach: major moving parts, how the new thing plugs in, what stays out. Form a
    position *before* grilling it.
 3. **Grill.** Follow **`verbs/grill.md`** (same method as the standalone `grill` verb — frontier rounds).

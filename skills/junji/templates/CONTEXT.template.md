@@ -37,6 +37,14 @@ relitigate. Their rationale lives in `PLAN.md › Key decisions`; CONTEXT wins f
 - **<Scope boundary>:** <what stays out of scope / stays in the old system forever>.
 - **<Integration boundary>:** <how the new thing plugs in; what the boundary contract is>.
 
+## Design contract
+
+Optional. Filled by the `design` verb when this run needs a visual / experiential contract for human-facing
+surfaces. Missing section (or "none") is normal for non-UI work.
+
+- **Binding file:** `<.koi/run/DESIGN.md | none>`
+- **Rule:** <e.g. "Any human-facing surface in this run must obey `.koi/run/DESIGN.md`" | "n/a — no UI">
+
 ## Verification bar (load-bearing — this is how "done" is decided)
 
 "Done" is commands that exit 0, never a judgment call. Run all of these in step 5 of every phase. `plan`

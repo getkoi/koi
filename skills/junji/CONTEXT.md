@@ -33,12 +33,12 @@ One agent session working on the project — deliberately disposable: it can be 
 re-reading the working folder. An autonomous driver spawns a fresh window per phase.
 _Avoid_: session (an ACP concept in the driver), run, context
 
-### The seven verbs
+### The eight verbs
 
 **Verb**:
-One of the method's seven dispatchable commands, parsed as the first argument to `/junji`. The pipeline is
-`begin → (research*) → plan → refine → next … → consolidate`, with `research` and `grill` available on
-demand at any point (neither advances the Next-action pointer).
+One of the method's eight dispatchable commands, parsed as the first argument to `/junji`. The pipeline is
+`begin → (research*|design*) → plan → refine → next … → consolidate`, with `research`, `design`, and
+`grill` available on demand at any point (none of those three advances the Next-action pointer).
 _Avoid_: command, subcommand, action
 
 **begin**:
@@ -54,16 +54,26 @@ not advance the Next-action pointer and does not lock decisions. Distinct from *
 `next`.
 _Avoid_: investigate, study, phase research
 
+**design**:
+An optional on-demand verb that synthesizes a binding **visual / experiential contract** for human-facing
+surfaces into `.koi/run/DESIGN.md` (working notes under `.koi/run/designs/`). Research → analyse →
+consolidate; may grill soft visual direction via `verbs/grill.md`. Does not advance the Next-action
+pointer. `plan` may activate it when the work is human-facing and `DESIGN.md` is missing. Distinct from
+grilling's **design tree** (decision topology).
+_Avoid_: design tree, frontend-design skill, mockup, wireframe
+
 **plan**:
 The thinking verb: turns a source doc into `PLAN.md` after a reason + grill pass (reading research notes
-when present), defines the verification bar, scaffolds `.koi/sensors/*.sh` once when the folder has no
-scripts (durable sensors are then repo-owned), and promotes locked decisions and the glossary into a
-managed project's `CONTEXT.md`. Where the load-bearing decisions are made.
-_Avoid_: design, spec
+and `DESIGN.md` when present), defines the verification bar, scaffolds `.koi/sensors/*.sh` once when the
+folder has no scripts (durable sensors are then repo-owned), and promotes locked decisions and the
+glossary into a managed project's `CONTEXT.md`. Where the load-bearing decisions are made. May invoke
+`design` for human-facing work before locking surface decisions.
+_Avoid_: spec, blueprint
 
 **grill**:
 An extra standalone grilling pass, on demand, to sharpen a soft plan or fuzzy terminology. Requires
-`PLAN.md`, and does not advance the Next-action pointer. Uses frontier rounds (see **Grilling**).
+`PLAN.md`, and does not advance the Next-action pointer. Uses frontier rounds (see **Grilling**). Also
+used inside `plan` and `design`. Reads `DESIGN.md` when present.
 _Avoid_: review, interrogate, critique
 
 **refine**:
@@ -74,7 +84,7 @@ _Avoid_: decompose (only its first mode), breakdown
 **next**:
 The verb that runs ONE full phase end to end — load → phase research → write phase plan → implement →
 verify → compact → commit — then stops. The per-phase loop a human or an autonomous driver calls
-repeatedly.
+repeatedly. Obeys `.koi/run/DESIGN.md` when present for human-facing output.
 _Avoid_: run (the driver's CLI subcommand), execute-all, step
 
 **consolidate**:
@@ -93,14 +103,32 @@ _Avoid_: brief, requirements, ticket
 **PLAN.md**:
 The strategy document: problem, chosen approach, reasoning, key decisions *with rationale*, success
 criteria. Written for a human; the north-star. `CONTEXT.md` wins for execution, PLAN wins for rationale.
-_Avoid_: spec, design doc, roadmap
+Visual / experiential system for human-facing surfaces lives in **DESIGN.md**, not here.
+_Avoid_: spec, visual system, roadmap
+
+**DESIGN.md** (of a managed project run):
+The binding visual / experiential contract for this run's human-facing surfaces, written by the `design`
+verb. Cites and inherits a project/root design doc when one exists; records this-run deltas only. Never
+overwrites the project design doc. `CONTEXT.md › Design contract` points here. Optional until first
+`design` use; removed with `.koi/run/` on `consolidate`.
+_Avoid_: project DESIGN.md (durable product doc), design note, mockup
+
+**Design note** (`.koi/run/designs/NN-<slug>.md`):
+A reference-capture file written during the `design` verb's research stage — one note per reference (or
+project design doc). Input to analyse/consolidate; not the binding contract.
+_Avoid_: DESIGN.md, research note
 
 **CONTEXT.md** (of a managed project):
 The stable execution contract inside a managed project's working folder — orientation, locked decisions
-(fact-form), verification bar, file map, deliverable spec model, standing overrides. A `next` window reads
-this and never needs `PLAN.md`. Not this repo's own root `CONTEXT.md`. Verification-bar prose mirrors the
-durable `.koi/sensors/*.sh` scripts when any already exist.
+(fact-form), optional Design contract, verification bar, file map, deliverable spec model, standing
+overrides. A `next` window reads this and never needs `PLAN.md`. Not this repo's own root `CONTEXT.md`.
+Verification-bar prose mirrors the durable `.koi/sensors/*.sh` scripts when any already exist.
 _Avoid_: spec, plan, config
+
+**Design contract** (CONTEXT section):
+The CONTEXT pointer filled by `design`: path to `.koi/run/DESIGN.md` plus the rule that human-facing
+surfaces in this run must obey it. Absent or "none" when design never ran.
+_Avoid_: DESIGN.md (the file), verification bar
 
 **HOW-WE-WORK.md**:
 The stable per-phase protocol a fresh window follows for "do the next task" — copied verbatim by `begin`
@@ -114,15 +142,15 @@ _Avoid_: backlog, todo, log
 
 **Next action** (pointer):
 The line at the top of `WORKLOG.md` naming the verb a fresh or headless window runs next — the on-disk
-source of truth for "what's next". Advances `begin → plan → refine → next … → consolidate` (`research` and
-`grill` never move it).
+source of truth for "what's next". Advances `begin → plan → refine → next … → consolidate` (`research`,
+`design`, and `grill` never move it).
 _Avoid_: cursor, current step, status
 
 **Research note** (`.koi/run/researches/NN-<slug>.md`):
 A cited primary-source findings file written by the `research` verb — one note per factual question.
 Optional context for `plan` and `grill`; created on first `research` use; removed with `.koi/run/` on
 `consolidate`.
-_Avoid_: RESEARCH.md, investigation, phase research
+_Avoid_: RESEARCH.md, investigation, phase research, design note
 
 **Sensor** (`.koi/sensors/*.sh`):
 One atomic script in the project-home **sensors/** folder — a single concern; exit 0 ⇒ pass. Together the
@@ -215,8 +243,9 @@ Junji's relentless frontier-round interview (`verbs/grill.md`) that sharpens the
 domain model as it goes*, writing terms to `CONTEXT.md › Language` and facts to Locked decisions
 immediately. Each round asks every decision whose prerequisites are settled (numbered, with recommended
 answers), then waits; facts are explored (or researched into notes) rather than asked. The engine of
-`plan` step 3 and the `grill` verb.
-_Avoid_: review, Q&A, interrogation, one-question-at-a-time
+`plan` step 3, the `grill` verb, and soft visual direction inside `design`. Maps work as a **design
+tree** (decision topology — not the `design` verb).
+_Avoid_: review, Q&A, interrogation, one-question-at-a-time, design (the verb)
 
 **Autonomous driver**:
 A thin external supervisor that loops `next` unattended — spawning a fresh window per phase and verifying
@@ -237,6 +266,9 @@ _Avoid_: runner, orchestrator, bot
 - **"research"** — two senses: the optional **`research` verb** (writes cited notes under
   `.koi/run/researches/` for plan/grill) vs **phase research** (step 2 of `next` — read the files the
   phase named). Say which; never conflate them.
+- **"design"** — three senses: the optional **`design` verb** / run **`DESIGN.md`**; a durable
+  **project/root design doc**; and grilling's **design tree** (decision topology). Say which; never
+  conflate them.
 - **"step"** — not a method term, though the `next` protocol is numbered 1–7. The unit is the **phase**;
   under tengu the named sub-units are *acts* (Plan/Build/Seal) and *iterations*. Say which; never "step".
 - **"driver"** — the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the

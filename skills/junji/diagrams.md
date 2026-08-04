@@ -19,15 +19,16 @@ dotted red = non-convergence.
 
 ## 1. Junji today
 
-A human runs `begin → (research*) → plan → refine` (markdown only; research optional); `next` runs one
-phase at a time — looped by a human or a thin driver — until every phase is ✅, then `consolidate`
-collapses the working folder into one spec. Everything reads and writes `.koi/`.
+A human runs `begin → (research*|design*) → plan → refine` (markdown only; research and design optional);
+`next` runs one phase at a time — looped by a human or a thin driver — until every phase is ✅, then
+`consolidate` collapses the working folder into one spec. Everything reads and writes `.koi/`.
 
 ```mermaid
 flowchart TB
     subgraph planning["Human-driven planning — markdown only, no code"]
         begin["begin<br/>scaffold + survey · no decisions"]
         research["research<br/>optional primary-source notes"]
+        design["design<br/>optional visual contract"]
         plan["plan<br/>reason · grill · define the bar"]
         grill["grill<br/>frontier rounds, any time"]
         refine["refine<br/>→ ordered phase list"]
@@ -41,12 +42,16 @@ flowchart TB
     consolidate["consolidate<br/>collapse → one spec"]
     spec(["✓ deliverable spec"])
     halt["HALT → human<br/>gated · broken · stall · budget"]
-    store[".koi/run/ — durable memory · git<br/>PLAN · CONTEXT · HOW-WE-WORK · WORKLOG · phases/ · researches/"]
+    store[".koi/run/ — durable memory · git<br/>PLAN · CONTEXT · DESIGN? · HOW-WE-WORK · WORKLOG · phases/ · researches/ · designs/"]
 
     begin --> plan
     begin -.-> research
+    begin -.-> design
     research -.-> plan
     research -.-> grill
+    design -.-> plan
+    design -.-> grill
+    plan -.->|"may activate"| design
     plan <-->|"grill ↺"| grill
     grill -.->|"fact gap"| research
     plan --> refine
@@ -64,10 +69,7 @@ flowchart TB
     classDef nPlain fill:#FFFFFF,stroke:#D6D6D6,color:#0A0A0A;
     class spec nTerminal;
     class halt nHalt;
-    class begin,research,plan,grill,refine,next,gate,consolidate,store nPlain;
-
-    linkStyle 10 stroke:#9CC4A8,stroke-width:2px;
-    linkStyle 12 stroke:#C84B4B,stroke-width:1.5px;
+    class begin,research,design,plan,grill,refine,next,gate,consolidate,store nPlain;
 ```
 
 ---
@@ -90,7 +92,7 @@ flowchart TB
     end
 
     subgraph planz["② Plan — unchanged"]
-        plancore["planning core<br/>begin → (research*) → plan → refine · markdown"]
+        plancore["planning core<br/>begin → (research*|design*) → plan → refine · markdown"]
     end
 
     subgraph exec["③ Execute in parallel — reshaped"]

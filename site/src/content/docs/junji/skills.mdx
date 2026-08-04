@@ -19,7 +19,7 @@ Both are project-agnostic: project state lives under `.koi/`, never inside the s
 
 | | **junji** | **yokai** (skill) |
 |---|-----------|-------------------|
-| Role | The **method** — seven verbs | **Project-home helper** — sensors + sandbox recipe |
+| Role | The **method** — eight verbs | **Project-home helper** — sensors + sandbox recipe |
 | Invoked as | `/junji <verb>` | On demand — "wire my sensors", sandbox Dockerfile |
 | Runs phases | Yes — via `next` | **Never** |
 | Writes | `.koi/run/` scaffolding + method files | `.koi/sensors/*.sh`, mirrors bar to CONTEXT |
@@ -41,6 +41,7 @@ Progressive disclosure: thin `SKILL.md` plus per-verb files under `verbs/`; the 
 |------|----------|:-----------:|:-----------------:|
 | `begin` | Scaffold `run/` + survey repo (facts only) | no | → `plan` |
 | `research` | Cited notes in `researches/` | no | no |
+| `design` | Binding `DESIGN.md` (+ `designs/` notes) | no | no |
 | `plan` | PLAN + CONTEXT + sensors (once) | no | → `refine` |
 | `grill` | Extra frontier grilling | no | no |
 | `refine` | Phase list in WORKLOG | no | → `next` |
