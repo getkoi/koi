@@ -712,7 +712,7 @@ mod tests {
 
     #[test]
     fn phase_plan_number_handles_padding() {
-        assert_eq!(phase_plan_number("phase-00-oracle.md"), Some(0));
+        assert_eq!(phase_plan_number("phase-00-setup.md"), Some(0));
         assert_eq!(phase_plan_number("phase-7-thing.md"), Some(7));
         assert_eq!(phase_plan_number("phase-12-wire-it.md"), Some(12));
         assert_eq!(phase_plan_number("notes.md"), None);
@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn id_and_filename_numbers_match_across_padding() {
         // The glob matches P0 against phase-00-*.md and P7 against phase-7-*.md.
-        assert_eq!(phase_number("P0"), phase_plan_number("phase-00-oracle.md"));
+        assert_eq!(phase_number("P0"), phase_plan_number("phase-00-setup.md"));
         assert_eq!(phase_number("P7"), phase_plan_number("phase-7-repl.md"));
     }
 

@@ -34,7 +34,8 @@ Examples and sketches live in the site docs (cheatsheet / guide), not in this sk
 ## When invoked (sensors)
 
 1. **Survey the repo** for the real bar: package manager, test/lint/typecheck/fmt,
-   coverage, differential/golden oracles — whatever this stack actually uses.
+   coverage — whatever this stack actually uses. Do not invent a bespoke growing
+   assertion script.
 2. **Propose atomic scripts** (filename = concern). Prefer order via `NN-` prefixes when
    install must precede test (e.g. `10-deps.sh` before `40-test.sh`).
 3. **Write** under `.koi/sensors/` only after the user agrees (or when they asked you to

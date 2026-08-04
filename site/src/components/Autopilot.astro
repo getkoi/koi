@@ -8,7 +8,7 @@
     <p class="sec-p">
       Because state lives on disk and each phase enforces its own contract, a thin
       driver can run the whole project unattended. It carries no smarts — the
-      verification oracle does the real QA. Bare <code>yokai</code> pre-authorizes
+      verification bar does the real QA. Bare <code>yokai</code> pre-authorizes
       <span class="lock">🔒 gated</span> phases; <code>yokai --guarded</code> halts before one.
     </p>
 
@@ -36,9 +36,9 @@
       <aside class="say">
         <p>
           The single highest-leverage decision you make is the
-          <strong>verification bar</strong>, defined back in <code>plan</code>. A
-          differential oracle — run the old and new side by side and diff — is what
-          makes unattended runs trustworthy.
+          <strong>verification bar</strong>, defined back in <code>plan</code>. Wire the
+          project's real stack sensors — fmt, lint, typecheck, tests — and keep them
+          stable. That is what makes unattended runs trustworthy.
         </p>
         <p class="sentinel dither-surface dither-alert">
           <span class="eye" aria-hidden="true"></span>

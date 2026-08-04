@@ -36,10 +36,10 @@ A check tengu runs after an iteration to judge the produced code. Two kinds — 
 _Avoid_: test, check, gate (the gate is the *aggregate* of authoritative computational sensors), validator, linter.
 
 **Computational sensor**:
-A deterministic command or script; exit 0 ⇒ pass. fmt, lint, build, tests, the correctness oracle —
+A deterministic command or script; exit 0 ⇒ pass. fmt, lint, build, tests —
 junji/yokai discover these from `.koi/sensors/*.sh` (one script per sensor). Fast, reliable. The only
 kind that can be authoritative for convergence.
-_Avoid_: oracle (that's one instance), gate-as-synonym-for-all-sensors, gate.sh.
+_Avoid_: bespoke growing assertion script, gate-as-synonym-for-all-sensors, gate.sh.
 
 **Inferential sensor** (the **Judge**):
 A read-only agent turn that reviews the produced diff against the spec and emits findings — LLM review,

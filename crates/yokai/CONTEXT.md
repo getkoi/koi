@@ -115,7 +115,7 @@ _Avoid_: blocked, locked, paused
 
 **Gate**:
 The verification bar — the commands that must all exit 0 for a phase to count as done (language checks +
-the correctness oracle + repo gates).
+repo gates; ordinary `.koi/sensors/*.sh`).
 _Avoid_: tests, checks, CI, build
 
 **Implementation harness**:

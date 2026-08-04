@@ -101,7 +101,7 @@ flowchart TB
     end
 
     subgraph verify["④ Verify — objective + advisory"]
-        gate{"sensors/<br/>objective oracle"}
+        gate{"sensors/<br/>verification bar"}
         checker["verifier sub-agent<br/>diff model · audits coverage"]
     end
 

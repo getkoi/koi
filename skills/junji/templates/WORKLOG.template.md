@@ -28,12 +28,11 @@ _(empty at begin)_
 > phase = one coherent, independently-verifiable unit of work, ordered so each depends only on earlier ones.
 > The examples below show the shape `refine` produces.
 
-### ⬜ P0 — <Build the verification oracle> _(if one doesn't exist yet)_
-<What it does + the source files to read. Often the first phase: stand up the differential/golden harness
-named in CONTEXT › Verification bar so every later phase can prove itself.>
+### ⬜ P0 — <first real slice>
+<Goal in one line. Source files to port/change. What it does + the source files to read.>
 
-### ⬜ P1 — <first real slice>
-<Goal in one line. Source files to port/change. depends_on: P0.>
+### ⬜ P1 — <next slice>
+<Goal in one line. depends_on: P0.>
 
 ### ⬜ P2 — <next slice>
 <Goal in one line. depends_on: P1.>
@@ -46,6 +45,5 @@ human go-ahead. The autonomous driver must halt here.>
 
 ### Example of a compacted, completed phase (what `next` leaves behind)
 
-### ✅ P0 — Build the verification oracle (2026-01-01)
-Stood up `<oracle command>` running old vs new over `<corpus>` under T0/T1 tiers; proven to catch injected
-drift (exits non-zero). Gate green. → `.koi/run/phases/phase-00-oracle.md`.
+### ✅ P0 — Port the CLI entrypoint (2026-01-01)
+Mirrored `<source>` into `<dest>`; language + repo sensors green. Gate green. → `.koi/run/phases/phase-00-entrypoint.md`.
