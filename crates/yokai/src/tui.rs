@@ -4373,7 +4373,7 @@ mod tests {
             }));
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
             s.apply_event(SupervisorEvent::Progress(ProgressEvent::Thought(
-                "The gate oracle must compare stdout byte-for-byte.\n".into(),
+                "The gate sensors must compare stdout byte-for-byte.\n".into(),
             )));
             s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
                 "Reading HOW-WE-WORK and drafting the plan…\n".into(),
@@ -4409,7 +4409,7 @@ mod tests {
             "sensor gate",
             "judge",
             "wire the gate",
-            "The gate oracle must compare",
+            "The gate sensors must compare",
             "context", // the live context-window gauge panel title
             "62%",     // 124k / 200k of the window, rendered in the gauge stats
         ] {

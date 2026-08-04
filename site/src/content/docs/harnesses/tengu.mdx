@@ -46,7 +46,7 @@ After every iteration, tengu **senses** the tree. Two kinds:
 
 | Kind | Examples | Role |
 |------|----------|------|
-| **Computational** | fmt, lint, build, tests, correctness oracle | Deterministic; exit 0 ⇒ pass. Only kind that can be **authoritative** |
+| **Computational** | fmt, lint, build, tests | Deterministic; exit 0 ⇒ pass. Only kind that can be **authoritative** |
 | **Inferential** | **Judge** — read-only LLM review vs spec | Emits JSON findings; **advisory** (conservative-only) |
 
 Under junji/yokai, authoritative computational sensors come from `.koi/sensors/*.sh`. The aggregate pass is the **gate**. Do not call one script "the gate."

@@ -102,9 +102,7 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 
 **Verification:** Verification bar in CONTEXT matches `.koi/sensors/*.sh`. `Next action: /junji refine`.
 
-**Failure:** Judgment-call "bar" with no exit-code commands. Rewrite it as automatable sensors. No oracle yet? `refine` must make building it phase 0.
-
-Prefer a **differential oracle**: run old + new, diff outputs.
+**Failure:** Judgment-call "bar" with no exit-code commands. Rewrite it as automatable sensors — the project's real stack gates (fmt/lint/typecheck/tests), not a bespoke growing assertion script.
 
 ---
 
@@ -130,9 +128,8 @@ Prefer a **differential oracle**: run old + new, diff outputs.
 
 1. `/junji refine`. First run decomposes; later runs split/merge/reorder.
 2. Each phase is one **independently-verifiable** unit, ordered by dependency.
-3. Missing oracle → **phase 0** builds it.
-4. Irreversible steps → flag `🔒 gated`.
-5. Writes phase list to `WORKLOG.md` only. No code, no `phases/` plans yet.
+3. Irreversible steps → flag `🔒 gated`.
+4. Writes phase list to `WORKLOG.md` only. No code, no `phases/` plans yet.
 
 **Verification:** Ordered list with status markers; `Next action: /junji next`.
 
@@ -206,7 +203,7 @@ spawn agent → one phase → contract on disk?
   else → halt (or amabie recovery once — see [amabie](/docs/harnesses/amabie))
 ```
 
-The driver carries no engineering smarts. The gate does QA. Define a strong oracle in `plan`. That is the decision with the most leverage.
+The driver carries no engineering smarts. The gate does QA. Wire a strong, stable verification bar in `plan`. That is the decision with the most leverage.
 
 ---
 

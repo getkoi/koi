@@ -8,10 +8,8 @@ Two modes, one verb. Re-plan without touching code.
 1. Read `.koi/run/PLAN.md` and `.koi/run/CONTEXT.md`.
 2. Break the work into phases — one phase = one coherent, **independently-verifiable** unit. Order so each
    phase depends only on earlier ones; note `depends_on` where it isn't obvious.
-3. If `.koi/run/CONTEXT.md › Verification bar` names an oracle that doesn't exist yet, make **building it
-   phase 0**. (a sensor under `.koi/sensors/` may already invoke that oracle — it fails closed until phase 0 builds it.)
-4. Flag any irreversible/terminal phase `🔒 gated`.
-5. Set `.koi/run/WORKLOG.md › Next action` to `/junji next`.
+3. Flag any irreversible/terminal phase `🔒 gated`.
+4. Set `.koi/run/WORKLOG.md › Next action` to `/junji next`.
 
 **Later runs — reshape.** A phase list exists but is the wrong shape (too big, too small, mis-ordered, or a
 goal reframe changed things):

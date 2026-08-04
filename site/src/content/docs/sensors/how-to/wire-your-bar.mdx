@@ -11,7 +11,7 @@ Use this page when you are setting up or updating **`.koi/sensors/`**. Sensors a
 
 ## Prerequisites
 
-- A real stack survey: package manager, fmt/lint/typecheck, unit/integration/E2E tests, coverage, oracles for ports.
+- A real stack survey: package manager, fmt/lint/typecheck, unit/integration/E2E tests, coverage — the project's actual gates, not a bespoke growing assertion script.
 - `.koi/sensors/` at project-home root (durable; survives `consolidate`). `koi setup` creates it with a README pointer; the scripts are yours to author.
 - Optional: `.koi/run/CONTEXT.md` for prose lockstep (yokai skill mirrors scripts there).
 
@@ -34,7 +34,6 @@ Use this page when you are setting up or updating **`.koi/sensors/`**. Sensors a
 | 40 | `40-unit-test.sh` | Fast tests |
 | 45 | `45-coverage.sh` | Coverage floor |
 | 50+ | `50-audit-offline.sh` | Security (offline / local DB) |
-| 90+ | `90-differential-oracle.sh` | Port / rewrite oracles |
 
 ## Minimal scaffold
 
@@ -53,7 +52,7 @@ Every script that exits 0 yields **`GateOutcome.passed`**, so yokai may proceed.
 
 - Split slow checks (E2E) from fast ones; order matters because of fail-fast.
 - Keep generated artifacts **gitignored**; sensors may write coverage output to ignored paths only.
-- For ports, prefer [differential oracles](/docs/sensors/families/oracles) over hand-waved "looks fine".
+- Wire real stack gates (fmt/lint/typecheck/tests). Do not invent a growing custom assertion script the judge can keep punching holes in.
 
 ## Sandbox tool requirements
 

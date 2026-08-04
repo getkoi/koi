@@ -38,5 +38,5 @@ What "passing" concretely means for this slice.>
 ## Acceptance checklist
 
 - [ ] <maps 1:1 to a verification-bar command or a concrete deliverable>
-- [ ] Full verification bar exits 0 (language gates + correctness oracle + repo gates).
+- [ ] Full verification bar exits 0 (language gates + repo gates).
 - [ ] Worklog compacted (this phase `✅`; carry-forward updated); committed per standing overrides.

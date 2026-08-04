@@ -43,9 +43,9 @@ and finishes with `consolidate` — it never plans or grills.
 
 The supervisor never decides *what the code should be* — it only checks that the same objective gate a
 human would check (**phase marked done + commit exists + gate green**) passed on disk. The
-differential/correctness oracle defined in `plan` is doing the real quality assurance; the driver
-just refuses to advance until it's green. That is why defining a strong verification oracle in `plan`
-is the single highest-leverage decision for unattended runs.
+verification bar defined in `plan` (ordinary stack sensors) is doing the real quality assurance; the
+driver just refuses to advance until it's green. That is why wiring a strong, stable verification bar in
+`plan` is the single highest-leverage decision for unattended runs.
 
 ### Safety envelope (halt conditions)
 

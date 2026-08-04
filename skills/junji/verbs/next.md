@@ -20,8 +20,8 @@ next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, a
    strictly to this phase. When shipping human-facing UI, obey `.koi/run/DESIGN.md` with the same weight as
    Locked decisions. Resist adjacent improvements — record them as follow-ups in the phase plan.
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (runnable form of
-   `.koi/run/CONTEXT.md › Verification bar`; keep the two in sync). Every command exits 0, including the
-   differential/correctness oracle. **Never weaken a gate to pass** — fix the root cause or halt.
+   `.koi/run/CONTEXT.md › Verification bar`; keep the two in sync). Every command exits 0.
+   **Never weaken a gate to pass** — fix the root cause or halt.
 6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move any decision or discovered
    fact later phases depend on into **"Carry-forward decisions"**. Trim the finished phase; keep the next
    one detailed. Add an **Outcome** section to the phase plan. Update `Next action` (`/junji next` while

@@ -12,9 +12,9 @@ pub fn parse(path: &Path) -> Result<Vec<Phase>> {
 }
 
 /// A phase is any `###` heading carrying a status glyph and a `P<digits>` id:
-///   `### ⬜ P0 — Build the oracle`
+///   `### ⬜ P0 — Port the CLI entrypoint`
 ///   `### 🔒 ⬜ P9 — Delete old compiler (gated)`
-///   `### ✅ P0 — Build the oracle (2026-01-01)`
+///   `### ✅ P0 — Port the CLI entrypoint (2026-01-01)`
 pub fn parse_str(text: &str) -> Vec<Phase> {
     let mut phases = Vec::new();
     for line in text.lines() {
@@ -146,7 +146,7 @@ mod tests {
 
 ## Tasks
 
-### ⬜ P0 — Build the verification oracle
+### ⬜ P0 — Port the CLI entrypoint
 blah
 
 ### 🟡 P1 — first real slice

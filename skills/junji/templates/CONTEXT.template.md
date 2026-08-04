@@ -52,14 +52,11 @@ also materializes this bar as atomic `.koi/sensors/*.sh` scripts (the runnable f
 execute) — keep prose and scripts in lockstep. One concern per script.
 
 - **Language gates:** `<formatter --check>`, `<linter -D warnings>`, `<unit tests>`.
-- **Correctness oracle (the crown jewel):** `<command that proves the new output equals the source of
-  truth>`. Prefer a **differential** check (run old + new on identical inputs and diff) or a **golden**
-  check, under explicit equivalence tiers if exact bytes differ for benign reasons:
-  - `<T0: byte-identical for …>`
-  - `<T1: normalized-equal for … (normalize both sides to cancel benign formatting/ordering noise)>`
-  If no oracle exists yet, the FIRST phase builds it.
 - **Repo gates:** `<lint>`, `<test>`, `<typecheck>` — all exit 0.
 - **Commit hygiene:** `<conventional-commit format / any hooks>`.
+
+Wire the project's real stack gates. Do not invent a bespoke growing assertion script the judge can keep
+punching holes in.
 
 ## File map
 

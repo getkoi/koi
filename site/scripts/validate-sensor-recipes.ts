@@ -131,66 +131,6 @@ async function validateMdxEmbedding(recipes: string[], mdxPaths: string[]): Prom
   }
 }
 
-async function stubDifferentialOracle(): Promise<void> {
-  const dir = await Deno.makeTempDir();
-  try {
-    await Deno.writeTextFile(join(dir, "legacy.sh"), "#!/usr/bin/env bash\necho ok\n");
-    await Deno.writeTextFile(join(dir, "new.sh"), "#!/usr/bin/env bash\necho ok\n");
-    const legacy = join(dir, "legacy.sh");
-    const neu = join(dir, "new.sh");
-    const env = {
-      ...Deno.env.toObject(),
-      KOI_ORACLE_LEGACY: `bash ${legacy}`,
-      KOI_ORACLE_NEW: `bash ${neu}`,
-    };
-    const script = await Deno.readTextFile(
-      join(RECIPES_DIR, "oracles/differential-oracle.sh"),
-    );
-    const tmp = join(dir, "sensor.sh");
-    await Deno.writeTextFile(tmp, script);
-    const pass = new Deno.Command("bash", { args: [tmp], cwd: dir, env, stdout: "piped", stderr: "piped" });
-    const passOut = await pass.output();
-    if (passOut.code !== 0) {
-      throw new Error(`differential-oracle stub (match) failed: ${new TextDecoder().decode(passOut.stderr)}`);
-    }
-
-    await Deno.writeTextFile(join(dir, "new-bad.sh"), "#!/usr/bin/env bash\necho bad\n");
-    const envFail = { ...env, KOI_ORACLE_NEW: `bash ${join(dir, "new-bad.sh")}` };
-    const fail = new Deno.Command("bash", { args: [tmp], cwd: dir, env: envFail, stdout: "piped", stderr: "piped" });
-    const failOut = await fail.output();
-    if (failOut.code === 0) {
-      throw new Error("differential-oracle stub expected non-zero on mismatch");
-    }
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-}
-
-async function stubGoldenOracle(): Promise<void> {
-  const dir = await Deno.makeTempDir();
-  try {
-    const golden = join(dir, "expected.txt");
-    await Deno.writeTextFile(golden, "golden\n");
-    await Deno.writeTextFile(join(dir, "cmd.sh"), "#!/usr/bin/env bash\necho golden\n");
-    const cmd = join(dir, "cmd.sh");
-    const env = {
-      ...Deno.env.toObject(),
-      KOI_ORACLE_CMD: `bash ${cmd}`,
-      KOI_ORACLE_GOLDEN: golden,
-    };
-    const script = await Deno.readTextFile(join(RECIPES_DIR, "oracles/golden-file-oracle.sh"));
-    const tmp = join(dir, "sensor.sh");
-    await Deno.writeTextFile(tmp, script);
-    const pass = new Deno.Command("bash", { args: [tmp], cwd: dir, env, stdout: "piped", stderr: "piped" });
-    const passOut = await pass.output();
-    if (passOut.code !== 0) {
-      throw new Error(`golden-file-oracle stub (match) failed: ${new TextDecoder().decode(passOut.stderr)}`);
-    }
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-}
-
 async function stubGoCoverageParser(): Promise<void> {
   const dir = await Deno.makeTempDir();
   try {
@@ -230,8 +170,6 @@ async function main(): Promise<void> {
 
   await validateMdxEmbedding(recipes, mdxPaths);
 
-  await stubDifferentialOracle();
-  await stubGoldenOracle();
   await stubGoCoverageParser();
 
   console.log(`OK: ${recipes.length} canonical sensor recipes validated.`);

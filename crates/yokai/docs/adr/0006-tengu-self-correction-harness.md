@@ -49,7 +49,8 @@ non-deterministic judge cannot be allowed to decide "done."
 ## Considered options
 
 - **Judge can hard-block "done" (authoritative)** — rejected *for yokai*: breaks "never a judgment
-  call." Retained as a *standalone* tengu configuration for no-oracle tasks ("make this UI nicer"),
+  call." Retained as a *standalone* tengu configuration for judgment-heavy tasks without a strong
+  computational bar ("make this UI nicer"),
   where the user knowingly accepts non-determinism. Tengu supports per-sensor
   authoritative/advisory; yokai always pins the judge advisory + computational sensors authoritative.
 - **Persistent agent session across iterations** — rejected: forces a session lifecycle into the

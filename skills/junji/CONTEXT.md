@@ -201,14 +201,9 @@ _Avoid_: blocked, locked, paused
 **Verification bar**:
 The objective, automatable gate that proves a phase correct — commands that exit 0, never a judgment call.
 Runnable form is durable `.koi/sensors/*.sh` (source of truth); prose in `CONTEXT.md › Verification bar`
-mirrors those scripts.
-_Avoid_: acceptance criteria, definition of done, tests
-
-**Correctness oracle**:
-The command at the heart of the verification bar that proves the new output equals the source of truth —
-ideally a differential (run old + new, diff) or golden-output check. If none exists, building it becomes
-phase 0.
-_Avoid_: test, validator, assertion
+mirrors those scripts. Wire the project's real stack gates (fmt/lint/typecheck/tests) — do not invent a
+bespoke growing assertion script.
+_Avoid_: acceptance criteria, definition of done, tests, bespoke growing assertion script
 
 **Locked decision**:
 A settled choice from grilling, recorded terse in `CONTEXT.md › Locked decisions` (its rationale in

@@ -29,8 +29,8 @@ below); from then on every "do the next task" runs `next`.
    this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Do not start the next
    phase. Record adjacent ideas as follow-ups, don't act on them.
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (keep them in lockstep with
-   `.koi/run/CONTEXT.md › Verification bar`). Every script exits 0, including the correctness/differential
-   oracle. Never weaken a sensor to pass — fix the root cause or halt.
+   `.koi/run/CONTEXT.md › Verification bar`). Every script exits 0. Never weaken a sensor to pass — fix the
+   root cause or halt.
 6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move anything later phases depend
    on into "Carry-forward decisions". Trim the finished phase; keep the next detailed. Add an **Outcome**
    section to the phase plan. Update `Next action` (`/junji next` while `⬜` phases remain, else
@@ -54,7 +54,7 @@ below); from then on every "do the next task" runs `next`.
 - Keep `.koi/run/CONTEXT.md` and this file stable; churn lives in `.koi/run/WORKLOG.md` (compacted) and
   `.koi/run/phases/`.
 - Follow the repo's code style and commit conventions (see `.koi/run/CONTEXT.md`).
-- Never weaken lint/test/typecheck or the correctness oracle to pass. Fix root causes.
+- Never weaken lint/test/typecheck or any sensor to pass. Fix root causes.
 - Report what the gate actually says. If a metric is misleading, frame it honestly rather than shipping a
   flattering-but-wrong number.
 
