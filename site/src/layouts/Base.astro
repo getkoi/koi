@@ -23,7 +23,7 @@ const absoluteOgImage = ogImage.startsWith("http") ? ogImage : `${SITE_ORIGIN}${
 
 /** Two koi in a loop — koi product mark favicon. */
 const faviconSvg =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231a1b26'/%3E%3Crect x='5' y='3' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='7' y='4' width='2' height='1' fill='%23cba6f7'/%3E%3Crect x='9' y='5' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='10' y='7' width='1' height='2' fill='%23cba6f7'/%3E%3Crect x='9' y='9' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='7' y='11' width='2' height='1' fill='%23cba6f7'/%3E%3Crect x='5' y='11' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='3' y='9' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='2' y='7' width='1' height='2' fill='%23cba6f7'/%3E%3Crect x='3' y='5' width='2' height='2' fill='%23cba6f7'/%3E%3Crect x='5' y='4' width='2' height='1' fill='%23e78284'/%3E%3Crect x='9' y='10' width='2' height='1' fill='%23e78284'/%3E%3C/svg%3E";
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23131a2a'/%3E%3Crect x='5' y='3' width='2' height='2' fill='%23d2aaf7'/%3E%3Crect x='7' y='4' width='2' height='1' fill='%23d2aaf7'/%3E%3Crect x='9' y='5' width='2' height='2' fill='%23d2aaf7'/%3E%3Crect x='10' y='7' width='1' height='2' fill='%23d2aaf7'/%3E%3Crect x='9' y='9' width='2' height='2' fill='%23d2aaf7'/%3E%3Crect x='7' y='11' width='2' height='1' fill='%23d2aaf7'/%3E%3Crect x='5' y='11' width='2' height='2' fill='%23d2aaf7'/%3E%3Crect x='3' y='9' width='2' height='2' fill='%23d2aaf7'/%3E%3Crect x='2' y='7' width='1' height='2' fill='%23d2aaf7'/%3E%3Crect x='3' y='5' width='2' height='2' fill='%23d2aaf7'/%3E%3Crect x='5' y='4' width='2' height='1' fill='%23df4a5d'/%3E%3Crect x='9' y='10' width='2' height='1' fill='%23df4a5d'/%3E%3C/svg%3E";
 ---
 
 <!doctype html>
@@ -33,14 +33,14 @@ const faviconSvg =
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#1a1b26" />
+    <meta name="theme-color" content="#131a2a" />
 
     <script is:inline>
       (function () {
         try {
           var key = "koi-theme";
           var hours = ["yoru", "yoi", "asa", "hiru"];
-          var colors = { yoru: "#1a1b26", yoi: "#24273a", asa: "#303446", hiru: "#eff1f5" };
+          var colors = { yoru: "#131a2a", yoi: "#232839", asa: "#353648", hiru: "#e5edff" };
           var stored = localStorage.getItem(key);
           var theme =
             hours.indexOf(stored) >= 0

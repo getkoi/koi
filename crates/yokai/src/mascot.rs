@@ -36,28 +36,34 @@ static ART_ROWS: LazyLock<Vec<&'static str>> =
 
 /// Yoru void — title-card ground for the deep-night hour (DESIGN.md: Void).
 /// Parsed by `scripts/sentinel/generate.mjs` — keep the name `VOID`.
-pub const VOID: Color = Color::Rgb(26, 27, 38);
+pub const VOID: Color = Color::Rgb(19, 26, 42);
 
-pub const YOI_VOID: Color = Color::Rgb(36, 39, 58);
-pub const ASA_VOID: Color = Color::Rgb(48, 52, 70);
-pub const HIRU_VOID: Color = Color::Rgb(239, 241, 245);
+pub const YOI_VOID: Color = Color::Rgb(35, 40, 57);
+pub const ASA_VOID: Color = Color::Rgb(53, 54, 72);
+pub const HIRU_VOID: Color = Color::Rgb(229, 237, 255);
 
-/// Sakura-mauve accent gradient endpoints for the title-card wordmark.
-pub const ACCENT: (u8, u8, u8) = (203, 166, 247);
-pub const ACCENT_CORE: (u8, u8, u8) = (245, 194, 231);
-pub const HIRU_ACCENT: (u8, u8, u8) = (136, 57, 239);
-pub const HIRU_ACCENT_CORE: (u8, u8, u8) = (234, 118, 203);
+/// Sakura accent gradient endpoints for the title-card wordmark (DESIGN.md seeds × hour).
+pub const ACCENT: (u8, u8, u8) = (210, 170, 247);
+pub const ACCENT_CORE: (u8, u8, u8) = (251, 203, 255);
+pub const YOI_ACCENT: (u8, u8, u8) = (208, 163, 232);
+pub const YOI_ACCENT_CORE: (u8, u8, u8) = (247, 196, 245);
+pub const ASA_ACCENT: (u8, u8, u8) = (211, 155, 212);
+pub const ASA_ACCENT_CORE: (u8, u8, u8) = (248, 188, 227);
+pub const HIRU_ACCENT: (u8, u8, u8) = (103, 67, 125);
+pub const HIRU_ACCENT_CORE: (u8, u8, u8) = (141, 94, 143);
 
 // ── Shared armour / lacquer + accent eye (pipeline-parsed names). ──
-const OUTLINE: Color = Color::Rgb(65, 72, 104);
-const ARMOR_DARK: Color = Color::Rgb(86, 95, 137);
-const ARMOR_MID: Color = Color::Rgb(122, 130, 160);
-const ARMOR_LIGHT: Color = Color::Rgb(169, 177, 214);
-const LACQUER: Color = Color::Rgb(180, 60, 70);
-const BLOOD: Color = Color::Rgb(230, 69, 83);
+const OUTLINE: Color = Color::Rgb(64, 72, 88);
+const ARMOR_DARK: Color = Color::Rgb(86, 94, 110);
+const ARMOR_MID: Color = Color::Rgb(122, 120, 145);
+const ARMOR_LIGHT: Color = Color::Rgb(171, 166, 198);
+const LACQUER: Color = Color::Rgb(160, 48, 58);
+const BLOOD: Color = Color::Rgb(223, 74, 93);
 /// Keep the name `ACCENT_EYE` for generate.mjs.
-const ACCENT_EYE: Color = Color::Rgb(203, 166, 247);
-const HIRU_EYE: Color = Color::Rgb(136, 57, 239);
+const ACCENT_EYE: Color = Color::Rgb(210, 170, 247);
+const YOI_EYE: Color = Color::Rgb(208, 163, 232);
+const ASA_EYE: Color = Color::Rgb(211, 155, 212);
+const HIRU_EYE: Color = Color::Rgb(103, 67, 125);
 
 /// Backdrop for one Sentinel hour.
 pub fn void_for(hour: ThemeHour) -> Color {
@@ -72,15 +78,19 @@ pub fn void_for(hour: ThemeHour) -> Color {
 /// Wordmark gradient endpoints for the given hour.
 pub fn accent_gradient(hour: ThemeHour) -> ((u8, u8, u8), (u8, u8, u8)) {
     match hour {
+        ThemeHour::Yoru => (ACCENT, ACCENT_CORE),
+        ThemeHour::Yoi => (YOI_ACCENT, YOI_ACCENT_CORE),
+        ThemeHour::Asa => (ASA_ACCENT, ASA_ACCENT_CORE),
         ThemeHour::Hiru => (HIRU_ACCENT, HIRU_ACCENT_CORE),
-        _ => (ACCENT, ACCENT_CORE),
     }
 }
 
 fn eye_for(hour: ThemeHour) -> Color {
     match hour {
+        ThemeHour::Yoru => ACCENT_EYE,
+        ThemeHour::Yoi => YOI_EYE,
+        ThemeHour::Asa => ASA_EYE,
         ThemeHour::Hiru => HIRU_EYE,
-        _ => ACCENT_EYE,
     }
 }
 

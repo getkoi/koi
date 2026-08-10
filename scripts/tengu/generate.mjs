@@ -52,7 +52,7 @@ function collectRects({ cssAccent = true } = {}) {
       if (!PAL[ch]) { x++; continue; }
       let w = 1;
       while (x + w < row.length && row[x + w] === ch) w++;
-      const fill = cssAccent && ch === "e" ? "var(--accent-core, #f5c2e7)" : cssAccent ? fillFor(ch) : hex(PAL[ch]);
+      const fill = cssAccent && ch === "e" ? "var(--accent-core, #fbcbff)" : cssAccent ? fillFor(ch) : hex(PAL[ch]);
       rects.push(`<rect x="${OX + x}" y="${OY + gy}" width="${w}" height="1" fill="${fill}"/>`);
       x += w;
     }

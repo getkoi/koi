@@ -4,10 +4,10 @@ import { surfaceFromPath } from "../lib/surface";
 const THEME_KEY = "koi-theme";
 const HOURS = ["yoru", "yoi", "asa", "hiru"] as const;
 const THEME_COLORS: Record<ThemeHour, string> = {
-  yoru: "#1a1b26",
-  yoi: "#24273a",
-  asa: "#303446",
-  hiru: "#eff1f5",
+  yoru: "#131a2a",
+  yoi: "#232839",
+  asa: "#353648",
+  hiru: "#e5edff",
 };
 const THEME_LABELS: Record<ThemeHour, string> = {
   yoru: "yoru (night)",
