@@ -71,7 +71,7 @@ function collectRects(grid, roles, { cssAccent = true, ox = OX, oy = OY } = {}) 
         for (let i = 0; i < w; i++) {
           const core = w >= 3 && i === Math.floor(w / 2);
           rects.push(
-            `<rect x="${ox + x + i}" y="${oy + gy}" width="1" height="1" fill="${core ? "var(--accent-core, #f5c2e7)" : fill}"/>`,
+            `<rect x="${ox + x + i}" y="${oy + gy}" width="1" height="1" fill="${core ? "var(--accent-core, #fbcbff)" : fill}"/>`,
           );
         }
       } else {

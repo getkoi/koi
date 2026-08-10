@@ -25,7 +25,7 @@ No dependencies — just `node`.
 | `b` | INK | 22, 22, 30 |
 | `s` | STEEL | 86, 95, 137 |
 | `w` | BONE | 192, 202, 245 |
-| `e` | ACCENT | CSS `var(--accent-core)` / baked `#cba6f7` |
+| `e` | ACCENT | CSS `var(--accent-core)` / baked `#d2aaf7` |
 | space | transparent | — |
 
 Grid: **66×68** occupied cells on a traced 72×72 canvas. Reads at **28px**; hero/OG

@@ -30,15 +30,15 @@ static MARK_ROWS: LazyLock<Vec<&'static str>> =
     LazyLock::new(|| MARK.lines().filter(|l| !l.is_empty()).collect());
 
 /// Yoru void — title-card ground. Parsed by `scripts/kitsune/generate.mjs`.
-pub const VOID: Color = Color::Rgb(26, 27, 38);
+pub const VOID: Color = Color::Rgb(19, 26, 42);
 
 // ── Shared face / lacquer (pipeline-parsed names). ──
-const OUTLINE: Color = Color::Rgb(65, 72, 104);
-const FACE_DARK: Color = Color::Rgb(122, 130, 160);
-const FACE_MID: Color = Color::Rgb(169, 177, 214);
-const FACE_BRIGHT: Color = Color::Rgb(192, 202, 245);
+const OUTLINE: Color = Color::Rgb(64, 72, 88);
+const FACE_DARK: Color = Color::Rgb(122, 120, 145);
+const FACE_MID: Color = Color::Rgb(171, 166, 198);
+const FACE_BRIGHT: Color = Color::Rgb(203, 197, 236);
 const LACQUER: Color = Color::Rgb(128, 32, 48);
-const BLOOD: Color = Color::Rgb(230, 69, 83);
+const BLOOD: Color = Color::Rgb(223, 74, 93);
 
 fn color_for(c: char) -> Option<Color> {
     match c {

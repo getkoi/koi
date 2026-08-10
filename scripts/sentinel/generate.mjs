@@ -54,14 +54,14 @@ const PAL = Object.fromEntries(
   Object.entries(ROLE_CONST).map(([ch, name]) => [ch, rgbOf(name)]),
 );
 const VOID = rgbOf("VOID");
-const GLOW = [203, 166, 247];
+const GLOW = [210, 170, 247];
 
 const OX = 8, OY = 6;
 const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 
 function eyeFill(indexInRun, runWidth) {
   const isCore = runWidth >= 3 && indexInRun === Math.floor(runWidth / 2);
-  return isCore ? "var(--accent-core, #f5c2e7)" : "var(--accent, #cba6f7)";
+  return isCore ? "var(--accent-core, #fbcbff)" : "var(--accent, #d2aaf7)";
 }
 
 function buildSvg() {

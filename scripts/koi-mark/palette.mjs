@@ -2,15 +2,15 @@
 //
 // Two fish grids share outline steel; body roles are per-fish in ROLES_A / ROLES_B.
 
-const OUTLINE = { rgb: [65, 72, 104], label: "OUTLINE — yoru-steel (cross-theme)" };
+const OUTLINE = { rgb: [64, 72, 88], label: "OUTLINE — yoru-steel (cross-theme)" };
 
 /** @type {Record<string, { rgb: [number, number, number]; css?: string; label: string }>} */
 export const ROLES_A = {
   ".": OUTLINE,
-  "#": { rgb: [192, 202, 245], label: "BONE — kohaku body" },
-  "=": { rgb: [169, 177, 214], label: "BONE_SHADE — fin / belly" },
-  ":": { rgb: [122, 130, 160], label: "BONE_DEEP — gill fold" },
-  p: { rgb: [230, 69, 83], label: "PATCH — blood-red markings" },
+  "#": { rgb: [203, 197, 236], label: "BONE — kohaku body" },
+  "=": { rgb: [171, 166, 198], label: "BONE_SHADE — fin / belly" },
+  ":": { rgb: [122, 120, 145], label: "BONE_DEEP — gill fold" },
+  p: { rgb: [223, 74, 93], label: "PATCH — blood-red markings" },
 };
 
 /** @type {Record<string, { rgb: [number, number, number]; css?: string; label: string }>} */
@@ -19,8 +19,8 @@ export const ROLES_B = {
   r: { rgb: [128, 32, 48], label: "LACQUER_DARK — fin / shadow" },
   R: { rgb: [204, 57, 71], label: "LACQUER — body" },
   e: {
-    rgb: [203, 166, 247],
-    css: "var(--accent, #cba6f7)",
+    rgb: [210, 170, 247],
+    css: "var(--accent, #d2aaf7)",
     label: "ACCENT — sakura scale / fin tips",
   },
 };
@@ -28,6 +28,6 @@ export const ROLES_B = {
 /** @type {Record<string, { rgb: [number, number, number]; css?: string; label: string }>} */
 export const ROLES = { ...ROLES_A, ...ROLES_B };
 
-export const VOID = [26, 27, 38]; // yoru-void
+export const VOID = [19, 26, 42]; // yoru-void
 
 export const ROLE_CHARS = Object.keys(ROLES);

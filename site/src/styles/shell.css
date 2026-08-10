@@ -240,16 +240,16 @@
 }
 
 .theme-toggle__dot[data-h="yoru"] {
-  background: #cba6f7;
+  background: #d2aaf7;
 }
 .theme-toggle__dot[data-h="yoi"] {
-  background: #c6a0f6;
+  background: #d0a3e8;
 }
 .theme-toggle__dot[data-h="asa"] {
-  background: #ca9ee6;
+  background: #d39bd4;
 }
 .theme-toggle__dot[data-h="hiru"] {
-  background: #8839ef;
+  background: #67437d;
 }
 
 [data-theme="yoru"] .theme-toggle__dot[data-h="yoru"],

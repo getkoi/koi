@@ -9,11 +9,10 @@ const front = layer === "front";
 // A unique symbol id per layer so two instances never collide on the DOM id.
 const petalId = front ? "sakura-petal-front" : "sakura-petal-back";
 
-// Bright, warm-leaning sakura tones — they must stay pink once alpha-blended
-// onto the near-black background, so they run saturated and fairly opaque.
+// Blossom tones from DESIGN.md — atmosphere only (not interactive accent).
 const TONES = front
-  ? ["#ffb0c6", "#ff9ab2", "#ffcede"]
-  : ["#ffc2d1", "#ff9cb6", "#ffd8e2", "#f58aa8"];
+  ? ["var(--blossom)", "var(--blossom-soft)", "#ffbbf5"]
+  : ["var(--blossom-soft)", "var(--blossom)", "#ffd2f5", "#ffbbf5"];
 
 // Deterministic spread — scattered but stable across builds. The front layer
 // runs bigger, swings wider and falls a little faster (fewer of them), so it

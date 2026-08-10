@@ -72,8 +72,8 @@ traces back to them:
   (an esoteric, exacting Japanese pixel-art game world — **The Sentinel** as junji's mark, four pastel
   hours yoru / yoi / asa / hiru), anti-references, and the design principles that earn a developer's
   trust. Product brand is **koi**; **junji** is the method (順次) with The Sentinel as its character.
-- [`DESIGN.md`](DESIGN.md) — visual system: sakura-mauve accent + Catppuccin-inspired pastel
-  neutrals (cooler Tokyo-Night darks), the Geist + Geist Pixel Square + Geist Mono type stack
+- [`DESIGN.md`](DESIGN.md) — visual system: owned sakura / lacquer / iron mix across four hours
+  (yoru / yoi / asa / hiru), the Geist + Geist Pixel Square + Geist Mono type stack
   (DotGothic16 kanji fallback),
   soft emissive atmosphere (no gray soft-shadow lift), and the do/don't rules.
 

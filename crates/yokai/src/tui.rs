@@ -177,124 +177,124 @@ struct Theme {
     grad_b: (u8, u8, u8),
 }
 
-/// yoru (夜) — deep night. Tokyo-Night-cool Mocha void, sakura-mauve accent.
+/// yoru (夜) — deep night. Iron-cool void, sakura accent.
 const YORU: Theme = Theme {
     name: "yoru",
-    bg: Color::Rgb(26, 27, 38),
-    plan: Color::Rgb(137, 180, 250),  // blue
-    build: Color::Rgb(249, 226, 175), // yellow
-    seal: Color::Rgb(166, 227, 161),  // green
-    turn: Color::Rgb(203, 166, 247),  // mauve accent
-    agent: Color::Rgb(192, 202, 245),
-    tool: Color::Rgb(137, 220, 235),  // sky
-    file: Color::Rgb(148, 226, 213),  // teal
-    tengu: Color::Rgb(180, 190, 254), // lavender
-    think: Color::Rgb(108, 112, 134),
-    pass: Color::Rgb(166, 227, 161),
-    fail: Color::Rgb(243, 139, 168),
-    run: Color::Rgb(249, 226, 175),
-    done: Color::Rgb(166, 227, 161),
-    halt: Color::Rgb(243, 139, 168),
-    driver: Color::Rgb(86, 95, 137),
-    mute: Color::Rgb(169, 177, 214),
-    rule: Color::Rgb(65, 72, 104),
-    border: Color::Rgb(65, 72, 104),
-    select: Color::Rgb(48, 42, 72),
-    gauge_lo: (166, 227, 161),
-    gauge_mid: (249, 226, 175),
-    gauge_hi: (243, 139, 168),
-    grad_a: (203, 166, 247),
-    grad_b: (245, 194, 231),
+    bg: Color::Rgb(19, 26, 42),
+    plan: Color::Rgb(140, 186, 247),  // iron-cool blue
+    build: Color::Rgb(246, 210, 151), // amber
+    seal: Color::Rgb(149, 216, 152),  // jade
+    turn: Color::Rgb(210, 170, 247),  // sakura accent
+    agent: Color::Rgb(203, 197, 236),
+    tool: Color::Rgb(126, 212, 222),  // sky
+    file: Color::Rgb(137, 206, 187),  // teal
+    tengu: Color::Rgb(170, 186, 248), // cool lavender
+    think: Color::Rgb(86, 94, 110),
+    pass: Color::Rgb(149, 216, 152),
+    fail: Color::Rgb(223, 74, 93),
+    run: Color::Rgb(246, 210, 151),
+    done: Color::Rgb(149, 216, 152),
+    halt: Color::Rgb(223, 74, 93),
+    driver: Color::Rgb(86, 94, 110),
+    mute: Color::Rgb(171, 166, 198),
+    rule: Color::Rgb(64, 72, 88),
+    border: Color::Rgb(64, 72, 88),
+    select: Color::Rgb(59, 43, 70),
+    gauge_lo: (149, 216, 152),
+    gauge_mid: (246, 210, 151),
+    gauge_hi: (223, 74, 93),
+    grad_a: (210, 170, 247),
+    grad_b: (251, 203, 255),
 };
 
-/// yoi (宵) — evening. Macchiato pastels.
+/// yoi (宵) — evening. Iron→neutral lift.
 const YOI: Theme = Theme {
     name: "yoi",
-    bg: Color::Rgb(36, 39, 58),
-    plan: Color::Rgb(138, 173, 244),
-    build: Color::Rgb(238, 212, 159),
-    seal: Color::Rgb(166, 218, 149),
-    turn: Color::Rgb(198, 160, 246),
-    agent: Color::Rgb(202, 211, 245),
-    tool: Color::Rgb(145, 215, 227),
-    file: Color::Rgb(139, 213, 202),
-    tengu: Color::Rgb(183, 189, 248),
-    think: Color::Rgb(110, 115, 141),
-    pass: Color::Rgb(166, 218, 149),
-    fail: Color::Rgb(237, 135, 150),
-    run: Color::Rgb(238, 212, 159),
-    done: Color::Rgb(166, 218, 149),
-    halt: Color::Rgb(237, 135, 150),
-    driver: Color::Rgb(110, 115, 141),
-    mute: Color::Rgb(165, 173, 203),
-    rule: Color::Rgb(73, 77, 100),
-    border: Color::Rgb(73, 77, 100),
-    select: Color::Rgb(54, 48, 82),
-    gauge_lo: (166, 218, 149),
-    gauge_mid: (238, 212, 159),
-    gauge_hi: (237, 135, 150),
-    grad_a: (198, 160, 246),
-    grad_b: (245, 189, 230),
+    bg: Color::Rgb(35, 40, 57),
+    plan: Color::Rgb(133, 180, 240),
+    build: Color::Rgb(238, 204, 144),
+    seal: Color::Rgb(141, 209, 148),
+    turn: Color::Rgb(208, 163, 232),
+    agent: Color::Rgb(213, 202, 241),
+    tool: Color::Rgb(126, 212, 222),
+    file: Color::Rgb(137, 206, 187),
+    tengu: Color::Rgb(176, 184, 248),
+    think: Color::Rgb(104, 110, 128),
+    pass: Color::Rgb(141, 209, 148),
+    fail: Color::Rgb(237, 87, 101),
+    run: Color::Rgb(238, 204, 144),
+    done: Color::Rgb(141, 209, 148),
+    halt: Color::Rgb(237, 87, 101),
+    driver: Color::Rgb(104, 110, 128),
+    mute: Color::Rgb(174, 165, 196),
+    rule: Color::Rgb(76, 82, 99),
+    border: Color::Rgb(76, 82, 99),
+    select: Color::Rgb(75, 59, 86),
+    gauge_lo: (141, 209, 148),
+    gauge_mid: (238, 204, 144),
+    gauge_hi: (237, 87, 101),
+    grad_a: (208, 163, 232),
+    grad_b: (247, 196, 245),
 };
 
-/// asa (朝) — morning. Frappé mid-tones.
+/// asa (朝) — morning. Slight sakura warmth.
 const ASA: Theme = Theme {
     name: "asa",
-    bg: Color::Rgb(48, 52, 70),
-    plan: Color::Rgb(140, 170, 238),
-    build: Color::Rgb(229, 200, 144),
-    seal: Color::Rgb(166, 209, 137),
-    turn: Color::Rgb(202, 158, 230),
-    agent: Color::Rgb(198, 208, 245),
-    tool: Color::Rgb(153, 209, 219),
-    file: Color::Rgb(129, 200, 190),
-    tengu: Color::Rgb(186, 187, 241),
-    think: Color::Rgb(115, 121, 148),
-    pass: Color::Rgb(166, 209, 137),
-    fail: Color::Rgb(231, 130, 132),
-    run: Color::Rgb(229, 200, 144),
-    done: Color::Rgb(166, 209, 137),
-    halt: Color::Rgb(231, 130, 132),
-    driver: Color::Rgb(115, 121, 148),
-    mute: Color::Rgb(165, 173, 206),
-    rule: Color::Rgb(81, 87, 109),
-    border: Color::Rgb(81, 87, 109),
-    select: Color::Rgb(62, 55, 90),
-    gauge_lo: (166, 209, 137),
-    gauge_mid: (229, 200, 144),
-    gauge_hi: (231, 130, 132),
-    grad_a: (202, 158, 230),
-    grad_b: (244, 184, 228),
+    bg: Color::Rgb(53, 54, 72),
+    plan: Color::Rgb(133, 173, 231),
+    build: Color::Rgb(230, 198, 137),
+    seal: Color::Rgb(131, 203, 145),
+    turn: Color::Rgb(211, 155, 212),
+    agent: Color::Rgb(214, 193, 230),
+    tool: Color::Rgb(126, 212, 222),
+    file: Color::Rgb(137, 206, 187),
+    tengu: Color::Rgb(189, 180, 244),
+    think: Color::Rgb(113, 115, 133),
+    pass: Color::Rgb(131, 203, 145),
+    fail: Color::Rgb(245, 95, 98),
+    run: Color::Rgb(230, 198, 137),
+    done: Color::Rgb(131, 203, 145),
+    halt: Color::Rgb(245, 95, 98),
+    driver: Color::Rgb(113, 115, 133),
+    mute: Color::Rgb(180, 163, 193),
+    rule: Color::Rgb(91, 92, 109),
+    border: Color::Rgb(91, 92, 109),
+    select: Color::Rgb(93, 75, 99),
+    gauge_lo: (131, 203, 145),
+    gauge_mid: (230, 198, 137),
+    gauge_hi: (245, 95, 98),
+    grad_a: (211, 155, 212),
+    grad_b: (248, 188, 227),
 };
 
-/// hiru (昼) — day. Cool Latte courtyard.
+/// hiru (昼) — day. Cool iron stone; AA-first accents.
 const HIRU: Theme = Theme {
     name: "hiru",
-    bg: Color::Rgb(239, 241, 245),
-    plan: Color::Rgb(30, 102, 245),
-    build: Color::Rgb(223, 142, 29),
-    seal: Color::Rgb(64, 160, 43),
-    turn: Color::Rgb(136, 57, 239),
-    agent: Color::Rgb(76, 79, 105),
-    tool: Color::Rgb(4, 165, 229),
-    file: Color::Rgb(23, 146, 153),
-    tengu: Color::Rgb(114, 135, 253),
-    think: Color::Rgb(156, 160, 176),
-    pass: Color::Rgb(64, 160, 43),
-    fail: Color::Rgb(210, 15, 57),
-    run: Color::Rgb(223, 142, 29),
-    done: Color::Rgb(64, 160, 43),
-    halt: Color::Rgb(210, 15, 57),
-    driver: Color::Rgb(156, 160, 176),
-    mute: Color::Rgb(108, 111, 133),
-    rule: Color::Rgb(188, 192, 204),
-    border: Color::Rgb(188, 192, 204),
-    select: Color::Rgb(232, 224, 245),
-    gauge_lo: (64, 160, 43),
-    gauge_mid: (223, 142, 29),
-    gauge_hi: (210, 15, 57),
-    grad_a: (136, 57, 239),
-    grad_b: (234, 118, 203),
+    bg: Color::Rgb(229, 237, 255),
+    plan: Color::Rgb(60, 90, 161),
+    build: Color::Rgb(133, 101, 43),
+    seal: Color::Rgb(33, 101, 45),
+    turn: Color::Rgb(103, 67, 125),
+    agent: Color::Rgb(58, 60, 76),
+    tool: Color::Rgb(2, 113, 122),
+    file: Color::Rgb(37, 107, 91),
+    tengu: Color::Rgb(92, 100, 156),
+    think: Color::Rgb(146, 152, 166),
+    pass: Color::Rgb(33, 101, 45),
+    fail: Color::Rgb(173, 16, 52),
+    run: Color::Rgb(133, 101, 43),
+    done: Color::Rgb(33, 101, 45),
+    halt: Color::Rgb(173, 16, 52),
+    driver: Color::Rgb(146, 152, 166),
+    mute: Color::Rgb(85, 87, 104),
+    rule: Color::Rgb(180, 186, 202),
+    border: Color::Rgb(180, 186, 202),
+    select: Color::Rgb(236, 223, 243),
+    gauge_lo: (33, 101, 45),
+    gauge_mid: (133, 101, 43),
+    gauge_hi: (173, 16, 52),
+    grad_a: (103, 67, 125),
+    grad_b: (141, 94, 143),
 };
 
 /// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
@@ -4024,7 +4024,7 @@ mod tests {
         // the light theme (its luminance is high); the light theme's blue pill flips to
         // near-white ink. So an act banner is always readable, whatever the palette.
         assert_eq!(readable_ink(YORU.build), Color::Rgb(17, 18, 28));
-        assert_eq!(readable_ink(HIRU.build), Color::Rgb(17, 18, 28));
+        assert_eq!(readable_ink(HIRU.build), Color::Rgb(247, 248, 250));
         assert_eq!(readable_ink(HIRU.plan), Color::Rgb(247, 248, 250));
     }
 
@@ -4447,14 +4447,14 @@ mod tests {
                         half_blocks += 1;
                     }
                     // Blood lacquer markings.
-                    if matches!(c.fg, Color::Rgb(230, 69, 83))
-                        || matches!(c.bg, Color::Rgb(230, 69, 83))
+                    if matches!(c.fg, Color::Rgb(223, 74, 93))
+                        || matches!(c.bg, Color::Rgb(223, 74, 93))
                     {
                         blood = true;
                     }
                     // Pale face (bone / face bright).
-                    if matches!(c.fg, Color::Rgb(192, 202, 245))
-                        || matches!(c.bg, Color::Rgb(192, 202, 245))
+                    if matches!(c.fg, Color::Rgb(203, 197, 236))
+                        || matches!(c.bg, Color::Rgb(203, 197, 236))
                     {
                         face = true;
                     }

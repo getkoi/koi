@@ -33,7 +33,7 @@ No dependencies — just `node`.
 | `.` | OUTLINE | 65, 72, 104 |
 | `r` | LACQUER_DARK | 128, 32, 48 |
 | `R` | LACQUER | 204, 57, 71 |
-| `e` | ACCENT | CSS `var(--accent)` / baked `#cba6f7` |
+| `e` | ACCENT | CSS `var(--accent)` / baked `#d2aaf7` |
 
 Grid: **62×58** occupied cells on a traced 64×64 canvas. Reads at **28px** icon-rail size; hero/OG scales with
 integer `shape-rendering="crispEdges"` rects.

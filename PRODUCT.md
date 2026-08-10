@@ -55,8 +55,8 @@ Nothing is hyped; everything is stated plainly and precisely, then proven.
 
 **Signature aesthetic — the defining creative choice: a beautiful Japanese pixel-art game world.**
 The landing page is art-directed like a lovingly-made pixel-art Japanese game — atmospheric, composed,
-alive, clearly placed by hand rather than generated — on soft Catppuccin-inspired pastels with a
-sakura-mauve accent (four hours: yoru / yoi / asa / hiru). This is not retro-8-bit kitsch or a
+alive, clearly placed by hand rather than generated — on koi's four pastel hours (yoru / yoi / asa /
+hiru) mixed from sakura, lacquer, and iron seeds. This is not retro-8-bit kitsch or a
 gimmick; it is the *craft* register of pixel art, used as the vehicle for a serious developer tool.
 The medium is the argument: a surface this meticulously built implies a tool built with the same
 discipline. The specific pixel-art sub-lane, palette, and type are pinned in DESIGN.md; strategically,
