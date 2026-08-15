@@ -17,19 +17,16 @@ disposable context windows. It ships as method + runtimes:
   `setup` scaffolds the durable project home (`.koi/sensors/`, `.koi/sandbox.yml`,
   `Dockerfile.sandbox`; ADR-0032); `init` writes the volatile run prefs under `.koi/run/`.
 - **yokai** (driver): a thin fail-fast supervisor that runs a junji project's phases through a coding
-  agent and verifies each on disk, never trusting the agent's self-report.
-- **tengu**: the implementation harness (Plan → Build → Seal; plus coder/judge turn prompts).
-- **amabie**: the recovery harness (repair + triage).
-- **tori**: the shared ACP connector port used by yokai, tengu, and amabie.
+  agent (Plan → Build → Seal, optional recovery) and verifies each on disk, never trusting the agent's
+  self-report.
+- **tori**: the shared ACP connector port used by yokai.
 
 ## Where things live
 
 - [`crates/`](crates/) — the Rust workspace:
   - `crates/koi/` — the `koi` binary (`init` + `doctor`).
-  - `crates/yokai/` — the `yokai` binary (supervisor + TUI), the **driver** glossary
+  - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
-  - `crates/tengu/` — the `tengu` implementation harness (own binary + [`CONTEXT.md`](crates/tengu/CONTEXT.md)).
-  - `crates/amabie/` — the `amabie` recovery harness (own binary + [`CONTEXT.md`](crates/amabie/CONTEXT.md)).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
 - [`skills/junji/`](skills/junji/) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
   disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
@@ -40,8 +37,7 @@ disposable context windows. It ships as method + runtimes:
 - [`site/`](site/) — the marketing landing page (Astro static site; product brand **koi**). See **Design context** below.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
-  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md), tengu →
-  [`crates/tengu/CONTEXT.md`](crates/tengu/CONTEXT.md), amabie → [`crates/amabie/CONTEXT.md`](crates/amabie/CONTEXT.md).
+  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md).
 
 ## Build, test, lint
 
@@ -59,8 +55,8 @@ cargo clippy --all-targets -- -D warnings
 The landing page in [`site/`](site/) is a separate Astro 7 project for **Deno Deploy**
 (`@deno/astro-adapter`; routes prerendered): `cd site && deno install` (or `npm install`), then
 `deno task dev` / `deno task build` / `deno task preview`. Docs prose lives in
-[`site/src/content/docs/`](site/src/content/docs/) (MDX + Sätteri; seven-section reading room:
-start · junji · yokai · sensors · sandbox · harnesses · reference). LLM feeds:
+[`site/src/content/docs/`](site/src/content/docs/) (MDX + Sätteri; six-section reading room:
+start · junji · yokai · sensors · sandbox · reference). LLM feeds:
 `/llms.txt` and `/llms-full.txt`.
 
 ## Design context

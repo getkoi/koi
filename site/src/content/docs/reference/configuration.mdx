@@ -26,8 +26,7 @@ Framework ADR: [0004: project home vs run](https://github.com/getkoi/koi/blob/ma
 ├── Dockerfile.sandbox?         # repo-owned OCI image recipe (when sandbox on)
 ├── sandbox-setup.sh?           # optional once-per-sandbox hook
 └── run/                        # working folder — consolidate deletes ONLY this
-    ├── config.yml              # driver: agent, model, effort, permission, recovery, roles?
-    ├── tengu.yml               # tengu tuning: max_iters, judge, guides
+    ├── config.yml              # driver: agent, model, effort, permission, recovery, build, roles?
     ├── CONTEXT.md              # glossary / domain language (skill-owned prose)
     ├── HOW-WE-WORK.md          # per-phase playbook
     ├── WORKLOG.md              # ordered phases + status
@@ -35,7 +34,7 @@ Framework ADR: [0004: project home vs run](https://github.com/getkoi/koi/blob/ma
     ├── ledger.jsonl            # per-phase audit (auto-created)
     ├── sessions.jsonl          # per-turn audit (auto-created)
     ├── RECOVERY.md             # recovery notes (append-only, if recovery fires)
-    └── FEEDBACK.md             # tengu scratch during Build (working folder only)
+    └── FEEDBACK.md             # Build scratch (working folder only)
 ```
 
 Both trees are git-committed project memory. Use `--working-folder` to point at the volatile folder (default `.koi/run`).
@@ -54,9 +53,10 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 | `sensor_timeout_secs` | wall-clock seconds per sensor script | `900` (15m) |
 | `permission` | `approve-all` \| `approve-reads` \| `deny-all` | `approve-all` |
 | `recovery` | block (below) | repair on, triage off, `max_grants: 1` |
+| `build` | block (below) | `max_iters: 3`, `judge: true`, `guides: []` |
 | `roles` | per-role `agent` / `model` / `effort` (below) | inherit top-level defaults |
 
-**Not in this file:** sandbox (`../sandbox.yml`), tengu tuning (`tengu.yml`), launch-only flags, theme, cost/token ceilings.
+**Not in this file:** sandbox (`../sandbox.yml`), launch-only flags, theme, cost/token ceilings.
 
 Example:
 
@@ -73,7 +73,7 @@ session_options:
 permission: approve-all
 recovery:
   repair: true      # green gate + dirty tree → one repair turn (default on)
-  triage: false     # tengu non-convergence → one steered re-run (opt-in)
+  triage: false     # Build non-convergence → one steered re-run (opt-in)
   # model:          # deprecated — prefer roles.triage.model (ADR-0038)
   max_grants: 1
 # Optional multi-agent / multi-model profiles (ADR-0038):
@@ -93,6 +93,11 @@ recovery:
 #     model: deepseek-v4-flash
 #   triage:
 #     model: opus            # agent inherits default
+build:
+  max_iters: 3
+  judge: true
+#   guides:
+#     - docs/style.md
 ```
 
 ### `roles:` (ADR-0038)
@@ -109,32 +114,35 @@ First-class turn profiles for `plan`, `coder`, `judge`, `seal`, and `triage`. Ea
 
 `koi init` keeps a simple one-agent path; **Advanced: per-role overrides** is opt-in. CLI `--agent` / `--model` / `--effort` override the defaults only; file `roles:` still apply on top. The cockpit header and session log show the **active** agent · model for the live turn.
 
-Legacy: `tengu.yml` `judge_model` folds into `roles.judge.model`; `recovery.model` folds into `roles.triage.model`. Prefer `roles:` when both are set.
+Legacy: `build.judge_model` folds into `roles.judge.model`; `recovery.model` folds into `roles.triage.model`. Prefer `roles:` when both are set.
 
 Unknown keys are rejected (`deny_unknown_fields`).
 
-## `.koi/run/tengu.yml`
+## `.koi/run/config.yml` `build:`
 
-Tengu Plan → Build → Seal tuning for every phase. Written by `koi init`; overridable per run with `yokai --tengu-max-iters`.
+Plan → Build → Seal tuning for every phase. Written by `koi init`; overridable per run with `yokai --max-iters`.
 
 | Field | Default when omitted |
 |-------|----------------------|
 | `max_iters` | `3` |
 | `judge` | `true` (advisory review each Build iteration) |
-| `judge_model` | **deprecated** — prefer `roles.judge.model` in `config.yml`; still read for back-compat |
+| `judge_model` | **deprecated** — prefer `roles.judge.model`; still read for back-compat |
 | `guides` | `[]` — extra feedforward files for the coder |
 
-**Not configurable here:** the gate (authoritative sensors) and the judge's advisory-only role are junji's contract ([ADR-0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md)). Agent/model for plan/coder/judge/seal live under `config.yml` `roles:` ([ADR-0038](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0038-multi-agent-role-profiles.md)).
+**Not configurable here:** the gate (authoritative sensors) and the judge's advisory-only role are junji's contract ([ADR-0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md), superseded by [ADR-0039](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0039-yokai-owns-build-and-recovery.md)). Agent/model for plan/coder/judge/seal live under `roles:` ([ADR-0038](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0038-multi-agent-role-profiles.md)).
+
+If `.koi/run/tengu.yml` is still present, `koi doctor` / yokai preflight **warn**. Move those keys into `build:` and delete the file. yokai does not read it.
 
 Example:
 
 ```yaml
-# .koi/run/tengu.yml
-max_iters: 3
-judge: true
-# judge_model: sonnet       # deprecated — use roles.judge.model
-# guides:
-#   - docs/style.md
+# inside .koi/run/config.yml
+build:
+  max_iters: 3
+  judge: true
+#   judge_model: sonnet       # deprecated — use roles.judge.model
+#   guides:
+#     - docs/style.md
 ```
 
 ## `.koi/sandbox.yml`
@@ -183,16 +191,16 @@ Framework ADR: [0005: atomic sensors folder](https://github.com/getkoi/koi/blob/
 
 ## Runtime artifacts (working folder)
 
-Auto-created or harness-owned files under `.koi/run/`. Removed with `consolidate` unless copied elsewhere first.
+Auto-created files under `.koi/run/`. Removed with `consolidate` unless copied elsewhere first.
 
 | File | Writer | Purpose |
 |------|--------|---------|
 | `ledger.jsonl` | yokai | Per-phase audit: outcome, cost, tokens, gate, commit |
 | `sessions.jsonl` | yokai | Per-turn session records (Plan, Build iterations, Seal) |
-| `RECOVERY.md` | yokai / amabie | Append-only recovery notes when repair or triage fires |
-| `FEEDBACK.md` | tengu | Build self-correction thread; lives in **working folder** when yokai drives a phase |
+| `RECOVERY.md` | yokai | Append-only recovery notes when repair or triage fires |
+| `FEEDBACK.md` | yokai | Build self-correction thread; lives in **working folder** |
 
-**`FEEDBACK.md` location:** under `.koi/run/FEEDBACK.md` during yokai-driven phases (not repo root). Standalone `tengu run` writes it to `--repo` (its `feedback_dir`). Triage reads the working-folder path. On convergence, tengu removes it before Seal. On non-convergence it stays for the human or triage.
+**`FEEDBACK.md` location:** under `.koi/run/FEEDBACK.md` during a phase (not repo root). Triage reads that path. On convergence, yokai removes it before Seal. On non-convergence it stays for the human or triage.
 
 Copy `ledger.jsonl` and `sessions.jsonl` before `consolidate` if you want the audit trail outside git history.
 
@@ -205,4 +213,4 @@ Copy `ledger.jsonl` and `sessions.jsonl` before `consolidate` if you want the au
 
 ## Reconfigure
 
-Re-running `koi init` loads existing `config.yml` and `tengu.yml` as wizard defaults and rewrites only volatile driver config. It never overwrites a filled `CONTEXT.md`, live `WORKLOG.md`, or sensor scripts. To change the durable declaration (`sandbox.yml`, Dockerfile scaffold), re-run `koi setup`.
+Re-running `koi init` loads existing `config.yml` as wizard defaults and rewrites only volatile driver config. It never overwrites a filled `CONTEXT.md`, live `WORKLOG.md`, or sensor scripts. To change the durable declaration (`sandbox.yml`, Dockerfile scaffold), re-run `koi setup`.

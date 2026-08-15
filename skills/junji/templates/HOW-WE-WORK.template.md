@@ -41,7 +41,7 @@ below); from then on every "do the next task" runs `next`.
    commit it as part of the phase deliverable.
 
 > **Driver split (optional).** An autonomous driver may run these steps as three acts across separate fresh
-> windows — *Plan* (1–3), *Build* (4–5, possibly a `tengu` self-correction loop against the gate), *Seal*
+> windows — *Plan* (1–3), *Build* (4–5, possibly a self-correction loop against the gate), *Seal*
 > (6–7). The steps and the definition of done are identical; only who runs each changes.
 
 ## Rules

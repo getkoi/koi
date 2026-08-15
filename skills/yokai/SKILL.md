@@ -96,6 +96,6 @@ Site walkthroughs: Apple sandbox / Docker sbx / USAGE → Sandboxes.
 
 - Atomic sensors only — never one monolithic multi-concern script.
   _Avoid_: `gate.sh`.
-- Do not invent junji verbs, edit `config.yml`/`tengu.yml` unless the user asked for that
+- Do not invent junji verbs, edit `config.yml` unless the user asked for that
   separately, or claim the phase is done — only the gate does.
 - Point at site docs for copyable sketches (language-specific sensor examples live there).

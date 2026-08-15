@@ -1,8 +1,8 @@
 ---
 const LINKS = [
   { href: "/docs/yokai", label: "koi init · doctor · yokai", desc: "Install, probe, and drive from your repo root." },
-  { href: "/docs/harnesses/tengu", label: "tengu harness", desc: "Plan → Build loop → Seal per phase; the Build loop also runs standalone." },
-  { href: "/yokai", label: "yokai driver contract", desc: "Four facts, one verdict — thin by design." },
+  { href: "/docs/yokai/build", label: "Build loop", desc: "Plan → Build loop → Seal per phase; sensors, judge, and FEEDBACK.md." },
+  { href: "/yokai", label: "yokai driver contract", desc: "Four facts, one verdict. Thin by design." },
   { href: "/docs/sensors", label: ".koi/sensors/", desc: "Atomic scripts; the gate is their aggregate." },
 ] as const;
 
@@ -13,14 +13,9 @@ const SATELLITES = [
     body: "init writes driver config under .koi/run/ and sandbox declaration. doctor probes agents, sensors, and sandbox before you bet a run.",
   },
   {
-    name: "amabie",
-    role: "recovery harness",
-    body: "One bounded repair when bookkeeping drifts, or triage when Build does not converge — then yokai reclassifies with the same contract bar.",
-  },
-  {
     name: "tori",
     role: "ACP connector port",
-    body: "Shared kernel for yokai, tengu, and amabie — one native agent session shape, fail-fast on connect.",
+    body: "Shared kernel for yokai: one native agent session shape, fail-fast on connect.",
   },
 ] as const;
 ---
@@ -31,9 +26,8 @@ const SATELLITES = [
       <p class="kicker">the rest of the collection</p>
       <h2 class="sec-h" id="coda-h">Onboard once. Recover without lowering the bar.</h2>
       <p class="sec-p">
-        <code>koi init</code> and <code>koi doctor</code> sit beside the method and driver —
-        not replacements for them. amabie and tori are harness plumbing you meet when runs get long
-        or agents multiply.
+        <code>koi init</code> and <code>koi doctor</code> sit beside the method and driver,
+        not replacements for them. tori is the ACP port yokai uses when agents multiply.
       </p>
     </div>
 

@@ -1,13 +1,13 @@
 ---
 title: CLI reference
 navLabel: CLI
-description: "koi, yokai, tengu, and amabie commands, flags, and environment variables."
+description: "koi and yokai commands, flags, and environment variables."
 section: reference
 kind: reference
 order: 30
 ---
 
-Derived from the Rust CLIs in `crates/koi`, `crates/yokai`, `crates/tengu`, and `crates/amabie`.
+Derived from the Rust CLIs in `crates/koi` and `crates/yokai`.
 Practical walkthrough: [Quickstart](/docs/start-here/quickstart). On-disk settings: [configuration](/docs/reference/configuration).
 
 Shared defaults unless overridden:
@@ -48,7 +48,7 @@ It never initiates a run and never spawns a model fetch.
 
 ### `koi init`
 
-Writes the volatile **working folder** `.koi/run/` only: `config.yml`, `tengu.yml`, and a
+Writes the volatile **working folder** `.koi/run/` only: `config.yml` (including `build:`) and a
 `CONTEXT.md` stub (if absent). Run once per effort. It does not write `.koi/sandbox.yml` or
 `Dockerfile.sandbox`; that is `koi setup`. It also does not scaffold junji markdown; use
 `/junji begin` for that. It still ensures the `.gitignore` block as a safety net, and prints a hint to
@@ -63,7 +63,7 @@ run `koi setup` when the project home is not set up.
 | `--model <id>` | Opaque model id |
 | `--effort <level>` | Opaque ThoughtLevel alias (skipped if agent has none) |
 | `--permission <mode>` | `approve-all` \| `approve-reads` \| `deny-all` |
-| `--tengu-max-iters <n>` | Tengu Build iteration budget |
+| `--max-iters <n>` | Build iteration budget (`config.yml` `build.max_iters`) |
 
 ### `koi doctor`
 
@@ -80,7 +80,7 @@ required check fails.
 
 ## `yokai`
 
-Fail-fast junji phase driver. Settings: flag → `config.yml` / `tengu.yml` / `sandbox.yml` → default.
+Fail-fast junji phase driver. Settings: flag → `config.yml` / `sandbox.yml` → default.
 
 ```bash
 yokai [OPTIONS]
@@ -94,7 +94,7 @@ yokai [OPTIONS]
 | `--model <id>` | `config.yml` | agent default |
 | `--effort <level>` | `config.yml` | agent default |
 | `--permission <mode>` | `config.yml` | `approve-all` |
-| `--tengu-max-iters <n>` | `tengu.yml` | `3` |
+| `--max-iters <n>` | `config.yml` `build.max_iters` | `3` |
 | `--guarded` | — | Halt at each 🔒 gated phase (bare `yokai` proceeds) |
 | `--once` | — | Run one phase, then exit |
 | `--headless` | — | Plain-text stream (also when stdout is not a TTY) |
@@ -116,53 +116,6 @@ When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor 
 | `t` | Cycle theme hour |
 | `x` | Abort in-flight phase |
 | `q` / `Esc` | Open quit confirmation; `y` confirms and kills the in-flight agent, `n` cancels. In Deliverable patch focus, `Esc` returns to the tree |
-
-## `tengu`
-
-Standalone, junji-agnostic self-correction loop. Not installed by `./install.sh`.
-
-```bash
-tengu run [OPTIONS]
-```
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--repo <path>` | `.` | Agent cwd; `FEEDBACK.md` written here |
-| `--spec <file>` | required | Task spec file contents |
-| `--sensor <cmd>` | required, repeatable | Shell command; exit 0 ⇒ pass |
-| `--max-iters <n>` | `3` | Coder iteration budget |
-| `--agent <name>` | `claude` | `claude` \| `cursor` \| `opencode` |
-| `--model <id>` | — | Opaque; agent default when omitted |
-| `--effort <level>` | — | Opaque; agent default when omitted |
-| `--judge` | off | Advisory read-only review each iteration |
-| `--judge-model <id>` | — | Reuse `--model` when omitted |
-| `--guide <path>` | repeatable | Feedforward file for the coder |
-| `--guide-text <text>` | repeatable | Inline convention for the coder |
-
-Exit `0` when converged; `1` when budget exhausted (see `FEEDBACK.md` under `--repo`).
-
-Illustrated guide: [tengu](/docs/harnesses/tengu).
-
-## `amabie`
-
-Debug counterpart to yokai's in-process recovery harness. Runs one recovery turn per invocation.
-
-```bash
-amabie run [OPTIONS]
-```
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--repo <path>` | `.` | Git repo |
-| `--mode <mode>` | required | `repair` \| `triage` |
-| `--phase <id>` | required | Phase id (e.g. `P3`) |
-| `--dirty <paths>` | `""` | Comma-separated paths (repair mode) |
-| `--feedback <path>` | — | Required for triage (e.g. `.koi/run/FEEDBACK.md`) |
-| `--agent <name>` | `claude` | Agent to drive |
-| `--model <id>` | — | Opaque pass-through |
-| `--effort <level>` | — | Opaque pass-through |
-
-Repair runs with `approve-all`; triage with `approve-reads`.
 
 ## Environment variables
 
@@ -186,7 +139,6 @@ cargo run -p koi -- setup --yes
 cargo run -p koi -- init --yes
 cargo run -p koi -- doctor --probe
 cargo run -p yokai --
-cargo run -p tengu -- run --repo . --spec task.md --sensor 'bash .koi/sensors/30-cargo-test.sh'
 ```
 
 ## Agents supported today

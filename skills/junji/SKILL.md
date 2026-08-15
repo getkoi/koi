@@ -31,8 +31,7 @@ can spawn a fresh process per phase — see `references/autonomous-driver.md`.
   sandbox.yml              # durable: enabled, backend, image (required if enabled), name?, memory?, cpus?
   sandbox-setup.sh?        # optional repo hook (runs once per sandbox)
   run/                     # working folder — consolidate deletes ONLY this
-    config.yml             # agent, model, effort, permission, recovery — NO sandbox block
-    tengu.yml?             # tengu tuning (max_iters, judge, …)
+    config.yml             # agent, model, effort, permission, recovery, build — NO sandbox block
     CONTEXT.md             STABLE — orientation, locked decisions, verification bar, file map, overrides
     PLAN.md                STRATEGY — problem, approach, reasoning, decisions+rationale, success criteria
     DESIGN.md?             OPTIONAL — binding visual / experiential contract (design verb)
@@ -51,7 +50,7 @@ deliverable to the repo's native spec home and removes **only** `.koi/run/`.
 **Paths are always repo-root-relative.** Never create `phases/`, `PLAN.md`, `CONTEXT.md`, `WORKLOG.md`, or
 `HOW-WE-WORK.md` at the repo root or at `.koi/` root. Correct: `.koi/run/phases/phase-00-….md`.
 
-The optional `yokai` CLI keeps **driver-owned** files under `.koi/run/` — `config.yml`/`tengu.yml`,
+The optional `yokai` CLI keeps **driver-owned** files under `.koi/run/` — `config.yml`,
 `ledger.jsonl`, and when recovery fires `RECOVERY.md` / `FEEDBACK.md`. The skill never reads or writes
 those. `.koi/sensors/*.sh` are **skill-authored** — `plan` scaffolds them once when the folder has
 no `*.sh`; if scripts exist, `plan` mirrors them into `.koi/run/CONTEXT.md › Verification bar`

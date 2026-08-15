@@ -4,6 +4,8 @@
 //! The `yokai` binary is a fail-fast runner (no setup). Project setup lives in the
 //! separate `koi` CLI (`koi setup`, `koi init`, `koi doctor`).
 
+pub mod acts;
+pub mod build;
 pub mod config;
 pub mod deliverable;
 pub mod domain;
@@ -19,18 +21,17 @@ pub mod recovery;
 pub mod sandbox;
 pub mod sessions;
 pub mod supervisor;
-pub mod tengu_flow;
 pub mod tui;
 pub mod vcs;
 pub mod worklog;
 
 pub use config::{
-    load_project, load_sandbox, load_tengu, parse_memory_bytes, project_config_path,
-    project_home_of, resolve, sandbox_config_path, tengu_config_path, Overrides, PermissionChoice,
+    leftover_tengu_yml, load_project, load_sandbox, parse_memory_bytes, project_config_path,
+    project_home_of, resolve, sandbox_config_path, BuildConfig, Overrides, PermissionChoice,
     ProjectConfig, RecoveryConfig, ResolvedRole, RoleKind, RoleOverride, RoleProfiles,
-    RolesFileConfig, RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, TenguConfig,
-    ThemeHour, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME,
-    DEFAULT_WORKING_FOLDER, SANDBOX_DOCKERFILE_NAME, SETUP_SCRIPT_NAME,
+    RolesFileConfig, RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, ThemeHour,
+    APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME, DEFAULT_WORKING_FOLDER,
+    SANDBOX_DOCKERFILE_NAME, SETUP_SCRIPT_NAME,
 };
 pub use preflight::{Check, Level};
 pub use supervisor::{Outcome, Supervisor, SupervisorEvent};

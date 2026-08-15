@@ -14,7 +14,7 @@ export const GET: APIRoute = async () => {
   const lines = [
     "# koi",
     "",
-    "> Framework for driving long, multi-session engineering projects across disposable context windows. Skills: junji (method) + yokai (sensors helper). Driver: yokai. Harnesses: tengu + amabie. Verification bar: atomic .koi/sensors/*.sh — the gate is their aggregate.",
+    "> Framework for driving long, multi-session engineering projects across disposable context windows. Skills: junji (method) + yokai (sensors helper). Driver: yokai. ACP port: tori. Verification bar: atomic .koi/sensors/*.sh — the gate is their aggregate.",
     "",
     "Prefer this index, then fetch linked pages (or use `/llms-full.txt` for a single concatenated dump of the documentation).",
     "",
@@ -23,7 +23,7 @@ export const GET: APIRoute = async () => {
     linkLine(
       "koi product homepage",
       "/",
-      "Framework overview — how junji, yokai, and tengu compose.",
+      "Framework overview: how junji and yokai compose.",
     ),
     linkLine(
       "junji method landing",
@@ -34,11 +34,6 @@ export const GET: APIRoute = async () => {
       "yokai brand page",
       "/yokai",
       "Thin driver that verifies phases on disk.",
-    ),
-    linkLine(
-      "Interactive tengu guide",
-      "/tengu",
-      "Self-correction harness walkthrough (interactive, not plain prose).",
     ),
     "",
     ...DOC_SECTIONS.flatMap((section) => {

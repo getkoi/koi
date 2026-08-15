@@ -10,7 +10,7 @@ import {
 } from './src/lib/satteri-plugins.mjs';
 
 // The koi site — product homepage (`/`), junji method landing (`/junji`),
-// interactive guides (`/tengu`, `/yokai`), and docs reading room (`/docs`) from
+// yokai brand page (`/yokai`), and docs reading room (`/docs`) from
 // site-owned MDX.
 //
 // Deno Deploy via @deno/astro-adapter. All current routes are prerendered.

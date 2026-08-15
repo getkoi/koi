@@ -17,7 +17,7 @@ removed; durable project home (`sensors/`, `sandbox.yml`, …) survives. Git his
 4. **Write to the model's home** — location + filename from Deliverable spec model (repo native spec home,
    else `specs/`), **named for what was delivered, never `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
 5. **Collapse the working folder.** `git add` the new spec, then `git rm -r .koi/run/` (PLAN, CONTEXT,
-   HOW-WE-WORK, WORKLOG, phases, and driver-owned `config.yml`/`tengu.yml`/`ledger.jsonl`/`sessions.jsonl` —
+   HOW-WE-WORK, WORKLOG, phases, and driver-owned `config.yml`/`ledger.jsonl`/`sessions.jsonl` —
    all of it) in a **single commit**. Durable project home stays. The deliverable is the only new survivor
    from the run scaffolding.
 6. **Report** the new file's path and confirm `.koi/run/` was collapsed into it.

@@ -6,7 +6,6 @@ export type DocSection =
   | "yokai"
   | "sensors"
   | "sandbox"
-  | "harnesses"
   | "reference";
 
 export type DocKind = "hub" | "how-to" | "concept" | "reference";
@@ -38,7 +37,6 @@ export const DOC_SECTIONS: ReadonlyArray<{
   { id: "yokai", label: "Drive with yokai", description: "Set up, run, observe, and recover the driver." },
   { id: "sensors", label: "Sensor Catalog", description: "Build an objective, copy-ready verification bar." },
   { id: "sandbox", label: "Sandboxing", description: "Run the agent and gate inside a repo-owned VM." },
-  { id: "harnesses", label: "Harnesses", description: "Understand tengu, amabie, and the contract boundary." },
   { id: "reference", label: "Reference", description: "Look up commands, configuration, language, and decisions." },
 ];
 

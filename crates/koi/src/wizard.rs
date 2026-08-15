@@ -103,8 +103,8 @@ enum StepId {
     Sandbox,
     Backend,
     Image,
-    TenguIters,
-    TenguJudge,
+    BuildIters,
+    BuildJudge,
     RoleOverrides,
     RoleAgent(RoleSlot),
     RoleModel(RoleSlot),
@@ -122,8 +122,8 @@ impl StepId {
             Self::Sandbox => "Sandbox",
             Self::Backend => "Backend",
             Self::Image => "Image",
-            Self::TenguIters => "Tengu iters",
-            Self::TenguJudge => "Tengu judge",
+            Self::BuildIters => "Build iters",
+            Self::BuildJudge => "Build judge",
             Self::RoleOverrides => "Role overrides",
             Self::RoleAgent(RoleSlot::Plan) => "Plan agent",
             Self::RoleAgent(RoleSlot::Coder) => "Coder agent",
@@ -291,8 +291,8 @@ impl Wizard {
                     StepId::Model,
                     StepId::Effort,
                     StepId::Permission,
-                    StepId::TenguIters,
-                    StepId::TenguJudge,
+                    StepId::BuildIters,
+                    StepId::BuildJudge,
                     StepId::RoleOverrides,
                 ];
                 if self.draft.role_overrides_enabled {
@@ -632,7 +632,7 @@ impl Wizard {
                 });
                 rows
             }
-            StepId::TenguIters => {
+            StepId::BuildIters => {
                 let presets = [1u32, 2, 3, 5];
                 let mut rows: Vec<OptionRow> = presets
                     .into_iter()
@@ -641,9 +641,9 @@ impl Wizard {
                         detail: None,
                     })
                     .collect();
-                if !presets.contains(&self.draft.tengu_max_iters) {
+                if !presets.contains(&self.draft.max_iters) {
                     rows.push(OptionRow {
-                        label: self.draft.tengu_max_iters.to_string(),
+                        label: self.draft.max_iters.to_string(),
                         detail: Some("current".into()),
                     });
                 }
@@ -653,7 +653,7 @@ impl Wizard {
                 });
                 rows
             }
-            StepId::TenguJudge => vec![
+            StepId::BuildJudge => vec![
                 OptionRow {
                     label: "Yes".into(),
                     detail: Some("advisory review judge each iteration".into()),
@@ -841,15 +841,15 @@ impl Wizard {
                     1
                 }
             }
-            StepId::TenguIters => {
+            StepId::BuildIters => {
                 let presets = [1u32, 2, 3, 5];
                 presets
                     .iter()
-                    .position(|&n| n == self.draft.tengu_max_iters)
+                    .position(|&n| n == self.draft.max_iters)
                     .unwrap_or(presets.len())
             }
-            StepId::TenguJudge => {
-                if self.draft.tengu_judge {
+            StepId::BuildJudge => {
+                if self.draft.build_judge {
                     0
                 } else {
                     1
@@ -955,12 +955,12 @@ impl Wizard {
                 "Sandbox OCI image — tag built from .koi/Dockerfile.sandbox?",
                 "repo-owned template; stock bases without an agent CLI will fail preflight",
             ),
-            StepId::TenguIters => (
-                "Tengu: max correction iterations per phase?",
+            StepId::BuildIters => (
+                "Build: max correction iterations per phase?",
                 "passes to turn sensors green before halting",
             ),
-            StepId::TenguJudge => (
-                "Tengu: run the advisory review judge each iteration?",
+            StepId::BuildJudge => (
+                "Build: run the advisory review judge each iteration?",
                 "read-only reviewer; never bypasses sensors",
             ),
             StepId::RoleOverrides => (
@@ -1106,13 +1106,13 @@ impl Wizard {
                     self.status = None;
                 }
             }
-            StepId::TenguIters => {
+            StepId::BuildIters => {
                 if let Ok(n) = row.label.parse::<u32>() {
-                    self.draft.tengu_max_iters = n.max(1);
+                    self.draft.max_iters = n.max(1);
                 }
             }
-            StepId::TenguJudge => {
-                self.draft.tengu_judge = row.label == "Yes";
+            StepId::BuildJudge => {
+                self.draft.build_judge = row.label == "Yes";
             }
             StepId::RoleOverrides => {
                 let enabled = row.label == "Yes";
@@ -1219,9 +1219,9 @@ impl Wizard {
                     self.status = None;
                 }
             }
-            StepId::TenguIters => match raw.parse::<u32>() {
+            StepId::BuildIters => match raw.parse::<u32>() {
                 Ok(n) if n >= 1 => {
-                    self.draft.tengu_max_iters = n;
+                    self.draft.max_iters = n;
                     self.status = None;
                 }
                 _ => {
@@ -1681,7 +1681,7 @@ impl Wizard {
                 StepId::RoleModel(_) | StepId::RoleEffort(_) => {
                     "type a value · blank = Inherit · Enter keep · Esc cancel"
                 }
-                StepId::TenguIters => "type a positive integer · Enter keep · Esc cancel",
+                StepId::BuildIters => "type a positive integer · Enter keep · Esc cancel",
                 StepId::Image => "type an OCI image tag · Enter keep · Esc cancel",
                 _ => "type a value · Enter keep · Esc cancel",
             };
@@ -1703,7 +1703,7 @@ impl Wizard {
                         self.draft.sandbox_image.as_str()
                     }
                 }
-                StepId::TenguIters => "3",
+                StepId::BuildIters => "3",
                 _ => "",
             };
             let input_line = if buffer.is_empty() {
@@ -1852,12 +1852,12 @@ impl Wizard {
             WizardFlow::Init => {
                 let model = r.model.clone().unwrap_or_else(|| "(agent default)".into());
                 let effort = r.effort.clone().unwrap_or_else(|| "(agent default)".into());
-                let tengu = format!("max_iters={}, judge={}", r.tengu_max_iters, r.tengu_judge);
+                let build = format!("max_iters={}, judge={}", r.max_iters, r.build_judge);
                 lines.push(review_line("agent", &r.agent));
                 lines.push(review_line("model", &model));
                 lines.push(review_line("effort", &effort));
                 lines.push(review_line("permission", perm_kebab(r.permission)));
-                lines.push(review_line("tengu", &tengu));
+                lines.push(review_line("build", &build));
                 if r.role_overrides_enabled && roles_any_set(&r.roles) {
                     lines.push(review_line("roles", &format_roles_summary(&r.roles)));
                 } else {

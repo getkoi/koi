@@ -1,7 +1,7 @@
 ---
 title: Glossaries
 navLabel: Glossaries
-description: "Human index to canonical CONTEXT.md files — method, driver, and harness vocabulary."
+description: "Human index to canonical CONTEXT.md files — method and driver vocabulary."
 section: reference
 kind: reference
 order: 40
@@ -28,38 +28,21 @@ Human guide: [Learn junji](/docs/junji/guide).
 **File:** [`crates/yokai/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md)
 
 The supervisor application: driver, supervisor, connector (tori), turn, session, agent stream, gate,
-contract, worklog, ledger, sandbox launcher, recovery classification. Shared **tori** vocabulary
-(Connector, Agent, Model, Effort, Progress event) is defined here. There is no separate tori glossary.
+contract, worklog, ledger, sandbox launcher, recovery. Loop terms live here too: iteration, judge,
+guide, feedback thread, spec, budget, verdict. Shared **tori** vocabulary (Connector, Agent, Model,
+Effort, Progress event) is defined here. There is no separate tori glossary.
 
-Operational guide: [yokai](/docs/yokai).
+Turn prompts: [`crates/yokai/prompts/`](https://github.com/getkoi/koi/tree/main/crates/yokai/prompts).
 
-## Implementation harness: tengu
-
-**File:** [`crates/tengu/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/crates/tengu/CONTEXT.md)
-
-Self-correction loop: iteration, computational vs inferential sensors, judge (advisory veto),
-authoritative vs advisory, guides, feedback thread, verdict, spec overload with junji.
-
-Illustrated walkthrough: [tengu](/docs/harnesses/tengu).
-
-Turn prompts: [`crates/tengu/prompts/`](https://github.com/getkoi/koi/tree/main/crates/tengu/prompts).
-
-## Recovery harness: amabie
-
-**File:** [`crates/amabie/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/crates/amabie/CONTEXT.md)
-
-Repair vs triage recovery turns, turn prompts, `RECOVERY.md` note helpers. Yokai classifies when to
-call amabie; amabie never declares a phase done.
-
-Turn prompts: [`crates/amabie/prompts/`](https://github.com/getkoi/koi/tree/main/crates/amabie/prompts).
+Operational guide: [yokai](/docs/yokai). Build loop: [Build](/docs/yokai/build). Recovery: [Recovery](/docs/yokai/recovery).
 
 ## Shared terms across contexts
 
 | Term | Same meaning in |
 |------|-----------------|
-| **Phase** | junji method and yokai driver — one independently verifiable unit of work |
-| **Gate** | Method verification bar (`.koi/sensors/*.sh`), yokai aggregate gate, tengu authoritative sensors |
-| **Spec** | junji deliverable spec vs tengu task spec (phase plan when junji is the caller) |
+| **Phase** | junji method and yokai driver: one independently verifiable unit of work |
+| **Gate** | Method verification bar (`.koi/sensors/*.sh`) and yokai aggregate gate |
+| **Spec** | junji deliverable spec vs Build task spec (phase plan when junji is the caller) |
 
 See [CONTEXT-MAP.md § Shared vocabulary](https://github.com/getkoi/koi/blob/main/CONTEXT-MAP.md#shared-vocabulary-across-contexts).
 

@@ -15,9 +15,8 @@ order: 10
 |-------|------------|
 | **junji** | The **method** — a coding-agent skill that runs a big effort from an on-disk working folder |
 | **koi** (CLI) | The **setup CLI** — `koi setup` scaffolds the durable project home; `koi init` and `koi doctor` write and check driver config |
-| **yokai** (CLI) | The **driver** — a fail-fast supervisor that runs phases through an agent and verifies each one on disk |
-| **tengu** | The **implementation harness** — Plan → Build → Seal self-correction inside each phase |
-| **amabie** | The **recovery harness** — one bounded repair or triage turn before a halt |
+| **yokai** (CLI) | The **driver** — a fail-fast supervisor that runs phases through an agent (Plan → Build → Seal, optional recovery) and verifies each one on disk |
+| **tori** | The **ACP connector port** yokai uses to talk to coding agents |
 
 The filesystem is durable memory. The context window is a disposable cache. State lives under `.koi/` at the repo root, git-committed, one junji project per repo.
 
@@ -35,7 +34,7 @@ The filesystem is durable memory. The context window is a disposable cache. Stat
     phases/                one plan per phase (append-only)
 ```
 
-The project home (`.koi/`) holds sensors and sandbox config. The working folder (`.koi/run/`) holds plans, the worklog, and driver run prefs. The junji skill owns the markdown convention. The driver owns `config.yml`, `ledger.jsonl`, and harness artifacts like `FEEDBACK.md`.
+The project home (`.koi/`) holds sensors and sandbox config. The working folder (`.koi/run/`) holds plans, the worklog, and driver run prefs. The junji skill owns the markdown convention. The driver owns `config.yml`, `ledger.jsonl`, and artifacts like `FEEDBACK.md`.
 
 ## When to use koi
 
@@ -56,8 +55,8 @@ you ──► junji verbs (plan, refine, next, …)     human or agent in the se
      .koi/run/  +  .koi/sensors/            durable memory + gate
           │
           ▼
-     yokai ──► tengu (Plan → Build → Seal)       per phase
-          │         amabie (repair | triage)      optional recovery
+     yokai ──► Plan → Build → Seal                 per phase
+          │         repair | triage                 optional recovery
           ▼
      contract check on disk                       ✅ + commit + green gate + clean tree
 ```
@@ -74,7 +73,8 @@ Bare `yokai` loops until halt or completion. It pre-authorizes gated phases. Use
 | Run phases unattended | [yokai hub](/docs/yokai) → [Setup](/docs/yokai/setup) → [Run](/docs/yokai/run) |
 | Wire the verification bar | [Sensors](/docs/sensors) |
 | Run inside a Linux VM sandbox | [Sandbox overview](/docs/sandbox/overview) |
-| Understand tengu and amabie | [Harnesses overview](/docs/harnesses/overview) |
+| Understand Plan → Build → Seal | [Build](/docs/yokai/build) |
+| Understand repair and triage | [Recovery](/docs/yokai/recovery) |
 | Deep glossaries and ADRs | [Reference glossaries](/docs/reference/glossaries) and [decision records](/docs/reference/decision-records) |
 
 Precise driver vocabulary: [yokai CONTEXT.md](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md). Method vocabulary: [junji CONTEXT.md](https://github.com/getkoi/koi/blob/main/skills/junji/CONTEXT.md).

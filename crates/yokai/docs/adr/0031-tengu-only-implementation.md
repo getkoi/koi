@@ -1,6 +1,6 @@
 # 0031 — Tengu is the only implementation path
 
-Status: accepted
+Status: superseded by [0039](0039-yokai-owns-build-and-recovery.md)
 
 Yokai runs every phase through **tengu** as Plan → Build → Seal. There is no alternate
 implementation harness or flow selector. **Act** is Plan / Build / Seal.

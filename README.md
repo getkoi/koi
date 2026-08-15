@@ -18,13 +18,11 @@ disk**: a passing **gate** plus a real commit, never trusted from the agent's se
 | **junji** | Method skill — eight verbs; teaches an agent to run a phased effort from `.koi/run/` |
 | **yokai skill** | Helper skill — wire `.koi/sensors/` and related project-home setup; not a second method |
 | **koi** (CLI) | Setup — `koi setup` scaffolds the durable project home (`.koi/`: sensors, sandbox); `koi init` writes run prefs under `.koi/run/`; `koi doctor` preflights |
-| **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent; verifies the on-disk **contract** after each |
-| **tengu** | Implementation harness — Plan → Build → Seal inside every phase |
-| **amabie** | Recovery harness — one bounded repair or triage turn before a halt |
-| **tori** | Shared ACP connector port for yokai, tengu, and amabie |
+| **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent (Plan → Build → Seal, optional recovery); verifies the on-disk **contract** after each |
+| **tori** | Shared ACP connector port used by yokai |
 
 Human docs live in the [reading room](https://koi.deno.dev/docs/start-here) (MDX under
-`site/src/content/docs/`). Driver mechanics, harnesses, sandbox, and config detail are there, not
+`site/src/content/docs/`). Driver mechanics, sandbox, and config detail are there, not
 in this README.
 
 ## On-disk contract
@@ -36,13 +34,13 @@ in this README.
   run/                          working folder — consolidate removes only this
     config.yml                  driver prefs (agent, model, recovery, …)
     CONTEXT.md · PLAN.md · HOW-WE-WORK.md · WORKLOG.md · phases/
-    FEEDBACK.md                 tengu Build loop findings (when non-converged)
+    FEEDBACK.md                 Build loop findings (when non-converged)
 ```
 
 **Project home** (`.koi/`) holds the verification bar and sandbox declaration.
 **Working folder** (`.koi/run/`) holds plans, the worklog, and volatile driver scaffolding.
 The junji skill owns the markdown convention; the **yokai driver** owns `config.yml`, the ledger,
-and harness artifacts like `FEEDBACK.md`.
+and artifacts like `FEEDBACK.md`.
 
 ## Two paths
 
@@ -51,8 +49,8 @@ then loop `next` until every phase is ✅, then `consolidate`. Install the metho
 `npx skills add getkoi/koi`. Guide:
 [docs/junji/guide](https://koi.deno.dev/docs/junji/guide).
 
-**Autonomous yokai**: after planning, the **yokai driver** loops phases unattended: tengu
-(Plan → Build → Seal) per phase, contract check, optional amabie recovery. Same gate, same commits.
+**Autonomous yokai**: after planning, the **yokai driver** loops phases unattended: Plan → Build →
+Seal per phase, contract check, optional recovery. Same gate, same commits.
 Setup and run:
 [docs/yokai](https://koi.deno.dev/docs/yokai).
 
@@ -61,7 +59,7 @@ Setup and run:
 ```bash
 ./install.sh
 koi setup                # once per repo → .koi/ (sensors/, sandbox.yml)
-koi init                 # per effort   → .koi/run/config.yml + tengu.yml
+koi init                 # per effort   → .koi/run/config.yml
 # in your coding agent:
 /junji begin
 /junji plan
@@ -92,16 +90,17 @@ Sensor recipes and wiring: [docs/sensors](https://koi.deno.dev/docs/sensors) ·
 | Quickstart | https://koi.deno.dev/docs/start-here/quickstart |
 | junji method | https://koi.deno.dev/docs/junji/guide |
 | yokai driver | https://koi.deno.dev/docs/yokai |
+| Build loop | https://koi.deno.dev/docs/yokai/build |
+| Recovery | https://koi.deno.dev/docs/yokai/recovery |
 | Sensors | https://koi.deno.dev/docs/sensors |
 | Sandbox | https://koi.deno.dev/docs/sandbox/overview |
-| Harnesses (tengu · amabie) | https://koi.deno.dev/docs/harnesses/overview |
 
 ## Repo layout
 
 - `skills/junji/`: junji method skill (+ `skills/yokai/` helper)
 - `crates/koi/`: setup CLI (`init`, `doctor`)
-- `crates/yokai/`: driver binary, glossary, ADRs
-- `crates/tengu/` · `crates/amabie/` · `crates/tori/`: harnesses + connector
+- `crates/yokai/`: driver binary (Build loop + recovery), glossary, ADRs
+- `crates/tori/`: ACP connector port
 - `site/`: marketing site + docs MDX (product brand **koi**)
 - `docs/adr/`: system-wide ADRs (`.koi/` convention)
 
@@ -116,7 +115,6 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
-`./install.sh` release-builds `koi` and `yokai` into `~/.cargo/bin`. Optional standalone tengu:
-`cargo install --path crates/tengu`.
+`./install.sh` release-builds `koi` and `yokai` into `~/.cargo/bin`.
 
 Site (Astro, Deno Deploy): `cd site && deno task dev` / `deno task build`.
