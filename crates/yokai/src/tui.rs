@@ -12,7 +12,7 @@
 //! is **attributed** (ADR-0008): every line is tied to its
 //! phase → act → iteration context by a colour-keyed left rail, act/phase banners
 //! mark transitions, and per-source glyphs separate the agent's own prose from
-//! tengu instrumentation (sensors, the judge) and tool/file/driver lines. The live
+//! Build instrumentation (sensors, the judge) and tool/file/driver lines. The live
 //! context shows in the pane's border title (`agent · P3 · BUILD · iter 2/3`).
 //!
 //! Post-splash UI snaps: no dissolves, pulse, or header flashes; `[t]` and the
@@ -130,7 +130,7 @@ const QUIET_AFTER: Duration = Duration::from_secs(1);
 // Every colour the cockpit draws lives in a `Theme`. The two visual axes the UI
 // encodes are: acts colour the left rail (the "where in the phase" axis); source
 // glyphs colour the line (the "what kind of line" axis) — together they answer
-// "which act?" and "agent or tengu?" at a glance. A theme also carries its own
+// "which act?" and "agent or judge?" at a glance. A theme also carries its own
 // `bg`, so the cockpit looks identical (and stays legible) on any terminal,
 // light or dark, rather than inheriting whatever the terminal background is.
 //
@@ -153,7 +153,7 @@ struct Theme {
     agent: Color, // the agent's own prose (primary text)
     tool: Color,  // tool calls
     file: Color,  // file edits
-    tengu: Color, // tengu instrumentation (the judge)
+    judge: Color, // judge instrumentation
     think: Color, // the agent's reasoning (thoughts)
     // ── status ──
     pass: Color, // a sensor/gate green
@@ -188,7 +188,7 @@ const YORU: Theme = Theme {
     agent: Color::Rgb(203, 197, 236),
     tool: Color::Rgb(126, 212, 222),  // sky
     file: Color::Rgb(137, 206, 187),  // teal
-    tengu: Color::Rgb(170, 186, 248), // cool lavender
+    judge: Color::Rgb(170, 186, 248), // cool lavender
     think: Color::Rgb(86, 94, 110),
     pass: Color::Rgb(149, 216, 152),
     fail: Color::Rgb(223, 74, 93),
@@ -218,7 +218,7 @@ const YOI: Theme = Theme {
     agent: Color::Rgb(213, 202, 241),
     tool: Color::Rgb(126, 212, 222),
     file: Color::Rgb(137, 206, 187),
-    tengu: Color::Rgb(176, 184, 248),
+    judge: Color::Rgb(176, 184, 248),
     think: Color::Rgb(104, 110, 128),
     pass: Color::Rgb(141, 209, 148),
     fail: Color::Rgb(237, 87, 101),
@@ -248,7 +248,7 @@ const ASA: Theme = Theme {
     agent: Color::Rgb(214, 193, 230),
     tool: Color::Rgb(126, 212, 222),
     file: Color::Rgb(137, 206, 187),
-    tengu: Color::Rgb(189, 180, 244),
+    judge: Color::Rgb(189, 180, 244),
     think: Color::Rgb(113, 115, 133),
     pass: Color::Rgb(131, 203, 145),
     fail: Color::Rgb(245, 95, 98),
@@ -278,7 +278,7 @@ const HIRU: Theme = Theme {
     agent: Color::Rgb(58, 60, 76),
     tool: Color::Rgb(2, 113, 122),
     file: Color::Rgb(37, 107, 91),
-    tengu: Color::Rgb(92, 100, 156),
+    judge: Color::Rgb(92, 100, 156),
     think: Color::Rgb(146, 152, 166),
     pass: Color::Rgb(33, 101, 45),
     fail: Color::Rgb(173, 16, 52),
@@ -1744,9 +1744,9 @@ fn entry_line(th: &Theme, e: &Entry, act: Option<Act>) -> Line<'static> {
             ])
         }
         Entry::Judge { blocking, nits } => {
-            let c = if *blocking > 0 { th.fail } else { th.tengu };
+            let c = if *blocking > 0 { th.fail } else { th.judge };
             bar(vec![
-                Span::styled("⚖ ", bold(th.tengu)),
+                Span::styled("⚖ ", bold(th.judge)),
                 Span::styled(
                     format!("judge — {blocking} blocking · {nits} nit(s)"),
                     fg(c),
@@ -2470,7 +2470,12 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     // bottom; otherwise the user's scroll offset is clamped to the content.
     let stream_w = body[1].width.saturating_sub(2) as usize;
     ensure_stream_cache(th, s, stream_w);
-    let cache = Arc::clone(&s.stream_cache.as_ref().expect("stream cache after ensure").2);
+    let cache = Arc::clone(
+        &s.stream_cache
+            .as_ref()
+            .expect("stream cache after ensure")
+            .2,
+    );
     let n_lines = cache.len();
     let inner_h = body[1].height.saturating_sub(2);
     s.stream_viewport_h = inner_h;
@@ -2711,7 +2716,7 @@ fn highlight_palette(th: &Theme) -> HighlightPalette {
         comment: th.think,
         number: th.tool,
         function: th.file,
-        typ: th.tengu,
+        typ: th.judge,
         add_bg,
         del_bg,
     }
@@ -3432,7 +3437,7 @@ mod tests {
             allow_gated: false,
             run_once: false,
             permission: tori::PermissionMode::default(),
-            tengu: crate::config::TenguConfig {
+            build: crate::config::BuildConfig {
                 max_iters: 1,
                 judge: false,
                 judge_model: None,
@@ -3850,7 +3855,7 @@ mod tests {
                 Some(200_000),
                 now.saturating_sub(125),
             )];
-            // Every turn the tengu phase spawned — Plan, Build (coder + judge), Seal —
+            // Every turn the phase spawned — Plan, Build (coder + judge), Seal —
             // each its own session, not collapsed into one phase row.
             s.sessions = vec![
                 sess(

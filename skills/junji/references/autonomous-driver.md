@@ -68,16 +68,16 @@ Run on the project's dedicated branch (honoring the push policy in `.koi/run/CON
 optionally a git worktree per run for isolation. Keep a **run ledger** (one line per phase: phase id,
 session id, turns, cost, gate result) so a human can audit the whole unattended run afterward.
 
-## Implementation harness (tengu)
+## Plan → Build → Seal
 
-Every phase runs **tengu** as Plan → Build → Seal — the only implementation path
-([ADR-0031](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0031-tengu-only-implementation.md);
-[harnesses overview](https://koi.deno.dev/docs/harnesses/overview) in the reading room). Yokai splits the `next` protocol across three acts, leaving the on-disk contract (and this safety
+Every phase runs **Plan → Build → Seal** — the only implementation path
+([ADR-0039](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0039-yokai-owns-build-and-recovery.md);
+[Build](https://koi.deno.dev/docs/yokai/build) in the reading room). Yokai splits the `next` protocol across three acts, leaving the on-disk contract (and this safety
 envelope) unchanged:
 
 1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write
    `.koi/run/phases/phase-NN-<slug>.md`, then **stop before implementing**.
-2. **Build** — a tengu loop converges the implementation (steps 4–5): a coder turn → run the gate
+2. **Build** — a loop converges the implementation (steps 4–5): a coder turn → run the gate
    (authoritative) + an advisory **judge** (a read-only review turn) → on red, append findings to
    `.koi/run/FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an
    iteration budget is spent. The judge can **veto** convergence (drive another iteration) but never
@@ -86,23 +86,23 @@ envelope) unchanged:
 3. **Seal** — a fresh agent run does steps 6–7: compact the worklog (`✅`, carry-forward, Outcome) and make
    the one commit.
 
-Tengu runs over the shared tori Connector and also runs standalone on any repo. The driver wires the phase
-plan in as its spec and the verification bar in as its authoritative sensor. See
-[`crates/tengu/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/crates/tengu/CONTEXT.md).
+Yokai runs over the shared tori Connector. The driver wires the phase
+plan in as its spec and the verification bar in as its authoritative sensors. See
+[`crates/yokai/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md).
 
 ## Optional: recovery (a last look before halt)
 
 A *remediable* halt — one a careful human would fix in seconds rather than abandon the run over — can instead
-be resolved by **one bounded, re-verified agent turn**. Recovery is supervisor-level and orthogonal to tengu; it engages only on the remediable set and never relaxes the contract. Two modes, by gate state:
+be resolved by **one bounded, re-verified agent turn**. Recovery is supervisor-level and orthogonal to the Build loop; it engages only on the remediable set and never relaxes the contract. Two modes, by gate state:
 
 - **repair** (on by default) — the gate is **green** but the tree is still dirty (marked `✅` with
   no new commit, or contract-attributed dirty paths). A scoped turn restores a clean tree: commit a
   left-behind deliverable, or gitignore + `git rm --cached` regenerable noise (never discard product
   source; never `--amend`). Then the contract is **re-verified on disk**. Paths the supervisor’s own
   gate just dirtied do not count (ADR-0022). Success is ledgered as `resolved`.
-- **triage** (opt-in) — the tengu Build **didn't converge** (it left `.koi/run/FEEDBACK.md` behind). A
-  **read-only** adjudication turn reads `.koi/run/FEEDBACK.md` and either grants **one** more steered tengu
-  run (the diagnosis injected as a tengu *guide* — triage never writes `FEEDBACK.md`) or halts with a
+- **triage** (opt-in) — the Build **didn't converge** (it left `.koi/run/FEEDBACK.md` behind). A
+  **read-only** adjudication turn reads `.koi/run/FEEDBACK.md` and either grants **one** more steered Build
+  run (the diagnosis injected as a *guide* — triage never writes `FEEDBACK.md`) or halts with a
   diagnosis. The granted re-run is re-verified by the gate on disk: triage **extends budget, never declares
   "done."**
 
@@ -116,7 +116,7 @@ Config — a `recovery:` block in `.koi/run/config.yml`:
 ```yaml
 recovery:
   repair: true        # restore a clean tree when the gate is green (default on)
-  triage: false       # grant one steered tengu re-run on non-convergence (opt-in)
+  triage: false       # grant one steered Build re-run on non-convergence (opt-in)
   model:              # opaque pass-through; omitted ⇒ reuse the phase model
   max_grants: 1       # hard cap on recovery turns per phase
 ```

@@ -25,11 +25,10 @@ thesis: **the filesystem is durable memory; the context window is a disposable c
 effort becomes an ordered list of small, independently-verifiable phases, and every phase is verified
 *on disk* (a passing gate + a real commit), never trusted from the agent's self-report.
 
-koi ships the **junji** method skill (working folder at `.koi/run/` within `.koi/` project home), the **yokai** driver CLI, the
-**tengu** implementation harness (Plan → Build → Seal), the **amabie** recovery harness, and the **tori** ACP port.
+koi ships the **junji** method skill (working folder at `.koi/run/` within `.koi/` project home), the **yokai** driver CLI (Plan → Build → Seal, plus recovery), and the **tori** ACP port.
 
 This surface is the **koi product home** (`/`), the **junji method landing** (`/junji`), the short
-yokai brand page at `/yokai`, the interactive tengu guide at `/tengu`, and the `/docs` reading room —
+yokai brand page at `/yokai`, and the `/docs` reading room —
 all live in `site/` under one icon-rail shell and the four pastel hours (yoru / yoi / asa / hiru).
 Technical explainers are authored as MDX under
 [`site/src/content/docs/`](site/src/content/docs/) — the sole source for user-facing docs prose.
@@ -43,13 +42,12 @@ not a mailing list — earned technical trust, and the install.
 
 koi is a rigorous instrument dressed in a deliberately mythic, crafted skin — now on eye-comfortable
 pastel hours. The product name is **koi**; the sequential method it exports is **junji** (順次 —
-*in sequence, one after another*); its implementation harness is *tengu* (天, the protective judge who
-weighs the work); recovery is *amabie*; its driver CLI is *yokai*; its copy is
+*in sequence, one after another*); its driver CLI is *yokai*; its copy is
 aphoristic and terse (*"Windows are disposable. The folder is forever."*). The mythic cast splits
 by surface: the circling **koi** are the **koi** product mark on `/`; **The Sentinel** (armored
 samurai) is **junji**'s mark on `/junji`;
 **The Kitsune** (three-quarter kitsune mask) is yokai's mark (TUI intro, cockpit header, `/yokai`);
-**The Tengu** (long-nosed lacquer mask) is tengu's mark on `/tengu`; docs use a pixel `D`. The koi
+docs use a pixel `D`. The koi
 represent the product umbrella without turning koi into another character in the cast.
 Nothing is hyped; everything is stated plainly and precisely, then proven.
 

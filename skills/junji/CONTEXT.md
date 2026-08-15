@@ -7,9 +7,7 @@ working folder), never in the skill. The method rests on one idea: *the filesyst
 the context window is a disposable cache.*
 
 > This is the **method** context. The runtime **driver**'s vocabulary lives in
-> [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md); the implementation harnesses' in
-> [`crates/tengu/CONTEXT.md`](../../crates/tengu/CONTEXT.md) and
-> [`crates/amabie/CONTEXT.md`](../../crates/amabie/CONTEXT.md).
+> [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md).
 > The map is [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md).
 
 ## Language
@@ -251,13 +249,13 @@ _Avoid_: runner, orchestrator, bot
 ## Flagged ambiguities
 
 - **"CONTEXT.md"** — four referents in this repo: *this* method glossary, a *managed project's* execution
-  contract inside its `.koi/`, and the tengu (and amabie) crate glossaries. Always say which.
+  contract inside its `.koi/`. Always say which.
 - **"compact"** — two different operations, kept apart on purpose. *Context compaction* (`/compact`) trims
   ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Worklog
   compaction* trims `WORKLOG.md` so finished phases collapse to one line — a content edit `next` does every
   phase, regardless of context length.
 - **"spec"** — three overlapping uses: the *deliverable* (`consolidate`'s output), the *deliverable spec
-  model* (its recorded shape), and tengu's *spec* (which, for junji, *is* the phase plan). Name which.
+  model* (its recorded shape), and the Build loop's *spec* (which, for junji, *is* the phase plan). Name which.
 - **"research"** — two senses: the optional **`research` verb** (writes cited notes under
   `.koi/run/researches/` for plan/grill) vs **phase research** (step 2 of `next` — read the files the
   phase named). Say which; never conflate them.
@@ -265,7 +263,7 @@ _Avoid_: runner, orchestrator, bot
   **project/root design doc**; and grilling's **design tree** (decision topology). Say which; never
   conflate them.
 - **"step"** — not a method term, though the `next` protocol is numbered 1–7. The unit is the **phase**;
-  under tengu the named sub-units are *acts* (Plan/Build/Seal) and *iterations*. Say which; never "step".
+  under yokai the named sub-units are *acts* (Plan/Build/Seal) and *iterations*. Say which; never "step".
 - **"driver"** — the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the
   root `CONTEXT.md` is the Rust application that implements it.
 

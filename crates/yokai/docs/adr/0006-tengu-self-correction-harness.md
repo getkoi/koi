@@ -1,7 +1,6 @@
 # 0006 — Tengu: a self-correction harness with an advisory judge
 
-Status: accepted — depends on [0005](0005-workspace-split-extract-acp-connector.md); glossary in
-[`crates/tengu/CONTEXT.md`](../../../tengu/CONTEXT.md)
+Status: superseded by [0039](0039-yokai-owns-build-and-recovery.md)
 
 ## Decision
 

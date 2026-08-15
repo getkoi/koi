@@ -42,11 +42,7 @@ From the [koi repo](https://github.com/getkoi/koi) root:
 ./install.sh
 ```
 
-This release-builds and installs **`koi`** (setup) and **`yokai`** (driver) into `~/.cargo/bin`. Standalone **tengu** is optional:
-
-```bash
-cargo install --path crates/tengu
-```
+This release-builds and installs **`koi`** (setup) and **`yokai`** (driver) into `~/.cargo/bin`.
 
 ### 2. Log the agent in
 
@@ -82,7 +78,7 @@ Per effort, from the repo root:
 koi init
 ```
 
-The wizard writes `.koi/run/config.yml` (agent, model, effort, permission, recovery) and `.koi/run/tengu.yml`. It also drops a stub `.koi/run/CONTEXT.md` that points at the junji skill. `/junji begin` replaces that stub.
+The wizard writes `.koi/run/config.yml` (agent, model, effort, permission, recovery, `build:`). It also drops a stub `.koi/run/CONTEXT.md` that points at the junji skill. `/junji begin` replaces that stub.
 
 Non-interactive / CI:
 
@@ -171,7 +167,7 @@ After `yokai` runs a phase, the driver checks the **contract** on disk:
 | `yokai: not ready` at launch | Fix the labeled preflight failure: initialize config, create the worklog, or enter a git repo |
 | `no sensors at .koi/sensors/` after launch | `koi setup` creates the folder; add at least one `*.sh`. The doctor warns, but the supervisor fails closed before the first phase turn |
 | Gate red after a phase | Read the sensor output, fix the tree, or adjust the phase. Never weaken a sensor to pass |
-| Halt: uncommitted changes | Commit the deliverable or gitignore regenerable noise; [amabie repair](/docs/harnesses/amabie) may run automatically when the gate is green |
+| Halt: uncommitted changes | Commit the deliverable or gitignore regenerable noise; [repair](/docs/yokai/recovery) may run automatically when the gate is green |
 | Halt: `not-converged` | Inspect `.koi/run/FEEDBACK.md`; enable `recovery.triage` in `config.yml` for one steered re-run (opt-in) |
 | Sandbox launch errors | See [Sandbox overview](/docs/sandbox/overview); escape with `yokai --host` |
 
@@ -180,4 +176,5 @@ After `yokai` runs a phase, the driver checks the **contract** on disk:
 - [junji guide](/docs/junji/guide): verb-by-verb method walkthrough
 - [yokai run](/docs/yokai/run): flags, TUI, ledger, recovery tuning
 - [Sensors](/docs/sensors): atomic scripts and gate aggregation
-- [Harnesses overview](/docs/harnesses/overview): what tengu and amabie do inside each phase
+- [Build](/docs/yokai/build): Plan → Build → Seal, judge, `FEEDBACK.md`
+- [Recovery](/docs/yokai/recovery): repair and triage inside a phase

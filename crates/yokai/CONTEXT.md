@@ -6,13 +6,9 @@ verifies each against an objective gate, and surfaces the whole run in a termina
 orchestrator — all engineering intelligence lives in the agent and the working folder, never in the
 driver.
 
-> **Multi-context repo.** [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md) is the entry point — it lists every
-> context and how they relate. This file is the **driver** context. The **method's** own vocabulary (verbs,
-> working folder, phases as the agent runs them) lives in
-> [`skills/junji/CONTEXT.md`](../../skills/junji/CONTEXT.md) (fuller reference:
-> [`skills/junji/SKILL.md`](../../skills/junji/SKILL.md) and its templates); the implementation
-> harnesses have their own glossaries under [`crates/tengu/`](../tengu/CONTEXT.md) and
-> [`crates/amabie/`](../amabie/CONTEXT.md).
+> **Multi-context repo.** [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md) is the entry point. This file is the
+> **driver** context. The **method's** own vocabulary lives in
+> [`skills/junji/CONTEXT.md`](../../skills/junji/CONTEXT.md).
 
 ## Language
 
@@ -35,7 +31,7 @@ _Avoid_: orchestrator, controller, manager
 A swappable component — the agent-facing port — that runs one turn against an agent and streams progress
 back. There is one, the native ACP client (it speaks ACP directly); the port stays open for others. What a
 connector *talks to* is an ACP adapter (below), which is not the connector itself. Lives in the
-`tori` crate (ADR-0005), shared by the supervisor, tengu, and amabie.
+`tori` crate (ADR-0005).
 _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserved for the ACP shim, below)
 
 **Turn**:
@@ -118,22 +114,61 @@ The verification bar — the commands that must all exit 0 for a phase to count 
 repo gates; ordinary `.koi/sensors/*.sh`).
 _Avoid_: tests, checks, CI, build
 
-**Implementation harness**:
-A runtime that delegates work to coding-agent Turns through tori. Yokai uses two:
-**tengu** (bounded self-correction loop with a Verdict) and **amabie** (recovery:
-repair + triage).
-_Avoid_: method (junji is the method), agent, driver, yokai, flow.
-
 **Act**:
-A sub-unit of a phase under tengu: **Plan** / **Build** / **Seal**. An act sits
-between a **phase** and a **turn**: Plan and Seal are one turn each; Build is many
-(one per tengu **iteration**).
-_Avoid_: step, stage, phase, iteration (a tengu unit, one level below an act), flow.
+A sub-unit of a phase: **Plan** / **Build** / **Seal**. An act sits between a **phase** and a
+**turn**: Plan and Seal are one turn each; Build is many (one per **iteration**).
+_Avoid_: step, stage, phase, iteration (one level below an act), flow.
+
+**Loop**:
+The Build control cycle: `implement → sensors → (judge if authoritative sensors green) → write
+feedback → correct → …` until convergence or budget exhaustion. The judge turn is skipped when any
+authoritative sensor is red.
+_Avoid_: pipeline, workflow, orchestrator, tengu.
+
+**Iteration**:
+One pass of the loop: a single fresh coder **turn** followed by sensors, then (only when those
+authoritative sensors are green) an optional judge turn. Sits *below* a phase (one phase contains
+one loop). Each coder/judge turn is a fresh agent process that rehydrates from the working tree +
+`FEEDBACK.md` + the spec.
+_Avoid_: phase, step, attempt-as-session.
+
+**Judge**:
+A read-only agent turn that reviews the produced diff against the spec and emits findings. Run only
+after every authoritative sensor is green. Blocking findings veto convergence; nits do not. The
+judge never grants "done". A finding yokai cannot parse is surfaced but does not veto.
+_Avoid_: gate, approver, reviewer-as-authority, inferential sensor.
+
+**Guide**:
+Feedforward context injected into the coder's prompt before it acts: a file **reference** or a
+short **inline** imperative. Caller-supplied and static for the run. Counterpart to the feedback
+thread.
+_Avoid_: rule, sensor (a sensor checks after), prompt, instruction.
 
 **Turn prompt**:
-Markdown-shaped agent instruction text owned by a harness crate (`crates/*/prompts/`).
-Yokai does not embed turn-prompt strings; it calls harness builders when composing a Turn.
-_Avoid_: skill, subagent, system prompt.
+Markdown-shaped string yokai builds for a Turn. Lives in `crates/yokai/prompts/`. Distinct from a
+**Guide** (feedforward content) and a **Spec** (task body).
+_Avoid_: skill, subagent, system prompt, guide.
+
+**Feedback thread** (`FEEDBACK.md`):
+The on-disk, append-only record of sensor and judge findings. Yokai is its **sole writer**; the
+coder reads it on the next iteration.
+_Avoid_: log, report, review comments, transcript.
+
+**Spec**:
+The task the Build loop is converging toward. When junji is the caller, the spec *is* the phase
+plan (`phases/phase-NN-*.md`).
+_Avoid_: phase plan (that's junji's name for one kind of spec), ticket, requirements.
+
+**Budget**:
+The bound on the loop: a maximum iteration count. Exhaustion without convergence yields a
+`not-converged` verdict; the supervisor decides what that means (junji halts).
+_Avoid_: timeout, retry limit, max-turns.
+
+**Verdict**:
+The loop's terminal result: `converged` (all authoritative sensors green, no unresolved blocking
+judge findings) or `not-converged` (budget exhausted). Yokai returns it; the supervisor owns the
+consequence. "Done" is never the loop's word.
+_Avoid_: result, outcome, done, pass/fail.
 
 **Contract**:
 The on-disk invariant the supervisor checks after a phase: the phase is marked ✅, a new commit exists, and
@@ -165,11 +200,12 @@ _Avoid_: gated phase, sensor (one script)
 
 **Config file**:
 The driver's per-run settings inside the working folder: `config.yml` (agent, model, effort,
-session options, timeouts, permission, recovery, optional **role profiles**) and `tengu.yml` (the safe tengu tuning: max_iters, judge, guides).
+session options, timeouts, permission, recovery, optional **role profiles**, and **build** knobs:
+max_iters, judge, guides).
 Written by `koi init`, read by `yokai`/`koi doctor`. Driver-owned: the skill never reads them, and
 `consolidate` removes them with the rest of `run/`. Per-run choices (`--once`, `--headless`, `--guarded`,
 `--host`) stay launch flags.
-_Avoid_: settings, rc-file, preferences, sandbox config (that is `sandbox.yml`)
+_Avoid_: settings, rc-file, preferences, sandbox config (that is `sandbox.yml`), tengu.yml
 
 **Sandbox config**:
 Durable isolation declaration at `.koi/sandbox.yml` in the project home (ADR-0027): `enabled`,
@@ -246,12 +282,12 @@ _Avoid_: hang, deadlock, retry-loop
 
 **Recovery**:
 The supervisor's intelligent *last look* before a halt becomes final. Yokai classifies the miss and
-dispatches to **Amabie**, which runs the recovery Turn; yokai then re-verifies the **contract** on disk.
-Two modes, split by gate state: **repair** (gate green — restore a clean tree) and **triage**
-(tengu non-converged — read-only adjudication that may grant one more tengu run). Conservative by default;
-bounded by a **count cap** and optional **cost ceiling**; never declares "done" — only the gate does.
+runs the recovery Turn, then re-verifies the **contract** on disk. Two modes, split by gate state:
+**repair** (gate green: restore a clean tree) and **triage** (Build non-converged: read-only
+adjudication that may grant one more Build run). Conservative by default; bounded by a **count cap**
+and optional **cost ceiling**; never declares "done". Only the gate does.
 _Avoid_: fix-agent (triage fixes nothing), retry (blind; recovery is targeted), self-heal, repair (one of its
-two modes, not the whole concept), amabie-as-driver.
+two modes, not the whole concept), amabie.
 
 **Repair**:
 Green-gate bookkeeping that restores a clean tree: commit a left-behind **deliverable**, or
@@ -284,13 +320,12 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   approval. A gated phase must *also* pass the gate; the checks are unrelated. Never write "gate" to mean
   "gated phase" or a single sensor file.
 - **"Driver"** — the application, not a connector. The driver *contains* connectors. A connector is never a driver.
-- **"Agent" vs "Model" vs "Implementation harness"** — three orthogonal concepts. The **agent** is the tool
-  that does
-  the work (Claude Code, Cursor, OpenCode); the **model** is the *LLM that tool runs* (opus, sonnet). One agent can
-  run different models; an **implementation harness** decides how many Turns to use and what feedback
-  structure surrounds them. Switching one never implies switching either of the others.
+- **"Agent" vs "Model" vs "Act"** — the **agent** is the tool that does the work (Claude Code,
+  Cursor, OpenCode); the **model** is the LLM that tool runs (opus, sonnet). One agent can run
+  different models. **Acts** (Plan/Build/Seal) decide how many Turns to use and what feedback
+  structure surrounds them. Switching one never implies switching the others.
 - **"Step"** — not a domain term, though it's natural to reach for ("which step is it on?"). The named
-  sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, tengu **iterations**. The
+  sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, **iterations**. The
   cockpit **phase rail** shows flattened *stations* (plan/coder/sensors/judge/seal/gate) for live
   watching — UI chrome, not a fourth domain unit. Say which one; never "step".
 - **"Turn" vs "Session"** — 1:1 in this driver, but distinct concepts. A **turn** is the unit of *work* (one
@@ -308,8 +343,8 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   two fresh runs; **recovery** is a *targeted* intervention on a *classified* contract violation. Recovery's
   *repair* mode pre-empts the stall for a green-gate phase that only failed bookkeeping; the stall still owns
   the no-progress case. Never call a recovery a retry.
-- **"Recovery" vs "tengu loop"** — recovery's *triage* mode sits *above* a loop: it decides whether to grant
-  another bounded run; it is not an **iteration** within one. *Repair* is outside tengu entirely —
+- **"Recovery" vs "Build loop"** — recovery's *triage* mode sits *above* a loop: it decides whether to grant
+  another bounded run; it is not an **iteration** within one. *Repair* is outside the loop entirely:
   post-gate-green bookkeeping.
 - **"Recovery" vs "Judge"** — the **judge** vetoes within a single Build **iteration**'s diff; **triage**
   adjudicates the whole halted loop's outcome, after Build. Both are conservative-only: neither can grant

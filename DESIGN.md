@@ -3,7 +3,7 @@
 name: koi
 description: >-
   A four-hour Japanese pixel-art world for a verification-obsessed engineering
-  framework — circling koi, The Sentinel, The Kitsune, and The Tengu. Owned
+  framework — circling koi, The Sentinel, and The Kitsune. Owned
   sakura / lacquer / iron mix remapped across yoru / yoi / asa / hiru.
 seeds:
   sakura: "#d4a5e8"
@@ -30,7 +30,7 @@ colors:
   yoru-plan: "#8cbaf7"
   yoru-tool: "#7ed4de"
   yoru-file: "#89cebb"
-  yoru-tengu: "#aabaf8"
+  yoru-judge: "#aabaf8"
   yoru-select: "#3b2b46"
   # yoi (宵)
   yoi-void: "#232839"
@@ -50,7 +50,7 @@ colors:
   yoi-plan: "#85b4f0"
   yoi-tool: "#7ed4de"
   yoi-file: "#89cebb"
-  yoi-tengu: "#b0b8f8"
+  yoi-judge: "#b0b8f8"
   yoi-select: "#4b3b56"
   # asa (朝)
   asa-void: "#353648"
@@ -70,7 +70,7 @@ colors:
   asa-plan: "#85ade7"
   asa-tool: "#7ed4de"
   asa-file: "#89cebb"
-  asa-tengu: "#bdb4f4"
+  asa-judge: "#bdb4f4"
   asa-select: "#5d4b63"
   # hiru (昼) — AA-first day courtyard
   hiru-void: "#e5edff"
@@ -90,7 +90,7 @@ colors:
   hiru-plan: "#3c5aa1"
   hiru-tool: "#02717a"
   hiru-file: "#256b5b"
-  hiru-tengu: "#5c649c"
+  hiru-judge: "#5c649c"
   hiru-select: "#ecdff3"
 typography:
   display:
@@ -132,7 +132,7 @@ motion:
 **Creative North Star: a hand-built mythic instrument**
 
 koi is rendered as a hand-crafted Japanese pixel-art world. Two koi circle as the product's
-continuous system; a masked iron guardian watches the method's gate; Kitsune drives; Tengu judges.
+continuous system; a masked iron guardian watches the method's gate; Kitsune drives.
 Every mark has a job in the system rather than serving as mascot decoration. This is the visual
 argument for the product's thesis — *never trust the self-report; verify on disk.*
 
@@ -156,8 +156,8 @@ feedback. Social / OG art stays **yoru**.
 The TUI follows the same four hours (cockpit + The Kitsune intro), with best-effort terminal detect
 (dark → `yoru`, light → `hiru`) and an explicit `--theme` / `YOKAI_THEME` override. Circling **koi**
 are koi's product mark; **The Sentinel** is junji's mark; **The Kitsune** is yokai's mark (pale face
-+ blood-lacquer markings); the long-nosed lacquer **Tengu mask** is tengu's mark. Site chrome is an
-icon rail (Koi, Sentinel, Kitsune, pixel `D`, Tengu) plus a rounded main stage with a dimmed corner
++ blood-lacquer markings). Site chrome is an
+icon rail (Koi, Sentinel, Kitsune, pixel `D`) plus a rounded main stage with a dimmed corner
 mark per surface.
 
 This system rejects generic SaaS templates, AI-generated slop, enterprise stock imagery, cream/sand
@@ -200,7 +200,7 @@ then clamped to sRGB; published hexes below are the binding artifact.
 5. **Jade / amber** — semantic seeds × hour L; `hiru` darkened for AA.
 6. **Blossom / blossom-soft** — sakura-warmer, higher chroma than accent — atmosphere / petals only.
 7. **Harness semantics** — plan (iron-cool blue), build (= amber), seal (= jade), tool (sky), file
-   (teal), tengu (cool lavender), fail (= blood), think (= ash).
+   (teal), judge (cool lavender), fail (= blood), think (= ash).
 
 Do not invent ad-hoc hexes in product surfaces — extend the mix, then publish.
 
@@ -356,7 +356,6 @@ theme cross-fade spectacle. Never scroll-jack; never parallax spectacle.
 | Circling **koi** | Product `/` | Continuous system — not another cast character |
 | **The Sentinel** | junji `/junji` | Armored guardian; emissive eyes follow `--accent` |
 | **The Kitsune** | yokai | Pale face + blood-lacquer markings |
-| **The Tengu** | tengu `/tengu` | Long-nosed lacquer mask |
 | Pixel **`D`** | docs | Reading-room mark |
 
 OG / social art stays **yoru**. Inlined role SVGs should use `var(--accent, <yoru-accent>)` so live
@@ -372,13 +371,13 @@ Canonical primitives share the token set:
 - Pixel-scene heroes with inlined role-based SVG marks (emissive details follow `--accent`)
 - Four-hour theme cycle in the icon rail
 - Ambient blossom + flicker
-- Docs and tengu surfaces share the same tokens
+- Docs surfaces share the same tokens
 - TUI chrome is mouse-first (labeled hit chips) with keyboard chords as dim secondary hints; prefer
   generous spacing and clear hit targets
 
-## 10. Harness semantics
+## 10. Act semantics
 
-Driver / tengu chrome uses the same hour remaps. Binding map:
+Driver chrome uses the same hour remaps. Binding map:
 
 | Role | Meaning | yoru | yoi | asa | hiru |
 |------|---------|------|-----|-----|------|
@@ -388,7 +387,7 @@ Driver / tengu chrome uses the same hour remaps. Binding map:
 | **turn** | Driver accent (= accent) | `#d2aaf7` | `#d0a3e8` | `#d39bd4` | `#67437d` |
 | **tool** | Tool calls | `#7ed4de` | `#7ed4de` | `#7ed4de` | `#02717a` |
 | **file** | File edits | `#89cebb` | `#89cebb` | `#89cebb` | `#256b5b` |
-| **tengu** | Judge instrumentation | `#aabaf8` | `#b0b8f8` | `#bdb4f4` | `#5c649c` |
+| **judge** | Judge instrumentation | `#aabaf8` | `#b0b8f8` | `#bdb4f4` | `#5c649c` |
 | **fail** | Halt / fail (= blood) | `#df4a5d` | `#ed5765` | `#f55f62` | `#ad1034` |
 | **think** | Reasoning (= ash) | `#565e6e` | `#686e80` | `#717385` | `#9298a6` |
 | **select** | Selection wash | `#3b2b46` | `#4b3b56` | `#5d4b63` | `#ecdff3` |
@@ -462,7 +461,7 @@ above is canonical; JSON below must stay in lockstep.
       "seal": "#95d898",
       "tool": "#7ed4de",
       "file": "#89cebb",
-      "tengu": "#aabaf8",
+      "judge": "#aabaf8",
       "fail": "#df4a5d",
       "think": "#565e6e",
       "select": "#3b2b46"
@@ -487,7 +486,7 @@ above is canonical; JSON below must stay in lockstep.
       "seal": "#8dd194",
       "tool": "#7ed4de",
       "file": "#89cebb",
-      "tengu": "#b0b8f8",
+      "judge": "#b0b8f8",
       "fail": "#ed5765",
       "think": "#686e80",
       "select": "#4b3b56"
@@ -512,7 +511,7 @@ above is canonical; JSON below must stay in lockstep.
       "seal": "#83cb91",
       "tool": "#7ed4de",
       "file": "#89cebb",
-      "tengu": "#bdb4f4",
+      "judge": "#bdb4f4",
       "fail": "#f55f62",
       "think": "#717385",
       "select": "#5d4b63"
@@ -537,7 +536,7 @@ above is canonical; JSON below must stay in lockstep.
       "seal": "#21652d",
       "tool": "#02717a",
       "file": "#256b5b",
-      "tengu": "#5c649c",
+      "judge": "#5c649c",
       "fail": "#ad1034",
       "think": "#9298a6",
       "select": "#ecdff3"

@@ -29,15 +29,6 @@ const toc: TocItem[] = headings
     text: heading.text,
     level: heading.depth as 2 | 3,
   }));
-
-const banner =
-  entry.id === "harnesses/tengu"
-    ? {
-        text: "Prefer the interactive walkthrough?",
-        href: "/tengu",
-        label: "open /tengu →",
-      }
-    : null;
 ---
 
 <Docs
@@ -47,14 +38,6 @@ const banner =
   toc={toc}
 >
   <DocsBreadcrumbs items={breadcrumbs} />
-  {
-    banner && (
-      <p class="docs-banner dither-surface dither-alert">
-        <span>{banner.text}</span>
-        <a href={banner.href}>{banner.label}</a>
-      </p>
-    )
-  }
   <p class="docs-kicker">{entry.data.navLabel.toLowerCase()}</p>
   <h1 class="docs-page-title pixel">{entry.data.title}</h1>
   <p class="docs-lede">{entry.data.description}</p>

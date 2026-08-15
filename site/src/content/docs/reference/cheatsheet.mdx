@@ -18,10 +18,6 @@ This page lists common commands. For the concepts behind them, see the [Sandbox 
 ```
 
 ```bash
-cargo install --path crates/tengu   # optional — standalone harness, not in install.sh
-```
-
-```bash
 # OpenCode on the host
 npm install -g opencode-ai@latest
 opencode    # then /connect
@@ -64,7 +60,7 @@ yokai --guarded
 yokai --host   # force host even if sandbox enabled
 yokai --headless
 yokai --max-cost 5.00
-yokai --tengu-max-iters 3
+yokai --max-iters 3
 yokai --theme hiru   # yoru | yoi | asa | hiru
 ```
 
@@ -127,15 +123,6 @@ yokai
 ```
 
 Walkthrough: [Docker sbx](/docs/sandbox/docker).
-
-## Standalone tengu
-
-```bash
-tengu run --repo . --spec task.md --sensor 'bash .koi/sensors/30-cargo-test.sh'
-tengu run --repo . --spec task.md --sensor 'bash scripts/golden.sh' --judge --max-iters 3
-```
-
-Detail: [tengu guide](/docs/harnesses/tengu), [CLI reference](/docs/reference/cli).
 
 ## Consolidate
 

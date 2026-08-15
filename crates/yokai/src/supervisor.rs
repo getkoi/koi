@@ -15,7 +15,7 @@ use crate::config::RunConfig;
 use crate::domain::{
     Act, GateOutcome, Phase, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord,
 };
-use crate::{gate, ledger, recovery, sessions, tengu_flow, vcs, worklog};
+use crate::{acts, gate, ledger, recovery, sessions, vcs, worklog};
 use anyhow::Result;
 use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tori::{progress_channel, AgentConnector, PermissionMode, ProgressEvent, TurnSummary};
@@ -44,25 +44,25 @@ pub enum SupervisorEvent {
         id: String,
         title: String,
     },
-    /// A new tengu act began (Plan / Build / Seal). Only the tengu flow emits these.
+    /// A new act began (Plan / Build / Seal). Only the acts flow emits these.
     ActStarted {
         act: Act,
     },
-    /// A new tengu Build iteration began (`n` of `max`). Build act only.
+    /// A new Build iteration began (`n` of `max`). Build act only.
     IterationStarted {
         n: u32,
         max: u32,
     },
-    /// One tengu sensor's verdict for the current iteration (the gate, the judge…).
+    /// One sensor's verdict for the current iteration (the gate, the judge…).
     SensorResult {
         name: String,
         passed: bool,
     },
-    /// The tengu judge turn is about to start.
+    /// The judge turn is about to start.
     JudgeStarted,
-    /// The tengu judge turn will not run (red authoritative sensors, or judge off).
+    /// The judge turn will not run (red authoritative sensors, or judge off).
     JudgeSkipped,
-    /// The tengu judge reviewed this iteration: `blocking` vetoes, `nits` advisory.
+    /// The judge reviewed this iteration: `blocking` vetoes, `nits` advisory.
     JudgeReviewed {
         blocking: usize,
         nits: usize,
@@ -84,7 +84,7 @@ pub enum SupervisorEvent {
     },
     /// A recovery turn is underway for a phase that would otherwise halt — `repair`
     /// (restore a clean tree under a green gate) or `triage` (adjudicate one more
-    /// tengu run). Defined here (ADR-0010 / ADR-0022) so the attributed TUI stream
+    /// Build run). Defined here (ADR-0010 / ADR-0022) so the attributed TUI stream
     /// (ADR-0008) can surface the last look live. Constructed by both recovery modes.
     Recovering {
         phase: String,
@@ -285,21 +285,21 @@ impl Supervisor {
             })
             .await;
 
-        // Produce the work through tengu (Plan → Build → Seal).
-        let (summary, build_gate) = match tengu_flow::run(
+        // Produce the work through Plan → Build → Seal.
+        let (summary, build_gate) = match acts::run(
             &self.cfg,
             self.connector.as_ref(),
             &next,
-            &self.cfg.tengu,
+            &self.cfg.build,
             tx,
         )
         .await?
         {
-            tengu_flow::ActsOutcome::Sealed {
+            acts::ActsOutcome::Sealed {
                 summary,
                 build_gate,
             } => (summary, build_gate),
-            tengu_flow::ActsOutcome::BuildHalted { reason, summary } => {
+            acts::ActsOutcome::BuildHalted { reason, summary } => {
                 // Record what the non-converging build spent before halting. This
                 // path returns before the ledger append below, so without it the
                 // cost (often several turns) would vanish. The contract is broken
@@ -561,7 +561,7 @@ impl Supervisor {
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phase_id = phase.id.clone();
-        let acfg = self.cfg.tengu.clone();
+        let acfg = self.cfg.build.clone();
         let feedback = self.cfg.feedback_path();
         let max = self.cfg.recovery.max_grants.max(1);
 
@@ -614,7 +614,7 @@ impl Supervisor {
                     let note = recovery::note(
                         phase_id.clone(),
                         RecoveryMode::Triage,
-                        "halted — declined to grant another tengu run".to_string(),
+                        "halted: declined to grant another Build run".to_string(),
                         diagnosis.clone(),
                         Some(feedback.display().to_string()),
                     );
@@ -650,7 +650,7 @@ impl Supervisor {
                     let note = recovery::note(
                         phase_id.clone(),
                         RecoveryMode::Triage,
-                        format!("granted one more bounded tengu run (grant {attempt}/{max})"),
+                        format!("granted one more bounded Build run (grant {attempt}/{max})"),
                         diagnosis,
                         Some(feedback.display().to_string()),
                     );
@@ -659,7 +659,7 @@ impl Supervisor {
                     // Re-enter Build → Seal steered by the diagnosis. Whatever tengu
                     // reports, the contract is re-checked on disk below — `converged`
                     // is never "done".
-                    let acts = tengu_flow::rerun_with_guide(
+                    let acts = acts::rerun_with_guide(
                         &self.cfg,
                         self.connector.as_ref(),
                         phase,
@@ -670,8 +670,8 @@ impl Supervisor {
                     .await?;
 
                     let build_gate = match &acts {
-                        tengu_flow::ActsOutcome::Sealed { build_gate, .. } => build_gate.clone(),
-                        tengu_flow::ActsOutcome::BuildHalted { .. } => None,
+                        acts::ActsOutcome::Sealed { build_gate, .. } => build_gate.clone(),
+                        acts::ActsOutcome::BuildHalted { .. } => None,
                     };
 
                     let after = worklog::parse(&self.cfg.worklog_path())?;
@@ -711,9 +711,11 @@ impl Supervisor {
 
                     if advanced_now {
                         st.stalled_phase = None;
-                        let _ = tx.send(SupervisorEvent::Log(format!(
-                            "recovered {phase_id} (triage) — steered tengu to convergence; advancing"
-                        ))).await;
+                        let _ = tx
+                            .send(SupervisorEvent::Log(format!(
+                            "recovered {phase_id} (triage): steered Build to convergence; advancing"
+                        )))
+                            .await;
                         return Ok(StepResult::Advanced(phase_id));
                     }
                     let _ = tx
@@ -759,7 +761,7 @@ impl Supervisor {
                 self.cfg.effort.clone(),
             )
         };
-        let req = amabie::RunRequest {
+        let req = recovery::RunRequest {
             repo: self.cfg.repo.clone(),
             agent,
             model,
@@ -769,7 +771,7 @@ impl Supervisor {
             prompt,
             permission,
         };
-        let (summary, text) = amabie::run(req, self.connector.as_ref(), ptx).await?;
+        let (summary, text) = recovery::run(req, self.connector.as_ref(), ptx).await?;
         let _ = fwd.await;
         Ok((summary, text))
     }
@@ -788,7 +790,7 @@ impl Supervisor {
     /// (ADR-0035); otherwise re-run sensors.
     async fn resolve_gate(
         &self,
-        build_gate: Option<&tengu_flow::BuildGateCache>,
+        build_gate: Option<&acts::BuildGateCache>,
         _head_after: &Option<String>,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<GateOutcome> {
@@ -1201,8 +1203,8 @@ mod tests {
     use tori::TurnRequest;
     use tori::PROGRESS_CHANNEL_CAP;
 
-    fn default_tengu() -> crate::config::TenguConfig {
-        crate::config::TenguConfig {
+    fn default_build() -> crate::config::BuildConfig {
+        crate::config::BuildConfig {
             max_iters: 1,
             judge: false,
             judge_model: None,
@@ -1223,7 +1225,7 @@ mod tests {
             allow_gated: false,
             run_once: false,
             permission: PermissionMode::default(),
-            tengu: default_tengu(),
+            build: default_build(),
             recovery: RecoveryConfig::default(),
             roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,
@@ -1494,7 +1496,7 @@ mod tests {
             allow_gated: false,
             run_once: false,
             permission: PermissionMode::default(),
-            tengu: default_tengu(),
+            build: default_build(),
             recovery: RecoveryConfig::default(),
             roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,
@@ -2021,7 +2023,7 @@ mod tests {
     /// `cfg_in_repo` with triage on (tengu max_iters=1, no judge).
     fn tengu_triage_cfg(repo: &Path) -> RunConfig {
         let mut cfg = cfg_in_repo(repo);
-        cfg.tengu = default_tengu();
+        cfg.build = default_build();
         cfg.recovery.triage = true;
         cfg
     }
@@ -2096,7 +2098,7 @@ mod tests {
         let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
         assert!(note.contains("## P0 — triage"), "{note}");
         assert!(
-            note.contains("granted one more bounded tengu run"),
+            note.contains("granted one more bounded Build run"),
             "{note}"
         );
         // The deliverable really is committed — the gate is green and the tree clean.
@@ -2135,7 +2137,7 @@ mod tests {
         // Exactly one grant was recorded — the cap held.
         let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
         assert_eq!(
-            note.matches("granted one more bounded tengu run").count(),
+            note.matches("granted one more bounded Build run").count(),
             1,
             "{note}"
         );

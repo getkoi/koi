@@ -104,7 +104,7 @@ mod tests {
     fn append_then_read_round_trips_every_turn_and_skips_garbage() {
         let dir = std::env::temp_dir().join(format!("junji-sessions-test-{}", now_unix()));
         let path = dir.join("sessions.jsonl");
-        // A whole tengu phase: Plan, Build (coder + judge), Seal — every turn a line.
+        // A whole phase: Plan, Build (coder + judge), Seal — every turn a line.
         append(&path, &rec("P1", Some(Act::Plan), None, None)).unwrap();
         append(&path, &rec("P1", Some(Act::Build), Some(1), Some("coder"))).unwrap();
         append(&path, &rec("P1", Some(Act::Build), Some(1), Some("judge"))).unwrap();

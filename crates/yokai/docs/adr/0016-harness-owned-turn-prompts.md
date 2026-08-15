@@ -1,6 +1,6 @@
 # 0016 — Turn prompts live in harness crates
 
-Status: accepted
+Status: superseded by [0039](0039-yokai-owns-build-and-recovery.md)
 
 ## Decision
 

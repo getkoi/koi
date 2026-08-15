@@ -2,7 +2,7 @@
 //! one effort (ADR-0007 / ADR-0004 / ADR-0030 / ADR-0032).
 //!
 //! It writes the driver's **volatile** per-effort config under `.koi/run/` —
-//! `config.yml` and `tengu.yml` — plus a `CONTEXT.md` stub that points the reader
+//! `config.yml` — plus a `CONTEXT.md` stub that points the reader
 //! at `/junji begin`. It does **not** lay the markdown skeleton: that stays the
 //! skill's `begin` verb (sourced from the skill's `templates/`), which also surveys
 //! the repo. Durable project-home files (`.koi/sensors/`, `sandbox.yml`,
@@ -35,7 +35,7 @@ pub struct InitOptions {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub permission: Option<PermissionChoice>,
-    pub tengu_max_iters: Option<u32>,
+    pub max_iters: Option<u32>,
 }
 
 /// The fully-resolved settings the wizard confirms and writes.
@@ -47,8 +47,8 @@ pub(crate) struct Resolved {
     /// Opaque ACP session-config overrides (Cursor reasoning/fast, Mode, …).
     pub(crate) session_options: std::collections::BTreeMap<String, String>,
     pub(crate) permission: PermissionChoice,
-    pub(crate) tengu_max_iters: u32,
-    pub(crate) tengu_judge: bool,
+    pub(crate) max_iters: u32,
+    pub(crate) build_judge: bool,
     pub(crate) sandbox_enabled: bool,
     pub(crate) sandbox_backend: SandboxBackend,
     /// Repo-owned OCI image — required when [`Self::sandbox_enabled`].
@@ -126,7 +126,7 @@ pub(crate) fn build_model_choices(
 pub const CONTEXT_STUB: &str = r#"# junji — not scaffolded yet
 
 This folder was created by `koi init`, which wrote the driver's per-effort run
-prefs under `.koi/run/` (`config.yml`, `tengu.yml`). The durable project home
+prefs under `.koi/run/` (`config.yml`). The durable project home
 (`.koi/sensors/`, `sandbox.yml`) is scaffolded separately by `koi setup`.
 The junji *working files* have **not** been written yet — this `CONTEXT.md` is a
 placeholder.
@@ -158,7 +158,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
     // Existing config becomes the defaults, so a re-run is a reconfigure rather than
     // a reset.
     let proj = config::load_project(&working_folder).unwrap_or_default();
-    let tengu = config::load_tengu(&working_folder).unwrap_or_default();
+    let build = proj.build.unwrap_or_default();
     let roles = proj.roles.unwrap_or_default();
     let role_overrides_enabled = roles_any_set(&roles);
     let defaults = Resolved {
@@ -170,8 +170,8 @@ pub async fn run(opts: InitOptions) -> Result<()> {
             .permission
             .or(proj.permission)
             .unwrap_or(PermissionChoice::ApproveAll),
-        tengu_max_iters: opts.tengu_max_iters.or(tengu.max_iters).unwrap_or(3),
-        tengu_judge: tengu.judge.unwrap_or(true),
+        max_iters: opts.max_iters.or(build.max_iters).unwrap_or(3),
+        build_judge: build.judge.unwrap_or(true),
         // Inert for init — sandbox is `koi setup`'s concern (ADR-0032); the shared
         // wizard draft carries the fields but init never writes them.
         sandbox_enabled: false,
@@ -233,10 +233,6 @@ fn write_config(working_folder: &Path, r: &Resolved) -> Result<()> {
     let cfg_path = config::project_config_path(working_folder);
     std::fs::write(&cfg_path, render_config_yml(r))
         .with_context(|| format!("writing {}", cfg_path.display()))?;
-
-    let tengu_path = config::tengu_config_path(working_folder);
-    std::fs::write(&tengu_path, render_tengu_yml(r))
-        .with_context(|| format!("writing {}", tengu_path.display()))?;
     Ok(())
 }
 
@@ -284,7 +280,13 @@ agent: {agent}              # claude | cursor | opencode
 {session_options}
 {timeouts}
 permission: {perm}          # approve-all | approve-reads | deny-all
-{roles}",
+{roles}
+build:
+  max_iters: {iters}        # coder iterations to turn the gate green before halting
+  judge: {judge}            # run the advisory review judge each iteration
+#   guides:                 # extra feedforward files the coder reads first
+#     - docs/style.md
+",
         agent = r.agent,
         model = model,
         effort = effort,
@@ -292,6 +294,8 @@ permission: {perm}          # approve-all | approve-reads | deny-all
         timeouts = timeouts,
         perm = perm_kebab(r.permission),
         roles = roles,
+        iters = r.max_iters,
+        judge = r.build_judge,
     )
 }
 
@@ -356,23 +360,6 @@ roles:\n\
     )
 }
 
-fn render_tengu_yml(r: &Resolved) -> String {
-    format!(
-        "# .koi/run/tengu.yml — tuning for the tengu harness (ADR-0007).
-# The gate stays the authoritative sensor and the judge stays advisory — those are
-# junji's contract (ADR-0006), not configurable here.
-
-max_iters: {iters}          # coder iterations to turn the gate green before halting
-judge: {judge}              # run the advisory review judge each iteration
-# judge_model:              # deprecated — prefer roles.judge.model in config.yml (ADR-0038)
-# guides:                   # feedforward files the coder reads first
-#   - docs/style.md
-",
-        iters = r.tengu_max_iters,
-        judge = r.tengu_judge,
-    )
-}
-
 /// Write the `CONTEXT.md` stub only if no `CONTEXT.md` exists — never overwrite a
 /// stub the user filled in, or a real skeleton `begin` laid (ADR-0007: `init` never
 /// touches skill-owned markdown).
@@ -395,9 +382,8 @@ fn report(working_folder: &Path) {
         println!("✓ initialized {}", working_folder.display());
     }
     println!(
-        "  wrote {} + {}",
+        "  wrote {}",
         config::project_config_path(working_folder).display(),
-        config::tengu_config_path(working_folder).display(),
     );
     if !live {
         println!("  next: open this repo in Claude Code and run  /junji begin");
@@ -443,7 +429,7 @@ mod tests {
             model: None,
             effort: None,
             permission: None,
-            tengu_max_iters: None,
+            max_iters: None,
         }
     }
 
@@ -463,8 +449,8 @@ mod tests {
             effort: None,
             session_options: Default::default(),
             permission: PermissionChoice::ApproveAll,
-            tengu_max_iters: 3,
-            tengu_judge: true,
+            max_iters: 3,
+            build_judge: true,
             sandbox_enabled: true,
             sandbox_backend: SandboxBackend::Docker,
             sandbox_image: "node:22".into(),
@@ -478,7 +464,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn writes_config_stub_and_tengu_by_default() {
+    async fn writes_config_stub_by_default() {
         let (repo, run_dir) = run_layout("default");
 
         let mut o = opts(run_dir.clone());
@@ -499,8 +485,9 @@ mod tests {
         );
         assert!(!repo.join(".koi/sensors").exists());
 
-        // tengu.yml always written.
-        assert!(run_dir.join("tengu.yml").is_file());
+        assert!(cfg.contains("build:"));
+        assert!(cfg.contains("max_iters:"));
+        assert!(!run_dir.join("tengu.yml").exists());
         // the stub is written, but no skeleton (no WORKLOG).
         let ctx = std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap();
         assert_eq!(ctx, CONTEXT_STUB);

@@ -1,0 +1,139 @@
+---
+title: Build loop
+navLabel: Build
+description: "Implement, sense, correct until authoritative sensors are green. Returns a verdict; never declares done."
+section: yokai
+kind: concept
+order: 35
+---
+
+## What the loop is
+
+Build is the self-correction cycle inside each yokai phase: drive a coding agent against **sensors**, using **guides** (feedforward) and a **feedback** thread (`FEEDBACK.md`), then return a **verdict**. It knows nothing of phases, commits, or worklogs. Intelligence lives in the agent and the judge. Yokai only orchestrates turns, sensing, and budget. Agents go through **tori**.
+
+> "Done" is never the loop's word. It returns `converged` or `not-converged`. The on-disk **contract** after Seal is still the arbiter.
+
+Glossary: [crates/yokai/CONTEXT.md](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md). ADR: [0039](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0039-yokai-owns-build-and-recovery.md).
+
+## The loop
+
+One **iteration** is a fresh agent turn (implement or correct) plus a **sensing** pass. Each turn rehydrates from the tree + spec + `FEEDBACK.md`. It has no other memory.
+
+```
+            ┌──────────────────────────────────┐
+            ▼                                  │
+   ┌─ implement ──┐   coder turn · edits tree   │
+   └──────┬───────┘                             │
+          ▼                                     │
+    ┌─ sense ──────────────────────────────┐    │
+    │  sensors (exit 0?)                    │    │
+    │  + judge (read-only review)           │    │
+    └──────┬───────────────────────────────┘    │
+          │                                     │
+     converged? ── no ──► append to FEEDBACK.md ┘
+          │ yes
+          ▼
+      verdict
+```
+
+**Budget:** `max_iters` (default 3 via `config.yml` `build.max_iters` or `--max-iters`). Exhaustion without convergence means `not-converged`.
+
+## Sensors
+
+After every iteration, yokai **senses** the tree. Authoritative sensors are `.koi/sensors/*.sh`. Exit 0 means pass. The aggregate pass is the **gate**. Do not call one script "the gate."
+
+The **judge** is a separate read-only review turn against the spec. It emits JSON findings. It is advisory: blocking findings veto; they never grant a pass.
+
+```
+converged  iff  every AUTHORITATIVE sensor green
+                AND no unresolved BLOCKING judge finding
+```
+
+| Role | Can grant pass? | Can block pass? |
+|------|:---------------:|:---------------:|
+| Authoritative sensor | yes | yes |
+| Judge blocking finding | never | yes (veto) |
+| Judge nit | never | no (informational) |
+
+The judge runs read-only. Yokai is the sole writer of `FEEDBACK.md`. Unparseable judge output is surfaced but does not veto.
+
+## Guides and feedback
+
+```
+feedforward ──►  [ guides │ spec │ FEEDBACK.md ]  ◄── feedback
+                 one coder turn
+```
+
+- **Guide**. Caller-supplied, static: file reference (`CONTEXT.md`) or inline imperative. Injected **before** the coder acts.
+- **`FEEDBACK.md`**. Append-only failures and findings. Injected **after** prior iterations failed.
+
+## Verdict
+
+| Value | Meaning |
+|-------|---------|
+| `converged` | Authoritative sensors green; no blocking judge findings |
+| `not-converged` | Budget exhausted |
+
+Reports per-sensor states, judge findings, iterations used. The loop commits nothing and marks nothing.
+
+## Plan → Build → Seal
+
+yokai maps junji `next` to three **acts**:
+
+```
+┌── Plan ───┐   ┌─────── Build loop ────────────────┐   ┌── Seal ───┐
+│ write     │──►│ spec = phase plan                  │──►│ compact   │
+│ phase-NN  │   │ guides = CONTEXT + HOW-WE-WORK     │   │ worklog   │
+│ stop      │   │ sensors = .koi/sensors/*.sh        │   │ 1 commit  │
+└───────────┘   │           + judge (advisory)       │   └───────────┘
+                └────────────────┬───────────────────┘
+                                 │ not-converged
+                                 ▼
+                          HALT before Seal
+                          FEEDBACK.md for human / triage
+```
+
+On convergence, yokai deletes `FEEDBACK.md` before Seal so it is not committed. `verdict.converged` is an **input** to the contract, not a substitute for ✅ + commit + gate + clean tree.
+
+Tune Build in `.koi/run/config.yml`:
+
+```yaml
+build:
+  max_iters: 3
+  judge: true
+  guides: []          # extra feedforward references
+roles:
+  judge:
+    model: sonnet     # optional agent / effort too
+```
+
+CLI: `yokai --max-iters 3`.
+
+## Vocabulary
+
+| Term | One line |
+|------|----------|
+| **Loop** | implement → sense → feedback → correct → … |
+| **Iteration** | One coder turn + sensing; below a junji **phase** |
+| **Sensor** | One `.koi/sensors/*.sh` script; exit 0 means pass |
+| **Gate** | Aggregate of authoritative sensors, not one script |
+| **Judge** | Read-only review; blocking findings veto only |
+| **Guide** | Feedforward before the coder acts |
+| **Spec** | Opaque task body. For junji, the phase plan |
+| **FEEDBACK.md** | Append-only correction thread; yokai sole writer |
+| **Budget** | `max_iters` |
+| **Verdict** | `converged` or `not-converged` |
+
+## Four rules
+
+1. **Thin**: yokai edits no product files itself; coder and judge are agent turns.
+2. **Gate alone says yes**: only authoritative sensors grant convergence.
+3. **Judge only subtracts**: veto or explain; never approve past a red gate.
+4. **State on disk**: every iteration is memoryless except tree + spec + `FEEDBACK.md`.
+
+## Next
+
+- [Run](/docs/yokai/run): flags, halt conditions
+- [Recovery](/docs/yokai/recovery): when Build does not converge
+- [junji guide › next](/docs/junji/guide): human `next` protocol
+- [Sensors](/docs/sensors): authoring `.koi/sensors/*.sh`

@@ -40,9 +40,9 @@ const STAGES = [
   {
     id: "run",
     n: "04",
-    title: "Run tengu",
+    title: "Run Plan → Build → Seal",
     command: "Plan → Build → Seal",
-    body: "Every phase runs tengu: Plan writes the phase plan, Build self-corrects against the gate, Seal compacts and commits. Tengu's verdict informs yokai; it never replaces the driver contract.",
+    body: "Every phase: Plan writes the phase plan, Build self-corrects against the gate, Seal compacts and commits. The Build verdict informs yokai; it never replaces the driver contract.",
     state: "fresh ACP session",
     result: "agent returned",
     kind: "accent",
@@ -71,7 +71,7 @@ const STAGES = [
     id: "recover",
     n: "07",
     title: "Recover or loop",
-    command: "amabie · then reclassify",
+    command: "repair or triage · then reclassify",
     body: "A final repair or triage pass can fix bookkeeping or diagnose non-convergence. yokai re-runs the same contract, then loops or halts.",
     state: "same proof bar",
     result: "next phase",
@@ -94,8 +94,8 @@ const HALTS = [
     <p class="kicker">thin by design</p>
     <h2 class="sec-h" id="thin-h">The supervisor owns control, not intelligence.</h2>
     <p class="sec-p">
-      The coding agent reasons. The junji folder remembers. Harnesses implement and judge.
-      yokai does the narrow work that must stay deterministic: <strong>pick, run, verify,
+      The coding agent reasons. The junji folder remembers. yokai orchestrates Plan → Build → Seal
+      and recovery. It does the narrow work that must stay deterministic: <strong>pick, run, verify,
       classify, repeat.</strong>
     </p>
   </div>
@@ -115,7 +115,7 @@ const HALTS = [
   <p class="kicker">the post-phase invariant</p>
   <h2 class="sec-h" id="contract-h">Four facts. One verdict.</h2>
   <p class="sec-p">
-    A harness can say it finished. yokai still measures the repository. Every green run leaves
+    A Build loop can say it finished. yokai still measures the repository. Every green run leaves
     independent evidence that survives the session that produced it.
   </p>
   <ol class="contract-grid" aria-label="yokai contract checks">
@@ -218,7 +218,7 @@ const HALTS = [
   <p class="kicker">one last look</p>
   <h2 class="sec-h" id="recovery-h">Recovery cannot lower the bar.</h2>
   <p class="sec-p">
-    Amabie receives a bounded opportunity, then yokai reclassifies the repository with the same
+    Recovery receives a bounded opportunity, then yokai reclassifies the repository with the same
     contract facts.
   </p>
   <div class="recovery-flow">
@@ -230,7 +230,7 @@ const HALTS = [
     <span class="recovery-flow__arrow mono" aria-hidden="true">→</span>
     <article class="pixel-frame dither-surface dither-card">
       <span class="badge" data-k="amber">triage</span>
-      <h3>tengu did not converge.</h3>
+      <h3>Build did not converge.</h3>
       <p>Diagnose the durable evidence and leave a precise handoff when correction is exhausted.</p>
     </article>
   </div>
@@ -246,8 +246,8 @@ const HALTS = [
     <div><b class="pixel">deliverable</b><span>the repository being proven</span></div>
   </div>
   <p class="flow-handoff">
-    Every phase runs Plan → Build → Seal through tengu.
-    <a href="/tengu">See how tengu judges →</a>
+    Every phase runs Plan → Build → Seal.
+    <a href="/docs/yokai/build">How the Build loop judges →</a>
   </p>
 </section>
 

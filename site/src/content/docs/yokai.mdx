@@ -7,13 +7,13 @@ kind: hub
 order: 10
 ---
 
-yokai is the fail-fast driver. It is a Rust supervisor that reads the junji working folder (`.koi/run/`), runs phases one at a time through a coding agent, verifies each against an objective gate, and shows the run in a terminal UI. It does not plan work. That is [junji](/docs/junji/guide). It does not own turn prompts. [tengu](/docs/harnesses/tengu) and [amabie](/docs/harnesses/amabie) do.
+yokai is the fail-fast driver. It is a Rust supervisor that reads the junji working folder (`.koi/run/`), runs phases one at a time through a coding agent, verifies each against an objective gate, and shows the run in a terminal UI. It does not plan work. That is [junji](/docs/junji/guide). Turn prompts for Plan, Build, Seal, and recovery live with the driver. See [Build](/docs/yokai/build).
 
 koi is the setup CLI (`setup`, `init`, `doctor`). yokai is the runner. Install both with `./install.sh` from the koi checkout.
 
 ## What it does
 
-Every phase runs tengu as Plan → Build → Seal. After each phase the driver checks the contract on disk: the phase is marked `✅`, there is a new commit, the gate is green, and the tree is clean. It never trusts the agent's self-report. The driver halts fail-fast for a red gate, stall, gated phase under `--guarded`, cost ceiling, or completion.
+Every phase runs Plan → Build → Seal. After each phase the driver checks the contract on disk: the phase is marked `✅`, there is a new commit, the gate is green, and the tree is clean. It never trusts the agent's self-report. The driver halts fail-fast for a red gate, stall, gated phase under `--guarded`, cost ceiling, or completion.
 
 Durable infrastructure lives in project home `.koi/` (`sensors/`, `sandbox.yml`). Volatile junji and driver state lives in working folder `.koi/run/` (`WORKLOG.md`, `config.yml`, `ledger.jsonl`, …). `consolidate` removes only `run/`.
 
@@ -68,9 +68,9 @@ yokai                        # or yokai --once for a single phase
 | Flags, sandboxes, permissions, ledger | [Run](/docs/yokai/run) |
 | Cockpit keys, themes, views | [TUI](/docs/yokai/tui) |
 | Repair + triage | [Recovery](/docs/yokai/recovery) |
+| Build loop, judge, `FEEDBACK.md` | [Build](/docs/yokai/build) |
 | Greenfield Node / Rust, brownfield | [how-tos](/docs/yokai/how-to/greenfield-node) |
 | Symptom → fix | [Troubleshooting](/docs/yokai/troubleshooting) |
 | Method verbs | [junji guide](/docs/junji/guide) |
 | Gate scripts | [sensors](/docs/sensors) |
 | VM isolation | [sandbox](/docs/sandbox/overview) |
-| tengu / amabie internals | [harnesses](/docs/harnesses/overview) |

@@ -24,7 +24,7 @@ pub const SENSORS_DIR_NAME: &str = "sensors";
 pub struct SensorScript {
     /// Absolute or project-relative path to the `.sh` file.
     pub path: PathBuf,
-    /// Filename stem — tengu/TUI sensor name (e.g. `npm-test` from `npm-test.sh`).
+    /// Filename stem — sensor name in the TUI (e.g. `npm-test` from `npm-test.sh`).
     pub name: String,
 }
 

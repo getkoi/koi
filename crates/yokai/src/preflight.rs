@@ -148,6 +148,17 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         ));
     }
 
+    let leftover = crate::config::leftover_tengu_yml(&cfg.working_folder);
+    if leftover.is_file() {
+        checks.push(Check::warn(
+            "tengu.yml",
+            format!(
+                "{} is ignored; fold max_iters/judge/guides into config.yml `build:` and delete the file",
+                leftover.display()
+            ),
+        ));
+    }
+
     let worklog = cfg.worklog_path();
     if worklog.is_file() {
         match crate::worklog::parse(&worklog) {

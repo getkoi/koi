@@ -30,13 +30,13 @@ Start with `koi doctor` (add `--probe`) from repo root. The working folder is `.
 | `made no progress in 2 runs` | stall: phase too big/ambiguous | `/junji refine`; split phase |
 | halt at 🔒 | `--guarded` | review phase; relaunch bare `yokai` |
 
-## tengu and feedback
+## Build and feedback
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| halt before Seal, `FEEDBACK.md` present | tengu Build did not converge | read `.koi/run/FEEDBACK.md`; tune `tengu.yml`; optional [triage](/docs/yokai/recovery) |
+| halt before Seal, `FEEDBACK.md` present | Build did not converge | read `.koi/run/FEEDBACK.md`; tune `config.yml` `build:`; optional [triage](/docs/yokai/recovery) |
 | `triage halted …` | triage declined or exhausted | read `.koi/run/RECOVERY.md`; fix plan or gate |
-| judge blocking | advisory finding + gate context | fix findings; see [tengu](/docs/harnesses/tengu) |
+| judge blocking | advisory finding + gate context | fix findings; see [Build](/docs/yokai/build) |
 | judge never runs on red tests | intentional: the judge skips when authoritative sensors are red | fix sensors first; judge runs only on a green gate |
 
 ## Looks stuck / high CPU / timeouts

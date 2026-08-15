@@ -56,14 +56,14 @@ Headless runs deny anything that would need an interactive prompt. `--policy-fil
 
 Set once in `config.yml`; flags override for one run.
 
-### Tengu budget
+### Build budget
 
 ```bash
-yokai --tengu-max-iters 3
+yokai --max-iters 3
 ```
 
-Overrides `.koi/run/tengu.yml`. Each phase runs Plan → Build → Seal via
-[tengu](/docs/harnesses/tengu). Non-convergence halts before Seal and leaves
+Overrides `.koi/run/config.yml` `build.max_iters`. Each phase runs Plan → Build → Seal (see
+[Build](/docs/yokai/build)). Non-convergence halts before Seal and leaves
 `.koi/run/FEEDBACK.md` for you (or [triage](/docs/yokai/recovery)).
 
 ### Run-wide cost ceiling

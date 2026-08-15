@@ -151,7 +151,7 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 7 commit     one conventional commit; honor standing overrides (e.g. never push)
 ```
 
-Invoke: `/junji next` or "do the next task". The **yokai driver** splits this into tengu Plan → Build → Seal. See [Harnesses overview](/docs/harnesses/overview).
+Invoke: `/junji next` or "do the next task". The **yokai driver** splits this into Plan → Build → Seal. See [Build](/docs/yokai/build).
 
 **Verification:** Phase `✅`, gate green, one new commit, clean tree (driver contract).
 
@@ -200,7 +200,7 @@ When sensors and phases are reliable, **yokai** loops without a human:
 ```
 spawn agent → one phase → contract on disk?
   ✅ + commit + green gate + clean tree → next ⬜ or done
-  else → halt (or amabie recovery once — see [amabie](/docs/harnesses/amabie))
+  else → halt (or recovery once — see [recovery](/docs/yokai/recovery))
 ```
 
 The driver carries no engineering smarts. The gate does QA. Wire a strong, stable verification bar in `plan`. That is the decision with the most leverage.

@@ -154,8 +154,8 @@ pub struct RunConfig {
     pub run_once: bool,
     /// How much the agent may do without a human.
     pub permission: PermissionMode,
-    /// Tengu Plan → Build → Seal tuning (always loaded from `tengu.yml`).
-    pub tengu: TenguConfig,
+    /// Build loop tuning (`build:` in config.yml): max_iters, judge, guides.
+    pub build: BuildConfig,
     /// Recovery settings (ADR-0010) — the intelligent last look before a halt
     /// becomes final. Always present (resolved from defaults): `repair` ships on,
     /// `triage` is opt-in.
@@ -313,12 +313,11 @@ pub enum ThemeHour {
     Hiru,
 }
 
-/// Configuration for the tengu implementation path (Plan → Build → Seal). The
-/// driver-facing subset of tengu's options (ADR-0007); the sensor (the gate) and
-/// the judge's advisory-only authority are junji's contract, not configurable here.
+/// Build loop knobs (Plan → Build → Seal). The gate and the judge's advisory-only
+/// authority are junji's contract, not configurable here.
 #[derive(Debug, Clone)]
-pub struct TenguConfig {
-    /// Max tengu correction iterations for the Build act.
+pub struct BuildConfig {
+    /// Max coder iterations for the Build act.
     pub max_iters: u32,
     /// Run the advisory review judge each iteration.
     pub judge: bool,
@@ -330,9 +329,9 @@ pub struct TenguConfig {
 
 /// Resolved recovery settings (ADR-0010 / ADR-0022). `repair` restores a clean tree
 /// under a green gate (on by default); `triage` adjudicates one more
-/// bounded tengu run on non-convergence (opt-in, P5). `model` is an opaque
+/// bounded Build run on non-convergence (opt-in, P5). `model` is an opaque
 /// passthrough — `None` ⇒ the recovery turn reuses the phase `model` (the driver
-/// never names or ranks models), mirroring [`TenguConfig::judge_model`].
+/// never names or ranks models), mirroring [`BuildConfig::judge_model`].
 /// `max_grants` is the structural count cap.
 #[derive(Debug, Clone)]
 pub struct RecoveryConfig {
@@ -405,7 +404,7 @@ impl RunConfig {
         self.working_folder.join("RECOVERY.md")
     }
 
-    /// The tengu feedback thread, in the working folder (`tengu` is its sole
+    /// The Build feedback thread, in the working folder (yokai is its sole
     /// writer). Triage points its read-only adjudication turn at this path (ADR-0010).
     pub fn feedback_path(&self) -> PathBuf {
         self.working_folder.join("FEEDBACK.md")
@@ -543,6 +542,8 @@ pub struct ProjectConfig {
     pub sensor_timeout_secs: Option<u64>,
     pub permission: Option<PermissionChoice>,
     pub recovery: Option<RecoveryFileConfig>,
+    /// Build loop knobs (`max_iters`, `judge`, `guides`).
+    pub build: Option<BuildFileConfig>,
     /// Per-role agent/model/effort overrides (ADR-0038).
     pub roles: Option<RolesFileConfig>,
 }
@@ -563,8 +564,7 @@ pub struct SandboxFileConfig {
 }
 
 /// The `recovery:` block in `config.yml` (ADR-0010) — every field optional, falling
-/// back through [`resolve`] to [`RecoveryConfig::default`]. Recovery lives in
-/// `config.yml`, never `tengu.yml`.
+/// back through [`resolve`] to [`RecoveryConfig::default`].
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryFileConfig {
@@ -574,11 +574,11 @@ pub struct RecoveryFileConfig {
     pub max_grants: Option<u32>,
 }
 
-/// `.koi/tengu.yml` — the safe tengu tuning surface (ADR-0007). The sensor (the
-/// gate) and the judge's advisory-only authority are junji's contract, not here.
+/// The `build:` block in `config.yml`. The gate and the judge's advisory-only
+/// authority are junji's contract, not here.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TenguFileConfig {
+pub struct BuildFileConfig {
     pub max_iters: Option<u32>,
     pub judge: Option<bool>,
     pub judge_model: Option<String>,
@@ -589,7 +589,9 @@ pub fn project_config_path(working_folder: &Path) -> PathBuf {
     working_folder.join("config.yml")
 }
 
-pub fn tengu_config_path(working_folder: &Path) -> PathBuf {
+/// Leftover path from before `build:` lived in config.yml. Doctor warns; yokai
+/// does not read this file.
+pub fn leftover_tengu_yml(working_folder: &Path) -> PathBuf {
     working_folder.join("tengu.yml")
 }
 
@@ -603,15 +605,6 @@ pub fn load_project(working_folder: &Path) -> Result<ProjectConfig> {
     match std::fs::read_to_string(&path) {
         Ok(s) => serde_yaml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
         Err(_) => Ok(ProjectConfig::default()),
-    }
-}
-
-/// Read `tengu.yml` if present; a missing file is the empty config (all defaults).
-pub fn load_tengu(working_folder: &Path) -> Result<TenguFileConfig> {
-    let path = tengu_config_path(working_folder);
-    match std::fs::read_to_string(&path) {
-        Ok(s) => serde_yaml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
-        Err(_) => Ok(TenguFileConfig::default()),
     }
 }
 
@@ -634,7 +627,7 @@ pub struct Overrides {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub permission: Option<PermissionMode>,
-    pub tengu_max_iters: Option<u32>,
+    pub max_iters: Option<u32>,
     pub allow_gated: bool,
     pub run_once: bool,
     /// Run-wide cost / token ceilings (`--max-cost` / `--max-tokens`). Per-run
@@ -645,17 +638,17 @@ pub struct Overrides {
     pub theme: Option<ThemeHour>,
 }
 
-/// Build a [`RunConfig`] by merging CLI overrides over `config.yml`/`tengu.yml`/
-/// `sandbox.yml` over built-in defaults. Every phase runs tengu (ADR-0031).
+/// Build a [`RunConfig`] by merging CLI overrides over `config.yml` /
+/// `sandbox.yml` over built-in defaults.
 pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let proj = load_project(&cli.working_folder)?;
     let home = project_home_of(&cli.working_folder);
-    let af = load_tengu(&cli.working_folder)?;
-    let tengu = TenguConfig {
-        max_iters: cli.tengu_max_iters.or(af.max_iters).unwrap_or(3),
-        judge: af.judge.unwrap_or(true),
-        judge_model: af.judge_model,
-        guides: af.guides.unwrap_or_default(),
+    let bf = proj.build.unwrap_or_default();
+    let build = BuildConfig {
+        max_iters: cli.max_iters.or(bf.max_iters).unwrap_or(3),
+        judge: bf.judge.unwrap_or(true),
+        judge_model: bf.judge_model,
+        guides: bf.guides.unwrap_or_default(),
     };
     // Recovery (ADR-0010): each field from the file over the rollout defaults.
     let rf = proj.recovery.unwrap_or_default();
@@ -687,7 +680,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         &model,
         &effort,
         proj.roles.as_ref(),
-        tengu.judge_model.as_deref(),
+        build.judge_model.as_deref(),
         recovery.model.as_deref(),
     );
     Ok(RunConfig {
@@ -705,7 +698,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
             .permission
             .or(proj.permission.map(Into::into))
             .unwrap_or_default(),
-        tengu,
+        build,
         recovery,
         roles,
         // Per-run launch choices (ADR-0010): straight from the flags, no file
@@ -730,7 +723,7 @@ mod tests {
             model: None,
             effort: None,
             permission: None,
-            tengu_max_iters: None,
+            max_iters: None,
             allow_gated: false,
             run_once: false,
             max_cost: None,
@@ -740,13 +733,13 @@ mod tests {
     }
 
     #[test]
-    fn resolve_always_loads_tengu_without_config() {
+    fn resolve_always_loads_build_without_config() {
         let dir = tempfile::tempdir().unwrap();
 
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
 
-        assert_eq!(cfg.tengu.max_iters, 3);
-        assert!(cfg.tengu.judge);
+        assert_eq!(cfg.build.max_iters, 3);
+        assert!(cfg.build.judge);
     }
 
     #[test]
@@ -953,10 +946,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("config.yml"),
-            "agent: claude\nmodel: opus\nrecovery:\n  model: triage-opus\n",
+            "agent: claude\nmodel: opus\nrecovery:\n  model: triage-opus\nbuild:\n  judge_model: sonnet\n",
         )
         .unwrap();
-        std::fs::write(dir.path().join("tengu.yml"), "judge_model: sonnet\n").unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert_eq!(cfg.role(RoleKind::Judge).model.as_deref(), Some("sonnet"));
         assert_eq!(
@@ -970,10 +962,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("config.yml"),
-            "agent: claude\nmodel: opus\nrecovery:\n  model: legacy-triage\nroles:\n  judge:\n    model: role-judge\n  triage:\n    model: role-triage\n",
+            "agent: claude\nmodel: opus\nrecovery:\n  model: legacy-triage\nroles:\n  judge:\n    model: role-judge\n  triage:\n    model: role-triage\nbuild:\n  judge_model: legacy-judge\n",
         )
         .unwrap();
-        std::fs::write(dir.path().join("tengu.yml"), "judge_model: legacy-judge\n").unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert_eq!(
             cfg.role(RoleKind::Judge).model.as_deref(),

@@ -112,9 +112,9 @@ After image changes, recreate the named sandbox before `yokai`. Details: [Sandbo
 | Concern | Owner |
 |---------|--------|
 | Unattended phase loop | **yokai** CLI — [Run](/docs/yokai/run) |
-| Plan → Build → Seal | **tengu** — [Harnesses/tengu](/docs/harnesses/tengu) |
-| Recovery turns | **amabie** — [Harnesses/amabie](/docs/harnesses/amabie) |
-| `config.yml`, `tengu.yml`, ledger | **koi init** + driver — [Setup](/docs/yokai/setup) |
+| Plan → Build → Seal | **yokai** — [Build](/docs/yokai/build) |
+| Recovery turns | **yokai** — [Recovery](/docs/yokai/recovery) |
+| `config.yml`, ledger | **koi init** + driver — [Setup](/docs/yokai/setup) |
 | `sandbox.yml`, sensors folder scaffold | **koi setup** — [Setup](/docs/yokai/setup) |
 
 ---
@@ -128,11 +128,10 @@ After image changes, recreate the named sandbox before `yokai`. Details: [Sandbo
   sandbox.yml               koi setup
   Dockerfile.sandbox        koi setup (scaffold) · yokai skill · human
   run/
-    config.yml              koi init (driver-owned)
-    tengu.yml               koi init / human (driver-owned)
+    config.yml              koi init (driver-owned; includes build:)
     PLAN, CONTEXT, …        junji verbs
-    FEEDBACK.md             tengu (Build only; deleted before Seal)
-    RECOVERY.md             yokai driver (append-only; amabie supplies note content)
+    FEEDBACK.md             yokai (Build only; deleted before Seal)
+    RECOVERY.md             yokai driver (append-only)
     ledger.jsonl            yokai driver
 ```
 

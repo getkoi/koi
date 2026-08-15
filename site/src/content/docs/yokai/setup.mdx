@@ -21,7 +21,7 @@ Put `koi` and `yokai` on PATH, set up the durable project home, configure the dr
 
 - `koi` and `yokai` callable from PATH
 - `.koi/sensors/` (README pointer) and `.koi/sandbox.yml` written by `koi setup` (once per repo)
-- `.koi/run/config.yml` and `.koi/run/tengu.yml` written by `koi init` (per effort)
+- `.koi/run/config.yml` written by `koi init` (per effort)
 - `.koi/run/` markdown skeleton from `/junji begin` (not from `init`)
 - `koi doctor --probe` ends with `✓ ready` and a successful auth probe
 - `.koi/sensors/` contains at least one `*.sh`; doctor only warns when empty, but the supervisor fails closed before the first phase turn
@@ -35,12 +35,6 @@ Put `koi` and `yokai` on PATH, set up the durable project home, configure the dr
 ```
 
 Release-builds `koi` and `yokai` into `~/.cargo/bin`. Re-run to upgrade; `cargo uninstall koi && cargo uninstall yokai` removes them.
-
-`tengu` is **not** in `install.sh`. Install it separately when needed outside yokai:
-
-```bash
-cargo install --path crates/tengu
-```
 
 **Develop without installing** (from the koi repo root):
 
@@ -103,8 +97,7 @@ koi init
 
 Interactive wizard (TTY): step strip with defaults pre-filled. Writes the volatile working folder only:
 
-- `.koi/run/config.yml`: agent, model, effort, permission, recovery, optional `roles:`
-- `.koi/run/tengu.yml`: `max_iters`, `judge`, …
+- `.koi/run/config.yml`: agent, model, effort, permission, recovery, `build:`, optional `roles:`
 - `.koi/run/CONTEXT.md` stub (skipped if you already filled CONTEXT)
 
 The default path is one agent + one model. An **Advanced: per-role overrides** step (opt-in) walks plan / coder / judge / seal / triage. It does **not** write `WORKLOG.md` or phase plans. Use `/junji begin` for that. It also does **not** touch `.koi/sandbox.yml` or `Dockerfile.sandbox`; those belong to `koi setup`. If the project home is not set up, `init` prints a hint to run `koi setup`.
@@ -116,7 +109,7 @@ koi init --yes
 koi init --agent cursor --model opus
 ```
 
-Flags: `--working-folder`, `--repo`, `--agent`, `--model`, `--effort`, `--permission approve-all|approve-reads|deny-all`, `--tengu-max-iters`.
+Flags: `--working-folder`, `--repo`, `--agent`, `--model`, `--effort`, `--permission approve-all|approve-reads|deny-all`, `--max-iters`.
 
 Re-running on an existing project **reconfigures** from current `config.yml`. It does not wipe skill markdown or a live worklog.
 

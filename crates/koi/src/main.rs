@@ -120,9 +120,9 @@ struct InitArgs {
     /// Pre-set the permission posture instead of asking.
     #[arg(long, value_enum)]
     permission: Option<PermissionArg>,
-    /// Pre-set tengu's max iterations.
+    /// Pre-set Build max iterations.
     #[arg(long)]
-    tengu_max_iters: Option<u32>,
+    max_iters: Option<u32>,
 }
 
 #[derive(Args, Debug)]
@@ -185,7 +185,7 @@ async fn main() -> Result<()> {
                 model: a.model,
                 effort: a.effort,
                 permission: a.permission.map(Into::into),
-                tengu_max_iters: a.tengu_max_iters,
+                max_iters: a.max_iters,
             };
             init::run(opts).await
         }
@@ -197,7 +197,7 @@ async fn main() -> Result<()> {
                 model: None,
                 effort: None,
                 permission: Some(PermissionMode::ApproveAll),
-                tengu_max_iters: None,
+                max_iters: None,
                 allow_gated: true,
                 run_once: false,
                 max_cost: None,

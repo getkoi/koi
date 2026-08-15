@@ -14,7 +14,6 @@ const docs = defineCollection({
       "yokai",
       "sensors",
       "sandbox",
-      "harnesses",
       "reference",
     ]),
     kind: z.enum(["hub", "how-to", "concept", "reference"]),

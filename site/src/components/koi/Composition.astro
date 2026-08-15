@@ -10,30 +10,22 @@ const NODES = [
   {
     id: "yokai",
     title: "yokai",
-    role: "thin driver · supervisor",
-    body: "Picks the pending phase, runs tengu, gathers facts from disk and git, classifies Advanced / Retry / Halt. Edits no product code — drives, verifies, shows the run.",
+    role: "thin driver · Plan → Build → Seal",
+    body: "Picks the pending phase, runs Plan then the Build loop then Seal, gathers facts from disk and git, classifies Advanced / Retry / Halt. Edits no product code: drives, verifies, shows the run.",
     kind: "neutral",
-  },
-  {
-    id: "tengu",
-    title: "tengu",
-    role: "Plan → Build loop → Seal",
-    body: "Plan and Seal are one fresh agent turn each; Build loops coding turns against sensors and feedback. Tengu orchestrates the acts and returns a verdict. Yokai still checks the project contract.",
-    kind: "accent",
   },
   {
     id: "agent",
     title: "coding agent",
     role: "implements · reasons",
-    body: "Claude, Cursor, OpenCode — whatever speaks ACP. Implementation intelligence lives here and in the contract folder. yokai and tengu stay thin around it; an optional read-only judge can veto convergence.",
-    kind: "neutral",
+    body: "Claude, Cursor, OpenCode: whatever speaks ACP. Implementation intelligence lives here and in the contract folder. yokai stays thin around it; an optional read-only judge can veto convergence.",
+    kind: "accent",
   },
 ] as const;
 
 const LINKS = [
   { from: "junji", to: "yokai", label: "WORKLOG + sensors" },
-  { from: "yokai", to: "tengu", label: "one phase" },
-  { from: "tengu", to: "agent", label: "Build loop" },
+  { from: "yokai", to: "agent", label: "Build loop" },
   { from: "agent", to: "yokai", label: "facts on disk" },
 ] as const;
 ---
@@ -49,8 +41,8 @@ const LINKS = [
       <p class="kicker">how the pieces compose</p>
       <h2 class="sec-h" id="composition-h">The agent implements. yokai drives and verifies.</h2>
       <p class="sec-p">
-        Scroll the assembly: junji fills the folder, yokai supervises each phase through tengu, the
-        external agent does the reasoning — and every green run leaves proof in git and
+        Scroll the assembly: junji fills the folder, yokai supervises each phase, the
+        external agent does the reasoning, and every green run leaves proof in git and
         <code>.koi/sensors/</code>, not in chat prose.
       </p>
     </div>
@@ -74,9 +66,7 @@ const LINKS = [
                   ? "M 120 180 L 280 180"
                   : index === 1
                     ? "M 360 180 L 520 180"
-                    : index === 2
-                      ? "M 580 210 L 580 300 L 60 300 L 60 230"
-                      : "M 60 150 L 60 60 L 580 60 L 580 150"
+                    : "M 580 210 L 580 300 L 60 300 L 60 230"
               }
               fill="none"
               stroke="currentColor"

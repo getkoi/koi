@@ -73,9 +73,9 @@ struct Cli {
     #[arg(long, value_enum)]
     permission: Option<PermissionArg>,
 
-    /// Max tengu correction iterations. Overrides tengu.yml.
+    /// Max Build correction iterations. Overrides config.yml `build.max_iters`.
     #[arg(long)]
-    tengu_max_iters: Option<u32>,
+    max_iters: Option<u32>,
 
     /// Cockpit hour: yoru / yoi / asa / hiru. Overrides `YOKAI_THEME` and
     /// terminal auto-detect (ADR-0023).
@@ -138,7 +138,7 @@ async fn main() -> Result<()> {
         model: a.model.clone(),
         effort: a.effort.clone(),
         permission: a.permission.map(Into::into),
-        tengu_max_iters: a.tengu_max_iters,
+        max_iters: a.max_iters,
         // Bare `yokai` allows gated phases; `--guarded` restores the old halt.
         allow_gated: !a.guarded,
         run_once: a.once,
