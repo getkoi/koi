@@ -1,8 +1,7 @@
 # How we work on <project>
 
-This file lets a fresh context window act correctly on a single instruction: **"do the next task."**
-It is **stable** — copied verbatim by `begin` and not edited per phase. Project-specific facts live in
-`.koi/run/CONTEXT.md`; the living position (and the current `Next action`) lives in `.koi/run/WORKLOG.md`.
+**How-to — the recipe for "do the next task."** Stable: copied verbatim by `begin`, never edited per
+phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in `.koi/run/WORKLOG.md`.
 
 > The filesystem is the durable memory. The context window is a disposable cache.
 > Write every decision, plan, and learning to `.koi/run/` *before* the window ends.
@@ -23,8 +22,9 @@ below); from then on every "do the next task" runs `next`.
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice. The
    bar: faithful to current behavior AND idiomatic, clean, lint-passing.
 3. **Write the phase plan.** Create `.koi/run/phases/phase-NN-<slug>.md` from the phase-plan template. Fill
-   the **Explicitly out** list — it is what prevents scope creep. If the phase ships UI and `DESIGN.md`
-   exists, cite it under constraints. Never write under repo-root `phases/`.
+   the **Explicitly out** list — it is what prevents scope creep. **Approach** is a numbered recipe.
+   If the phase ships UI and `DESIGN.md` exists, cite it under constraints. Never write under repo-root
+   `phases/`.
 4. **Implement.** On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped strictly to
    this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Do not start the next
    phase. Record adjacent ideas as follow-ups, don't act on them.
@@ -58,6 +58,16 @@ below); from then on every "do the next task" runs `next`.
 - Report what the gate actually says. If a metric is misleading, frame it honestly rather than shipping a
   flattering-but-wrong number.
 
+## Report
+
+When a human is reading (chat or TUI). Unattended: still no bloat in chat; Outcome + carry-forward on
+disk stay self-contained.
+
+1. First line: `Phase N of M — <title>`. Then `Next action: /junji next` (or `/junji consolidate`).
+2. The win or the ask, in one concrete line (gate green/red; what now works).
+3. If gated or halted: cause + what the human must do.
+4. No preamble, no recap of the seven steps, no "let me know".
+
 ## Definition of done (per phase)
 
 The phase's Acceptance checklist is all checked AND every command in
@@ -72,5 +82,5 @@ Every phase is `✅`, the full corpus passes the verification bar, and `consolid
 ## Phase-plan template
 
 See `.koi/run/phases/` — each plan follows `phase-plan.template.md`: Outcome · Goal & scope (in /
-**Explicitly out**) · Port from · Approach · Risks & mitigations · Tests & parity gate · Acceptance
-checklist.
+**Explicitly out**) · Port from · Approach (numbered) · Risks & mitigations · Tests & parity gate ·
+Acceptance checklist.

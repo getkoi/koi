@@ -1,8 +1,8 @@
 # <project> — context
 
-**Stable.** Skeleton laid by `begin`; filled by `plan`, which promotes the load-bearing facts up from
-`PLAN.md`. Edited later only when a *locked decision* genuinely changes (rare; record the change under
-"Standing overrides"). A fresh execution window reads this first to absorb the whole frame.
+**Reference — binding facts a fresh window obeys.** Skeleton laid by `begin`; filled by `plan`. Edited
+later only when a locked decision genuinely changes (record the change under Standing overrides). No
+rationale here — that lives in `PLAN.md`.
 
 ## What this is
 
@@ -29,11 +29,11 @@ _Avoid_: <aliases>
 
 ## Locked decisions
 
-The settled choices from grilling, in **binding fact-form** — each a decision later phases must not
-relitigate. Their rationale lives in `PLAN.md › Key decisions`; CONTEXT wins for execution, PLAN for the why.
+The settled choices from grilling, **fact-only** — the decision, not why. Rationale lives in
+`PLAN.md › Key decisions`. Later phases must not relitigate these.
 
-- **<Area, e.g. Architecture>:** <the decision, stated as a fact> — <why this and not the obvious alternative>.
-- **<Dependencies / tooling>:** <pinned crates/libraries/versions; anything explicitly NOT used and why>.
+- **<Area, e.g. Architecture>:** <the decision, stated as a fact>.
+- **<Dependencies / tooling>:** <pinned crates/libraries/versions; anything explicitly NOT used>.
 - **<Scope boundary>:** <what stays out of scope / stays in the old system forever>.
 - **<Integration boundary>:** <how the new thing plugs in; what the boundary contract is>.
 

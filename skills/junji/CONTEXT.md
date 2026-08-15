@@ -99,29 +99,30 @@ The input to `plan` — the RFC / ADR / PRD / rough idea the user points at, whi
 _Avoid_: brief, requirements, ticket
 
 **PLAN.md**:
-The strategy document: problem, chosen approach, reasoning, key decisions *with rationale*, success
-criteria. Written for a human; the north-star. `CONTEXT.md` wins for execution, PLAN wins for rationale.
+The **explanation** document: problem, chosen approach, reasoning, key decisions *with rationale*, success
+criteria. Written for a human. `CONTEXT.md` wins for execution, PLAN wins for rationale. Not a how-to.
 Visual / experiential system for human-facing surfaces lives in **DESIGN.md**, not here.
-_Avoid_: spec, visual system, roadmap
+_Avoid_: spec, visual system, roadmap, how-to
 
 **DESIGN.md** (of a managed project run):
-The binding visual / experiential contract for this run's human-facing surfaces, written by the `design`
-verb. Cites and inherits a project/root design doc when one exists; records this-run deltas only. Never
-overwrites the project design doc. `CONTEXT.md › Design contract` points here. Optional until first
-`design` use; removed with `.koi/run/` on `consolidate`.
+The binding visual / experiential **reference** for this run's human-facing surfaces, written by the
+`design` verb. Tokens and checkable rules, not an essay. Cites and inherits a project/root design doc
+when one exists; records this-run deltas only. Never overwrites the project design doc.
+`CONTEXT.md › Design contract` points here. Optional until first `design` use; removed with `.koi/run/`
+on `consolidate`.
 _Avoid_: project DESIGN.md (durable product doc), design note, mockup
 
 **Design note** (`.koi/run/designs/NN-<slug>.md`):
-A reference-capture file written during the `design` verb's research stage — one note per reference (or
-project design doc). Input to analyse/consolidate; not the binding contract.
+A **reference** capture written during the `design` verb's research stage — one note per reference (or
+project design doc). Cited findings only; not the binding contract.
 _Avoid_: DESIGN.md, research note
 
 **CONTEXT.md** (of a managed project):
-The stable execution contract inside a managed project's working folder — orientation, locked decisions
-(fact-form), optional Design contract, verification bar, file map, deliverable spec model, standing
+The stable **reference** inside a managed project's working folder — orientation, locked decisions
+(**fact-only**), optional Design contract, verification bar, file map, deliverable spec model, standing
 overrides. A `next` window reads this and never needs `PLAN.md`. Not this repo's own root `CONTEXT.md`.
 Verification-bar prose mirrors the durable `.koi/sensors/*.sh` scripts when any already exist.
-_Avoid_: spec, plan, config
+_Avoid_: spec, plan, config, explanation
 
 **Design contract** (CONTEXT section):
 The CONTEXT pointer filled by `design`: path to `.koi/run/DESIGN.md` plus the rule that human-facing
@@ -129,12 +130,13 @@ surfaces in this run must obey it. Absent or "none" when design never ran.
 _Avoid_: DESIGN.md (the file), verification bar
 
 **HOW-WE-WORK.md**:
-The stable per-phase protocol a fresh window follows for "do the next task" — copied verbatim by `begin`
-and never edited afterward.
+The stable **how-to** a fresh window follows for "do the next task" — copied verbatim by `begin` and
+never edited afterward. Includes a **Report** subsection so `next` windows chat without reloading the
+skill.
 _Avoid_: readme, guide, process doc
 
 **Worklog** (`WORKLOG.md`):
-The one living file: the Next-action pointer, the ordered phase list with status markers, and
+The living **reference**: the Next-action pointer, the ordered phase list with status markers, and
 carry-forward decisions. Compacted by `next` every phase.
 _Avoid_: backlog, todo, log
 
@@ -145,9 +147,9 @@ source of truth for "what's next". Advances `begin → plan → refine → next 
 _Avoid_: cursor, current step, status
 
 **Research note** (`.koi/run/researches/NN-<slug>.md`):
-A cited primary-source findings file written by the `research` verb — one note per factual question.
-Optional context for `plan` and `grill`; created on first `research` use; removed with `.koi/run/` on
-`consolidate`.
+A **reference** findings file written by the `research` verb — one cited note per factual question.
+Claims only. Optional context for `plan` and `grill`; created on first `research` use; removed with
+`.koi/run/` on `consolidate`.
 _Avoid_: RESEARCH.md, investigation, phase research, design note
 
 **Sensor** (`.koi/sensors/*.sh`):
@@ -169,10 +171,10 @@ One coherent, independently-verifiable unit of work in the phase list — the un
 _Avoid_: task, step, ticket, milestone
 
 **Phase plan** (`.koi/run/phases/phase-NN-<slug>.md`):
-The per-phase contract `next` writes before implementing — goal & scope, an Explicitly-out list, approach,
-tests/gate, and an Outcome section added on completion. `phases/` under the working folder is an
-append-only build log.
-_Avoid_: task file, subplan, spec
+The per-phase **how-to contract** `next` writes before implementing — goal & scope, an Explicitly-out
+list, a numbered Approach, tests/gate, and an Outcome section added on completion. Not a tutorial.
+`phases/` under the working folder is an append-only build log.
+_Avoid_: task file, subplan, spec, tutorial
 
 **Phase research**:
 Step 2 of `next`: read the exact source files the phase plan names and study idioms for that slice. Not the
@@ -204,8 +206,8 @@ bespoke growing assertion script.
 _Avoid_: acceptance criteria, definition of done, tests, bespoke growing assertion script
 
 **Locked decision**:
-A settled choice from grilling, recorded terse in `CONTEXT.md › Locked decisions` (its rationale in
-`PLAN.md › Key decisions`). Binding on every later window; not to be relitigated.
+A settled choice from grilling, recorded **fact-only** in `CONTEXT.md › Locked decisions` (its rationale
+in `PLAN.md › Key decisions`). Binding on every later window; not to be relitigated.
 _Avoid_: assumption, note, ADR (a heavier, repo-level record)
 
 **Standing override**:
@@ -227,17 +229,31 @@ _Avoid_: output format, template, schema
 
 **Deliverable**:
 The final repo-native document `consolidate` writes into the repo's spec home (`specs/`, `docs/adr/`,
-`rfcs/`), named for what was delivered — never `SPECIFICATION.md`. Distinct from the working folder's
-`phases/` build log.
+`rfcs/`), named for what was delivered — never `SPECIFICATION.md`. Follows the host outline; narrative
+default is explanation + locked facts, not a changelog. Distinct from the working folder's `phases/`
+build log.
 _Avoid_: spec (overloaded — see below), output, artifact
+
+**Chat contract**:
+How a junji window chats with a human — lead with position + next action, number steps, show the win, no
+preamble. SSOT `references/chat.md`; always-on summary in `SKILL.md › Chat`; `next` windows follow
+`HOW-WE-WORK.md › Report`. Not a verb.
+_Avoid_: talk contract, tone guide, ADHD mode, style prompt
+
+**Document type**:
+The fixed purpose of a working-folder file: **explanation** (PLAN), **reference** (CONTEXT, WORKLOG,
+DESIGN, notes), **how-to** (HOW-WE-WORK, phase plan). Consolidate follows the host outline. SSOT
+`references/docs.md`. Junji does not generate tutorials. Types are method-fixed, not chosen per project.
+_Avoid_: template kind, genre, outline-approval
 
 **Grilling**:
 Junji's relentless frontier-round interview (`verbs/grill.md`) that sharpens the plan *and builds the
-domain model as it goes*, writing terms to `CONTEXT.md › Language` and facts to Locked decisions
-immediately. Each round asks every decision whose prerequisites are settled (numbered, with recommended
-answers), then waits; facts are explored (or researched into notes) rather than asked. The engine of
-`plan` step 3, the `grill` verb, and soft visual direction inside `design`. Maps work as a **design
-tree** (decision topology — not the `design` verb).
+domain model as it goes*, writing terms to `CONTEXT.md › Language` and fact-only locks to Locked
+decisions immediately. Each round's first line is the ask; it asks every decision whose prerequisites
+are settled (numbered, with recommended answers), then waits. If a round would exceed ~5 questions, ask
+**ADR-worthy** ones first (hard to reverse, surprising, real trade-off). Facts are explored (or
+researched into notes) rather than asked. The engine of `plan` step 3, the `grill` verb, and soft visual
+direction inside `design`. Maps work as a **design tree** (decision topology — not the `design` verb).
 _Avoid_: review, Q&A, interrogation, one-question-at-a-time, design (the verb)
 
 **Autonomous driver**:

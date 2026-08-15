@@ -1,8 +1,7 @@
 # <project> — plan
 
-**The strategy doc — the north-star a human reads.** Written by `plan`, sharpened by `grill`, decomposed
-into phases by `refine`. Holds the *why* and the *argument*; the binding execution facts are promoted into
-`CONTEXT.md` (which wins for execution — this file wins for rationale).
+**Explanation — why this approach.** Written for a human. Binding execution facts live in `CONTEXT.md`
+(CONTEXT wins for execution; this file wins for rationale). Not a how-to and not phase-by-phase.
 
 > The filesystem is the durable memory. The context window is a disposable cache.
 

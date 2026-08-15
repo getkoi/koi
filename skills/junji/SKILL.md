@@ -9,7 +9,7 @@ license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Junji execution
@@ -32,14 +32,14 @@ can spawn a fresh process per phase — see `references/autonomous-driver.md`.
   sandbox-setup.sh?        # optional repo hook (runs once per sandbox)
   run/                     # working folder — consolidate deletes ONLY this
     config.yml             # agent, model, effort, permission, recovery, build — NO sandbox block
-    CONTEXT.md             STABLE — orientation, locked decisions, verification bar, file map, overrides
-    PLAN.md                STRATEGY — problem, approach, reasoning, decisions+rationale, success criteria
-    DESIGN.md?             OPTIONAL — binding visual / experiential contract (design verb)
-    HOW-WE-WORK.md         STABLE — per-phase protocol a fresh window follows (copied verbatim by begin)
-    WORKLOG.md             LIVING — Next-action pointer + phase list + status + "Carry-forward decisions"
-    phases/                APPEND — one plan per phase (phase-00-*.md, …), gains Outcome on completion
-    researches/            OPTIONAL — cited primary-source notes from the research verb (NN-<slug>.md)
-    designs/               OPTIONAL — design notes from the design verb (NN-<slug>.md)
+    CONTEXT.md             STABLE — reference: orientation, locked facts, bar, file map, overrides
+    PLAN.md                STRATEGY — explanation: why, argument, decisions+rationale
+    DESIGN.md?             OPTIONAL — reference: binding visual / experiential contract
+    HOW-WE-WORK.md         STABLE — how-to: per-phase protocol (copied verbatim by begin)
+    WORKLOG.md             LIVING — reference: Next-action pointer + phase list + carry-forward
+    phases/                APPEND — how-to contract per phase (phase-00-*.md, …), Outcome on completion
+    researches/            OPTIONAL — reference notes from the research verb (NN-<slug>.md)
+    designs/               OPTIONAL — reference notes from the design verb (NN-<slug>.md)
     ledger.jsonl sessions.jsonl …   # driver audit (auto-created)
 ```
 
@@ -56,11 +56,10 @@ those. `.koi/sensors/*.sh` are **skill-authored** — `plan` scaffolds them once
 no `*.sh`; if scripts exist, `plan` mirrors them into `.koi/run/CONTEXT.md › Verification bar`
 (no silent overwrite).
 
-**PLAN.md vs CONTEXT.md.** PLAN is the *strategy* (why, for a human); CONTEXT is the *execution contract*
-(binding facts a fresh window obeys). A locked decision lives in both — rationale in PLAN, terse fact in
-CONTEXT. **CONTEXT wins for execution, PLAN wins for rationale.** A `next` window reads
-`.koi/run/CONTEXT.md`, never needs PLAN. When present, `.koi/run/DESIGN.md` is the binding visual /
-experiential contract for human-facing surfaces (CONTEXT › Design contract points at it).
+**PLAN vs CONTEXT.** PLAN is explanation (why). CONTEXT is reference (binding facts). Rationale in PLAN,
+fact-only lock in CONTEXT. **CONTEXT wins for execution, PLAN wins for rationale.** A `next` window
+reads `.koi/run/CONTEXT.md`, never needs PLAN. When present, `.koi/run/DESIGN.md` is the binding visual
+contract (CONTEXT › Design contract points at it). Writing rules: `references/docs.md`.
 
 Scaffolds live in this skill's `templates/` folder. Status vocabulary in `.koi/run/WORKLOG.md`:
 `⬜ pending · 🟡 in progress · ✅ done (compacted)`. A phase that must not auto-run is flagged `🔒 gated`.
@@ -68,6 +67,30 @@ Scaffolds live in this skill's `templates/` folder. Status vocabulary in `.koi/r
 Two senses of "compact":
 - **Context compaction** (`/compact`): keep ONE long human session alive. A fresh window per phase makes it unnecessary.
 - **Worklog compaction**: trim `.koi/run/WORKLOG.md` so finished phases collapse to one line — done by `next` every phase. **Always do this.**
+
+## Chat
+
+How you speak to a human. Full contract: `references/chat.md`. `next` windows that only have
+HOW-WE-WORK follow its **Report** subsection.
+
+- First line: position + next action (`Next action: /junji <verb>`; in `next` also `Phase N of M — title`).
+- Number multi-step work. Chat lists cap at 5; more → must-now vs later.
+- When something landed, one concrete win (what works, or the gate result).
+- Tangents last. Errors are cause + fix.
+- No preamble, recap, or closing pleasantries. Time estimates only when a human is waiting — never on phases.
+- Grill: whole frontier, numbered, recommended answers. If a round would exceed ~5, ADR-worthy first.
+  Full explain when asked; confirm destructive work; halt on a red gate. Do not collapse grill to one question.
+
+## Documents
+
+Types are fixed. Full rules: `references/docs.md`.
+
+| File | Type |
+|---|---|
+| `PLAN.md` | explanation (why) |
+| `CONTEXT.md`, `WORKLOG.md`, `DESIGN.md`, research/design notes | reference (facts) |
+| `HOW-WE-WORK.md`, phase plan | how-to |
+| consolidate deliverable | host outline; default = explanation + locked facts, not a changelog |
 
 ## Verbs
 
@@ -112,3 +135,4 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
 - Encode candor as data (`🔒 gated` flags; honest gate reporting). An unattended loop amplifies whatever you encode.
 - Honor standing overrides in `.koi/run/CONTEXT.md` verbatim (branch, push policy, scope boundaries).
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
+- Chat like `references/chat.md`. Write working-folder files per `references/docs.md`.

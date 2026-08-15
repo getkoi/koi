@@ -1,10 +1,12 @@
 # <project> worklog
 
+**Reference — position.** Next action, phase list, carry-forward. Compacted as phases complete.
+
 **Next action:** `<the entry verb a fresh/headless window runs next — advanced by each verb as the project
 moves: /junji plan → /junji refine → /junji next … → /junji consolidate>`
 
-See `.koi/run/CONTEXT.md` (orientation/decisions/verification bar), `.koi/run/PLAN.md` (the strategy), and
-`.koi/run/HOW-WE-WORK.md` (the "do the next task" protocol). **Living document — compacted as phases complete.**
+See `.koi/run/CONTEXT.md` (facts / bar), `.koi/run/PLAN.md` (why), and `.koi/run/HOW-WE-WORK.md` (the
+"do the next task" protocol).
 
 Status: `⬜ pending` · `🟡 in progress` · `✅ done (compacted)`. A phase that must not auto-run (destructive,
 irreversible, or needs a human decision) is flagged `🔒 gated`.

@@ -1,5 +1,7 @@
 # Design note — <slug>
 
+**Reference — cited findings.** Observable patterns only; no load-bearing product decisions.
+
 **Source:** <URL, local path, or project design doc path>
 
 ## Findings

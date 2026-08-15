@@ -2,6 +2,8 @@
 
 Two modes, one verb. Re-plan without touching code.
 
+Chat like `references/chat.md`. Write the phase list in WORKLOG as **reference** per `references/docs.md`.
+
 **First run — decompose.** No phase list yet. Turn `.koi/run/PLAN.md` into the ordered phase list in
 `.koi/run/WORKLOG.md`:
 
@@ -20,4 +22,5 @@ goal reframe changed things):
   Standing overrides, mirror the rationale into `.koi/run/PLAN.md`, and renumber/re-scope affected phases.
 
 Either mode: keep edits to `.koi/run/WORKLOG.md` (and CONTEXT/PLAN only for changed locked decisions).
-**Write no code, touch no `.koi/run/phases/` plans.** Report the resulting phase list.
+**Write no code, touch no `.koi/run/phases/` plans.** First line: `Next action: /junji next`. Then the
+numbered phase list (cap the chat recap at 5; the full list is in WORKLOG).

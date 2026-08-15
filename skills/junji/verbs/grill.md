@@ -1,7 +1,7 @@
 # Verb: `grill` — grilling method (SSOT)
 
 Junji's relentless interview for sharpening a plan **and** building the project's domain model as it goes.
-Self-contained — no external skill required. Invoked two ways, same method:
+Self-contained — no external skill required. Same method in three places:
 
 - **Inside `plan`** (step 3) — harden the freshly-reasoned approach before decisions are locked.
 - **Inside `design`** (analyse) — settle soft visual / experiential direction before consolidating
@@ -11,6 +11,9 @@ Self-contained — no external skill required. Invoked two ways, same method:
 
 **When run as the `grill` verb:** requires `.koi/run/PLAN.md` — if missing, say so and stop. Does **not**
 move the `Next action` pointer; it sharpens whatever stage you're already in.
+
+Chat like `references/chat.md`. Write PLAN as **explanation**, CONTEXT locks as **reference** (fact-only)
+per `references/docs.md`. First line of every round is the ask, not a lecture on the design tree.
 
 The "with-docs" half is the point: grilling **writes to disk as it goes** — glossary into
 `CONTEXT.md › Language`, rationale into `PLAN.md › Key decisions`, binding fact into
@@ -33,8 +36,10 @@ decision branches into the decisions that hang off it.
 Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled —
 the questions you can ask *now* without guessing at answers you haven't heard yet.
 
-1. **Ask the whole frontier in one round.** Number each question and give your **recommended answer** (and
-   why). Then wait for the user's answers before the next round.
+1. **Ask the whole frontier in one round.** First line: `Answer these N. Recommended inlined.` Number
+   each question and give your **recommended answer** (and why). Then wait for the user's answers before
+   the next round. If the frontier would exceed ~5 questions, ask **ADR-worthy** ones first (the three
+   tests below) and park the rest as **Later (not this round)**. Do not collapse grill to one question.
 2. **Recompute.** Each round of answers reshapes the tree — settled decisions push the frontier outward and
    unblock questions that depended on them. A question whose answer depends on another still open in *this*
    round belongs to a *later* round, not this one.
@@ -66,9 +71,9 @@ The moment something settles, write it where it belongs.
 
 - **A term resolves →** `CONTEXT.md › Language` — `**Term**:` / definition / `_Avoid_:` aliases. Terms are
   the glossary; choices are locked decisions — keep the sections apart.
-- **A decision settles →** rationale (and rejected alternatives) into `PLAN.md › Key decisions`, terse
-  binding form into `CONTEXT.md › Locked decisions`. PLAN wins for the *why*, CONTEXT for execution — edit
-  both together.
+- **A decision settles →** rationale (and rejected alternatives) into `PLAN.md › Key decisions`,
+  **fact-only** lock into `CONTEXT.md › Locked decisions`. PLAN wins for the *why*, CONTEXT for
+  execution — edit both together.
 - **A visual / experiential decision settles →** update `.koi/run/DESIGN.md` (create via `verbs/design.md`
   consolidate sections if the file is missing mid-grill and the work is human-facing) and keep
   `CONTEXT.md › Design contract` pointing at it. Put the same choice into PLAN / Locked decisions **only**
@@ -88,9 +93,10 @@ A decision is **ADR-worthy** when all three hold:
 3. **The result of a real trade-off** — genuine alternatives, picked for reasons.
 
 When all three hold, give a **full `PLAN.md › Key decisions` entry** — alternatives, trade-off, reason —
-not just the terse CONTEXT fact. junji keeps **no `docs/adr/` inside `.koi/`**: PLAN is the decision
-record during the project; `consolidate` may render these as ADRs in the host repo's format if that's the
-Deliverable spec model. If any of the three is missing, a Locked-decisions line is enough.
+not just the CONTEXT fact. The same three tests rank a crowded grill round: ask those first, park the
+rest. junji keeps **no `docs/adr/` inside `.koi/`**: PLAN is the decision record during the project;
+`consolidate` may render these as ADRs in the host repo's format if that's the Deliverable spec model.
+If any of the three is missing, a Locked-decisions line is enough.
 
 ## Worked example (junji's own vocabulary)
 

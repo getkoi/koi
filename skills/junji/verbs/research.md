@@ -8,6 +8,8 @@ already named).
 **On demand.** Optional; run zero, one, or many times (batch or sequential). Does **not** advance
 `.koi/run/WORKLOG.md › Next action`. Does not write `PLAN.md` or lock decisions into `CONTEXT.md`.
 
+Chat like `references/chat.md`. Write each note as **reference** (claims only) per `references/docs.md`.
+
 ## Prerequisites
 
 - Requires `.koi/run/WORKLOG.md` (a real `begin`). If missing, say so and stop — point at `/junji begin`.
@@ -38,8 +40,8 @@ already named).
    `.koi/run/researches/NN-<slug>.md` (`NN` = next zero-padded sequence in that folder; `<slug>` from the
    question). Fill Question, Findings, Sources (required citations), Open gaps if any.
 
-5. **Stop.** Report the paths written. Do not advance Next action, do not edit PLAN/CONTEXT, do not start
-   `plan` or `grill` unless the user asked.
+5. **Stop.** First line: `Next action:` whatever WORKLOG already says (this verb does not move it). Then
+   the paths written. Do not edit PLAN/CONTEXT, do not start `plan` or `grill` unless the user asked.
 
 ## Rules
 

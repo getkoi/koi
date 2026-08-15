@@ -4,6 +4,9 @@ The core per-phase protocol. **One phase per execution — never start the next 
 next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, and recovery:
 `references/autonomous-driver.md`.
 
+Chat like `references/chat.md`. Report per `.koi/run/HOW-WE-WORK.md › Report`. Write the phase plan as a
+**how-to contract** per `references/docs.md` (numbered Approach).
+
 1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/WORKLOG.md` (status + Carry-forward), and
    `.koi/run/HOW-WE-WORK.md`. If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it),
    **read it** — binding for any human-facing output in this phase. Pick the first `⬜ pending` phase.
@@ -14,8 +17,9 @@ next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, a
    `research` verb — that writes cited notes under `.koi/run/researches/` for plan/grill.)
 3. **Write the phase plan.** Create `.koi/run/phases/phase-NN-<slug>.md` from
    `templates/phase-plan.template.md`. Fill "Goal & scope" with an explicit **Explicitly out** list — that
-   list stops scope creep. If the phase touches a human-facing surface and `DESIGN.md` exists, cite it
-   under constraints / approach. Never write under repo-root `phases/`.
+   list stops scope creep. **Approach** is a numbered recipe, one bounded action per step. If the phase
+   touches a human-facing surface and `DESIGN.md` exists, cite it under constraints / approach. Never
+   write under repo-root `phases/`.
 4. **Implement.** On the project's fixed branch (from `.koi/run/CONTEXT.md › Standing overrides`), scoped
    strictly to this phase. When shipping human-facing UI, obey `.koi/run/DESIGN.md` with the same weight as
    Locked decisions. Resist adjacent improvements — record them as follow-ups in the phase plan.
@@ -31,4 +35,5 @@ next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, a
    Open/update the phase PR if that's the project's flow. Before staging: put regenerable noise (deps,
    build outs, test/tool caches) in `.gitignore` and do not commit it as part of the phase deliverable.
 
-Report: the phase completed, the gate result, and the one-line summary now in `.koi/run/WORKLOG.md`.
+Report per HOW-WE-WORK › Report: `Phase N of M — title`, then `Next action`, then the win (gate result +
+one-line summary now in WORKLOG). Halt: failing sensor + cause, not a recap of the seven steps.

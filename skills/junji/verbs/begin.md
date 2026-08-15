@@ -6,6 +6,8 @@ the approach, set the verification bar, or lock any decision (that is `plan`). I
 not decide. **Idempotent**: safe whether `.koi/run/` is missing, holds an `koi init` stub, or was
 already begun.
 
+Chat like `references/chat.md`. Write CONTEXT / WORKLOG / HOW-WE-WORK as their types in `references/docs.md`.
+
 1. **Ensure `.koi/run/`.** Create `.koi/` and `.koi/run/` if absent. A `koi init` stub (a
    `.koi/run/config.yml` plus a `.koi/run/CONTEXT.md` whose body just points back at the skill) is
    expected — `begin` replaces the stub with the real skeleton and leaves `.koi/run/config.yml` alone
@@ -27,4 +29,4 @@ already begun.
    - **Deliverable spec model** — detect host convention: scan `specs/`, `docs/adr/`, `rfcs/`, note any
      authoring skill (`specification`, `rfc-writer`, `prd-writer`). Record what you **found**; `plan` pins it.
    Leave **verification bar**, **locked decisions**, **scope**, and **standing overrides** empty.
-4. **Stop.** Report what you scaffolded and surveyed; next step is `/junji plan`. **Decide nothing.**
+4. **Stop.** First line: `Next action: /junji plan`. Then what you scaffolded and surveyed. **Decide nothing.**

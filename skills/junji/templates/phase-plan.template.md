@@ -2,9 +2,9 @@
 
 Status: ⬜ pending | 🟡 in progress | ✅ done (<date>)
 
-> A phase plan is a **contract**, not prose. Write it in step 3 of `next`, before touching code. Fill
-> **Outcome** in step 6, on completion. When the driver runs Plan → Build → Seal, this plan is the
-> **spec** the self-correction loop converges against — its **Explicitly out** list is the scope guard.
+> **How-to contract** for one slice — not an essay, not a tutorial. Write it in step 3 of `next`,
+> before touching code. Fill **Outcome** in step 6. When the driver runs Plan → Build → Seal, this
+> plan is the **spec** the self-correction loop converges against. **Explicitly out** is the scope guard.
 
 ## Outcome
 
@@ -24,7 +24,11 @@ adjacent ideas here as follow-ups instead of doing them.>
 
 ## Approach
 
-<Key types, the module/AST/string boundary for this slice, the idioms and libraries used, any deps added.>
+Numbered recipe — one bounded action per step:
+
+1. <Read / mirror which files>
+2. <Change to make>
+3. <Test that proves this slice>
 
 ## Risks & mitigations
 

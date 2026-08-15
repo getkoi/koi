@@ -3,6 +3,9 @@
 The thinking verb. Takes a source doc or rough idea and produces the strategy after a reasoning + grilling
 pass. **Load-bearing decisions happen here.** Writes `.koi/run/PLAN.md` and fills `.koi/run/CONTEXT.md`.
 
+Chat like `references/chat.md`. Write `PLAN.md` as **explanation** and `CONTEXT.md` as **reference**
+(fact-only locks) per `references/docs.md`.
+
 1. **Gather the source.** Read the RFC/ADR/PRD/idea the user points at; skim the target codebase enough to
    name what's changing and what it depends on. If `.koi/run/researches/` exists, **read every research
    note** — treat cited findings as factual context for the reasoning that follows (missing folder: skip).
@@ -26,17 +29,18 @@ pass. **Load-bearing decisions happen here.** Writes `.koi/run/PLAN.md` and fill
    (`specs/`, `docs/`, `rfcs/`, `adr/`, authoring skills). Propose to the user; if none, narrative default.
    Record in `.koi/run/CONTEXT.md › Deliverable spec model` **as data** — section outline inlined, native
    location, filename convention — so headless `consolidate` is deterministic.
-6. **Write `.koi/run/PLAN.md`** from `templates/PLAN.template.md`: problem/request, chosen approach,
-   reasoning & alternatives, key decisions **with rationale**, success criteria.
+6. **Write `.koi/run/PLAN.md`** from `templates/PLAN.template.md` as **explanation**: problem/request,
+   chosen approach, reasoning & alternatives, key decisions **with rationale**, success criteria. Do not
+   put execution recipes here.
 7. **Promote into `.koi/run/CONTEXT.md`, and materialize sensors.** Fill the skeleton `begin` left:
    orientation, **Language** (canonicalize begin's candidates — pick terms, `_Avoid_` aliases, resolve
-   conflicts), locked decisions (terse), verification bar, file map, deliverable spec model, standing
-   overrides, code style. CONTEXT must be self-sufficient for execution. Then, **if `.koi/sensors/` has
-   no `*.sh`**, create the folder and write one atomic script per bar concern from
-   `templates/sensors/sensor.template.sh` (filename = concern, e.g. `cargo-test.sh`). **If scripts exist**,
-   derive CONTEXT › Verification bar from them — do not overwrite. **CONTEXT › Verification bar and
-   `.koi/sensors/*.sh` stay in lockstep.** Prefer the yokai wire-sensors skill / site docs examples for
-   stack-specific atomics. Never scaffold a monolithic multi-concern script.
-8. **Advance the pointer & stop.** Set `.koi/run/WORKLOG.md › Next action` to `/junji refine`. Report the
-   plan, the bar, and whether sensors were written or mirrored. **Do not decompose into phases — that's
-   `refine`.**
+   conflicts), locked decisions (**fact-only** — the decision, not why), verification bar, file map,
+   deliverable spec model, standing overrides, code style. CONTEXT must be self-sufficient for execution.
+   Then, **if `.koi/sensors/` has no `*.sh`**, create the folder and write one atomic script per bar
+   concern from `templates/sensors/sensor.template.sh` (filename = concern, e.g. `cargo-test.sh`). **If
+   scripts exist**, derive CONTEXT › Verification bar from them — do not overwrite. **CONTEXT ›
+   Verification bar and `.koi/sensors/*.sh` stay in lockstep.** Prefer the yokai wire-sensors skill /
+   site docs examples for stack-specific atomics. Never scaffold a monolithic multi-concern script.
+8. **Advance the pointer & stop.** Set `.koi/run/WORKLOG.md › Next action` to `/junji refine`. First line:
+   `Next action: /junji refine`. Then the bar, and whether sensors were written or mirrored. **Do not
+   decompose into phases — that's `refine`.**
