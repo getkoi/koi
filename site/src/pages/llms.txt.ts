@@ -35,6 +35,11 @@ export const GET: APIRoute = async () => {
       "/yokai",
       "Thin driver that verifies phases on disk.",
     ),
+    linkLine(
+      "recipes",
+      "/recipes",
+      "Copy-paste sensor scripts and sandbox image pairs.",
+    ),
     "",
     ...DOC_SECTIONS.flatMap((section) => {
       const entries = docsBySection(all, section.id);

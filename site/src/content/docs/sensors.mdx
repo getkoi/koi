@@ -1,13 +1,13 @@
 ---
-title: "Sensor Catalog — the atomic verification bar"
+title: "Sensors — the atomic verification bar"
 navLabel: Sensors
-description: ".koi/sensors/*.sh — one concern per script. Sorted, fail-fast, named when red. Copy-ready recipes by stack."
+description: ".koi/sensors/*.sh — one concern per script. Sorted, fail-fast, named when red."
 section: sensors
 kind: hub
 order: 10
 ---
 
-The verification bar is a folder at `.koi/sensors/`. It holds atomic `*.sh` scripts at project-home root. One concern per script; `exit 0` means pass. The gate is the aggregate verdict: green iff every script passes.
+The verification bar is a folder at `.koi/sensors/`. It holds atomic `*.sh` scripts. One concern per script; `exit 0` means pass. The **gate** is the aggregate verdict: green iff every script passes.
 
 ```
 .koi/sensors/
@@ -17,30 +17,17 @@ The verification bar is a folder at `.koi/sensors/`. It holds atomic `*.sh` scri
 └── 40-coverage.sh
 ```
 
-`koi setup` scaffolds the folder with a README pointer only. It never adds an executable sensor. Write the scripts with the [yokai skill](/docs/junji/skills) or `/junji plan`. Copy-ready scripts by stack live at [/recipes](/recipes#sensors).
+`koi setup` scaffolds the folder with a README pointer only. It never adds an executable sensor. Write the scripts with the [yokai skill](/docs/junji/skills) or `/junji plan`. Copy-ready scripts live at [/recipes](/recipes).
+
+Layout and terms: [Start here](/docs/start-here).
 
 ## Runtime contract
 
-yokai discovers every regular `*.sh`, sorts by filename, runs each with `bash <path>` from the repo root, and stops at the first non-zero exit. A red run records `failed_sensor` as the filename stem (`30-test`, without `.sh`). If the folder is missing or contains no scripts, the supervisor halts before the first phase's agent turn, after `yokai` launches. It fails closed; `koi doctor` reports a warning.
+yokai discovers every regular `*.sh`, sorts by filename, runs each with `bash <path>` from the repo root, and stops at the first non-zero exit. A red run records `failed_sensor` as the filename stem (`30-test`, without `.sh`). If the folder is missing or contains no scripts, the supervisor halts before the first phase's agent turn. It fails closed; `koi doctor` reports a warning.
 
 Every script uses `set -euo pipefail`. Sensors observe and fail only. They do not install dependencies, perform network I/O, run `--fix`, or rewrite tracked config. Put installs, lockfile generation, and advisory DB seeding in setup prose (sandbox image, human prep), not inside the sensor.
 
 Decision records: [ADR-0005](https://github.com/getkoi/koi/blob/main/docs/adr/0005-atomic-sensors-folder.md) (framework) and [ADR-0029](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0029-sensors-folder.md) (driver discovery + fail-fast).
-
-## Catalog map
-
-| Page | Stack / concern |
-| --- | --- |
-| [Wire your bar](/docs/sensors/how-to/wire-your-bar) | Survey repo, filename order, smoke-run, CONTEXT lockstep |
-| [JavaScript / Node](/docs/sensors/families/javascript) | npm, pnpm, bun — lint, typecheck, build, test without install |
-| [Vitest + Vite](/docs/sensors/families/vitest-vite) | Vitest run, native coverage thresholds |
-| [Vite+](/docs/sensors/families/vite-plus) | `vp check`, `vp test`, `vp build`, coverage |
-| [Rust](/docs/sensors/families/rust) | fmt, clippy, test, `cargo llvm-cov` fail-under |
-| [Python](/docs/sensors/families/python) | ruff, mypy, pytest, coverage floor |
-| [Go](/docs/sensors/families/go) | fmt, vet, test, coverage floor |
-| [Playwright](/docs/sensors/families/playwright) | E2E / browser tests |
-| [Security audits](/docs/sensors/families/security) | Offline npm / local-db cargo audits |
-| [Docs & static sites](/docs/sensors/families/docs-static) | Markdown links, Astro check |
 
 ## Smoke one sensor
 
@@ -53,3 +40,10 @@ bash .koi/sensors/30-cargo-test.sh
 ## Sacred rule
 
 Never weaken a sensor to make it pass. Fix the root cause, or halt for a human. The [yokai skill](/docs/junji/skills) wires bars and keeps `.koi/run/CONTEXT.md › Verification bar` in lockstep.
+
+## Where to go next
+
+| Doc | Use when |
+|-----|----------|
+| [Recipes](/recipes) | Copy a script for your stack |
+| [Wire your bar](/docs/sensors/how-to/wire-your-bar) | Survey, filename order, smoke-run, CONTEXT lockstep |

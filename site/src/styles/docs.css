@@ -740,6 +740,15 @@ html[data-theme="hiru"] .docs-prose pre code span {
   max-width: 55ch;
 }
 
+.docs-home-lede a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.docs-home-lede a:hover {
+  text-decoration: underline;
+}
+
 .docs-home-section {
   font-size: 1.05rem;
   letter-spacing: 0.04em;

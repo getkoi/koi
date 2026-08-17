@@ -9,7 +9,7 @@ order: 20
 
 Precedence for driver settings: **CLI flag → committed YAML → built-in default**. Per-run launch choices (`--once`, `--guarded`, `--host`, `--headless`, `--max-cost`, `--max-tokens`, `--theme`) are never written to YAML.
 
-Overview: [Sandbox overview](/docs/sandbox/overview). Commands: [cheatsheet](/docs/reference/cheatsheet).
+Overview: [Start here](/docs/start-here) (canonical `.koi/` layout). Sandbox: [Sandbox overview](/docs/sandbox/overview). Commands: [cheatsheet](/docs/reference/cheatsheet).
 
 ## Project home vs working folder
 
@@ -17,27 +17,7 @@ Overview: [Sandbox overview](/docs/sandbox/overview). Commands: [cheatsheet](/do
 
 **Working folder** is `.koi/run/`. It holds volatile junji and driver scaffolding, and `consolidate` removes only this subtree (`git rm -r .koi/run/`).
 
-Framework ADR: [0004: project home vs run](https://github.com/getkoi/koi/blob/main/docs/adr/0004-project-home-and-run-working-folder.md).
-
-```
-.koi/                         # project home — survives consolidate
-├── sensors/                    # atomic *.sh — the gate (ADR-0005)
-├── sandbox.yml                 # durable isolation declaration
-├── Dockerfile.sandbox?         # repo-owned OCI image recipe (when sandbox on)
-├── sandbox-setup.sh?           # optional once-per-sandbox hook
-└── run/                        # working folder — consolidate deletes ONLY this
-    ├── config.yml              # driver: agent, model, effort, permission, recovery, build, roles?
-    ├── CONTEXT.md              # glossary / domain language (skill-owned prose)
-    ├── HOW-WE-WORK.md          # per-phase playbook
-    ├── WORKLOG.md              # ordered phases + status
-    ├── phases/                 # per-phase plans
-    ├── ledger.jsonl            # per-phase audit (auto-created)
-    ├── sessions.jsonl          # per-turn audit (auto-created)
-    ├── RECOVERY.md             # recovery notes (append-only, if recovery fires)
-    └── FEEDBACK.md             # Build scratch (working folder only)
-```
-
-Both trees are git-committed project memory. Use `--working-folder` to point at the volatile folder (default `.koi/run`).
+The full tree lives on [Start here](/docs/start-here#two-folders). Framework ADR: [0004: project home vs run](https://github.com/getkoi/koi/blob/main/docs/adr/0004-project-home-and-run-working-folder.md). Use `--working-folder` to point at the volatile folder (default `.koi/run`).
 
 ## `.koi/run/config.yml`
 
@@ -179,13 +159,13 @@ image: koi-myproj-sandbox
 # cpus: 4                # apple only
 ```
 
-Walkthroughs: [Apple sandbox](/docs/sandbox/apple), [Docker sbx](/docs/sandbox/docker).
+Walkthroughs: [Launch a sandbox](/docs/sandbox/launch).
 
 ## `.koi/sensors/`
 
 The verification bar lives in durable **project home**, not the working folder. `koi setup` creates the folder with a README pointer only; the scripts come from the yokai skill or `/junji plan`. One atomic concern per `*.sh`; exit 0 means pass. The **gate** is green when every script passes (sorted by filename, fail-fast).
 
-Empty or missing folder means the gate fails closed. Recipes and stacks: [sensor catalog](/docs/sensors).
+Empty or missing folder means the gate fails closed. Recipes: [/recipes](/recipes). Semantics: [sensors](/docs/sensors).
 
 Framework ADR: [0005: atomic sensors folder](https://github.com/getkoi/koi/blob/main/docs/adr/0005-atomic-sensors-folder.md).
 

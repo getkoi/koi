@@ -130,6 +130,22 @@ When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor 
 Agent credentials otherwise live inside each agent (e.g. `claude auth login`, OpenCode `/connect`);
 there is no separate driver login.
 
+## Agent login
+
+There is no driver login. yokai drives an **agent**; credentials live in the agent's store.
+
+```
+yokai ──▶ ACP connector ──▶ agent CLI ──▶ stored login
+```
+
+| Agent | Typical login |
+|-------|----------------|
+| **claude** (default) | `claude auth login`, or `claude setup-token`, or `export ANTHROPIC_API_KEY=…` |
+| **cursor** | Cursor CLI credentials (`cursor-agent`) |
+| **opencode** | `opencode`, then `/connect` for a provider |
+
+Check Claude anytime: `claude auth status`. Log in **before** unattended runs. Unauthenticated runs fail fast instead of hanging.
+
 ## Develop without installing
 
 From the repo root:

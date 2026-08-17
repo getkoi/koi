@@ -16,7 +16,7 @@ const docs = defineCollection({
       "sandbox",
       "reference",
     ]),
-    kind: z.enum(["hub", "how-to", "concept", "reference"]),
+    kind: z.enum(["hub", "tutorial", "how-to", "explanation", "reference"]),
     order: z.number(),
   }),
 });

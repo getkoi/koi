@@ -5,15 +5,15 @@
  * - bash -n syntax
  * - strict header (shebang + set -euo pipefail)
  * - forbidden mutation/network/install patterns
- * - each canonical file is referenced exactly once via <RecipeCode path="..." /> in sensors MDX
+ * - each canonical file is referenced exactly once in src/data/recipes.ts
  * - lightweight behavioral stubs (no third-party toolchains required)
  */
 
 import { join, relative } from "node:path";
+import { RECIPES } from "../src/data/recipes.ts";
 
 const SITE_ROOT = new URL("../", import.meta.url).pathname.replace(/\/$/, "");
 const RECIPES_DIR = join(SITE_ROOT, "src/data/sensor-recipes");
-const DOCS_DIR = join(SITE_ROOT, "src/content/docs/sensors");
 
 async function walkFiles(root: string, ext: string): Promise<string[]> {
   const out: string[] = [];
@@ -58,8 +58,33 @@ async function collectRecipes(): Promise<string[]> {
   return recipes;
 }
 
-async function collectMdx(): Promise<string[]> {
-  return walkFiles(DOCS_DIR, ".mdx");
+function registrySensorPaths(): string[] {
+  return RECIPES.filter((recipe) => recipe.kind === "sensor").flatMap((recipe) =>
+    recipe.files.map((file) => file.path),
+  );
+}
+
+function validateRegistryEmbedding(recipes: string[]): void {
+  const referencedPaths = registrySensorPaths();
+
+  for (const recipePath of recipes) {
+    const rel = relative(SITE_ROOT, recipePath);
+    const recipeRel = relative(RECIPES_DIR, recipePath).replace(/\\/g, "/");
+    const occurrences = referencedPaths.filter((p) => p === recipeRel).length;
+    if (occurrences === 0) {
+      throw new Error(`${rel}: canonical recipe not referenced in src/data/recipes.ts`);
+    }
+    if (occurrences > 1) {
+      throw new Error(`${rel}: canonical recipe referenced ${occurrences} times — must appear exactly once`);
+    }
+  }
+
+  for (const path of referencedPaths) {
+    const resolved = join(RECIPES_DIR, path);
+    if (!recipes.includes(resolved)) {
+      throw new Error(`recipes.ts path "${path}" does not match any file under sensor-recipes/`);
+    }
+  }
 }
 
 async function bashSyntaxCheck(path: string, source: string): Promise<void> {
@@ -94,43 +119,6 @@ function validateForbidden(rel: string, source: string): void {
   }
 }
 
-const RECIPE_CODE_RE = /<RecipeCode\s+path="([^"]+)"\s*\/>/g;
-
-function extractRecipeCodePaths(mdx: string): string[] {
-  const paths: string[] = [];
-  for (const match of mdx.matchAll(RECIPE_CODE_RE)) {
-    paths.push(match[1]!);
-  }
-  return paths;
-}
-
-async function validateMdxEmbedding(recipes: string[], mdxPaths: string[]): Promise<void> {
-  const mdxContents = await Promise.all(mdxPaths.map((p) => Deno.readTextFile(p)));
-  const referencedPaths: string[] = [];
-  for (const text of mdxContents) {
-    referencedPaths.push(...extractRecipeCodePaths(text));
-  }
-
-  for (const recipePath of recipes) {
-    const rel = relative(SITE_ROOT, recipePath);
-    const recipeRel = relative(RECIPES_DIR, recipePath).replace(/\\/g, "/");
-    const occurrences = referencedPaths.filter((p) => p === recipeRel).length;
-    if (occurrences === 0) {
-      throw new Error(`${rel}: canonical recipe not referenced via <RecipeCode path="${recipeRel}" /> in any sensors MDX page`);
-    }
-    if (occurrences > 1) {
-      throw new Error(`${rel}: canonical recipe referenced ${occurrences} times — must appear exactly once`);
-    }
-  }
-
-  for (const path of referencedPaths) {
-    const resolved = join(RECIPES_DIR, path);
-    if (!recipes.includes(resolved)) {
-      throw new Error(`<RecipeCode path="${path}" /> does not match any canonical recipe under sensor-recipes/`);
-    }
-  }
-}
-
 async function stubGoCoverageParser(): Promise<void> {
   const dir = await Deno.makeTempDir();
   try {
@@ -157,18 +145,15 @@ async function main(): Promise<void> {
     throw new Error(`No recipes under ${RECIPES_DIR}`);
   }
 
-  const mdxPaths = await collectMdx();
-
   for (const recipePath of recipes) {
     const rel = relative(SITE_ROOT, recipePath);
     const source = await Deno.readTextFile(recipePath);
     validateHeader(rel, source);
     validateForbidden(rel, source);
     await bashSyntaxCheck(rel, source);
-
   }
 
-  await validateMdxEmbedding(recipes, mdxPaths);
+  validateRegistryEmbedding(recipes);
 
   await stubGoCoverageParser();
 

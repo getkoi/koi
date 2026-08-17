@@ -1,11 +1,24 @@
 ---
 title: Quickstart
 navLabel: Quickstart
-description: "Install koi and yokai, scaffold a junji project, verify the environment, and drive the first phase."
+description: "Install koi and yokai, scaffold a junji project, and drive the first phase."
 section: start
-kind: how-to
+kind: tutorial
 order: 20
 ---
+
+This lesson gets you to a first green yokai phase on the **host**, with sandbox off. Layout and vocabulary: [Start here](/docs/start-here). Agent login matrix and `cargo run -p`: [CLI reference](/docs/reference/cli).
+
+## Outcome
+
+Your project repo has:
+
+- `.koi/sensors/` and `.koi/sandbox.yml` from `koi setup`
+- `.koi/run/config.yml` from `koi init`
+- A working folder from `/junji begin`, with at least one planned phase
+- At least one `*.sh` sensor
+- `koi doctor --probe` ending `✓ ready`
+- `yokai` (or `yokai --once`) driving a phase until the on-disk contract holds
 
 ## Prerequisites
 
@@ -13,24 +26,14 @@ order: 20
 |------|-----|
 | **Rust** (`cargo`) | Builds `koi` and `yokai` |
 | **git** | The driver proves each phase with a new commit |
-| **Node.js 18+** | Required at runtime for the **Claude** ACP adapter (`npx @agentclientprotocol/claude-agent-acp` on first use). **Cursor** and **OpenCode** serve ACP natively without a Node adapter |
+| **Node.js 18+** | Claude ACP adapter only (`npx @agentclientprotocol/claude-agent-acp`). Cursor and OpenCode serve ACP without a Node adapter |
 | **A coding agent** | `claude` (default), `cursor`, or `opencode`, installed and logged in |
 
-Install the **junji** method skill in your agent (separate from the CLIs):
+Install the junji method skill (separate from the CLIs):
 
 ```bash
 npx skills add getkoi/koi
 ```
-
-## Outcome
-
-After these steps, your repo root has:
-
-- `.koi/sensors/README.md` and `.koi/sandbox.yml` from `koi setup`
-- `.koi/run/config.yml` from `koi init`
-- A scaffolded working folder from `/junji begin`
-- A green `koi doctor --probe`
-- `yokai` driving phases until halt or completion
 
 ## Steps
 
@@ -42,33 +45,27 @@ From the [koi repo](https://github.com/getkoi/koi) root:
 ./install.sh
 ```
 
-This release-builds and installs **`koi`** (setup) and **`yokai`** (driver) into `~/.cargo/bin`.
+This release-builds **`koi`** (setup) and **`yokai`** (driver) into `~/.cargo/bin`. Re-run to upgrade.
 
 ### 2. Log the agent in
 
-Example for Claude Code:
+There is no driver login. Credentials live in the agent. Claude example:
 
 ```bash
 claude auth login
 ```
 
-Cursor and OpenCode have their own login flows. See [yokai setup](/docs/yokai/setup).
+Cursor and OpenCode have their own flows. See [CLI reference](/docs/reference/cli#agent-login).
 
 ### 3. Set up the project home
 
-Once per repo, in **your project repo** (where `.koi/` will live):
-
-```bash
-koi setup
-```
-
-It scaffolds the durable project home: sensors folder and sandbox declaration. The wizard (Sandbox → Backend → Image → Confirm) writes `.koi/sensors/` with a README pointer and `.koi/sandbox.yml`. With sandbox enabled it also scaffolds `.koi/Dockerfile.sandbox` (write-if-absent).
-
-Non-interactive / CI:
+In **your project repo** (where `.koi/` will live), once per repo:
 
 ```bash
 koi setup --yes --sandbox off
 ```
+
+That writes `.koi/sensors/` (README pointer only) and `.koi/sandbox.yml` with sandbox disabled. Interactive `koi setup` is the same wizard if you prefer TTY prompts. Isolation later: [sandbox](/docs/sandbox/overview).
 
 ### 4. Initialize driver config
 
@@ -78,9 +75,9 @@ Per effort, from the repo root:
 koi init
 ```
 
-The wizard writes `.koi/run/config.yml` (agent, model, effort, permission, recovery, `build:`). It also drops a stub `.koi/run/CONTEXT.md` that points at the junji skill. `/junji begin` replaces that stub.
+The wizard writes `.koi/run/config.yml`. It also drops a stub `.koi/run/CONTEXT.md` that `/junji begin` replaces.
 
-Non-interactive / CI:
+Non-interactive:
 
 ```bash
 koi init --yes --agent claude --model opus
@@ -94,87 +91,66 @@ In your coding agent:
 /junji begin
 ```
 
-`begin` creates `.koi/run/` skeleton files, surveys the repo for observable facts, and sets **Next action** to `/junji plan`. It does not touch existing `.koi/sensors/*.sh` or `config.yml`.
+`begin` creates the `.koi/run/` skeleton, surveys the repo for observable facts, and sets **Next action** to `/junji plan`. It does not touch existing `.koi/sensors/*.sh` or `config.yml`.
 
-### 6. Plan and refine phases
-
-Stay in the agent. This is the typical path before unattended driving:
+### 6. Plan and refine
 
 ```
 /junji plan          # RFC/idea → PLAN.md + verification bar + CONTEXT.md
 /junji refine        # PLAN → ordered phase list in WORKLOG.md
 ```
 
-Optional anytime (these do not advance the Next-action pointer): `/junji research …`, `/junji grill`.
-
-See [junji guide](/docs/junji/guide) for the full verb sequence.
+`plan` writes sensors if `.koi/sensors/` has no `*.sh`. Copy-ready scripts: [recipes](/recipes). Verb detail: [junji guide](/docs/junji/guide).
 
 ### 7. Verify the environment
-
-From the repo root:
 
 ```bash
 koi doctor --probe
 ```
 
-Structural checks always run; `--probe` adds a live auth round-trip and, when sandbox mode is enabled, in-VM agent checks.
+Structural checks always run. `--probe` adds a live auth round-trip.
 
-### 8. Drive phases
-
-```bash
-yokai
-```
-
-Defaults: working folder `./.koi/run`, repo `.`, TUI when stdout is a TTY. Headless log:
-
-```bash
-yokai --headless
-```
-
-One phase only:
+### 8. Drive a phase
 
 ```bash
 yokai --once
 ```
 
-Safer runs that halt at `🔒` gated phases:
+`--once` runs one phase, then exits. That is the safer first pass. Loop until halt or completion with bare `yokai`. Halt at `🔒` gated phases with `yokai --guarded`. Headless log: `yokai --headless`.
 
-```bash
-yokai --guarded
-```
+## Existing repo
+
+If the repo already has code and tests, wire the gate to what you already run. Do not invent a weaker bar.
+
+1. Confirm the real command is green from the repo root (`npm test`, `cargo test`, …).
+2. `koi setup --yes --sandbox off`, then `koi init`.
+3. Write atomic `.koi/sensors/*.sh` that invoke those same commands. One concern per script. Copy from [recipes](/recipes) or use the yokai skill; see [wire your bar](/docs/sensors/how-to/wire-your-bar).
+4. `/junji begin`, then `plan` / `refine`.
+5. `koi doctor --probe`, then `yokai --once`.
+
+`consolidate` removes only `.koi/run/`. Sensors stay.
 
 ## Verification
 
 You are ready when:
 
-1. `koi doctor --probe` ends with `✓ ready` (warnings are acceptable; `✗` items must be fixed)
+1. `koi doctor --probe` ends with `✓ ready` (`✗` items must be fixed; warnings are acceptable)
 2. `.koi/run/WORKLOG.md` lists at least one `⬜ pending` phase (after `refine`)
-3. `.koi/sensors/` contains at least one `*.sh` script (from `plan` or the [yokai skill](/docs/junji/skills)). Missing sensors fail closed before any turn
+3. `.koi/sensors/` contains at least one `*.sh` (missing sensors fail closed before any turn)
 
-After `yokai` runs a phase, the driver checks the **contract** on disk:
+After yokai finishes a phase, the **contract** on disk is:
 
 - Phase marked `✅` in the worklog
-- New git commit exists
-- **Gate** green (every sensor exit 0)
-- No uncommitted changes remain (clean tree)
+- New git commit
+- Gate green (every sensor exit 0)
+- Clean tree
 
-## If something fails
-
-| Symptom | Likely fix |
-|---------|------------|
-| `koi doctor` ✗ on tools or config | Fix the labeled item; re-run `koi setup` if the project home is missing, `koi init` if run config is missing |
-| Auth ✗ without `--probe` | Run `koi doctor --probe` after logging the agent in |
-| `yokai: not ready` at launch | Fix the labeled preflight failure: initialize config, create the worklog, or enter a git repo |
-| `no sensors at .koi/sensors/` after launch | `koi setup` creates the folder; add at least one `*.sh`. The doctor warns, but the supervisor fails closed before the first phase turn |
-| Gate red after a phase | Read the sensor output, fix the tree, or adjust the phase. Never weaken a sensor to pass |
-| Halt: uncommitted changes | Commit the deliverable or gitignore regenerable noise; [repair](/docs/yokai/recovery) may run automatically when the gate is green |
-| Halt: `not-converged` | Inspect `.koi/run/FEEDBACK.md`; enable `recovery.triage` in `config.yml` for one steered re-run (opt-in) |
-| Sandbox launch errors | See [Sandbox overview](/docs/sandbox/overview); escape with `yokai --host` |
+Symptom → fix: [troubleshooting](/docs/reference/troubleshooting).
 
 ## Next
 
-- [junji guide](/docs/junji/guide): verb-by-verb method walkthrough
-- [yokai run](/docs/yokai/run): flags, TUI, ledger, recovery tuning
-- [Sensors](/docs/sensors): atomic scripts and gate aggregation
-- [Build](/docs/yokai/build): Plan → Build → Seal, judge, `FEEDBACK.md`
-- [Recovery](/docs/yokai/recovery): repair and triage inside a phase
+- [junji guide](/docs/junji/guide): verb-by-verb method
+- [yokai run](/docs/yokai/run): flags, TUI, ledger
+- [Recipes](/recipes): copy-paste sensors
+- [Build](/docs/yokai/build): Plan → Build → Seal
+- [Sandbox launch](/docs/sandbox/launch): isolate later

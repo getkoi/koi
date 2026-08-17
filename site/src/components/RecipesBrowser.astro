@@ -88,6 +88,18 @@ const groups: { id: string; label: string; blurb: string; recipes: Recipe[] }[] 
             <input type="checkbox" name="stack" value="node" checked />
             <span>node</span>
           </label>
+          <label class="recipe-chip">
+            <input type="checkbox" name="stack" value="python" checked />
+            <span>python</span>
+          </label>
+          <label class="recipe-chip">
+            <input type="checkbox" name="stack" value="go" checked />
+            <span>go</span>
+          </label>
+          <label class="recipe-chip">
+            <input type="checkbox" name="stack" value="docs" checked />
+            <span>docs</span>
+          </label>
         </div>
       </fieldset>
       <fieldset>
@@ -140,8 +152,9 @@ const groups: { id: string; label: string; blurb: string; recipes: Recipe[] }[] 
 
 <script>
   function initRecipesFilters() {
-    const form = document.getElementById("recipes-filters");
-    if (!(form instanceof HTMLFormElement) || form.dataset.bound === "true") return;
+    const filters = document.getElementById("recipes-filters");
+    if (!(filters instanceof HTMLFormElement) || filters.dataset.bound === "true") return;
+    const form: HTMLFormElement = filters;
     form.dataset.bound = "true";
 
     const browser = form.closest(".recipes-layout");

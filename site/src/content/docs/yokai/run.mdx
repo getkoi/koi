@@ -12,7 +12,7 @@ Run the supervisor from your repo root (where `.koi/` lives). Settings layer: **
 
 ## Prerequisites
 
-- [Setup](/docs/yokai/setup) complete, `koi doctor --probe` green
+- [Quickstart](/docs/start-here/quickstart) complete, `koi doctor --probe` green
 - pending phases in `.koi/run/WORKLOG.md`
 - gate scripts under `.koi/sensors/` (project home)
 
@@ -113,7 +113,7 @@ yokai --host    # escape hatch: run on host despite enabled sandbox
 Gate tools and the **agent CLI** must be in the **sandbox image** (`.koi/Dockerfile.sandbox`), not
 just on the host. Stock bases like `node:22-bookworm` without the agent fail inner preflight.
 
-Full walkthroughs: [sandbox docs](/docs/sandbox/overview).
+Walkthrough: [Launch a sandbox](/docs/sandbox/launch). Overview: [sandbox](/docs/sandbox/overview).
 
 Durable declaration (project home):
 
@@ -164,7 +164,7 @@ Per-turn detail: `.koi/run/sessions.jsonl` (see [TUI](/docs/yokai/tui)).
 | `cost ceiling reached` | raise or omit `--max-cost` / `--max-tokens` |
 | sandbox agent not found | build `.koi/Dockerfile.sandbox`; recreate VM |
 
-More: [Troubleshooting](/docs/yokai/troubleshooting).
+More: [Troubleshooting](/docs/reference/troubleshooting).
 
 ## Next
 

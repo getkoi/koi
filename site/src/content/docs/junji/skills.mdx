@@ -19,15 +19,13 @@ Both are project-agnostic: project state lives under `.koi/`, never inside the s
 
 | | **junji** | **yokai** (skill) |
 |---|-----------|-------------------|
-| Role | The **method** — eight verbs | **Project-home helper** — sensors + sandbox recipe |
+| Role | The **method** | **Project-home helper** — sensors + sandbox recipe |
 | Invoked as | `/junji <verb>` | On demand — "wire my sensors", sandbox Dockerfile |
 | Runs phases | Yes — via `next` | **Never** |
 | Writes | `.koi/run/` scaffolding + method files | `.koi/sensors/*.sh`, mirrors bar to CONTEXT |
 | Reads driver config | **No** — never touches `config.yml`, ledger, `FEEDBACK.md` | No |
 
-The yokai CLI (driver) is a separate Rust binary, not this skill. See [yokai](/docs/yokai).
-
----
+The yokai CLI (driver) is a separate Rust binary, not this skill. See [yokai](/docs/yokai). Verb walkthrough: [Guide](/docs/junji/guide).
 
 ## junji skill
 
@@ -35,39 +33,15 @@ Path: [`skills/junji/SKILL.md`](https://github.com/getkoi/koi/blob/main/skills/j
 
 Progressive disclosure: thin `SKILL.md` plus per-verb files under `verbs/`; the agent loads only the verb it runs.
 
-### Verbs
-
-| Verb | One line | Writes code | Moves Next action |
-|------|----------|:-----------:|:-----------------:|
-| `begin` | Scaffold `run/` + survey repo (facts only) | no | → `plan` |
-| `research` | Cited notes in `researches/` | no | no |
-| `design` | Binding `DESIGN.md` (+ `designs/` notes) | no | no |
-| `plan` | PLAN + CONTEXT + sensors (once) | no | → `refine` |
-| `grill` | Extra frontier grilling | no | no |
-| `refine` | Phase list in WORKLOG | no | → `next` |
-| `next` | One phase: plan → implement → verify → commit | **yes** | → `next` or `consolidate` |
-| `consolidate` | Repo-native deliverable; remove `run/` | no | done |
-
 Dispatch (no verb):
 
 - No `.koi/run/WORKLOG.md` → `begin`
 - User says "do the next task" → `next`
 - Else → read `WORKLOG.md` › Next action and run (or confirm) that verb
 
-Rules (skill-owned):
+Rules (skill-owned): one phase per `next`; paths under `.koi/run/` only (sensors at `.koi/sensors/`); gate is sacred; honor `CONTEXT.md` › Standing overrides verbatim.
 
-- One phase per `next`
-- Paths under `.koi/run/` only (sensors at `.koi/sensors/`)
-- Gate is sacred; never weaken it
-- Honor `CONTEXT.md` › Standing overrides verbatim
-
-Driver reference (not a verb): [`references/autonomous-driver.md`](https://github.com/getkoi/koi/blob/main/skills/junji/references/autonomous-driver.md)
-
-Glossary: [`skills/junji/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/skills/junji/CONTEXT.md)
-
-Walkthrough: [Guide](/docs/junji/guide)
-
----
+Driver reference (not a verb): [`references/autonomous-driver.md`](https://github.com/getkoi/koi/blob/main/skills/junji/references/autonomous-driver.md). Glossary: [`skills/junji/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/skills/junji/CONTEXT.md).
 
 ## yokai skill
 
@@ -83,16 +57,7 @@ Not a junji verb. Invoke it when you need a verification bar or sandbox image re
 4. Mirror scripts into `.koi/run/CONTEXT.md` › Verification bar (lockstep)
 5. Smoke-run each script from repo root and report red/green by name. Never weaken a red sensor.
 
-### Sensor definition
-
-| Property | Value |
-|----------|--------|
-| Path | `.koi/sensors/<name>.sh` |
-| Pass | `exit 0` |
-| **Gate** | All `*.sh` in filename order, fail-fast |
-| Missing folder | yokai's supervisor halts before the first phase turn (doctor warns) |
-
-Deep gate semantics: [Sensors](/docs/sensors). Stack sketches: [reference cheatsheet](/docs/reference/cheatsheet).
+Copy-ready scripts: [recipes](/recipes). Gate semantics: [Sensors](/docs/sensors). How-to: [wire your bar](/docs/sensors/how-to/wire-your-bar).
 
 ### Sandbox Dockerfile
 
@@ -103,9 +68,7 @@ Authors `.koi/Dockerfile.sandbox` to match launcher constraints:
 | `apple` | `/usr/local/bin` | **root** |
 | `docker` | `/home/agent/.local/bin` | **`agent`** |
 
-After image changes, recreate the named sandbox before `yokai`. Details: [Sandbox overview](/docs/sandbox/overview), [ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md).
-
----
+After image changes, recreate the named sandbox before `yokai`. Details: [sandbox.yml and image](/docs/sandbox/sandbox-yml), [ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md).
 
 ## What neither skill does
 
@@ -114,10 +77,8 @@ After image changes, recreate the named sandbox before `yokai`. Details: [Sandbo
 | Unattended phase loop | **yokai** CLI — [Run](/docs/yokai/run) |
 | Plan → Build → Seal | **yokai** — [Build](/docs/yokai/build) |
 | Recovery turns | **yokai** — [Recovery](/docs/yokai/recovery) |
-| `config.yml`, ledger | **koi init** + driver — [Setup](/docs/yokai/setup) |
-| `sandbox.yml`, sensors folder scaffold | **koi setup** — [Setup](/docs/yokai/setup) |
-
----
+| `config.yml`, ledger | **koi init** + driver — [Quickstart](/docs/start-here/quickstart) · [CLI](/docs/reference/cli) |
+| `sandbox.yml`, sensors folder scaffold | **koi setup** — [Quickstart](/docs/start-here/quickstart) |
 
 ## File ownership summary
 

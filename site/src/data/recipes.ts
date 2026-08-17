@@ -9,11 +9,13 @@ export interface RecipeFile {
   label: string;
 }
 
+export type RecipeStack = "rust" | "node" | "python" | "go" | "docs";
+
 export interface Recipe {
   /** Anchor slug. */
   id: string;
   kind: "sensor" | "sandbox";
-  stack: "rust" | "node";
+  stack: RecipeStack;
   /** Sandbox only. */
   launcher?: "docker" | "apple";
   /** Sandbox only — the coding agent baked into the image. */
@@ -27,7 +29,7 @@ export interface Recipe {
 
 const SANDBOX_STACKS = [
   {
-    id: "rust",
+    id: "rust" as const,
     label: "Rust",
     bases: {
       docker: "Docker Sandboxes template base + rustup toolchain, clippy/fmt, cargo-llvm-cov.",
@@ -35,23 +37,23 @@ const SANDBOX_STACKS = [
     },
   },
   {
-    id: "node",
+    id: "node" as const,
     label: "Node",
     bases: {
       docker: "Docker Sandboxes template base + Node/npm. DevDependencies via npm ci at setup.",
       apple: "node:22-bookworm base. Final USER stays root; 8g / 4 cpus VM sizing.",
     },
   },
-] as const;
+];
 
 const SANDBOX_AGENTS = [
-  { id: "opencode", note: "opencode baked via npm (opencode-ai@latest)." },
-  { id: "claude", note: "claude-code CLI baked via npm on the node/npx ACP adapter." },
+  { id: "opencode" as const, note: "opencode baked via npm (opencode-ai@latest)." },
+  { id: "claude" as const, note: "claude-code CLI baked via npm on the node/npx ACP adapter." },
   {
-    id: "cursor",
+    id: "cursor" as const,
     note: "cursor-agent placeholder probe — bake it yourself; no reliable headless Linux install.",
   },
-] as const;
+];
 
 /** Full stack × launcher × agent matrix; cards differ only in the agent RUN block. */
 function sandboxRecipes(): Recipe[] {
@@ -79,128 +81,271 @@ function sandboxRecipes(): Recipe[] {
   );
 }
 
+function sensor(
+  id: string,
+  stack: RecipeStack,
+  title: string,
+  summary: string,
+  target: string,
+  path: string,
+): Recipe {
+  const filename = target.replace(".koi/sensors/", "");
+  return {
+    id,
+    kind: "sensor",
+    stack,
+    title,
+    summary,
+    target,
+    files: [{ path, lang: "bash", label: filename }],
+  };
+}
+
 export const RECIPES: Recipe[] = [
-  // --- rust sensors ---
-  {
-    id: "rust-cargo-fmt",
-    kind: "sensor",
-    stack: "rust",
-    title: "cargo fmt — check",
-    summary: "Format gate. Fails when any file drifts from rustfmt output.",
-    target: ".koi/sensors/10-cargo-fmt.sh",
-    files: [{ path: "rust/cargo-fmt.sh", lang: "bash", label: "10-cargo-fmt.sh" }],
-  },
-  {
-    id: "rust-cargo-clippy",
-    kind: "sensor",
-    stack: "rust",
-    title: "cargo clippy — deny warnings",
-    summary: "Lint gate across all targets and features; any warning is red.",
-    target: ".koi/sensors/20-cargo-clippy.sh",
-    files: [{ path: "rust/cargo-clippy.sh", lang: "bash", label: "20-cargo-clippy.sh" }],
-  },
-  {
-    id: "rust-cargo-test",
-    kind: "sensor",
-    stack: "rust",
-    title: "cargo test — all features",
-    summary: "Unit and integration tests with every feature enabled.",
-    target: ".koi/sensors/30-cargo-test.sh",
-    files: [{ path: "rust/cargo-test.sh", lang: "bash", label: "30-cargo-test.sh" }],
-  },
-  {
-    id: "rust-cargo-llvm-cov",
-    kind: "sensor",
-    stack: "rust",
-    title: "cargo llvm-cov — coverage floor",
-    summary: "Native --fail-under-lines gate; exits 1 below the floor, no parser scripts.",
-    target: ".koi/sensors/40-cargo-llvm-cov-fail-under.sh",
-    files: [
-      {
-        path: "rust/cargo-llvm-cov-fail-under.sh",
-        lang: "bash",
-        label: "40-cargo-llvm-cov-fail-under.sh",
-      },
-    ],
-  },
+  sensor(
+    "rust-cargo-fmt",
+    "rust",
+    "cargo fmt — check",
+    "Format gate. Fails when any file drifts from rustfmt output.",
+    ".koi/sensors/10-cargo-fmt.sh",
+    "rust/cargo-fmt.sh",
+  ),
+  sensor(
+    "rust-cargo-clippy",
+    "rust",
+    "cargo clippy — deny warnings",
+    "Lint gate across all targets and features; any warning is red.",
+    ".koi/sensors/20-cargo-clippy.sh",
+    "rust/cargo-clippy.sh",
+  ),
+  sensor(
+    "rust-cargo-test",
+    "rust",
+    "cargo test — all features",
+    "Unit and integration tests with every feature enabled.",
+    ".koi/sensors/30-cargo-test.sh",
+    "rust/cargo-test.sh",
+  ),
+  sensor(
+    "rust-cargo-llvm-cov",
+    "rust",
+    "cargo llvm-cov — coverage floor",
+    "Native --fail-under-lines gate; exits 1 below the floor, no parser scripts.",
+    ".koi/sensors/40-cargo-llvm-cov-fail-under.sh",
+    "rust/cargo-llvm-cov-fail-under.sh",
+  ),
+  sensor(
+    "rust-cargo-audit",
+    "rust",
+    "cargo audit — local DB",
+    "Rust advisories against a seeded local DB. --no-fetch; never upgrades lockfiles.",
+    ".koi/sensors/51-cargo-audit-check.sh",
+    "security/cargo-audit-check.sh",
+  ),
 
-  // --- node sensors ---
-  {
-    id: "node-package-manager-present",
-    kind: "sensor",
-    stack: "node",
-    title: "Package manager present",
-    summary: "Asserts pnpm / bun / npm is on PATH. Never installs inside the gate.",
-    target: ".koi/sensors/05-package-manager-present.sh",
-    files: [
-      {
-        path: "javascript/package-manager-present.sh",
-        lang: "bash",
-        label: "05-package-manager-present.sh",
-      },
-    ],
-  },
-  {
-    id: "node-eslint",
-    kind: "sensor",
-    stack: "node",
-    title: "ESLint",
-    summary: "Lint via the detected package manager (pnpm / bun / npm). No --fix.",
-    target: ".koi/sensors/10-eslint.sh",
-    files: [{ path: "javascript/eslint.sh", lang: "bash", label: "10-eslint.sh" }],
-  },
-  {
-    id: "node-typecheck",
-    kind: "sensor",
-    stack: "node",
-    title: "TypeScript — noEmit",
-    summary: "Type gate: tsc --noEmit through the detected package manager.",
-    target: ".koi/sensors/20-typecheck.sh",
-    files: [{ path: "javascript/typecheck.sh", lang: "bash", label: "20-typecheck.sh" }],
-  },
-  {
-    id: "node-build",
-    kind: "sensor",
-    stack: "node",
-    title: "Build",
-    summary: "Production build. Split from test so a compile failure names 30-build.",
-    target: ".koi/sensors/30-build.sh",
-    files: [{ path: "javascript/build.sh", lang: "bash", label: "30-build.sh" }],
-  },
-  {
-    id: "node-test",
-    kind: "sensor",
-    stack: "node",
-    title: "Unit tests",
-    summary: "npm test, serial. Swap npm for pnpm/bun with the same detection pattern.",
-    target: ".koi/sensors/40-test.sh",
-    files: [{ path: "javascript/test.sh", lang: "bash", label: "40-test.sh" }],
-  },
-  {
-    id: "node-vitest",
-    kind: "sensor",
-    stack: "node",
-    title: "Vitest run",
-    summary: "vitest run (never bare vitest) so watch mode cannot hang the driver.",
-    target: ".koi/sensors/40-vitest.sh",
-    files: [{ path: "vitest-vite/vitest-run.sh", lang: "bash", label: "40-vitest.sh" }],
-  },
-  {
-    id: "node-vitest-coverage",
-    kind: "sensor",
-    stack: "node",
-    title: "Vitest — coverage thresholds",
-    summary: "Native coverage.thresholds fail the run below the floor; no post-hoc parser.",
-    target: ".koi/sensors/45-vitest-coverage-threshold.sh",
-    files: [
-      {
-        path: "vitest-vite/vitest-coverage-threshold.sh",
-        lang: "bash",
-        label: "45-vitest-coverage-threshold.sh",
-      },
-    ],
-  },
+  sensor(
+    "node-package-manager-present",
+    "node",
+    "Package manager present",
+    "Asserts pnpm / bun / npm is on PATH. Never installs inside the gate.",
+    ".koi/sensors/05-package-manager-present.sh",
+    "javascript/package-manager-present.sh",
+  ),
+  sensor(
+    "node-eslint",
+    "node",
+    "ESLint",
+    "Lint via the detected package manager (pnpm / bun / npm). No --fix.",
+    ".koi/sensors/10-eslint.sh",
+    "javascript/eslint.sh",
+  ),
+  sensor(
+    "node-typecheck",
+    "node",
+    "TypeScript — noEmit",
+    "Type gate: tsc --noEmit through the detected package manager.",
+    ".koi/sensors/20-typecheck.sh",
+    "javascript/typecheck.sh",
+  ),
+  sensor(
+    "node-build",
+    "node",
+    "Build",
+    "Production build. Split from test so a compile failure names 30-build.",
+    ".koi/sensors/30-build.sh",
+    "javascript/build.sh",
+  ),
+  sensor(
+    "node-test",
+    "node",
+    "Unit tests",
+    "npm test, serial. Swap npm for pnpm/bun with the same detection pattern.",
+    ".koi/sensors/40-test.sh",
+    "javascript/test.sh",
+  ),
+  sensor(
+    "node-vitest",
+    "node",
+    "Vitest run",
+    "vitest run (never bare vitest) so watch mode cannot hang the driver.",
+    ".koi/sensors/40-vitest.sh",
+    "vitest-vite/vitest-run.sh",
+  ),
+  sensor(
+    "node-vitest-coverage",
+    "node",
+    "Vitest — coverage thresholds",
+    "Native coverage.thresholds fail the run below the floor; no post-hoc parser.",
+    ".koi/sensors/45-vitest-coverage-threshold.sh",
+    "vitest-vite/vitest-coverage-threshold.sh",
+  ),
+  sensor(
+    "node-vp-check",
+    "node",
+    "Vite+ check",
+    "vp check: format, lint, and types. No --fix.",
+    ".koi/sensors/10-vp-check.sh",
+    "vite-plus/vp-check.sh",
+  ),
+  sensor(
+    "node-vp-test",
+    "node",
+    "Vite+ test",
+    "vp test in non-watch mode.",
+    ".koi/sensors/40-vp-test.sh",
+    "vite-plus/vp-test.sh",
+  ),
+  sensor(
+    "node-vp-coverage",
+    "node",
+    "Vite+ test + coverage",
+    "vp test run --coverage. Thresholds live in vite.config.ts.",
+    ".koi/sensors/45-vp-test-coverage.sh",
+    "vite-plus/vp-test-coverage.sh",
+  ),
+  sensor(
+    "node-vp-build",
+    "node",
+    "Vite+ build",
+    "vp build. Split from test so a compile failure names 50-vp-build.",
+    ".koi/sensors/50-vp-build.sh",
+    "vite-plus/vp-build.sh",
+  ),
+  sensor(
+    "node-playwright",
+    "node",
+    "Playwright — full suite",
+    "playwright test via the detected package manager. Browsers belong in setup.",
+    ".koi/sensors/60-playwright.sh",
+    "playwright/playwright-test.sh",
+  ),
+  sensor(
+    "node-playwright-smoke",
+    "node",
+    "Playwright — smoke",
+    "Tagged @smoke subset. Keep E2E after unit tests in filename order.",
+    ".koi/sensors/61-playwright-smoke.sh",
+    "playwright/playwright-smoke.sh",
+  ),
+  sensor(
+    "node-npm-audit",
+    "node",
+    "npm audit — offline",
+    "Advisories from a locally cached DB. Seed with an online npm audit during setup.",
+    ".koi/sensors/50-npm-audit-offline.sh",
+    "security/npm-audit-offline.sh",
+  ),
+  sensor(
+    "node-pnpm-audit",
+    "node",
+    "pnpm audit — offline",
+    "pnpm audit --offline. Seed advisories during image build.",
+    ".koi/sensors/52-pnpm-audit-offline.sh",
+    "security/pnpm-audit-offline.sh",
+  ),
 
-  // --- sandboxes (generated full matrix) ---
+  sensor(
+    "python-ruff",
+    "python",
+    "ruff check",
+    "Lint only. Do not pass --fix.",
+    ".koi/sensors/10-ruff-check.sh",
+    "python/ruff-check.sh",
+  ),
+  sensor(
+    "python-mypy",
+    "python",
+    "mypy",
+    "Type-check at the project's configured strictness. Tools come from setup, not pip install here.",
+    ".koi/sensors/20-mypy.sh",
+    "python/mypy.sh",
+  ),
+  sensor(
+    "python-pytest",
+    "python",
+    "pytest",
+    "Tests without a coverage floor. Split from the coverage sensor so a failure names 30-pytest.",
+    ".koi/sensors/30-pytest.sh",
+    "python/pytest.sh",
+  ),
+  sensor(
+    "python-pytest-cov",
+    "python",
+    "pytest — coverage floor",
+    "pytest with native --cov-fail-under. Default floor 80 via PYTEST_COV_FAIL_UNDER.",
+    ".koi/sensors/40-pytest-cov-fail-under.sh",
+    "python/pytest-cov-fail-under.sh",
+  ),
+
+  sensor(
+    "go-fmt",
+    "go",
+    "gofmt",
+    "Fails when any file would be rewritten by gofmt.",
+    ".koi/sensors/10-go-fmt.sh",
+    "go/go-fmt.sh",
+  ),
+  sensor(
+    "go-vet",
+    "go",
+    "go vet",
+    "Static analysis across the module. Modules download during setup, not here.",
+    ".koi/sensors/20-go-vet.sh",
+    "go/go-vet.sh",
+  ),
+  sensor(
+    "go-test",
+    "go",
+    "go test",
+    "All packages, no coverage floor. Split from the coverage sensor.",
+    ".koi/sensors/30-go-test.sh",
+    "go/go-test.sh",
+  ),
+  sensor(
+    "go-test-cover",
+    "go",
+    "go test — coverage floor",
+    "go tool cover with a configurable floor (GO_COVER_MIN, default 80).",
+    ".koi/sensors/40-go-test-cover-fail-under.sh",
+    "go/go-test-cover-fail-under.sh",
+  ),
+
+  sensor(
+    "docs-markdown-links",
+    "docs",
+    "Markdown links — offline",
+    "Local .md links via mlc --offline. Remote URLs are skipped.",
+    ".koi/sensors/30-markdown-link-check.sh",
+    "docs-static/markdown-link-check.sh",
+  ),
+  sensor(
+    "docs-astro-check",
+    "docs",
+    "astro check",
+    "Astro content collections and frontmatter. Not a production build.",
+    ".koi/sensors/35-astro-check.sh",
+    "docs-static/astro-check.sh",
+  ),
+
   ...sandboxRecipes(),
 ];

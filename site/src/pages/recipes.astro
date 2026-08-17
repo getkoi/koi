@@ -9,7 +9,7 @@ import "../styles/recipes.css";
 <Shell
   surface="recipes"
   title="recipes — copy-paste-ready sensors and sandboxes"
-  description="Copy-paste-ready koi recipes: atomic sensor scripts for .koi/sensors/ and sandbox.yml + Dockerfile.sandbox pairs per stack and launcher. Rust and node today."
+  description="Copy-paste-ready koi recipes: atomic sensor scripts for .koi/sensors/ (Rust, Node, Python, Go, docs) and sandbox.yml + Dockerfile.sandbox pairs for Rust and Node."
   stageClass="recipes-page"
 >
   <div class="wrap">
@@ -31,18 +31,18 @@ import "../styles/recipes.css";
         <p class="recipes-intro__eyebrow">koi recipes</p>
         <h1 class="pixel">Copy. Paste. Gate.</h1>
         <p class="recipes-intro__lede">
-          Ready-made sensor scripts and sandbox pairs for the koi community. Every recipe lands
-          in project home as-is — sensors under <code>.koi/sensors/</code>, sandboxes as
-          <code>.koi/sandbox.yml</code> + <code>.koi/Dockerfile.sandbox</code>. Rust and
-          node/npm-frontend today.
+          Ready-made sensor scripts and sandbox pairs. Every recipe lands in project home as-is —
+          sensors under <code>.koi/sensors/</code>, sandboxes as
+          <code>.koi/sandbox.yml</code> + <code>.koi/Dockerfile.sandbox</code>. Sensors cover Rust,
+          Node, Python, Go, and docs. Sandbox pairs are Rust and Node today.
         </p>
       </div>
     </RecipesBrowser>
 
     <footer class="recipes-foot">
       <div class="links">
-        <a href="/docs/sensors">sensor catalog — the prose</a>
-        <a href="/docs/sandbox">sandboxing — the prose</a>
+        <a href="/docs/sensors">sensors — the bar</a>
+        <a href="/docs/sandbox/overview">sandboxing</a>
         <a href="/docs">← docs</a>
       </div>
       <div>The niguiri is the recipes mark. The Sentinel is junji's.</div>
@@ -52,8 +52,9 @@ import "../styles/recipes.css";
 
 <script>
   function initRecipesMarkFlight() {
-    const mark = document.querySelector("[data-recipes-mark]");
-    if (!(mark instanceof HTMLImageElement) || mark.dataset.flightBound === "true") return;
+    const markEl = document.querySelector("[data-recipes-mark]");
+    if (!(markEl instanceof HTMLImageElement) || markEl.dataset.flightBound === "true") return;
+    const mark: HTMLImageElement = markEl;
     mark.dataset.flightBound = "true";
 
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;

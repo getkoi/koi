@@ -19,7 +19,8 @@ const paths = [
     <h2 class="sec-h" id="install-h">Bet a real project on it.</h2>
     <p class="sec-p">
       Two halves, install either or both. The method drives the thinking; the driver
-      runs it unattended. Then point it at a repo and let the phases fall.
+      runs it unattended. First green run:
+      <a href="/docs/start-here/quickstart">Quickstart</a>.
     </p>
 
     <div class="paths" data-reveal-group>
@@ -51,13 +52,11 @@ const paths = [
 
     <div class="then panel">
       <span class="mono">then</span>
-      <code class="mono"><span class="prompt" aria-hidden="true">$</span> koi init</code>
-      <span class="arrow mono" aria-hidden="true">→</span>
-      <code class="mono">/junji begin</code>
-      <span class="tail mono">and you’re running.</span>
+      <a class="mono" href="/docs/start-here/quickstart">Quickstart — first green run</a>
     </div>
 
     <nav class="links" aria-label="Learn more">
+      <a href="/docs/start-here/quickstart">Quickstart</a>
       <a href="/docs/junji/guide">Guide — the written method</a>
       <a href="https://github.com/getkoi/koi/blob/main/skills/junji/SKILL.md">junji SKILL.md — the spec</a>
       <a href="https://github.com/getkoi/koi/blob/main/skills/yokai/SKILL.md">yokai SKILL.md — wire sensors</a>
@@ -175,6 +174,14 @@ const paths = [
   }
   .then .tail {
     color: var(--fog);
+  }
+  .then a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .then a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .links {

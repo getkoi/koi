@@ -7,9 +7,11 @@ kind: hub
 order: 10
 ---
 
-## What koi is
+The filesystem is durable memory. The context window is a disposable cache.
 
-**koi** is the product: a framework for driving long, multi-session engineering projects across disposable context windows. It includes these pieces:
+**koi** is a framework for driving long, multi-session engineering projects across those disposable windows. A large effort becomes an ordered list of small phases. Each phase is verified on disk (a passing gate and a real commit), never from the agent's self-report.
+
+## Pieces
 
 | Piece | What it is |
 |-------|------------|
@@ -18,9 +20,19 @@ order: 10
 | **yokai** (CLI) | The **driver** — a fail-fast supervisor that runs phases through an agent (Plan → Build → Seal, optional recovery) and verifies each one on disk |
 | **tori** | The **ACP connector port** yokai uses to talk to coding agents |
 
-The filesystem is durable memory. The context window is a disposable cache. State lives under `.koi/` at the repo root, git-committed, one junji project per repo.
+State lives under `.koi/` at the repo root, git-committed, one junji project per repo.
 
-## Two folders to keep straight
+## When to use koi
+
+Use koi when the work is too large for one sitting or one context window (ports, migrations, large refactors, greenfield builds) and you want:
+
+- Phases you can verify independently, each with an objective gate: every `.koi/sensors/*.sh` exits 0.
+- A durable position on disk so a fresh agent session, or an unattended driver, can pick up without chat history.
+- Fail-fast supervision that checks the on-disk contract, not the agent's self-report.
+
+Skip koi for one-off edits, spikes with no verification bar, or work with no automatable sensors.
+
+## Two folders
 
 ```
 .koi/                    project home — survives consolidate
@@ -34,17 +46,22 @@ The filesystem is durable memory. The context window is a disposable cache. Stat
     phases/                one plan per phase (append-only)
 ```
 
-The project home (`.koi/`) holds sensors and sandbox config. The working folder (`.koi/run/`) holds plans, the worklog, and driver run prefs. The junji skill owns the markdown convention. The driver owns `config.yml`, `ledger.jsonl`, and artifacts like `FEEDBACK.md`.
+The **project home** (`.koi/`) holds sensors and sandbox config. The **working folder** (`.koi/run/`) holds plans, the worklog, and driver run prefs. The junji skill owns the markdown convention. The driver owns `config.yml`, `ledger.jsonl`, and artifacts like `FEEDBACK.md`.
 
-## When to use koi
+This tree is the canonical layout. Other pages point here instead of repeating it.
 
-Use koi when the work is too large for one sitting or one context window, such as ports, migrations, large refactors, or greenfield builds, and you want:
+## Six terms
 
-- Phases you can verify independently, each with an objective gate: every `.koi/sensors/*.sh` exits 0.
-- A durable position on disk so a fresh agent session, or an unattended driver, can pick up without chat history.
-- Fail-fast supervision that checks the on-disk contract, not the agent's self-report.
+| Term | Meaning |
+|------|---------|
+| **Phase** | One coherent, independently-verifiable unit of work in the worklog |
+| **Sensor** | One script `.koi/sensors/<name>.sh` — single concern, `exit 0` means pass |
+| **Gate** | Aggregate verdict: green iff every sensor passes (filename order, fail-fast). Not a file on disk |
+| **Contract** | After a phase: worklog `✅`, new commit, gate green, clean tree — verified by yokai, never self-report |
+| **Project home** | Durable `.koi/` (`sensors/`, `sandbox.yml`) — survives `consolidate` |
+| **Working folder** | Volatile `.koi/run/` — plans, worklog, driver prefs; `consolidate` deletes only this |
 
-Skip koi for one-off edits, spikes with no verification bar, or work with no automatable sensors.
+Never weaken a sensor to make the gate pass. Flag irreversible steps with `🔒 gated`. Bare `yokai` pre-authorizes them. `yokai --guarded` halts instead.
 
 ## How the pieces fit
 
@@ -61,6 +78,8 @@ you ──► junji verbs (plan, refine, next, …)     human or agent in the se
      contract check on disk                       ✅ + commit + green gate + clean tree
 ```
 
+junji is the method. It plans one phase and can execute it through `next` in a single agent session. yokai loops phases unattended and checks the contract after each one. Both read the same `.koi/run/` files.
+
 Bare `yokai` loops until halt or completion. It pre-authorizes gated phases. Use `yokai --guarded` when you want a non-interactive stop before each gated phase.
 
 ## Where to go next
@@ -70,7 +89,8 @@ Bare `yokai` loops until halt or completion. It pre-authorizes gated phases. Use
 | Install and run your first project | [Quickstart](/docs/start-here/quickstart) |
 | Learn the junji method verb by verb | [junji hub](/docs/junji) → [Guide](/docs/junji/guide) |
 | Install or invoke the agent skills | [junji skills reference](/docs/junji/skills) |
-| Run phases unattended | [yokai hub](/docs/yokai) → [Setup](/docs/yokai/setup) → [Run](/docs/yokai/run) |
+| Run phases unattended | [yokai hub](/docs/yokai) → [Run](/docs/yokai/run) |
+| Copy a verification script | [Recipes](/recipes) |
 | Wire the verification bar | [Sensors](/docs/sensors) |
 | Run inside a Linux VM sandbox | [Sandbox overview](/docs/sandbox/overview) |
 | Understand Plan → Build → Seal | [Build](/docs/yokai/build) |
