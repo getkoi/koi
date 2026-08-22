@@ -11,24 +11,29 @@ const kitsuneMarkup = kitsuneSvg
   <div
     class="kitsune"
     role="img"
-    aria-label="The Kitsune — a three-quarter kitsune mask rendered in pixel art — yokai's mark."
+    aria-label="The Kitsune, a three-quarter kitsune mask in pixel art. yokai's mark."
   >
     <Fragment set:html={kitsuneMarkup} />
   </div>
 
-  <p class="eyebrow dither-surface dither-alert">the driver · part of koi</p>
+  <p class="eyebrow dither-surface dither-alert">how it runs when you leave</p>
   <h1>yokai</h1>
   <p class="lede">
-    A thin supervisor that runs a junji project unattended — one phase at a time through a coding
-    agent, verified on disk, never trusted from the self-report.
+    The folder is already written. yokai picks a pending phase, runs it through your
+    coding agent, and checks git and <code>.koi/sensors/</code>. It does not write
+    product code.
   </p>
   <p class="principle">
-    All engineering intelligence lives in the <b>agent</b> and the <b>working folder</b>. yokai
-    itself is <b>thin</b> — it edits nothing of the product, only drives, verifies, and shows the
+    Intelligence lives in the <b>agent</b> and the <b>folder</b>. yokai is
+    <b>thin</b>. It edits nothing of the product. It drives, verifies, and shows the
     run.
   </p>
   <div class="cta">
     <a class="btn btn-accent" href="/docs/start-here/quickstart">Quickstart</a>
     <a class="btn" href="/docs/yokai">Docs</a>
   </div>
+  <p class="handoff">
+    <a href="/">koi</a> is the product.
+    <a href="/junji">junji</a> is how the memory is written.
+  </p>
 </section>

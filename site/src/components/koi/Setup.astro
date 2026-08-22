@@ -5,25 +5,23 @@ const paths = [
   {
     label: "skills",
     cmd: "npx skills add getkoi/koi",
-    note: "junji method + yokai sensor helper — project-agnostic; state lives in .koi/.",
+    note: "junji (the method) and the yokai helper that wires sensors. State lives in .koi/.",
   },
   {
     label: "CLIs",
     cmd: "./install.sh",
-    note: "koi init/doctor and yokai runner into ~/.cargo/bin.",
+    note: "koi (setup, init, doctor) and yokai (the runner) into ~/.cargo/bin.",
   },
 ] as const;
 ---
 
 <section id="setup" class="koi-setup" aria-labelledby="setup-h">
   <div class="wrap">
-    <Coda />
-
     <div class="koi-setup__install reveal">
       <p class="kicker">install</p>
-      <h2 class="sec-h" id="setup-h">Stand it up, then probe before you bet.</h2>
+      <h2 class="sec-h" id="setup-h">Stand it up.</h2>
       <p class="sec-p">
-        Two copy commands. The written first run is the
+        Two commands. The first green run is the
         <a href="/docs/start-here/quickstart">Quickstart</a>.
       </p>
 
@@ -54,9 +52,11 @@ const paths = [
 
       <div class="koi-setup__then pixel-frame mono">
         <span>then</span>
-        <a href="/docs/start-here/quickstart">Quickstart — first green run</a>
+        <a href="/docs/start-here/quickstart">Quickstart: first green run</a>
       </div>
     </div>
+
+    <Coda />
   </div>
 </section>
 

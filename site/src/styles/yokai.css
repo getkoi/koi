@@ -61,8 +61,12 @@
 .yokai-hero .lede {
   font-size: clamp(1.05rem, 2.1vw, 1.25rem);
   color: var(--fog);
-  max-width: 48ch;
+  max-width: 52ch;
   margin: 0 auto 14px;
+}
+
+.yokai-hero .lede code {
+  color: var(--accent);
 }
 
 .yokai-hero .principle {
@@ -86,6 +90,23 @@
   gap: 12px;
   justify-content: center;
   margin-top: 32px;
+}
+
+.yokai-hero .handoff {
+  margin: 22px auto 0;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--fog);
+}
+
+.yokai-hero .handoff a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.yokai-hero .handoff a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .yokai-foot {

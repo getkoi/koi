@@ -60,12 +60,12 @@ const SCENES = [
 <section id="sensors" class="sensors-story" aria-labelledby="sensors-h">
   <div class="wrap">
     <div class="reveal sensors-story__intro">
-      <p class="kicker">the verification bar</p>
+      <p class="kicker">how you know a phase is real</p>
       <h2 class="sec-h" id="sensors-h">One gate. Many sensors.</h2>
       <p class="sec-p">
-        The bar is a folder: <code>.koi/sensors/*.sh</code> — atomic scripts, one concern each.
-        The <strong>gate</strong> is their aggregate verdict, and it is the only voice yokai
-        believes. Never the agent's self-report.
+        Each script in <code>.koi/sensors/</code> is one check. The gate is their
+        aggregate: every script exits 0, or the phase does not commit. That is how the
+        folder proves the work, independent of what the agent said.
       </p>
     </div>
 

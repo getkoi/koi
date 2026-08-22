@@ -2,45 +2,45 @@
 const WORKFLOWS = [
   {
     id: "full",
-    title: "junji + yokai",
-    when: "Default bet for long, multi-session projects you want unattended.",
+    title: "plan, then leave",
+    when: "Long project. Plan it, then leave yokai running unattended.",
     sequence: [
-      "koi setup + koi init → project home and driver config",
-      "/junji begin · plan · refine → WORKLOG + sensors",
-      "yokai: pick phase, Plan → Build → Seal",
-      "yokai gathers disk facts → Advanced / Retry / Halt",
-      "repeat until WORKLOG complete → consolidate",
+      "Scaffold the folder: koi setup, then koi init",
+      "Plan in junji: begin, plan, refine. Worklog and sensors land on disk",
+      "yokai picks a phase and runs it through the agent",
+      "yokai checks the repo: continue, retry, or stop",
+      "Repeat until the worklog is done, then consolidate",
     ],
     path: ["junji", "yokai", "agent"],
-    note: "Every phase runs Plan → Build → Seal inside yokai. The driver never implements. It measures the repo after the agent returns.",
+    note: "yokai never implements. After the agent returns, it measures the repo.",
   },
   {
     id: "junji-only",
-    title: "just junji",
-    when: "You want method discipline in interactive agent sessions, no driver loop.",
+    title: "stay in the seat",
+    when: "Stay in the session. You want the method, and you will supervise yourself.",
     sequence: [
       "Install the junji skill; scaffold with /junji begin",
-      "research · plan · grill · refine in markdown only",
+      "research, plan, grill, refine: markdown only",
       "/junji next: one phase, gate, commit, stop",
-      "You verify sensors and git yourself each session",
-      "consolidate when the WORKLOG is done",
+      "You check sensors and git yourself each session",
+      "consolidate when the worklog is done",
     ],
     path: ["junji", "agent"],
-    note: "Same .koi/ contract and verification bar. You are the supervisor yokai would be.",
+    note: "Same folder, same verification bar. You are doing the job yokai would do.",
   },
   {
     id: "driver-contract",
-    title: "yokai on a prepared contract",
-    when: "A compatible .koi/ tree already exists (WORKLOG, CONTEXT, sensors) without invoking junji verbs again.",
+    title: "folder already exists",
+    when: "The worklog, context, and sensors are already on disk. Skip the verbs.",
     sequence: [
-      "Ensure .koi/run/ + .koi/sensors/ match yokai's contract",
-      "koi doctor --probe from repo root",
-      "yokai: same pick · build · verify loop",
-      "repair bookkeeping or triage non-convergence",
-      "Human consolidate when the driver suggests it",
+      "Confirm .koi/run/ and .koi/sensors/ are what yokai expects",
+      "koi doctor --probe from the repo root",
+      "yokai: same pick, run, verify loop",
+      "Repair bookkeeping, or triage if a phase will not converge",
+      "Consolidate yourself when the driver suggests it",
     ],
     path: ["yokai", "agent"],
-    note: "yokai still drives and verifies on disk. The agent implements against sensors. junji is the usual way to produce the contract, not required on every run.",
+    note: "yokai still drives and verifies on disk. junji is the usual way to produce the folder, not required on every run.",
   },
 ] as const;
 ---
@@ -48,11 +48,13 @@ const WORKFLOWS = [
 <section id="workflows" class="koi-workflows" aria-labelledby="workflows-h">
   <div class="wrap">
     <div class="koi-workflows__intro reveal">
-      <p class="kicker">three ways to run it</p>
-      <h2 class="sec-h" id="workflows-h">Pick the stack that matches your bet.</h2>
+      <p class="kicker">how you enter</p>
+      <h2 class="sec-h" id="workflows-h">Stay in the seat, or leave.</h2>
       <p class="sec-p">
-        All three paths share the same proof bar: verify on disk. None of them let yokai implement
-        product code. That stays with the agent, through yokai's Build loop or a manual <code>/junji next</code>.
+        Same folder either way. Stay and run the verbs yourself, hand the folder to
+        yokai, or drive a tree that is already on disk. yokai never writes product
+        code. That stays with the agent, through yokai or a manual
+        <code>/junji next</code>.
       </p>
     </div>
 

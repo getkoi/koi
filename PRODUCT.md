@@ -10,9 +10,10 @@ brand
 tinkerers who run long, high-stakes efforts through coding agents: ports, migrations, large
 refactors, greenfield builds. They arrive skeptical — they have watched agents lie about finished
 work and lose the plot after compaction. They are judging, in the first thirty seconds, whether this
-is a serious instrument or another autonomous-agent toy. Their context: a GitHub link, a browser tab,
-a terminal one keystroke away. The job to be done is a bet — *"can I trust this to drive a project I
-actually care about?"* The landing page has to earn the yes.
+is a serious instrument or another autonomous-agent toy. `/` must answer *what koi is* and *why it
+exists* in those thirty seconds. Names (junji, yokai) and workflows come after. Their context: a
+GitHub link, a browser tab, a terminal one keystroke away. The job to be done is a bet — *"can I
+trust this to drive a project I actually care about?"* The landing page has to earn the yes.
 
 Secondary readers: practitioners already running the driver, and peers in the AI-engineering
 community who share what impresses them. The page should reward them too, but it is tuned for the
@@ -20,12 +21,32 @@ first-time evaluator.
 
 ## Product Purpose
 
-**koi** drives long, multi-session engineering projects across disposable context windows. Its
-thesis: **the filesystem is durable memory; the context window is a disposable cache** — so a big
-effort becomes an ordered list of small, independently-verifiable phases, and every phase is verified
-*on disk* (a passing gate + a real commit), never trusted from the agent's self-report.
+**koi** exists because long agent-driven work dies in the window: compaction drops the plot, and the
+agent will still claim the work is done. **koi** is a framework for those projects. Its thesis: **the
+filesystem is durable memory; the context window is a disposable cache** — so a big effort becomes
+an ordered list of small, independently-verifiable phases, and every phase is verified *on disk* (a
+passing gate + a real commit), never trusted from the agent's self-report.
 
-koi ships the **junji** method skill (working folder at `.koi/run/` within `.koi/` project home), the **yokai** driver CLI (Plan → Build → Seal, plus recovery), and the **tori** ACP port.
+The product home (`/`) answers what and why first. The pieces come next: the **junji** method skill
+(working folder at `.koi/run/` within `.koi/` project home) and the **yokai** driver CLI (Plan →
+Build → Seal, plus recovery). The **tori** ACP port is an implementation detail of yokai, not a
+first-fold name.
+
+### Landing narrative
+
+The three landings are one story in three chapters. The evaluator is the hero; koi is the guide.
+PAS / StoryBrand supply *beats* (job, wound, thesis, plan, how you enter, install). They do not
+supply SaaS furniture: no trust bars, feature cards, social proof, FAQ, urgency, or power-word CTAs.
+
+- **`/` (chapter 1).** Hero names the job (a long project through a coding agent). A motivation fold
+  is the wound (compaction, fake-done, lost plot). The thesis closes that fold: filesystem is durable
+  memory, the window is a disposable cache. Composition is the plan (junji writes the memory, yokai
+  runs it, the agent implements). Workflows are how you enter. Install is the final CTA. The setup
+  CLI name collision and tori are a footnote after install, not a chapter.
+- **`/junji` (chapter 2).** How the memory is written. Does not retell compaction.
+- **`/yokai` (chapter 3).** How it runs when you leave. Does not retell chapter 1 or junji's verbs.
+
+Names (junji, yokai) appear when the plan does, not in the `/` hero. tori is not a first-fold name.
 
 This surface is the **koi product home** (`/`), the **junji method landing** (`/junji`), the short
 yokai brand page at `/yokai`, and the `/docs` reading room —

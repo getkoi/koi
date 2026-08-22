@@ -3,13 +3,15 @@
 
 <section id="autopilot" aria-labelledby="auto-h">
   <div class="wrap reveal">
-    <p class="kicker">the handoff</p>
-    <h2 class="sec-h" id="auto-h">yokai can loop next — under contract.</h2>
+    <p class="kicker">when you leave the seat</p>
+    <h2 class="sec-h" id="auto-h">Hand the folder to yokai.</h2>
     <p class="sec-p">
-      Because state lives on disk and each phase enforces its own contract, a thin
-      driver can run the whole project unattended. It carries no smarts — the
-      verification bar does the real QA. Bare <code>yokai</code> pre-authorizes
-      <span class="lock">🔒 gated</span> phases; <code>yokai --guarded</code> halts before one.
+      The memory is already on disk, so a thin driver can run the rest unattended.
+      yokai calls the same shape <code>next</code> uses, then checks git and the
+      sensors. Bare <code>yokai</code> pre-authorizes
+      <span class="lock">🔒 gated</span> phases; <code>yokai --guarded</code> halts
+      before one. How it runs when you leave:
+      <a href="/yokai">yokai</a>.
     </p>
 
     <div class="auto">
@@ -35,17 +37,15 @@
 
       <aside class="say">
         <p>
-          The single highest-leverage decision you make is the
-          <strong>verification bar</strong>, defined back in <code>plan</code>. Wire the
-          project's real stack sensors — fmt, lint, typecheck, tests — and keep them
-          stable. That is what makes unattended runs trustworthy.
+          The decision that matters is the <strong>verification bar</strong>, locked in
+          <code>plan</code>. Wire the project's real sensors (fmt, lint, typecheck, tests)
+          and keep them stable. That is what an unattended run actually checks.
         </p>
         <p class="sentinel dither-surface dither-alert">
           <span class="eye" aria-hidden="true"></span>
           <span class="tx">
-            The gate is the aggregate of the project’s atomic sensors — every
-            <code>.koi/sensors/*.sh</code>, fail-fast. yokai names the red one; it never
-            takes the agent’s word for “done”.
+            The gate is every <code>.koi/sensors/*.sh</code>, fail-fast. yokai names the
+            red one. It does not take the agent's word for done.
           </span>
         </p>
         <a class="btn btn-mono" href="/yokai">See the driver contract →</a>

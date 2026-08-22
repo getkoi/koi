@@ -1,14 +1,14 @@
 ---
 const paths = [
   {
-    label: "the method — install the skills",
+    label: "the method: install the skills",
     cmd: "npx skills add getkoi/koi",
-    note: "Two skills in one install: junji teaches your agent the method; the yokai helper wires your .koi/sensors/ verification bar. Both project-agnostic — everything project-specific lives in the .koi/ folder they manage.",
+    note: "junji teaches your agent the method. The yokai helper wires .koi/sensors/. Both are project-agnostic; state lives in the folder they manage.",
   },
   {
-    label: "the driver — install the supervisor",
+    label: "the driver: install the supervisor",
     cmd: "./install.sh",
-    note: "Release-builds koi (init/doctor) and yokai (runner) into ~/.cargo/bin. Yokai runs each phase through an agent and verifies it on disk — never trusting the self-report.",
+    note: "Builds koi (setup, init, doctor) and yokai (the runner) into ~/.cargo/bin. yokai runs each phase through an agent and checks the repo.",
   },
 ];
 ---
@@ -16,10 +16,9 @@ const paths = [
 <section id="install" aria-labelledby="install-h">
   <div class="wrap reveal">
     <p class="kicker">get started</p>
-    <h2 class="sec-h" id="install-h">Bet a real project on it.</h2>
+    <h2 class="sec-h" id="install-h">Install the method.</h2>
     <p class="sec-p">
-      Two halves, install either or both. The method drives the thinking; the driver
-      runs it unattended. First green run:
+      Skills for the folder, CLIs if you want yokai to run it. First green run:
       <a href="/docs/start-here/quickstart">Quickstart</a>.
     </p>
 

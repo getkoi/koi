@@ -14,7 +14,7 @@ const sentinelMarkup = sentinelSvg
     <div
       class="scene"
       role="img"
-      aria-label="The Sentinel — junji's armored samurai, rendered in pixel art, staring out with glowing eyes — the guardian that weighs every phase."
+      aria-label="The Sentinel, junji's armored samurai in pixel art, staring out with glowing eyes. The guardian that weighs every phase."
     >
       <Fragment set:html={sentinelMarkup} />
       <span class="eyes" aria-hidden="true"></span>
@@ -28,24 +28,19 @@ const sentinelMarkup = sentinelSvg
       <span class="pixel jp">junji</span>
     </div>
 
-    <h1 class="thesis">Drive a huge project across <em>throwaway</em> sessions.</h1>
+    <h1 class="thesis">This is how the memory is <em>written</em>.</h1>
 
     <p class="lede">
-      <strong>junji</strong> turns a long, scary effort into a list of small,
-      independently-verifiable phases — and keeps every decision on disk, so each phase can run in a
-      brand-new, forgetful session and still get it right. The product umbrella is
-      <strong>koi</strong>; the driver is <strong>yokai</strong>.
+      <strong>junji</strong> fills <code>.koi/</code> with the plan and the phases. Only
+      <code>next</code> writes product code. Stay in the session and run the verbs, or
+      hand the folder to yokai when you leave. The product is
+      <a href="/">koi</a>.
     </p>
 
     <div class="cta">
-      <a class="btn btn-accent" href="#install">Install koi</a>
-      <a class="btn" href="#idea">See how it works</a>
+      <a class="btn btn-accent" href="#install">Install the method</a>
+      <a class="btn" href="#idea">The folder</a>
     </div>
-
-    <p class="principle">
-      The filesystem is the <strong>durable memory</strong>. The context window is a
-      <strong>disposable cache</strong>.
-    </p>
   </div>
   <Sakura layer="front" count={4} />
 </section>
@@ -182,6 +177,13 @@ const sentinelMarkup = sentinelSvg
     font-size: clamp(1rem, 1.6vw, 1.15rem);
     max-width: 56ch;
     margin: 0 0 32px;
+  }
+  .lede a {
+    color: var(--accent);
+    text-underline-offset: 3px;
+  }
+  .lede code {
+    color: var(--accent);
   }
 
   .cta {

@@ -91,12 +91,12 @@ const HALTS = [
 
 <section id="thin" class="yokai-section reveal" aria-labelledby="thin-h">
   <div class="section-copy">
-    <p class="kicker">thin by design</p>
-    <h2 class="sec-h" id="thin-h">The supervisor owns control, not intelligence.</h2>
+    <p class="kicker">why a supervisor</p>
+    <h2 class="sec-h" id="thin-h">yokai drives. It does not implement.</h2>
     <p class="sec-p">
-      The coding agent reasons. The junji folder remembers. yokai orchestrates Plan → Build → Seal
-      and recovery. It does the narrow work that must stay deterministic: <strong>pick, run, verify,
-      classify, repeat.</strong>
+      The agent reasons. The folder remembers. yokai picks a phase, runs Plan, Build,
+      and Seal, then reads git and <code>.koi/sensors/</code>. It does the work that
+      must stay deterministic: <strong>pick, run, verify, classify, repeat.</strong>
     </p>
   </div>
   <div class="thin-ledger pixel-frame">
@@ -112,11 +112,11 @@ const HALTS = [
 </section>
 
 <section id="contract" class="yokai-section reveal" aria-labelledby="contract-h">
-  <p class="kicker">the post-phase invariant</p>
+  <p class="kicker">what done means</p>
   <h2 class="sec-h" id="contract-h">Four facts. One verdict.</h2>
   <p class="sec-p">
-    A Build loop can say it finished. yokai still measures the repository. Every green run leaves
-    independent evidence that survives the session that produced it.
+    After a phase, yokai measures the repository. The agent's last message is not the
+    evidence. A green run leaves proof that survives the session that produced it.
   </p>
   <ol class="contract-grid" aria-label="yokai contract checks">
     {
@@ -134,11 +134,10 @@ const HALTS = [
 
 <section id="lifecycle" class="driver-story" aria-labelledby="lifecycle-h">
   <div class="driver-story__intro reveal">
-    <p class="kicker">one phase · end to end</p>
-    <h2 class="sec-h" id="lifecycle-h">The contract is a loop, not a promise.</h2>
+    <p class="kicker">one phase</p>
+    <h2 class="sec-h" id="lifecycle-h">From pick to proof.</h2>
     <p class="sec-p">
-      Scroll one phase from selection to proof. The visual state changes with the document; no
-      scroll handler or animation library sits on the main thread.
+      One phase, from selection through the contract check. yokai then loops or stops.
     </p>
   </div>
 
@@ -195,11 +194,11 @@ const HALTS = [
 </section>
 
 <section id="halts" class="yokai-section reveal" aria-labelledby="halts-h">
-  <p class="kicker">fail fast</p>
+  <p class="kicker">when it stops</p>
   <h2 class="sec-h" id="halts-h">A halt is useful output.</h2>
   <p class="sec-p">
-    yokai stops at explicit boundaries instead of improvising around missing proof. The operator
-    gets the state, reason, and durable run ledger—not a cheerful guess.
+    yokai stops at explicit boundaries instead of improvising around missing proof. You
+    get the state, the reason, and the run ledger.
   </p>
   <div class="halt-ledger pixel-frame" role="list">
     {
@@ -215,11 +214,11 @@ const HALTS = [
 </section>
 
 <section id="recovery" class="yokai-section reveal" aria-labelledby="recovery-h">
-  <p class="kicker">one last look</p>
+  <p class="kicker">one more look</p>
   <h2 class="sec-h" id="recovery-h">Recovery cannot lower the bar.</h2>
   <p class="sec-p">
-    Recovery receives a bounded opportunity, then yokai reclassifies the repository with the same
-    contract facts.
+    A bounded pass, then yokai reads the same four facts. Repair fixes bookkeeping.
+    Triage diagnoses a phase that will not converge.
   </p>
   <div class="recovery-flow">
     <article class="pixel-frame dither-surface dither-card">
@@ -237,7 +236,7 @@ const HALTS = [
 </section>
 
 <section id="cockpit" class="yokai-section reveal" aria-labelledby="cockpit-h">
-  <p class="kicker">the read-only cockpit</p>
+  <p class="kicker">watching the run</p>
   <h2 class="sec-h" id="cockpit-h">Four views of the same run.</h2>
   <div class="cockpit-lanes pixel-frame">
     <div><b class="pixel">stream</b><span>ephemeral agent output</span></div>

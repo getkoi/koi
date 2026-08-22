@@ -3,6 +3,7 @@ export const prerender = true;
 
 import Shell from "../layouts/Shell.astro";
 import Hero from "../components/koi/Hero.astro";
+import Motivation from "../components/koi/Motivation.astro";
 import Composition from "../components/koi/Composition.astro";
 import Workflows from "../components/koi/Workflows.astro";
 import Setup from "../components/koi/Setup.astro";
@@ -20,12 +21,13 @@ import "../styles/koi.css";
 
 <Shell
   surface="koi"
-  title="koi — drive long projects across disposable context windows"
-  description="koi is the framework for driving long, multi-session engineering projects: junji (method) and yokai (driver). The filesystem is durable memory; the context window is a disposable cache."
+  title="koi — a framework for long agent-driven projects"
+  description="You have work that will not fit in one window. koi keeps the plan and the proof on disk, so a long project can survive the session that started it."
   ogImage="/yoru-koi.png"
   stageClass="koi-page"
 >
   <Hero />
+  <Motivation />
   <Composition />
   <Workflows />
   <Setup />
