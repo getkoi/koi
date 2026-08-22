@@ -15,11 +15,12 @@ Chat like `references/chat.md`. Report per `.koi/run/HOW-WE-WORK.md › Report`.
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice.
    Bar: faithful to current behavior **and** idiomatic, clean, lint-passing. (Distinct from the optional
    `research` verb — that writes cited notes under `.koi/run/researches/` for plan/grill.)
-3. **Write the phase plan.** Create `.koi/run/phases/phase-NN-<slug>.md` from
-   `templates/phase-plan.template.md`. Fill "Goal & scope" with an explicit **Explicitly out** list — that
-   list stops scope creep. **Approach** is a numbered recipe, one bounded action per step. If the phase
-   touches a human-facing surface and `DESIGN.md` exists, cite it under constraints / approach. Never
-   write under repo-root `phases/`.
+3. **Write the phase plan.** If exactly one matching `.koi/run/phases/phase-NN-*.md` already exists
+   (NN = this phase's numeric id; `iterate` writes these; yokai skips Plan when they exist), **reuse it**
+   — do not rewrite. Otherwise create it from `templates/phase-plan.template.md`. Fill "Goal & scope"
+   with an explicit **Explicitly out** list — that list stops scope creep. **Approach** is a numbered
+   recipe, one bounded action per step. If the phase touches a human-facing surface and `DESIGN.md`
+   exists, cite it under constraints / approach. Never write under repo-root `phases/`.
 4. **Implement.** On the project's fixed branch (from `.koi/run/CONTEXT.md › Standing overrides`), scoped
    strictly to this phase. When shipping human-facing UI, obey `.koi/run/DESIGN.md` with the same weight as
    Locked decisions. Resist adjacent improvements — record them as follow-ups in the phase plan.
@@ -29,11 +30,13 @@ Chat like `references/chat.md`. Report per `.koi/run/HOW-WE-WORK.md › Report`.
 6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move any decision or discovered
    fact later phases depend on into **"Carry-forward decisions"**. Trim the finished phase; keep the next
    one detailed. Add an **Outcome** section to the phase plan. Update `Next action` (`/junji next` while
-   `⬜` phases remain, else `/junji consolidate`). _If a driver is running unattended, make carry-forward
-   and Outcome fatter and self-contained — they are the only memory the next window inherits._
+   `⬜` phases remain, else `/junji consolidate`). When pointing at consolidate, the Report also names
+   `/junji iterate <request>` as the way to add more work. _If a driver is running unattended, make
+   carry-forward and Outcome fatter and self-contained — they are the only memory the next window inherits._
 7. **Commit.** Conventional commit, honoring Standing overrides (e.g. "commit locally, never push").
    Open/update the phase PR if that's the project's flow. Before staging: put regenerable noise (deps,
    build outs, test/tool caches) in `.gitignore` and do not commit it as part of the phase deliverable.
 
 Report per HOW-WE-WORK › Report: `Phase N of M — title`, then `Next action`, then the win (gate result +
-one-line summary now in WORKLOG). Halt: failing sensor + cause, not a recap of the seven steps.
+one-line summary now in WORKLOG). When Next action is consolidate, also name `/junji iterate <request>`.
+Halt: failing sensor + cause, not a recap of the seven steps.

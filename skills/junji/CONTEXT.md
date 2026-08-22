@@ -31,12 +31,14 @@ One agent session working on the project — deliberately disposable: it can be 
 re-reading the working folder. An autonomous driver spawns a fresh window per phase.
 _Avoid_: session (an ACP concept in the driver), run, context
 
-### The eight verbs
+### The nine verbs
 
 **Verb**:
-One of the method's eight dispatchable commands, parsed as the first argument to `/junji`. The pipeline is
-`begin → (research*|design*) → plan → refine → next … → consolidate`, with `research`, `design`, and
-`grill` available on demand at any point (none of those three advances the Next-action pointer).
+One of the method's nine dispatchable commands, parsed as the first argument to `/junji`. The pipeline is
+`begin → (research*|design*) → plan → refine → next … → (iterate → next …)* → consolidate`, with
+`research`, `design`, and `grill` available on demand at any point (none of those three advances the
+Next-action pointer). `iterate` is on demand after every phase is `✅`; it moves the pointer only
+`consolidate → next`.
 _Avoid_: command, subcommand, action
 
 **begin**:
@@ -56,8 +58,8 @@ _Avoid_: investigate, study, phase research
 An optional on-demand verb that synthesizes a binding **visual / experiential contract** for human-facing
 surfaces into `.koi/run/DESIGN.md` (working notes under `.koi/run/designs/`). Research → analyse →
 consolidate; may grill soft visual direction via `verbs/grill.md`. Does not advance the Next-action
-pointer. `plan` may activate it when the work is human-facing and `DESIGN.md` is missing. Distinct from
-grilling's **design tree** (decision topology).
+pointer. `plan` and `iterate` may activate it when the work is human-facing and `DESIGN.md` is missing.
+Distinct from grilling's **design tree** (decision topology).
 _Avoid_: design tree, frontend-design skill, mockup, wireframe
 
 **plan**:
@@ -71,19 +73,29 @@ _Avoid_: spec, blueprint
 **grill**:
 An extra standalone grilling pass, on demand, to sharpen a soft plan or fuzzy terminology. Requires
 `PLAN.md`, and does not advance the Next-action pointer. Uses frontier rounds (see **Grilling**). Also
-used inside `plan` and `design`. Reads `DESIGN.md` when present.
+used inside `plan`, `design`, and `iterate`. Reads `DESIGN.md` when present.
 _Avoid_: review, interrogate, critique
 
 **refine**:
-The verb that decomposes `PLAN.md` into the ordered phase list, and on later runs reshapes it (split /
-merge / reorder / re-size). Markdown only — it writes no code.
-_Avoid_: decompose (only its first mode), breakdown
+The verb that decomposes `PLAN.md` into the ordered phase list, and on later runs reshapes a *live* list
+(split / merge / reorder / re-size). Markdown only — it writes no code. When every phase is `✅`, it does
+not add work — that is **iterate**.
+_Avoid_: decompose (only its first mode), breakdown, iterate
 
 **next**:
-The verb that runs ONE full phase end to end — load → phase research → write phase plan → implement →
-verify → compact → commit — then stops. The per-phase loop a human or an autonomous driver calls
-repeatedly. Obeys `.koi/run/DESIGN.md` when present for human-facing output.
+The verb that runs ONE full phase end to end — load → phase research → write or reuse the phase plan →
+implement → verify → compact → commit — then stops. The per-phase loop a human or an autonomous driver
+calls repeatedly. Skips writing the phase file when a matching `phases/phase-NN-*.md` already exists
+(`iterate` writes these). Obeys `.koi/run/DESIGN.md` when present for human-facing output.
 _Avoid_: run (the driver's CLI subcommand), execute-all, step
+
+**iterate**:
+The verb that, after every phase is `✅`, grills a request (including how to slice it) and appends N
+already-specced phases to the worklog — headings plus full `phases/phase-NN-*.md` contracts — then
+commits those working-folder artifacts. Write no product code. Never occupies Next action; sets the
+pointer to `/junji next`. Repeatable, serial (illegal while any phase is not `✅`). Distinct from yokai
+Build **iteration**.
+_Avoid_: iteration (Build loop pass), refine (live-list reshape), plan (rewrites strategy), task
 
 **consolidate**:
 The final verb: collapses the working folder into one repo-native deliverable named for what was
@@ -143,7 +155,7 @@ _Avoid_: backlog, todo, log
 **Next action** (pointer):
 The line at the top of `WORKLOG.md` naming the verb a fresh or headless window runs next — the on-disk
 source of truth for "what's next". Advances `begin → plan → refine → next … → consolidate` (`research`,
-`design`, and `grill` never move it).
+`design`, and `grill` never move it; `iterate` never occupies it and moves it only `consolidate → next`).
 _Avoid_: cursor, current step, status
 
 **Research note** (`.koi/run/researches/NN-<slug>.md`):
@@ -166,13 +178,14 @@ _Avoid_: gated phase (🔒), sensor (one script), gate.sh
 ### Phases and their contract
 
 **Phase**:
-One coherent, independently-verifiable unit of work in the phase list — the unit `refine` produces and
-`next` runs. (Same meaning the driver uses.)
+One coherent, independently-verifiable unit of work in the phase list — the unit `refine` produces,
+`iterate` may append, and `next` runs. (Same meaning the driver uses.)
 _Avoid_: task, step, ticket, milestone
 
 **Phase plan** (`.koi/run/phases/phase-NN-<slug>.md`):
-The per-phase **how-to contract** `next` writes before implementing — goal & scope, an Explicitly-out
-list, a numbered Approach, tests/gate, and an Outcome section added on completion. Not a tutorial.
+The per-phase **how-to contract** `next` writes before implementing, or **`iterate` writes** before
+`next`/yokai run — goal & scope, an Explicitly-out list, a numbered Approach, tests/gate, and an Outcome
+section added on completion. Not a tutorial. `next` reuses a matching file when it already exists.
 `phases/` under the working folder is an append-only build log.
 _Avoid_: task file, subplan, spec, tutorial
 
@@ -252,14 +265,16 @@ domain model as it goes*, writing terms to `CONTEXT.md › Language` and fact-on
 decisions immediately. Each round's first line is the ask; it asks every decision whose prerequisites
 are settled (numbered, with recommended answers), then waits. If a round would exceed ~5 questions, ask
 **ADR-worthy** ones first (hard to reverse, surprising, real trade-off). Facts are explored (or
-researched into notes) rather than asked. The engine of `plan` step 3, the `grill` verb, and soft visual
-direction inside `design`. Maps work as a **design tree** (decision topology — not the `design` verb).
+researched into notes) rather than asked. The engine of `plan` step 3, the `grill` verb, soft visual
+direction inside `design`, and `iterate` (where the slice list is part of the same tree). Maps work as a
+**design tree** (decision topology — not the `design` verb).
 _Avoid_: review, Q&A, interrogation, one-question-at-a-time, design (the verb)
 
 **Autonomous driver**:
 A thin external supervisor that loops `next` unattended — spawning a fresh window per phase and verifying
-the on-disk contract — only after a human has run `begin → plan → refine`. Carries no work-intelligence.
-The yokai driver is one implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)).
+the on-disk contract — only after a human has run `begin → plan → refine` (and, later, `iterate` if they
+want more work). Carries no work-intelligence; it never grills or iterates. The yokai driver is one
+implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)).
 _Avoid_: runner, orchestrator, bot
 
 ## Flagged ambiguities
@@ -280,6 +295,9 @@ _Avoid_: runner, orchestrator, bot
   conflate them.
 - **"step"** — not a method term, though the `next` protocol is numbered 1–7. The unit is the **phase**;
   under yokai the named sub-units are *acts* (Plan/Build/Seal) and *iterations*. Say which; never "step".
+- **"iterate" vs "iteration"** — **iterate** is the junji verb that grills a post-execution delta onto the
+  backlog. **Iteration** is yokai's Build-loop pass (one coder turn, then sensors, then optional judge).
+  Never use one word for the other.
 - **"driver"** — the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the
   root `CONTEXT.md` is the Rust application that implements it.
 
@@ -295,3 +313,7 @@ execution contract a window obeys, and WORKLOG's Next-action pointer says which 
 **Dev:** What if the agent says the phase is done but the gate is red?
 **Expert:** Then it isn't done. The verification bar decides — every `.koi/sensors/*.sh` must exit 0.
 Never weaken a sensor to pass; fix the root cause or halt.
+**Dev:** Every phase is ✅ and Next action says consolidate, but I want another slice.
+**Expert:** `/junji iterate` with the request. It grills (including how to slice), writes the phase
+contracts, commits that markdown, and sets Next action to `/junji next`. Then `next` or yokai. `refine`
+will not add work once the list is all ✅.

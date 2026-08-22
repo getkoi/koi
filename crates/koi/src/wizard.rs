@@ -1553,7 +1553,7 @@ impl Wizard {
             Line::from(""),
             Line::from(vec![
                 Span::styled(" pipeline  ", Style::default().fg(MUTED)),
-                Span::raw("setup → init → begin → plan → refine → next ↺ → consolidate"),
+                Span::raw("setup → init → begin → plan → refine → next ↺ → (iterate → next ↺)* → consolidate"),
             ]),
             Line::from(vec![
                 Span::styled(" you are here  ", Style::default().fg(MUTED)),

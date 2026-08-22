@@ -130,7 +130,7 @@ One pass of the loop: a single fresh coder **turn** followed by sensors, then (o
 authoritative sensors are green) an optional judge turn. Sits *below* a phase (one phase contains
 one loop). Each coder/judge turn is a fresh agent process that rehydrates from the working tree +
 `FEEDBACK.md` + the spec.
-_Avoid_: phase, step, attempt-as-session.
+_Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are ✅)
 
 **Judge**:
 A read-only agent turn that reviews the produced diff against the spec and emits findings. Run only
@@ -328,6 +328,10 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, **iterations**. The
   cockpit **phase rail** shows flattened *stations* (plan/coder/sensors/judge/seal/gate) for live
   watching — UI chrome, not a fourth domain unit. Say which one; never "step".
+- **"iterate" vs "iteration"** — **iterate** is the junji *method verb* that grills a post-execution
+  delta onto the worklog (headings + phase files) and then hands execution to `next` or yokai. **Iteration**
+  is one Build-loop pass (coder → sensors → optional judge). Yokai never runs iterate; it only loops
+  `next`. After the last `⬜` it surfaces consolidate, mentioning iterate as the non-destructive alternative.
 - **"Turn" vs "Session"** — 1:1 in this driver, but distinct concepts. A **turn** is the unit of *work* (one
   prompt→stop exchange); a **session** is the ACP *container* it runs in (its `session_id`). Because every
   turn opens a fresh session, a phase fans out into many sessions — exactly what the `[w]` sessions view

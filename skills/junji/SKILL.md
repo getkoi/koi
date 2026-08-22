@@ -2,14 +2,14 @@
 name: junji
 description: >-
   junji — long multi-session engineering projects (ports, migrations, large refactors, greenfield)
-  driven from an on-disk working folder (.koi/run/) with durable project home at .koi/. Eight verbs:
-  begin, research, design, plan, grill, refine, next, consolidate. Use when the user wants a phased/junji
-  project, says "do the next task", or invokes /junji (optionally with a verb).
+  driven from an on-disk working folder (.koi/run/) with durable project home at .koi/. Nine verbs:
+  begin, research, design, plan, grill, refine, next, iterate, consolidate. Use when the user wants a
+  phased/junji project, says "do the next task", or invokes /junji (optionally with a verb).
 license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.7.0"
+  version: "0.8.0"
 ---
 
 # Junji execution
@@ -103,6 +103,7 @@ Types are fixed. Full rules: `references/docs.md`.
 | `grill` | Extra grilling pass on demand (does not advance Next action) | [verbs/grill.md](verbs/grill.md) |
 | `refine` | Decompose / reshape the phase list (markdown only) | [verbs/refine.md](verbs/refine.md) |
 | `next` | Run one phase end to end | [verbs/next.md](verbs/next.md) |
+| `iterate` | After all phases `✅`, grill a delta and append already-specced phases | [verbs/iterate.md](verbs/iterate.md) |
 | `consolidate` | Collapse `.koi/run/` into one repo-native deliverable | [verbs/consolidate.md](verbs/consolidate.md) |
 
 Driver loop / harnesses / recovery (not a verb): [references/autonomous-driver.md](references/autonomous-driver.md).
@@ -113,9 +114,10 @@ Parse the first argument as the verb (table above).
 - No verb and `.koi/run/` is absent, or holds only an `init` stub (no `.koi/run/WORKLOG.md` yet) → **`begin`**.
 - No verb but the user said "do the next task" (or similar) → **`next`**.
 - No verb otherwise → read `.koi/run/WORKLOG.md › Next action` and run (or confirm) the verb it names.
-  That pointer advances `begin → plan → refine → next … → consolidate` (`research`, `design`, and `grill`
-  never move it).
-- Ambiguous → ask which verb in one line, listing the eight.
+  That pointer advances `begin → plan → refine → next … → (iterate → next …)* → consolidate`
+  (`research`, `design`, and `grill` never move it; `iterate` never occupies it and moves it only
+  `consolidate → next`).
+- Ambiguous → ask which verb in one line, listing the nine.
 
 Then **read that verb's reference and follow it.**
 
@@ -126,7 +128,8 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
 
 - Stages don't collapse: `begin` scaffolds + surveys (facts only), optional `research` gathers cited notes,
   optional `design` synthesizes the visual contract, `plan`/`grill` think, `refine` shapes the phase list,
-  `next` executes one phase. The Next-action pointer tracks where you are.
+  `next` executes one phase, `iterate` grills a post-execution delta onto the backlog. The Next-action
+  pointer tracks where you are.
 - One phase per `next`. Never start the following phase.
 - `.koi/run/PLAN.md`, `CONTEXT.md`, and `HOW-WE-WORK.md` are stable (PLAN/CONTEXT move only when a decision
   changes); churn lives in `WORKLOG.md` (compacted) and `phases/`. Never create those files at the repo root

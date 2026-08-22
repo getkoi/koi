@@ -10,7 +10,8 @@ phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in `.koi/run/
 
 This file governs the **execution** loop. Getting here is `begin` (scaffold) → `plan` (write
 `.koi/run/PLAN.md`, define the verification bar) → `refine` (decompose `.koi/run/PLAN.md` into the phase list
-below); from then on every "do the next task" runs `next`.
+below); from then on every "do the next task" runs `next`. After every phase is `✅`, a human may
+`/junji iterate` to grill more work onto the backlog, then `next` again.
 
 ## On "do the next task" (= `/junji next`)
 
@@ -21,10 +22,11 @@ below); from then on every "do the next task" runs `next`.
    pre-authorized — e.g. bare `yokai`, which states so in the prompt; `yokai --guarded` restores the halt).
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice. The
    bar: faithful to current behavior AND idiomatic, clean, lint-passing.
-3. **Write the phase plan.** Create `.koi/run/phases/phase-NN-<slug>.md` from the phase-plan template. Fill
-   the **Explicitly out** list — it is what prevents scope creep. **Approach** is a numbered recipe.
-   If the phase ships UI and `DESIGN.md` exists, cite it under constraints. Never write under repo-root
-   `phases/`.
+3. **Write the phase plan.** If exactly one matching `.koi/run/phases/phase-NN-*.md` already exists for
+   this phase, **reuse it** — do not rewrite (`iterate` writes these; the driver skips Plan when they
+   exist). Otherwise create it from the phase-plan template. Fill the **Explicitly out** list — it is what
+   prevents scope creep. **Approach** is a numbered recipe. If the phase ships UI and `DESIGN.md` exists,
+   cite it under constraints. Never write under repo-root `phases/`.
 4. **Implement.** On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped strictly to
    this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Do not start the next
    phase. Record adjacent ideas as follow-ups, don't act on them.
@@ -50,7 +52,8 @@ below); from then on every "do the next task" runs `next`.
   continue to the next phase in the same window (the driver or a human starts the next turn).
 - **Never consolidate unattended.** When no `⬜` phases remain, set `Next action` to `/junji consolidate`
   and stop. Do **not** run consolidate, `git rm -r .koi/run/`, or otherwise delete `.koi/run/` unless a human
-  (or an explicit `/junji consolidate` invocation) asked for that destructive collapse.
+  (or an explicit `/junji consolidate` invocation) asked for that destructive collapse. Adding more work
+  after that is `/junji iterate`, not this file.
 - Keep `.koi/run/CONTEXT.md` and this file stable; churn lives in `.koi/run/WORKLOG.md` (compacted) and
   `.koi/run/phases/`.
 - Follow the repo's code style and commit conventions (see `.koi/run/CONTEXT.md`).
@@ -64,6 +67,7 @@ When a human is reading (chat or TUI). Unattended: still no bloat in chat; Outco
 disk stay self-contained.
 
 1. First line: `Phase N of M — <title>`. Then `Next action: /junji next` (or `/junji consolidate`).
+   When pointing at consolidate, also name `/junji iterate <request>` as the way to add more work.
 2. The win or the ask, in one concrete line (gate green/red; what now works).
 3. If gated or halted: cause + what the human must do.
 4. No preamble, no recap of the seven steps, no "let me know".

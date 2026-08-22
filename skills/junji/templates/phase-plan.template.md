@@ -2,9 +2,11 @@
 
 Status: ⬜ pending | 🟡 in progress | ✅ done (<date>)
 
-> **How-to contract** for one slice — not an essay, not a tutorial. Write it in step 3 of `next`,
-> before touching code. Fill **Outcome** in step 6. When the driver runs Plan → Build → Seal, this
-> plan is the **spec** the self-correction loop converges against. **Explicitly out** is the scope guard.
+> **How-to contract** for one slice — not an essay, not a tutorial. Write it in step 3 of `next`
+> (skip if the file already exists), or during `iterate` before `next`/yokai runs. Fill **Outcome** in
+> `next` step 6. When the driver runs Plan → Build → Seal, this plan is the **spec** the self-correction
+> loop converges against (Plan is skipped when this file is already on disk). **Explicitly out** is the
+> scope guard.
 
 ## Outcome
 

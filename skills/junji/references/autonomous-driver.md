@@ -11,8 +11,9 @@ to compact between phases — state transfers through `.koi/run/`, not through a
 conversation. So the driver only has to *spawn*, then *verify the contract held*.
 
 **Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran
-`begin` → `plan` → `refine`, so `.koi/run/` exists with a populated phase list. The driver only loops `next`
-and finishes with `consolidate` — it never plans or grills.
+`begin` → `plan` → `refine` (and later `/junji iterate` if they wanted more work after the backlog emptied),
+so `.koi/run/` exists with a populated phase list. The driver only loops `next` — it never plans, grills, or
+iterates. When no `⬜` remain it surfaces consolidate (destructive); the human may `/junji iterate` instead.
 
 ## The loop
 
@@ -36,8 +37,8 @@ and finishes with `consolidate` — it never plans or grills.
 
    If any check fails → halt (allow **one** retry in a fresh window for a stall, then stop). Otherwise
    loop back to step 1.
-4. Spawn one final run: `/junji consolidate` to collapse `.koi/run/` into the single deliverable
-   spec (per `.koi/run/CONTEXT.md › Deliverable spec model`).
+4. No `⬜` left: **do not** auto-run consolidate. Surface `/junji consolidate` for a human (it removes
+   `.koi/run/`). They may `/junji iterate <request>` instead, then relaunch the driver.
 
 ## Why this is safe
 
@@ -49,7 +50,8 @@ driver just refuses to advance until it's green. That is why wiring a strong, st
 
 ### Safety envelope (halt conditions)
 
-- **Complete:** no `⬜` phases remain → run `consolidate`, exit 0.
+- **Complete:** no `⬜` phases remain → surface consolidate (or iterate), exit 0. Never auto-run
+  `consolidate`.
 - **Halt for human (not a failure):** the next phase is `🔒 gated` and the run was launched with
   `--guarded` (safer mode). Bare `yokai` pre-authorizes gated phases.
 - **Halt on broken contract:** phase didn't mark itself `✅`; or the gate re-run is red; or the work is left
@@ -76,7 +78,8 @@ Every phase runs **Plan → Build → Seal** — the only implementation path
 envelope) unchanged:
 
 1. **Plan** — a fresh agent run does steps 1–3 only: load state, research, write
-   `.koi/run/phases/phase-NN-<slug>.md`, then **stop before implementing**.
+   `.koi/run/phases/phase-NN-<slug>.md`, then **stop before implementing**. **Skipped** when exactly one
+   matching phase file already exists (`iterate` writes these; same reuse as a killed Plan act).
 2. **Build** — a loop converges the implementation (steps 4–5): a coder turn → run the gate
    (authoritative) + an advisory **judge** (a read-only review turn) → on red, append findings to
    `.koi/run/FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an

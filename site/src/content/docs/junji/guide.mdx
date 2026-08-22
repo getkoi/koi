@@ -1,7 +1,7 @@
 ---
 title: junji guide
 navLabel: Guide
-description: "Walk the eight verbs — begin through consolidate — with prerequisites, steps, and verification."
+description: "Walk the nine verbs — begin through consolidate, including iterate — with prerequisites, steps, and verification."
 section: junji
 kind: how-to
 order: 20
@@ -22,20 +22,20 @@ A git-committed `.koi/run/` working folder with:
 - Optional **DESIGN.md** (visual / experiential contract) when the run ships human-facing surfaces
 - An ordered **phase list** in **WORKLOG.md**
 - Runnable **sensors** under `.koi/sensors/`
-- Phases executed one at a time via `next` (or `yokai`), then **consolidate** collapses `run/` into a repo-native deliverable
+- Phases executed one at a time via `next` (or `yokai`). After every phase is ✅, **iterate** can grill more work onto the backlog, or **consolidate** collapses `run/` into a repo-native deliverable
 
 ## The verb pipeline
 
 ```
   begin ──► plan ──► refine ──► next ↺ ──► consolidate
-     │         ▲
-     │         └── grill
+     │         ▲                   │
+     │         └── grill           └── iterate* ──► next ↺
      ├── research*   (* optional, any time)
-     └── design*     (* optional; plan may activate for UI)
+     └── design*     (* optional; plan/iterate may activate for UI)
 ```
 
 `begin` gathers facts only. Optional `research` and `design` gather cited notes and a visual contract.
-`plan` and `grill` think. `refine` shapes markdown. `next` executes **one** phase.
+`plan` and `grill` think. `refine` shapes markdown. `next` executes **one** phase. `iterate` is optional after every phase is ✅.
 
 ---
 
@@ -83,7 +83,7 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 
 **Verification:** `.koi/run/DESIGN.md` on disk; **Next action unchanged**.
 
-`plan` may activate this when the work is human-facing and `DESIGN.md` is missing. `next` obeys it for UI phases.
+`plan` may activate this when the work is human-facing and `DESIGN.md` is missing. `iterate` may too. `next` obeys it for UI phases.
 
 ---
 
@@ -126,12 +126,14 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 
 **Steps:**
 
-1. `/junji refine`. First run decomposes; later runs split/merge/reorder.
+1. `/junji refine`. First run decomposes; later runs split/merge/reorder a *live* list.
 2. Each phase is one **independently-verifiable** unit, ordered by dependency.
 3. Irreversible steps → flag `🔒 gated`.
 4. Writes phase list to `WORKLOG.md` only. No code, no `phases/` plans yet.
 
 **Verification:** Ordered list with status markers; `Next action: /junji next`.
+
+Once every phase is ✅, `refine` does not add work — use `iterate`.
 
 ---
 
@@ -144,7 +146,7 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 ```
 1 load       read CONTEXT + WORKLOG; pick first ⬜ phase (halt on 🔒 unless pre-authorized)
 2 research   read files the phase will touch; study idioms for this slice
-3 plan       write .koi/run/phases/phase-NN-<slug>.md with Explicitly out list
+3 plan       write .koi/run/phases/phase-NN-<slug>.md unless that file already exists
 4 implement  scoped to this phase only
 5 verify     run every .koi/sensors/*.sh — all exit 0
 6 compact    mark ✅; Outcome on phase plan; carry-forward; update Next action
@@ -161,7 +163,29 @@ Invoke: `/junji next` or "do the next task". The **yokai driver** splits this in
 - `🔒 gated` → human decision, or `yokai` without `--guarded`
 - Started two phases in one run → violation; only one phase per `next`
 
-**Next action:** `/junji next` while `⬜` remain; else `/junji consolidate`.
+**Next action:** `/junji next` while `⬜` remain; else `/junji consolidate` (or `/junji iterate <request>` to add more work).
+
+---
+
+## `iterate`: more work after the backlog is done
+
+**Prerequisites:** Every phase `✅`. `PLAN.md` exists. A request (what to change).
+
+**Steps:**
+
+1. `/junji iterate` with the request. Missing request → the skill asks in one line and stops.
+2. Reason, then **grill** until the frontier is empty — including how many phases, boundaries, `depends_on`, `🔒 gated`.
+3. Write WORKLOG headings continuing `P{n+1}` **and** a full `phases/phase-NN-<slug>.md` for each. No product code.
+4. Commit those working-folder artifacts (honor standing overrides). `Next action: /junji next`.
+
+**Verification:** New `⬜` phases plus matching phase files; pointer is `/junji next`. Then `next` or `yokai` (yokai skips Plan because the files exist).
+
+**Failure:**
+
+- Any phase not yet `✅` → refuse; finish the live list first
+- Called `refine` instead → `refine` redirects here once the list is all ✅
+
+Repeat as needed: iterate → next ↺ → iterate …
 
 ---
 
@@ -215,6 +239,7 @@ The driver carries no engineering smarts. The gate does QA. Wire a strong, stabl
 | What are we doing? | `/junji plan` |
 | Turn plan into tasks? | `/junji refine` |
 | Do one slice? | `/junji next` or `yokai` |
+| Want another slice after everything is ✅? | `/junji iterate` |
 | Which step am I on? | `WORKLOG.md` › Next action |
 | Done? | `/junji consolidate` |
 

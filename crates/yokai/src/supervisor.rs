@@ -1078,12 +1078,13 @@ fn cost_ceiling_halt(
 
 /// The actionable next step once every phase is done. `consolidate` is now
 /// destructive (it removes the working folder), so we surface the command for a
-/// human instead of auto-running it.
+/// human instead of auto-running it. `iterate` is the non-destructive alternative.
 fn consolidate_hint(cfg: &RunConfig) -> String {
     format!(
         "all phases ✅ — finalize with `/junji consolidate` on {} \
          (collapses the working folder into the deliverable spec and removes it; \
-         git history is the archive)",
+         git history is the archive), or `/junji iterate <request>` to grill more \
+         work onto the backlog",
         cfg.working_folder.display()
     )
 }
@@ -1253,6 +1254,14 @@ mod tests {
         std::fs::create_dir_all(&sensors).unwrap();
         std::fs::write(sensors.join("ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
         assert!(missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf())).is_none());
+    }
+
+    #[test]
+    fn consolidate_hint_mentions_iterate() {
+        let hint = consolidate_hint(&cfg_with_working_folder(PathBuf::from(".koi/run")));
+        assert!(hint.contains("/junji consolidate"), "{hint}");
+        assert!(hint.contains("/junji iterate"), "{hint}");
+        assert!(hint.contains(".koi/run"), "{hint}");
     }
 
     // --- The contract, decided purely: classify() across every branch ---

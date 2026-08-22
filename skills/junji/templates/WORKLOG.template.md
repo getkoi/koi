@@ -3,7 +3,8 @@
 **Reference — position.** Next action, phase list, carry-forward. Compacted as phases complete.
 
 **Next action:** `<the entry verb a fresh/headless window runs next — advanced by each verb as the project
-moves: /junji plan → /junji refine → /junji next … → /junji consolidate>`
+moves: /junji plan → /junji refine → /junji next … → /junji consolidate; /junji iterate is never this
+pointer — it needs a human request, then sets next>`
 
 See `.koi/run/CONTEXT.md` (facts / bar), `.koi/run/PLAN.md` (why), and `.koi/run/HOW-WE-WORK.md` (the
 "do the next task" protocol).
@@ -28,6 +29,7 @@ _(empty at begin)_
 
 > Empty after `begin`. `refine` decomposes `.koi/run/PLAN.md` into the real, ordered phase list here — one
 > phase = one coherent, independently-verifiable unit of work, ordered so each depends only on earlier ones.
+> After every phase is `✅`, `iterate` may append more headings (and write the matching `phases/` contracts).
 > The examples below show the shape `refine` produces.
 
 ### ⬜ P0 — <first real slice>
