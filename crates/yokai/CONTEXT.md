@@ -104,7 +104,7 @@ reasons about.
 _Avoid_: task, step, job, ticket
 
 **Gated phase**:
-A phase flagged 🔒 that must not auto-run — destructive, irreversible, or needing a human decision. Bare
+A phase flagged `[gated]` that must not auto-run — destructive, irreversible, or needing a human decision. Bare
 `yokai` pre-authorizes gated phases (the unattended default). `yokai --guarded` restores the halt-before-
 gated behavior — a non-interactive stop, like a red gate — when the human wants a safer run.
 _Avoid_: blocked, locked, paused
@@ -130,7 +130,7 @@ One pass of the loop: a single fresh coder **turn** followed by sensors, then (o
 authoritative sensors are green) an optional judge turn. Sits *below* a phase (one phase contains
 one loop). Each coder/judge turn is a fresh agent process that rehydrates from the working tree +
 `FEEDBACK.md` + the spec.
-_Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are ✅)
+_Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are `[done]`)
 
 **Judge**:
 A read-only agent turn that reviews the produced diff against the spec and emits findings. Run only
@@ -171,8 +171,8 @@ consequence. "Done" is never the loop's word.
 _Avoid_: result, outcome, done, pass/fail.
 
 **Contract**:
-The on-disk invariant the supervisor checks after a phase: the phase is marked ✅, a new commit exists, and
-the gate is green. Verification trusts the contract, never the agent's self-report. Seal's WORKLOG ✅ is
+The on-disk invariant the supervisor checks after a phase: the phase is marked `[done]`, a new commit exists, and
+the gate is green. Verification trusts the contract, never the agent's self-report. Seal's WORKLOG `[done]` is
 provisional until the gate is green — on gate red the supervisor un-marks the phase (ADR-0036) so a
 relaunch retries instead of skipping.
 _Avoid_: result, assertion
@@ -252,9 +252,23 @@ once per sandbox after create (ADR-0027, ADR-0028).
 _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Worklog**:
-The living `WORKLOG.md` inside the working folder: the ordered phase list with status markers and
-carry-forward decisions. The supervisor's source of truth for "what's next".
-_Avoid_: backlog, todo, log
+The living `WORKLOG.md` inside the working folder: the ordered phase list with **status tags**
+(`[todo]` `[planning]` `[building]` `[sealing]` `[done]`) and carry-forward decisions. Optional
+`[gated]` prefixes a heading that must not auto-run. The supervisor's source of truth for
+"what's next" (ADR-0040). Glyph headings (⬜ 🟡 ✅ 🔒) are not phases.
+_Avoid_: backlog, pending (the old name for todo), log
+
+**Status tag**:
+The bracket token on a worklog heading that records which act is live: `[todo]` (not started),
+`[planning]` (Plan), `[building]` (Build), `[sealing]` (Seal), `[done]` (compacted). Distinct from
+`[gated]`, from Build **iteration**, and from rail **stations**.
+_Avoid_: glyph, pending, in progress, station, iteration
+
+**Gated**:
+The `[gated]` prefix on a worklog heading — must not auto-run unless the run pre-authorizes it.
+Bare `yokai` pre-authorizes gated phases; `yokai --guarded` restores the halt. Distinct from the
+**gate** (sensor aggregate).
+_Avoid_: 🔒, blocked, locked, paused
 
 **Run ledger**:
 The append-only audit record the driver writes, one line per phase run (phase id, agent, model, session id,
@@ -316,7 +330,7 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 ## Flagged ambiguities
 
 - **"Gate" vs "gated" vs "sensor"** — the **gate** is the aggregate verification-bar verdict (all sensors
-  exit 0). A **sensor** is one `.koi/sensors/*.sh` script. A **gated phase** is one flagged 🔒 for human
+  exit 0). A **sensor** is one `.koi/sensors/*.sh` script. A **gated phase** is one flagged `[gated]` for human
   approval. A gated phase must *also* pass the gate; the checks are unrelated. Never write "gate" to mean
   "gated phase" or a single sensor file.
 - **"Driver"** — the application, not a connector. The driver *contains* connectors. A connector is never a driver.
@@ -331,7 +345,10 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 - **"iterate" vs "iteration"** — **iterate** is the junji *method verb* that grills a post-execution
   delta onto the worklog (headings + phase files) and then hands execution to `next` or yokai. **Iteration**
   is one Build-loop pass (coder → sensors → optional judge). Yokai never runs iterate; it only loops
-  `next`. After the last `⬜` it surfaces consolidate, mentioning iterate as the non-destructive alternative.
+  `next`. After the last `[todo]` it surfaces consolidate, mentioning iterate as the non-destructive alternative.
+- **"building" vs "iteration" vs "station"** — worklog **`[building]`** is the act-level heading tag.
+  A Build **iteration** is one coder→sensors→judge pass inside that act. A rail **station** is TUI
+  chrome (plan/coder/sensors/judge/seal/gate), not a worklog tag.
 - **"Turn" vs "Session"** — 1:1 in this driver, but distinct concepts. A **turn** is the unit of *work* (one
   prompt→stop exchange); a **session** is the ACP *container* it runs in (its `session_id`). Because every
   turn opens a fresh session, a phase fans out into many sessions — exactly what the `[w]` sessions view
@@ -364,8 +381,8 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 `--guarded`, it halts instead — a non-interactive stop so a human can decide. There's no per-phase prompt;
 `--guarded` is the safer mode when you want that halt.
 **Dev:** And once the agent says it's finished?
-**Expert:** Doesn't matter what the agent says. The supervisor checks the contract — phase marked ✅, a new
-commit, gate green. If the gate's red, the phase isn't done: Seal's ✅ is provisional, and the supervisor
+**Expert:** Doesn't matter what the agent says. The supervisor checks the contract — phase marked `[done]`, a new
+commit, gate green. If the gate's red, the phase isn't done: Seal's `[done]` is provisional, and the supervisor
 un-marks the worklog so a relaunch retries that phase (ADR-0036). The Seal commit stays on disk.
 **Dev:** Where do I see why it stopped?
 **Expert:** The run ledger — one line per run with the gate result and cost. The tool calls scrolling by

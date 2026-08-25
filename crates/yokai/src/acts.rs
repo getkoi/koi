@@ -12,9 +12,10 @@
 //! it for the human.
 
 use crate::config::{BuildConfig, RoleKind, RunConfig};
-use crate::domain::{Act, Phase};
+use crate::domain::{Act, Phase, PhaseStatus};
 use crate::sessions;
 use crate::supervisor::SupervisorEvent;
+use crate::worklog;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc::Sender;
@@ -67,6 +68,10 @@ impl ActsOutcome {
 /// Plan wrote the file then hung/was killed), Plan is skipped — same reuse as
 /// triage's [`rerun_with_guide`]. A Plan turn that errors still proceeds when the
 /// artifact is on disk; otherwise it fails closed before Build.
+///
+/// Worklog status tags (ADR-0040): `[planning]` before Plan, `[building]` before
+/// Build (and immediately when Plan is skipped), `[sealing]` after Build
+/// converges. `[sealing]` resumes at Seal only. Marks are uncommitted.
 pub(crate) async fn run(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
@@ -74,6 +79,29 @@ pub(crate) async fn run(
     acfg: &BuildConfig,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
+    match phase.status {
+        PhaseStatus::Done => anyhow::bail!("phase {} is already [done]", phase.id),
+        PhaseStatus::Sealing => {
+            locate_phase_plan(cfg, phase)?;
+            return seal_only(cfg, connector, phase, tx).await;
+        }
+        PhaseStatus::Building => {
+            locate_phase_plan(cfg, phase)?;
+            mark_status(cfg, phase, PhaseStatus::Building)?;
+            return build_and_seal(
+                cfg,
+                connector,
+                phase,
+                acfg,
+                &TurnSummary::default(),
+                &[],
+                tx,
+            )
+            .await;
+        }
+        PhaseStatus::Planning | PhaseStatus::Todo => {}
+    }
+
     // ── Act 1: Plan (skipped when the phase plan is already on disk) ──
     let plan_summary = match existing_phase_plan(cfg, phase)? {
         Some(path) => {
@@ -86,6 +114,7 @@ pub(crate) async fn run(
             TurnSummary::default()
         }
         None => {
+            mark_status(cfg, phase, PhaseStatus::Planning)?;
             let _ = tx
                 .send(SupervisorEvent::ActStarted { act: Act::Plan })
                 .await;
@@ -128,8 +157,51 @@ pub(crate) async fn run(
             }
         }
     };
+    // Plan skipped or finished — never leave this phase as [planning].
+    mark_status(cfg, phase, PhaseStatus::Building)?;
     // ── Acts 2–3: Build → Seal, folding the Plan cost in, no extra guides. ──
     build_and_seal(cfg, connector, phase, acfg, &plan_summary, &[], tx).await
+}
+
+fn mark_status(cfg: &RunConfig, phase: &Phase, status: PhaseStatus) -> Result<()> {
+    let path = cfg.worklog_path();
+    if !worklog::set_status(&path, &phase.id, status)? {
+        anyhow::bail!(
+            "could not set {} on {} in {} — heading missing or not a tagged phase",
+            status.tag(),
+            phase.id,
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Seal only (resume from `[sealing]`). Requires the phase plan on disk.
+async fn seal_only(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    phase: &Phase,
+    tx: &Sender<SupervisorEvent>,
+) -> Result<ActsOutcome> {
+    mark_status(cfg, phase, PhaseStatus::Sealing)?;
+    let _ = tx
+        .send(SupervisorEvent::ActStarted { act: Act::Seal })
+        .await;
+    let seal_summary = seal(cfg, connector, phase, tx).await?;
+    sessions::record(
+        &cfg.sessions_path(),
+        tx,
+        &phase.id,
+        &cfg.role(RoleKind::Seal).agent,
+        Some(Act::Seal),
+        None,
+        None,
+        &seal_summary,
+    );
+    Ok(ActsOutcome::Sealed {
+        summary: seal_summary,
+        build_gate: None,
+    })
 }
 
 /// Re-enter Build → Seal for an already-planned phase, steered by `inline_guide`
@@ -145,6 +217,7 @@ pub(crate) async fn rerun_with_guide(
     inline_guide: String,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
+    mark_status(cfg, phase, PhaseStatus::Building)?;
     build_and_seal(
         cfg,
         connector,
@@ -232,6 +305,7 @@ async fn build_and_seal(
     .flatten();
 
     // ── Act 3: Seal ──
+    mark_status(cfg, phase, PhaseStatus::Sealing)?;
     let _ = tx
         .send(SupervisorEvent::ActStarted { act: Act::Seal })
         .await;
@@ -618,7 +692,7 @@ mod tests {
         Phase {
             id: "P0".into(),
             title: "Test".into(),
-            status: PhaseStatus::Pending,
+            status: PhaseStatus::Todo,
             gated: false,
         }
     }
@@ -786,6 +860,7 @@ mod tests {
         std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
         std::fs::write(wf.join("HOW-WE-WORK.md"), "# how\n").unwrap();
         std::fs::write(wf.join("CONTEXT.md"), "# context\n").unwrap();
+        std::fs::write(wf.join("WORKLOG.md"), "### [todo] P0 - Test\n").unwrap();
         if with_plan {
             std::fs::write(wf.join("phases/phase-00-test.md"), "# Phase 00\n").unwrap();
         }
@@ -872,6 +947,27 @@ mod tests {
                 .iter()
                 .any(|s| s.act == Some(Act::Plan) && s.is_error),
             "Plan session should be recorded as error: {sessions:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_skips_build_when_sealing() {
+        let dir = setup_run_repo(true);
+        let cfg = cfg_with_wf(dir.path(), dir.path().join(".koi"));
+        let connector = FakeConnector::with_summaries(vec![TurnSummary::default()]);
+        let tx = event_tx();
+        let mut phase = phase_p0();
+        phase.status = PhaseStatus::Sealing;
+        let _ = run(&cfg, &connector, &phase, &cfg.build, &tx).await;
+        assert_eq!(
+            connector.call_count(),
+            1,
+            "only Seal should run when status is [sealing]"
+        );
+        let sessions = crate::sessions::read(&cfg.sessions_path());
+        assert!(
+            sessions.iter().all(|s| s.act != Some(Act::Build)),
+            "Build session must not be recorded when sealing: {sessions:?}"
         );
     }
 }

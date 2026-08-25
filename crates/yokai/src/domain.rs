@@ -3,12 +3,43 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Status of a phase in the worklog.
+/// Status of a phase in the worklog heading (`[todo]`, `[planning]`, …).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhaseStatus {
-    Pending,
-    InProgress,
+    Todo,
+    Planning,
+    Building,
+    Sealing,
     Done,
+}
+
+impl PhaseStatus {
+    /// The heading tag, including brackets.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::Todo => "[todo]",
+            Self::Planning => "[planning]",
+            Self::Building => "[building]",
+            Self::Sealing => "[sealing]",
+            Self::Done => "[done]",
+        }
+    }
+
+    /// Plan / Build / Seal in flight — resume this phase, do not pick a later `[todo]`.
+    pub fn is_inflight(self) -> bool {
+        matches!(self, Self::Planning | Self::Building | Self::Sealing)
+    }
+
+    pub(crate) fn from_tag(tag: &str) -> Option<Self> {
+        match tag {
+            "[todo]" => Some(Self::Todo),
+            "[planning]" => Some(Self::Planning),
+            "[building]" => Some(Self::Building),
+            "[sealing]" => Some(Self::Sealing),
+            "[done]" => Some(Self::Done),
+            _ => None,
+        }
+    }
 }
 
 /// One of the acts a phase runs as: **Plan** / **Build** / **Seal**. An act sits
@@ -70,7 +101,7 @@ pub struct Phase {
     pub id: String,
     pub title: String,
     pub status: PhaseStatus,
-    /// 🔒 — must not auto-run; the supervisor halts and asks a human.
+    /// `[gated]` — must not auto-run; the supervisor halts and asks a human.
     pub gated: bool,
 }
 

@@ -605,7 +605,7 @@ mod tests {
         .await;
         std::fs::create_dir_all(dir.join(".koi/run")).unwrap();
         std::fs::write(dir.join("src.rs"), "fn a() {}\n").unwrap();
-        std::fs::write(dir.join(".koi/run/WORKLOG.md"), "### ⬜ P0\n").unwrap();
+        std::fs::write(dir.join(".koi/run/WORKLOG.md"), "### [todo] P0\n").unwrap();
 
         let before = product_tree_fingerprint(dir, ".koi/run", ProductTreeSource::Worktree)
             .await
@@ -629,7 +629,7 @@ mod tests {
         );
 
         // Only working-folder edit after that.
-        std::fs::write(dir.join(".koi/run/WORKLOG.md"), "### ✅ P0\n").unwrap();
+        std::fs::write(dir.join(".koi/run/WORKLOG.md"), "### [done] P0\n").unwrap();
         git(dir, &["add", "-A"]).await;
         git(
             dir,

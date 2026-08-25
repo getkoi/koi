@@ -81,7 +81,7 @@ Good:
 ```
 **Next action:** `/junji refine`
 
-### ⬜ P0 — Port CLI entrypoint
+### [todo] P0 - Port CLI entrypoint
 Mirror `src/cli.rs`. Gate: language + repo sensors.
 ```
 

@@ -1555,8 +1555,8 @@ impl UiState {
                 self.wait_kind = WaitKind::None;
                 self.rail_mute();
                 self.done = true;
-                self.status = "complete — no pending phases".into();
-                self.push(Entry::System("complete — all phases ✅".to_string()));
+                self.status = "complete — no runnable phases".into();
+                self.push(Entry::System("complete — all phases [done]".to_string()));
             }
         }
         self.dirty = true;
@@ -1913,15 +1913,12 @@ fn stream_title(th: &Theme, s: &UiState) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The phase glyph: lock prefix + status mark.
-fn glyph(p: &Phase) -> &'static str {
-    match (p.gated, p.status) {
-        (true, PhaseStatus::Pending) => "🔒⬜",
-        (true, PhaseStatus::InProgress) => "🔒🟡",
-        (true, PhaseStatus::Done) => "🔒✅",
-        (false, PhaseStatus::InProgress) => "  🟡",
-        (false, PhaseStatus::Done) => "  ✅",
-        (false, PhaseStatus::Pending) => "  ⬜",
+/// Worklog status tags for the phases list (not rail stations).
+fn status_label(p: &Phase) -> String {
+    if p.gated {
+        format!("[gated] {}", p.status.tag())
+    } else {
+        p.status.tag().to_string()
     }
 }
 
@@ -2436,10 +2433,10 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
                 fg(th.mute)
             };
             let marker = if running { "▶ " } else { "  " };
-            ListItem::new(Line::from(vec![
-                Span::styled(format!("{}{} ", marker, glyph(p)), body_style),
-                Span::styled(format!("{} — {}", p.id, p.title), body_style),
-            ]))
+            ListItem::new(Line::from(vec![Span::styled(
+                format!("{}{} {} - {}", marker, status_label(p), p.id, p.title),
+                body_style,
+            )]))
         })
         .collect();
     f.render_widget(
@@ -3934,7 +3931,7 @@ mod tests {
             s.phases = vec![Phase {
                 id: "P2".into(),
                 title: "wire it".into(),
-                status: PhaseStatus::InProgress,
+                status: PhaseStatus::Building,
                 gated: false,
             }];
             s.running = Some("P2".into());
@@ -3956,7 +3953,9 @@ mod tests {
         });
         eprintln!("\n{frame}");
         assert!(
-            frame.contains("P2 — wire it"),
+            frame.contains("[building] P2 - wire it")
+                || frame.contains("P2 — wire it")
+                || frame.contains("P2 - wire it"),
             "missing running phase header\n{frame}"
         );
         // The header counts the in-flight turn (1 recorded + 1 live) and reads live.

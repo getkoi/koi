@@ -13,7 +13,7 @@ koi is the setup CLI (`setup`, `init`, `doctor`). yokai is the runner. First gre
 
 ## What it does
 
-Every phase runs Plan → Build → Seal. After each phase the driver checks the contract on disk: the phase is marked `✅`, there is a new commit, the gate is green, and the tree is clean. It never trusts the agent's self-report. The driver halts fail-fast for a red gate, stall, gated phase under `--guarded`, cost ceiling, or completion.
+Every phase runs Plan → Build → Seal. After each phase the driver checks the contract on disk: the phase is marked `[done]`, there is a new commit, the gate is green, and the tree is clean. It never trusts the agent's self-report. The driver halts fail-fast for a red gate, stall, gated phase under `--guarded`, cost ceiling, or completion.
 
 ## yokai driver vs yokai skill
 

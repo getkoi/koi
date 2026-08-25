@@ -9,7 +9,7 @@ license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.8.0"
+  version: "0.9.0"
 ---
 
 # Junji execution
@@ -62,7 +62,7 @@ reads `.koi/run/CONTEXT.md`, never needs PLAN. When present, `.koi/run/DESIGN.md
 contract (CONTEXT › Design contract points at it). Writing rules: `references/docs.md`.
 
 Scaffolds live in this skill's `templates/` folder. Status vocabulary in `.koi/run/WORKLOG.md`:
-`⬜ pending · 🟡 in progress · ✅ done (compacted)`. A phase that must not auto-run is flagged `🔒 gated`.
+`[todo] · [planning] · [building] · [sealing] · [done]`. A phase that must not auto-run is prefixed `[gated]`.
 
 Two senses of "compact":
 - **Context compaction** (`/compact`): keep ONE long human session alive. A fresh window per phase makes it unnecessary.
@@ -103,7 +103,7 @@ Types are fixed. Full rules: `references/docs.md`.
 | `grill` | Extra grilling pass on demand (does not advance Next action) | [verbs/grill.md](verbs/grill.md) |
 | `refine` | Decompose / reshape the phase list (markdown only) | [verbs/refine.md](verbs/refine.md) |
 | `next` | Run one phase end to end | [verbs/next.md](verbs/next.md) |
-| `iterate` | After all phases `✅`, grill a delta and append already-specced phases | [verbs/iterate.md](verbs/iterate.md) |
+| `iterate` | After all phases `[done]`, grill a delta and append already-specced phases | [verbs/iterate.md](verbs/iterate.md) |
 | `consolidate` | Collapse `.koi/run/` into one repo-native deliverable | [verbs/consolidate.md](verbs/consolidate.md) |
 
 Driver loop / harnesses / recovery (not a verb): [references/autonomous-driver.md](references/autonomous-driver.md).
@@ -135,7 +135,7 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
   changes); churn lives in `WORKLOG.md` (compacted) and `phases/`. Never create those files at the repo root
   or `.koi/` root.
 - The verification gate is sacred — never weakened to pass.
-- Encode candor as data (`🔒 gated` flags; honest gate reporting). An unattended loop amplifies whatever you encode.
+- Encode candor as data (`[gated]` flags; honest gate reporting). An unattended loop amplifies whatever you encode.
 - Honor standing overrides in `.koi/run/CONTEXT.md` verbatim (branch, push policy, scope boundaries).
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
 - Chat like `references/chat.md`. Write working-folder files per `references/docs.md`.

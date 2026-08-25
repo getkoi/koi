@@ -37,7 +37,7 @@ _Avoid_: session (an ACP concept in the driver), run, context
 One of the method's nine dispatchable commands, parsed as the first argument to `/junji`. The pipeline is
 `begin → (research*|design*) → plan → refine → next … → (iterate → next …)* → consolidate`, with
 `research`, `design`, and `grill` available on demand at any point (none of those three advances the
-Next-action pointer). `iterate` is on demand after every phase is `✅`; it moves the pointer only
+Next-action pointer). `iterate` is on demand after every phase is `[done]`; it moves the pointer only
 `consolidate → next`.
 _Avoid_: command, subcommand, action
 
@@ -78,7 +78,7 @@ _Avoid_: review, interrogate, critique
 
 **refine**:
 The verb that decomposes `PLAN.md` into the ordered phase list, and on later runs reshapes a *live* list
-(split / merge / reorder / re-size). Markdown only — it writes no code. When every phase is `✅`, it does
+(split / merge / reorder / re-size). Markdown only — it writes no code. When every phase is `[done]`, it does
 not add work — that is **iterate**.
 _Avoid_: decompose (only its first mode), breakdown, iterate
 
@@ -90,10 +90,10 @@ calls repeatedly. Skips writing the phase file when a matching `phases/phase-NN-
 _Avoid_: run (the driver's CLI subcommand), execute-all, step
 
 **iterate**:
-The verb that, after every phase is `✅`, grills a request (including how to slice it) and appends N
+The verb that, after every phase is `[done]`, grills a request (including how to slice it) and appends N
 already-specced phases to the worklog — headings plus full `phases/phase-NN-*.md` contracts — then
 commits those working-folder artifacts. Write no product code. Never occupies Next action; sets the
-pointer to `/junji next`. Repeatable, serial (illegal while any phase is not `✅`). Distinct from yokai
+pointer to `/junji next`. Repeatable, serial (illegal while any phase is not `[done]`). Distinct from yokai
 Build **iteration**.
 _Avoid_: iteration (Build loop pass), refine (live-list reshape), plan (rewrites strategy), task
 
@@ -150,7 +150,7 @@ _Avoid_: readme, guide, process doc
 **Worklog** (`WORKLOG.md`):
 The living **reference**: the Next-action pointer, the ordered phase list with status markers, and
 carry-forward decisions. Compacted by `next` every phase.
-_Avoid_: backlog, todo, log
+_Avoid_: backlog, todo-list, log
 
 **Next action** (pointer):
 The line at the top of `WORKLOG.md` naming the verb a fresh or headless window runs next — the on-disk
@@ -173,7 +173,7 @@ _Avoid_: gate.sh, test script, CI script, check
 
 **Gate** (aggregate):
 The verification-bar *verdict*: green iff every sensor in `.koi/sensors/` passes. Not a file on disk.
-_Avoid_: gated phase (🔒), sensor (one script), gate.sh
+_Avoid_: gated phase (`[gated]`), sensor (one script), gate.sh
 
 ### Phases and their contract
 
@@ -203,11 +203,15 @@ The paragraph `next` appends to a phase plan on completion — what shipped, key
 self-contained so the next window needs nothing else.
 _Avoid_: result, summary, conclusion
 
-**Gated phase (🔒)**:
-A phase flagged `🔒` that must not auto-run — destructive, irreversible, or needing a human decision.
-`next` stops before one unless the run was pre-authorized. Status markers: `⬜ pending · 🟡 in progress ·
-✅ done (compacted)`.
+**Gated phase (`[gated]`)**:
+A phase prefixed `[gated]` that must not auto-run — destructive, irreversible, or needing a human decision.
+`next` stops before one unless the run was pre-authorized.
 _Avoid_: blocked, locked, paused
+
+**Status tag**:
+The bracket token on a WORKLOG heading: `[todo]` `[planning]` `[building]` `[sealing]` `[done]`. Optional
+`[gated]` prefix. Distinct from yokai Build **iteration** and from the TUI rail's **stations**.
+_Avoid_: pending, in progress, glyph, ⬜ / 🟡 / ✅ / 🔒
 
 ### Correctness and decisions
 
@@ -298,6 +302,9 @@ _Avoid_: runner, orchestrator, bot
 - **"iterate" vs "iteration"** — **iterate** is the junji verb that grills a post-execution delta onto the
   backlog. **Iteration** is yokai's Build-loop pass (one coder turn, then sensors, then optional judge).
   Never use one word for the other.
+- **"building" vs "iteration" vs "station"** — worklog **`[building]`** is the act-level heading tag.
+  A Build **iteration** is one coder→sensors→judge pass. A rail **station** is yokai TUI chrome, not a
+  worklog tag.
 - **"driver"** — the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the
   root `CONTEXT.md` is the Rust application that implements it.
 
@@ -313,7 +320,7 @@ execution contract a window obeys, and WORKLOG's Next-action pointer says which 
 **Dev:** What if the agent says the phase is done but the gate is red?
 **Expert:** Then it isn't done. The verification bar decides — every `.koi/sensors/*.sh` must exit 0.
 Never weaken a sensor to pass; fix the root cause or halt.
-**Dev:** Every phase is ✅ and Next action says consolidate, but I want another slice.
+**Dev:** Every phase is `[done]` and Next action says consolidate, but I want another slice.
 **Expert:** `/junji iterate` with the request. It grills (including how to slice), writes the phase
 contracts, commits that markdown, and sets Next action to `/junji next`. Then `next` or yokai. `refine`
-will not add work once the list is all ✅.
+will not add work once the list is all `[done]`.

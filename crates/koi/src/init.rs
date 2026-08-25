@@ -145,7 +145,7 @@ observable parts of `CONTEXT.md` (orientation, file map, toolchain). After that:
   pin the verification bar.
 - `/junji refine` — break the plan into an ordered phase list.
 - `/junji next` — run one phase end to end (repeat until done).
-- `/junji iterate` — after every phase is ✅, grill a request and append already-specced phases.
+- `/junji iterate` — after every phase is `[done]`, grill a request and append already-specced phases.
 - `/junji consolidate` — collapse everything into one repo-native spec.
 
 Full pipeline: `begin → plan → refine → next ↺ → (iterate → next ↺)* → consolidate`.

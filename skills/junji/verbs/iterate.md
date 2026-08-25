@@ -1,6 +1,6 @@
 # Verb: `iterate` — grill a post-execution delta onto the backlog
 
-After every phase is `✅`, add more work without consolidating. **Markdown only — write no product code.**
+After every phase is `[done]`, add more work without consolidating. **Markdown only — write no product code.**
 One call may append N independently-verifiable phases; the grilling *is* the plan (the exploration writes
 the phase how-to contracts). Execution is `/junji next` or yokai.
 
@@ -11,8 +11,8 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
 
 - `.koi/run/PLAN.md` exists (else `/junji plan`).
 - `.koi/run/WORKLOG.md` has **at least one** phase heading (else `/junji refine`).
-- **Every** phase is `✅` — no `⬜`, no `🟡` (else `/junji next` / yokai). Serial: illegal while any phase
-  is not done.
+- **Every** phase is `[done]` — no `[todo]`, no in-flight tag (`[planning]` / `[building]` / `[sealing]`)
+  (else `/junji next` / yokai). Serial: illegal while any phase is not done.
 - The user named a request. Missing → ask what to iterate, one line, stop.
 
 `iterate` never occupies Next action.
@@ -27,14 +27,14 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
 2. **Reason.** Form a position on the request *before* grilling: what changes, what stays out, a candidate
    slice list (count, boundaries, `depends_on`, gated).
 3. **Grill.** Follow **`verbs/grill.md`**. The frontier includes the slice list (how many phases, each
-   phase's in/out, `depends_on`, `🔒 gated`). Do **not** write phase files or WORKLOG headings until the
+   phase's in/out, `depends_on`, `[gated]`). Do **not** write phase files or WORKLOG headings until the
    frontier is empty and the user confirms shared understanding.
 4. **Crystallize.** Already happening during the grill. New terms → `CONTEXT.md › Language`. New locks →
    CONTEXT (fact) + `PLAN.md › Key decisions` (rationale). Do not rewrite PLAN's problem/approach unless
    the goal is reframed (standing override). Touch `.koi/sensors/` only if grilling settles a bar change
    (keep `CONTEXT.md › Verification bar` in lockstep). Visual locks → `.koi/run/DESIGN.md`.
 5. **Write the backlog.** Continue `P{max+1}` (yokai only parses `P<digits>`). For each settled phase:
-   - Append a WORKLOG heading (`### ⬜ PN — title`, `🔒` when gated) with one-line goal, source files,
+   - Append a WORKLOG heading (`### [todo] PN - title`, `[gated]` prefix when gated) with one-line goal, source files,
      `depends_on` where it isn't obvious.
    - Write `.koi/run/phases/phase-NN-<slug>.md` from `templates/phase-plan.template.md` — full how-to
      contract (**Explicitly out**, numbered Approach). Pad NN to match siblings (usually two digits;

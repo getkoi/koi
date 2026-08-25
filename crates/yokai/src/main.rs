@@ -1,7 +1,7 @@
 //! yokai — fail-fast runner for a junji project's phases.
 //!
 //! No setup: `koi setup` / `koi init` / `koi doctor` own onboarding. Bare `yokai` drives
-//! phases with 🔒 gated phases pre-authorized; `yokai --guarded` halts at each
+//! phases with `[gated]` phases pre-authorized; `yokai --guarded` halts at each
 //! gated phase. Defaults to a ratatui TUI; `--headless` (or no TTY) streams plain
 //! text. Settings layer: flag > `.koi/run/config.yml` + `.koi/sandbox.yml` > built-in default.
 
@@ -45,7 +45,7 @@ struct Cli {
     #[arg(long)]
     effort: Option<String>,
 
-    /// Halt at each 🔒 gated phase instead of proceeding (default: proceed).
+    /// Halt at each [gated] phase instead of proceeding (default: proceed).
     #[arg(long)]
     guarded: bool,
 
@@ -190,7 +190,7 @@ async fn run_headless(cfg: config::RunConfig, connector: Box<dyn AgentConnector>
     let _ = printer.await;
 
     match outcome {
-        Outcome::Complete => println!("\n✓ complete — no pending phases"),
+        Outcome::Complete => println!("\n✓ complete — no runnable phases"),
         Outcome::Advanced(id) => println!("\n✓ advanced phase {id}"),
         Outcome::Halt(reason) => {
             eprintln!("\n⚠ halt — {reason}");

@@ -9,8 +9,9 @@ pointer — it needs a human request, then sets next>`
 See `.koi/run/CONTEXT.md` (facts / bar), `.koi/run/PLAN.md` (why), and `.koi/run/HOW-WE-WORK.md` (the
 "do the next task" protocol).
 
-Status: `⬜ pending` · `🟡 in progress` · `✅ done (compacted)`. A phase that must not auto-run (destructive,
-irreversible, or needs a human decision) is flagged `🔒 gated`.
+Status tags (exactly one per heading): `[todo]` `[planning]` `[building]` `[sealing]` `[done]`.
+Optional `[gated]` prefix for a phase that must not auto-run (destructive, irreversible, or needs a
+human decision). Glyphs (⬜ 🟡 ✅ 🔒) are not phases.
 
 ## Carry-forward decisions
 
@@ -29,19 +30,19 @@ _(empty at begin)_
 
 > Empty after `begin`. `refine` decomposes `.koi/run/PLAN.md` into the real, ordered phase list here — one
 > phase = one coherent, independently-verifiable unit of work, ordered so each depends only on earlier ones.
-> After every phase is `✅`, `iterate` may append more headings (and write the matching `phases/` contracts).
+> After every phase is `[done]`, `iterate` may append more headings (and write the matching `phases/` contracts).
 > The examples below show the shape `refine` produces.
 
-### ⬜ P0 — <first real slice>
+### [todo] P0 - <first real slice>
 <Goal in one line. Source files to port/change. What it does + the source files to read.>
 
-### ⬜ P1 — <next slice>
+### [todo] P1 - <next slice>
 <Goal in one line. depends_on: P0.>
 
-### ⬜ P2 — <next slice>
+### [todo] P2 - <next slice>
 <Goal in one line. depends_on: P1.>
 
-### 🔒 ⬜ PN — <terminal / irreversible step> (gated)
+### [gated] [todo] PN - <terminal / irreversible step>
 <e.g. flip the default, delete the old implementation, drop the dependency. GATED: runs only on explicit
 human go-ahead. The autonomous driver must halt here.>
 
@@ -49,5 +50,5 @@ human go-ahead. The autonomous driver must halt here.>
 
 ### Example of a compacted, completed phase (what `next` leaves behind)
 
-### ✅ P0 — Port the CLI entrypoint (2026-01-01)
+### [done] P0 - Port the CLI entrypoint (2026-01-01)
 Mirrored `<source>` into `<dest>`; language + repo sensors green. Gate green. → `.koi/run/phases/phase-00-entrypoint.md`.

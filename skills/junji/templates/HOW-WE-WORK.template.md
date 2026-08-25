@@ -10,33 +10,38 @@ phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in `.koi/run/
 
 This file governs the **execution** loop. Getting here is `begin` (scaffold) → `plan` (write
 `.koi/run/PLAN.md`, define the verification bar) → `refine` (decompose `.koi/run/PLAN.md` into the phase list
-below); from then on every "do the next task" runs `next`. After every phase is `✅`, a human may
+below); from then on every "do the next task" runs `next`. After every phase is `[done]`, a human may
 `/junji iterate` to grill more work onto the backlog, then `next` again.
 
 ## On "do the next task" (= `/junji next`)
 
 1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/WORKLOG.md` (status + "Carry-forward decisions"), and
    this file (`.koi/run/HOW-WE-WORK.md`). If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract`
-   names it), read it — binding for human-facing output. Find the first `⬜ pending` phase. **If it is
-   `🔒 gated`, stop and ask a human — do not proceed** (unless this run says gated phases are
+   names it), read it — binding for human-facing output. Pick **first_runnable**: the first
+   `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. Two in-flight tags → stop.
+   **If it is `[gated]`, stop and ask a human — do not proceed** (unless this run says gated phases are
    pre-authorized — e.g. bare `yokai`, which states so in the prompt; `yokai --guarded` restores the halt).
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice. The
    bar: faithful to current behavior AND idiomatic, clean, lint-passing.
-3. **Write the phase plan.** If exactly one matching `.koi/run/phases/phase-NN-*.md` already exists for
-   this phase, **reuse it** — do not rewrite (`iterate` writes these; the driver skips Plan when they
-   exist). Otherwise create it from the phase-plan template. Fill the **Explicitly out** list — it is what
+3. **Write the phase plan.** If status is `[building]` or `[sealing]`, or exactly one matching
+   `.koi/run/phases/phase-NN-*.md` already exists for this phase, **reuse it** — do not rewrite
+   (`iterate` writes these; the driver skips Plan when they exist). Otherwise set `[planning]` and
+   create it from the phase-plan template. Fill the **Explicitly out** list — it is what
    prevents scope creep. **Approach** is a numbered recipe. If the phase ships UI and `DESIGN.md` exists,
-   cite it under constraints. Never write under repo-root `phases/`.
-4. **Implement.** On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped strictly to
-   this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Do not start the next
-   phase. Record adjacent ideas as follow-ups, don't act on them.
+   cite it under constraints. Never write under repo-root `phases/`. The plan's `Status:` line points at
+   the WORKLOG heading; do not mirror tags there.
+4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set `[building]` (never leave a
+   reused plan as `[planning]`). On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped
+   strictly to this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Do not start the
+   next phase. Record adjacent ideas as follow-ups, don't act on them.
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (keep them in lockstep with
    `.koi/run/CONTEXT.md › Verification bar`). Every script exits 0. Never weaken a sensor to pass — fix the
-   root cause or halt.
-6. **Compact the worklog.** Mark the phase `✅` with a 1–2 line summary. Move anything later phases depend
-   on into "Carry-forward decisions". Trim the finished phase; keep the next detailed. Add an **Outcome**
-   section to the phase plan. Update `Next action` (`/junji next` while `⬜` phases remain, else
-   `/junji consolidate`). (When run unattended, make carry-forward + Outcome fatter and self-contained.)
+   root cause or halt. Build non-convergence stays `[building]`.
+6. **Compact the worklog.** Set `[sealing]`, then mark the phase `[done]` with a 1–2 line summary. Move
+   anything later phases depend on into "Carry-forward decisions". Trim the finished phase; keep the next
+   detailed. Add an **Outcome** section to the phase plan. Update `Next action` (`/junji next` while
+   `[todo]` or in-flight phases remain, else `/junji consolidate`). (When run unattended, make
+   carry-forward + Outcome fatter and self-contained.)
 7. **Commit.** Conventional commit, honoring `.koi/run/CONTEXT.md › Standing overrides`. Open/update the
    phase PR if that is the project's flow. Before staging: put regenerable noise (deps, build outs,
    test/tool caches — e.g. `node_modules/`, `dist/`, `target/`, coverage) in `.gitignore` and do not
@@ -44,16 +49,17 @@ below); from then on every "do the next task" runs `next`. After every phase is 
 
 > **Driver split (optional).** An autonomous driver may run these steps as three acts across separate fresh
 > windows — *Plan* (1–3), *Build* (4–5, possibly a self-correction loop against the gate), *Seal*
-> (6–7). The steps and the definition of done are identical; only who runs each changes.
+> (6–7). The driver writes `[planning]` / `[building]` / `[sealing]` before each act; Seal writes
+> `[done]`. The steps and the definition of done are identical; only who runs each changes.
 
 ## Rules
 
 - **One phase per execution.** Junji, not batched. After that phase's compact + commit, **stop** — never
   continue to the next phase in the same window (the driver or a human starts the next turn).
-- **Never consolidate unattended.** When no `⬜` phases remain, set `Next action` to `/junji consolidate`
-  and stop. Do **not** run consolidate, `git rm -r .koi/run/`, or otherwise delete `.koi/run/` unless a human
-  (or an explicit `/junji consolidate` invocation) asked for that destructive collapse. Adding more work
-  after that is `/junji iterate`, not this file.
+- **Never consolidate unattended.** When no `[todo]` or in-flight phases remain, set `Next action` to
+  `/junji consolidate` and stop. Do **not** run consolidate, `git rm -r .koi/run/`, or otherwise delete
+  `.koi/run/` unless a human (or an explicit `/junji consolidate` invocation) asked for that destructive
+  collapse. Adding more work after that is `/junji iterate`, not this file.
 - Keep `.koi/run/CONTEXT.md` and this file stable; churn lives in `.koi/run/WORKLOG.md` (compacted) and
   `.koi/run/phases/`.
 - Follow the repo's code style and commit conventions (see `.koi/run/CONTEXT.md`).
@@ -79,12 +85,12 @@ The phase's Acceptance checklist is all checked AND every command in
 
 ## Definition of done (whole effort)
 
-Every phase is `✅`, the full corpus passes the verification bar, and `consolidate` has collapsed
+Every phase is `[done]`, the full corpus passes the verification bar, and `consolidate` has collapsed
 `.koi/run/` into the single deliverable spec (per `.koi/run/CONTEXT.md › Deliverable spec model`). Any
-`🔒 gated` terminal phase runs only on explicit human go-ahead.
+`[gated]` terminal phase runs only on explicit human go-ahead.
 
 ## Phase-plan template
 
 See `.koi/run/phases/` — each plan follows `phase-plan.template.md`: Outcome · Goal & scope (in /
 **Explicitly out**) · Port from · Approach (numbered) · Risks & mitigations · Tests & parity gate ·
-Acceptance checklist.
+Acceptance checklist. Phase status lives on the WORKLOG heading, not on the plan's `Status:` line.

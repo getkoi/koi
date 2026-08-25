@@ -7,7 +7,7 @@ removed; durable project home (`sensors/`, `sandbox.yml`, …) survives. Git his
 Chat like `references/chat.md`. Write the deliverable per `references/docs.md`: host outline verbatim;
 narrative default is explanation + locked facts, not a changelog. Confirm before collapsing.
 
-1. **Guard.** Refuse unless **every phase is `✅`** — never collapse a live project. (A `🔒 gated` terminal
+1. **Guard.** Refuse unless **every phase is `[done]`** — never collapse a live project. (A `[gated]` terminal
    phase must already have run on human go-ahead, or been explicitly waived.)
 2. **Read** every `.koi/run/phases/phase-*.md` (especially **Outcome**),
    `.koi/run/WORKLOG.md › Carry-forward decisions`, `.koi/run/PLAN.md`, and `.koi/run/CONTEXT.md` —

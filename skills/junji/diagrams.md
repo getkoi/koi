@@ -20,7 +20,7 @@ dotted red = non-convergence.
 ## 1. Junji today
 
 A human runs `begin → (research*|design*) → plan → refine` (markdown only; research and design optional);
-`next` runs one phase at a time — looped by a human or a thin driver — until every phase is ✅. Then a
+`next` runs one phase at a time — looped by a human or a thin driver — until every phase is `[done]`. Then a
 human **consolidates**, or **`iterate`s** (grill + N specs, no code) and `next` again. Everything reads
 and writes `.koi/`.
 
@@ -59,11 +59,11 @@ flowchart TB
     plan --> refine
     refine --> next
     next --> gate
-    gate -->|"pass · more ⬜ → loop"| next
-    gate -->|"all ✅"| iterate
-    iterate -->|"append ⬜"| next
+    gate -->|"pass · more [todo] → loop"| next
+    gate -->|"all [done]"| iterate
+    iterate -->|"append [todo]"| next
     iterate -->|"or skip"| consolidate
-    gate -.->|"fail · 🔒 gated"| halt
+    gate -.->|"fail · [gated]"| halt
     consolidate --> spec
     store -.->|"rehydrated each window"| next
     store -.->|"read / write"| plan
@@ -130,7 +130,7 @@ flowchart TB
     checker -->|"advisory ✓"| comprehend
     comprehend --> connectors
     connectors -->|"continuous loop ↺ · re-scan"| inbox
-    connectors -->|"all ✅ · complete"| consolidate
+    connectors -->|"all [done] · complete"| consolidate
     consolidate --> spec
     gate -.->|"red"| escalate
     checker -.->|"veto"| escalate
@@ -182,7 +182,7 @@ flowchart TB
 
     subgraph act3["Act 3 · Seal — fresh window"]
         seal["Seal<br/>steps 6–7 · compact + commit"]
-        committed(["✓ phase ✅ · one commit"])
+        committed(["✓ phase [done] · one commit"])
     end
 
     planAct -->|"writes"| phasePlan
