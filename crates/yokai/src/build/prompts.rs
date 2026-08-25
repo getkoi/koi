@@ -16,7 +16,7 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
 /// Plan-act turn prompt: HOW-WE-WORK steps 1–3 only, then stop.
 pub fn plan(hww: &str, gated: bool) -> String {
     let gated = if gated {
-        " 🔒 gated phases are pre-authorized for this run."
+        " [gated] phases are pre-authorized for this run."
     } else {
         ""
     };

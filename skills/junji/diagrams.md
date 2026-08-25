@@ -20,8 +20,9 @@ dotted red = non-convergence.
 ## 1. Junji today
 
 A human runs `begin → (research*|design*) → plan → refine` (markdown only; research and design optional);
-`next` runs one phase at a time — looped by a human or a thin driver — until every phase is ✅, then
-`consolidate` collapses the working folder into one spec. Everything reads and writes `.koi/`.
+`next` runs one phase at a time — looped by a human or a thin driver — until every phase is `[done]`. Then a
+human **consolidates**, or **`iterate`s** (grill + N specs, no code) and `next` again. Everything reads
+and writes `.koi/`.
 
 ```mermaid
 flowchart TB
@@ -32,6 +33,7 @@ flowchart TB
         plan["plan<br/>reason · grill · define the bar"]
         grill["grill<br/>frontier rounds, any time"]
         refine["refine<br/>→ ordered phase list"]
+        iterate["iterate<br/>optional · grill + N specs · no code"]
     end
 
     subgraph driver["Autonomous driver ↺ — or a human: 'do the next task'"]
@@ -57,19 +59,22 @@ flowchart TB
     plan --> refine
     refine --> next
     next --> gate
-    gate -->|"pass · more ⬜ → loop"| next
-    gate -->|"all ✅"| consolidate
-    gate -.->|"fail · 🔒 gated"| halt
+    gate -->|"pass · more [todo] → loop"| next
+    gate -->|"all [done]"| iterate
+    iterate -->|"append [todo]"| next
+    iterate -->|"or skip"| consolidate
+    gate -.->|"fail · [gated]"| halt
     consolidate --> spec
     store -.->|"rehydrated each window"| next
     store -.->|"read / write"| plan
+    store -.->|"read / write"| iterate
 
     classDef nTerminal fill:#C8E6D0,stroke:#9CC4A8,color:#0A0A0A;
     classDef nHalt fill:#FCEDED,stroke:#F5C2C2,color:#0A0A0A;
     classDef nPlain fill:#FFFFFF,stroke:#D6D6D6,color:#0A0A0A;
     class spec nTerminal;
     class halt nHalt;
-    class begin,research,design,plan,grill,refine,next,gate,consolidate,store nPlain;
+    class begin,research,design,plan,grill,refine,iterate,next,gate,consolidate,store nPlain;
 ```
 
 ---
@@ -125,7 +130,7 @@ flowchart TB
     checker -->|"advisory ✓"| comprehend
     comprehend --> connectors
     connectors -->|"continuous loop ↺ · re-scan"| inbox
-    connectors -->|"all ✅ · complete"| consolidate
+    connectors -->|"all [done] · complete"| consolidate
     consolidate --> spec
     gate -.->|"red"| escalate
     checker -.->|"veto"| escalate
@@ -177,7 +182,7 @@ flowchart TB
 
     subgraph act3["Act 3 · Seal — fresh window"]
         seal["Seal<br/>steps 6–7 · compact + commit"]
-        committed(["✓ phase ✅ · one commit"])
+        committed(["✓ phase [done] · one commit"])
     end
 
     planAct -->|"writes"| phasePlan

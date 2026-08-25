@@ -116,7 +116,7 @@ Structural checks always run. `--probe` adds a live auth round-trip.
 yokai --once
 ```
 
-`--once` runs one phase, then exits. That is the safer first pass. Loop until halt or completion with bare `yokai`. Halt at `🔒` gated phases with `yokai --guarded`. Headless log: `yokai --headless`.
+`--once` runs one phase, then exits. That is the safer first pass. Loop until halt or completion with bare `yokai`. Halt at `[gated]` phases with `yokai --guarded`. Headless log: `yokai --headless`.
 
 ## Existing repo
 
@@ -135,12 +135,12 @@ If the repo already has code and tests, wire the gate to what you already run. D
 You are ready when:
 
 1. `koi doctor --probe` ends with `✓ ready` (`✗` items must be fixed; warnings are acceptable)
-2. `.koi/run/WORKLOG.md` lists at least one `⬜ pending` phase (after `refine`)
+2. `.koi/run/WORKLOG.md` lists at least one `[todo]` phase (after `refine`)
 3. `.koi/sensors/` contains at least one `*.sh` (missing sensors fail closed before any turn)
 
 After yokai finishes a phase, the **contract** on disk is:
 
-- Phase marked `✅` in the worklog
+- Phase marked `[done]` in the worklog
 - New git commit
 - Gate green (every sensor exit 0)
 - Clean tree

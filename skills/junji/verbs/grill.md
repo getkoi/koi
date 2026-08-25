@@ -1,11 +1,13 @@
 # Verb: `grill` — grilling method (SSOT)
 
 Junji's relentless interview for sharpening a plan **and** building the project's domain model as it goes.
-Self-contained — no external skill required. Same method in three places:
+Self-contained — no external skill required. Same method in four places:
 
 - **Inside `plan`** (step 3) — harden the freshly-reasoned approach before decisions are locked.
 - **Inside `design`** (analyse) — settle soft visual / experiential direction before consolidating
   `.koi/run/DESIGN.md`.
+- **Inside `iterate`** — harden a post-execution request, including how to slice it into phases, before
+  writing WORKLOG headings and phase contracts.
 - **As the `grill` verb** — a standalone pass any time the plan feels soft, scope is fuzzy, or terminology
   is drifting.
 

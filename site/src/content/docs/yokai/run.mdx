@@ -13,7 +13,7 @@ Run the supervisor from your repo root (where `.koi/` lives). Settings layer: **
 ## Prerequisites
 
 - [Quickstart](/docs/start-here/quickstart) complete, `koi doctor --probe` green
-- pending phases in `.koi/run/WORKLOG.md`
+- `[todo]` (or in-flight) phases in `.koi/run/WORKLOG.md`
 - gate scripts under `.koi/sensors/` (project home)
 
 ## Outcome
@@ -24,8 +24,8 @@ line to `.koi/run/ledger.jsonl`.
 ## Launch
 
 ```bash
-yokai                  # TUI (default); 🔒 gated phases pre-authorized
-yokai --guarded        # halt before each 🔒 gated phase
+yokai                  # TUI (default); [gated] phases pre-authorized
+yokai --guarded        # halt before each [gated] phase
 yokai --once           # one phase, then exit (CI / external loop)
 yokai --headless       # plain text (also when stdout is not a TTY)
 yokai --host           # local supervisor even when sandbox.enabled
@@ -91,7 +91,7 @@ Hours: `yoru` | `yoi` | `asa` | `hiru`. See [TUI](/docs/yokai/tui).
 
 After each phase the supervisor checks the **contract**:
 
-1. phase marked `✅` in `WORKLOG.md`
+1. phase marked `[done]` in `WORKLOG.md`
 2. new commit (`HEAD` moved)
 3. gate green (every `.koi/sensors/*.sh` exit 0)
 4. clean working tree
@@ -160,7 +160,7 @@ Per-turn detail: `.koi/run/sessions.jsonl` (see [TUI](/docs/yokai/tui)).
 |---------|-----|
 | preflight ✗ on launch | run `koi doctor --probe` |
 | every phase gate red | fix `.koi/sensors/*.sh`; run each by hand |
-| halt at 🔒 | expected with `--guarded`; relaunch bare `yokai` |
+| halt at [gated] | expected with `--guarded`; relaunch bare `yokai` |
 | `cost ceiling reached` | raise or omit `--max-cost` / `--max-tokens` |
 | sandbox agent not found | build `.koi/Dockerfile.sandbox`; recreate VM |
 

@@ -1,8 +1,8 @@
 # Verb: `design` — visual / experiential contract for the run
 
 Synthesize a binding **visual / experiential contract** for any human-facing surface this run will ship
-(web, mobile, desktop, TUI, docs UI) into `.koi/run/DESIGN.md`. Context for `plan`, `grill`, and `next` —
-not a phase plan, not module API design, and not code generation.
+(web, mobile, desktop, TUI, docs UI) into `.koi/run/DESIGN.md`. Context for `plan`, `grill`, `iterate`, and
+`next` — not a phase plan, not module API design, and not code generation.
 
 **On demand.** Optional; run zero, one, or many times. Does **not** advance `.koi/run/WORKLOG.md › Next
 action`. Prefer sub-agents when available; **inline is allowed and equivalent** — same bar, same files.
@@ -29,9 +29,9 @@ Accept any mix of:
 If the user passes **no** references and there is **no** project design doc → ask for at least one
 reference **or** confirm a greenfield direction before spinning research sub-agents.
 
-When `plan` invokes this method because the work is human-facing and `.koi/run/DESIGN.md` is missing,
-treat the source doc + any named references as the inputs — no separate confirm if references are already
-clear.
+When `plan` or `iterate` invokes this method because the work is human-facing and `.koi/run/DESIGN.md` is
+missing, treat the source doc + any named references as the inputs — no separate confirm if references are
+already clear.
 
 ## Protocol
 
@@ -71,8 +71,9 @@ clear.
 
 - Finding *observable patterns* is research; *visual decisions* settle in analyse/grill; the *binding
   contract* is `DESIGN.md`.
-- A missing `designs/` or `DESIGN.md` is normal until first use — `plan`/`grill`/`next` skip without error
-  unless `plan` has determined the work is human-facing and design is required (then activate this verb).
+- A missing `designs/` or `DESIGN.md` is normal until first use — `plan`/`grill`/`iterate`/`next` skip
+  without error unless `plan` or `iterate` has determined the work is human-facing and design is required
+  (then activate this verb).
 - Visual decisions crystallize into `.koi/run/DESIGN.md` (+ CONTEXT Design contract). Put them in
   `PLAN.md › Key decisions` / Locked decisions **only** when they are also product/strategy locks.
 - Grilling's **"design tree"** means decision topology — not this verb and not `DESIGN.md`.

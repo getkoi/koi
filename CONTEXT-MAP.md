@@ -9,7 +9,7 @@ ubiquitous language; this map ties them together.
 
 ## Contexts
 
-- [Method (junji)](./skills/junji/CONTEXT.md) — the project-agnostic skill: the eight verbs, the `.koi/`
+- [Method (junji)](./skills/junji/CONTEXT.md) — the project-agnostic skill: the nine verbs, the `.koi/`
   project home and `.koi/run/` working folder, and phases as the agent runs them. Everything
   project-specific lives under `.koi/`, never in the skill.
 - [Driver (yokai)](./crates/yokai/CONTEXT.md) — the Rust supervisor that runs a junji project

@@ -163,13 +163,13 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     if worklog.is_file() {
         match crate::worklog::parse(&worklog) {
             Ok(ph) => {
-                let pending = ph
+                let runnable = ph
                     .iter()
-                    .filter(|p| p.status == PhaseStatus::Pending)
+                    .filter(|p| p.status.is_inflight() || p.status == PhaseStatus::Todo)
                     .count();
                 checks.push(Check::ok(
                     "worklog",
-                    format!("{} phases, {pending} pending", ph.len()),
+                    format!("{} phases, {runnable} runnable", ph.len()),
                 ));
             }
             Err(e) => checks.push(Check::fail("worklog", format!("unreadable: {e}"))),

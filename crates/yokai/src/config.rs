@@ -146,7 +146,7 @@ pub struct RunConfig {
     pub agent_timeout: Option<std::time::Duration>,
     /// Wall-clock budget per computational sensor; `None` ⇒ tori default (15m).
     pub sensor_timeout: Option<std::time::Duration>,
-    /// Proceed through 🔒 gated phases instead of halting at them — the human
+    /// Proceed through `[gated]` phases instead of halting at them — the human
     /// go-ahead for an unattended run. On by default for bare `yokai`; off with
     /// `--guarded`.
     pub allow_gated: bool,

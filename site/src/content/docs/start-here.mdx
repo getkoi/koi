@@ -57,11 +57,11 @@ This tree is the canonical layout. Other pages point here instead of repeating i
 | **Phase** | One coherent, independently-verifiable unit of work in the worklog |
 | **Sensor** | One script `.koi/sensors/<name>.sh` — single concern, `exit 0` means pass |
 | **Gate** | Aggregate verdict: green iff every sensor passes (filename order, fail-fast). Not a file on disk |
-| **Contract** | After a phase: worklog `✅`, new commit, gate green, clean tree — verified by yokai, never self-report |
+| **Contract** | After a phase: worklog `[done]`, new commit, gate green, clean tree — verified by yokai, never self-report |
 | **Project home** | Durable `.koi/` (`sensors/`, `sandbox.yml`) — survives `consolidate` |
 | **Working folder** | Volatile `.koi/run/` — plans, worklog, driver prefs; `consolidate` deletes only this |
 
-Never weaken a sensor to make the gate pass. Flag irreversible steps with `🔒 gated`. Bare `yokai` pre-authorizes them. `yokai --guarded` halts instead.
+Never weaken a sensor to make the gate pass. Flag irreversible steps with `[gated]`. Bare `yokai` pre-authorizes them. `yokai --guarded` halts instead.
 
 ## How the pieces fit
 
@@ -75,7 +75,7 @@ you ──► junji verbs (plan, refine, next, …)     human or agent in the se
      yokai ──► Plan → Build → Seal                 per phase
           │         repair | triage                 optional recovery
           ▼
-     contract check on disk                       ✅ + commit + green gate + clean tree
+     contract check on disk                       [done] + commit + green gate + clean tree
 ```
 
 junji is the method. It plans one phase and can execute it through `next` in a single agent session. yokai loops phases unattended and checks the contract after each one. Both read the same `.koi/run/` files.

@@ -15,7 +15,7 @@ disk**: a passing **gate** plus a real commit, never trusted from the agent's se
 
 | Piece | Role |
 |-------|------|
-| **junji** | Method skill — eight verbs; teaches an agent to run a phased effort from `.koi/run/` |
+| **junji** | Method skill — nine verbs; teaches an agent to run a phased effort from `.koi/run/` |
 | **yokai skill** | Helper skill — wire `.koi/sensors/` and related project-home setup; not a second method |
 | **koi** (CLI) | Setup — `koi setup` scaffolds the durable project home (`.koi/`: sensors, sandbox); `koi init` writes run prefs under `.koi/run/`; `koi doctor` preflights |
 | **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent (Plan → Build → Seal, optional recovery); verifies the on-disk **contract** after each |
@@ -45,7 +45,8 @@ and artifacts like `FEEDBACK.md`.
 ## Two paths
 
 **Manual junji**: you (or your agent) drive verbs in chat: `begin → (research*|design*) → plan → refine`,
-then loop `next` until every phase is ✅, then `consolidate`. Install the method:
+then loop `next` until every phase is `[done]`, optionally `/junji iterate` (then `next` again), then
+`consolidate`. Install the method:
 `npx skills add getkoi/koi`. Guide:
 [docs/junji/guide](https://koi.deno.dev/docs/junji/guide).
 
@@ -76,8 +77,8 @@ Full walkthrough: [docs/start-here/quickstart](https://koi.deno.dev/docs/start-h
 |------|---------|
 | **Sensor** | One `*.sh` under `.koi/sensors/` — exit 0 ⇒ pass |
 | **Gate** | Aggregate verdict — green iff every sensor passes (fail-fast by filename order) |
-| **Contract** | After a phase: marked ✅ in `WORKLOG.md`, new commit, gate green, clean tree |
-| **Gated phase** | 🔒 — needs human pre-authorization unless you run bare `yokai` (default pre-authorizes) |
+| **Contract** | After a phase: marked `[done]` in `WORKLOG.md`, new commit, gate green, clean tree |
+| **Gated phase** | `[gated]` prefix — needs human pre-authorization unless you run bare `yokai` (default pre-authorizes) |
 
 Sensor recipes and wiring: [docs/sensors](https://koi.deno.dev/docs/sensors) ·
 [cheatsheet](https://koi.deno.dev/docs/reference/cheatsheet).

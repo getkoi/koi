@@ -1,10 +1,10 @@
 //! The supervisor — junji's autonomous-driver control loop, factored so both the
 //! headless runner and the TUI drive the same per-phase logic (`step_once`).
 //!
-//! `step_once` runs exactly one pending phase and verifies the on-disk contract
-//! (phase ✅ + new commit + gate green + a clean tree). The run is autonomous: `run` (headless)
+//! `step_once` runs exactly one runnable phase and verifies the on-disk contract
+//! (phase `[done]` + new commit + gate green + a clean tree). The run is autonomous: `run` (headless)
 //! and `drive` (the TUI) both loop it until a halt condition. Whether to stop
-//! after one phase (`--once`) and whether to proceed through 🔒 gated phases
+//! after one phase (`--once`) and whether to proceed through `[gated]` phases
 //! (`allow_gated` / `--guarded`) come from the config; the only live controls are the abort
 //! and quit escape hatches.
 //!
@@ -115,11 +115,11 @@ pub enum StepResult {
     Advanced(String),
     /// Not marked done, but retryable once in a fresh run.
     Retry,
-    /// Next pending phase is 🔒 gated and `allow_gated` was false.
+    /// Next runnable phase is `[gated]` and `allow_gated` was false.
     GatedPending {
         id: String,
     },
-    /// No pending phases remain.
+    /// No runnable phases remain.
     Complete,
     /// Broken contract or exhausted retry — needs a human.
     Halt(String),
@@ -133,7 +133,7 @@ pub enum StepResult {
 #[derive(Debug)]
 pub struct ContractFacts {
     pub phase_id: String,
-    /// Phase marked ✅ in the worklog after the turn.
+    /// Phase marked `[done]` in the worklog after the turn.
     pub advanced: bool,
     /// HEAD advanced — a new commit exists.
     pub commit_made: bool,
@@ -240,10 +240,7 @@ impl Supervisor {
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phases = worklog::parse(&self.cfg.worklog_path())?;
-        let Some(next) = phases
-            .into_iter()
-            .find(|p| p.status == crate::domain::PhaseStatus::Pending)
-        else {
+        let Some(next) = worklog::first_runnable(&phases)?.cloned() else {
             return Ok(StepResult::Complete);
         };
 
@@ -921,7 +918,7 @@ impl Supervisor {
                 }
                 StepResult::GatedPending { id } => {
                     let msg =
-                        format!("phase {id} is 🔒 gated — relaunch without --guarded to run it");
+                        format!("phase {id} is [gated] — relaunch without --guarded to run it");
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
                     return Ok(Outcome::Halt(msg));
                 }
@@ -991,7 +988,7 @@ impl Supervisor {
                 Ok(StepResult::GatedPending { id }) => {
                     let _ = tx
                         .send(SupervisorEvent::Halted(format!(
-                            "phase {id} is 🔒 gated — relaunch without --guarded to run it"
+                            "phase {id} is [gated] — relaunch without --guarded to run it"
                         )))
                         .await;
                     return;
@@ -1078,12 +1075,13 @@ fn cost_ceiling_halt(
 
 /// The actionable next step once every phase is done. `consolidate` is now
 /// destructive (it removes the working folder), so we surface the command for a
-/// human instead of auto-running it.
+/// human instead of auto-running it. `iterate` is the non-destructive alternative.
 fn consolidate_hint(cfg: &RunConfig) -> String {
     format!(
-        "all phases ✅ — finalize with `/junji consolidate` on {} \
+        "all phases [done] — finalize with `/junji consolidate` on {} \
          (collapses the working folder into the deliverable spec and removes it; \
-         git history is the archive)",
+         git history is the archive), or `/junji iterate <request>` to grill more \
+         work onto the backlog",
         cfg.working_folder.display()
     )
 }
@@ -1253,6 +1251,14 @@ mod tests {
         std::fs::create_dir_all(&sensors).unwrap();
         std::fs::write(sensors.join("ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
         assert!(missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf())).is_none());
+    }
+
+    #[test]
+    fn consolidate_hint_mentions_iterate() {
+        let hint = consolidate_hint(&cfg_with_working_folder(PathBuf::from(".koi/run")));
+        assert!(hint.contains("/junji consolidate"), "{hint}");
+        assert!(hint.contains("/junji iterate"), "{hint}");
+        assert!(hint.contains(".koi/run"), "{hint}");
     }
 
     // --- The contract, decided purely: classify() across every branch ---
@@ -1467,7 +1473,7 @@ mod tests {
         git(repo, &["init", "-q"]);
         let wf = repo.join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
-        std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
+        std::fs::write(wf.join("WORKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
         std::fs::write(
             wf.join("phases/phase-00-test.md"),
             "# Phase 00 — Test\n\nImplement P0.\n",
@@ -1536,7 +1542,12 @@ mod tests {
             cfg,
             Box::new(FakeConnector::with_effect(|repo| {
                 let wl = repo.join(".koi/WORKLOG.md");
-                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                let done = std::fs::read_to_string(&wl)
+                    .unwrap()
+                    .replace("[todo]", "[done]")
+                    .replace("[planning]", "[done]")
+                    .replace("[building]", "[done]")
+                    .replace("[sealing]", "[done]");
                 std::fs::write(&wl, done).unwrap();
             })),
         );
@@ -1564,7 +1575,12 @@ mod tests {
                 TurnBehavior::effect(|_| {}), // Build coder
                 TurnBehavior::effect(|repo| {
                     let wl = repo.join(".koi/WORKLOG.md");
-                    let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                    let done = std::fs::read_to_string(&wl)
+                        .unwrap()
+                        .replace("[todo]", "[done]")
+                        .replace("[planning]", "[done]")
+                        .replace("[building]", "[done]")
+                        .replace("[sealing]", "[done]");
                     std::fs::write(&wl, done).unwrap();
                     std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                     git(repo, &["add", "-A"]);
@@ -1589,7 +1605,7 @@ mod tests {
         }
         let wl = std::fs::read_to_string(repo.join(".koi/WORKLOG.md")).unwrap();
         assert!(
-            wl.contains('⬜') && !wl.contains('✅'),
+            wl.contains("[todo]") && !wl.contains("[done]"),
             "worklog must be unmarked after gate red, got:\n{wl}"
         );
         assert!(
@@ -1607,7 +1623,12 @@ mod tests {
             cfg_in_repo(&repo),
             Box::new(FakeConnector::with_effect(|repo| {
                 let wl = repo.join(".koi/WORKLOG.md");
-                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                let done = std::fs::read_to_string(&wl)
+                    .unwrap()
+                    .replace("[todo]", "[done]")
+                    .replace("[planning]", "[done]")
+                    .replace("[building]", "[done]")
+                    .replace("[sealing]", "[done]");
                 std::fs::write(&wl, done).unwrap();
                 std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                 git(repo, &["add", "-A"]);
@@ -1643,18 +1664,29 @@ mod tests {
 
     // --- Repair (ADR-0010 P3): the green-gate bookkeeping recovery, end to end ---
 
-    /// A phase turn that does real work — marks P0 ✅ and commits a deliverable — but
-    /// leaves a second real file uncommitted: the green-gate dirty halt repair exists for.
+    /// Build-only: ship a committed deliverable and leave a second file uncommitted.
+    /// Seal (the next scripted turn) marks `[done]`.
     fn phase_leaves_an_uncommitted_deliverable() -> TurnBehavior {
         TurnBehavior::effect(|repo| {
-            let wl = repo.join(".koi/WORKLOG.md");
-            let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
-            std::fs::write(&wl, done).unwrap();
             std::fs::write(repo.join("committed.txt"), "shipped\n").unwrap();
-            git(repo, &["add", ".koi/WORKLOG.md", "committed.txt"]);
+            git(repo, &["add", "committed.txt"]);
             git(repo, &["commit", "-q", "-m", "P0 work"]);
-            // The slip: a genuine deliverable left in the tree, uncommitted.
             std::fs::write(repo.join("leftover.txt"), "forgot to commit me\n").unwrap();
+        })
+    }
+
+    fn seal_marks_done() -> TurnBehavior {
+        TurnBehavior::effect(|repo| {
+            let wl = repo.join(".koi/WORKLOG.md");
+            let done = std::fs::read_to_string(&wl)
+                .unwrap()
+                .replace("[todo]", "[done]")
+                .replace("[planning]", "[done]")
+                .replace("[building]", "[done]")
+                .replace("[sealing]", "[done]");
+            std::fs::write(&wl, done).unwrap();
+            git(repo, &["add", ".koi/WORKLOG.md"]);
+            git(repo, &["commit", "-q", "-m", "seal P0"]);
         })
     }
 
@@ -1666,7 +1698,7 @@ mod tests {
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
                 phase_leaves_an_uncommitted_deliverable(), // Build coder
-                TurnBehavior::effect(|_| {}), // Seal
+                seal_marks_done(),
                 // The recovery turn commits the leftover and emits a structured note.
                 TurnBehavior::effect(|repo| {
                     git(repo, &["add", "-A"]);
@@ -1743,7 +1775,12 @@ mod tests {
                     // the supervisor gate. Fingerprints differ → gate re-runs and
                     // dirties cache.txt again (ADR-0022 / ADR-0035).
                     let wl = repo.join(".koi/WORKLOG.md");
-                    let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                    let done = std::fs::read_to_string(&wl)
+                        .unwrap()
+                        .replace("[todo]", "[done]")
+                        .replace("[planning]", "[done]")
+                        .replace("[building]", "[done]")
+                        .replace("[sealing]", "[done]");
                     std::fs::write(&wl, done).unwrap();
                     std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                     git(repo, &["add", "-A"]);
@@ -1789,16 +1826,13 @@ mod tests {
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
                 TurnBehavior::effect(|repo| {
-                    let wl = repo.join(".koi/WORKLOG.md");
-                    let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
-                    std::fs::write(&wl, done).unwrap();
                     std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
-                    git(repo, &["add", ".koi/WORKLOG.md", "deliverable.txt"]);
+                    git(repo, &["add", "deliverable.txt"]);
                     git(repo, &["commit", "-q", "-m", "P0 work"]);
                     // Regenerable noise left dirty (Seal slip) — also what the gate rewrites.
                     std::fs::write(repo.join("node_modules/.cache/results.json"), "mid\n").unwrap();
                 }),
-                TurnBehavior::effect(|_| {}), // Seal
+                seal_marks_done(),
                 TurnBehavior::effect(|repo| {
                     let mut gi =
                         std::fs::read_to_string(repo.join(".gitignore")).unwrap_or_default();
@@ -1850,7 +1884,7 @@ mod tests {
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
                 phase_leaves_an_uncommitted_deliverable(), // Build coder
-                TurnBehavior::effect(|_| {}),              // Seal
+                seal_marks_done(),
                 // A recovery turn that does NOT commit — the tree stays dirty.
                 TurnBehavior::effect(|_repo| {}),
             ])),
@@ -1877,7 +1911,7 @@ mod tests {
             cfg,
             Box::new(FakeConnector::scripted(vec![
                 phase_leaves_an_uncommitted_deliverable(), // Build coder
-                TurnBehavior::effect(|_| {}),              // Seal
+                seal_marks_done(),
                 // Every recovery turn fails to clean the tree.
                 TurnBehavior::effect(|_repo| {}),
             ])),
@@ -1971,7 +2005,12 @@ mod tests {
             cfg,
             Box::new(FakeConnector::with_effect(|repo| {
                 let wl = repo.join(".koi/WORKLOG.md");
-                let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                let done = std::fs::read_to_string(&wl)
+                    .unwrap()
+                    .replace("[todo]", "[done]")
+                    .replace("[planning]", "[done]")
+                    .replace("[building]", "[done]")
+                    .replace("[sealing]", "[done]");
                 std::fs::write(&wl, done).unwrap();
                 std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                 git(repo, &["add", "-A"]);
@@ -1993,7 +2032,10 @@ mod tests {
             "no turn ⇒ no new ledger row"
         );
         let wl = std::fs::read_to_string(repo.join(".koi/WORKLOG.md")).unwrap();
-        assert!(wl.contains('⬜'), "the phase turn must not have run: {wl}");
+        assert!(
+            wl.contains("[todo]"),
+            "the phase turn must not have run: {wl}"
+        );
     }
 
     // --- Triage (ADR-0010 P5): the tengu-non-converged recovery, end to end ---
@@ -2006,7 +2048,7 @@ mod tests {
         git(repo, &["init", "-q"]);
         let wf = repo.join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
-        std::fs::write(wf.join("WORKLOG.md"), "### ⬜ P0 — Test phase\n").unwrap();
+        std::fs::write(wf.join("WORKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
         std::fs::write(
             wf.join("phases/phase-00-test.md"),
             "# Phase 00 — Test\n\nImplement P0.\n",
@@ -2058,7 +2100,14 @@ mod tests {
         assert!(note.contains("## P0 — triage"), "{note}");
         assert!(note.contains("declined"), "{note}");
         let wl = std::fs::read_to_string(repo.join(".koi/WORKLOG.md")).unwrap();
-        assert!(wl.contains('⬜'), "phase must not have advanced: {wl}");
+        assert!(
+            wl.contains("[building]"),
+            "Build halt stays [building]: {wl}"
+        );
+        assert!(
+            !wl.contains("[done]"),
+            "declined triage must not mark [done]: {wl}"
+        );
     }
 
     #[tokio::test]
@@ -2081,7 +2130,7 @@ mod tests {
                 // Seal — mark P0 ✅ and commit everything the phase produced.
                 TurnBehavior::effect(|repo| {
                     let wl = repo.join(".koi/WORKLOG.md");
-                    let done = std::fs::read_to_string(&wl).unwrap().replace('⬜', "✅");
+                    let done = std::fs::read_to_string(&wl).unwrap().replace("[todo]", "[done]").replace("[planning]", "[done]").replace("[building]", "[done]").replace("[sealing]", "[done]");
                     std::fs::write(&wl, done).unwrap();
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 via triage"]);
