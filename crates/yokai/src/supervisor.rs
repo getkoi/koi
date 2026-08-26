@@ -2190,5 +2190,9 @@ mod tests {
             1,
             "{note}"
         );
+        // The granted re-run must not wipe the first Build's feedback thread.
+        let fb = std::fs::read_to_string(repo.join(".koi/FEEDBACK.md")).unwrap();
+        assert!(fb.contains("## Iteration 1"), "{fb}");
+        assert!(fb.contains("## Iteration 2"), "{fb}");
     }
 }

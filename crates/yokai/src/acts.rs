@@ -95,6 +95,7 @@ pub(crate) async fn run(
                 acfg,
                 &TurnSummary::default(),
                 &[],
+                false,
                 tx,
             )
             .await;
@@ -160,7 +161,7 @@ pub(crate) async fn run(
     // Plan skipped or finished — never leave this phase as [planning].
     mark_status(cfg, phase, PhaseStatus::Building)?;
     // ── Acts 2–3: Build → Seal, folding the Plan cost in, no extra guides. ──
-    build_and_seal(cfg, connector, phase, acfg, &plan_summary, &[], tx).await
+    build_and_seal(cfg, connector, phase, acfg, &plan_summary, &[], true, tx).await
 }
 
 fn mark_status(cfg: &RunConfig, phase: &Phase, status: PhaseStatus) -> Result<()> {
@@ -225,6 +226,7 @@ pub(crate) async fn rerun_with_guide(
         acfg,
         &TurnSummary::default(),
         &[crate::build::Guide::Inline(inline_guide)],
+        false,
         tx,
     )
     .await
@@ -233,8 +235,14 @@ pub(crate) async fn rerun_with_guide(
 /// Acts 2–3 (Build → Seal) for an already-planned phase. `carried` is cost already
 /// spent to fold into the ledger summary (the Plan act for the first pass; an empty
 /// summary for a triage re-run); `extra_guides` are appended to the project's standing
-/// guides (triage injects its diagnosis here). Non-convergence returns `BuildHalted`
-/// before Seal, leaving `FEEDBACK.md` in place for the human (or for triage to read).
+/// guides (triage injects its diagnosis here). `fresh_thread` wipes `FEEDBACK.md` on a
+/// new phase's first Build and keeps it on `[building]` resume / triage re-run.
+/// Non-convergence returns `BuildHalted` before Seal, leaving `FEEDBACK.md` in place
+/// for the human (or for triage to read).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "fresh_thread is a same-phase continuation flag, not a new concern to bundle"
+)]
 async fn build_and_seal(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
@@ -242,6 +250,7 @@ async fn build_and_seal(
     acfg: &BuildConfig,
     carried: &TurnSummary,
     extra_guides: &[crate::build::Guide],
+    fresh_thread: bool,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     let plan_path = locate_phase_plan(cfg, phase)?;
@@ -251,7 +260,17 @@ async fn build_and_seal(
         .send(SupervisorEvent::ActStarted { act: Act::Build })
         .await;
     let spec = build_spec(&plan_path)?;
-    let verdict = build(cfg, connector, acfg, phase, spec, extra_guides, tx).await?;
+    let verdict = build(
+        cfg,
+        connector,
+        acfg,
+        phase,
+        spec,
+        extra_guides,
+        fresh_thread,
+        tx,
+    )
+    .await?;
     let _ = tx
         .send(SupervisorEvent::Log(format!(
             "Build {} after {} iteration(s)",
@@ -366,6 +385,10 @@ async fn seal(
 
 /// Act 2: converge the implementation — gate authoritative, judge
 /// advisory, guided by CONTEXT/METHOD, spec = the phase plan.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "fresh_thread is a same-phase continuation flag, not a new concern to bundle"
+)]
 async fn build(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
@@ -373,6 +396,7 @@ async fn build(
     phase: &Phase,
     spec: String,
     extra_guides: &[crate::build::Guide],
+    fresh_thread: bool,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<crate::build::Verdict> {
     let scripts = crate::sensors::discover(&cfg.sensors_dir()).unwrap_or_default();
@@ -425,6 +449,7 @@ async fn build(
         budget: crate::build::Budget {
             max_iters: acfg.max_iters,
         },
+        fresh_thread,
     };
 
     // Forward Build loop events to the supervisor's stream. Each loop concept
