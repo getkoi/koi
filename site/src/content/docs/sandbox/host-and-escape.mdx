@@ -93,7 +93,7 @@ ${KOI_DATA_DIR:-$HOME/.local/share/koi}/bin/koi-linux-<arch>
 Built by `scripts/build-linux-artifacts.sh` when missing:
 
 - **Linux host:** native `cargo build -p yokai -p koi --release`
-- **macOS:** tries `docker`, then `sbx`, then Apple `container` (requires the koi checkout to be visible from cwd)
+- **macOS:** prefers a running Docker daemon. If the `docker` CLI is present but the daemon is down, the script stops instead of silently using `sbx`. With no Docker CLI, it tries `sbx`, then Apple `container` (requires the koi checkout to be visible from cwd)
 
 Override: `KOI_LINUX_BUILD_BACKEND=docker|sbx|container`. Data dir override: `KOI_DATA_DIR`.
 
