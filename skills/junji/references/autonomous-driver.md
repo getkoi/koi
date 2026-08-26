@@ -17,21 +17,21 @@ iterates. When no `[todo]` remain it surfaces consolidate (destructive); the hum
 
 ## The loop
 
-1. Parse `.koi/run/WORKLOG.md`; find first_runnable (`[planning]`/`[building]`/`[sealing]`, else first `[todo]`). None left → go to step 4.
+1. Parse `.koi/run/BACKLOG.md`; find first_runnable (`[planning]`/`[building]`/`[sealing]`, else first `[todo]`). None left → go to step 4.
 2. If it's `[gated]`, **halt for a human** — never auto-run an irreversible/terminal phase *unless a human
    pre-authorized it up front* (bare `yokai` does this by default and tells the agent so in the prompt;
    `yokai --guarded` restores the halt). Without that pre-authorization, stop here.
 3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
 
    ```bash
-   claude -p "Read .koi/run/HOW-WE-WORK.md and do the next task" \
+   claude -p "Read .koi/run/METHOD.md and do the next task" \
      --output-format json \
      --permission-mode acceptEdits \
      --max-turns 300
    ```
 
    Then **verify the contract held**:
-   - the phase is now `[done]` in `.koi/run/WORKLOG.md`,
+   - the phase is now `[done]` in `.koi/run/BACKLOG.md`,
    - a new commit exists (`git HEAD` advanced),
    - the verification bar from `.koi/run/CONTEXT.md` re-runs green (via every `.koi/sensors/*.sh`).
 
@@ -86,7 +86,7 @@ envelope) unchanged:
    iteration budget is spent. The judge can **veto** convergence (drive another iteration) but never
    **grant** it — only the gate decides green. If the loop can't converge, the driver **halts before Seal**
    and leaves `.koi/run/FEEDBACK.md` for a human.
-3. **Seal** — a fresh agent run does steps 6–7: compact the worklog (`[done]`, carry-forward, Outcome) and make
+3. **Seal** — a fresh agent run does steps 6–7: compact the backlog (`[done]`, carry-forward, Outcome) and make
    the one commit.
 
 Yokai runs over the shared tori Connector. The driver wires the phase

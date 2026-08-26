@@ -50,4 +50,4 @@ run a phase's turns, tengu to run its coder and judge turns
   here.
 - Connector terms (Connector, ACP adapter, Progress event, Agent, Model) may later move to a
   `crates/tori/CONTEXT.md` with a root `CONTEXT-MAP.md`; deferred — not required by this split.
-- **Verification is unchanged:** "done" is still phase ✅ + a new commit + gate green.
+- **Verification is unchanged:** "done" is still phase `[done]` + a new commit + gate green.

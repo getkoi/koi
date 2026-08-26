@@ -19,6 +19,7 @@ Shared skill + driver on-disk convention under `.koi/`.
 |-----|-------|
 | [0004](https://github.com/getkoi/koi/blob/main/docs/adr/0004-project-home-and-run-working-folder.md) | Project home vs run working folder under `.koi/` |
 | [0005](https://github.com/getkoi/koi/blob/main/docs/adr/0005-atomic-sensors-folder.md) | Atomic sensors folder is the verification bar |
+| [0006](https://github.com/getkoi/koi/blob/main/docs/adr/0006-method-and-backlog-filenames.md) | METHOD.md and BACKLOG.md (was HOW-WE-WORK.md / WORKLOG.md) |
 
 Directory: [`docs/adr/`](https://github.com/getkoi/koi/tree/main/docs/adr).
 
@@ -66,11 +67,11 @@ Supervisor, TUI, sandbox, setup split, Build loop, recovery.
 | [0033](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0033-acp-session-options.md) | ACP-discovered session options (Cursor reasoning/fast); `effort` is ThoughtLevel alias |
 | [0034](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0034-adaptive-cockpit-and-timeouts.md) | Adaptive cockpit FPS + soft agent/sensor timeouts |
 | [0035](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0035-reuse-build-sensors-at-gate.md) | Reuse green Build sensors at the gate when Seal left the product tree unchanged |
-| [0036](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0036-unmark-worklog-on-gate-red.md) | Un-mark WORKLOG when the gate is red after Seal (provisional `[done]`) |
+| [0036](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0036-unmark-worklog-on-gate-red.md) | Un-mark BACKLOG when the gate is red after Seal (provisional `[done]`) |
 | [0037](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0037-phase-rail.md) | Cockpit phase rail: plan→coder→sensors→judge→seal→gate (replay + judge skip) |
 | [0038](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0038-multi-agent-role-profiles.md) | Multi-agent / multi-model role profiles |
 | [0039](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0039-yokai-owns-build-and-recovery.md) | yokai owns the Build loop and recovery (supersedes 0006, 0016, 0017, 0031) |
-| [0040](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0040-worklog-act-status.md) | Worklog act status tags (`[todo]` `[planning]` `[building]` `[sealing]` `[done]`; `[gated]` prefix) |
+| [0040](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0040-worklog-act-status.md) | Backlog act status tags (`[todo]` `[planning]` `[building]` `[sealing]` `[done]`; `[gated]` prefix) |
 
 Directory: [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main/crates/yokai/docs/adr).
 

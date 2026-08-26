@@ -41,21 +41,21 @@ alongside `Model`.
 - **Keep init out of the markdown skeleton.** That preserves the ownership line (skill owns the markdown
   working docs; driver owns `config.yml` + `tengu.yml` + `ledger.jsonl`) and avoids baking a template
   snapshot into the binary that drifts from the skill's `references/`. It also keeps the existing dispatch
-  signal intact — `CONTEXT.md` present without `WORKLOG.md` still means "run `begin`."
+  signal intact — `CONTEXT.md` present without `BACKLOG.md` still means "run `begin`."
 - **The reconnaissance reframe stays inside the framework's grain.** Facts ≠ decisions, so "stages don't
   collapse" survives: `plan` still owns the approach, the verification bar, the locked decisions, and scope.
 - **`effort` mirrors the model design** ([0003](0003-native-acp-connector-only.md)): opaque,
   agent-supplied, no driver-side enumeration, halt pre-turn if unoffered.
 - **Per-run flags are excluded from config because they are per-invocation/per-environment/per-authorization.**
   A stored `allow_gated: true` in committed config would travel to every clone/teammate/CI run and
-  **silently turn 🔒 decorative**, auto-running phases the plan author flagged irreversible — directly
+  **silently turn `[gated]` decorative**, auto-running phases the plan author flagged irreversible — directly
   reversing [0004](0004-autonomous-by-default.md)'s invariant.
 
 ## Considered options
 
 - **`init` lays the full skeleton (templates baked via `include_str!`)** — rejected: duplicates the skill's
   templates into the binary (drift), has the driver writing skill-owned markdown, and breaks the
-  stub-without-worklog dispatch signal.
+  stub-without-backlog dispatch signal.
 - **`begin` starts planning (merge `begin` into `plan`)** — rejected: collapses "stages don't collapse,"
   the property that lets a fresh window rebuild itself from disk.
 - **`--once`/`--headless`/`--guarded` in config + the wizard** — rejected: per-run/per-environment, not
@@ -74,9 +74,9 @@ alongside `Model`.
 - **Config loading:** `RunConfig` gains a loader that merges flag > `config.yml` > default; `koi doctor`
   reads `agent` from config and reports config presence/validity as a new check.
 - **`koi init` safety:** never overwrites skill-owned markdown. On a fresh/stub folder it runs the wizard and
-  writes config; on a **live** project (`WORKLOG.md` present) it offers a **reconfigure** pass that rewrites
+  writes config; on a **live** project (`BACKLOG.md` present) it offers a **reconfigure** pass that rewrites
   *only* `config.yml`/`tengu.yml` (current values pre-filled), never the skeleton.
 - **Skill:** `SKILL.md`'s `begin` verb is rewritten (scaffold + reconnaissance; invariant restated) and the
-  Rules line "`begin` scaffolds (decides nothing)" updated. Dispatch, `HOW-WE-WORK.md`, and the templates are
+  Rules line "`begin` scaffolds (decides nothing)" updated. Dispatch, `METHOD.md`, and the templates are
   unchanged.
 - **`consolidate`** enumerates `config.yml`/`tengu.yml` among the files it removes.

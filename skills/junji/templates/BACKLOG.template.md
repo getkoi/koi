@@ -1,4 +1,4 @@
-# <project> worklog
+# <project> backlog
 
 **Reference — position.** Next action, phase list, carry-forward. Compacted as phases complete.
 
@@ -6,12 +6,12 @@
 moves: /junji plan → /junji refine → /junji next … → /junji consolidate; /junji iterate is never this
 pointer — it needs a human request, then sets next>`
 
-See `.koi/run/CONTEXT.md` (facts / bar), `.koi/run/PLAN.md` (why), and `.koi/run/HOW-WE-WORK.md` (the
+See `.koi/run/CONTEXT.md` (facts / bar), `.koi/run/PLAN.md` (why), and `.koi/run/METHOD.md` (the
 "do the next task" protocol).
 
 Status tags (exactly one per heading): `[todo]` `[planning]` `[building]` `[sealing]` `[done]`.
 Optional `[gated]` prefix for a phase that must not auto-run (destructive, irreversible, or needs a
-human decision). Glyphs (⬜ 🟡 ✅ 🔒) are not phases.
+human decision).
 
 ## Carry-forward decisions
 

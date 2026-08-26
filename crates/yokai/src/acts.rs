@@ -1,21 +1,21 @@
 //! Plan → Build → Seal for one phase. The supervisor's contract check stays the
 //! arbiter of "done".
 //!
-//! - **Plan**: agent turn (HOW-WE-WORK steps 1–3).
+//! - **Plan**: agent turn (METHOD steps 1–3).
 //! - **Build**: [`crate::build::run`] converges against the gate (authoritative)
 //!   and the judge (advisory). The phase plan is the spec. `not-converged` means
 //!   halt before Seal.
-//! - **Seal**: agent turn (HOW-WE-WORK steps 6–7).
+//! - **Seal**: agent turn (METHOD steps 6–7).
 //!
 //! Turn prompts live in `crates/yokai/prompts/`. The loop writes only
 //! `FEEDBACK.md`; on convergence we delete it before Seal, and on a halt we leave
 //! it for the human.
 
+use crate::backlog;
 use crate::config::{BuildConfig, RoleKind, RunConfig};
 use crate::domain::{Act, Phase, PhaseStatus};
 use crate::sessions;
 use crate::supervisor::SupervisorEvent;
-use crate::worklog;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc::Sender;
@@ -164,8 +164,8 @@ pub(crate) async fn run(
 }
 
 fn mark_status(cfg: &RunConfig, phase: &Phase, status: PhaseStatus) -> Result<()> {
-    let path = cfg.worklog_path();
-    if !worklog::set_status(&path, &phase.id, status)? {
+    let path = cfg.backlog_path();
+    if !backlog::set_status(&path, &phase.id, status)? {
         anyhow::bail!(
             "could not set {} on {} in {} — heading missing or not a tagged phase",
             status.tag(),
@@ -347,25 +347,25 @@ async fn plan(
     connector: &dyn AgentConnector,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
-    let hww = abs(cfg.how_we_work_path());
+    let hww = abs(cfg.method_path());
     let prompt = crate::build::plan(&hww.display().to_string(), cfg.allow_gated);
     agent_turn(connector, cfg, RoleKind::Plan, prompt, tx).await
 }
 
-/// Act 3: compact the worklog + the phase Outcome, then make the one commit.
+/// Act 3: compact the backlog + the phase Outcome, then make the one commit.
 async fn seal(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
     phase: &Phase,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
-    let hww = abs(cfg.how_we_work_path());
+    let hww = abs(cfg.method_path());
     let prompt = crate::build::seal(&phase.id, &hww.display().to_string());
     agent_turn(connector, cfg, RoleKind::Seal, prompt, tx).await
 }
 
 /// Act 2: converge the implementation — gate authoritative, judge
-/// advisory, guided by CONTEXT/HOW-WE-WORK, spec = the phase plan.
+/// advisory, guided by CONTEXT/METHOD, spec = the phase plan.
 async fn build(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
@@ -384,8 +384,8 @@ async fn build(
             authoritative: true,
         })
         .collect();
-    // Feedforward: the project's CONTEXT/HOW-WE-WORK, plus any guides from config.yml `build:`.
-    let mut guides: Vec<crate::build::Guide> = [cfg.context_path(), cfg.how_we_work_path()]
+    // Feedforward: the project's CONTEXT/METHOD, plus any guides from config.yml `build:`.
+    let mut guides: Vec<crate::build::Guide> = [cfg.context_path(), cfg.method_path()]
         .into_iter()
         .filter(|p| p.is_file())
         .map(|p| crate::build::Guide::File(abs(p)))
@@ -530,7 +530,7 @@ async fn agent_turn(
     Ok(summary)
 }
 
-/// The Build spec: the phase plan, scoped to implementation only (no worklog edit,
+/// The Build spec: the phase plan, scoped to implementation only (no backlog edit,
 /// no commit — those are Seal's job).
 fn build_spec(plan_path: &Path) -> Result<String> {
     let plan = std::fs::read_to_string(plan_path)
@@ -586,7 +586,7 @@ fn locate_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<PathBuf> {
     }
 }
 
-/// Numeric part of a worklog phase id: `P0` → 0, `P12` → 12.
+/// Numeric part of a backlog phase id: `P0` → 0, `P12` → 12.
 fn phase_number(id: &str) -> Option<u32> {
     id.strip_prefix('P').and_then(|s| s.parse().ok())
 }
@@ -778,7 +778,7 @@ mod tests {
     }
 
     #[test]
-    fn phase_number_parses_worklog_ids() {
+    fn phase_number_parses_backlog_ids() {
         assert_eq!(phase_number("P0"), Some(0));
         assert_eq!(phase_number("P12"), Some(12));
         assert_eq!(phase_number("X1"), None);
@@ -803,13 +803,13 @@ mod tests {
     fn seal_only_working_folder_paths_reuse() {
         assert!(seal_only_touched_working_folder(
             &[
-                ".koi/run/WORKLOG.md".into(),
+                ".koi/run/BACKLOG.md".into(),
                 ".koi/run/phases/phase-00.md".into()
             ],
             ".koi/run"
         ));
         assert!(!seal_only_touched_working_folder(
-            &[".koi/run/WORKLOG.md".into(), "src/main.rs".into()],
+            &[".koi/run/BACKLOG.md".into(), "src/main.rs".into()],
             ".koi/run"
         ));
         assert!(seal_only_touched_working_folder(&[], ".koi/run"));
@@ -850,7 +850,7 @@ mod tests {
         assert!(err.contains("2 phase plans match"), "{err}");
     }
 
-    /// Repo scaffold for `run()`: phase plan optional, green sensor, HOW-WE-WORK.
+    /// Repo scaffold for `run()`: phase plan optional, green sensor, METHOD.
     fn setup_run_repo(with_plan: bool) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
@@ -858,9 +858,9 @@ mod tests {
         std::fs::create_dir_all(wf.join("phases")).unwrap();
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
         std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
-        std::fs::write(wf.join("HOW-WE-WORK.md"), "# how\n").unwrap();
+        std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
         std::fs::write(wf.join("CONTEXT.md"), "# context\n").unwrap();
-        std::fs::write(wf.join("WORKLOG.md"), "### [todo] P0 - Test\n").unwrap();
+        std::fs::write(wf.join("BACKLOG.md"), "### [todo] P0 - Test\n").unwrap();
         if with_plan {
             std::fs::write(wf.join("phases/phase-00-test.md"), "# Phase 00\n").unwrap();
         }

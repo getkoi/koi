@@ -8,8 +8,8 @@ Status: accepted (CLI surface amended by [0032](0032-koi-setup-owns-project-home
 - **`koi`** is a separate crate/binary that owns project setup: `koi init` (config wizard)
   and `koi doctor` (preflight).
 - **`yokai`** is a flat fail-fast runner with **no subcommands**. Bare `yokai` drives phases with
-  🔒 gated phases **pre-authorized** (gated phases proceed without per-phase approval).
-  `yokai --guarded` halts at 🔒.
+  `[gated]` phases **pre-authorized** (gated phases proceed without per-phase approval).
+  `yokai --guarded` halts at `[gated]`.
 - Yokai does **not** scaffold or write config. Missing `.koi/` / required files → exit
   immediately with a pointer to `koi init` / `/junji begin` / `koi doctor`.
 
@@ -33,7 +33,7 @@ should be the shortest possible invocation for unattended work.
 | `koi init` | Write `.koi/run/config.yml` (+ stub / tengu.yml) |
 | `koi doctor [--probe]` | Preflight |
 | `yokai` | Run (allow gated) |
-| `yokai --guarded` | Run (halt at 🔒) |
+| `yokai --guarded` | Run (halt at `[gated]`) |
 | `yokai --once` / `--headless` / … | Same per-run flags as before |
 
 Removed from yokai: subcommands and per-run `--allow-gated` (replaced by bare `yokai` + `--guarded`).

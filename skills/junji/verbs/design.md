@@ -4,7 +4,7 @@ Synthesize a binding **visual / experiential contract** for any human-facing sur
 (web, mobile, desktop, TUI, docs UI) into `.koi/run/DESIGN.md`. Context for `plan`, `grill`, `iterate`, and
 `next` — not a phase plan, not module API design, and not code generation.
 
-**On demand.** Optional; run zero, one, or many times. Does **not** advance `.koi/run/WORKLOG.md › Next
+**On demand.** Optional; run zero, one, or many times. Does **not** advance `.koi/run/BACKLOG.md › Next
 action`. Prefer sub-agents when available; **inline is allowed and equivalent** — same bar, same files.
 
 Universal: no product-specific MCP, no framework codegen recipes. Atmosphere, tokens, and principles only.
@@ -13,7 +13,7 @@ Chat like `references/chat.md`. Write design notes and `DESIGN.md` as **referenc
 
 ## Prerequisites
 
-- Requires `.koi/run/WORKLOG.md` (a real `begin`). If missing, say so and stop — point at `/junji begin`.
+- Requires `.koi/run/BACKLOG.md` (a real `begin`). If missing, say so and stop — point at `/junji begin`.
   Do **not** scaffold the working folder from this verb.
 - Does **not** require `PLAN.md`.
 
@@ -63,7 +63,7 @@ already clear.
    - Fill or update `.koi/run/CONTEXT.md › Design contract`: path to `.koi/run/DESIGN.md` plus one line
      that human-facing surfaces in this run must obey that file. Create the section if missing.
 
-6. **Stop.** First line: `Next action:` whatever WORKLOG already says (this verb does not move it). Then
+6. **Stop.** First line: `Next action:` whatever BACKLOG already says (this verb does not move it). Then
    the paths written. Do not start `plan` unless the user asked (or `plan` invoked this mid-flight and
    should resume).
 

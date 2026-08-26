@@ -6,9 +6,9 @@ Status: accepted — extends the contract in CONTEXT and pairs with
 ## Decision
 
 A phase is **done** only when the supervisor gate is green. Seal may still mark
-WORKLOG `[done]` and commit; that mark is provisional until the post-Seal gate.
+BACKLOG `[done]` and commit; that mark is provisional until the post-Seal gate.
 
-When `classify` yields a **gate-red Halt** and the worklog was marked done, the
+When `classify` yields a **gate-red Halt** and the backlog was marked done, the
 supervisor **un-marks** that phase (`[done]` → `[todo]`, drop done date, keep `[gated]`)
 and leaves the file dirty — no driver commit, no soft-reset of the Seal commit. Un-mark
 runs **after** classify so this step still Halts (re-classifying with `advanced=false`
@@ -16,8 +16,8 @@ would become `Retry` and re-enter tengu immediately).
 
 ## Why
 
-Collector runs showed Build green → Seal ✅ + product commit → gate red → Halt,
-then a relaunch skipped the phase because WORKLOG stayed ✅ (`advanced` and
+Collector runs showed Build green → Seal `[done]` + product commit → gate red → Halt,
+then a relaunch skipped the phase because BACKLOG stayed `[done]` (`advanced` and
 `gate_passed` disagreed on disk). Fail-fast must not strand a false “done”.
 
 ## Consequences

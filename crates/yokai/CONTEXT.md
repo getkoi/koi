@@ -99,7 +99,7 @@ Boolean values are the strings `true` / `false`. Stored in `config.yml` as
 _Avoid_: effort (the ThoughtLevel alias only), model (separate axis)
 
 **Phase**:
-One independently-verifiable unit of work from the worklog — the unit the supervisor runs and the human
+One independently-verifiable unit of work from the backlog — the unit the supervisor runs and the human
 reasons about.
 _Avoid_: task, step, job, ticket
 
@@ -172,7 +172,7 @@ _Avoid_: result, outcome, done, pass/fail.
 
 **Contract**:
 The on-disk invariant the supervisor checks after a phase: the phase is marked `[done]`, a new commit exists, and
-the gate is green. Verification trusts the contract, never the agent's self-report. Seal's WORKLOG `[done]` is
+the gate is green. Verification trusts the contract, never the agent's self-report. Seal's BACKLOG `[done]` is
 provisional until the gate is green — on gate red the supervisor un-marks the phase (ADR-0036) so a
 relaunch retries instead of skipping.
 _Avoid_: result, assertion
@@ -251,24 +251,24 @@ Not the primary way to install the agent — prefer the **Sandbox Dockerfile**. 
 once per sandbox after create (ADR-0027, ADR-0028).
 _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
-**Worklog**:
-The living `WORKLOG.md` inside the working folder: the ordered phase list with **status tags**
+**Backlog**:
+The living `BACKLOG.md` inside the working folder: the ordered phase list with **status tags**
 (`[todo]` `[planning]` `[building]` `[sealing]` `[done]`) and carry-forward decisions. Optional
 `[gated]` prefixes a heading that must not auto-run. The supervisor's source of truth for
-"what's next" (ADR-0040). Glyph headings (⬜ 🟡 ✅ 🔒) are not phases.
-_Avoid_: backlog, pending (the old name for todo), log
+"what's next" (ADR-0040).
+_Avoid_: worklog (old name), pending (the old name for todo), log
 
 **Status tag**:
-The bracket token on a worklog heading that records which act is live: `[todo]` (not started),
+The bracket token on a backlog heading that records which act is live: `[todo]` (not started),
 `[planning]` (Plan), `[building]` (Build), `[sealing]` (Seal), `[done]` (compacted). Distinct from
 `[gated]`, from Build **iteration**, and from rail **stations**.
-_Avoid_: glyph, pending, in progress, station, iteration
+_Avoid_: pending, in progress, station, iteration
 
 **Gated**:
-The `[gated]` prefix on a worklog heading — must not auto-run unless the run pre-authorizes it.
+The `[gated]` prefix on a backlog heading — must not auto-run unless the run pre-authorizes it.
 Bare `yokai` pre-authorizes gated phases; `yokai --guarded` restores the halt. Distinct from the
 **gate** (sensor aggregate).
-_Avoid_: 🔒, blocked, locked, paused
+_Avoid_: blocked, locked, paused
 
 **Run ledger**:
 The append-only audit record the driver writes, one line per phase run (phase id, agent, model, session id,
@@ -343,12 +343,12 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   cockpit **phase rail** shows flattened *stations* (plan/coder/sensors/judge/seal/gate) for live
   watching — UI chrome, not a fourth domain unit. Say which one; never "step".
 - **"iterate" vs "iteration"** — **iterate** is the junji *method verb* that grills a post-execution
-  delta onto the worklog (headings + phase files) and then hands execution to `next` or yokai. **Iteration**
+  delta onto the backlog (headings + phase files) and then hands execution to `next` or yokai. **Iteration**
   is one Build-loop pass (coder → sensors → optional judge). Yokai never runs iterate; it only loops
   `next`. After the last `[todo]` it surfaces consolidate, mentioning iterate as the non-destructive alternative.
-- **"building" vs "iteration" vs "station"** — worklog **`[building]`** is the act-level heading tag.
+- **"building" vs "iteration" vs "station"** — backlog **`[building]`** is the act-level heading tag.
   A Build **iteration** is one coder→sensors→judge pass inside that act. A rail **station** is TUI
-  chrome (plan/coder/sensors/judge/seal/gate), not a worklog tag.
+  chrome (plan/coder/sensors/judge/seal/gate), not a backlog tag.
 - **"Turn" vs "Session"** — 1:1 in this driver, but distinct concepts. A **turn** is the unit of *work* (one
   prompt→stop exchange); a **session** is the ACP *container* it runs in (its `session_id`). Because every
   turn opens a fresh session, a phase fans out into many sessions — exactly what the `[w]` sessions view
@@ -383,7 +383,7 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 **Dev:** And once the agent says it's finished?
 **Expert:** Doesn't matter what the agent says. The supervisor checks the contract — phase marked `[done]`, a new
 commit, gate green. If the gate's red, the phase isn't done: Seal's `[done]` is provisional, and the supervisor
-un-marks the worklog so a relaunch retries that phase (ADR-0036). The Seal commit stays on disk.
+un-marks the backlog so a relaunch retries that phase (ADR-0036). The Seal commit stays on disk.
 **Dev:** Where do I see why it stopped?
 **Expert:** The run ledger — one line per run with the gate result and cost. The tool calls scrolling by
 live were progress events; the ledger is the durable record.

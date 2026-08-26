@@ -1,6 +1,6 @@
 ---
 const CONTRACT = [
-  ["WORKLOG", "the selected phase advanced to [done]"],
+  ["BACKLOG", "the selected phase advanced to [done]"],
   ["git HEAD", "one new commit exists"],
   ["gate", "every .koi/sensors/*.sh exits 0"],
   ["tree", "contract-attributed paths are clean"],
@@ -11,7 +11,7 @@ const STAGES = [
     id: "pick",
     n: "01",
     title: "Pick",
-    command: "parse WORKLOG.md",
+    command: "parse BACKLOG.md",
     body: "Select the first runnable phase. If none remains, exit cleanly and suggest consolidate—the driver never runs it by itself.",
     state: "phase-04 · [todo]",
     result: "selected",
@@ -82,7 +82,7 @@ const STAGES = [
 const HALTS = [
   ["gated", "[gated] under --guarded", "before turn"],
   ["stalled", "same phase fails to advance twice", "halt"],
-  ["no commit", "WORKLOG advanced but HEAD did not", "halt"],
+  ["no commit", "BACKLOG advanced but HEAD did not", "halt"],
   ["gate red", "gate exits non-zero after retry/recovery", "halt"],
   ["dirty", "contract-attributed paths remain", "halt"],
   ["ceiling", "cost or token budget exhausted", "phase boundary"],

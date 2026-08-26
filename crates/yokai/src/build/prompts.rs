@@ -13,7 +13,7 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
     out
 }
 
-/// Plan-act turn prompt: HOW-WE-WORK steps 1–3 only, then stop.
+/// Plan-act turn prompt: METHOD steps 1–3 only, then stop.
 pub fn plan(hww: &str, gated: bool) -> String {
     let gated = if gated {
         " [gated] phases are pre-authorized for this run."
@@ -28,7 +28,7 @@ pub fn plan(hww: &str, gated: bool) -> String {
     .to_string()
 }
 
-/// Seal-act turn prompt: HOW-WE-WORK completion steps 6–7.
+/// Seal-act turn prompt: METHOD completion steps 6–7.
 pub fn seal(phase_id: &str, hww: &str) -> String {
     fill(
         include_str!("../../prompts/seal.md"),

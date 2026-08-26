@@ -1,6 +1,6 @@
 //! The Build loop: given a spec, sensors, guides, and a budget, drive a coding
 //! agent until the working tree is green, then return a verdict. Knows nothing of
-//! phases, commits, or the worklog. Commits nothing and marks nothing; "done" is
+//! phases, commits, or the backlog. Commits nothing and marks nothing; "done" is
 //! the supervisor's word.
 //!
 //! Thin: engineering intelligence lives in the agent and the judge, never here.

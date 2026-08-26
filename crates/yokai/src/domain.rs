@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Status of a phase in the worklog heading (`[todo]`, `[planning]`, …).
+/// Status of a phase in the backlog heading (`[todo]`, `[planning]`, …).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhaseStatus {
     Todo,
@@ -94,7 +94,7 @@ pub struct RecoveryMarker {
     pub outcome: String,
 }
 
-/// One phase parsed from `WORKLOG.md`.
+/// One phase parsed from `BACKLOG.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Phase {
     /// Phase id, e.g. `P0`, `P12`.

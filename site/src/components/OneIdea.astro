@@ -8,7 +8,7 @@ const phases = ["00", "01", "02"];
     <h2 class="sec-h" id="idea-h">Windows are disposable. The folder is forever.</h2>
     <p class="sec-p">
       A session can die. The next one rebuilds by reading <code>.koi/run/</code>. That
-      is the memory junji writes: plan, phases, worklog. Verb by verb:
+      is the memory junji writes: plan, phases, backlog. Verb by verb:
       <a href="/docs/junji/guide">the written guide</a>.
     </p>
 
@@ -41,7 +41,7 @@ const phases = ["00", "01", "02"];
           <ul class="files">
             <li class="mono">PLAN</li>
             <li class="mono">CONTEXT</li>
-            <li class="mono">HOW-WE-WORK</li>
+            <li class="mono">METHOD</li>
           </ul>
           <ul class="phase-list mono" data-phases>
             {
@@ -53,7 +53,7 @@ const phases = ["00", "01", "02"];
               ))
             }
           </ul>
-          <p class="compact mono" data-compact>↺ worklog compacted — the next window rebuilds from disk</p>
+          <p class="compact mono" data-compact>↺ backlog compacted — the next window rebuilds from disk</p>
         </div>
         <div class="disk disk--home panel dither-surface dither-card" data-home>
           <p class="lbl mono">.koi/ — durable project home</p>
@@ -71,7 +71,7 @@ const phases = ["00", "01", "02"];
 
     <p class="visually-hidden">
       Each phase runs inside a disposable context window. When the window is dropped, the .koi
-      folder keeps the phase file, the worklog check, and the commit — so the next window
+      folder keeps the phase file, the backlog check, and the commit — so the next window
       rebuilds its state from disk instead of trusting the previous session.
     </p>
   </div>

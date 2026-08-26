@@ -13,10 +13,10 @@ the writing SSOT.
 |---|---|---|---|
 | `PLAN.md` | explanation | human | Why this approach. Argument + rejected alternatives. |
 | `CONTEXT.md` | reference | fresh window | Binding facts a window obeys. No rationale. |
-| `WORKLOG.md` | reference | fresh window | Position: Next action, phase list, carry-forward. |
+| `BACKLOG.md` | reference | fresh window | Position: Next action, phase list, carry-forward. |
 | `DESIGN.md` | reference | window shipping UI | Binding visual / experiential tokens and rules. |
 | research / design notes | reference | `plan` / `grill` / `design` / `iterate` | Cited findings. Claims only. |
-| `HOW-WE-WORK.md` | how-to | `next` window | Recipe for one phase. Copied verbatim; never rewritten per project. |
+| `METHOD.md` | how-to | `next` window | Recipe for one phase. Copied verbatim; never rewritten per project. |
 | phase plan | how-to | Build loop / `iterate` | Contract for one slice: in/out, numbered approach, gate. |
 | consolidate deliverable | host outline | later human | Follow CONTEXT › Deliverable spec model verbatim. Narrative default: explanation + locked facts, not a changelog. |
 
@@ -69,7 +69,7 @@ Good:
 - **Parser:** old parser stays on the read path until P4; new parser writes a parallel tree.
 ```
 
-**WORKLOG (reference)**
+**BACKLOG (reference)**
 
 Bad:
 ```
@@ -116,7 +116,7 @@ v2 is the only documented write path; v1 write endpoints return 410 (source: API
 - `https://…/api#v2` — v1 writes are gone; v2 is required.
 ```
 
-**HOW-WE-WORK (how-to)**
+**METHOD (how-to)**
 
 Bad:
 ```

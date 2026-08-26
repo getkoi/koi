@@ -1,12 +1,12 @@
-# How we work on <project>
+# Method for <project>
 
 **How-to — the recipe for "do the next task."** Stable: copied verbatim by `begin`, never edited per
-phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in `.koi/run/WORKLOG.md`.
+phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in `.koi/run/BACKLOG.md`.
 
 > The filesystem is the durable memory. The context window is a disposable cache.
 > Write every decision, plan, and learning to `.koi/run/` *before* the window ends.
 > Skill files live under `.koi/run/`; sensors live under `.koi/sensors/`. Never create `phases/`, `PLAN.md`,
-> `CONTEXT.md`, `WORKLOG.md`, or `sensors/` at the repo root.
+> `CONTEXT.md`, `BACKLOG.md`, or `sensors/` at the repo root.
 
 This file governs the **execution** loop. Getting here is `begin` (scaffold) → `plan` (write
 `.koi/run/PLAN.md`, define the verification bar) → `refine` (decompose `.koi/run/PLAN.md` into the phase list
@@ -15,8 +15,8 @@ below); from then on every "do the next task" runs `next`. After every phase is 
 
 ## On "do the next task" (= `/junji next`)
 
-1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/WORKLOG.md` (status + "Carry-forward decisions"), and
-   this file (`.koi/run/HOW-WE-WORK.md`). If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract`
+1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/BACKLOG.md` (status + "Carry-forward decisions"), and
+   this file (`.koi/run/METHOD.md`). If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract`
    names it), read it — binding for human-facing output. Pick **first_runnable**: the first
    `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. Two in-flight tags → stop.
    **If it is `[gated]`, stop and ask a human — do not proceed** (unless this run says gated phases are
@@ -29,7 +29,7 @@ below); from then on every "do the next task" runs `next`. After every phase is 
    create it from the phase-plan template. Fill the **Explicitly out** list — it is what
    prevents scope creep. **Approach** is a numbered recipe. If the phase ships UI and `DESIGN.md` exists,
    cite it under constraints. Never write under repo-root `phases/`. The plan's `Status:` line points at
-   the WORKLOG heading; do not mirror tags there.
+   the BACKLOG heading; do not mirror tags there.
 4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set `[building]` (never leave a
    reused plan as `[planning]`). On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped
    strictly to this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Do not start the
@@ -37,7 +37,7 @@ below); from then on every "do the next task" runs `next`. After every phase is 
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (keep them in lockstep with
    `.koi/run/CONTEXT.md › Verification bar`). Every script exits 0. Never weaken a sensor to pass — fix the
    root cause or halt. Build non-convergence stays `[building]`.
-6. **Compact the worklog.** Set `[sealing]`, then mark the phase `[done]` with a 1–2 line summary. Move
+6. **Compact the backlog.** Set `[sealing]`, then mark the phase `[done]` with a 1–2 line summary. Move
    anything later phases depend on into "Carry-forward decisions". Trim the finished phase; keep the next
    detailed. Add an **Outcome** section to the phase plan. Update `Next action` (`/junji next` while
    `[todo]` or in-flight phases remain, else `/junji consolidate`). (When run unattended, make
@@ -60,7 +60,7 @@ below); from then on every "do the next task" runs `next`. After every phase is 
   `/junji consolidate` and stop. Do **not** run consolidate, `git rm -r .koi/run/`, or otherwise delete
   `.koi/run/` unless a human (or an explicit `/junji consolidate` invocation) asked for that destructive
   collapse. Adding more work after that is `/junji iterate`, not this file.
-- Keep `.koi/run/CONTEXT.md` and this file stable; churn lives in `.koi/run/WORKLOG.md` (compacted) and
+- Keep `.koi/run/CONTEXT.md` and this file stable; churn lives in `.koi/run/BACKLOG.md` (compacted) and
   `.koi/run/phases/`.
 - Follow the repo's code style and commit conventions (see `.koi/run/CONTEXT.md`).
 - Never weaken lint/test/typecheck or any sensor to pass. Fix root causes.
@@ -93,4 +93,4 @@ Every phase is `[done]`, the full corpus passes the verification bar, and `conso
 
 See `.koi/run/phases/` — each plan follows `phase-plan.template.md`: Outcome · Goal & scope (in /
 **Explicitly out**) · Port from · Approach (numbered) · Risks & mitigations · Tests & parity gate ·
-Acceptance checklist. Phase status lives on the WORKLOG heading, not on the plan's `Status:` line.
+Acceptance checklist. Phase status lives on the BACKLOG heading, not on the plan's `Status:` line.

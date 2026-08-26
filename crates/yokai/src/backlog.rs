@@ -1,4 +1,4 @@
-//! Parse `WORKLOG.md` into a phase list. The worklog is the supervisor's source
+//! Parse `BACKLOG.md` into a phase list. The backlog is the supervisor's source
 //! of truth for "what's next" and "did the last phase land".
 
 use crate::domain::{Phase, PhaseStatus};
@@ -7,7 +7,7 @@ use std::path::Path;
 
 pub fn parse(path: &Path) -> Result<Vec<Phase>> {
     let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading worklog {}", path.display()))?;
+        .with_context(|| format!("reading backlog {}", path.display()))?;
     Ok(parse_str(&text))
 }
 
@@ -15,8 +15,6 @@ pub fn parse(path: &Path) -> Result<Vec<Phase>> {
 ///   `### [todo] P0 - Port the CLI entrypoint`
 ///   `### [gated] [todo] P9 - Delete old compiler`
 ///   `### [done] P0 - Port the CLI entrypoint (2026-01-01)`
-///
-/// Glyph headings (`⬜` / `🟡` / `✅` / `🔒`) are not phases.
 pub fn parse_str(text: &str) -> Vec<Phase> {
     let mut phases = Vec::new();
     for line in text.lines() {
@@ -82,7 +80,7 @@ pub fn first_runnable(phases: &[Phase]) -> Result<Option<&Phase>> {
     if inflight.len() > 1 {
         let ids: Vec<&str> = inflight.iter().map(|p| p.id.as_str()).collect();
         bail!(
-            "multiple in-flight worklog phases ({}) — edit WORKLOG so only one is [planning], [building], or [sealing]",
+            "multiple in-flight backlog phases ({}) — edit BACKLOG so only one is [planning], [building], or [sealing]",
             ids.join(", ")
         );
     }
@@ -104,7 +102,7 @@ pub fn is_done(phases: &[Phase], id: &str) -> bool {
 /// was rewritten.
 pub fn set_status(path: &Path, id: &str, status: PhaseStatus) -> Result<bool> {
     let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading worklog {}", path.display()))?;
+        .with_context(|| format!("reading backlog {}", path.display()))?;
     let mut changed = false;
     let mut out = String::with_capacity(text.len());
     for (i, line) in text.lines().enumerate() {
@@ -131,7 +129,7 @@ pub fn set_status(path: &Path, id: &str, status: PhaseStatus) -> Result<bool> {
         out.push('\n');
     }
     if changed {
-        std::fs::write(path, out).with_context(|| format!("writing worklog {}", path.display()))?;
+        std::fs::write(path, out).with_context(|| format!("writing backlog {}", path.display()))?;
     }
     Ok(changed)
 }
@@ -163,7 +161,7 @@ fn strip_done_date(title: &str) -> &str {
 /// no commit. Returns whether a heading was rewritten.
 pub fn unmark_done(path: &Path, id: &str) -> Result<bool> {
     let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading worklog {}", path.display()))?;
+        .with_context(|| format!("reading backlog {}", path.display()))?;
     let Some(phase) = parse_str(&text).into_iter().find(|p| p.id == id) else {
         return Ok(false);
     };
@@ -179,7 +177,7 @@ mod tests {
     use tempfile::tempdir;
 
     const SAMPLE: &str = "\
-# proj worklog
+# proj backlog
 
 ## Tasks
 
@@ -208,12 +206,6 @@ GATED: human only.
         assert_eq!(phases[2].id, "P9");
         assert_eq!(phases[2].status, PhaseStatus::Todo);
         assert!(phases[2].gated);
-    }
-
-    #[test]
-    fn glyph_headings_are_not_phases() {
-        let phases = parse_str("### ⬜ P0 — Port the CLI\n### ✅ P1 — done\n");
-        assert!(phases.is_empty());
     }
 
     #[test]
@@ -261,7 +253,7 @@ GATED: human only.
     #[test]
     fn unmark_done_restores_todo_and_drops_date() {
         let dir = tempdir().unwrap();
-        let path = dir.path().join("WORKLOG.md");
+        let path = dir.path().join("BACKLOG.md");
         std::fs::write(
             &path,
             "### [done] P5 - Generate-path clone churn (2026-07-23)\n\nnotes\n",
@@ -283,7 +275,7 @@ GATED: human only.
     #[test]
     fn unmark_done_preserves_gated_prefix() {
         let dir = tempdir().unwrap();
-        let path = dir.path().join("WORKLOG.md");
+        let path = dir.path().join("BACKLOG.md");
         std::fs::write(&path, "### [gated] [done] P9 - Delete old (2026-01-01)\n").unwrap();
         assert!(unmark_done(&path, "P9").unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
@@ -296,7 +288,7 @@ GATED: human only.
     #[test]
     fn unmark_done_noop_when_not_done() {
         let dir = tempdir().unwrap();
-        let path = dir.path().join("WORKLOG.md");
+        let path = dir.path().join("BACKLOG.md");
         std::fs::write(&path, "### [todo] P0 - pending\n").unwrap();
         assert!(!unmark_done(&path, "P0").unwrap());
     }
@@ -304,7 +296,7 @@ GATED: human only.
     #[test]
     fn set_status_rewrites_act_tag() {
         let dir = tempdir().unwrap();
-        let path = dir.path().join("WORKLOG.md");
+        let path = dir.path().join("BACKLOG.md");
         std::fs::write(&path, "### [todo] P0 - Port CLI\n").unwrap();
         assert!(set_status(&path, "P0", PhaseStatus::Planning).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
@@ -314,7 +306,7 @@ GATED: human only.
     #[test]
     fn set_status_keeps_gated_prefix() {
         let dir = tempdir().unwrap();
-        let path = dir.path().join("WORKLOG.md");
+        let path = dir.path().join("BACKLOG.md");
         std::fs::write(&path, "### [gated] [todo] P9 - Delete old\n").unwrap();
         assert!(set_status(&path, "P9", PhaseStatus::Sealing).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();

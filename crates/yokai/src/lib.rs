@@ -5,6 +5,7 @@
 //! separate `koi` CLI (`koi setup`, `koi init`, `koi doctor`).
 
 pub mod acts;
+pub mod backlog;
 pub mod build;
 pub mod config;
 pub mod deliverable;
@@ -23,7 +24,6 @@ pub mod sessions;
 pub mod supervisor;
 pub mod tui;
 pub mod vcs;
-pub mod worklog;
 
 pub use config::{
     leftover_tengu_yml, load_project, load_sandbox, parse_memory_bytes, project_config_path,

@@ -16,14 +16,14 @@ it, and it had no chat contract.
 ## Decision
 
 1. **Chat contract** — SSOT `references/chat.md`. Always-on summary in `SKILL.md › Chat`. `next`
-   windows that only read HOW-WE-WORK follow its **Report** subsection (same contract). Lead with
+   windows that only read METHOD follow its **Report** subsection (same contract). Lead with
    position + next action; number steps; show the win; tangents last; errors are cause + fix; no
    preamble/recap/pleasantries; time estimates only when a human is waiting. Grill stays
    whole-frontier; if a round would exceed ~5 questions, ask ADR-worthy ones first (hard to reverse,
    surprising, real trade-off). Overrides: full explain when asked; confirm destructive work; halt on
    a red gate; harness wins; do not collapse grill to one question.
 2. **Document types** — SSOT `references/docs.md`. Types are **fixed by the method**, not negotiated
-   per project. PLAN = explanation; CONTEXT / WORKLOG / DESIGN / notes = reference; HOW-WE-WORK and
+   per project. PLAN = explanation; CONTEXT / BACKLOG / DESIGN / notes = reference; METHOD and
    the phase plan = how-to; consolidate follows the host outline (narrative default = explanation +
    locked facts, not a changelog). No tutorials. No outline-approval step — grill already settles
    content. CONTEXT locked decisions are **fact-only**; rationale stays in PLAN. Phase-plan Approach
@@ -35,9 +35,9 @@ it, and it had no chat contract.
 ## Consequences
 
 - Every user-facing verb points at the two SSOTs. `next` keeps abbreviated seven steps and reports
-  per HOW-WE-WORK › Report so yokai windows comply without loading the skill.
+  per METHOD › Report so yokai windows comply without loading the skill.
 - Method glossary gains **Chat contract** and **Document type**.
-- Existing `.koi/run/HOW-WE-WORK.md` copies are not rewritten (`begin` never edits that file). New
+- Existing `.koi/run/METHOD.md` copies are not rewritten (`begin` never edits that file). New
   begins pick up Report.
 
 ## Rejected

@@ -24,7 +24,7 @@ failure back to the agent. Harness engineering frames this as feedback-only — 
 issues before a human sees them. An *inferential* sensor (a review agent) expresses checks the
 computational gate cannot.
 
-Yokai's load-bearing invariant — in every connector ADR — is "done = ✅ + commit + gate green; the
+Yokai's load-bearing invariant — in every connector ADR — is "done = `[done]` + commit + gate green; the
 gate is commands that exit 0, **never a judgment call**; never trust the agent." A
 non-deterministic judge cannot be allowed to decide "done."
 
@@ -38,7 +38,7 @@ non-deterministic judge cannot be allowed to decide "done."
 - **Tengu stays thin, like the driver.** It edits nothing; coder and judge are both agent turns
   through the connector; tengu holds only loop / sensor / feedback / budget control. "Intelligence
   lives in the agent, not the orchestrator" holds one level down.
-- **Junji-agnostic ⇒ reusable.** Knowing nothing of phases / commits / worklog, tengu drops into
+- **Junji-agnostic ⇒ reusable.** Knowing nothing of phases / commits / backlog, tengu drops into
   any repo standalone; yokai is just one caller.
 - **In-process, not subprocess.** Tengu is trusted harness code, the same tier as the supervisor;
   the subprocess + on-disk-contract discipline exists to distrust the *agent*, which is still a
@@ -65,11 +65,11 @@ non-deterministic judge cannot be allowed to decide "done."
 - `FEEDBACK.md` is an on-disk artifact during a loop; tengu is its sole writer; a fresh coder turn
   rehydrates from working tree + `FEEDBACK.md` + spec.
 - Yokai's `next` runs **Plan** (agent) → **Build** (tengu) → **Seal** (agent) → contract check. The
-  junji skill (`SKILL.md`, `HOW-WE-WORK.template.md`, `phase-plan.template.md`) documents the
+  junji skill (`SKILL.md`, `METHOD.template.md`, `phase-plan.template.md`) documents the
   3-act flow; the agent's protocol stops after Plan when tengu is driving.
 - Budget exhaustion without convergence → `not-converged` → yokai **halts** (same model as a red
   gate or a stall); `FEEDBACK.md` persists for the human.
 - The judge needs *structured* output (at least a blocking-vs-nit signal) so tengu can apply the
   conservative-only rule programmatically — defined together with the `FEEDBACK.md` format.
 - **Verification is unchanged for yokai:** tengu's `verdict.converged` is an *input* to the
-  contract, not a replacement. "done" is still phase ✅ + a new commit + gate green.
+  contract, not a replacement. "done" is still phase `[done]` + a new commit + gate green.

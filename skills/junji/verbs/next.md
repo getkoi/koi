@@ -4,16 +4,16 @@ The core per-phase protocol. **One phase per execution — never start the next 
 next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, and recovery:
 `references/autonomous-driver.md`.
 
-Chat like `references/chat.md`. Report per `.koi/run/HOW-WE-WORK.md › Report`. Write the phase plan as a
+Chat like `references/chat.md`. Report per `.koi/run/METHOD.md › Report`. Write the phase plan as a
 **how-to contract** per `references/docs.md` (numbered Approach).
 
-Worklog headings use tags (not glyphs). Pick **first_runnable**: the first
+Backlog headings use tags. Pick **first_runnable**: the first
 `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. Two in-flight tags → stop and tell
 the human to leave only one. Yokai writes the same tags before each act; this verb writes them at the
 matching steps below.
 
-1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/WORKLOG.md` (status + Carry-forward), and
-   `.koi/run/HOW-WE-WORK.md`. If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it),
+1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/BACKLOG.md` (status + Carry-forward), and
+   `.koi/run/METHOD.md`. If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it),
    **read it** — binding for any human-facing output in this phase. Pick `first_runnable`.
    **If it is `[gated]`, stop and ask the human — do not proceed** (unless this run pre-authorized gated
    phases — e.g. bare `yokai` states so in the prompt; `yokai --guarded` restores the halt).
@@ -27,7 +27,7 @@ matching steps below.
    Fill "Goal & scope" with an explicit **Explicitly out** list — that list stops scope creep.
    **Approach** is a numbered recipe, one bounded action per step. If the phase touches a human-facing
    surface and `DESIGN.md` exists, cite it under constraints / approach. Never write under repo-root
-   `phases/`. The phase-plan `Status:` line points at the WORKLOG heading; do not mirror tags there.
+   `phases/`. The phase-plan `Status:` line points at the BACKLOG heading; do not mirror tags there.
 4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set the heading to `[building]`
    (keep `[gated]`; never leave a reused plan as `[planning]`). On the project's fixed branch (from
    `.koi/run/CONTEXT.md › Standing overrides`), scoped strictly to this phase. When shipping
@@ -37,7 +37,7 @@ matching steps below.
    `.koi/run/CONTEXT.md › Verification bar`; keep the two in sync). Every command exits 0.
    **Never weaken a gate to pass** — fix the root cause or halt. Build non-convergence stays
    `[building]` (leave `FEEDBACK.md` if a driver wrote one).
-6. **Compact the worklog.** Set `[sealing]`, then mark the phase `[done]` with a 1–2 line summary.
+6. **Compact the backlog.** Set `[sealing]`, then mark the phase `[done]` with a 1–2 line summary.
    Move any decision or discovered fact later phases depend on into **"Carry-forward decisions"**.
    Trim the finished phase; keep the next one detailed. Add an **Outcome** section to the phase plan.
    Update `Next action` (`/junji next` while `[todo]` or in-flight phases remain, else
@@ -48,6 +48,6 @@ matching steps below.
    Open/update the phase PR if that's the project's flow. Before staging: put regenerable noise (deps,
    build outs, test/tool caches) in `.gitignore` and do not commit it as part of the phase deliverable.
 
-Report per HOW-WE-WORK › Report: `Phase N of M — title`, then `Next action`, then the win (gate result +
-one-line summary now in WORKLOG). When Next action is consolidate, also name `/junji iterate <request>`.
+Report per METHOD › Report: `Phase N of M — title`, then `Next action`, then the win (gate result +
+one-line summary now in BACKLOG). When Next action is consolidate, also name `/junji iterate <request>`.
 Halt: failing sensor + cause, not a recap of the seven steps.

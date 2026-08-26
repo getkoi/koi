@@ -17,7 +17,7 @@ without a second planning turn.
 
 1. **Add an on-demand `iterate` verb** — ninth verb under the same progressive-disclosure skill. Legal
    only after the original (or previous iterate) backlog has *executed*: `.koi/run/PLAN.md` exists, the
-   worklog has at least one phase, and **every** phase is `[done]` (no `[todo]`, no in-flight tag). Serial — refuse while
+   backlog has at least one phase, and **every** phase is `[done]` (no `[todo]`, no in-flight tag). Serial — refuse while
    any phase is not done. Missing request → ask what to iterate, one line, stop. Empty or never-refined
    list → refuse (point at `refine` / `next`).
 2. **Grill includes the slice list.** Reason, then frontier rounds (`verbs/grill.md`). Phase count,
@@ -25,7 +25,7 @@ without a second planning turn.
    frontier is empty and the user confirms shared understanding. One call may append **N** independently
    verifiable phases. Human-facing request and no `.koi/run/DESIGN.md` → activate `design` the same way
    `plan` step 1b does.
-3. **The exploration is the plan.** After confirmation, continue `P{max+1}`, append that many WORKLOG
+3. **The exploration is the plan.** After confirmation, continue `P{max+1}`, append that many BACKLOG
    headings, and write a full `phases/phase-NN-<slug>.md` how-to contract for each (padding-robust so
    yokai skip-Plan matches). Write **no product code**. Crystallize like grill: terms → CONTEXT Language;
    locks → CONTEXT (fact) + PLAN key decisions (rationale). Do not rewrite PLAN's problem/approach unless
@@ -35,9 +35,9 @@ without a second planning turn.
    request). When those phases complete, the pointer returns to `/junji consolidate`; chat also names
    `/junji iterate <request>` as the way to add more work.
 5. **`refine` yields once the list is done.** Live list (any phase not `[done]`) may still reshape. When
-   every phase is `[done]`, `refine` does not add work — tell them to `/junji iterate`. `next` / HOW-WE-WORK
+   every phase is `[done]`, `refine` does not add work — tell them to `/junji iterate`. `next` / METHOD
    (new begins only) skip rewriting a matching phase file; still load and phase-research, then implement.
-   Do not patch in-flight `HOW-WE-WORK.md`.
+   Do not patch in-flight `METHOD.md`.
 6. **Driver stays dumb.** Yokai does not grill. Plan act already skips when the phase file exists. Only
    the complete-state hint mentions iterate as the non-destructive alternative to consolidate.
 
@@ -58,11 +58,11 @@ without a second planning turn.
   guard honest.
 - **One task per call, no split** — a large request still has to become independently-verifiable phases;
   the grill decides how many.
-- **WORKLOG heading only** — yokai Plan act would re-plan and can drift from the grill. The exploration
+- **BACKLOG heading only** — yokai Plan act would re-plan and can drift from the grill. The exploration
   writes the spec.
 - **`iterate` as Next action** — headless windows have no request; the pointer stays `consolidate` until
   a human invokes iterate, then `next`.
 - **Auto-consolidate after iterate** — iterate *adds* work; consolidate stays a human (destructive) verb.
 - **Driver-owned grilling** — yokai carries no work-intelligence; iterate is a human skill verb.
-- **Patch in-flight HOW-WE-WORK.md** — that file is stable after `begin`. Skill `next.md` and yokai
+- **Patch in-flight METHOD.md** — that file is stable after `begin`. Skill `next.md` and yokai
   skip-Plan cover existing runs.

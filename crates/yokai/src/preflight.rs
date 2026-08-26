@@ -159,35 +159,35 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         ));
     }
 
-    let worklog = cfg.worklog_path();
-    if worklog.is_file() {
-        match crate::worklog::parse(&worklog) {
+    let backlog = cfg.backlog_path();
+    if backlog.is_file() {
+        match crate::backlog::parse(&backlog) {
             Ok(ph) => {
                 let runnable = ph
                     .iter()
                     .filter(|p| p.status.is_inflight() || p.status == PhaseStatus::Todo)
                     .count();
                 checks.push(Check::ok(
-                    "worklog",
+                    "backlog",
                     format!("{} phases, {runnable} runnable", ph.len()),
                 ));
             }
-            Err(e) => checks.push(Check::fail("worklog", format!("unreadable: {e}"))),
+            Err(e) => checks.push(Check::fail("backlog", format!("unreadable: {e}"))),
         }
     } else {
         checks.push(Check::fail(
-            "worklog",
-            format!("{} not found", worklog.display()),
+            "backlog",
+            format!("{} not found", backlog.display()),
         ));
     }
 
-    // HOW-WE-WORK.md is what the per-phase prompt points the agent at.
-    let hww = cfg.how_we_work_path();
+    // METHOD.md is what the per-phase prompt points the agent at.
+    let hww = cfg.method_path();
     if hww.is_file() {
-        checks.push(Check::ok("how-we-work", hww.display().to_string()));
+        checks.push(Check::ok("method", hww.display().to_string()));
     } else {
         checks.push(Check::warn(
-            "how-we-work",
+            "method",
             format!("{} not found — the per-phase prompt points here; runs will be low-quality without it", hww.display()),
         ));
     }

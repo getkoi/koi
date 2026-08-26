@@ -19,10 +19,10 @@ A green Seal with tracked Vitest/build cache under `node_modules/` was halt-loop
 gate rewrote the cache, repair committed it, re-verify ran the gate again, and the tree stayed dirty
 (`unresolved` forever). Commit-only repair treated regenerable noise as a deliverable. Measuring dirty
 only *after* the gate blamed the agent for the supervisor’s verify step. Expanding `koi init`’s
-stack-agnostic `.gitignore` was rejected — prevention stays in Seal / HOW-WE-WORK guidance.
+stack-agnostic `.gitignore` was rejected — prevention stays in Seal / METHOD guidance.
 
 ## Consequences
 
 - Amabie `prompts/repair.md` classifies deliverable vs regenerable noise vs ambiguous.
 - Yokai snapshots dirty before every contract `gate::run` (post-turn, repair, triage re-verify).
-- Junji Seal / HOW-WE-WORK tell agents not to commit regenerable noise.
+- Junji Seal / METHOD tell agents not to commit regenerable noise.

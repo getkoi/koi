@@ -323,7 +323,7 @@ pub struct BuildConfig {
     pub judge: bool,
     /// Model for the judge's review turn; `None` ⇒ reuse `model`.
     pub judge_model: Option<String>,
-    /// Feedforward guide files the coder reads first (besides CONTEXT/HOW-WE-WORK).
+    /// Feedforward guide files the coder reads first (besides CONTEXT/METHOD).
     pub guides: Vec<PathBuf>,
 }
 
@@ -361,12 +361,12 @@ impl RunConfig {
         project_home_of(&self.working_folder)
     }
 
-    pub fn worklog_path(&self) -> PathBuf {
-        self.working_folder.join("WORKLOG.md")
+    pub fn backlog_path(&self) -> PathBuf {
+        self.working_folder.join("BACKLOG.md")
     }
 
-    pub fn how_we_work_path(&self) -> PathBuf {
-        self.working_folder.join("HOW-WE-WORK.md")
+    pub fn method_path(&self) -> PathBuf {
+        self.working_folder.join("METHOD.md")
     }
 
     pub fn context_path(&self) -> PathBuf {
