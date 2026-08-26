@@ -42,11 +42,12 @@ Skip koi for one-off edits, spikes with no verification bar, or work with no aut
     config.yml             driver prefs (agent, model, recovery, …)
     CONTEXT.md             execution contract (stable)
     PLAN.md                strategy (stable)
-    WORKLOG.md             living position + phase list
+    METHOD.md              per-phase how-to (stable)
+    BACKLOG.md             living position + phase list
     phases/                one plan per phase (append-only)
 ```
 
-The **project home** (`.koi/`) holds sensors and sandbox config. The **working folder** (`.koi/run/`) holds plans, the worklog, and driver run prefs. The junji skill owns the markdown convention. The driver owns `config.yml`, `ledger.jsonl`, and artifacts like `FEEDBACK.md`.
+The **project home** (`.koi/`) holds sensors and sandbox config. The **working folder** (`.koi/run/`) holds plans, the backlog, and driver run prefs. The junji skill owns the markdown convention. The driver owns `config.yml`, `ledger.jsonl`, and artifacts like `FEEDBACK.md`.
 
 This tree is the canonical layout. Other pages point here instead of repeating it.
 
@@ -54,12 +55,12 @@ This tree is the canonical layout. Other pages point here instead of repeating i
 
 | Term | Meaning |
 |------|---------|
-| **Phase** | One coherent, independently-verifiable unit of work in the worklog |
+| **Phase** | One coherent, independently-verifiable unit of work in the backlog |
 | **Sensor** | One script `.koi/sensors/<name>.sh` — single concern, `exit 0` means pass |
 | **Gate** | Aggregate verdict: green iff every sensor passes (filename order, fail-fast). Not a file on disk |
-| **Contract** | After a phase: worklog `[done]`, new commit, gate green, clean tree — verified by yokai, never self-report |
+| **Contract** | After a phase: backlog `[done]`, new commit, gate green, clean tree — verified by yokai, never self-report |
 | **Project home** | Durable `.koi/` (`sensors/`, `sandbox.yml`) — survives `consolidate` |
-| **Working folder** | Volatile `.koi/run/` — plans, worklog, driver prefs; `consolidate` deletes only this |
+| **Working folder** | Volatile `.koi/run/` — plans, backlog, driver prefs; `consolidate` deletes only this |
 
 Never weaken a sensor to make the gate pass. Flag irreversible steps with `[gated]`. Bare `yokai` pre-authorizes them. `yokai --guarded` halts instead.
 

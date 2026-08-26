@@ -7,7 +7,7 @@ Self-contained — no external skill required. Same method in four places:
 - **Inside `design`** (analyse) — settle soft visual / experiential direction before consolidating
   `.koi/run/DESIGN.md`.
 - **Inside `iterate`** — harden a post-execution request, including how to slice it into phases, before
-  writing WORKLOG headings and phase contracts.
+  writing BACKLOG headings and phase contracts.
 - **As the `grill` verb** — a standalone pass any time the plan feels soft, scope is fuzzy, or terminology
   is drifting.
 

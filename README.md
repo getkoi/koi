@@ -33,12 +33,12 @@ in this README.
   sandbox.yml                   optional isolation (durable)
   run/                          working folder — consolidate removes only this
     config.yml                  driver prefs (agent, model, recovery, …)
-    CONTEXT.md · PLAN.md · HOW-WE-WORK.md · WORKLOG.md · phases/
+    CONTEXT.md · PLAN.md · METHOD.md · BACKLOG.md · phases/
     FEEDBACK.md                 Build loop findings (when non-converged)
 ```
 
 **Project home** (`.koi/`) holds the verification bar and sandbox declaration.
-**Working folder** (`.koi/run/`) holds plans, the worklog, and volatile driver scaffolding.
+**Working folder** (`.koi/run/`) holds plans, the backlog, and volatile driver scaffolding.
 The junji skill owns the markdown convention; the **yokai driver** owns `config.yml`, the ledger,
 and artifacts like `FEEDBACK.md`.
 
@@ -77,7 +77,7 @@ Full walkthrough: [docs/start-here/quickstart](https://koi.deno.dev/docs/start-h
 |------|---------|
 | **Sensor** | One `*.sh` under `.koi/sensors/` — exit 0 ⇒ pass |
 | **Gate** | Aggregate verdict — green iff every sensor passes (fail-fast by filename order) |
-| **Contract** | After a phase: marked `[done]` in `WORKLOG.md`, new commit, gate green, clean tree |
+| **Contract** | After a phase: marked `[done]` in `BACKLOG.md`, new commit, gate green, clean tree |
 | **Gated phase** | `[gated]` prefix — needs human pre-authorization unless you run bare `yokai` (default pre-authorizes) |
 
 Sensor recipes and wiring: [docs/sensors](https://koi.deno.dev/docs/sensors) ·

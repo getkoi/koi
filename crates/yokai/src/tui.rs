@@ -36,7 +36,7 @@ use crate::highlight::HighlightPalette;
 use crate::kitsune::{KitsuneMark, KitsuneMascot};
 use crate::mascot;
 use crate::supervisor::{Control, Supervisor, SupervisorEvent};
-use crate::{ledger, sessions, worklog};
+use crate::{backlog, ledger, sessions};
 use anyhow::Result;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -817,7 +817,7 @@ impl UiState {
     }
 
     fn refresh_phases(&mut self) {
-        if let Ok(p) = worklog::parse(&self.cfg.worklog_path()) {
+        if let Ok(p) = backlog::parse(&self.cfg.backlog_path()) {
             self.phases = p;
         }
     }
@@ -4380,7 +4380,7 @@ mod tests {
                 "The gate sensors must compare stdout byte-for-byte.\n".into(),
             )));
             s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
-                "Reading HOW-WE-WORK and drafting the plan…\n".into(),
+                "Reading METHOD and drafting the plan…\n".into(),
             )));
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
             s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: 3 });

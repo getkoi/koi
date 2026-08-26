@@ -32,4 +32,4 @@ without touching the supervisor.
 - **Agents are claude + cursor + opencode.** Each agent's adapter recipe lives in `agent_command`.
   Cursor and OpenCode serve ACP natively; Claude uses its Node adapter.
 - **`doctor` preflights the native path** (node for the Claude adapter, `cursor-agent` for Cursor).
-- **Verification never trusts the connector:** "done" = phase ✅ + new commit + gate green.
+- **Verification never trusts the connector:** "done" = phase `[done]` + new commit + gate green.

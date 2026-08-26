@@ -15,7 +15,7 @@ use crate::config::RunConfig;
 use crate::domain::{
     Act, GateOutcome, Phase, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord,
 };
-use crate::{acts, gate, ledger, recovery, sessions, vcs, worklog};
+use crate::{acts, backlog, gate, ledger, recovery, sessions, vcs};
 use anyhow::Result;
 use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tori::{progress_channel, AgentConnector, PermissionMode, ProgressEvent, TurnSummary};
@@ -127,13 +127,13 @@ pub enum StepResult {
 
 /// The on-disk facts gathered after a phase's turn — the raw material the
 /// contract check reasons over. Pure data: no I/O, no agent, no clock. The
-/// supervisor gathers these (git + worklog + gate), then [`classify`] turns
+/// supervisor gathers these (git + backlog + gate), then [`classify`] turns
 /// them into a [`Verdict`]. Keeping the decision pure is what makes the contract
 /// testable without spawning an agent — the seam the recovery work builds on.
 #[derive(Debug)]
 pub struct ContractFacts {
     pub phase_id: String,
-    /// Phase marked `[done]` in the worklog after the turn.
+    /// Phase marked `[done]` in the backlog after the turn.
     pub advanced: bool,
     /// HEAD advanced — a new commit exists.
     pub commit_made: bool,
@@ -239,8 +239,8 @@ impl Supervisor {
         allow_gated: bool,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
-        let phases = worklog::parse(&self.cfg.worklog_path())?;
-        let Some(next) = worklog::first_runnable(&phases)?.cloned() else {
+        let phases = backlog::parse(&self.cfg.backlog_path())?;
+        let Some(next) = backlog::first_runnable(&phases)?.cloned() else {
             return Ok(StepResult::Complete);
         };
 
@@ -302,8 +302,8 @@ impl Supervisor {
                 // cost (often several turns) would vanish. The contract is broken
                 // by definition — not advanced, no commit, gate not green — and
                 // re-running the gate here would only repeat tengu's own sense.
-                let after = worklog::parse(&self.cfg.worklog_path())?;
-                let advanced = worklog::is_done(&after, &next.id);
+                let after = backlog::parse(&self.cfg.backlog_path())?;
+                let advanced = backlog::is_done(&after, &next.id);
                 let head_after = vcs::head(&self.cfg.repo).await?;
                 let commit_made = head_after != head_before;
                 self.append_ledger(
@@ -334,8 +334,8 @@ impl Supervisor {
         }
 
         // Verify the contract on disk — never trust the agent's self-report.
-        let after = worklog::parse(&self.cfg.worklog_path())?;
-        let advanced = worklog::is_done(&after, &next.id);
+        let after = backlog::parse(&self.cfg.backlog_path())?;
+        let advanced = backlog::is_done(&after, &next.id);
         let head_after = vcs::head(&self.cfg.repo).await?;
         let commit_made = head_after != head_before;
         // Snapshot dirty *before* the gate: paths the gate itself rewrites are not
@@ -398,17 +398,17 @@ impl Supervisor {
                 if self.cfg.recovery.repair && recovery::repairable(&facts) {
                     self.repair(&facts, head_before, st, tx).await
                 } else {
-                    // Gate red after Seal often left WORKLOG ✅ (agent marked done before
+                    // Gate red after Seal often left BACKLOG `[done]` (agent marked done before
                     // the supervisor gate). Un-mark so a relaunch retries this phase
                     // (ADR-0036). Do this *after* classify — re-parsing advanced=false
                     // here would turn the verdict into Retry. Leave the Seal commit;
-                    // leave WORKLOG dirty (no driver commit).
+                    // leave BACKLOG dirty (no driver commit).
                     if !facts.gate.passed && facts.advanced {
-                        match worklog::unmark_done(&self.cfg.worklog_path(), &facts.phase_id) {
+                        match backlog::unmark_done(&self.cfg.backlog_path(), &facts.phase_id) {
                             Ok(true) => {
                                 let _ = tx
                                     .send(SupervisorEvent::Log(format!(
-                                        "worklog: unmarked {} after gate red — relaunch will retry",
+                                        "backlog: unmarked {} after gate red — relaunch will retry",
                                         facts.phase_id
                                     )))
                                     .await;
@@ -417,7 +417,7 @@ impl Supervisor {
                             Err(e) => {
                                 let _ = tx
                                     .send(SupervisorEvent::Log(format!(
-                                        "worklog: failed to unmark {} after gate red: {e}",
+                                        "backlog: failed to unmark {} after gate red: {e}",
                                         facts.phase_id
                                     )))
                                     .await;
@@ -480,8 +480,8 @@ impl Supervisor {
             }
 
             // Re-verify the contract on disk — commit relative to the phase's start.
-            let after = worklog::parse(&self.cfg.worklog_path())?;
-            let advanced = worklog::is_done(&after, &phase_id);
+            let after = backlog::parse(&self.cfg.backlog_path())?;
+            let advanced = backlog::is_done(&after, &phase_id);
             let head_after = vcs::head(&self.cfg.repo).await?;
             let commit_made = head_after != head_before;
             let dirty_before = self.audit_filtered_dirty().await?;
@@ -671,8 +671,8 @@ impl Supervisor {
                         acts::ActsOutcome::BuildHalted { .. } => None,
                     };
 
-                    let after = worklog::parse(&self.cfg.worklog_path())?;
-                    let advanced = worklog::is_done(&after, &phase_id);
+                    let after = backlog::parse(&self.cfg.backlog_path())?;
+                    let advanced = backlog::is_done(&after, &phase_id);
                     let head_after = vcs::head(&self.cfg.repo).await?;
                     let commit_made = head_after != head_before;
                     let dirty_before = self.audit_filtered_dirty().await?;
@@ -870,7 +870,7 @@ impl Supervisor {
     /// Append one phase's ledger row — the durable audit line (cost, tokens, gate,
     /// commit). Called from both the normal verify path and the tengu build-halt
     /// path, so a halted phase's cost is recorded too, never silently dropped.
-    /// `advanced` is the worklog mark *at verify time* (before any ADR-0036 un-mark).
+    /// `advanced` is the backlog mark *at verify time* (before any ADR-0036 un-mark).
     #[allow(clippy::too_many_arguments)]
     fn append_ledger(
         &self,
@@ -1364,7 +1364,7 @@ mod tests {
         assert!(is_driver_audit_log(".koi/RECOVERY.md", wf)); // the ADR-0010 note
                                                               // Still dirty: a non-audit working file, a nested file, a source file, bare
                                                               // root files, and the case where the working folder can't be resolved.
-        assert!(!is_driver_audit_log(".koi/WORKLOG.md", wf));
+        assert!(!is_driver_audit_log(".koi/BACKLOG.md", wf));
         assert!(!is_driver_audit_log(".koi/phases/p.jsonl", wf));
         assert!(!is_driver_audit_log(".koi/phases/RECOVERY.md", wf));
         assert!(!is_driver_audit_log("src/main.rs", wf));
@@ -1473,7 +1473,7 @@ mod tests {
         git(repo, &["init", "-q"]);
         let wf = repo.join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
-        std::fs::write(wf.join("WORKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
+        std::fs::write(wf.join("BACKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
         std::fs::write(
             wf.join("phases/phase-00-test.md"),
             "# Phase 00 — Test\n\nImplement P0.\n",
@@ -1481,8 +1481,8 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
         std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
-        // HOW-WE-WORK / CONTEXT are referenced by tengu guides; content unused by the fake agent.
-        std::fs::write(wf.join("HOW-WE-WORK.md"), "# how\n").unwrap();
+        // METHOD / CONTEXT are referenced by tengu guides; content unused by the fake agent.
+        std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
         std::fs::write(wf.join("CONTEXT.md"), "# context\n").unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);
@@ -1533,7 +1533,7 @@ mod tests {
     #[tokio::test]
     async fn step_once_halts_when_the_agent_marks_done_without_committing() {
         let dir = setup_repo();
-        // The "agent" marks P0 done in the worklog but makes no commit. With recovery
+        // The "agent" marks P0 done in the backlog but makes no commit. With recovery
         // OFF this is the raw contract halt; with repair on (the default) this same
         // green-gate bookkeeping miss is instead intercepted — see the repair tests.
         let mut cfg = cfg_in_repo(dir.path());
@@ -1541,7 +1541,7 @@ mod tests {
         let sup = Supervisor::new(
             cfg,
             Box::new(FakeConnector::with_effect(|repo| {
-                let wl = repo.join(".koi/WORKLOG.md");
+                let wl = repo.join(".koi/BACKLOG.md");
                 let done = std::fs::read_to_string(&wl)
                     .unwrap()
                     .replace("[todo]", "[done]")
@@ -1561,12 +1561,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn step_once_unmarks_worklog_when_gate_red_after_seal() {
+    async fn step_once_unmarks_backlog_when_gate_red_after_seal() {
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
         let mut cfg = cfg_in_repo(&repo);
         cfg.recovery.repair = false;
-        // Build leaves sensors green; Seal marks ✅, commits product, then
+        // Build leaves sensors green; Seal marks [done], commits product, then
         // breaks the sensor so the supervisor gate re-runs red (ADR-0036).
         // (Plan is skipped — setup_repo already has the phase plan.)
         let sup = Supervisor::new(
@@ -1574,7 +1574,7 @@ mod tests {
             Box::new(FakeConnector::scripted(vec![
                 TurnBehavior::effect(|_| {}), // Build coder
                 TurnBehavior::effect(|repo| {
-                    let wl = repo.join(".koi/WORKLOG.md");
+                    let wl = repo.join(".koi/BACKLOG.md");
                     let done = std::fs::read_to_string(&wl)
                         .unwrap()
                         .replace("[todo]", "[done]")
@@ -1603,13 +1603,13 @@ mod tests {
             }
             r => panic!("expected gate-red halt, got {r:?}"),
         }
-        let wl = std::fs::read_to_string(repo.join(".koi/WORKLOG.md")).unwrap();
+        let wl = std::fs::read_to_string(repo.join(".koi/BACKLOG.md")).unwrap();
         assert!(
             wl.contains("[todo]") && !wl.contains("[done]"),
-            "worklog must be unmarked after gate red, got:\n{wl}"
+            "backlog must be unmarked after gate red, got:\n{wl}"
         );
         assert!(
-            !worklog::is_done(&worklog::parse_str(&wl), "P0"),
+            !backlog::is_done(&backlog::parse_str(&wl), "P0"),
             "P0 must not stay done"
         );
     }
@@ -1618,11 +1618,11 @@ mod tests {
     async fn step_once_advances_despite_the_drivers_own_audit_logs() {
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
-        // The "agent" does a real phase: mark P0 ✅, write a deliverable, commit it.
+        // The "agent" does a real phase: mark P0 [done], write a deliverable, commit it.
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::with_effect(|repo| {
-                let wl = repo.join(".koi/WORKLOG.md");
+                let wl = repo.join(".koi/BACKLOG.md");
                 let done = std::fs::read_to_string(&wl)
                     .unwrap()
                     .replace("[todo]", "[done]")
@@ -1677,7 +1677,7 @@ mod tests {
 
     fn seal_marks_done() -> TurnBehavior {
         TurnBehavior::effect(|repo| {
-            let wl = repo.join(".koi/WORKLOG.md");
+            let wl = repo.join(".koi/BACKLOG.md");
             let done = std::fs::read_to_string(&wl)
                 .unwrap()
                 .replace("[todo]", "[done]")
@@ -1685,7 +1685,7 @@ mod tests {
                 .replace("[building]", "[done]")
                 .replace("[sealing]", "[done]");
             std::fs::write(&wl, done).unwrap();
-            git(repo, &["add", ".koi/WORKLOG.md"]);
+            git(repo, &["add", ".koi/BACKLOG.md"]);
             git(repo, &["commit", "-q", "-m", "seal P0"]);
         })
     }
@@ -1774,7 +1774,7 @@ mod tests {
                     // commits the Build sensor rewrite so the tree is clean before
                     // the supervisor gate. Fingerprints differ → gate re-runs and
                     // dirties cache.txt again (ADR-0022 / ADR-0035).
-                    let wl = repo.join(".koi/WORKLOG.md");
+                    let wl = repo.join(".koi/BACKLOG.md");
                     let done = std::fs::read_to_string(&wl)
                         .unwrap()
                         .replace("[todo]", "[done]")
@@ -2004,7 +2004,7 @@ mod tests {
         let sup = Supervisor::new(
             cfg,
             Box::new(FakeConnector::with_effect(|repo| {
-                let wl = repo.join(".koi/WORKLOG.md");
+                let wl = repo.join(".koi/BACKLOG.md");
                 let done = std::fs::read_to_string(&wl)
                     .unwrap()
                     .replace("[todo]", "[done]")
@@ -2031,7 +2031,7 @@ mod tests {
             2,
             "no turn ⇒ no new ledger row"
         );
-        let wl = std::fs::read_to_string(repo.join(".koi/WORKLOG.md")).unwrap();
+        let wl = std::fs::read_to_string(repo.join(".koi/BACKLOG.md")).unwrap();
         assert!(
             wl.contains("[todo]"),
             "the phase turn must not have run: {wl}"
@@ -2048,7 +2048,7 @@ mod tests {
         git(repo, &["init", "-q"]);
         let wf = repo.join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
-        std::fs::write(wf.join("WORKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
+        std::fs::write(wf.join("BACKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
         std::fs::write(
             wf.join("phases/phase-00-test.md"),
             "# Phase 00 — Test\n\nImplement P0.\n",
@@ -2056,7 +2056,7 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
         std::fs::write(wf.join("sensors/ok.sh"), gate_body).unwrap();
-        std::fs::write(wf.join("HOW-WE-WORK.md"), "# how\n").unwrap();
+        std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);
         dir
@@ -2099,7 +2099,7 @@ mod tests {
         let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
         assert!(note.contains("## P0 — triage"), "{note}");
         assert!(note.contains("declined"), "{note}");
-        let wl = std::fs::read_to_string(repo.join(".koi/WORKLOG.md")).unwrap();
+        let wl = std::fs::read_to_string(repo.join(".koi/BACKLOG.md")).unwrap();
         assert!(
             wl.contains("[building]"),
             "Build halt stays [building]: {wl}"
@@ -2127,9 +2127,9 @@ mod tests {
                 TurnBehavior::effect(|repo| {
                     std::fs::write(repo.join("marker"), "x\n").unwrap();
                 }),
-                // Seal — mark P0 ✅ and commit everything the phase produced.
+                // Seal — mark P0 [done] and commit everything the phase produced.
                 TurnBehavior::effect(|repo| {
-                    let wl = repo.join(".koi/WORKLOG.md");
+                    let wl = repo.join(".koi/BACKLOG.md");
                     let done = std::fs::read_to_string(&wl).unwrap().replace("[todo]", "[done]").replace("[planning]", "[done]").replace("[building]", "[done]").replace("[sealing]", "[done]");
                     std::fs::write(&wl, done).unwrap();
                     git(repo, &["add", "-A"]);

@@ -605,14 +605,14 @@ mod tests {
         .await;
         std::fs::create_dir_all(dir.join(".koi/run")).unwrap();
         std::fs::write(dir.join("src.rs"), "fn a() {}\n").unwrap();
-        std::fs::write(dir.join(".koi/run/WORKLOG.md"), "### [todo] P0\n").unwrap();
+        std::fs::write(dir.join(".koi/run/BACKLOG.md"), "### [todo] P0\n").unwrap();
 
         let before = product_tree_fingerprint(dir, ".koi/run", ProductTreeSource::Worktree)
             .await
             .unwrap()
             .expect("worktree fingerprint");
 
-        // Seal-like: commit product + worklog.
+        // Seal-like: commit product + backlog.
         git(dir, &["add", "-A"]).await;
         git(
             dir,
@@ -629,11 +629,11 @@ mod tests {
         );
 
         // Only working-folder edit after that.
-        std::fs::write(dir.join(".koi/run/WORKLOG.md"), "### [done] P0\n").unwrap();
+        std::fs::write(dir.join(".koi/run/BACKLOG.md"), "### [done] P0\n").unwrap();
         git(dir, &["add", "-A"]).await;
         git(
             dir,
-            &[&ident()[..], &["commit", "-q", "-m", "worklog"]].concat(),
+            &[&ident()[..], &["commit", "-q", "-m", "backlog"]].concat(),
         )
         .await;
         let after_wf = product_tree_fingerprint(dir, ".koi/run", ProductTreeSource::Head)
@@ -642,7 +642,7 @@ mod tests {
             .expect("head fingerprint");
         assert_eq!(
             before, after_wf,
-            "worklog-only commit must not change product fp"
+            "backlog-only commit must not change product fp"
         );
 
         // Product edit breaks equality.

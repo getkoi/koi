@@ -13,7 +13,7 @@ Run the supervisor from your repo root (where `.koi/` lives). Settings layer: **
 ## Prerequisites
 
 - [Quickstart](/docs/start-here/quickstart) complete, `koi doctor --probe` green
-- `[todo]` (or in-flight) phases in `.koi/run/WORKLOG.md`
+- `[todo]` (or in-flight) phases in `.koi/run/BACKLOG.md`
 - gate scripts under `.koi/sensors/` (project home)
 
 ## Outcome
@@ -91,7 +91,7 @@ Hours: `yoru` | `yoi` | `asa` | `hiru`. See [TUI](/docs/yokai/tui).
 
 After each phase the supervisor checks the **contract**:
 
-1. phase marked `[done]` in `WORKLOG.md`
+1. phase marked `[done]` in `BACKLOG.md`
 2. new commit (`HEAD` moved)
 3. gate green (every `.koi/sensors/*.sh` exit 0)
 4. clean working tree

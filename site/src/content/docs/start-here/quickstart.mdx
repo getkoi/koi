@@ -97,7 +97,7 @@ In your coding agent:
 
 ```
 /junji plan          # RFC/idea → PLAN.md + verification bar + CONTEXT.md
-/junji refine        # PLAN → ordered phase list in WORKLOG.md
+/junji refine        # PLAN → ordered phase list in BACKLOG.md
 ```
 
 `plan` writes sensors if `.koi/sensors/` has no `*.sh`. Copy-ready scripts: [recipes](/recipes). Verb detail: [junji guide](/docs/junji/guide).
@@ -135,12 +135,12 @@ If the repo already has code and tests, wire the gate to what you already run. D
 You are ready when:
 
 1. `koi doctor --probe` ends with `✓ ready` (`✗` items must be fixed; warnings are acceptable)
-2. `.koi/run/WORKLOG.md` lists at least one `[todo]` phase (after `refine`)
+2. `.koi/run/BACKLOG.md` lists at least one `[todo]` phase (after `refine`)
 3. `.koi/sensors/` contains at least one `*.sh` (missing sensors fail closed before any turn)
 
 After yokai finishes a phase, the **contract** on disk is:
 
-- Phase marked `[done]` in the worklog
+- Phase marked `[done]` in the backlog
 - New git commit
 - Gate green (every sensor exit 0)
 - Clean tree

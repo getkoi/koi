@@ -15,7 +15,7 @@ Install:
 npx skills add getkoi/koi
 ```
 
-Invoke with `/junji` and an optional verb. Say "do the next task" when the worklog points at `next`.
+Invoke with `/junji` and an optional verb. Say "do the next task" when the backlog points at `next`.
 
 **junji is not yokai.** The method skill plans one phase and can execute it through `next` in a single agent session. The [yokai driver](/docs/yokai) loops phases unattended and verifies the contract after each one. Both read the same `.koi/run/` files. Folder layout and terms: [Start here](/docs/start-here).
 
@@ -27,7 +27,7 @@ It works best when fmt, lint, typecheck, and tests can exit 0. Skip it for one-o
 
 ## Pipeline
 
-Nine verbs: begin → plan → refine → next ↺ → (iterate → next ↺)* → consolidate, with optional research, design, and grill. Only `next` writes product code. Check **Next action:** at the top of `.koi/run/WORKLOG.md`. Verb-by-verb steps: [Guide](/docs/junji/guide).
+Nine verbs: begin → plan → refine → next ↺ → (iterate → next ↺)* → consolidate, with optional research, design, and grill. Only `next` writes product code. Check **Next action:** at the top of `.koi/run/BACKLOG.md`. Verb-by-verb steps: [Guide](/docs/junji/guide).
 
 ## Where to go next
 

@@ -44,7 +44,7 @@ flowchart TB
     consolidate["consolidate<br/>collapse → one spec"]
     spec(["✓ deliverable spec"])
     halt["HALT → human<br/>gated · broken · stall · budget"]
-    store[".koi/run/ — durable memory · git<br/>PLAN · CONTEXT · DESIGN? · HOW-WE-WORK · WORKLOG · phases/ · researches/ · designs/"]
+    store[".koi/run/ — durable memory · git<br/>PLAN · CONTEXT · DESIGN? · METHOD · BACKLOG · phases/ · researches/ · designs/"]
 
     begin --> plan
     begin -.-> research

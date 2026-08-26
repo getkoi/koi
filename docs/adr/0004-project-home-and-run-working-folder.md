@@ -18,7 +18,7 @@ Durable (project home root):
 
 Volatile (working folder `.koi/run/`):
 
-- skill markdown (`PLAN.md`, `CONTEXT.md`, `HOW-WE-WORK.md`, `WORKLOG.md`, `phases/`)
+- skill markdown (`PLAN.md`, `CONTEXT.md`, `METHOD.md`, `BACKLOG.md`, `phases/`)
 - optional design artifacts (`DESIGN.md`, `designs/`) — binding visual/experiential contract for a run
   (method ADR-0003); created on first `design` use
 - optional research notes (`researches/`) — created on first `research` use

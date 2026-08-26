@@ -12,9 +12,9 @@ not a second file. Standalone `tengu` / `amabie` binaries are gone.
 
 The extra crates, `tengu.yml`, and a second docs context made the system harder to follow than
 the split was worth. Yokai was already the only in-tree caller. The loop still does not know
-phases, commits, or the worklog; the supervisor still owns the contract; recovery still cannot
+phases, commits, or the backlog; the supervisor still owns the contract; recovery still cannot
 declare done. Product names tengu and amabie are retired. Loop vocabulary (iteration, verdict,
 judge, guides, `FEEDBACK.md`) stays in the yokai glossary.
 
 Considered: keep library crates without documenting them (the crate boundary was the confusion);
-melt the loop into the supervisor (mixes converge-this-spec with mark-WORKLOG). Rejected both.
+melt the loop into the supervisor (mixes converge-this-spec with mark-BACKLOG). Rejected both.

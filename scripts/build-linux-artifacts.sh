@@ -7,8 +7,10 @@
 #   ${KOI_DATA_DIR:-$HOME/.local/share/koi}/bin/koi-linux-<arch>
 #
 # On Linux hosts, builds natively.
-# On macOS (and other non-Linux), prefers `docker` if present; else `sbx`; else
-# Apple `container` (ADR-0024).
+# On macOS (and other non-Linux): a running Docker daemon wins. If the `docker`
+# CLI is on PATH but the daemon is down, this script stops rather than creating
+# an sbx VM (whose bundled mkfs.ext4 trips macOS Gatekeeper). With no Docker
+# CLI, it tries `sbx`, then Apple `container` (ADR-0024).
 #
 # Usage:
 #   ./scripts/build-linux-artifacts.sh [REPO_ROOT]
@@ -89,6 +91,9 @@ build_via_docker() {
 build_via_sbx() {
   local name="koi-linux-build-$$"
   echo "▸ building linux artifacts via sbx (sandbox ${name}) …"
+  if [ "$os" = "Darwin" ]; then
+    echo "  macOS may ask to open mkfs.ext4 or mkfs.erofs (Docker Sandboxes disk formatters). Click Open."
+  fi
 
   cleanup() {
     sbx rm --force "$name" >/dev/null 2>&1 || true
@@ -174,13 +179,18 @@ build_via_container() {
   return 0
 }
 
+docker_cli_present() {
+  command -v docker >/dev/null 2>&1
+}
+
 docker_ready() {
-  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
+  docker_cli_present && docker info >/dev/null 2>&1
 }
 
 # Prefer an explicit backend when set (docker | sbx | container).
-# Otherwise try docker → sbx → container; each builder must return non-zero on failure
-# (do not rely on `set -e` inside `if build_via_*` — bash suppresses it there).
+# Otherwise: running Docker if the CLI is installed; sbx then Apple container
+# only when Docker is not installed. Each builder must return non-zero on
+# failure (do not rely on `set -e` inside `if build_via_*` — bash suppresses it).
 try_build() {
   local backend="$1"
   case "$backend" in
@@ -202,6 +212,14 @@ try_build() {
   esac
 }
 
+force_backend_hint() {
+  cat >&2 <<EOF
+  To build via sbx or Apple container instead:
+    KOI_LINUX_BUILD_BACKEND=sbx ./scripts/build-linux-artifacts.sh
+    KOI_LINUX_BUILD_BACKEND=container ./scripts/build-linux-artifacts.sh
+EOF
+}
+
 built=0
 if [ -n "${KOI_LINUX_BUILD_BACKEND:-}" ]; then
   if try_build "$KOI_LINUX_BUILD_BACKEND"; then
@@ -210,8 +228,30 @@ if [ -n "${KOI_LINUX_BUILD_BACKEND:-}" ]; then
     echo "✗ KOI_LINUX_BUILD_BACKEND=${KOI_LINUX_BUILD_BACKEND} failed" >&2
     exit 1
   fi
+elif docker_cli_present; then
+  # Docker is installed: never silent-fallback to sbx (Gatekeeper on bundled
+  # mkfs.ext4) or container. Honor KOI_LINUX_BUILD_BACKEND to override.
+  if ! docker_ready; then
+    cat >&2 <<EOF
+✗ docker is installed but the daemon is not running.
+  Start Docker Desktop (or the daemon), then re-run:
+    ./scripts/build-linux-artifacts.sh
+EOF
+    force_backend_hint
+    exit 1
+  fi
+  if try_build docker; then
+    built=1
+  else
+    cat >&2 <<EOF
+✗ Docker build of Linux yokai/koi failed.
+  Fix the error above, then re-run ./scripts/build-linux-artifacts.sh
+EOF
+    force_backend_hint
+    exit 1
+  fi
 else
-  for backend in docker sbx container; do
+  for backend in sbx container; do
     if try_build "$backend"; then
       built=1
       break

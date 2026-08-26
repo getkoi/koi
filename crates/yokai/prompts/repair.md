@@ -8,7 +8,7 @@ Restore a **clean tree** — this is bookkeeping, not a code fix. For each dirty
 
 Rules that always apply:
 - Do NOT stage tool/editor noise (e.g. `.cursor/`, `.DS_Store`) or driver bookkeeping (`.koi/*.jsonl`, `.koi/RECOVERY.md`).
-- Do NOT modify product code, re-run the build, change WORKLOG.md, or touch any other phase — the gate already proved the work correct.
+- Do NOT modify product code, re-run the build, change BACKLOG.md, or touch any other phase — the gate already proved the work correct.
 
 Then emit a single-line JSON object describing what you did, and nothing after it:
 {"decision": "<what you committed or ignored/untracked>", "why": "<why it was safe>", "pointer": "<the new commit SHA, or null>"}

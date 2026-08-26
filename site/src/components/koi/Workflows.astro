@@ -6,10 +6,10 @@ const WORKFLOWS = [
     when: "Long project. Plan it, then leave yokai running unattended.",
     sequence: [
       "Scaffold the folder: koi setup, then koi init",
-      "Plan in junji: begin, plan, refine. Worklog and sensors land on disk",
+      "Plan in junji: begin, plan, refine. Backlog and sensors land on disk",
       "yokai picks a phase and runs it through the agent",
       "yokai checks the repo: continue, retry, or stop",
-      "Repeat until the worklog is done, then consolidate",
+      "Repeat until the backlog is done, then consolidate",
     ],
     path: ["junji", "yokai", "agent"],
     note: "yokai never implements. After the agent returns, it measures the repo.",
@@ -23,7 +23,7 @@ const WORKFLOWS = [
       "research, plan, grill, refine: markdown only",
       "/junji next: one phase, gate, commit, stop",
       "You check sensors and git yourself each session",
-      "consolidate when the worklog is done",
+      "consolidate when the backlog is done",
     ],
     path: ["junji", "agent"],
     note: "Same folder, same verification bar. You are doing the job yokai would do.",
@@ -31,7 +31,7 @@ const WORKFLOWS = [
   {
     id: "driver-contract",
     title: "folder already exists",
-    when: "The worklog, context, and sensors are already on disk. Skip the verbs.",
+    when: "The backlog, context, and sensors are already on disk. Skip the verbs.",
     sequence: [
       "Confirm .koi/run/ and .koi/sensors/ are what yokai expects",
       "koi doctor --probe from the repo root",

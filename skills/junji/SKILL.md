@@ -35,8 +35,8 @@ can spawn a fresh process per phase — see `references/autonomous-driver.md`.
     CONTEXT.md             STABLE — reference: orientation, locked facts, bar, file map, overrides
     PLAN.md                STRATEGY — explanation: why, argument, decisions+rationale
     DESIGN.md?             OPTIONAL — reference: binding visual / experiential contract
-    HOW-WE-WORK.md         STABLE — how-to: per-phase protocol (copied verbatim by begin)
-    WORKLOG.md             LIVING — reference: Next-action pointer + phase list + carry-forward
+    METHOD.md              STABLE — how-to: per-phase protocol (copied verbatim by begin)
+    BACKLOG.md             LIVING — reference: Next-action pointer + phase list + carry-forward
     phases/                APPEND — how-to contract per phase (phase-00-*.md, …), Outcome on completion
     researches/            OPTIONAL — reference notes from the research verb (NN-<slug>.md)
     designs/               OPTIONAL — reference notes from the design verb (NN-<slug>.md)
@@ -47,8 +47,8 @@ can spawn a fresh process per phase — see `references/autonomous-driver.md`.
 prefs live under `.koi/run/`; sensors and sandbox config survive at `.koi/` root. `consolidate` writes the
 deliverable to the repo's native spec home and removes **only** `.koi/run/`.
 
-**Paths are always repo-root-relative.** Never create `phases/`, `PLAN.md`, `CONTEXT.md`, `WORKLOG.md`, or
-`HOW-WE-WORK.md` at the repo root or at `.koi/` root. Correct: `.koi/run/phases/phase-00-….md`.
+**Paths are always repo-root-relative.** Never create `phases/`, `PLAN.md`, `CONTEXT.md`, `BACKLOG.md`, or
+`METHOD.md` at the repo root or at `.koi/` root. Correct: `.koi/run/phases/phase-00-….md`.
 
 The optional `yokai` CLI keeps **driver-owned** files under `.koi/run/` — `config.yml`,
 `ledger.jsonl`, and when recovery fires `RECOVERY.md` / `FEEDBACK.md`. The skill never reads or writes
@@ -61,17 +61,17 @@ fact-only lock in CONTEXT. **CONTEXT wins for execution, PLAN wins for rationale
 reads `.koi/run/CONTEXT.md`, never needs PLAN. When present, `.koi/run/DESIGN.md` is the binding visual
 contract (CONTEXT › Design contract points at it). Writing rules: `references/docs.md`.
 
-Scaffolds live in this skill's `templates/` folder. Status vocabulary in `.koi/run/WORKLOG.md`:
+Scaffolds live in this skill's `templates/` folder. Status vocabulary in `.koi/run/BACKLOG.md`:
 `[todo] · [planning] · [building] · [sealing] · [done]`. A phase that must not auto-run is prefixed `[gated]`.
 
 Two senses of "compact":
 - **Context compaction** (`/compact`): keep ONE long human session alive. A fresh window per phase makes it unnecessary.
-- **Worklog compaction**: trim `.koi/run/WORKLOG.md` so finished phases collapse to one line — done by `next` every phase. **Always do this.**
+- **Backlog compaction**: trim `.koi/run/BACKLOG.md` so finished phases collapse to one line — done by `next` every phase. **Always do this.**
 
 ## Chat
 
 How you speak to a human. Full contract: `references/chat.md`. `next` windows that only have
-HOW-WE-WORK follow its **Report** subsection.
+METHOD follow its **Report** subsection.
 
 - First line: position + next action (`Next action: /junji <verb>`; in `next` also `Phase N of M — title`).
 - Number multi-step work. Chat lists cap at 5; more → must-now vs later.
@@ -88,8 +88,8 @@ Types are fixed. Full rules: `references/docs.md`.
 | File | Type |
 |---|---|
 | `PLAN.md` | explanation (why) |
-| `CONTEXT.md`, `WORKLOG.md`, `DESIGN.md`, research/design notes | reference (facts) |
-| `HOW-WE-WORK.md`, phase plan | how-to |
+| `CONTEXT.md`, `BACKLOG.md`, `DESIGN.md`, research/design notes | reference (facts) |
+| `METHOD.md`, phase plan | how-to |
 | consolidate deliverable | host outline; default = explanation + locked facts, not a changelog |
 
 ## Verbs
@@ -111,9 +111,9 @@ Driver loop / harnesses / recovery (not a verb): [references/autonomous-driver.m
 ## Dispatch
 
 Parse the first argument as the verb (table above).
-- No verb and `.koi/run/` is absent, or holds only an `init` stub (no `.koi/run/WORKLOG.md` yet) → **`begin`**.
+- No verb and `.koi/run/` is absent, or holds only an `init` stub (no `.koi/run/BACKLOG.md` yet) → **`begin`**.
 - No verb but the user said "do the next task" (or similar) → **`next`**.
-- No verb otherwise → read `.koi/run/WORKLOG.md › Next action` and run (or confirm) the verb it names.
+- No verb otherwise → read `.koi/run/BACKLOG.md › Next action` and run (or confirm) the verb it names.
   That pointer advances `begin → plan → refine → next … → (iterate → next …)* → consolidate`
   (`research`, `design`, and `grill` never move it; `iterate` never occupies it and moves it only
   `consolidate → next`).
@@ -131,8 +131,8 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
   `next` executes one phase, `iterate` grills a post-execution delta onto the backlog. The Next-action
   pointer tracks where you are.
 - One phase per `next`. Never start the following phase.
-- `.koi/run/PLAN.md`, `CONTEXT.md`, and `HOW-WE-WORK.md` are stable (PLAN/CONTEXT move only when a decision
-  changes); churn lives in `WORKLOG.md` (compacted) and `phases/`. Never create those files at the repo root
+- `.koi/run/PLAN.md`, `CONTEXT.md`, and `METHOD.md` are stable (PLAN/CONTEXT move only when a decision
+  changes); churn lives in `BACKLOG.md` (compacted) and `phases/`. Never create those files at the repo root
   or `.koi/` root.
 - The verification gate is sacred — never weakened to pass.
 - Encode candor as data (`[gated]` flags; honest gate reporting). An unattended loop amplifies whatever you encode.

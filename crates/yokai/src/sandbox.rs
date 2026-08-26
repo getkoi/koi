@@ -297,6 +297,11 @@ pub fn exec_bash_capture(backend: SandboxBackend, sandbox: &str, script: &str) -
 /// Uses the `shell` agent slot — yokai is exec'd later, not Docker's agent entrypoint.
 fn create_docker_sandbox(name: &str, image: &str, repo: &Path) -> Result<()> {
     eprintln!("yokai: creating Docker Sandbox `{name}` from template `{image}` …");
+    if cfg!(target_os = "macos") {
+        eprintln!(
+            "yokai: macOS may ask to open mkfs.ext4 or mkfs.erofs (Docker Sandboxes disk formatters). Click Open."
+        );
+    }
     let status = Command::new("sbx")
         .args(["create", "--name", name, "--template", image, "shell"])
         .arg(repo)

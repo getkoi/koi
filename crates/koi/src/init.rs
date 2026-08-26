@@ -13,7 +13,7 @@
 //! flags pre-seed the wizard, while `--yes` or no TTY (CI) writes the resolved
 //! values without prompting (ADR-0004 — never hang unattended). Re-running loads
 //! the existing config as the wizard's defaults (reconfigure); the skeleton
-//! (`WORKLOG.md`, a filled `CONTEXT.md`) is never touched.
+//! (`BACKLOG.md`, a filled `CONTEXT.md`) is never touched.
 
 use anyhow::{Context, Result};
 use std::io::IsTerminal;
@@ -138,7 +138,7 @@ Open this repo in Claude Code and run:
     /junji begin
 
 `begin` replaces this stub with the real `CONTEXT.md` skeleton, lays down
-`HOW-WE-WORK.md`, `WORKLOG.md`, and `phases/`, and surveys the repo to pre-fill the
+`METHOD.md`, `BACKLOG.md`, and `phases/`, and surveys the repo to pre-fill the
 observable parts of `CONTEXT.md` (orientation, file map, toolchain). After that:
 
 - `/junji plan` — turn your RFC/ADR/PRD/idea into `PLAN.md` (reason + grill), and
@@ -373,7 +373,7 @@ fn write_context_stub_if_absent(working_folder: &Path) -> Result<()> {
 }
 
 fn report(working_folder: &Path) {
-    let live = working_folder.join("WORKLOG.md").is_file();
+    let live = working_folder.join("BACKLOG.md").is_file();
     if live {
         println!(
             "✓ reconfigured {} (config only — the working files were left untouched)",
@@ -489,10 +489,10 @@ mod tests {
         assert!(cfg.contains("build:"));
         assert!(cfg.contains("max_iters:"));
         assert!(!run_dir.join("tengu.yml").exists());
-        // the stub is written, but no skeleton (no WORKLOG).
+        // the stub is written, but no skeleton (no BACKLOG).
         let ctx = std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap();
         assert_eq!(ctx, CONTEXT_STUB);
-        assert!(!run_dir.join("WORKLOG.md").exists());
+        assert!(!run_dir.join("BACKLOG.md").exists());
 
         let _ = std::fs::remove_dir_all(&repo);
     }
@@ -521,8 +521,8 @@ mod tests {
     async fn reconfigure_keeps_existing_values_as_defaults() {
         let (repo, run_dir) = run_layout("reconf");
         std::fs::create_dir_all(&run_dir).unwrap();
-        // A live project (WORKLOG present) with a cursor config.
-        std::fs::write(run_dir.join("WORKLOG.md"), "# live\n").unwrap();
+        // A live project (BACKLOG present) with a cursor config.
+        std::fs::write(run_dir.join("BACKLOG.md"), "# live\n").unwrap();
         std::fs::write(run_dir.join("config.yml"), "agent: cursor\n").unwrap();
 
         // Re-run with no overrides: existing agent survives.

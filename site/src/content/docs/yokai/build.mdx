@@ -9,7 +9,7 @@ order: 35
 
 ## What the loop is
 
-Build is the self-correction cycle inside each yokai phase: drive a coding agent against **sensors**, using **guides** (feedforward) and a **feedback** thread (`FEEDBACK.md`), then return a **verdict**. It knows nothing of phases, commits, or worklogs. Intelligence lives in the agent and the judge. Yokai only orchestrates turns, sensing, and budget. Agents go through **tori**.
+Build is the self-correction cycle inside each yokai phase: drive a coding agent against **sensors**, using **guides** (feedforward) and a **feedback** thread (`FEEDBACK.md`), then return a **verdict**. It knows nothing of phases, commits, or backlogs. Intelligence lives in the agent and the judge. Yokai only orchestrates turns, sensing, and budget. Agents go through **tori**.
 
 > "Done" is never the loop's word. It returns `converged` or `not-converged`. The on-disk **contract** after Seal is still the arbiter.
 
@@ -83,7 +83,7 @@ yokai maps junji `next` to three **acts**:
 ```
 ┌── Plan ───┐   ┌─────── Build loop ────────────────┐   ┌── Seal ───┐
 │ write     │──►│ spec = phase plan                  │──►│ compact   │
-│ phase-NN  │   │ guides = CONTEXT + HOW-WE-WORK     │   │ worklog   │
+│ phase-NN  │   │ guides = CONTEXT + METHOD     │   │ backlog   │
 │ stop      │   │ sensors = .koi/sensors/*.sh        │   │ 1 commit  │
 └───────────┘   │           + judge (advisory)       │   └───────────┘
                 └────────────────┬───────────────────┘

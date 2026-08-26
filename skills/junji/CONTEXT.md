@@ -91,7 +91,7 @@ _Avoid_: run (the driver's CLI subcommand), execute-all, step
 
 **iterate**:
 The verb that, after every phase is `[done]`, grills a request (including how to slice it) and appends N
-already-specced phases to the worklog — headings plus full `phases/phase-NN-*.md` contracts — then
+already-specced phases to the backlog — headings plus full `phases/phase-NN-*.md` contracts — then
 commits those working-folder artifacts. Write no product code. Never occupies Next action; sets the
 pointer to `/junji next`. Repeatable, serial (illegal while any phase is not `[done]`). Distinct from yokai
 Build **iteration**.
@@ -141,19 +141,19 @@ The CONTEXT pointer filled by `design`: path to `.koi/run/DESIGN.md` plus the ru
 surfaces in this run must obey it. Absent or "none" when design never ran.
 _Avoid_: DESIGN.md (the file), verification bar
 
-**HOW-WE-WORK.md**:
+**METHOD.md**:
 The stable **how-to** a fresh window follows for "do the next task" — copied verbatim by `begin` and
 never edited afterward. Includes a **Report** subsection so `next` windows chat without reloading the
 skill.
-_Avoid_: readme, guide, process doc
+_Avoid_: HOW-WE-WORK (old name), readme, guide, process doc
 
-**Worklog** (`WORKLOG.md`):
+**Backlog** (`BACKLOG.md`):
 The living **reference**: the Next-action pointer, the ordered phase list with status markers, and
 carry-forward decisions. Compacted by `next` every phase.
-_Avoid_: backlog, todo-list, log
+_Avoid_: worklog (old name), todo-list, log
 
 **Next action** (pointer):
-The line at the top of `WORKLOG.md` naming the verb a fresh or headless window runs next — the on-disk
+The line at the top of `BACKLOG.md` naming the verb a fresh or headless window runs next — the on-disk
 source of truth for "what's next". Advances `begin → plan → refine → next … → consolidate` (`research`,
 `design`, and `grill` never move it; `iterate` never occupies it and moves it only `consolidate → next`).
 _Avoid_: cursor, current step, status
@@ -209,9 +209,9 @@ A phase prefixed `[gated]` that must not auto-run — destructive, irreversible,
 _Avoid_: blocked, locked, paused
 
 **Status tag**:
-The bracket token on a WORKLOG heading: `[todo]` `[planning]` `[building]` `[sealing]` `[done]`. Optional
+The bracket token on a BACKLOG heading: `[todo]` `[planning]` `[building]` `[sealing]` `[done]`. Optional
 `[gated]` prefix. Distinct from yokai Build **iteration** and from the TUI rail's **stations**.
-_Avoid_: pending, in progress, glyph, ⬜ / 🟡 / ✅ / 🔒
+_Avoid_: pending, in progress
 
 ### Correctness and decisions
 
@@ -233,7 +233,7 @@ recorded in `CONTEXT.md` and honored verbatim by every window.
 _Avoid_: setting, preference, flag
 
 **Carry-forward decisions**:
-The `WORKLOG.md` section holding non-obvious facts later phases depend on — environment gotchas, chosen
+The `BACKLOG.md` section holding non-obvious facts later phases depend on — environment gotchas, chosen
 versions/APIs, architectural asymmetries. The memory a fresh window inherits.
 _Avoid_: notes, changelog, history
 
@@ -254,12 +254,12 @@ _Avoid_: spec (overloaded — see below), output, artifact
 **Chat contract**:
 How a junji window chats with a human — lead with position + next action, number steps, show the win, no
 preamble. SSOT `references/chat.md`; always-on summary in `SKILL.md › Chat`; `next` windows follow
-`HOW-WE-WORK.md › Report`. Not a verb.
+`METHOD.md › Report`. Not a verb.
 _Avoid_: talk contract, tone guide, ADHD mode, style prompt
 
 **Document type**:
-The fixed purpose of a working-folder file: **explanation** (PLAN), **reference** (CONTEXT, WORKLOG,
-DESIGN, notes), **how-to** (HOW-WE-WORK, phase plan). Consolidate follows the host outline. SSOT
+The fixed purpose of a working-folder file: **explanation** (PLAN), **reference** (CONTEXT, BACKLOG,
+DESIGN, notes), **how-to** (METHOD, phase plan). Consolidate follows the host outline. SSOT
 `references/docs.md`. Junji does not generate tutorials. Types are method-fixed, not chosen per project.
 _Avoid_: template kind, genre, outline-approval
 
@@ -286,8 +286,8 @@ _Avoid_: runner, orchestrator, bot
 - **"CONTEXT.md"** — four referents in this repo: *this* method glossary, a *managed project's* execution
   contract inside its `.koi/`. Always say which.
 - **"compact"** — two different operations, kept apart on purpose. *Context compaction* (`/compact`) trims
-  ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Worklog
-  compaction* trims `WORKLOG.md` so finished phases collapse to one line — a content edit `next` does every
+  ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Backlog
+  compaction* trims `BACKLOG.md` so finished phases collapse to one line — a content edit `next` does every
   phase, regardless of context length.
 - **"spec"** — three overlapping uses: the *deliverable* (`consolidate`'s output), the *deliverable spec
   model* (its recorded shape), and the Build loop's *spec* (which, for junji, *is* the phase plan). Name which.
@@ -302,9 +302,9 @@ _Avoid_: runner, orchestrator, bot
 - **"iterate" vs "iteration"** — **iterate** is the junji verb that grills a post-execution delta onto the
   backlog. **Iteration** is yokai's Build-loop pass (one coder turn, then sensors, then optional judge).
   Never use one word for the other.
-- **"building" vs "iteration" vs "station"** — worklog **`[building]`** is the act-level heading tag.
+- **"building" vs "iteration" vs "station"** — backlog **`[building]`** is the act-level heading tag.
   A Build **iteration** is one coder→sensors→judge pass. A rail **station** is yokai TUI chrome, not a
-  worklog tag.
+  backlog tag.
 - **"driver"** — the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the
   root `CONTEXT.md` is the Rust application that implements it.
 
@@ -315,8 +315,8 @@ _Avoid_: runner, orchestrator, bot
 `refine`. `refine` decomposes `PLAN.md` into ordered, independently-verifiable phases; then `next` runs the
 first one.
 **Dev:** And where does a fresh window look to know what to do?
-**Expert:** `CONTEXT.md` and `WORKLOG.md` — never `PLAN.md`. PLAN is the human rationale; CONTEXT is the
-execution contract a window obeys, and WORKLOG's Next-action pointer says which verb comes next.
+**Expert:** `CONTEXT.md` and `BACKLOG.md` — never `PLAN.md`. PLAN is the human rationale; CONTEXT is the
+execution contract a window obeys, and BACKLOG's Next-action pointer says which verb comes next.
 **Dev:** What if the agent says the phase is done but the gate is red?
 **Expert:** Then it isn't done. The verification bar decides — every `.koi/sensors/*.sh` must exit 0.
 Never weaken a sensor to pass; fix the root cause or halt.

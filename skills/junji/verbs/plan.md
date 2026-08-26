@@ -41,6 +41,6 @@ Chat like `references/chat.md`. Write `PLAN.md` as **explanation** and `CONTEXT.
    scripts exist**, derive CONTEXT › Verification bar from them — do not overwrite. **CONTEXT ›
    Verification bar and `.koi/sensors/*.sh` stay in lockstep.** Prefer the yokai wire-sensors skill /
    site docs examples for stack-specific atomics. Never scaffold a monolithic multi-concern script.
-8. **Advance the pointer & stop.** Set `.koi/run/WORKLOG.md › Next action` to `/junji refine`. First line:
+8. **Advance the pointer & stop.** Set `.koi/run/BACKLOG.md › Next action` to `/junji refine`. First line:
    `Next action: /junji refine`. Then the bar, and whether sensors were written or mirrored. **Do not
    decompose into phases — that's `refine`.**

@@ -26,8 +26,8 @@ First install: [Quickstart](/docs/start-here/quickstart). Overview: [Sandboxing]
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | every phase **gate red** | empty/missing `.koi/sensors/` or failing script | missing folder → `koi setup`; add/fix sensors; run each with `bash`; [sensors](/docs/sensors) |
-| **gate red after Seal** though Build looked green | supervisor re-ran sensors; Seal changed product, or a sensor flaked | HALT names the sensor; WORKLOG is unmarked so relaunch retries the same phase; fix the failing script |
-| `marked done but produced no commit` | agent edited, no commit | repair (default) commits if gate green; else fix HOW-WE-WORK |
+| **gate red after Seal** though Build looked green | supervisor re-ran sensors; Seal changed product, or a sensor flaked | HALT names the sensor; BACKLOG is unmarked so relaunch retries the same phase; fix the failing script |
+| `marked done but produced no commit` | agent edited, no commit | repair (default) commits if gate green; else fix METHOD |
 | dirty tree, gate green | bookkeeping miss | [repair](/docs/yokai/recovery); or `recovery.repair: false` halts |
 | `made no progress in 2 runs` | stall: phase too big/ambiguous | `/junji refine`; split phase |
 | halt at [gated] | `--guarded` | review phase; relaunch bare `yokai` |
@@ -62,6 +62,7 @@ First install: [Quickstart](/docs/start-here/quickstart). Overview: [Sandboxing]
 | `container system` doctor ⚠ | Service not running | `container system start` before `yokai` |
 | wrong tools in-VM after Dockerfile edit | Named sandbox not recreated | [Recreate](/docs/sandbox/launch#recreate-both-backends) |
 | `image:` mismatch | Tag in yml ≠ built tag | Rebuild; align `.koi/sandbox.yml` `image:` with the build `-t` |
+| Gatekeeper dialog for `mkfs.ext4` during `./install.sh` or first `sbx create` | Docker Sandboxes bundled formatter. Artifact builds no longer spawn `sbx` when Docker is installed but stopped; first `sbx create` still runs the helper | Start Docker Desktop and re-run `./install.sh`; or click Open once. After the daemon is up, `KOI_LINUX_BUILD_BACKEND=docker`. Do not `xattr -d` unless you already trust that `sbx` install. |
 
 ## Sandbox: image, agent, and harness
 
@@ -97,7 +98,7 @@ Default Apple size on create is **8g / 4 cpus** ([ADR-0026](https://github.com/g
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `WORKLOG.md` missing mid-run | agent ran `/junji consolidate` in one turn | restore `.koi/run/` from git; HOW-WE-WORK forbids consolidate unattended |
+| `BACKLOG.md` missing mid-run | agent ran `/junji consolidate` in one turn | restore `.koi/run/` from git; METHOD forbids consolidate unattended |
 | auth OK on host, fail in VM | credentials in-VM for sandbox | log agent inside container once (e.g. opencode `/connect`) |
 
 ## Budget and recovery

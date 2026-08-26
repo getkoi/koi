@@ -14,7 +14,7 @@ pattern the supervisor already uses for phase work — and then **re-verifies th
 has two modes, split by gate state:
 
 - **repair** (gate **green**, bookkeeping unfinished): the turn commits a left-behind deliverable or ticks a
-  phase that the gate already proved done. It acts on the tree; a **new commit**, never `--amend`. Ticking ✅
+  phase that the gate already proved done. It acts on the tree; a **new commit**, never `--amend`. Writing `[done]`
   is permitted **only** under `gate green ∧ commit made` — it *transcribes* what the gate decided, it does
   not decide "done".
 - **triage** (tengu **non-converged**): the turn reads `FEEDBACK.md`, diagnoses *why* the loop didn't
@@ -39,7 +39,7 @@ naive fix — "an agent that commits whatever's dirty" — would write editor no
 file into project history and mask the dirty-check bug forever.
 
 The hard constraint is the load-bearing invariant from every connector ADR and reaffirmed in
-[0004](0004-autonomous-by-default.md)/[0006](0006-tengu-self-correction-harness.md): **"done" = ✅ + a new
+[0004](0004-autonomous-by-default.md)/[0006](0006-tengu-self-correction-harness.md): **"done" = `[done]` + a new
 commit + gate green, decided by git and the gate, never the agent; the supervisor carries no
 work-intelligence.** Any recovery mechanism must not become a second, trusted brain that can pass work the
 gate rejects.
@@ -78,8 +78,8 @@ gate rejects.
   loop would drain the account on optimistic "one more run".
 - **Let recovery promote work to "done" when it looks close** — rejected: reintroduces the judgment call
   [0006](0006-tengu-self-correction-harness.md) removes by design.
-- **Put recovery config in `tengu.yml`; keep notes in `WORKLOG.md`** — rejected: repair is not tengu-specific
-  (phases can leave dirty trees too), so config belongs in `config.yml`; and `WORKLOG.md` is compacted (notes
+- **Put recovery config in `tengu.yml`; keep notes in `BACKLOG.md`** — rejected: repair is not tengu-specific
+  (phases can leave dirty trees too), so config belongs in `config.yml`; and `BACKLOG.md` is compacted (notes
   get trimmed), forward-looking, and agent-owned.
 
 ## Consequences
@@ -124,9 +124,9 @@ gate rejects.
   N attempt(s) — halting for a human`. triage: a declined/unreadable decision halts `triage halted <phase>:
   <diagnosis>`, an exhausted cap halts `triage could not resolve <phase> after N grant(s) — halting; the
   diagnosis is in RECOVERY.md`. A reached cost ceiling overrides a grant.
-- **With repair on by default**, the previously-terminal halt "marked ✅ + green gate + no commit / dirty
+- **With repair on by default**, the previously-terminal halt "marked `[done]` + green gate + no commit / dirty
   deliverable" is a **repairable** case the driver attempts before halting. `recovery.repair: false` restores
   the unconditional halt.
-- **Invariants preserved.** "done" = ✅ + a new commit + gate green, decided by git and the gate — never the
+- **Invariants preserved.** "done" = `[done]` + a new commit + gate green, decided by git and the gate — never the
   agent, never tengu's `converged`. Recovery extends budget but never grants "done". The supervisor stays thin
   — the intelligence is in the recovery turn, the verification is on disk.
