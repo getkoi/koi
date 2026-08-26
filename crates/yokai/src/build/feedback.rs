@@ -2,9 +2,11 @@
 //! correction context across fresh, memoryless agent turns (CONTEXT.md › Feedback
 //! thread). Yokai is its **sole writer**; the coder reads it each iteration.
 //!
-//! Lifecycle: a fresh header overwrites any prior file at the start of a run (a
-//! new thread), then each non-converged iteration appends its failing checks and
-//! the judge's findings. It is yokai-owned scratch, not a deliverable. The loop commits nothing.
+//! Lifecycle: a new phase's first Build overwrites any prior file (a new thread).
+//! Same-phase re-entry (a `[building]` resume or a triage-granted run) keeps the
+//! existing sections and continues `## Iteration N`. Each non-converged iteration
+//! appends its failing checks and the judge's findings. Yokai-owned scratch, not a
+//! deliverable. The loop commits nothing.
 
 use super::judge::{JudgeReport, Severity};
 use super::sensor::SensorOutcome;
@@ -27,6 +29,32 @@ pub(crate) fn header() -> String {
 pub(crate) fn init(path: &Path) -> Result<()> {
     std::fs::write(path, header())?;
     Ok(())
+}
+
+/// Highest `## Iteration N` heading in `contents`, if any.
+pub(crate) fn last_iteration(contents: &str) -> Option<u32> {
+    contents
+        .lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("## Iteration ")?;
+            let end = rest
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len());
+            rest[..end].parse().ok()
+        })
+        .max()
+}
+
+/// Ensure the feedback file exists. A fresh thread overwrites; a continuation
+/// keeps existing sections. Returns the last recorded iteration number (`0` if
+/// none), so the next loop starts at `last + 1`.
+pub(crate) fn prepare(path: &Path, fresh: bool) -> Result<u32> {
+    if fresh || !path.is_file() {
+        init(path)?;
+        return Ok(0);
+    }
+    let contents = std::fs::read_to_string(path)?;
+    Ok(last_iteration(&contents).unwrap_or(0))
 }
 
 /// Append one iteration's failing checks and judge findings. No-op when there is
@@ -135,5 +163,48 @@ mod tests {
         assert!(s.contains("blocking"));
         assert!(s.contains("a.rs:3"));
         assert!(s.contains("off-by-one"));
+    }
+
+    #[test]
+    fn last_iteration_returns_the_highest_heading() {
+        let contents = "# Build feedback\n\n## Iteration 1\n\n## Iteration 3\n\n## Iteration 2\n";
+        assert_eq!(last_iteration(contents), Some(3));
+        assert_eq!(last_iteration(&header()), None);
+    }
+
+    #[test]
+    fn prepare_fresh_overwrites_existing_sections() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILENAME);
+        std::fs::write(
+            &path,
+            format!("{}{}", header(), iteration_section(1, &[], None)),
+        )
+        .unwrap();
+        assert_eq!(prepare(&path, true).unwrap(), 0);
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(!after.contains("## Iteration 1"));
+        assert!(after.contains("Build feedback"));
+    }
+
+    #[test]
+    fn prepare_resume_keeps_existing_sections() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILENAME);
+        let body = format!("{}{}", header(), iteration_section(4, &[], None));
+        std::fs::write(&path, &body).unwrap();
+        assert_eq!(prepare(&path, false).unwrap(), 4);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+    }
+
+    #[test]
+    fn prepare_resume_writes_header_when_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILENAME);
+        assert_eq!(prepare(&path, false).unwrap(), 0);
+        assert!(path.is_file());
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("Build feedback"));
     }
 }

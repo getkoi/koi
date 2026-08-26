@@ -61,6 +61,10 @@ pub struct LoopRequest {
     pub guides: Vec<Guide>,
     /// The loop bound.
     pub budget: Budget,
+    /// When true, overwrite `FEEDBACK.md` and number from 1 (a new phase's first
+    /// Build). When false, keep any existing thread and continue `## Iteration N`
+    /// (triage re-run or resume of `[building]`).
+    pub fresh_thread: bool,
 }
 
 /// Which turn within a Build iteration produced a summary — the coder (who edits)
@@ -121,7 +125,7 @@ pub async fn run(
     events: Sender<LoopEvent>,
 ) -> Result<Verdict> {
     let feedback_path = req.feedback_dir.join(feedback::FILENAME);
-    feedback::init(&feedback_path)?;
+    let last_recorded = feedback::prepare(&feedback_path, req.fresh_thread)?;
     // Absolute path for the prompt: the agent runs with cwd = repo, which may
     // differ from ours, and the file already exists so canonicalize resolves.
     let feedback_abs =
@@ -129,20 +133,27 @@ pub async fn run(
 
     let mut last: Vec<SensorOutcome> = Vec::new();
     let mut last_judge: Option<JudgeReport> = None;
-    let mut ran = 0u32;
+    let mut ran = last_recorded;
     // Summed across every coder + judge turn, so the verdict carries the run's cost
     // even when it doesn't converge (junji records it in the ledger).
     let mut cost_usd: Option<f64> = None;
     let mut tokens: Option<u64> = None;
 
-    for n in 1..=req.budget.max_iters {
+    if req.budget.max_iters == 0 {
+        return Ok(Verdict {
+            converged: false,
+            iterations: ran,
+            sensors: last,
+            judge: last_judge,
+            cost_usd,
+            tokens,
+        });
+    }
+    let start = last_recorded.saturating_add(1);
+    let max = start.saturating_add(req.budget.max_iters.saturating_sub(1));
+    for n in start..=max {
         ran = n;
-        let _ = events
-            .send(LoopEvent::IterationStarted {
-                n,
-                max: req.budget.max_iters,
-            })
-            .await;
+        let _ = events.send(LoopEvent::IterationStarted { n, max }).await;
 
         // Coder turn — a fresh agent that rehydrates from the tree + spec +
         // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
@@ -437,6 +448,7 @@ mod tests {
             judge,
             guides: vec![],
             budget: Budget { max_iters },
+            fresh_thread: true,
         }
     }
 
@@ -699,5 +711,65 @@ mod tests {
         assert!(p.contains("use snake_case"));
         // Feedforward: guides land ahead of the task.
         assert!(p.find("use snake_case").unwrap() < p.find("SPECTEXT").unwrap());
+    }
+
+    #[tokio::test]
+    async fn resume_keeps_prior_sections_and_continues_numbering() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let first = request(dir.path().to_path_buf(), vec![comp("false", true)], 1, None);
+        let v = run(first, &fake(None, vec![]), tx).await.unwrap();
+        let _ = h.await;
+        assert!(!v.converged);
+        assert_eq!(v.iterations, 1);
+        assert!(read_feedback(dir.path()).contains("## Iteration 1"));
+
+        let (tx, h) = drain();
+        let mut second = request(dir.path().to_path_buf(), vec![comp("false", true)], 1, None);
+        second.fresh_thread = false;
+        let v = run(second, &fake(None, vec![]), tx).await.unwrap();
+        let events = h.await.unwrap();
+
+        assert!(!v.converged);
+        assert_eq!(v.iterations, 2);
+        let fb = read_feedback(dir.path());
+        assert!(fb.contains("## Iteration 1"), "{fb}");
+        assert!(fb.contains("## Iteration 2"), "{fb}");
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, LoopEvent::IterationStarted { n: 2, max: 2 })),
+            "resume must emit IterationStarted at n=2, not restart at 1: {events:?}"
+        );
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::IterationStarted { n: 1, .. })));
+    }
+
+    #[tokio::test]
+    async fn fresh_thread_second_run_wipes_prior_sections() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let first = request(dir.path().to_path_buf(), vec![comp("false", true)], 1, None);
+        let _ = run(first, &fake(None, vec![]), tx).await.unwrap();
+        let _ = h.await;
+        std::fs::write(
+            dir.path().join("FEEDBACK.md"),
+            "# Build feedback\n\n## Iteration 1\n\nPRIOR_SECTION\n",
+        )
+        .unwrap();
+
+        let (tx, h) = drain();
+        let second = request(dir.path().to_path_buf(), vec![comp("false", true)], 1, None);
+        let v = run(second, &fake(None, vec![]), tx).await.unwrap();
+        let events = h.await.unwrap();
+
+        assert_eq!(v.iterations, 1);
+        let fb = read_feedback(dir.path());
+        assert!(!fb.contains("PRIOR_SECTION"), "{fb}");
+        assert!(fb.contains("## Iteration 1"), "{fb}");
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::IterationStarted { n: 1, max: 1 })));
     }
 }
