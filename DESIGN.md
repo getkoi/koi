@@ -157,7 +157,7 @@ The TUI follows the same four hours (cockpit + The Kitsune intro), with best-eff
 (dark → `yoru`, light → `hiru`) and an explicit `--theme` / `YOKAI_THEME` override. Circling **koi**
 are koi's product mark; **The Sentinel** is junji's mark; **The Kitsune** is yokai's mark (pale face
 + blood-lacquer markings). Site chrome is an
-icon rail (Koi, Sentinel, Kitsune, pixel `D`) plus a rounded main stage with a dimmed corner
+icon rail (Koi, Sentinel, Kitsune, closed book) plus a rounded main stage with a dimmed corner
 mark per surface.
 
 This system rejects generic SaaS templates, AI-generated slop, enterprise stock imagery, cream/sand
@@ -356,7 +356,7 @@ theme cross-fade spectacle. Never scroll-jack; never parallax spectacle.
 | Circling **koi** | Product `/` | Continuous system — not another cast character |
 | **The Sentinel** | junji `/junji` | Armored guardian; emissive eyes follow `--accent` |
 | **The Kitsune** | yokai | Pale face + blood-lacquer markings |
-| Pixel **`D`** | docs | Reading-room mark |
+| Closed **book** | docs | Reading-room mark |
 
 OG / social art stays **yoru**. Inlined role SVGs should use `var(--accent, <yoru-accent>)` so live
 hours remount correctly; baked PNGs may lag one regen pass.

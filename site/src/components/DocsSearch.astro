@@ -1,7 +1,8 @@
-<div class="docs-search" data-docs-search>
+<div class="docs-search relative mb-0" data-docs-search>
   <label>
-    <span class="docs-search-label">Search docs</span>
+    <span class="mb-1.5 block font-mono text-[0.7rem] text-ash">Search docs</span>
     <input
+      class="min-h-[38px] w-full rounded-[2px] border border-line bg-charcoal/55 px-2.5 py-2 font-mono text-[0.78rem] leading-snug text-bone"
       type="search"
       inputmode="search"
       autocomplete="off"
@@ -9,6 +10,12 @@
       data-docs-search-input
     />
   </label>
-  <p class="docs-search-hint">Press <kbd>/</kbd> to search</p>
-  <div class="docs-search-results" data-docs-search-results hidden></div>
+  <p class="mt-1.5 font-mono text-[0.68rem] leading-snug text-ash">
+    Press <kbd class="text-fog">/</kbd> to search
+  </p>
+  <div
+    class="docs-search-results absolute top-[calc(100%+6px)] right-0 left-0 z-10 max-h-[min(55vh,420px)] overflow-auto rounded-[var(--radius)] border border-accent-line bg-obsidian p-1.5 hidden"
+    data-docs-search-results
+    hidden
+  ></div>
 </div>

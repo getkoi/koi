@@ -8,15 +8,19 @@ interface Props {
 const { items } = Astro.props;
 ---
 
-<nav class="docs-breadcrumbs" aria-label="Breadcrumb">
-  <ol>
+<nav class="mb-[22px]" aria-label="Breadcrumb">
+  <ol class="m-0 flex list-none flex-wrap gap-1.5 p-0 font-mono text-[0.72rem] leading-snug">
     {
       items.map((item, index) => (
-        <li>
+        <li class="before:mr-1.5 before:text-steel [&+li]:before:content-['/']">
           {index === items.length - 1 ? (
-            <span aria-current="page">{item.label}</span>
+            <span class="text-ash" aria-current="page">
+              {item.label}
+            </span>
           ) : (
-            <a href={item.href}>{item.label}</a>
+            <a class="text-fog no-underline hover:text-accent" href={item.href}>
+              {item.label}
+            </a>
           )}
         </li>
       ))

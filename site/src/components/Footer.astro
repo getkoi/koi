@@ -1,76 +1,36 @@
 ---
 ---
 
-<footer>
+<footer class="mt-5 border-t border-line pt-11 pb-[72px]">
   <div class="wrap">
-    <div class="top">
-      <a class="brand" href="/">
-        <span class="name">koi</span>
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-[18px]">
+      <a class="inline-flex items-baseline gap-2.5 no-underline" href="/">
+        <span class="text-[1.1rem] font-bold tracking-[-0.03em] text-bone">koi</span>
       </a>
-      <nav class="links" aria-label="Footer">
-        <a href="/docs/start-here/quickstart">install</a>
-        <a href="/docs/junji/guide">guide</a>
-        <a href="/docs/start-here">start here</a>
-        <a href="https://github.com/getkoi/koi">GitHub ↗</a>
+      <nav class="flex flex-wrap gap-x-6 gap-y-3.5" aria-label="Footer">
+        <a
+          class="font-mono text-[0.82rem] text-bone no-underline transition-colors duration-200 hover:text-accent"
+          href="/docs/start-here/quickstart">install</a
+        >
+        <a
+          class="font-mono text-[0.82rem] text-bone no-underline transition-colors duration-200 hover:text-accent"
+          href="/docs/junji/guide">guide</a
+        >
+        <a
+          class="font-mono text-[0.82rem] text-bone no-underline transition-colors duration-200 hover:text-accent"
+          href="/docs/start-here">start here</a
+        >
+        <a
+          class="font-mono text-[0.82rem] text-bone no-underline transition-colors duration-200 hover:text-accent"
+          href="https://github.com/getkoi/koi">GitHub ↗</a
+        >
       </nav>
     </div>
-    <p class="fine">
+    <p class="m-0 max-w-[60ch] text-[0.82rem] text-bone">
       <strong>koi</strong> ships a method and a driver: <strong>junji</strong> keeps the
       project contract on disk, <strong>yokai</strong> drives Plan → Build → Seal and verifies
       each phase. The separately exported yokai helper skill wires the
-      <code>.koi/sensors/</code> verification bar.
+      <code class="text-bone">.koi/sensors/</code> verification bar.
     </p>
   </div>
 </footer>
-
-<style>
-  footer {
-    border-top: 1px solid var(--line);
-    padding: 44px 0 72px;
-    margin-top: 20px;
-  }
-  .top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    margin-bottom: 20px;
-  }
-  .brand {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 9px;
-    text-decoration: none;
-  }
-  .brand .name {
-    font-weight: 700;
-    font-size: 1.1rem;
-    letter-spacing: -0.03em;
-    color: var(--bone);
-  }
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px 24px;
-  }
-  .links a {
-    font-family: var(--font-mono);
-    font-size: 0.82rem;
-    color: var(--bone);
-    text-decoration: none;
-    transition: color 0.2s ease;
-  }
-  .links a:hover {
-    color: var(--accent);
-  }
-  .fine {
-    margin: 0;
-    font-size: 0.82rem;
-    color: var(--bone);
-    max-width: 60ch;
-  }
-  .fine code {
-    color: var(--bone);
-  }
-</style>

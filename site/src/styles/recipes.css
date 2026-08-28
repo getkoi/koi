@@ -1,3 +1,4 @@
+@layer components {
 /*
   /recipes — copy-paste-ready sensor & sandbox recipes surface.
   Tokens from global.css (see repo DESIGN.md); The niguiri is the mark.
@@ -436,4 +437,6 @@ html[data-theme="hiru"] .recipes-page .code-frame pre code span {
     animation: none;
     transition: none;
   }
+}
+
 }

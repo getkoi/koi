@@ -11,12 +11,23 @@ const filtered = items.filter((i) => i.level === 2 || i.level === 3);
 
 {
   filtered.length > 2 && (
-    <nav class="docs-toc" aria-label="On this page">
-      <p class="docs-toc-label">On this page</p>
-      <ul>
+    <nav
+      class="docs-toc sticky top-5 hidden max-h-[calc(100dvh-80px)] overflow-auto pb-6 docs:block"
+      aria-label="On this page"
+    >
+      <p class="mb-3 font-mono text-[0.72rem] tracking-[0.08em] text-fog uppercase">On this page</p>
+      <ul class="m-0 list-none border-l border-line p-0">
         {filtered.map((item) => (
           <li>
-            <a href={`#${item.id}`} data-level={item.level} data-toc-id={item.id}>
+            <a
+              class:list={[
+                "relative block py-1.5 pr-0 text-[0.8rem] leading-snug text-fog no-underline transition-colors hover:text-bone aria-[current=location]:bg-[linear-gradient(90deg,var(--accent-soft),transparent_78%)] aria-[current=location]:text-accent",
+                item.level === 3 ? "pl-[22px] text-[0.76rem]" : "pl-3",
+              ]}
+              href={`#${item.id}`}
+              data-level={item.level}
+              data-toc-id={item.id}
+            >
               {item.text}
             </a>
           </li>

@@ -11,19 +11,34 @@ const { previous, next } = Astro.props;
 
 {
   (previous || next) && (
-    <nav class="docs-neighbors" aria-label="Adjacent documentation">
+    <nav
+      class="mt-[52px] grid max-w-[68ch] grid-cols-1 gap-3 border-t border-line pt-5 narrow:grid-cols-2"
+      aria-label="Adjacent documentation"
+    >
       {previous ? (
-        <a class="docs-neighbor docs-neighbor-previous" href={docHref(previous.id)} rel="prev">
-          <span>Previous</span>
-          <strong>{previous.data.navLabel}</strong>
+        <a
+          class="flex flex-col gap-1 rounded-[var(--radius)] border border-line p-3.5 text-fog no-underline hover:border-accent-line"
+          href={docHref(previous.id)}
+          rel="prev"
+        >
+          <span class="font-mono text-[0.7rem] leading-snug text-ash uppercase">Previous</span>
+          <strong class="font-mono text-[0.86rem] leading-snug font-medium text-bone">
+            {previous.data.navLabel}
+          </strong>
         </a>
       ) : (
         <span />
       )}
       {next && (
-        <a class="docs-neighbor docs-neighbor-next" href={docHref(next.id)} rel="next">
-          <span>Next</span>
-          <strong>{next.data.navLabel}</strong>
+        <a
+          class="flex flex-col gap-1 rounded-[var(--radius)] border border-line p-3.5 text-right text-fog no-underline hover:border-accent-line max-narrow:text-left"
+          href={docHref(next.id)}
+          rel="next"
+        >
+          <span class="font-mono text-[0.7rem] leading-snug text-ash uppercase">Next</span>
+          <strong class="font-mono text-[0.86rem] leading-snug font-medium text-bone">
+            {next.data.navLabel}
+          </strong>
         </a>
       )}
     </nav>

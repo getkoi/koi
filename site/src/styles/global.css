@@ -4,6 +4,40 @@
   (owned sakura / lacquer / iron mix).
 */
 
+@import "tailwindcss";
+
+@theme inline {
+  --color-void: var(--void);
+  --color-obsidian: var(--obsidian);
+  --color-charcoal: var(--charcoal);
+  --color-steel: var(--steel);
+  --color-ash: var(--ash);
+  --color-fog: var(--fog);
+  --color-bone: var(--bone);
+  --color-accent: var(--accent);
+  --color-accent-core: var(--accent-core);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+  --color-blood: var(--blood);
+  --color-jade: var(--jade);
+  --color-amber: var(--amber);
+  --color-blossom: var(--blossom);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+  --breakpoint-docs: 960px;
+  --breakpoint-narrow: 560px;
+  --shadow-accent: var(--glow-accent);
+}
+
+@custom-variant yoru (&:where([data-theme="yoru"] *));
+@custom-variant yoi (&:where([data-theme="yoi"] *));
+@custom-variant asa (&:where([data-theme="asa"] *));
+@custom-variant hiru (&:where([data-theme="hiru"] *));
+@custom-variant dark (&:where([data-theme="yoru"] *, [data-theme="yoi"] *, [data-theme="asa"] *));
+
 @font-face {
   font-family: "Geist";
   src: url("/fonts/Geist-Latin.woff2") format("woff2");
@@ -218,10 +252,6 @@
   --z-rail: 60;
 }
 
-* {
-  box-sizing: border-box;
-}
-
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 24px;
@@ -229,6 +259,7 @@ html {
 
 body {
   margin: 0;
+  position: relative;
   background: var(--void);
   color: var(--bone);
   font-family: var(--font-sans);
@@ -280,34 +311,35 @@ pre {
   border-radius: 2px;
 }
 
-/* ---- layout ---- */
-.wrap {
-  width: 100%;
-  max-width: var(--maxw);
-  margin: 0 auto;
-  padding-inline: var(--pad);
-}
+@layer components {
+  /* ---- layout ---- */
+  .wrap {
+    width: 100%;
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding-inline: var(--pad);
+  }
 
-section {
-  padding-block: clamp(56px, 9vw, 104px);
-  position: relative;
-}
+  section {
+    padding-block: clamp(56px, 9vw, 104px);
+    position: relative;
+  }
 
-/* ---- shared type ---- */
-.kicker {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  letter-spacing: 0.06em;
-  color: var(--accent);
-  margin: 0 0 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4em;
-}
-.kicker::before {
-  content: "//";
-  color: var(--steel);
-}
+  /* ---- shared type ---- */
+  .kicker {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    margin: 0 0 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+  }
+  .kicker::before {
+    content: "//";
+    color: var(--steel);
+  }
 
 h1,
 h2,
@@ -615,9 +647,10 @@ h4 {
   border-color: transparent;
 }
 .badge[data-k="amber"] {
-  background: var(--amber-soft);
-  color: var(--amber);
-  border-color: transparent;
+    background: var(--amber-soft);
+    color: var(--amber);
+    border-color: transparent;
+  }
 }
 
 /* ---- scroll reveal ---- */
@@ -766,6 +799,11 @@ html[data-motion="fallback"] [data-reveal-group] > .reveal.in {
 .skip-link:focus {
   top: 16px;
   left: calc(var(--rail-w, 72px) + 24px);
+}
+
+.docs-search-results:empty,
+.docs-search-results[hidden] {
+  display: none !important;
 }
 
 @media (max-width: 960px) {

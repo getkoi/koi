@@ -2,6 +2,8 @@
 import { defineConfig } from 'astro/config';
 import deno from '@deno/astro-adapter';
 import mdx from '@astrojs/mdx';
+import react from '@astrojs/react';
+import tailwindcss from '@tailwindcss/vite';
 import { satteri } from '@astrojs/markdown-satteri';
 import {
   mermaidFramesPlugin,
@@ -25,7 +27,10 @@ export default defineConfig({
     start: true,
   }),
   compressHTML: true,
-  integrations: [mdx()],
+  integrations: [mdx(), react({ experimentalReactChildren: true })],
+  vite: {
+    plugins: [tailwindcss()],
+  },
   markdown: {
     syntaxHighlight: {
       type: 'shiki',

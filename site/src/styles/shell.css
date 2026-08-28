@@ -1,4 +1,10 @@
-/* Site shell — icon rail + rounded stage + corner mark + view transitions */
+/* Icon rail, theme toggle, mobile dock — frame utilities live on Shell.astro */
+
+@property --rail-w {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 72px;
+}
 
 :root {
   --rail-w: 72px;
@@ -8,38 +14,37 @@
   --z-rail: 60;
 }
 
-/* ---- shell frame ---- */
-.site-shell {
-  display: grid;
-  grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  gap: var(--rail-gap);
-  min-height: 100dvh;
-  padding: var(--rail-gap);
-  padding-bottom: var(--rail-gap);
+.site-shell[data-rail-collapsed="false"],
+html[data-rail-collapsed="false"] .site-shell {
+  --rail-w: 168px;
 }
 
-.site-stage {
-  position: relative;
-  min-width: 0;
-  min-height: calc(100dvh - var(--rail-gap) * 2);
-  background: color-mix(in srgb, var(--obsidian) 88%, var(--void));
-  border: 1px solid var(--line);
-  border-radius: var(--stage-radius);
-  overflow: hidden;
-  isolation: isolate;
+@media (min-width: 961px) {
+  .site-shell[data-rail-motion] {
+    transition:
+      grid-template-columns 200ms var(--ease-out),
+      --rail-w 200ms var(--ease-out);
+  }
+
+  .site-shell[data-rail-collapsed="false"],
+  html[data-rail-collapsed="false"] .site-shell {
+    grid-template-columns: 168px minmax(0, 1fr);
+  }
 }
 
-.site-stage__inner {
-  position: relative;
-  z-index: 1;
-  min-height: 100%;
-  overflow: auto;
-  max-height: calc(100dvh - var(--rail-gap) * 2);
-  scroll-padding-top: 24px;
-  outline: none;
+@media (max-width: 960px) {
+  .site-shell {
+    transition: none;
+  }
 }
 
-/* ---- icon rail ---- */
+@media (prefers-reduced-motion: reduce) {
+  .site-shell {
+    transition: none;
+  }
+}
+
+@layer components {
 .icon-rail {
   position: sticky;
   top: var(--rail-gap);
@@ -56,11 +61,73 @@
   border-radius: var(--stage-radius);
 }
 
+.icon-rail[data-expanded="true"] {
+  align-items: stretch;
+  padding-inline: 10px;
+}
+
+.icon-rail__main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+}
+
+.icon-rail[data-expanded="true"] .icon-rail__main {
+  align-items: stretch;
+}
+
 .icon-rail__nav {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+}
+
+.icon-rail[data-expanded="true"] .icon-rail__nav {
+  align-items: stretch;
+}
+
+.icon-rail__expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  gap: 10px;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fog);
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.icon-rail__expand:hover {
+  background: var(--charcoal);
+  color: var(--bone);
+  border-color: var(--line);
+}
+
+.icon-rail[data-expanded="true"] .icon-rail__expand {
+  width: auto;
+  justify-content: flex-start;
+  padding-inline: 8px;
+}
+
+.icon-rail__name {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: inherit;
+  white-space: nowrap;
 }
 
 .icon-rail__link {
@@ -69,6 +136,7 @@
   justify-content: center;
   width: 44px;
   height: 44px;
+  gap: 10px;
   border-radius: 2px;
   border: 1px solid transparent;
   background: transparent;
@@ -79,6 +147,12 @@
     border-color 0.2s ease,
     color 0.2s ease,
     box-shadow 0.25s ease;
+}
+
+.icon-rail[data-expanded="true"] .icon-rail__link {
+  width: auto;
+  justify-content: flex-start;
+  padding-inline: 8px;
 }
 
 .icon-rail__link:hover {
@@ -118,11 +192,22 @@
   padding-bottom: 4px;
 }
 
+.icon-rail[data-expanded="true"] .icon-rail__tools {
+  align-items: stretch;
+  padding-inline: 0;
+  width: 100%;
+}
+
 .icon-rail__desktop-tools {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+}
+
+.icon-rail[data-expanded="true"] .icon-rail__desktop-tools {
+  align-items: stretch;
+  width: 100%;
 }
 
 .icon-rail__more {
@@ -197,6 +282,35 @@
   border-color: var(--line);
 }
 
+.icon-rail__pixelicon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  fill: currentColor;
+}
+
+.icon-rail[data-expanded="true"] .icon-rail__desktop-tools .theme-toggle,
+.icon-rail[data-expanded="true"] .icon-rail__desktop-tools .icon-rail__gh {
+  width: auto;
+  height: 44px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding-inline: 8px;
+}
+
+.icon-rail[data-expanded="true"] .icon-rail__desktop-tools .theme-toggle {
+  background: transparent;
+  border-color: transparent;
+}
+
+.icon-rail[data-expanded="true"] .icon-rail__desktop-tools .theme-toggle:hover {
+  background: var(--charcoal);
+  border-color: var(--line);
+  box-shadow: none;
+}
+
 /* theme toggle (shared with rail) */
 .theme-toggle {
   display: inline-flex;
@@ -262,24 +376,6 @@
 
 /* ---- mobile: bottom dock ---- */
 @media (max-width: 960px) {
-  .site-shell {
-    grid-template-columns: 1fr;
-    padding: var(--rail-gap);
-    padding-bottom: calc(var(--dock-h) + var(--rail-gap) + 8px);
-    gap: 0;
-  }
-
-  .site-stage {
-    min-height: calc(100dvh - var(--dock-h) - var(--rail-gap) * 2 - 8px);
-    border-radius: 14px;
-    overflow: clip;
-  }
-
-  .site-stage__inner {
-    max-height: none;
-    overflow: visible;
-  }
-
   .icon-rail {
     position: fixed;
     left: var(--rail-gap);
@@ -290,11 +386,50 @@
     height: var(--dock-h);
     flex-direction: row;
     justify-content: space-between;
+    align-items: center;
     padding: 0 10px;
     border-radius: 14px;
     background: color-mix(in srgb, var(--obsidian) 92%, transparent);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
+  }
+
+  .icon-rail[data-expanded="true"] {
+    align-items: center;
+    padding-inline: 10px;
+  }
+
+  .icon-rail__expand {
+    display: none;
+  }
+
+  .icon-rail__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .icon-rail__main {
+    flex-direction: row;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .icon-rail[data-expanded="true"] .icon-rail__main,
+  .icon-rail[data-expanded="true"] .icon-rail__nav,
+  .icon-rail[data-expanded="true"] .icon-rail__link,
+  .icon-rail[data-expanded="true"] .icon-rail__tools {
+    align-items: center;
+    width: auto;
+    justify-content: center;
+    padding-inline: 0;
   }
 
   .icon-rail__nav {
@@ -341,3 +476,5 @@
 
 }
 
+
+}

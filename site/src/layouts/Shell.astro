@@ -1,6 +1,6 @@
 ---
 import Base from "./Base.astro";
-import IconRail from "../components/IconRail.astro";
+import IconRail from "../components/IconRail";
 import { SURFACE_ORDER, type Surface } from "../lib/surface";
 import "../styles/shell.css";
 
@@ -19,10 +19,24 @@ const surfaceIndex = SURFACE_ORDER.indexOf(surface);
 ---
 
 <Base title={title} description={description} ogImage={ogImage}>
-  <div class="site-shell" data-surface={surface} data-surface-index={surfaceIndex}>
-    <IconRail surface={surface} />
-    <div class:list={["site-stage", stageClass]}>
-      <main class="site-stage__inner" id="main" tabindex="-1">
+  <div
+    class="site-shell isolate grid min-h-dvh grid-cols-[72px_minmax(0,1fr)] gap-[var(--rail-gap)] p-[var(--rail-gap)] max-docs:grid-cols-1 max-docs:gap-0 max-docs:pb-[calc(var(--dock-h)+var(--rail-gap)+8px)]"
+    data-surface={surface}
+    data-surface-index={surfaceIndex}
+    data-rail-collapsed="true"
+  >
+    <IconRail client:load transition:persist="icon-rail" surface={surface} pathname={Astro.url.pathname} />
+    <div
+      class:list={[
+        "site-stage relative min-h-[calc(100dvh-var(--rail-gap)*2)] min-w-0 isolate overflow-hidden rounded-[var(--stage-radius)] border border-line bg-[color-mix(in_srgb,var(--obsidian)_88%,var(--void))] max-docs:min-h-[calc(100dvh-var(--dock-h)-var(--rail-gap)*2-8px)] max-docs:overflow-clip max-docs:rounded-[14px]",
+        stageClass,
+      ]}
+    >
+      <main
+        class="site-stage__inner relative z-[1] max-h-[calc(100dvh-var(--rail-gap)*2)] min-h-full overflow-auto scroll-pt-6 outline-none max-docs:max-h-none max-docs:overflow-visible"
+        id="main"
+        tabindex="-1"
+      >
         <slot />
       </main>
     </div>

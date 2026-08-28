@@ -49,6 +49,9 @@ const faviconSvg =
                 ? "hiru"
                 : "yoru";
           document.documentElement.dataset.theme = theme;
+          if (localStorage.getItem("koi-rail-collapsed") === "0") {
+            document.documentElement.dataset.railCollapsed = "false";
+          }
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute("content", colors[theme] || colors.yoru);
           if (

@@ -68,7 +68,7 @@ aphoristic and terse (*"Windows are disposable. The folder is forever."*). The m
 by surface: the circling **koi** are the **koi** product mark on `/`; **The Sentinel** (armored
 samurai) is **junji**'s mark on `/junji`;
 **The Kitsune** (three-quarter kitsune mask) is yokai's mark (TUI intro, cockpit header, `/yokai`);
-docs use a pixel `D`. The koi
+docs use a closed pixel book. The koi
 represent the product umbrella without turning koi into another character in the cast.
 Nothing is hyped; everything is stated plainly and precisely, then proven.
 

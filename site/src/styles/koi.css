@@ -1,3 +1,4 @@
+@layer components {
 /* koi product homepage — scroll narrative modules */
 
 .koi-page {
@@ -685,4 +686,6 @@
     opacity: 1;
     transform: none;
   }
+}
+
 }

@@ -35,14 +35,23 @@ const pageTitle =
 ---
 
 <Shell surface="docs" title={pageTitle} description={description} stageClass="docs-page">
-  <div class="docs-shell" data-has-toc={hasToc ? "true" : "false"}>
+  <div
+    class:list={[
+      "mx-auto grid min-h-[50vh] max-w-[1100px] items-start gap-x-[clamp(20px,3.5vw,36px)] px-[var(--pad)] pt-[clamp(22px,3vw,32px)] pb-16 relative",
+      hasToc
+        ? "docs:grid-cols-[var(--docs-sidebar,200px)_minmax(0,1fr)_190px]"
+        : "docs:grid-cols-[var(--docs-sidebar,200px)_minmax(0,1fr)]",
+    ]}
+    data-has-toc={hasToc ? "true" : "false"}
+    data-docs-shell
+  >
     <DocsNav current={current} />
-    <div class="docs-main" transition:name="docs-content">
+    <div class="relative z-[1] min-w-0" transition:name="docs-content">
       <slot />
     </div>
     {hasToc && <DocsToc items={toc} />}
   </div>
-  <p class="docs-sr-status" aria-live="polite" data-copy-status></p>
+  <p class="sr-only" aria-live="polite" data-copy-status></p>
   <Footer />
 </Shell>
 

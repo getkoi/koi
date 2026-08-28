@@ -90,17 +90,33 @@ function bindThemeControls() {
 }
 
 function updateCurrentSurface() {
-  const surface = surfaceFromPath(location.pathname);
+  const pathname = location.pathname;
+  const onLlms = pathname === "/llms.txt" || pathname.endsWith("/llms.txt");
+  const surface = surfaceFromPath(pathname);
   document.querySelectorAll<HTMLAnchorElement>(".icon-rail__link").forEach((link) => {
-    if (link.dataset.surface === surface) link.setAttribute("aria-current", "page");
+    const isLlmsLink = link.getAttribute("href") === "/llms.txt";
+    const current = onLlms ? isLlmsLink : !isLlmsLink && link.dataset.surface === surface;
+    if (current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
+}
+
+function currentRailCollapsed() {
+  return (
+    document.documentElement.dataset.railCollapsed ??
+    document.querySelector<HTMLElement>(".site-shell")?.dataset.railCollapsed ??
+    "true"
+  );
 }
 
 function prepareSwap(event: TransitionBeforeSwapEvent) {
   const theme = currentTheme();
   event.newDocument.documentElement.dataset.theme = theme;
   updateThemeMeta(event.newDocument, theme);
+  const railCollapsed = currentRailCollapsed();
+  event.newDocument.documentElement.dataset.railCollapsed = railCollapsed;
+  const newShell = event.newDocument.querySelector<HTMLElement>(".site-shell");
+  if (newShell) newShell.dataset.railCollapsed = railCollapsed;
   document.dispatchEvent(new CustomEvent("koi:before-swap"));
 }
 
@@ -116,6 +132,7 @@ export function initSiteLifecycle() {
 
   document.addEventListener("astro:before-swap", prepareSwap as EventListener);
   document.addEventListener("astro:page-load", pageLoad);
+  document.addEventListener("koi:rail-ready", bindThemeControls);
 
   window.addEventListener("storage", (event) => {
     if (event.key !== THEME_KEY) return;

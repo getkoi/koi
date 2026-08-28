@@ -1,3 +1,4 @@
+@layer components {
 /*
   /yokai — explanatory brand page for the driver.
   Uses The Sentinel tokens from global.css; The Kitsune is the mark.
@@ -160,4 +161,6 @@
     opacity: 1;
     transform: none;
   }
+}
+
 }

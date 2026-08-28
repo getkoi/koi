@@ -40,8 +40,9 @@ function bindSearch() {
     boundSearches.add(root);
 
     const close = () => {
-      results.hidden = true;
       results.replaceChildren();
+      results.hidden = true;
+      results.classList.add("hidden");
     };
 
     input.addEventListener("input", async () => {
@@ -79,9 +80,11 @@ function bindSearch() {
               .join("")
           : '<p class="docs-search-empty">No matching documentation.</p>';
         results.hidden = false;
+        results.classList.remove("hidden");
       } catch {
         results.innerHTML = '<p class="docs-search-empty">Search is unavailable.</p>';
         results.hidden = false;
+        results.classList.remove("hidden");
       }
     });
 
@@ -103,6 +106,8 @@ function bindSearch() {
     document.addEventListener("pointerdown", (event) => {
       if (!root.contains(event.target as Node)) close();
     });
+
+    close();
   });
 }
 
@@ -133,12 +138,6 @@ function syncDocsNavigation() {
     if (linkPath === currentPath) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-
-  const mobileLabel = document.querySelector<HTMLElement>(
-    ".docs-nav-mobile .docs-nav a[aria-current='page']",
-  )?.textContent?.trim();
-  const summary = document.querySelector<HTMLElement>("[data-docs-nav-summary]");
-  if (summary && mobileLabel) summary.textContent = `${mobileLabel} · menu`;
 }
 
 function rememberDocsNavScroll() {
