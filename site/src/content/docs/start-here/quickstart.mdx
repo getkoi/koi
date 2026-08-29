@@ -26,8 +26,8 @@ Your project repo has:
 |------|-----|
 | **Rust** (`cargo`) | Builds `koi` and `yokai` |
 | **git** | The driver proves each phase with a new commit |
-| **Node.js 18+** | Claude ACP adapter only (`npx @agentclientprotocol/claude-agent-acp`). Cursor and OpenCode serve ACP without a Node adapter |
-| **A coding agent** | `claude` (default), `cursor`, or `opencode`, installed and logged in |
+| **Node.js** | 18+ for the Claude ACP adapter (`npx @agentclientprotocol/claude-agent-acp`); **20+** when using `pi` (`pi-acp`). Cursor and OpenCode serve ACP without a Node adapter |
+| **A coding agent** | `claude` (default), `cursor`, `opencode`, or `pi`, installed and logged in |
 
 Install the junji method skill (separate from the CLIs):
 
@@ -55,7 +55,7 @@ There is no driver login. Credentials live in the agent. Claude example:
 claude auth login
 ```
 
-Cursor and OpenCode have their own flows. See [CLI reference](/docs/reference/cli#agent-login).
+Cursor, OpenCode, and Pi have their own flows. See [CLI reference](/docs/reference/cli#agent-login).
 
 ### 3. Set up the project home
 

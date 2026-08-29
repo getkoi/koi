@@ -7,10 +7,11 @@
 //! `session/request_permission` from the run's [`PermissionMode`].
 //!
 //! Adapter recipes: Claude through the Node `@agentclientprotocol/claude-agent-acp`
-//! adapter (prefer a PATH-installed `claude-agent-acp` binary; else `npx --no-install`
-//! when the package is cached, else `npx -y`), Cursor and OpenCode through their
-//! own native ACP servers (`cursor-agent acp` and `opencode acp`, respectively;
-//! no Node). Codex/gemini need their adapter recipe added here (ADR-0003).
+//! adapter and Pi through `pi-acp` (prefer a PATH-installed binary; else
+//! `npx --no-install` when the package is cached, else `npx -y`). Cursor and
+//! OpenCode through their own native ACP servers (`cursor-agent acp` and
+//! `opencode acp`, respectively; no Node). Codex/gemini need their adapter
+//! recipe added here (ADR-0003).
 //!
 //! Known gaps:
 //! - **No `--max-turns` backstop**: ACP has no turn cap; runaway protection is
@@ -401,11 +402,15 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
 }
 
 /// Resolve an agent name to its ACP adapter launch recipe. Scoped to Claude,
-/// Cursor, and OpenCode (ADR-0003); everything else is unsupported until its
+/// Cursor, OpenCode, and Pi (ADR-0003); everything else is unsupported until its
 /// recipe is added.
 fn agent_command(agent: &str) -> Result<AcpAgent> {
     match agent {
-        "claude" => claude_agent_command(),
+        "claude" => prefer_bin_or_npx(
+            "claude-agent-acp",
+            "@agentclientprotocol/claude-agent-acp",
+            "claude adapter",
+        ),
         // Native ACP server — no adapter, no Node.
         "cursor" => AcpAgent::from_str("cursor-agent acp")
             .map_err(|e| anyhow!("spawning cursor-agent: {e}")),
@@ -413,30 +418,30 @@ fn agent_command(agent: &str) -> Result<AcpAgent> {
         // stdio JSON-RPC entry point at https://opencode.ai/docs/acp/.
         "opencode" => AcpAgent::from_str("opencode acp")
             .map_err(|e| anyhow!("spawning OpenCode ACP server: {e}")),
+        // Node adapter (https://github.com/svkozak/pi-acp). Spawns `pi --mode rpc`;
+        // `pi` itself must be on PATH. No extra argv — the binary *is* the ACP server.
+        "pi" => prefer_bin_or_npx("pi-acp", "pi-acp", "pi adapter"),
         other => bail!(
-            "only `claude`, `cursor`, and `opencode` are supported (got `{other}`); \
+            "only `claude`, `cursor`, `opencode`, and `pi` are supported (got `{other}`); \
              codex/gemini need their adapter recipe added here (ADR-0003)"
         ),
     }
 }
 
-/// Prefer a PATH-installed `claude-agent-acp`, then cached `npx --no-install`,
-/// then cold `npx -y` (ADR-0001 package). Avoids paying a full npx resolve on
-/// every turn when the binary or cache is already present.
-fn claude_agent_command() -> Result<AcpAgent> {
-    const PKG: &str = "@agentclientprotocol/claude-agent-acp";
-    if which_bin("claude-agent-acp").is_some() {
-        return AcpAgent::from_str("claude-agent-acp")
-            .map_err(|e| anyhow!("spawning claude-agent-acp: {e}"));
+/// Prefer a PATH-installed `bin`, then cached `npx --no-install {pkg}`, then
+/// cold `npx -y`. Avoids paying a full npx resolve on every turn when the
+/// binary or cache is already present.
+fn prefer_bin_or_npx(bin: &str, pkg: &str, spawn_label: &str) -> Result<AcpAgent> {
+    if which_bin(bin).is_some() {
+        return AcpAgent::from_str(bin).map_err(|e| anyhow!("spawning {bin}: {e}"));
     }
     // `npx --no-install` exits non-zero when the package isn't cached — probe
     // quietly and fall back to `-y` only when needed.
-    if npx_package_cached(PKG) {
-        return AcpAgent::from_str(&format!("npx --no-install {PKG}"))
-            .map_err(|e| anyhow!("spawning claude adapter: {e}"));
+    if npx_package_cached(pkg) {
+        return AcpAgent::from_str(&format!("npx --no-install {pkg}"))
+            .map_err(|e| anyhow!("spawning {spawn_label}: {e}"));
     }
-    AcpAgent::from_str(&format!("npx -y {PKG}"))
-        .map_err(|e| anyhow!("spawning claude adapter: {e}"))
+    AcpAgent::from_str(&format!("npx -y {pkg}")).map_err(|e| anyhow!("spawning {spawn_label}: {e}"))
 }
 
 fn which_bin(name: &str) -> Option<PathBuf> {
@@ -1147,6 +1152,11 @@ mod tests {
     }
 
     #[test]
+    fn agent_command_accepts_pi() {
+        assert!(agent_command("pi").is_ok());
+    }
+
+    #[test]
     fn maps_agent_text() {
         let (_a, evs) = drain(upd(
             r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"READY"}}"#,
@@ -1440,6 +1450,13 @@ mod tests {
     #[ignore = "live: spawns a real agent (auth + network + spend)"]
     async fn live_opencode_smoke() {
         let s = live_smoke("opencode", None).await;
+        assert!(!s.is_error);
+    }
+
+    #[tokio::test]
+    #[ignore = "live: spawns a real agent (auth + network + spend)"]
+    async fn live_pi_smoke() {
+        let s = live_smoke("pi", None).await;
         assert!(!s.is_error);
     }
 

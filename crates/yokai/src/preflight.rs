@@ -75,7 +75,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
             None => checks.push(Check::warn(
                 format!("agent ({agent})"),
                 format!(
-                    "`{agent}` is unsupported — claude, cursor, and opencode have adapter recipes (ADR-0003)"
+                    "`{agent}` is unsupported — claude, cursor, opencode, and pi have adapter recipes (ADR-0003)"
                 ),
             )),
         }
@@ -370,6 +370,7 @@ fn sandbox_agent_probe(cfg: &RunConfig) -> Vec<Check> {
             "claude" => "command -v node && command -v npx",
             "cursor" => "command -v cursor-agent",
             "opencode" => "command -v opencode",
+            "pi" => "command -v pi && command -v node",
             other => {
                 checks.push(Check::warn(
                     format!("agent adapter ({other})"),
@@ -438,6 +439,10 @@ fn auth_hint_for(agent: &str) -> Check {
         "opencode" => Check::warn(
             "auth",
             "configure an OpenCode provider with `opencode` then `/connect`. Confirm end-to-end with `koi doctor --probe`",
+        ),
+        "pi" => Check::warn(
+            "auth",
+            "log in with `pi` then `/login` (or set a provider API key). Confirm end-to-end with `koi doctor --probe`",
         ),
         agent => Check::warn(
             "auth",

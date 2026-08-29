@@ -15,8 +15,8 @@ without touching the supervisor.
 
 - **One code path.** Model selection and every ACP feature are implemented once — no second event
   mapping to keep in sync.
-- **Controlled dependency surface.** Node is confined to the Claude adapter; Cursor and OpenCode
-  serve ACP natively.
+- **Controlled dependency surface.** Node is confined to the Claude and Pi adapters;
+  Cursor and OpenCode serve ACP natively.
 - **The port stays thin.** The trait is nearly free, keeps the supervisor untouched and agnostic,
   and documents the seam for a plausible future connector.
 
@@ -29,7 +29,9 @@ without touching the supervisor.
 
 ## Consequences
 
-- **Agents are claude + cursor + opencode.** Each agent's adapter recipe lives in `agent_command`.
-  Cursor and OpenCode serve ACP natively; Claude uses its Node adapter.
-- **`doctor` preflights the native path** (node for the Claude adapter, `cursor-agent` for Cursor).
+- **Agents are claude + cursor + opencode + pi.** Each agent's adapter recipe lives in `agent_command`.
+  Cursor and OpenCode serve ACP natively; Claude and Pi use Node adapters (`claude-agent-acp` and
+  `pi-acp`).
+- **`doctor` preflights the native path** (node for the Claude adapter, `cursor-agent` for Cursor,
+  `opencode` for OpenCode, `pi` for Pi).
 - **Verification never trusts the connector:** "done" = phase `[done]` + new commit + gate green.

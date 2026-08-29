@@ -77,13 +77,13 @@ _Avoid_: step map, progress bar, act banner (those live in the agent stream)
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
-program the connector launches (Claude Code needs one); sometimes built into the agent itself (Cursor CLI and
+program the connector launches (Claude Code and Pi need one); sometimes built into the agent itself (Cursor CLI and
 OpenCode serve ACP natively). Whether an agent's adapter is external is what decides if that agent drags in
 its own runtime.
 _Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
 
 **Agent**:
-The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini, OpenCode.
+The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini, OpenCode, Pi.
 _Avoid_: model, harness, LLM, assistant, bot
 
 **Model**:

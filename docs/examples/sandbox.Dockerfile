@@ -37,5 +37,9 @@ RUN npm install -g opencode-ai@latest && command -v opencode
 # Optional: RUN npm install -g @anthropic-ai/claude-code
 #
 # Cursor: bake `cursor-agent` onto PATH (no reliable headless Linux install).
+#
+# Pi:
+# RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent pi-acp \
+#  && command -v pi && command -v pi-acp
 
 WORKDIR /workspace

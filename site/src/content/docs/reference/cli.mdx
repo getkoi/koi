@@ -59,7 +59,7 @@ run `koi setup` when the project home is not set up.
 | `--working-folder <path>` | Default: `.koi/run` |
 | `--repo <path>` | Default: `.` |
 | `--yes` | Skip wizard; write resolved values (also implied with no TTY) |
-| `--agent <name>` | `claude` \| `cursor` \| `opencode` |
+| `--agent <name>` | `claude` \| `cursor` \| `opencode` \| `pi` |
 | `--model <id>` | Opaque model id |
 | `--effort <level>` | Opaque ThoughtLevel alias (skipped if agent has none) |
 | `--permission <mode>` | `approve-all` \| `approve-reads` \| `deny-all` |
@@ -143,6 +143,7 @@ yokai ──▶ ACP connector ──▶ agent CLI ──▶ stored login
 | **claude** (default) | `claude auth login`, or `claude setup-token`, or `export ANTHROPIC_API_KEY=…` |
 | **cursor** | Cursor CLI credentials (`cursor-agent`) |
 | **opencode** | `opencode`, then `/connect` for a provider |
+| **pi** | `pi`, then `/login`, or a provider API key |
 
 Check Claude anytime: `claude auth status`. Log in **before** unattended runs. Unauthenticated runs fail fast instead of hanging.
 
@@ -159,6 +160,6 @@ cargo run -p yokai --
 
 ## Agents supported today
 
-Native ACP connector drives **`claude`**, **`cursor`**, and **`opencode`** only
+Native ACP connector drives **`claude`**, **`cursor`**, **`opencode`**, and **`pi`**
 ([ADR-0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md)).
 codex/gemini and fine-grained policy files are not supported.

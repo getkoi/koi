@@ -19,7 +19,7 @@ export interface Recipe {
   /** Sandbox only. */
   launcher?: "docker" | "apple";
   /** Sandbox only — the coding agent baked into the image. */
-  agent?: "opencode" | "claude" | "cursor";
+  agent?: "opencode" | "claude" | "cursor" | "pi";
   title: string;
   summary: string;
   /** Where the recipe lands in project home, e.g. .koi/sensors/20-cargo-clippy.sh. */
@@ -52,6 +52,10 @@ const SANDBOX_AGENTS = [
   {
     id: "cursor" as const,
     note: "cursor-agent placeholder probe — bake it yourself; no reliable headless Linux install.",
+  },
+  {
+    id: "pi" as const,
+    note: "pi + pi-acp baked via npm (@earendil-works/pi-coding-agent, pi-acp).",
   },
 ];
 

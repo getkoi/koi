@@ -468,7 +468,7 @@ impl Wizard {
 
     fn options_for(&self, step: StepId) -> Vec<OptionRow> {
         match step {
-            StepId::Agent => ["claude", "cursor", "opencode"]
+            StepId::Agent => ["claude", "cursor", "opencode", "pi"]
                 .into_iter()
                 .map(|a| OptionRow {
                     label: a.to_string(),
@@ -678,7 +678,7 @@ impl Wizard {
                     label: "Inherit".into(),
                     detail: Some(format!("use run default ({})", self.draft.agent)),
                 }];
-                for a in ["claude", "cursor", "opencode"] {
+                for a in ["claude", "cursor", "opencode", "pi"] {
                     rows.push(OptionRow {
                         label: a.into(),
                         detail: None,
@@ -865,7 +865,7 @@ impl Wizard {
             StepId::RoleAgent(slot) => {
                 match self.role_override(slot).and_then(|o| o.agent.as_deref()) {
                     None => 0,
-                    Some(a) => ["claude", "cursor", "opencode"]
+                    Some(a) => ["claude", "cursor", "opencode", "pi"]
                         .iter()
                         .position(|&x| x == a)
                         .map(|i| i + 1)

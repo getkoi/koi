@@ -24,6 +24,13 @@ opencode    # then /connect
 ```
 
 ```bash
+# Pi on the host
+npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+# optional: npm install -g pi-acp  (yokai will npx the adapter if missing)
+pi          # then /login, or set a provider API key
+```
+
+```bash
 # Claude (default agent) — log in before yokai
 claude auth login
 claude auth status

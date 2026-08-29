@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// The PATH tool an agent's ACP adapter needs to launch — its name, how to probe
 /// its version, and what to say if it's missing. `None` ⇒ the agent has no
-/// adapter recipe yet (unsupported; only claude, cursor, and opencode do —
+/// adapter recipe yet (unsupported; only claude, cursor, opencode, and pi do —
 /// ADR-0003).
 pub struct AdapterTool {
     pub program: &'static str,
@@ -17,8 +17,10 @@ pub struct AdapterTool {
 }
 
 /// claude → Node (runs `@agentclientprotocol/claude-agent-acp`); cursor →
-/// `cursor-agent`; opencode → `opencode` (both serve ACP natively, no Node).
-/// Mirrors the recipes in [`crate::native_acp`]'s `agent_command`.
+/// `cursor-agent`; opencode → `opencode` (both serve ACP natively, no Node);
+/// pi → `pi` (the coding agent; the connector drives `pi-acp` / `npx pi-acp`,
+/// which spawns `pi --mode rpc`). Mirrors the recipes in [`crate::native_acp`]'s
+/// `agent_command`.
 pub fn adapter_tool(agent: &str) -> Option<AdapterTool> {
     match agent {
         "claude" => Some(AdapterTool {
@@ -37,6 +39,12 @@ pub fn adapter_tool(agent: &str) -> Option<AdapterTool> {
             version_args: &["--version"],
             install_hint:
                 "not found — install OpenCode (the connector drives `opencode acp`; https://opencode.ai/docs/)",
+        }),
+        "pi" => Some(AdapterTool {
+            program: "pi",
+            version_args: &["--version"],
+            install_hint:
+                "not found — install Pi (`npm install -g --ignore-scripts @earendil-works/pi-coding-agent`; Node 20+). The connector drives `pi-acp` (https://github.com/svkozak/pi-acp); https://pi.dev/docs/latest",
         }),
         _ => None,
     }
@@ -111,6 +119,16 @@ mod tests {
         assert_eq!(
             (tool.program, tool.version_args),
             ("opencode", &["--version"][..])
+        );
+    }
+
+    #[test]
+    fn adapter_tool_returns_pi_cli() {
+        let tool = adapter_tool("pi").expect("Pi has an ACP adapter recipe");
+
+        assert_eq!(
+            (tool.program, tool.version_args),
+            ("pi", &["--version"][..])
         );
     }
 }

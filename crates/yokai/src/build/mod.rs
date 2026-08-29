@@ -38,7 +38,7 @@ pub struct LoopRequest {
     /// it by absolute path, so it need not be `repo`; junji points it at the working
     /// folder (`.koi/`) so the thread lives with the rest of the project's memory.
     pub feedback_dir: PathBuf,
-    /// Agent to drive (`claude` | `cursor` | `opencode`), passed through to the connector.
+    /// Agent to drive (`claude` | `cursor` | `opencode` | `pi`), passed through to the connector.
     pub agent: String,
     /// Desired model id (opaque); `None` ⇒ the agent's default.
     pub model: Option<String>,

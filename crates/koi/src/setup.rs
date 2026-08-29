@@ -114,12 +114,13 @@ fn collect_scaffold_agents(cli_agents: &[String], project_home: &Path) -> Vec<St
     if out.is_empty() {
         out.push("claude".into());
     }
-    // Stable order: claude → cursor → opencode → others.
+    // Stable order: claude → cursor → opencode → pi → others.
     out.sort_by_key(|a| match a.as_str() {
         "claude" => 0,
         "cursor" => 1,
         "opencode" => 2,
-        _ => 3,
+        "pi" => 3,
+        _ => 4,
     });
     out
 }
@@ -437,6 +438,10 @@ fn agent_install_block(agent: &str) -> String {
 RUN npm install -g opencode-ai@latest \\\n\
  && command -v opencode\n"
             .to_string(),
+        "pi" => "# Pi + pi-acp (tori drives PATH `pi-acp` or `npx -y pi-acp`)\n\
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent pi-acp \\\n\
+ && command -v pi && command -v pi-acp\n"
+            .to_string(),
         "claude" => "# Claude ACP uses Node/npx; ensure node+npm+npx exist.\n\
 # Optional: RUN npm install -g @anthropic-ai/claude-code\n\
 RUN command -v node && command -v npm && command -v npx\n"
@@ -614,6 +619,16 @@ mod tests {
         assert!(df.contains("FROM node:22-bookworm"), "{df}");
         assert!(df.contains("opencode-ai@latest"), "{df}");
         assert!(df.contains("koi-landing-sandbox"), "{df}");
+    }
+
+    #[test]
+    fn render_sandbox_dockerfile_pi_bakes_agent_and_adapter() {
+        let r = resolved(true, SandboxBackend::Apple, "koi-pi-sandbox", "pi");
+        let df = render_sandbox_dockerfile(&r, "koi-pi-sandbox");
+        assert!(df.contains("@earendil-works/pi-coding-agent"), "{df}");
+        assert!(df.contains("pi-acp"), "{df}");
+        assert!(df.contains("command -v pi"), "{df}");
+        assert!(df.contains("command -v pi-acp"), "{df}");
     }
 
     #[test]

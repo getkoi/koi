@@ -129,7 +129,7 @@ pub struct RunConfig {
     pub repo: PathBuf,
     /// Junji working folder. Default: [`.koi/run`](DEFAULT_WORKING_FOLDER).
     pub working_folder: PathBuf,
-    /// Default agent (`claude` | `cursor` | `opencode`) — inheritance root for roles.
+    /// Default agent (`claude` | `cursor` | `opencode` | `pi`) — inheritance root for roles.
     pub agent: String,
     /// Desired model id, passed opaquely to the agent (`--model`). `None` ⇒ the
     /// agent's default. The driver never enumerates or interprets this string.

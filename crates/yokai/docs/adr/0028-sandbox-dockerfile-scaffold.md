@@ -10,7 +10,7 @@ Status: accepted (scaffold owner superseded by [0032](0032-koi-setup-owns-projec
 ## Decision
 
 When sandbox is enabled, `koi init` write-if-absent **`.koi/Dockerfile.sandbox`**
-in the project home — an agent-aware recipe (claude / cursor / opencode) that bakes
+in the project home — an agent-aware recipe (claude / cursor / opencode / pi) that bakes
 the agent (and basic tools) into an OCI image. Init steers `sandbox.yml` `image:`
 toward a suggested local tag (e.g. `koi-<repo>-sandbox`) and prints the build
 command. It does **not** auto-build, does **not** publish a framework image catalog,
