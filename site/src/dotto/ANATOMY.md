@@ -48,7 +48,11 @@ Links that look like buttons: `<a data-slot="button" …>` — do not wrap `<a>`
 
 ## A11y
 
-- Body: bone or fog on void/obsidian. Fog on charcoal fails AA on asa — mermaid labels use bone.
-- Focus: 2px accent ring, offset 2.
+- Body: bone or fog on void/obsidian. Fog on charcoal fails AA on asa — mermaid labels and default badges use bone.
+- Interactive chrome uses `--btn-line` (3:1 vs void and charcoal). Hairline `--line` / `--line-2` stay atmospheric.
+- Links as buttons (`<a data-slot="button">`) keep `--btn-fg`; `a { color: inherit }` lives in `@layer base` so it cannot override slot color on landings.
+- Accent hover uses `--accent-btn-hover` (darker than `--accent-core` on hiru) so accent-btn-fg stays AA.
+- Destructive fill is blood mixed toward black so white label hits 4.5:1 on dark hours.
+- Focus: 2px accent outline, offset 2, outside the clip.
 - `prefers-reduced-motion: reduce` kills drawer/collapsible transitions and notch dither.
 - Combobox is the docs search listbox. `/` focuses the visible `combobox-input`.

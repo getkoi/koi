@@ -17,8 +17,8 @@
     border-radius: var(--radius-frame);
     white-space: nowrap;
     background: var(--charcoal);
-    color: var(--fog);
-    border: 1px solid var(--line);
+    color: var(--bone);
+    border: 1px solid var(--btn-line);
   }
 
   [data-slot="badge"][data-status="accent"],
@@ -227,7 +227,7 @@
   }
 
   [data-slot="prose"] a:hover {
-    color: var(--accent-core);
+    color: var(--accent-btn-hover);
   }
 
   [data-slot="prose"] strong {

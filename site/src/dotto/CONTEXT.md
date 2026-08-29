@@ -29,11 +29,11 @@ The chrome shape of a Button: frame or notch.
 _Avoid_: look, style, pixel, linear
 
 **frame**:
-The default Button surface: 2px radius, 1px steel, hard offset.
+The default Button surface: single-step pixel corner, 1px chrome line, hard offset.
 _Avoid_: linear, flat, outlined (when meaning this shape)
 
 **notch**:
-The marketing CTA Button surface: clip-path dither chrome.
+The marketing CTA Button surface: the same pixel corner, plus dither, no offset.
 _Avoid_: pixel (as a surface name)
 
 **open-box**:

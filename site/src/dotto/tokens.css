@@ -108,10 +108,12 @@
 
   --line: rgba(203, 197, 236, 0.1);
   --line-2: rgba(203, 197, 236, 0.18);
+  --btn-line: color-mix(in srgb, var(--bone) 50%, var(--void));
+  --accent-btn-hover: var(--accent-core);
 
   --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(210, 170, 247, 0.55);
   --glow-accent-strong: 0 0 0 1px rgba(210, 170, 247, 0.5), 0 0 70px -10px rgba(210, 170, 247, 0.75);
-  --offset-frame: 2px 2px 0 color-mix(in srgb, var(--steel) 55%, transparent);
+  --offset-frame: 2px 2px 0 var(--btn-line);
 
   --atmosphere-a: rgba(210, 170, 247, 0.14);
   --atmosphere-b: rgba(251, 203, 255, 0.08);
@@ -154,10 +156,12 @@
 
   --line: rgba(213, 202, 241, 0.1);
   --line-2: rgba(213, 202, 241, 0.18);
+  --btn-line: color-mix(in srgb, var(--bone) 62%, var(--void));
+  --accent-btn-hover: var(--accent-core);
 
   --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(208, 163, 232, 0.55);
   --glow-accent-strong: 0 0 0 1px rgba(208, 163, 232, 0.5), 0 0 70px -10px rgba(208, 163, 232, 0.75);
-  --offset-frame: 2px 2px 0 color-mix(in srgb, var(--steel) 55%, transparent);
+  --offset-frame: 2px 2px 0 var(--btn-line);
 
   --atmosphere-a: rgba(208, 163, 232, 0.14);
   --atmosphere-b: rgba(247, 196, 245, 0.08);
@@ -200,10 +204,12 @@
 
   --line: rgba(214, 193, 230, 0.1);
   --line-2: rgba(214, 193, 230, 0.18);
+  --btn-line: color-mix(in srgb, var(--bone) 75%, var(--void));
+  --accent-btn-hover: var(--accent-core);
 
   --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(211, 155, 212, 0.55);
   --glow-accent-strong: 0 0 0 1px rgba(211, 155, 212, 0.5), 0 0 70px -10px rgba(211, 155, 212, 0.75);
-  --offset-frame: 2px 2px 0 color-mix(in srgb, var(--steel) 55%, transparent);
+  --offset-frame: 2px 2px 0 var(--btn-line);
 
   --atmosphere-a: rgba(211, 155, 212, 0.14);
   --atmosphere-b: rgba(248, 188, 227, 0.08);
@@ -246,10 +252,12 @@
 
   --line: rgba(58, 60, 76, 0.1);
   --line-2: rgba(58, 60, 76, 0.18);
+  --btn-line: color-mix(in srgb, var(--bone) 75%, var(--void));
+  --accent-btn-hover: color-mix(in srgb, var(--accent) 78%, #1a1020);
 
   --glow-accent: 0 0 0 1px var(--accent-line), 0 0 28px -8px rgba(103, 67, 125, 0.4);
   --glow-accent-strong: 0 0 0 1px rgba(103, 67, 125, 0.42), 0 0 56px -10px rgba(103, 67, 125, 0.52);
-  --offset-frame: 2px 2px 0 color-mix(in srgb, var(--steel) 55%, transparent);
+  --offset-frame: 2px 2px 0 var(--btn-line);
 
   --atmosphere-a: rgba(103, 67, 125, 0.1);
   --atmosphere-b: rgba(141, 94, 143, 0.07);
@@ -265,6 +273,7 @@
   --radius: 8px;
   --radius-lg: 12px;
   --radius-frame: 2px;
+  --notch: 4px;
   --maxw: 1120px;
   --pad: clamp(20px, 5vw, 28px);
 

@@ -22,21 +22,21 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     letter-spacing: 0.04em;
-    border: 1px solid var(--line-2);
+    border: 1px solid var(--btn-line);
     border-radius: var(--radius-frame);
     background: var(--charcoal);
-    color: var(--fog);
+    color: var(--bone);
   }
 
   [data-slot="chip"]:hover [data-slot="chip-label"] {
-    border-color: var(--accent-line);
+    border-color: var(--accent);
     color: var(--bone);
   }
 
   [data-slot="chip"]:has([data-slot="checkbox"]:checked) [data-slot="chip-label"],
   [data-slot="chip"]:has([data-checked]) [data-slot="chip-label"] {
     background: var(--accent-soft);
-    border-color: var(--accent-line);
+    border-color: var(--accent);
     color: var(--accent);
   }
 
@@ -53,7 +53,7 @@
     height: 1.1rem;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--steel);
+    border: 1px solid var(--btn-line);
     border-radius: var(--radius-frame);
     background: var(--obsidian);
     color: var(--accent-btn-fg);

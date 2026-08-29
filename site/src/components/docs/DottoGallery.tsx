@@ -36,11 +36,25 @@ export default function DottoGallery() {
           <Button surface="frame" variant="destructive">
             Destructive
           </Button>
+          <Button surface="frame" disabled>
+            Disabled
+          </Button>
+          <IconButton aria-label="Close">×</IconButton>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button surface="notch">Notch</Button>
           <Button surface="notch" variant="accent">
             Notch accent
           </Button>
-          <Button surface="notch">Notch</Button>
-          <IconButton aria-label="Close">×</IconButton>
+          <Button surface="notch" variant="ghost">
+            Notch ghost
+          </Button>
+          <Button surface="notch" variant="outline">
+            Notch outline
+          </Button>
+          <Button surface="notch" variant="destructive">
+            Notch halt
+          </Button>
         </div>
       </section>
 

@@ -338,7 +338,7 @@ Surfaces separate by tone and a 1px `steel` border. Glow is light (accent), not 
 
 **Base unit: 4px.** Scale: `4 / 8 / 12 / 16 / 24 / 32 / 48 / 64`.
 
-**Radius:** `0 | 2 | 4 | 8 | 12`. **2px** is the pixel-chrome default (`frame` surface: chips, docs buttons, code frames). 4 / 8 / 12 are for larger stage chrome. Do not use radius on pixel sprites.
+**Radius:** `0 | 2 | 4 | 8 | 12`. **2px** is the pixel-chrome default for chips, code frames, and other non-button chrome. Buttons use a **4px** single-step clip (`--notch`; 2px on `sm`) instead of radius — one L-cut per corner, not a staircase cartridge. 4 / 8 / 12 stay available for larger stage chrome. Do not use radius on pixel sprites.
 Sprites stay on an integer pixel grid and scale by integer factors with `image-rendering: pixelate`.
 
 ## 7. Motion
@@ -374,7 +374,7 @@ Implementation lives in [`site/src/dotto/`](site/src/dotto/). Open-box: parts st
 |------|--------|--------|
 | **variant** | `default` \| `accent` \| `ghost` \| `outline` \| `destructive` | actions (Button, IconButton, Link-as-button) |
 | **status** | `neutral` \| `accent` \| `jade` \| `amber` \| `blood` plus harness `plan` / `tool` / `file` / `judge` | Badge, Alert, Progress only |
-| **surface** | `frame` (docs default: 2px radius, 1px steel, hard offset) \| `notch` (marketing CTA: clip-path dither) | Button |
+| **surface** | `frame` (docs default: single-step pixel corner, 1px `--btn-line`, hard offset) \| `notch` (marketing CTA: same corner + dither) | Button |
 | **size** | `sm` \| `md` \| `lg` | controls; `md`/`lg` min hit 44px |
 
 Jade and amber are status-only — never a `tone="green"` on Button. Destructive is blood, for halt/delete only. Links that look like buttons are styled `<a data-slot="button">`, not Base UI Button (that component enforces button semantics).
