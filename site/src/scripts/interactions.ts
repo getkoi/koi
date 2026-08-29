@@ -9,7 +9,7 @@ function bindCopyButtons() {
       const command =
         button.dataset.cmd ??
         button.dataset.copy ??
-        button.closest(".code-frame")?.querySelector("pre")?.textContent ??
+        button.closest("[data-slot='code-block'], .code-frame")?.querySelector("pre")?.textContent ??
         "";
       try {
         await navigator.clipboard.writeText(command);

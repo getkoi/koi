@@ -55,9 +55,8 @@
 
   [data-slot="nav-link"][aria-current="page"] {
     border-color: var(--btn-line);
-    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--accent) 22%, var(--charcoal));
     color: var(--accent);
-    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="toc"] {

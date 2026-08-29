@@ -55,6 +55,5 @@
     padding: 3px 6px;
     background: var(--charcoal);
     color: var(--fog);
-    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 }

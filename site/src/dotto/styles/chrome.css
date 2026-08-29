@@ -2,6 +2,11 @@
   /*
     Shared pixel corner: one L-cut. Boxed chrome also uses 2px --btn-line.
     --notch is 4px by default; sm chrome sets 2px.
+
+    Never `filter: drop-shadow` on text-bearing or translucent chrome.
+    Clip-path already punches alpha in the L-cut; a see-through fill makes
+    the filter reprint every glyph 2px off. Solid opaque buttons may still
+    take a hard offset because their fill is a sealed plate.
   */
   [data-slot="button"],
   [data-slot="icon-button"],

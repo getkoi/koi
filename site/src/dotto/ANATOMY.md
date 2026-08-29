@@ -50,6 +50,7 @@ Links that look like buttons: `<a data-slot="button" …>` — do not wrap `<a>`
 
 - Body: bone or fog on void/obsidian. Fog on charcoal fails AA on asa — mermaid labels and default badges use bone.
 - Interactive chrome (buttons, chips, fields, badges, panels, code frames) shares the same 2px `--btn-line` and single-step pixel corner. Hairline `--line` / `--line-2` stay atmospheric.
+- Do not `filter: drop-shadow` text-bearing or translucent chrome: it ghosts the label. Copy sits on an opaque charcoal plate, never transparent over code or mermaid.
 - Links as buttons (`<a data-slot="button">`) keep `--btn-fg`; `a { color: inherit }` lives in `@layer base` so it cannot override slot color on landings.
 - Accent hover uses `--accent-btn-hover` (darker than `--accent-core` on hiru) so accent-btn-fg stays AA.
 - Destructive fill is blood mixed toward black so white label hits 4.5:1 on dark hours.

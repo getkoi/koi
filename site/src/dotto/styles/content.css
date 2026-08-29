@@ -64,28 +64,26 @@
   [data-slot="alert"] {
     margin: 0 0 1.3em;
     padding: 16px 20px;
-    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--accent) 18%, var(--obsidian));
     color: var(--fog);
-    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="alert"][data-status="jade"] {
-    background: var(--jade-soft);
+    background: color-mix(in srgb, var(--jade) 16%, var(--obsidian));
   }
 
   [data-slot="alert"][data-status="amber"] {
-    background: var(--amber-soft);
+    background: color-mix(in srgb, var(--amber) 16%, var(--obsidian));
   }
 
   [data-slot="alert"][data-status="blood"] {
-    background: var(--blood-soft);
+    background: color-mix(in srgb, var(--blood) 16%, var(--obsidian));
   }
 
   [data-slot="code-block"] {
     position: relative;
     margin: 0 0 1.4em;
     background: color-mix(in srgb, var(--void) 55%, var(--obsidian));
-    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="code-block"] pre {
@@ -103,7 +101,7 @@
 
   [data-slot="code-block"] [data-slot="copy-button"] {
     position: absolute;
-    z-index: 1;
+    z-index: 2;
     top: 9px;
     right: 9px;
   }
@@ -257,7 +255,6 @@
     overflow-x: auto;
     font-size: 0.84rem;
     line-height: 1.55;
-    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="prose"] pre code {

@@ -170,9 +170,10 @@ const space = [4, 8, 12, 16, 24, 32, 48, 64];
 
   <h3 class="pixel found__h" id="found-elevation">Elevation</h3>
   <p class="found__note">
-    No soft gray drop-shadow. Stack by tone: void → obsidian → charcoal → steel. Raised chrome uses
-    a hard 2px offset (<code>--offset-frame</code>) that follows the pixel corner. Glow is sakura
-    light (<code>--glow-accent</code>), not shade.
+    No soft gray drop-shadow. Stack by tone: void → obsidian → charcoal → steel. Chrome is the 2px
+    <code>--btn-line</code> border and L-cut, not a <code>filter: drop-shadow</code> on the text.
+    That filter on a translucent fill reprints every glyph 2px off. Opaque filled buttons may still
+    use <code>--offset-frame</code>. Glow is sakura light (<code>--glow-accent</code>), not shade.
   </p>
   <p class="found__note">
     z-index: header 50, rail 60, drawer 70–71, tooltip 80.

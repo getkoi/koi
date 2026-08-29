@@ -134,8 +134,7 @@
   }
 
   [data-slot="button"][data-variant="ghost"],
-  [data-slot="icon-button"][data-variant="ghost"],
-  [data-slot="copy-button"] {
+  [data-slot="icon-button"][data-variant="ghost"] {
     --btn-bg: transparent;
     filter: none;
     border-color: var(--btn-line);
@@ -143,12 +142,35 @@
   }
 
   [data-slot="button"][data-variant="ghost"]:hover,
-  [data-slot="icon-button"][data-variant="ghost"]:hover,
+  [data-slot="icon-button"][data-variant="ghost"]:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /*
+    Copy is a sealed plate, never ghost/transparent. A see-through control
+    reprints the diagram or code underneath the label.
+  */
+  [data-slot="copy-button"] {
+    --btn-bg: var(--charcoal);
+    --btn-fg: var(--fog);
+    filter: none;
+    color: var(--fog);
+    background: var(--charcoal);
+  }
+
   [data-slot="copy-button"]:hover,
   [data-slot="copy-button"]:focus-visible {
     border-color: var(--accent);
     color: var(--accent);
-    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--steel) 40%, var(--charcoal));
+  }
+
+  [data-slot="copy-button"][data-copied="true"] {
+    color: var(--jade);
+    border-color: var(--jade);
+    background: color-mix(in srgb, var(--jade) 18%, var(--charcoal));
   }
 
   [data-slot="button"][data-variant="outline"],

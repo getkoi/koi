@@ -7,7 +7,6 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     color: var(--bone);
-    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="drawer-trigger"] {
@@ -154,7 +153,6 @@
     overflow: auto;
     background: var(--obsidian);
     padding: 6px;
-    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="combobox-item"] {

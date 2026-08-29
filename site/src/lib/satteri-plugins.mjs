@@ -107,7 +107,12 @@ export function docsCodeFramesPlugin() {
         const classes = Array.isArray(codeChild.properties?.className)
           ? codeChild.properties.className
           : [];
-        if (classes.includes("language-mermaid")) return;
+        const preClasses = Array.isArray(node.properties?.className)
+          ? node.properties.className
+          : typeof node.properties?.className === "string"
+            ? node.properties.className.split(/\s+/)
+            : [];
+        if (classes.includes("language-mermaid") || preClasses.includes("mermaid")) return;
 
         const copyButton = {
           type: "element",
@@ -117,7 +122,6 @@ export function docsCodeFramesPlugin() {
             className: ["copy"],
             "data-slot": "copy-button",
             "data-size": "sm",
-            "data-variant": "ghost",
             "data-surface": "frame",
             "aria-label": "Copy code snippet",
           },
