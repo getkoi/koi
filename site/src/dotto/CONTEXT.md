@@ -29,7 +29,7 @@ The chrome shape of a Button: frame or notch.
 _Avoid_: look, style, pixel, linear
 
 **frame**:
-The default Button surface: single-step pixel corner, 1px chrome line, hard offset.
+The default Button surface: single-step pixel corner, 2px `--btn-line`, hard offset.
 _Avoid_: linear, flat, outlined (when meaning this shape)
 
 **notch**:

@@ -2,8 +2,6 @@
   [data-slot="panel"],
   .panel {
     background: var(--obsidian);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
   }
 
   [data-slot="badge"],
@@ -14,105 +12,93 @@
     font-size: 0.72rem;
     letter-spacing: 0.02em;
     padding: 4px 10px;
-    border-radius: var(--radius-frame);
     white-space: nowrap;
     background: var(--charcoal);
     color: var(--bone);
-    border: 1px solid var(--btn-line);
   }
 
   [data-slot="badge"][data-status="accent"],
   .badge[data-k="accent"] {
     background: var(--accent-soft);
     color: var(--accent);
-    border-color: transparent;
   }
 
   [data-slot="badge"][data-status="jade"],
   .badge[data-k="jade"] {
     background: var(--jade-soft);
     color: var(--jade);
-    border-color: transparent;
   }
 
   [data-slot="badge"][data-status="amber"],
   .badge[data-k="amber"] {
     background: var(--amber-soft);
     color: var(--amber);
-    border-color: transparent;
   }
 
   [data-slot="badge"][data-status="blood"],
   .badge[data-k="blood"] {
     background: var(--blood-soft);
     color: var(--blood);
-    border-color: transparent;
   }
 
   [data-slot="badge"][data-status="plan"] {
     background: color-mix(in srgb, var(--plan) 16%, transparent);
     color: var(--plan);
-    border-color: transparent;
   }
 
   [data-slot="badge"][data-status="tool"] {
     background: color-mix(in srgb, var(--tool) 16%, transparent);
     color: var(--tool);
-    border-color: transparent;
   }
 
   [data-slot="badge"][data-status="file"] {
     background: color-mix(in srgb, var(--file) 16%, transparent);
     color: var(--file);
-    border-color: transparent;
   }
 
   [data-slot="badge"][data-status="judge"] {
     background: color-mix(in srgb, var(--judge) 16%, transparent);
     color: var(--judge);
-    border-color: transparent;
   }
 
   [data-slot="alert"] {
     margin: 0 0 1.3em;
     padding: 16px 20px;
     background: var(--accent-soft);
-    border: 1px solid var(--accent-line);
-    border-radius: var(--radius-frame);
-    box-shadow: var(--offset-frame);
     color: var(--fog);
+    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="alert"][data-status="jade"] {
     background: var(--jade-soft);
-    border-color: color-mix(in srgb, var(--jade) 40%, transparent);
   }
 
   [data-slot="alert"][data-status="amber"] {
     background: var(--amber-soft);
-    border-color: color-mix(in srgb, var(--amber) 40%, transparent);
   }
 
   [data-slot="alert"][data-status="blood"] {
     background: var(--blood-soft);
-    border-color: color-mix(in srgb, var(--blood) 40%, transparent);
   }
 
   [data-slot="code-block"] {
     position: relative;
     margin: 0 0 1.4em;
+    background: color-mix(in srgb, var(--void) 55%, var(--obsidian));
+    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="code-block"] pre {
     margin: 0;
     padding: 44px 20px 18px;
-    background: color-mix(in srgb, var(--void) 55%, var(--obsidian));
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius-frame);
     overflow-x: auto;
     font-size: 0.84rem;
     line-height: 1.55;
-    box-shadow: var(--offset-frame);
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    clip-path: none;
+    filter: none;
   }
 
   [data-slot="code-block"] [data-slot="copy-button"] {
@@ -268,12 +254,10 @@
     margin: 0 0 1.4em;
     padding: 18px 20px;
     background: color-mix(in srgb, var(--void) 55%, var(--obsidian));
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius-frame);
     overflow-x: auto;
     font-size: 0.84rem;
     line-height: 1.55;
-    box-shadow: var(--offset-frame);
+    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="prose"] pre code {

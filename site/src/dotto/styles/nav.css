@@ -40,8 +40,7 @@
     align-items: center;
     gap: 8px;
     padding: 6px 8px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-frame);
+    border: 2px solid transparent;
     font-family: var(--font-mono);
     font-size: 0.84rem;
     color: var(--fog);
@@ -55,10 +54,10 @@
   }
 
   [data-slot="nav-link"][aria-current="page"] {
-    border-color: var(--accent-line);
+    border-color: var(--btn-line);
     background: var(--accent-soft);
     color: var(--accent);
-    box-shadow: var(--offset-frame);
+    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="toc"] {
@@ -149,14 +148,12 @@
     flex-direction: column;
     gap: 4px;
     padding: 14px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-frame);
     color: var(--fog);
     text-decoration: none;
   }
 
   [data-slot="prev-next-link"]:hover {
-    border-color: var(--accent-line);
+    border-color: var(--accent);
   }
 
   [data-slot="prev-next-kicker"] {

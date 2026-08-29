@@ -201,6 +201,26 @@ const MENU_16: Pixel[] = [
   { x: 3, y: 10, w: 10, h: 2, fill: FOG },
 ];
 
+const CHECK_12: Pixel[] = [
+  { x: 1, y: 6, w: 2, h: 2, fill: "currentColor" },
+  { x: 3, y: 8, w: 2, h: 2, fill: "currentColor" },
+  { x: 5, y: 6, w: 2, h: 2, fill: "currentColor" },
+  { x: 7, y: 4, w: 2, h: 2, fill: "currentColor" },
+  { x: 9, y: 2, w: 2, h: 2, fill: "currentColor" },
+];
+
+const CLOSE_12: Pixel[] = [
+  { x: 2, y: 2, w: 2, h: 2, fill: "currentColor" },
+  { x: 4, y: 4, w: 2, h: 2, fill: "currentColor" },
+  { x: 6, y: 6, w: 2, h: 2, fill: "currentColor" },
+  { x: 8, y: 8, w: 2, h: 2, fill: "currentColor" },
+  { x: 10, y: 10, w: 2, h: 2, fill: "currentColor" },
+  { x: 10, y: 2, w: 2, h: 2, fill: "currentColor" },
+  { x: 8, y: 4, w: 2, h: 2, fill: "currentColor" },
+  { x: 4, y: 8, w: 2, h: 2, fill: "currentColor" },
+  { x: 2, y: 10, w: 2, h: 2, fill: "currentColor" },
+];
+
 type IconProps = { className?: string; title?: string };
 
 export function BookMark({ className, title }: IconProps & { size?: number }) {
@@ -249,6 +269,14 @@ export function ChevronRightIcon({ className, title }: IconProps) {
 
 export function MenuIcon({ className, title }: IconProps) {
   return <PixelSvg size={16} pixels={MENU_16} className={className} title={title} />;
+}
+
+export function CheckIcon({ className, title }: IconProps) {
+  return <PixelSvg size={12} pixels={CHECK_12} className={className} title={title} />;
+}
+
+export function CloseIcon({ className, title }: IconProps) {
+  return <PixelSvg size={12} pixels={CLOSE_12} className={className} title={title} />;
 }
 
 export const BOOK_SVG_INNER = BOOK_24.map(

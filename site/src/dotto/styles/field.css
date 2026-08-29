@@ -18,8 +18,6 @@
     width: 100%;
     min-height: 44px;
     padding: 8px 12px;
-    border: 1px solid var(--btn-line);
-    border-radius: var(--radius-frame);
     background: color-mix(in srgb, var(--charcoal) 55%, transparent);
     color: var(--bone);
     font-family: var(--font-mono);
@@ -34,7 +32,7 @@
 
   [data-slot="input"]:focus-visible,
   [data-slot="combobox-input"]:focus-visible {
-    border-color: var(--accent-line);
+    border-color: var(--accent);
   }
 
   [data-slot="field-description"] {
@@ -55,10 +53,8 @@
     font-size: 0.72rem;
     line-height: 1;
     padding: 3px 6px;
-    border: 1px solid var(--btn-line);
-    border-radius: var(--radius-frame);
     background: var(--charcoal);
     color: var(--fog);
-    box-shadow: var(--offset-frame);
+    filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 }

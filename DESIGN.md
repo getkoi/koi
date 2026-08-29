@@ -338,7 +338,7 @@ Surfaces separate by tone and a 1px `steel` border. Glow is light (accent), not 
 
 **Base unit: 4px.** Scale: `4 / 8 / 12 / 16 / 24 / 32 / 48 / 64`.
 
-**Radius:** `0 | 2 | 4 | 8 | 12`. **2px** is the pixel-chrome default for chips, code frames, and other non-button chrome. Buttons use a **4px** single-step clip (`--notch`; 2px on `sm`) instead of radius — one L-cut per corner, not a staircase cartridge. 4 / 8 / 12 stay available for larger stage chrome. Do not use radius on pixel sprites.
+**Radius:** `0 | 2 | 4 | 8 | 12`. Interactive chrome (buttons, chips, fields, badges, panels) uses a **4px** single-step clip (`--notch`; 2px on `sm`) and a 2px `--btn-line` — one L-cut per corner, not a staircase cartridge. 8 / 12 stay available for the stage shell. Do not use radius on pixel sprites.
 Sprites stay on an integer pixel grid and scale by integer factors with `image-rendering: pixelate`.
 
 ## 7. Motion

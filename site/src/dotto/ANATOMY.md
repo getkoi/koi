@@ -25,7 +25,7 @@ Links that look like buttons: `<a data-slot="button" …>` — do not wrap `<a>`
 | Link | `link` |
 | Field | `field`, `field-label`, `field-description`, `field-error` |
 | Input | `input` |
-| Checkbox | `checkbox` (native, chips) · `checkbox-control` (Base UI) · `checkbox-indicator` |
+| Checkbox | `checkbox` (native, chips) · `checkbox-control` (Base UI) · `checkbox-indicator` (pixel check) |
 | Chip | `chip`, `chip-label` |
 | Combobox | `combobox`, `combobox-label`, `combobox-input`, `combobox-positioner`, `combobox-popup`, `combobox-list`, `combobox-item`, `combobox-empty`, `combobox-status` |
 | Tooltip | `tooltip-trigger`, `tooltip-positioner`, `tooltip-popup` |
@@ -49,7 +49,7 @@ Links that look like buttons: `<a data-slot="button" …>` — do not wrap `<a>`
 ## A11y
 
 - Body: bone or fog on void/obsidian. Fog on charcoal fails AA on asa — mermaid labels and default badges use bone.
-- Interactive chrome uses `--btn-line` (3:1 vs void and charcoal; on hiru it is bone). Hairline `--line` / `--line-2` stay atmospheric.
+- Interactive chrome (buttons, chips, fields, badges, panels, code frames) shares the same 2px `--btn-line` and single-step pixel corner. Hairline `--line` / `--line-2` stay atmospheric.
 - Links as buttons (`<a data-slot="button">`) keep `--btn-fg`; `a { color: inherit }` lives in `@layer base` so it cannot override slot color on landings.
 - Accent hover uses `--accent-btn-hover` (darker than `--accent-core` on hiru) so accent-btn-fg stays AA.
 - Destructive fill is blood mixed toward black so white label hits 4.5:1 on dark hours.

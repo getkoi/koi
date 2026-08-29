@@ -20,22 +20,7 @@
     line-height: 1;
     color: var(--btn-fg);
     background: var(--btn-bg);
-    border: 2px solid var(--btn-line);
-    border-radius: 0;
-    clip-path: polygon(
-      0 var(--notch),
-      var(--notch) var(--notch),
-      var(--notch) 0,
-      calc(100% - var(--notch)) 0,
-      calc(100% - var(--notch)) var(--notch),
-      100% var(--notch),
-      100% calc(100% - var(--notch)),
-      calc(100% - var(--notch)) calc(100% - var(--notch)),
-      calc(100% - var(--notch)) 100%,
-      var(--notch) 100%,
-      var(--notch) calc(100% - var(--notch)),
-      0 calc(100% - var(--notch))
-    );
+    border-color: var(--btn-line);
     cursor: pointer;
     text-decoration: none;
     white-space: nowrap;
@@ -80,18 +65,15 @@
     min-height: 36px;
   }
 
-  [data-slot="button"]:not([data-surface="notch"]),
-  [data-slot="icon-button"]:not([data-surface="notch"]),
-  [data-slot="copy-button"]:not([data-surface="notch"]),
-  [data-slot="button"][data-surface="notch"]:not([data-variant="ghost"]):not([data-variant="outline"]) {
+  [data-slot="button"]:not([data-variant="ghost"]):not([data-variant="outline"]):not([data-disabled]),
+  [data-slot="icon-button"]:not([data-variant="ghost"]):not([data-variant="outline"]):not([data-disabled]) {
     filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
   [data-slot="button"]:not([data-surface="notch"]):hover,
   [data-slot="icon-button"]:not([data-surface="notch"]):hover,
-  [data-slot="copy-button"]:not([data-surface="notch"]):hover {
+  [data-slot="copy-button"]:hover {
     border-color: var(--accent);
-    color: var(--bone);
   }
 
   [data-slot="button"][data-surface="notch"]::before {
@@ -142,15 +124,12 @@
     --btn-fg: var(--accent-btn-fg);
     --button-dither: var(--accent-btn-fg);
     --button-dither-opacity: 0.2;
-    border-color: var(--accent-btn-fg);
     font-weight: 700;
-    box-shadow: none;
   }
 
   [data-slot="button"][data-variant="accent"]:hover,
   [data-slot="icon-button"][data-variant="accent"]:hover {
     background: var(--accent-btn-hover);
-    border-color: var(--accent-btn-fg);
     color: var(--accent-btn-fg);
   }
 
@@ -159,7 +138,6 @@
   [data-slot="copy-button"] {
     --btn-bg: transparent;
     filter: none;
-    box-shadow: none;
     border-color: var(--btn-line);
     color: var(--fog);
   }
@@ -177,7 +155,6 @@
   [data-slot="icon-button"][data-variant="outline"] {
     --btn-bg: transparent;
     filter: none;
-    box-shadow: none;
     border-color: var(--btn-line);
     color: var(--bone);
   }
@@ -192,7 +169,6 @@
   [data-slot="icon-button"][data-variant="destructive"] {
     --btn-bg: color-mix(in srgb, var(--blood) 75%, #000);
     --btn-fg: #fff;
-    border-color: color-mix(in srgb, #fff 45%, var(--btn-bg));
   }
 
   [data-slot="button"][data-disabled],
@@ -207,7 +183,6 @@
     color: var(--ash);
     border-color: var(--btn-line);
     background: var(--charcoal);
-    box-shadow: none;
     filter: none;
     transform: none;
   }

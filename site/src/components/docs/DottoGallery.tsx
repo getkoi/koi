@@ -8,6 +8,7 @@ import { Field, Input } from "../../dotto/react/field";
 import { ScrollArea } from "../../dotto/react/scroll-area";
 import { Separator } from "../../dotto/react/separator";
 import { Tooltip } from "../../dotto/react/tooltip";
+import { CloseIcon } from "../../icons/docs/pixels";
 
 const sample = [
   { label: "Start here", value: "start" },
@@ -39,7 +40,9 @@ export default function DottoGallery() {
           <Button surface="frame" disabled>
             Disabled
           </Button>
-          <IconButton aria-label="Close">×</IconButton>
+          <IconButton aria-label="Close">
+            <CloseIcon />
+          </IconButton>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button surface="notch">Notch</Button>
@@ -53,7 +56,7 @@ export default function DottoGallery() {
             Notch outline
           </Button>
           <Button surface="notch" variant="destructive">
-            Notch halt
+            Destructive
           </Button>
         </div>
       </section>
@@ -71,11 +74,7 @@ export default function DottoGallery() {
         <h2 className="pixel m-0 text-xl text-bone">Checkbox</h2>
         <label className="flex items-center gap-2 text-fog">
           <Checkbox.Root checked={chip} onCheckedChange={setChip}>
-            <Checkbox.Indicator>
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor">
-                <path d="m2.5 8.5 4 4 7-9" />
-              </svg>
-            </Checkbox.Indicator>
+            <Checkbox.Indicator />
           </Checkbox.Root>
           Enable gate
         </label>

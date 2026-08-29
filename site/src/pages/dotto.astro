@@ -2,6 +2,7 @@
 export const prerender = true;
 
 import Shell from "../layouts/Shell.astro";
+import DottoFoundations from "../components/docs/DottoFoundations.astro";
 import DottoGallery from "../components/docs/DottoGallery";
 ---
 
@@ -19,6 +20,8 @@ import DottoGallery from "../components/docs/DottoGallery";
       koi is the product. This page is the kit: four hours, open-box slots, Base UI behavior.
       Cycle the hour in the rail. Not linked from the product chrome.
     </p>
+
+    <DottoFoundations />
 
     <DottoGallery client:load />
 

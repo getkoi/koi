@@ -22,8 +22,6 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     letter-spacing: 0.04em;
-    border: 1px solid var(--btn-line);
-    border-radius: var(--radius-frame);
     background: var(--charcoal);
     color: var(--bone);
   }
@@ -49,16 +47,26 @@
   [data-slot="checkbox-control"] {
     box-sizing: border-box;
     display: inline-flex;
-    width: 1.1rem;
-    height: 1.1rem;
+    width: 20px;
+    height: 20px;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--btn-line);
-    border-radius: var(--radius-frame);
     background: var(--obsidian);
     color: var(--accent-btn-fg);
     padding: 0;
     cursor: pointer;
+  }
+
+  [data-slot="checkbox-indicator"] {
+    display: flex;
+    width: 12px;
+    height: 12px;
+  }
+
+  [data-slot="checkbox-indicator"] svg {
+    display: block;
+    width: 12px;
+    height: 12px;
   }
 
   [data-slot="checkbox-control"][data-checked] {
