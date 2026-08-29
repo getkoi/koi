@@ -100,7 +100,7 @@ yokai [OPTIONS]
 | `--headless` | — | Plain-text stream (also when stdout is not a TTY) |
 | `--max-cost <usd>` | — | Run-wide ceiling; unbounded when omitted |
 | `--max-tokens <n>` | — | Fallback ceiling when cost unavailable |
-| `--theme <hour>` | env `YOKAI_THEME` | `yoru` \| `yoi` \| `asa` \| `hiru`; TUI auto-detect if unset |
+| `--theme <hour>` | env `YOKAI_THEME` | `yoru` \| `yoi` \| `asa` \| `hiru` \| `terminal`; TUI auto-detect if unset |
 | `--host` | — | Force local supervisor despite `sandbox.enabled` |
 
 Exit codes: `0` success; `2` halt (headless); preflight failure via `anyhow` (non-zero).
@@ -113,7 +113,7 @@ When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor 
 | Key | Action |
 |-----|--------|
 | `w` | Cycle cockpit → sessions → deliverable |
-| `t` | Cycle theme hour |
+| `t` | Cycle theme |
 | `x` | Abort in-flight phase |
 | `q` / `Esc` | Open quit confirmation; `y` confirms and kills the in-flight agent, `n` cancels. In Deliverable patch focus, `Esc` returns to the tree |
 
@@ -121,7 +121,7 @@ When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor 
 
 | Variable | Used by | Purpose |
 |----------|---------|---------|
-| `YOKAI_THEME` | `yokai --theme` | Cockpit hour: `yoru`, `yoi`, `asa`, `hiru` |
+| `YOKAI_THEME` | `yokai --theme` | Cockpit theme: `yoru`, `yoi`, `asa`, `hiru`, `terminal` |
 | `YOKAI_SANDBOX_INNER` | yokai sandbox | Set to `1` or `true` on in-VM supervisor — prevents re-launch |
 | `KOI_DATA_DIR` | yokai sandbox launcher | Override `~/.local/share/koi` (Linux harness ELFs) |
 | `ANTHROPIC_API_KEY` | claude auth hint | Optional; `doctor` warns when unset (connector may still use `claude auth login`) |

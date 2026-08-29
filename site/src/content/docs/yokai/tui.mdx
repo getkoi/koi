@@ -49,11 +49,13 @@ Header `Σ` and ledger remain authoritative for cost.
 
 ## Themes (`t` / Theme chip)
 
-Four pastel **hours** (ADR-0023): **yoru** (night) → **yoi** → **asa** → **hiru** (day).
+Four pastel **hours** (ADR-0023): **yoru** (night) → **yoi** → **asa** → **hiru** (day), then
+**terminal** (ADR-0042). `terminal` is not an hour: it uses the emulator's default fg/bg and the
+16 ANSI colors. The Kitsune drawing keeps its branded RGB.
 
-The initial hour comes from `--theme` or `YOKAI_THEME`. Otherwise yokai detects the terminal's
-light/dark mode: dark uses yoru, light uses hiru. If detection fails, it falls back to yoru. Press
-`t` or click the Theme chip to cross-fade the whole frame.
+The initial theme comes from `--theme` or `YOKAI_THEME`. Otherwise yokai detects the terminal's
+light/dark mode: dark uses yoru, light uses hiru. Detection never picks `terminal`. If detection
+fails, it falls back to yoru. Press `t` or click the Theme chip to snap to the next entry.
 
 ## Controls
 
@@ -69,7 +71,7 @@ flag.
 |-----|--------|
 | any key (splash) | skip intro to cockpit |
 | `w` | cycle view (Cockpit / Sessions / Deliverable) |
-| `t` | cycle theme hour |
+| `t` | cycle theme |
 | `x` | abort the in-flight phase while **Live**: kills the agent and parks the run (**STOPPED**) |
 | `r` | resume a **STOPPED** run (same on-disk worklog pickup; no confirm) |
 | `q` / `Esc` | quit confirm (then `y` confirm, `n` cancel) |

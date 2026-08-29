@@ -72,6 +72,7 @@ pub fn void_for(hour: ThemeHour) -> Color {
         ThemeHour::Yoi => YOI_VOID,
         ThemeHour::Asa => ASA_VOID,
         ThemeHour::Hiru => HIRU_VOID,
+        ThemeHour::Terminal => Color::Reset,
     }
 }
 
@@ -82,6 +83,7 @@ pub fn accent_gradient(hour: ThemeHour) -> ((u8, u8, u8), (u8, u8, u8)) {
         ThemeHour::Yoi => (YOI_ACCENT, YOI_ACCENT_CORE),
         ThemeHour::Asa => (ASA_ACCENT, ASA_ACCENT_CORE),
         ThemeHour::Hiru => (HIRU_ACCENT, HIRU_ACCENT_CORE),
+        ThemeHour::Terminal => (ACCENT, ACCENT_CORE),
     }
 }
 
@@ -91,6 +93,7 @@ fn eye_for(hour: ThemeHour) -> Color {
         ThemeHour::Yoi => YOI_EYE,
         ThemeHour::Asa => ASA_EYE,
         ThemeHour::Hiru => HIRU_EYE,
+        ThemeHour::Terminal => ACCENT_EYE,
     }
 }
 
