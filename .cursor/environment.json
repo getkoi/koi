@@ -1,0 +1,10 @@
+{
+  "name": "koi",
+  "install": "./.cursor/install.sh",
+  "terminals": [
+    {
+      "name": "site-dev",
+      "command": "export PATH=\"$HOME/.deno/bin:$PATH\" && cd site && deno task dev --host 127.0.0.1 --port 4321"
+    }
+  ]
+}
