@@ -26,7 +26,8 @@ below); from then on every "do the next task" runs `next`. After every phase is 
 3. **Write the phase plan.** If status is `[building]` or `[sealing]`, or exactly one matching
    `.koi/run/phases/phase-NN-*.md` already exists for this phase, **reuse it** — do not rewrite
    (`iterate` writes these; the driver skips Plan when they exist). Otherwise set `[planning]` and
-   create it from the phase-plan template. Fill the **Explicitly out** list — it is what
+   create it from the phase-plan template. NN is the heading number, zero-padded: `P0` →
+   `phase-00-<slug>.md`, not `phase-01`. Fill the **Explicitly out** list — it is what
    prevents scope creep. **Approach** is a numbered recipe. If the phase ships UI and `DESIGN.md` exists,
    cite it under constraints. Never write under repo-root `phases/`. The plan's `Status:` line points at
    the BACKLOG heading; do not mirror tags there.

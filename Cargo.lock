@@ -2421,6 +2421,7 @@ dependencies = [
  "agent-client-protocol",
  "anyhow",
  "async-trait",
+ "serde",
  "serde_json",
  "tokio",
 ]

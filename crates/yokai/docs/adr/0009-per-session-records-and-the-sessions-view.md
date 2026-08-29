@@ -2,13 +2,16 @@
 
 Status: accepted — builds on [0008](0008-attributed-tui-stream-and-effects.md) (the `[w]` sessions view) and
 [0004](0004-autonomous-by-default.md) (the read-only cockpit); adds the glossary term **Session** to
-[`CONTEXT.md`](../../CONTEXT.md).
+[`CONTEXT.md`](../../CONTEXT.md). Amended by [0041](0041-tui-resume-after-abort.md): never resume
+**completed** turns; an interrupted mid-turn may reattach via `session/resume` / `session/load`.
 
 ## Decision
 
-Each agent turn opens **its own ACP session** — the connector always calls `session/new` and never resumes —
-so a phase fans out into many sessions: Plan + every Build iteration (a **coder** turn *and* an advisory
-**judge** turn) + Seal, i.e. up to `2·max_iters + 2` sessions.
+Each **completed** agent turn is **its own ACP session** — the connector calls `session/new` for a
+finished conversation and does not resume it — so a phase fans out into many sessions: Plan + every
+Build iteration (a **coder** turn *and* an advisory **judge** turn) + Seal, i.e. up to
+`2·max_iters + 2` sessions. An **interrupted** turn may reattach the in-flight session
+([0041](0041-tui-resume-after-abort.md)); that is not a resume of a completed record.
 
 The run ledger rolls a whole phase into **one** `RunRecord` (keeping only Seal's `session_id`, the rest
 summed). The `[w]` sessions view draws **one row per phase** unless enriched — which hides the per-turn
@@ -33,10 +36,11 @@ cockpit stays **read-only** (0004 upheld); this only enriches what the view reco
   cost) are Build iterations; rolling them into one phase line erases the per-turn shape a watcher reasons
   about — which iteration ran the window hot, what the judge spent on its own model. "Show every session
   spawned" is the whole point of the view.
-- **Per-session bars are honest; the phase rollup's bar was not.** Each turn is a *fresh* ACP session, so its
-  context window resets to zero and its `used`/`size` pair coherently. The old phase row paired *summed*
-  tokens (across sessions) with *one* session's window — a meaningless ratio. Recording per session makes
-  every bar a true occupancy.
+- **Per-session bars are honest; the phase rollup's bar was not.** Each **completed** turn is a *fresh*
+  ACP session, so its context window resets to zero and its `used`/`size` pair coherently. The old phase
+  row paired *summed* tokens (across sessions) with *one* session's window — a meaningless ratio.
+  Recording per session makes every bar a true occupancy. (An interrupted turn may reattach; that
+  occupancy continues until the turn finishes — 0041.)
 - **A separate log keeps the ledger contract intact, and per-turn append is durable.** The run ledger stays
   one line per phase (its audit role is unchanged, 0008); the session log is a new sibling, not a rewrite.
   Appending the moment a turn ends means a phase that aborts or crashes mid-run still leaves its completed

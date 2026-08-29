@@ -97,6 +97,26 @@ pub struct TurnRequest {
     pub timeout: Option<Duration>,
     pub prompt: String,
     pub permission: PermissionMode,
+    /// Working-folder path for the in-flight ACP session handle (ADR-0041).
+    /// The connector writes the id as soon as the session exists and clears it
+    /// only when this turn finishes without error.
+    pub live_session_path: Option<PathBuf>,
+    /// Session to reattach (`session/resume`, else `session/load`). `None` ⇒
+    /// `session/new`. The caller reads this from [`live_session`] when the stored
+    /// agent matches this turn.
+    pub resume_session_id: Option<String>,
+}
+
+impl TurnRequest {
+    /// Fill [`Self::live_session_path`] / [`Self::resume_session_id`] from `path`
+    /// when the stored agent matches this turn.
+    pub fn bind_live_session(mut self, path: Option<&std::path::Path>) -> Self {
+        if let Some(p) = path {
+            self.resume_session_id = live_session::resume_id_for_agent(p, &self.agent);
+            self.live_session_path = Some(p.to_path_buf());
+        }
+        self
+    }
 }
 
 /// What a connector reports after a turn — for the caller's ledger/UI only.
@@ -175,8 +195,72 @@ pub trait AgentConnector: Send + Sync {
     ) -> Result<TurnSummary>;
 }
 
+pub mod live_session;
 pub mod native_acp;
 pub mod preflight;
 pub mod progress;
 pub use native_acp::{list_models, list_session_options, NativeAcpConnector};
 pub use progress::{progress_channel, ProgressEmitter, PENDING_TEXT_CAP, PROGRESS_CHANNEL_CAP};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn tmp(name: &str) -> PathBuf {
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("koi-turn-live-{name}-{n}.json"))
+    }
+
+    fn req(agent: &str) -> TurnRequest {
+        TurnRequest {
+            repo: PathBuf::from("."),
+            agent: agent.into(),
+            model: None,
+            effort: None,
+            session_options: BTreeMap::new(),
+            timeout: None,
+            prompt: String::new(),
+            permission: PermissionMode::ApproveAll,
+            live_session_path: None,
+            resume_session_id: None,
+        }
+    }
+
+    #[test]
+    fn bind_live_session_reads_matching_agent() {
+        let path = tmp("match");
+        live_session::write_atomic(
+            &path,
+            &live_session::LiveSession {
+                session_id: "s1".into(),
+                agent: "claude".into(),
+            },
+        )
+        .unwrap();
+        let t = req("claude").bind_live_session(Some(&path));
+        assert_eq!(t.resume_session_id.as_deref(), Some("s1"));
+        assert_eq!(t.live_session_path.as_deref(), Some(path.as_path()));
+        live_session::clear(&path);
+    }
+
+    #[test]
+    fn bind_live_session_ignores_wrong_agent() {
+        let path = tmp("mismatch");
+        live_session::write_atomic(
+            &path,
+            &live_session::LiveSession {
+                session_id: "s1".into(),
+                agent: "claude".into(),
+            },
+        )
+        .unwrap();
+        let t = req("cursor").bind_live_session(Some(&path));
+        assert!(t.resume_session_id.is_none());
+        assert_eq!(t.live_session_path.as_deref(), Some(path.as_path()));
+        assert!(!path.is_file(), "stale handle must be cleared");
+    }
+}

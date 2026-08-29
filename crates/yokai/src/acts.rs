@@ -119,7 +119,7 @@ pub(crate) async fn run(
             let _ = tx
                 .send(SupervisorEvent::ActStarted { act: Act::Plan })
                 .await;
-            let summary = plan(cfg, connector, tx).await?;
+            let summary = plan(cfg, connector, phase, tx).await?;
             sessions::record(
                 &cfg.sessions_path(),
                 tx,
@@ -148,8 +148,10 @@ pub(crate) async fn run(
                     }
                     None => {
                         anyhow::bail!(
-                            "Plan act failed for {} and wrote no phases/phase-NN-*.md — cannot build",
-                            phase.id
+                            "Plan act failed for {} and wrote no phases/{} — cannot build{}",
+                            phase.id,
+                            phase_plan_pattern(&phase.id).unwrap_or_else(|| "phase-NN-*.md".into()),
+                            stray_phase_plans_hint(cfg)
                         );
                     }
                 }
@@ -364,10 +366,18 @@ async fn build_and_seal(
 async fn plan(
     cfg: &RunConfig,
     connector: &dyn AgentConnector,
+    phase: &Phase,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.method_path());
-    let prompt = crate::build::plan(&hww.display().to_string(), cfg.allow_gated);
+    let file = phase_plan_pattern(&phase.id)
+        .with_context(|| format!("phase id `{}` has no numeric part", phase.id))?;
+    let prompt = crate::build::plan(
+        &hww.display().to_string(),
+        cfg.allow_gated,
+        &phase.id,
+        &file,
+    );
     agent_turn(connector, cfg, RoleKind::Plan, prompt, tx).await
 }
 
@@ -450,6 +460,7 @@ async fn build(
             max_iters: acfg.max_iters,
         },
         fresh_thread,
+        live_session_path: Some(cfg.live_session_path()),
     };
 
     // Forward Build loop events to the supervisor's stream. Each loop concept
@@ -549,7 +560,10 @@ async fn agent_turn(
         timeout: cfg.agent_timeout,
         prompt,
         permission: PermissionMode::ApproveAll,
-    };
+        live_session_path: None,
+        resume_session_id: None,
+    }
+    .bind_live_session(Some(&cfg.live_session_path()));
     let summary = connector.run_turn(req, ptx).await?;
     let _ = fwd.await;
     Ok(summary)
@@ -605,10 +619,48 @@ fn locate_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<PathBuf> {
     match existing_phase_plan(cfg, phase)? {
         Some(path) => Ok(path),
         None => anyhow::bail!(
-            "Plan act wrote no phases/phase-{num:02}-*.md for {} — cannot build",
-            phase.id
+            "Plan act wrote no phases/phase-{num:02}-*.md for {} — cannot build{}",
+            phase.id,
+            stray_phase_plans_hint(cfg)
         ),
     }
+}
+
+/// Prompt pattern for this phase's plan file: `P0` → `phase-00-<slug>.md`.
+fn phase_plan_pattern(id: &str) -> Option<String> {
+    let num = phase_number(id)?;
+    Some(format!("phase-{num:02}-<slug>.md"))
+}
+
+/// Other `phase-*.md` names already in `phases/` — for halt copy when the
+/// expected glob is empty (e.g. the agent wrote `phase-01` for P0).
+fn stray_phase_plans_hint(cfg: &RunConfig) -> String {
+    let names = list_phase_plan_filenames(cfg);
+    if names.is_empty() {
+        return String::new();
+    }
+    format!(" (found {})", names.join(", "))
+}
+
+fn list_phase_plan_filenames(cfg: &RunConfig) -> Vec<String> {
+    let dir = cfg.working_folder.join("phases");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name();
+            let name = name.to_str()?;
+            if name.starts_with("phase-") && name.ends_with(".md") {
+                Some(name.to_string())
+            } else {
+                None
+            }
+        })
+        .collect();
+    names.sort();
+    names
 }
 
 /// Numeric part of a backlog phase id: `P0` → 0, `P12` → 12.
@@ -822,6 +874,33 @@ mod tests {
         // The glob matches P0 against phase-00-*.md and P7 against phase-7-*.md.
         assert_eq!(phase_number("P0"), phase_plan_number("phase-00-setup.md"));
         assert_eq!(phase_number("P7"), phase_plan_number("phase-7-repl.md"));
+    }
+
+    #[test]
+    fn phase_plan_pattern_zero_pads() {
+        assert_eq!(
+            phase_plan_pattern("P0").as_deref(),
+            Some("phase-00-<slug>.md")
+        );
+        assert_eq!(
+            phase_plan_pattern("P12").as_deref(),
+            Some("phase-12-<slug>.md")
+        );
+    }
+
+    #[test]
+    fn locate_phase_plan_lists_stray_files_when_p0_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let wf = dir.path().join(".koi");
+        std::fs::create_dir_all(wf.join("phases")).unwrap();
+        std::fs::write(wf.join("phases/phase-01-foo.md"), "# wrong number\n").unwrap();
+        let cfg = cfg_with_wf(dir.path(), wf);
+        let err = locate_phase_plan(&cfg, &phase_p0())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("P0"), "{err}");
+        assert!(err.contains("phase-00"), "{err}");
+        assert!(err.contains("phase-01-foo.md"), "{err}");
     }
 
     #[test]

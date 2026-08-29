@@ -5,8 +5,8 @@
 //! (phase `[done]` + new commit + gate green + a clean tree). The run is autonomous: `run` (headless)
 //! and `drive` (the TUI) both loop it until a halt condition. Whether to stop
 //! after one phase (`--once`) and whether to proceed through `[gated]` phases
-//! (`allow_gated` / `--guarded`) come from the config; the only live controls are the abort
-//! and quit escape hatches.
+//! (`allow_gated` / `--guarded`) come from the config; the live controls are the
+//! abort, resume, and quit escape hatches.
 //!
 //! The supervisor carries NO knowledge of what the code should be. The connector
 //! runs the agent; git + the gate decide "done".
@@ -90,16 +90,20 @@ pub enum SupervisorEvent {
         phase: String,
         mode: RecoveryMode,
     },
+    /// In-flight work was killed or the agent disconnected; the TUI may resume.
+    Stopped(String),
     Halted(String),
     Completed,
 }
 
-/// Commands from a consumer (the TUI) into the `drive` loop. Both are escape
-/// hatches — there is no pacing to control.
-#[derive(Debug, Clone)]
+/// Commands from a consumer (the TUI) into the `drive` loop. Abort/Resume/Quit
+/// are escape hatches — there is no pacing to control.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Control {
-    /// Kill the in-flight phase and halt the run for inspection.
+    /// Kill the in-flight phase and park the run for inspection or resume.
     Abort,
+    /// Continue after [`Control::Abort`] or an agent interrupt (fresh `LoopState`).
+    Resume,
     Quit,
 }
 
@@ -121,8 +125,10 @@ pub enum StepResult {
     },
     /// No runnable phases remain.
     Complete,
-    /// Broken contract or exhausted retry — needs a human.
+    /// Broken contract or exhausted retry — needs a human. Not resumable in the TUI.
     Halt(String),
+    /// Agent turn failed, timed out, or the adapter dropped. TUI parks; headless exits.
+    Interrupted(String),
 }
 
 /// The on-disk facts gathered after a phase's turn — the raw material the
@@ -327,8 +333,8 @@ impl Supervisor {
         };
 
         if summary.is_error {
-            return Ok(StepResult::Halt(format!(
-                "agent turn for {} failed or timed out — see stream notices",
+            return Ok(StepResult::Interrupted(format!(
+                "agent turn for {} failed or timed out — [r] to resume",
                 next.id
             )));
         }
@@ -474,8 +480,8 @@ impl Supervisor {
                 &summary,
             );
             if summary.is_error {
-                return Ok(StepResult::Halt(format!(
-                    "recovery turn for {phase_id} reported an error"
+                return Ok(StepResult::Interrupted(format!(
+                    "recovery turn for {phase_id} reported an error — [r] to resume"
                 )));
             }
 
@@ -589,8 +595,8 @@ impl Supervisor {
                 &summary,
             );
             if summary.is_error {
-                return Ok(StepResult::Halt(format!(
-                    "triage turn for {phase_id} reported an error"
+                return Ok(StepResult::Interrupted(format!(
+                    "triage turn for {phase_id} reported an error — [r] to resume"
                 )));
             }
 
@@ -767,6 +773,7 @@ impl Supervisor {
             timeout: self.cfg.agent_timeout,
             prompt,
             permission,
+            live_session_path: Some(self.cfg.live_session_path()),
         };
         let (summary, text) = recovery::run(req, self.connector.as_ref(), ptx).await?;
         let _ = fwd.await;
@@ -926,6 +933,10 @@ impl Supervisor {
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
                     return Ok(Outcome::Halt(msg));
                 }
+                StepResult::Interrupted(msg) => {
+                    let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
+                    return Ok(Outcome::Halt(msg));
+                }
                 StepResult::Retry => continue,
                 StepResult::Advanced(id) => {
                     if self.cfg.run_once {
@@ -937,55 +948,53 @@ impl Supervisor {
     }
 
     /// Interactive runner for the TUI. Runs phases back to back with no pacing,
-    /// staying responsive to abort/quit while a phase is in flight. Returns on
-    /// the first terminal result (complete / halt / gated-with-`--guarded`
-    /// / abort), leaving the TUI open for inspection; emits lifecycle events on
-    /// `tx`.
+    /// staying responsive to abort/quit while a phase is in flight. Parks on abort
+    /// or agent interrupt until Resume or Quit (ADR-0041). Returns on complete /
+    /// contract halt / gated-with-`--guarded`, leaving the TUI open for inspection.
     pub async fn drive(self, mut ctrl_rx: UnboundedReceiver<Control>, tx: Sender<SupervisorEvent>) {
         let mut st = LoopState::default();
 
         loop {
             // Run one phase, staying responsive to abort/quit while it runs.
             // Dropping the `step` future cancels `run_turn`, whose child is spawned
-            // with `kill_on_drop`, so the agent process is actually killed.
-            let step = self.step_once(&mut st, self.cfg.allow_gated, &tx);
-            tokio::pin!(step);
-            let res = tokio::select! {
-                done = &mut step => Some(done),
-                ctrl = ctrl_rx.recv() => match ctrl {
-                    None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
-                    Some(Control::Abort) => None,         // same kill; then halt below
-                },
+            // with `kill_on_drop`, so the agent process is actually killed. The
+            // inner block ends the borrow of `st` before we reset it on resume.
+            let res = {
+                let step = self.step_once(&mut st, self.cfg.allow_gated, &tx);
+                tokio::pin!(step);
+                loop {
+                    tokio::select! {
+                        done = &mut step => break Some(done),
+                        ctrl = ctrl_rx.recv() => match ctrl {
+                            None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
+                            Some(Control::Abort) => break None,   // same kill; then park
+                            Some(Control::Resume) => {}           // ignore while a phase is live
+                        },
+                    }
+                }
             };
 
-            let Some(res) = res else {
-                let _ = tx
-                    .send(SupervisorEvent::Halted(
-                        "aborted — in-flight phase killed; [q] to quit".to_string(),
-                    ))
-                    .await;
-                return;
-            };
-
-            match res {
-                Err(e) => {
+            let park = match res {
+                None => Some("aborted — in-flight phase killed; [r] to resume".to_string()),
+                Some(Err(e)) => {
                     let _ = tx
                         .send(SupervisorEvent::Halted(format!("error: {e}")))
                         .await;
                     return;
                 }
-                Ok(StepResult::Complete) => {
+                Some(Ok(StepResult::Complete)) => {
                     let _ = tx
                         .send(SupervisorEvent::Log(consolidate_hint(&self.cfg)))
                         .await;
                     let _ = tx.send(SupervisorEvent::Completed).await;
                     return;
                 }
-                Ok(StepResult::Halt(m)) => {
+                Some(Ok(StepResult::Halt(m))) => {
                     let _ = tx.send(SupervisorEvent::Halted(m)).await;
                     return;
                 }
-                Ok(StepResult::GatedPending { id }) => {
+                Some(Ok(StepResult::Interrupted(m))) => Some(m),
+                Some(Ok(StepResult::GatedPending { id })) => {
                     let _ = tx
                         .send(SupervisorEvent::Halted(format!(
                             "phase {id} is [gated] — relaunch without --guarded to run it"
@@ -993,8 +1002,10 @@ impl Supervisor {
                         .await;
                     return;
                 }
-                Ok(StepResult::Retry) => continue,
-                Ok(StepResult::Advanced(id)) => {
+                Some(Ok(StepResult::Retry)) => {
+                    continue;
+                }
+                Some(Ok(StepResult::Advanced(id))) => {
                     if self.cfg.run_once {
                         let _ = tx
                             .send(SupervisorEvent::Log(format!(
@@ -1003,8 +1014,28 @@ impl Supervisor {
                             .await;
                         return;
                     }
+                    None
                 }
+            };
+
+            if let Some(reason) = park {
+                let _ = tx.send(SupervisorEvent::Stopped(reason)).await;
+                if !park_until_resume(&mut ctrl_rx).await {
+                    return;
+                }
+                st = LoopState::default();
             }
+        }
+    }
+}
+
+/// Wait for Resume or Quit while the run is parked. `true` ⇒ continue driving.
+async fn park_until_resume(ctrl_rx: &mut UnboundedReceiver<Control>) -> bool {
+    loop {
+        match ctrl_rx.recv().await {
+            None | Some(Control::Quit) => return false,
+            Some(Control::Resume) => return true,
+            Some(Control::Abort) => {}
         }
     }
 }
@@ -1125,8 +1156,14 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
         .strip_prefix(wf)
         .and_then(|rest| rest.strip_prefix('/'))
     {
-        // A direct child (no further `/`) that is a `.jsonl` audit log or RECOVERY.md.
-        Some(name) => !name.contains('/') && (name.ends_with(".jsonl") || name == "RECOVERY.md"),
+        // A direct child (no further `/`) that is a `.jsonl` audit log, the
+        // live-session handle, or RECOVERY.md.
+        Some(name) => {
+            !name.contains('/')
+                && (name.ends_with(".jsonl")
+                    || name == "RECOVERY.md"
+                    || name == "live-session.json")
+        }
         None => false,
     }
 }
@@ -1197,6 +1234,7 @@ mod tests {
     use async_trait::async_trait;
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
+    use std::time::Duration;
     use tori::PermissionMode;
     use tori::TurnRequest;
     use tori::PROGRESS_CHANNEL_CAP;
@@ -1362,8 +1400,9 @@ mod tests {
         assert!(is_driver_audit_log(".koi/sessions.jsonl", wf));
         assert!(is_driver_audit_log(".koi/ledger.jsonl", wf));
         assert!(is_driver_audit_log(".koi/RECOVERY.md", wf)); // the ADR-0010 note
-                                                              // Still dirty: a non-audit working file, a nested file, a source file, bare
-                                                              // root files, and the case where the working folder can't be resolved.
+        assert!(is_driver_audit_log(".koi/live-session.json", wf));
+        // Still dirty: a non-audit working file, a nested file, a source file, bare
+        // root files, and the case where the working folder can't be resolved.
         assert!(!is_driver_audit_log(".koi/BACKLOG.md", wf));
         assert!(!is_driver_audit_log(".koi/phases/p.jsonl", wf));
         assert!(!is_driver_audit_log(".koi/phases/RECOVERY.md", wf));
@@ -1406,6 +1445,9 @@ mod tests {
     struct FakeConnector {
         behaviors: Vec<TurnBehavior>,
         calls: std::sync::atomic::AtomicUsize,
+        hang_first: std::sync::atomic::AtomicBool,
+        error_all: std::sync::atomic::AtomicBool,
+        last_resume: std::sync::Mutex<Option<String>>,
     }
 
     impl FakeConnector {
@@ -1419,7 +1461,21 @@ mod tests {
             Self {
                 behaviors,
                 calls: std::sync::atomic::AtomicUsize::new(0),
+                hang_first: std::sync::atomic::AtomicBool::new(false),
+                error_all: std::sync::atomic::AtomicBool::new(false),
+                last_resume: std::sync::Mutex::new(None),
             }
+        }
+        fn hanging() -> Self {
+            let s = Self::noop();
+            s.hang_first
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            s
+        }
+        fn failing() -> Self {
+            let s = Self::noop();
+            s.error_all.store(true, std::sync::atomic::Ordering::SeqCst);
+            s
         }
     }
 
@@ -1432,12 +1488,19 @@ mod tests {
         ) -> Result<TurnSummary> {
             use std::sync::atomic::Ordering;
             let i = self.calls.fetch_add(1, Ordering::SeqCst);
+            *self.last_resume.lock().unwrap() = req.resume_session_id.clone();
+            if self.hang_first.load(Ordering::SeqCst) && i == 0 {
+                std::future::pending::<()>().await;
+            }
             let b = &self.behaviors[i.min(self.behaviors.len() - 1)];
             (b.effect)(&req.repo);
             if let Some(t) = &b.text {
                 let _ = events.try_send(ProgressEvent::AgentText(t.clone()));
             }
-            Ok(TurnSummary::default())
+            Ok(TurnSummary {
+                is_error: self.error_all.load(Ordering::SeqCst),
+                ..TurnSummary::default()
+            })
         }
     }
 
@@ -2194,5 +2257,101 @@ mod tests {
         let fb = std::fs::read_to_string(repo.join(".koi/FEEDBACK.md")).unwrap();
         assert!(fb.contains("## Iteration 1"), "{fb}");
         assert!(fb.contains("## Iteration 2"), "{fb}");
+    }
+
+    #[tokio::test]
+    async fn step_once_interrupts_when_the_agent_turn_errors() {
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::failing()));
+        let tx = event_tx();
+        let mut st = LoopState::default();
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Interrupted(m) => assert!(m.contains("failed or timed out"), "{m}"),
+            r => panic!("expected interrupt, got {r:?}"),
+        }
+    }
+
+    async fn recv_until(
+        rx: &mut tokio::sync::mpsc::Receiver<SupervisorEvent>,
+        pred: impl Fn(&SupervisorEvent) -> bool,
+    ) -> SupervisorEvent {
+        loop {
+            match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+                Ok(Some(ev)) if pred(&ev) => return ev,
+                Ok(Some(_)) => continue,
+                other => panic!("timed out waiting for supervisor event: {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn drive_parks_on_abort_then_resumes() {
+        use tokio::sync::mpsc::{channel, unbounded_channel};
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::hanging()));
+        let (ev_tx, mut ev_rx) = channel(PROGRESS_CHANNEL_CAP);
+        let (ctrl_tx, ctrl_rx) = unbounded_channel();
+        let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
+
+        recv_until(&mut ev_rx, |e| {
+            matches!(e, SupervisorEvent::PhaseStarted { .. })
+        })
+        .await;
+        ctrl_tx.send(Control::Abort).unwrap();
+        match recv_until(&mut ev_rx, |e| matches!(e, SupervisorEvent::Stopped(_))).await {
+            SupervisorEvent::Stopped(m) => assert!(m.contains("[r] to resume"), "{m}"),
+            other => panic!("expected Stopped, got {other:?}"),
+        }
+        ctrl_tx.send(Control::Resume).unwrap();
+        recv_until(&mut ev_rx, |e| {
+            matches!(e, SupervisorEvent::PhaseStarted { .. })
+        })
+        .await;
+        ctrl_tx.send(Control::Quit).unwrap();
+        let _ = tokio::time::timeout(Duration::from_secs(5), drive).await;
+    }
+
+    #[tokio::test]
+    async fn fake_connector_records_resume_session_id() {
+        let c = FakeConnector::noop();
+        let (tx, mut rx) = progress_channel();
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        c.run_turn(
+            TurnRequest {
+                repo: PathBuf::from("."),
+                agent: "claude".into(),
+                model: None,
+                effort: None,
+                session_options: Default::default(),
+                timeout: None,
+                prompt: String::new(),
+                permission: PermissionMode::ApproveAll,
+                live_session_path: None,
+                resume_session_id: Some("sess-1".into()),
+            },
+            tx,
+        )
+        .await
+        .unwrap();
+        assert_eq!(c.last_resume.lock().unwrap().as_deref(), Some("sess-1"));
+    }
+
+    #[tokio::test]
+    async fn drive_parks_on_interrupt_then_resumes() {
+        use tokio::sync::mpsc::{channel, unbounded_channel};
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::failing()));
+        let (ev_tx, mut ev_rx) = channel(PROGRESS_CHANNEL_CAP);
+        let (ctrl_tx, ctrl_rx) = unbounded_channel();
+        let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
+
+        recv_until(&mut ev_rx, |e| matches!(e, SupervisorEvent::Stopped(_))).await;
+        ctrl_tx.send(Control::Resume).unwrap();
+        recv_until(&mut ev_rx, |e| {
+            matches!(e, SupervisorEvent::PhaseStarted { .. })
+        })
+        .await;
+        ctrl_tx.send(Control::Quit).unwrap();
+        let _ = tokio::time::timeout(Duration::from_secs(5), drive).await;
     }
 }

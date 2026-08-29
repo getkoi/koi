@@ -14,7 +14,8 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
 }
 
 /// Plan-act turn prompt: METHOD steps 1–3 only, then stop.
-pub fn plan(hww: &str, gated: bool) -> String {
+/// `file` is the exact pattern to write, e.g. `phase-00-<slug>.md` for P0.
+pub fn plan(hww: &str, gated: bool, phase_id: &str, file: &str) -> String {
     let gated = if gated {
         " [gated] phases are pre-authorized for this run."
     } else {
@@ -22,7 +23,12 @@ pub fn plan(hww: &str, gated: bool) -> String {
     };
     fill(
         include_str!("../../prompts/plan.md"),
-        &[("hww", hww), ("gated", gated)],
+        &[
+            ("hww", hww),
+            ("gated", gated),
+            ("id", phase_id),
+            ("file", file),
+        ],
     )
     .trim()
     .to_string()
@@ -86,9 +92,25 @@ mod tests {
 
     #[test]
     fn plan_stops_before_implement() {
-        let p = plan("/hww", false);
+        let p = plan("/hww", false, "P0", "phase-00-<slug>.md");
         assert!(p.contains("PLANNING steps only"));
         assert!(p.contains("Do NOT implement"));
+    }
+
+    #[test]
+    fn plan_names_p0_file_not_phase_nn() {
+        let p = plan("/hww", false, "P0", "phase-00-<slug>.md");
+        assert!(p.contains("**P0**"), "{p}");
+        assert!(p.contains(".koi/run/phases/phase-00-<slug>.md"), "{p}");
+        assert!(!p.contains("phase-NN"), "{p}");
+        assert!(!p.contains("{{file}}"), "{p}");
+    }
+
+    #[test]
+    fn plan_names_p12_file() {
+        let p = plan("/hww", false, "P12", "phase-12-<slug>.md");
+        assert!(p.contains("**P12**"), "{p}");
+        assert!(p.contains(".koi/run/phases/phase-12-<slug>.md"), "{p}");
     }
 
     #[test]

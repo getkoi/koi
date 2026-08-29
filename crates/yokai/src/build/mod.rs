@@ -65,6 +65,8 @@ pub struct LoopRequest {
     /// Build). When false, keep any existing thread and continue `## Iteration N`
     /// (triage re-run or resume of `[building]`).
     pub fresh_thread: bool,
+    /// Crash-safe ACP session handle (ADR-0041). `None` in unit tests.
+    pub live_session_path: Option<PathBuf>,
 }
 
 /// Which turn within a Build iteration produced a summary — the coder (who edits)
@@ -167,7 +169,10 @@ pub async fn run(
             timeout: req.turn_timeout,
             prompt,
             permission: PermissionMode::ApproveAll,
-        };
+            live_session_path: None,
+            resume_session_id: None,
+        }
+        .bind_live_session(req.live_session_path.as_deref());
         let coder_summary = run_turn_forwarding(connector, coder, &events).await?;
         add_cost(&mut cost_usd, coder_summary.cost_usd);
         add_tokens(&mut tokens, coder_summary.tokens);
@@ -305,7 +310,10 @@ async fn run_judge(
         timeout: req.turn_timeout,
         prompt: prompts::judge(&req.spec),
         permission: PermissionMode::ApproveReads,
-    };
+        live_session_path: None,
+        resume_session_id: None,
+    }
+    .bind_live_session(req.live_session_path.as_deref());
     let (ptx, mut prx) = progress_channel();
     let collector = {
         let events = events.clone();
@@ -449,6 +457,7 @@ mod tests {
             guides: vec![],
             budget: Budget { max_iters },
             fresh_thread: true,
+            live_session_path: None,
         }
     }
 

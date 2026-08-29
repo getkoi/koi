@@ -398,6 +398,11 @@ impl RunConfig {
         self.working_folder.join("sessions.jsonl")
     }
 
+    /// In-flight ACP session handle (ADR-0041) — crash-safe, not the session log.
+    pub fn live_session_path(&self) -> PathBuf {
+        self.working_folder.join("live-session.json")
+    }
+
     /// The recovery log (ADR-0010) — driver-owned, append-only prose, one entry per
     /// recovery event. Excluded from the clean-tree check like the audit logs.
     pub fn recovery_path(&self) -> PathBuf {

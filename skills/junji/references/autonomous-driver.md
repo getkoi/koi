@@ -8,7 +8,9 @@ contract that the `next` verb already guarantees on disk. The shipped implementa
 
 This works because of the central insight: a fresh process *is* a clean context window. There is nothing
 to compact between phases — state transfers through `.koi/run/`, not through a resumed
-conversation. So the driver only has to *spawn*, then *verify the contract held*.
+conversation. (TUI/ACP reattach of an interrupted mid-turn is ACP `session/resume`, not Claude CLI
+`--resume`, and is not how the loop transfers state.) So the driver only has to *spawn*, then
+*verify the contract held*.
 
 **Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran
 `begin` → `plan` → `refine` (and later `/junji iterate` if they wanted more work after the backlog emptied),

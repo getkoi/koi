@@ -57,14 +57,21 @@ light/dark mode: dark uses yoru, light uses hiru. If detection fails, it falls b
 
 ## Controls
 
-Mouse clicks on **Theme** and **View** chips are primary; keys are secondary hints.
+Mouse clicks on **Theme**, **View**, **stop**, and **resume** chips are primary; keys are secondary
+hints. Stop shows only while the drive is Live; resume only while STOPPED. Contract **HALT** (gate
+red, stall, cost ceiling, gated-pending) has neither chip — `[r]` does not continue a broken
+contract. A fresh `yokai` after crash or power-off auto-continues; it does not wait for `[r]`.
+
+Headless maps an agent interrupt to halt + exit 2; relaunch to recover. There is no `yokai --resume`
+flag.
 
 | Key | Action |
 |-----|--------|
 | any key (splash) | skip intro to cockpit |
 | `w` | cycle view (Cockpit / Sessions / Deliverable) |
 | `t` | cycle theme hour |
-| `x` | abort the in-flight phase: kills the agent and halts the run for inspection |
+| `x` | abort the in-flight phase while **Live**: kills the agent and parks the run (**STOPPED**) |
+| `r` | resume a **STOPPED** run (same on-disk worklog pickup; no confirm) |
 | `q` / `Esc` | quit confirm (then `y` confirm, `n` cancel) |
 | `↑` / `↓` | scroll agent stream (Cockpit/Sessions) or deliverable tree/patch |
 | `PgUp` / `PgDn` | page scroll |

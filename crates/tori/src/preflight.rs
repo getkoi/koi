@@ -73,6 +73,8 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
         prompt: "Reply with the single word READY and do nothing else.".to_string(),
         // A probe only reads/replies; approving all keeps it from stalling.
         permission: PermissionMode::ApproveAll,
+        live_session_path: None,
+        resume_session_id: None,
     };
     let result = connector.run_turn(req, tx).await;
     let _ = drain.await;
