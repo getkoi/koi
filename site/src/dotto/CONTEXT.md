@@ -33,7 +33,7 @@ The default Button surface: single-step pixel corner, 1px chrome line, hard offs
 _Avoid_: linear, flat, outlined (when meaning this shape)
 
 **notch**:
-The marketing CTA Button surface: the same pixel corner, plus dither, no offset.
+The marketing CTA Button surface: the same pixel corner and offset, plus dither.
 _Avoid_: pixel (as a surface name)
 
 **open-box**:

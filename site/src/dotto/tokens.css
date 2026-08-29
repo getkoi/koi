@@ -252,7 +252,7 @@
 
   --line: rgba(58, 60, 76, 0.1);
   --line-2: rgba(58, 60, 76, 0.18);
-  --btn-line: color-mix(in srgb, var(--bone) 75%, var(--void));
+  --btn-line: var(--bone);
   --accent-btn-hover: color-mix(in srgb, var(--accent) 78%, #1a1020);
 
   --glow-accent: 0 0 0 1px var(--accent-line), 0 0 28px -8px rgba(103, 67, 125, 0.4);

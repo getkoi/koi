@@ -20,7 +20,7 @@
     line-height: 1;
     color: var(--btn-fg);
     background: var(--btn-bg);
-    border: 1px solid var(--btn-line);
+    border: 2px solid var(--btn-line);
     border-radius: 0;
     clip-path: polygon(
       0 var(--notch),
@@ -82,7 +82,8 @@
 
   [data-slot="button"]:not([data-surface="notch"]),
   [data-slot="icon-button"]:not([data-surface="notch"]),
-  [data-slot="copy-button"]:not([data-surface="notch"]) {
+  [data-slot="copy-button"]:not([data-surface="notch"]),
+  [data-slot="button"][data-surface="notch"]:not([data-variant="ghost"]):not([data-variant="outline"]) {
     filter: drop-shadow(2px 2px 0 var(--btn-line));
   }
 
@@ -91,10 +92,6 @@
   [data-slot="copy-button"]:not([data-surface="notch"]):hover {
     border-color: var(--accent);
     color: var(--bone);
-  }
-
-  [data-slot="button"][data-surface="notch"] {
-    overflow: hidden;
   }
 
   [data-slot="button"][data-surface="notch"]::before {

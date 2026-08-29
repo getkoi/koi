@@ -374,7 +374,7 @@ Implementation lives in [`site/src/dotto/`](site/src/dotto/). Open-box: parts st
 |------|--------|--------|
 | **variant** | `default` \| `accent` \| `ghost` \| `outline` \| `destructive` | actions (Button, IconButton, Link-as-button) |
 | **status** | `neutral` \| `accent` \| `jade` \| `amber` \| `blood` plus harness `plan` / `tool` / `file` / `judge` | Badge, Alert, Progress only |
-| **surface** | `frame` (docs default: single-step pixel corner, 1px `--btn-line`, hard offset) \| `notch` (marketing CTA: same corner + dither) | Button |
+| **surface** | `frame` (docs default: single-step pixel corner, 2px `--btn-line`, hard offset) \| `notch` (marketing CTA: same corner + dither + offset) | Button |
 | **size** | `sm` \| `md` \| `lg` | controls; `md`/`lg` min hit 44px |
 
 Jade and amber are status-only — never a `tone="green"` on Button. Destructive is blood, for halt/delete only. Links that look like buttons are styled `<a data-slot="button">`, not Base UI Button (that component enforces button semantics).
