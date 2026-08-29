@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 export const Drawer = {
   Root: Base.Root,
   Trigger(props: ComponentProps<typeof Base.Trigger>) {
-    return <Base.Trigger data-slot="drawer-trigger" {...props} />;
+    return <Base.Trigger type="button" data-slot="drawer-trigger" {...props} />;
   },
   Portal: Base.Portal,
   Backdrop(props: ComponentProps<typeof Base.Backdrop>) {
@@ -23,6 +23,6 @@ export const Drawer = {
     return <Base.Description data-slot="drawer-description" {...props} />;
   },
   Close(props: ComponentProps<typeof Base.Close>) {
-    return <Base.Close data-slot="drawer-close" {...props} />;
+    return <Base.Close type="button" data-slot="drawer-close" {...props} />;
   },
 };

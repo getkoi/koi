@@ -37,9 +37,7 @@ const sections = DOC_SECTIONS.map((section) => {
 ---
 
 <div class="docs:hidden">
-  <DocsMobileNav client:load current={current} currentLabel={currentLabel} sections={sections}>
-    <DocsSearch client:load />
-  </DocsMobileNav>
+  <DocsMobileNav client:load current={current} currentLabel={currentLabel} sections={sections} />
 </div>
 
 <aside

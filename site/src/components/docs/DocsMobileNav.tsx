@@ -1,16 +1,14 @@
-import type { ReactNode } from "react";
 import { Drawer } from "../../dotto/react/drawer";
 import { ScrollArea } from "../../dotto/react/scroll-area";
 import { MenuIcon } from "../../icons/docs/pixels";
+import DocsSearch from "./DocsSearch";
 import { DocsNavTree } from "./DocsNavTree";
 import type { DocsNavData } from "./nav-types";
 
-type Props = DocsNavData & { children?: ReactNode };
-
-export default function DocsMobileNav({ current, currentLabel, sections, children }: Props) {
+export default function DocsMobileNav({ current, currentLabel, sections }: DocsNavData) {
   return (
     <Drawer.Root swipeDirection="left">
-      <Drawer.Trigger>
+      <Drawer.Trigger type="button">
         <MenuIcon className="size-4 shrink-0" />
         <span>
           {currentLabel}
@@ -26,11 +24,13 @@ export default function DocsMobileNav({ current, currentLabel, sections, childre
               <Drawer.Description className="sr-only">
                 Section list and search for the documentation reading room.
               </Drawer.Description>
-              <Drawer.Close>Close</Drawer.Close>
+              <Drawer.Close type="button">Close</Drawer.Close>
             </div>
             <ScrollArea.Root>
               <ScrollArea.Viewport className="h-full px-3 py-3">
-                {children ? <div className="mb-4">{children}</div> : null}
+                <div className="mb-4">
+                  <DocsSearch />
+                </div>
                 <DocsNavTree current={current} sections={sections} />
               </ScrollArea.Viewport>
               <ScrollArea.Scrollbar>

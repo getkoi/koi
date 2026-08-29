@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Combobox } from "../../dotto/react/combobox";
 
 export type DocsSearchEntry = {
@@ -23,6 +23,7 @@ export default function DocsSearch() {
   const [items, setItems] = useState<DocsSearchEntry[]>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState(false);
+  const labelId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -55,8 +56,16 @@ export default function DocsSearch() {
           if (item) location.assign(item.href);
         }}
       >
-        <Combobox.Label>Search docs</Combobox.Label>
-        <Combobox.Input placeholder="sensor, sandbox, recovery…" autoComplete="off" />
+        <div data-slot="field">
+          <span data-slot="combobox-label" id={labelId}>
+            Search docs
+          </span>
+          <Combobox.Input
+            placeholder="sensor, sandbox, recovery…"
+            autoComplete="off"
+            aria-labelledby={labelId}
+          />
+        </div>
         <p data-slot="field-description">
           Press <kbd data-slot="kbd">/</kbd> to search
         </p>

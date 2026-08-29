@@ -6,7 +6,7 @@ export const Collapsible = {
     return <Base.Root data-slot="collapsible" {...props} />;
   },
   Trigger(props: ComponentProps<typeof Base.Trigger>) {
-    return <Base.Trigger data-slot="collapsible-trigger" {...props} />;
+    return <Base.Trigger type="button" data-slot="collapsible-trigger" {...props} />;
   },
   Panel(props: ComponentProps<typeof Base.Panel>) {
     return <Base.Panel data-slot="collapsible-panel" {...props} />;

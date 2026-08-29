@@ -92,10 +92,15 @@ function bindThemeControls() {
 function updateCurrentSurface() {
   const pathname = location.pathname;
   const onLlms = pathname === "/llms.txt" || pathname.endsWith("/llms.txt");
-  const surface = surfaceFromPath(pathname);
   document.querySelectorAll<HTMLAnchorElement>(".icon-rail__link").forEach((link) => {
-    const isLlmsLink = link.getAttribute("href") === "/llms.txt";
-    const current = onLlms ? isLlmsLink : !isLlmsLink && link.dataset.surface === surface;
+    const href = link.getAttribute("href");
+    const isLlmsLink = href === "/llms.txt";
+    const isHome = href === "/";
+    const current = onLlms
+      ? isLlmsLink
+      : isHome
+        ? pathname === "/" || pathname === ""
+        : !isLlmsLink && link.dataset.surface === surfaceFromPath(pathname);
     if (current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });

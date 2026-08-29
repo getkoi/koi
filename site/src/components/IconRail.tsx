@@ -70,11 +70,11 @@ const ITEMS: RailItem[] = [
 ];
 
 function itemCurrent(item: RailItem, surface: Surface, pathname: string) {
-  if (pathname === "/dotto" || pathname.startsWith("/dotto/")) return false;
   if (item.id === "llms") {
     return pathname === "/llms.txt" || pathname.endsWith("/llms.txt");
   }
   if (pathname === "/llms.txt" || pathname.endsWith("/llms.txt")) return false;
+  if (item.id === "koi") return pathname === "/" || pathname === "";
   return surface === item.id;
 }
 
@@ -297,8 +297,13 @@ export default function IconRail({
     function syncPath() {
       setPath(location.pathname);
     }
+    syncPath();
     document.addEventListener("astro:page-load", syncPath);
-    return () => document.removeEventListener("astro:page-load", syncPath);
+    document.addEventListener("astro:after-swap", syncPath);
+    return () => {
+      document.removeEventListener("astro:page-load", syncPath);
+      document.removeEventListener("astro:after-swap", syncPath);
+    };
   }, []);
 
   useEffect(() => {
