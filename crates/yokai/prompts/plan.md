@@ -1,3 +1,3 @@
-Read {{hww}} and follow it through the PLANNING steps only (steps 1–3): load state, pick the current `[planning]` (or first `[todo]`) phase, phase-research it, and write its phase plan to `phases/phase-NN-<slug>.md` (per the phase-plan template) with a concrete "Explicitly out" scope list.
+Read {{hww}} and follow it through the PLANNING steps only (steps 1–3): load state, pick **{{id}}** (the current `[planning]` or first `[todo]` heading), phase-research it, and write its phase plan to `.koi/run/phases/{{file}}` (per the phase-plan template) with a concrete "Explicitly out" scope list. NN is the heading number, zero-padded to two digits: P0 → `phase-00-<slug>.md`, not `phase-01`. Do not write the next phase's file.
 
 Then STOP. Do NOT implement the phase, do NOT edit code, do NOT update BACKLOG.md, and do NOT commit — a separate implementation step runs next.{{gated}}
