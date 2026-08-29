@@ -1,0 +1,113 @@
+---
+export const prerender = true;
+
+import Shell from "../layouts/Shell.astro";
+import DottoFoundations from "../components/docs/DottoFoundations.astro";
+import DottoGallery from "../components/docs/DottoGallery";
+---
+
+<Shell
+  surface="docs"
+  robots="noindex, nofollow"
+  title="dotto — pixel design system"
+  description="Internal noindex gallery for the dotto design system: slots, hours, and primitives."
+  stageClass="dotto-gallery"
+>
+  <div class="wrap py-12">
+    <p class="kicker">dotto</p>
+    <h1 class="pixel mb-3 text-[clamp(1.85rem,4vw,2.6rem)] text-bone">Design system</h1>
+    <p class="mb-10 max-w-[62ch] text-fog">
+      koi is the product. This page is the kit: four hours, open-box slots, Base UI behavior.
+      Cycle the hour in the rail. Not linked from the product chrome.
+    </p>
+
+    <DottoFoundations />
+
+    <DottoGallery client:load />
+
+    <section class="mt-12 flex flex-col gap-4">
+      <h2 class="pixel m-0 text-xl text-bone">Presentational</h2>
+      <nav data-slot="breadcrumb" aria-label="Example breadcrumb">
+        <ol data-slot="breadcrumb-list">
+          <li data-slot="breadcrumb-item">
+            <a data-slot="breadcrumb-link" href="/docs">Docs</a>
+          </li>
+          <li data-slot="breadcrumb-item">
+            <span data-slot="breadcrumb-current" aria-current="page">dotto</span>
+          </li>
+        </ol>
+      </nav>
+      <p>
+        Inline <a data-slot="link" href="/docs">link</a> and <kbd data-slot="kbd">/</kbd> to search.
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <span data-slot="badge">neutral</span>
+        <span data-slot="badge" data-status="accent">accent</span>
+        <span data-slot="badge" data-status="jade">jade</span>
+        <span data-slot="badge" data-status="amber">amber</span>
+        <span data-slot="badge" data-status="blood">blood</span>
+        <span data-slot="badge" data-status="plan">plan</span>
+      </div>
+      <label data-slot="chip">
+        <input data-slot="checkbox" type="checkbox" checked />
+        <span data-slot="chip-label">rust</span>
+      </label>
+      <div data-slot="alert" data-status="accent">A callout uses the alert slot.</div>
+      <div data-slot="panel" class="p-4 text-fog">Panel.</div>
+      <figure data-slot="code-block">
+        <button
+          type="button"
+          class="copy"
+          data-slot="copy-button"
+          data-size="sm"
+          data-surface="frame"
+          aria-label="Copy snippet">copy</button>
+        <pre><code>koi doctor --probe</code></pre>
+      </figure>
+      <table data-slot="table">
+        <thead>
+          <tr>
+            <th>Hour</th>
+            <th>Sense</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>yoru</td>
+            <td>deep night</td>
+          </tr>
+          <tr>
+            <td>hiru</td>
+            <td>day courtyard</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="mt-12">
+      <h2 class="pixel mb-4 text-xl text-bone">Mermaid</h2>
+      <figure
+        class="mermaid-frame pixel-frame dither-surface dither-diagram"
+        data-slot="mermaid"
+        data-mermaid-frame
+      >
+        <pre class="mermaid" data-mermaid-source>
+          {`flowchart LR
+  accTitle: Hour remap
+  accDescr: Tokens remap under each hour; mermaid labels stay bone on charcoal.
+  tokens[tokens.css] --> slots[data-slot CSS]
+  slots --> pages[docs recipes CTAs]`}
+        </pre>
+      </figure>
+    </section>
+  </div>
+</Shell>
+
+<script>
+  import { initMermaidLifecycle } from "../scripts/mermaid-render";
+  import { initInteractionLifecycle } from "../scripts/interactions";
+
+  initMermaidLifecycle();
+  initInteractionLifecycle();
+  document.dispatchEvent(new CustomEvent("koi:page-ready"));
+</script>

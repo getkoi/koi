@@ -9,9 +9,9 @@ const { html } = Astro.props;
 
 {
   html ? (
-    <div class="docs-prose" set:html={html} />
+    <div data-slot="prose" class="docs-prose" set:html={html} />
   ) : (
-    <div class="docs-prose">
+    <div data-slot="prose" class="docs-prose">
       <slot />
     </div>
   )

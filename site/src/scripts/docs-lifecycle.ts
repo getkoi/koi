@@ -1,115 +1,6 @@
 let observer: IntersectionObserver | null = null;
 let initialized = false;
 let docsNavScrollTop = 0;
-const boundSearches = new WeakSet<HTMLElement>();
-
-interface SearchEntry {
-  title: string;
-  navLabel: string;
-  description: string;
-  section: string;
-  href: string;
-  text: string;
-}
-
-let searchIndex: Promise<SearchEntry[]> | null = null;
-
-function loadSearchIndex(): Promise<SearchEntry[]> {
-  searchIndex ??= fetch("/docs/search.json").then((response) => {
-    if (!response.ok) throw new Error(`docs search failed: ${response.status}`);
-    return response.json() as Promise<SearchEntry[]>;
-  });
-  return searchIndex;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ??
-      character,
-  );
-}
-
-function bindSearch() {
-  document.querySelectorAll<HTMLElement>("[data-docs-search]").forEach((root) => {
-    if (boundSearches.has(root)) return;
-    const input = root.querySelector<HTMLInputElement>("[data-docs-search-input]");
-    const results = root.querySelector<HTMLElement>("[data-docs-search-results]");
-    if (!input || !results) return;
-    boundSearches.add(root);
-
-    const close = () => {
-      results.replaceChildren();
-      results.hidden = true;
-      results.classList.add("hidden");
-    };
-
-    input.addEventListener("input", async () => {
-      const query = input.value.trim().toLocaleLowerCase();
-      if (query.length < 2) {
-        close();
-        return;
-      }
-
-      try {
-        const terms = query.split(/\s+/).filter(Boolean);
-        const entries = await loadSearchIndex();
-        const matches = entries
-          .map((entry) => {
-            const title = `${entry.title} ${entry.navLabel}`.toLocaleLowerCase();
-            const haystack =
-              `${title} ${entry.description} ${entry.section} ${entry.text}`.toLocaleLowerCase();
-            if (!terms.every((term) => haystack.includes(term))) return null;
-            const score = terms.reduce(
-              (total, term) => total + (title.includes(term) ? 4 : 0) + (entry.section.toLocaleLowerCase().includes(term) ? 2 : 0),
-              0,
-            );
-            return { entry, score };
-          })
-          .filter((match): match is { entry: SearchEntry; score: number } => Boolean(match))
-          .sort((a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title))
-          .slice(0, 8);
-
-        results.innerHTML = matches.length
-          ? matches
-              .map(
-                ({ entry }) =>
-                  `<a href="${escapeHtml(entry.href)}"><strong>${escapeHtml(entry.title)}</strong><span>${escapeHtml(entry.section)} · ${escapeHtml(entry.description)}</span></a>`,
-              )
-              .join("")
-          : '<p class="docs-search-empty">No matching documentation.</p>';
-        results.hidden = false;
-        results.classList.remove("hidden");
-      } catch {
-        results.innerHTML = '<p class="docs-search-empty">Search is unavailable.</p>';
-        results.hidden = false;
-        results.classList.remove("hidden");
-      }
-    });
-
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        input.value = "";
-        close();
-        input.blur();
-      }
-      if (event.key === "ArrowDown") {
-        const first = results.querySelector<HTMLAnchorElement>("a");
-        if (first) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    });
-
-    document.addEventListener("pointerdown", (event) => {
-      if (!root.contains(event.target as Node)) close();
-    });
-
-    close();
-  });
-}
 
 function focusSearchShortcut(event: KeyboardEvent) {
   if (
@@ -123,7 +14,7 @@ function focusSearchShortcut(event: KeyboardEvent) {
     return;
   }
   const visibleInput = Array.from(
-    document.querySelectorAll<HTMLInputElement>("[data-docs-search-input]"),
+    document.querySelectorAll<HTMLInputElement>('[data-slot="combobox-input"]'),
   ).find((input) => input.offsetParent !== null);
   if (!visibleInput) return;
   event.preventDefault();
@@ -161,7 +52,7 @@ function stageScrollRoot(): HTMLElement | null {
 }
 
 function activate(link: HTMLAnchorElement) {
-  const toc = link.closest<HTMLElement>(".docs-toc");
+  const toc = link.closest<HTMLElement>("[data-slot='toc'], .docs-toc");
   if (!toc) return;
   toc.querySelectorAll<HTMLAnchorElement>('a[aria-current="location"]').forEach((current) => {
     current.removeAttribute("aria-current");
@@ -177,7 +68,7 @@ function initScrollspy() {
   observer?.disconnect();
   observer = null;
 
-  const toc = document.querySelector<HTMLElement>(".docs-toc");
+  const toc = document.querySelector<HTMLElement>("[data-slot='toc'], .docs-toc");
   if (!toc) return;
 
   const links = Array.from(toc.querySelectorAll<HTMLAnchorElement>("a[data-toc-id]"));
@@ -215,7 +106,6 @@ export function initDocsLifecycle() {
     restoreDocsNavScroll();
     syncDocsNavigation();
     initScrollspy();
-    bindSearch();
   });
   document.addEventListener("koi:before-swap", () => {
     rememberDocsNavScroll();
@@ -224,5 +114,4 @@ export function initDocsLifecycle() {
   document.addEventListener("keydown", focusSearchShortcut);
   syncDocsNavigation();
   initScrollspy();
-  bindSearch();
 }

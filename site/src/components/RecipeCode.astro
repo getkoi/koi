@@ -26,8 +26,14 @@ if (!recipePath.startsWith(`${recipesRoot}${sep}`)) {
 const source = (await readFile(recipePath, "utf8")).trimEnd();
 ---
 
-<figure class="code-frame recipe-code" data-recipe={path}>
-  <button type="button" class="copy code-copy" aria-label={`Copy ${path}`}>copy</button>
+<figure class="code-frame recipe-code" data-slot="code-block" data-recipe={path}>
+  <button
+    type="button"
+    class="copy"
+    data-slot="copy-button"
+    data-size="sm"
+    data-surface="frame"
+    aria-label={`Copy ${path}`}>copy</button>
   <Code
     code={source}
     lang={lang as CodeLanguage}

@@ -68,10 +68,11 @@ traces back to them:
   (an esoteric, exacting Japanese pixel-art game world — **The Sentinel** as junji's mark, four pastel
   hours yoru / yoi / asa / hiru), anti-references, and the design principles that earn a developer's
   trust. Product brand is **koi**; **junji** is the method (順次) with The Sentinel as its character.
-- [`DESIGN.md`](DESIGN.md) — visual system: owned sakura / lacquer / iron mix across four hours
-  (yoru / yoi / asa / hiru), the Geist + Geist Pixel Square + Geist Mono type stack
-  (DotGothic16 kanji fallback),
-  soft emissive atmosphere (no gray soft-shadow lift), and the do/don't rules.
+- [`DESIGN.md`](DESIGN.md) — **dotto**, the pixel design system: owned sakura / lacquer / iron mix
+  across four hours (yoru / yoi / asa / hiru), Geist + Geist Pixel Square + Geist Mono
+  (DotGothic16 kanji fallback), CSS-first open-box components. Implemented in
+  [`site/src/dotto/`](site/src/dotto/). Soft emissive atmosphere (no gray soft-shadow lift), and the
+  do/don't rules.
 
 Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallbacks.
 
@@ -84,7 +85,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   `bash scripts/link-skills.sh` to symlink them into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`; a method-skill
-  packaging decision → `skills/junji/docs/adr/`.
+  packaging decision → `skills/junji/docs/adr/`; a **dotto** (site design system) decision →
+  `site/src/dotto/docs/adr/`.
 - **The working folder.** `.koi/run/` holds volatile junji/driver scaffolding; `.koi/` project home
   (`sensors/`, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.
   Method-owned skill files; yokai reads and verifies them (ADR-0013, ADR-0004).

@@ -1,0 +1,361 @@
+---
+import {
+  BoxIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  FoxIcon,
+  GateIcon,
+  HashIcon,
+  LanternIcon,
+  LeafIcon,
+  MenuIcon,
+  PagesIcon,
+  RobotMark,
+} from "../../icons/docs/pixels";
+
+const surfaces = [
+  ["void", "page"],
+  ["obsidian", "panel"],
+  ["charcoal", "raised"],
+  ["steel", "hover lift"],
+  ["ash", "never copy"],
+  ["fog", "secondary text"],
+  ["bone", "body"],
+];
+
+const accents = [
+  ["accent", "action"],
+  ["accent-core", "bloom"],
+  ["blood", "halt"],
+  ["jade", "seal / ok"],
+  ["amber", "build / warn"],
+  ["blossom", "atmosphere"],
+];
+
+const roles = [
+  ["plan", "plan act"],
+  ["tool", "tool call"],
+  ["file", "file edit"],
+  ["judge", "judge"],
+];
+
+const typeFaces = [
+  {
+    name: "Geist Pixel Square",
+    token: "--font-display",
+    use: "Titles, kickers, wordmarks. Kanji falls back to DotGothic16.",
+    sampleClass: "pixel text-[clamp(1.6rem,4vw,2.4rem)] leading-none text-bone",
+    sample: "dotto",
+  },
+  {
+    name: "Geist",
+    token: "--font-sans",
+    use: "Body. 17px / 1.7 / -0.01em. AA on bone or fog over void.",
+    sampleClass: "text-[1.0625rem] leading-[1.7] tracking-[-0.01em] text-bone",
+    sample: "The filesystem is durable memory. The window is a disposable cache.",
+  },
+  {
+    name: "Geist Mono",
+    token: "--font-mono",
+    use: "Labels, code, kickers. 0.8125rem / 1.5 / 0.02em.",
+    sampleClass: "font-mono text-[0.8125rem] leading-normal tracking-[0.02em] text-fog",
+    sample: "koi doctor --probe",
+  },
+];
+
+const space = [4, 8, 12, 16, 24, 32, 48, 64];
+---
+
+<section class="found" aria-labelledby="found-h">
+  <h2 class="pixel m-0 text-xl text-bone" id="found-h">Foundations</h2>
+  <p class="found__lede">
+    Tokens the rest of the kit is built on. Cycle the hour in the rail — these swatches remap live.
+  </p>
+  <p class="found__jump">
+    <a href="#found-color">Color</a>
+    <a href="#found-layout">Layout</a>
+    <a href="#found-type">Typography</a>
+    <a href="#found-elevation">Elevation</a>
+    <a href="#found-motion">Motion</a>
+    <a href="#found-icons">Iconography</a>
+  </p>
+
+  <h3 class="pixel found__h" id="found-color">Color</h3>
+  <p class="found__note">
+    Accessibility: body is bone or fog on void. Interactive chrome is <code>--btn-line</code> (3:1 vs
+    page and fill; bone on hiru). Ash is never copy. Jade and amber are status, never a button tone.
+  </p>
+  <p class="found__note">
+    Semantic: <code>--accent</code> is action, <code>--blood</code> is halt, hours remap the same
+    names. Dark hours are yoru / yoi / asa; hiru is the light courtyard. Pairings live in
+    <code>tokens.json</code>.
+  </p>
+  <p class="found__note">
+    Do not use ash as text. Do not put jade or amber on a button. Do not pick a fifth hour.
+  </p>
+  <div class="found__grid">
+    {
+      surfaces.map(([token, role]) => (
+        <div class="found__swatch">
+          <i style={`background: var(--${token})`}></i>
+          <code>--{token}</code>
+          <span>{role}</span>
+        </div>
+      ))
+    }
+  </div>
+  <div class="found__grid">
+    {
+      accents.map(([token, role]) => (
+        <div class="found__swatch">
+          <i style={`background: var(--${token})`}></i>
+          <code>--{token}</code>
+          <span>{role}</span>
+        </div>
+      ))
+    }
+  </div>
+  <div class="found__grid">
+    {
+      roles.map(([token, role]) => (
+        <div class="found__swatch">
+          <i style={`background: var(--${token})`}></i>
+          <code>--{token}</code>
+          <span>{role}</span>
+        </div>
+      ))
+    }
+  </div>
+
+  <h3 class="pixel found__h" id="found-layout">Layout</h3>
+  <p class="found__note">
+    Units: 4px base. Scale {space.join(" / ")}. Grid: one centered column, <code>--maxw: 1120px</code>,
+    inline pad <code>--pad</code> (clamp 20–28px), icon rail on the left. Not a 12-column board.
+  </p>
+  <p class="found__note">
+    Breakpoints: <code>560px</code> (narrow / prev-next) and <code>960px</code> (docs + TOC).
+    Spacing between sections is the scale, not the grid.
+  </p>
+  <div class="found__space">
+    {
+      space.map((n) => (
+        <div class="found__space-item">
+          <i style={`width: ${n}px; height: ${n}px`}></i>
+          <code>{n}</code>
+        </div>
+      ))
+    }
+  </div>
+
+  <h3 class="pixel found__h" id="found-type">Typography</h3>
+  <p class="found__note">
+    Display sizes clamp down on small viewports. Body stays 17px. Line length for ledes is ~56–62ch.
+    Fonts load with <code>font-display: swap</code>; fallbacks are system sans / mono.
+  </p>
+  <div class="found__type">
+    {
+      typeFaces.map((face) => (
+        <figure>
+          <p class={face.sampleClass}>{face.sample}</p>
+          <figcaption>
+            <code>{face.token}</code>
+            <span>{face.name}. {face.use}</span>
+          </figcaption>
+        </figure>
+      ))
+    }
+  </div>
+
+  <h3 class="pixel found__h" id="found-elevation">Elevation</h3>
+  <p class="found__note">
+    No soft gray drop-shadow. Stack by tone: void → obsidian → charcoal → steel. Chrome is the 2px
+    <code>--btn-line</code> border and L-cut, not a <code>filter: drop-shadow</code> on the text.
+    That filter on a translucent fill reprints every glyph 2px off. Opaque filled buttons may still
+    use <code>--offset-frame</code>. Glow is sakura light (<code>--glow-accent</code>), not shade.
+  </p>
+  <p class="found__note">
+    z-index: header 50, rail 60, drawer 70–71, tooltip 80.
+  </p>
+  <div class="found__elev">
+    <div data-slot="panel" class="found__elev-card" style="background: var(--void)">void</div>
+    <div data-slot="panel" class="found__elev-card" style="background: var(--obsidian)">obsidian</div>
+    <div data-slot="panel" class="found__elev-card" style="background: var(--charcoal)">charcoal</div>
+  </div>
+
+  <h3 class="pixel found__h" id="found-motion">Motion</h3>
+  <p class="found__note">
+    Easing: <code>--ease-out</code>, <code>--ease-out-quint</code>, <code>--ease-out-expo</code>.
+    Duration: instant 120ms, feedback 160ms, theme ≤180ms, state 240ms, scene 520ms. Ambient loops
+    6–12s. <code>prefers-reduced-motion: reduce</code> kills ambient, notch dither, and drawer
+    height transitions.
+  </p>
+
+  <h3 class="pixel found__h" id="found-icons">Iconography</h3>
+  <p class="found__note">
+    Style: filled pixel rects on a 16px box (12px for check / close), <code>shape-rendering:
+    crispEdges</code>. Name by job (play, not triangle). Pair with mono labels. Reserved marks: circling
+    koi (product), The Sentinel (junji), The Kitsune (yokai), closed book (docs).
+  </p>
+  <div class="found__icons">
+    <figure><RobotMark /><figcaption>robot</figcaption></figure>
+    <figure><LanternIcon /><figcaption>lantern</figcaption></figure>
+    <figure><PagesIcon /><figcaption>pages</figcaption></figure>
+    <figure><FoxIcon /><figcaption>fox</figcaption></figure>
+    <figure><GateIcon /><figcaption>gate</figcaption></figure>
+    <figure><BoxIcon /><figcaption>box</figcaption></figure>
+    <figure><HashIcon /><figcaption>hash</figcaption></figure>
+    <figure><LeafIcon /><figcaption>leaf</figcaption></figure>
+    <figure><MenuIcon /><figcaption>menu</figcaption></figure>
+    <figure><ChevronLeftIcon /><figcaption>prev</figcaption></figure>
+    <figure><ChevronRightIcon /><figcaption>next</figcaption></figure>
+    <figure><CheckIcon /><figcaption>check</figcaption></figure>
+    <figure><CloseIcon /><figcaption>close</figcaption></figure>
+  </div>
+</section>
+
+<style>
+  .found {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin-bottom: 4rem;
+  }
+  .found__lede,
+  .found__note {
+    max-width: 62ch;
+    color: var(--fog);
+    margin: 0.6rem 0 0;
+  }
+  .found__jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    margin: 14px 0 8px;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+  }
+  .found__jump a {
+    color: var(--accent);
+  }
+  .found__h {
+    margin: 2rem 0 0;
+    font-size: 1.15rem;
+    color: var(--bone);
+  }
+  .found__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .found__swatch {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--fog);
+  }
+  .found__swatch i {
+    display: block;
+    height: 44px;
+    border: 2px solid var(--btn-line);
+    border-radius: 0;
+    clip-path: polygon(
+      0 var(--notch),
+      var(--notch) var(--notch),
+      var(--notch) 0,
+      calc(100% - var(--notch)) 0,
+      calc(100% - var(--notch)) var(--notch),
+      100% var(--notch),
+      100% calc(100% - var(--notch)),
+      calc(100% - var(--notch)) calc(100% - var(--notch)),
+      calc(100% - var(--notch)) 100%,
+      var(--notch) 100%,
+      var(--notch) calc(100% - var(--notch)),
+      0 calc(100% - var(--notch))
+    );
+  }
+  .found__swatch code {
+    color: var(--bone);
+    font-size: 0.68rem;
+  }
+  .found__space {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px;
+    margin-top: 14px;
+  }
+  .found__space-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--fog);
+  }
+  .found__space-item i {
+    display: block;
+    background: var(--accent);
+    border: 2px solid var(--btn-line);
+  }
+  .found__type {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    margin-top: 16px;
+  }
+  .found__type figure {
+    margin: 0;
+  }
+  .found__type p {
+    margin: 0 0 8px;
+  }
+  .found__type figcaption {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--fog);
+  }
+  .found__type code {
+    color: var(--bone);
+  }
+  .found__elev {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+  }
+  .found__elev-card {
+    padding: 18px 14px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--bone);
+  }
+  .found__icons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-top: 16px;
+  }
+  .found__icons figure {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 3.2rem;
+    color: var(--bone);
+  }
+  .found__icons figcaption {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--fog);
+  }
+</style>

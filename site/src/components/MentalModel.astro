@@ -24,12 +24,12 @@ const context = [
     </p>
 
     <div class="two" data-reveal-group>
-      <article class="doc panel plan dither-surface dither-card reveal reveal--scale" style="--i:0">
+      <article class="doc panel plan dither-surface dither-card reveal reveal--scale" data-slot="panel" style="--i:0">
         <h3>PLAN.md</h3>
         <p class="who mono">the why · a human reads it</p>
         <ul>{plan.map((li) => <li set:html={li} />)}</ul>
       </article>
-      <article class="doc panel context dither-surface dither-card reveal reveal--scale" style="--i:1">
+      <article class="doc panel context dither-surface dither-card reveal reveal--scale" data-slot="panel" style="--i:1">
         <h3>CONTEXT.md</h3>
         <p class="who mono">the contract · a fresh window obeys it</p>
         <ul>{context.map((li) => <li set:html={li} />)}</ul>

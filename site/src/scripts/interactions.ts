@@ -2,14 +2,14 @@ const boundCopyButtons = new WeakSet<HTMLButtonElement>();
 let initialized = false;
 
 function bindCopyButtons() {
-  document.querySelectorAll<HTMLButtonElement>(".copy").forEach((button) => {
+  document.querySelectorAll<HTMLButtonElement>('.copy, [data-slot="copy-button"]').forEach((button) => {
     if (boundCopyButtons.has(button)) return;
     boundCopyButtons.add(button);
     button.addEventListener("click", async () => {
       const command =
         button.dataset.cmd ??
         button.dataset.copy ??
-        button.closest(".code-frame")?.querySelector("pre")?.textContent ??
+        button.closest("[data-slot='code-block'], .code-frame")?.querySelector("pre")?.textContent ??
         "";
       try {
         await navigator.clipboard.writeText(command);

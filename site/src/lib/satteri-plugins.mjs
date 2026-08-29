@@ -40,12 +40,8 @@ export function mermaidFramesPlugin() {
           type: "element",
           tagName: "figure",
           properties: {
-            className: [
-              "mermaid-frame",
-              "pixel-frame",
-              "dither-surface",
-              "dither-diagram",
-            ],
+            className: ["mermaid-frame", "pixel-frame", "dither-surface", "dither-diagram"],
+            "data-slot": "mermaid",
             "data-mermaid-frame": "",
           },
           children: [
@@ -86,6 +82,7 @@ export function docsBlockquotePlugin() {
           if (!classes.includes(c)) classes.push(c);
         }
         ctx.setProperty(node, "className", classes);
+        node.properties = { ...node.properties, "data-slot": "alert", "data-status": "accent" };
       },
     },
   };
@@ -110,14 +107,22 @@ export function docsCodeFramesPlugin() {
         const classes = Array.isArray(codeChild.properties?.className)
           ? codeChild.properties.className
           : [];
-        if (classes.includes("language-mermaid")) return;
+        const preClasses = Array.isArray(node.properties?.className)
+          ? node.properties.className
+          : typeof node.properties?.className === "string"
+            ? node.properties.className.split(/\s+/)
+            : [];
+        if (classes.includes("language-mermaid") || preClasses.includes("mermaid")) return;
 
         const copyButton = {
           type: "element",
           tagName: "button",
           properties: {
             type: "button",
-            className: ["copy", "code-copy"],
+            className: ["copy"],
+            "data-slot": "copy-button",
+            "data-size": "sm",
+            "data-surface": "frame",
             "aria-label": "Copy code snippet",
           },
           children: [{ type: "text", value: "copy" }],
@@ -126,7 +131,7 @@ export function docsCodeFramesPlugin() {
         return {
           type: "element",
           tagName: "figure",
-          properties: { className: ["code-frame"] },
+          properties: { className: ["code-frame"], "data-slot": "code-block" },
           children: [copyButton, node],
         };
       },

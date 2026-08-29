@@ -20,10 +20,12 @@ ubiquitous language; this map ties them together.
   agent-facing ACP port yokai uses. Its vocabulary (Connector, Turn, Session, ACP adapter, Agent,
   Model, Effort, Progress event) is defined in the **Driver** glossary and shared from there. It is
   not duplicated into a separate file.
-- **Site** (supporting, no glossary) — [`site/`](./site/), the Astro marketing page for **koi** plus
+- **Site** (supporting) — [`site/`](./site/), the Astro marketing page for **koi** plus
   the `/docs` reading room (MDX under `site/src/content/docs/`; glossaries index at
-  `/docs/reference/glossaries`). Its language is product and brand, defined in [`PRODUCT.md`](./PRODUCT.md)
-  and [`DESIGN.md`](./DESIGN.md), not a domain glossary.
+  `/docs/reference/glossaries`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
+  The pixel design system is **[dotto](./site/src/dotto/CONTEXT.md)** — hours, tokens, and open-box
+  components specified in [`DESIGN.md`](./DESIGN.md) and implemented under
+  [`site/src/dotto/`](./site/src/dotto/).
 
 ## Turn prompts
 
@@ -45,7 +47,8 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 - **Driver ↔ tori**: yokai reaches coding agents through the `tori` port, one **turn** at a time.
 - **Site → Method + Driver**: the site markets **koi** (product) and publishes written guides under
   `/docs` (markdown remains the source of truth); glossaries index at `/docs/reference/glossaries`.
-  It consumes the product/brand language only, not the domain glossaries.
+  It consumes the product/brand language and **dotto** for chrome. It does not own method or driver
+  glossaries.
 
 ### Shared vocabulary across contexts
 
@@ -69,3 +72,5 @@ decisions under the context they belong to:
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs: the Build loop and
   recovery, the `koi` setup / fail-fast `yokai` split, repo-owned sandbox images, and related
   driver behavior.
+- [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/) — **dotto** (site design system): open-box
+  slots, hours, extraction boundary.

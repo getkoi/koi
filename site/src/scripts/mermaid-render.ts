@@ -1,7 +1,15 @@
+import { mermaidThemeVariables } from "../dotto/mermaid";
+import { isHour, type Hour } from "../dotto/types";
+
 const sources = new WeakMap<HTMLElement, string>();
 let initialized = false;
 let generation = 0;
 let scheduled = 0;
+
+function currentHour(): Hour {
+  const theme = document.documentElement.dataset.theme;
+  return isHour(theme) ? theme : "yoru";
+}
 
 function token(style: CSSStyleDeclaration, name: string, fallback: string) {
   return style.getPropertyValue(name).trim() || fallback;
@@ -17,36 +25,17 @@ async function renderMermaid() {
   const { default: mermaid } = await import("mermaid");
   if (run !== generation) return;
 
+  const hour = currentHour();
   const rootStyle = getComputedStyle(document.documentElement);
-  const darkMode = document.documentElement.dataset.theme !== "hiru";
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
     suppressErrorRendering: true,
     deterministicIds: true,
     deterministicIDSeed: "koi-docs",
-    look: "handDrawn",
-    handDrawnSeed: 17,
     theme: "base",
     fontFamily: token(rootStyle, "--font-mono", "ui-monospace, monospace"),
-    themeVariables: {
-      darkMode,
-      background: token(rootStyle, "--obsidian", "#0c1323"),
-      primaryColor: token(rootStyle, "--charcoal", "#212939"),
-      primaryTextColor: token(rootStyle, "--bone", "#cbc5ec"),
-      primaryBorderColor: token(rootStyle, "--accent", "#d2aaf7"),
-      secondaryColor: token(rootStyle, "--obsidian", "#0c1323"),
-      secondaryTextColor: token(rootStyle, "--bone", "#cbc5ec"),
-      secondaryBorderColor: token(rootStyle, "--steel", "#404858"),
-      tertiaryColor: token(rootStyle, "--void", "#131a2a"),
-      tertiaryTextColor: token(rootStyle, "--fog", "#aba6c6"),
-      tertiaryBorderColor: token(rootStyle, "--steel", "#404858"),
-      lineColor: token(rootStyle, "--accent", "#d2aaf7"),
-      textColor: token(rootStyle, "--bone", "#cbc5ec"),
-      noteBkgColor: token(rootStyle, "--charcoal", "#212939"),
-      noteTextColor: token(rootStyle, "--bone", "#cbc5ec"),
-      noteBorderColor: token(rootStyle, "--accent", "#d2aaf7"),
-    },
+    themeVariables: mermaidThemeVariables(hour),
     flowchart: {
       curve: "stepAfter",
       htmlLabels: false,
@@ -73,7 +62,7 @@ async function renderMermaid() {
       frame.dataset.mermaidState = "ready";
     } catch {
       const message = document.createElement("p");
-      message.className = "mermaid-error";
+      message.setAttribute("data-slot", "mermaid-error");
       message.textContent = "This diagram could not be rendered. Its Mermaid source follows.";
       const source = document.createElement("pre");
       const code = document.createElement("code");
@@ -99,4 +88,5 @@ export function initMermaidLifecycle() {
     generation++;
     cancelAnimationFrame(scheduled);
   });
+  scheduleRender();
 }

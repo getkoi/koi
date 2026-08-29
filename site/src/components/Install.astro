@@ -25,7 +25,7 @@ const paths = [
     <div class="paths" data-reveal-group>
       {
         paths.map((p, i) => (
-          <div class="term panel reveal reveal--scale" style={`--i:${i}`}>
+          <div class="term panel reveal reveal--scale" data-slot="panel" style={`--i:${i}`}>
             <div class="bar">
               <span class="lights" aria-hidden="true">
                 <i /><i /><i />
@@ -49,7 +49,7 @@ const paths = [
       }
     </div>
 
-    <div class="then panel">
+    <div class="then panel" data-slot="panel">
       <span class="mono">then</span>
       <a class="mono" href="/docs/start-here/quickstart">Quickstart — first green run</a>
     </div>

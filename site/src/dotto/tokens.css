@@ -1,0 +1,292 @@
+/*
+  dotto — hour tokens + Tailwind @theme.
+  Hours remap on html[data-theme]. Binding hexes: DESIGN.md.
+*/
+
+@theme inline {
+  --color-void: var(--void);
+  --color-obsidian: var(--obsidian);
+  --color-charcoal: var(--charcoal);
+  --color-steel: var(--steel);
+  --color-ash: var(--ash);
+  --color-fog: var(--fog);
+  --color-bone: var(--bone);
+  --color-accent: var(--accent);
+  --color-accent-core: var(--accent-core);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+  --color-blood: var(--blood);
+  --color-blood-soft: var(--blood-soft);
+  --color-jade: var(--jade);
+  --color-jade-soft: var(--jade-soft);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-blossom: var(--blossom);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-plan: var(--plan);
+  --color-tool: var(--tool);
+  --color-file: var(--file);
+  --color-judge: var(--judge);
+  --color-select: var(--select);
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+  --breakpoint-docs: 960px;
+  --breakpoint-narrow: 560px;
+  --shadow-accent: var(--glow-accent);
+  --shadow-frame: var(--offset-frame);
+  --radius-frame: 2px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+@custom-variant yoru (&:where([data-theme="yoru"] *));
+@custom-variant yoi (&:where([data-theme="yoi"] *));
+@custom-variant asa (&:where([data-theme="asa"] *));
+@custom-variant hiru (&:where([data-theme="hiru"] *));
+@custom-variant dark (&:where([data-theme="yoru"] *, [data-theme="yoi"] *, [data-theme="asa"] *));
+
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-Latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/GeistMono-Latin.woff2") format("woff2");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Pixel Square";
+  src: url("/fonts/GeistPixel-Square.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
+[data-theme="yoru"] {
+  --accent: #d2aaf7;
+  --accent-core: #fbcbff;
+  --accent-soft: rgba(210, 170, 247, 0.16);
+  --accent-line: rgba(210, 170, 247, 0.38);
+  --accent-rgb: 210, 170, 247;
+  --accent-btn-fg: #131a2a;
+
+  --blood: #df4a5d;
+  --blood-soft: rgba(223, 74, 93, 0.16);
+
+  --void: #131a2a;
+  --obsidian: #0c1323;
+  --charcoal: #212939;
+  --steel: #404858;
+  --ash: #565e6e;
+  --fog: #aba6c6;
+  --bone: #cbc5ec;
+
+  --jade: #95d898;
+  --jade-soft: rgba(149, 216, 152, 0.14);
+  --amber: #f6d297;
+  --amber-soft: rgba(246, 210, 151, 0.15);
+
+  --blossom: #ffbbf5;
+  --blossom-soft: #ffd2f5;
+
+  --plan: #8cbaf7;
+  --tool: #7ed4de;
+  --file: #89cebb;
+  --judge: #aabaf8;
+  --select: #3b2b46;
+
+  --line: rgba(203, 197, 236, 0.1);
+  --line-2: rgba(203, 197, 236, 0.18);
+  --btn-line: color-mix(in srgb, var(--bone) 50%, var(--void));
+  --accent-btn-hover: var(--accent-core);
+
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(210, 170, 247, 0.55);
+  --glow-accent-strong: 0 0 0 1px rgba(210, 170, 247, 0.5), 0 0 70px -10px rgba(210, 170, 247, 0.75);
+  --offset-frame: 2px 2px 0 var(--btn-line);
+
+  --atmosphere-a: rgba(210, 170, 247, 0.14);
+  --atmosphere-b: rgba(251, 203, 255, 0.08);
+
+  color-scheme: dark;
+}
+
+[data-theme="yoi"] {
+  --accent: #d0a3e8;
+  --accent-core: #f7c4f5;
+  --accent-soft: rgba(208, 163, 232, 0.16);
+  --accent-line: rgba(208, 163, 232, 0.38);
+  --accent-rgb: 208, 163, 232;
+  --accent-btn-fg: #232839;
+
+  --blood: #ed5765;
+  --blood-soft: rgba(237, 87, 101, 0.16);
+
+  --void: #232839;
+  --obsidian: #1b2132;
+  --charcoal: #373d4d;
+  --steel: #4c5263;
+  --ash: #686e80;
+  --fog: #aea5c4;
+  --bone: #d5caf1;
+
+  --jade: #8dd194;
+  --jade-soft: rgba(141, 209, 148, 0.14);
+  --amber: #eecc90;
+  --amber-soft: rgba(238, 204, 144, 0.15);
+
+  --blossom: #ffbbf5;
+  --blossom-soft: #ffd2f5;
+
+  --plan: #85b4f0;
+  --tool: #7ed4de;
+  --file: #89cebb;
+  --judge: #b0b8f8;
+  --select: #4b3b56;
+
+  --line: rgba(213, 202, 241, 0.1);
+  --line-2: rgba(213, 202, 241, 0.18);
+  --btn-line: color-mix(in srgb, var(--bone) 62%, var(--void));
+  --accent-btn-hover: var(--accent-core);
+
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(208, 163, 232, 0.55);
+  --glow-accent-strong: 0 0 0 1px rgba(208, 163, 232, 0.5), 0 0 70px -10px rgba(208, 163, 232, 0.75);
+  --offset-frame: 2px 2px 0 var(--btn-line);
+
+  --atmosphere-a: rgba(208, 163, 232, 0.14);
+  --atmosphere-b: rgba(247, 196, 245, 0.08);
+
+  color-scheme: dark;
+}
+
+[data-theme="asa"] {
+  --accent: #d39bd4;
+  --accent-core: #f8bce3;
+  --accent-soft: rgba(211, 155, 212, 0.16);
+  --accent-line: rgba(211, 155, 212, 0.38);
+  --accent-rgb: 211, 155, 212;
+  --accent-btn-fg: #353648;
+
+  --blood: #f55f62;
+  --blood-soft: rgba(245, 95, 98, 0.16);
+
+  --void: #353648;
+  --obsidian: #2e2e40;
+  --charcoal: #4a4b5d;
+  --steel: #5b5c6d;
+  --ash: #717385;
+  --fog: #b4a3c1;
+  --bone: #d6c1e6;
+
+  --jade: #83cb91;
+  --jade-soft: rgba(131, 203, 145, 0.14);
+  --amber: #e6c689;
+  --amber-soft: rgba(230, 198, 137, 0.15);
+
+  --blossom: #ffbbf5;
+  --blossom-soft: #ffd2f5;
+
+  --plan: #85ade7;
+  --tool: #7ed4de;
+  --file: #89cebb;
+  --judge: #bdb4f4;
+  --select: #5d4b63;
+
+  --line: rgba(214, 193, 230, 0.1);
+  --line-2: rgba(214, 193, 230, 0.18);
+  --btn-line: color-mix(in srgb, var(--bone) 75%, var(--void));
+  --accent-btn-hover: var(--accent-core);
+
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 34px -8px rgba(211, 155, 212, 0.55);
+  --glow-accent-strong: 0 0 0 1px rgba(211, 155, 212, 0.5), 0 0 70px -10px rgba(211, 155, 212, 0.75);
+  --offset-frame: 2px 2px 0 var(--btn-line);
+
+  --atmosphere-a: rgba(211, 155, 212, 0.14);
+  --atmosphere-b: rgba(248, 188, 227, 0.08);
+
+  color-scheme: dark;
+}
+
+[data-theme="hiru"] {
+  --accent: #67437d;
+  --accent-core: #8d5e8f;
+  --accent-soft: rgba(103, 67, 125, 0.12);
+  --accent-line: rgba(103, 67, 125, 0.36);
+  --accent-rgb: 103, 67, 125;
+  --accent-btn-fg: #e5edff;
+
+  --blood: #ad1034;
+  --blood-soft: rgba(173, 16, 52, 0.12);
+
+  --void: #e5edff;
+  --obsidian: #dbe3f5;
+  --charcoal: #c7cedf;
+  --steel: #b4baca;
+  --ash: #9298a6;
+  --fog: #555768;
+  --bone: #3a3c4c;
+
+  --jade: #21652d;
+  --jade-soft: rgba(33, 101, 45, 0.1);
+  --amber: #85652b;
+  --amber-soft: rgba(133, 101, 43, 0.1);
+
+  --blossom: #d88ec7;
+  --blossom-soft: #dfabcd;
+
+  --plan: #3c5aa1;
+  --tool: #02717a;
+  --file: #256b5b;
+  --judge: #5c649c;
+  --select: #ecdff3;
+
+  --line: rgba(58, 60, 76, 0.1);
+  --line-2: rgba(58, 60, 76, 0.18);
+  --btn-line: var(--bone);
+  --accent-btn-hover: color-mix(in srgb, var(--accent) 78%, #1a1020);
+
+  --glow-accent: 0 0 0 1px var(--accent-line), 0 0 28px -8px rgba(103, 67, 125, 0.4);
+  --glow-accent-strong: 0 0 0 1px rgba(103, 67, 125, 0.42), 0 0 56px -10px rgba(103, 67, 125, 0.52);
+  --offset-frame: 2px 2px 0 var(--btn-line);
+
+  --atmosphere-a: rgba(103, 67, 125, 0.1);
+  --atmosphere-b: rgba(141, 94, 143, 0.07);
+
+  color-scheme: light;
+}
+
+:root {
+  --font-display: "Geist Pixel Square", "DotGothic16", ui-monospace, monospace;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-frame: 2px;
+  --notch: 4px;
+  --maxw: 1120px;
+  --pad: clamp(20px, 5vw, 28px);
+
+  --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-instant: 120ms;
+  --dur-feedback: 160ms;
+  --dur-theme: 180ms;
+  --dur-state: 240ms;
+  --dur-scene: 520ms;
+  --dur: var(--dur-scene);
+
+  --z-header: 50;
+  --z-rail: 60;
+}

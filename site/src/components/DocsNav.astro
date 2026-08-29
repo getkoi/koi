@@ -1,6 +1,6 @@
 ---
 import { getCollection } from "astro:content";
-import DocsSearch from "./DocsSearch.astro";
+import DocsSearch from "./docs/DocsSearch";
 import DocsSidebar from "./docs/DocsSidebar";
 import DocsMobileNav from "./docs/DocsMobileNav";
 import {
@@ -37,9 +37,7 @@ const sections = DOC_SECTIONS.map((section) => {
 ---
 
 <div class="docs:hidden">
-  <DocsMobileNav client:load current={current} currentLabel={currentLabel} sections={sections}>
-    <DocsSearch />
-  </DocsMobileNav>
+  <DocsMobileNav client:load current={current} currentLabel={currentLabel} sections={sections} />
 </div>
 
 <aside
@@ -47,7 +45,7 @@ const sections = DOC_SECTIONS.map((section) => {
   data-docs-sidebar
 >
   <div class="mb-4 shrink-0">
-    <DocsSearch />
+    <DocsSearch client:load />
   </div>
   <DocsSidebar client:load current={current} currentLabel={currentLabel} sections={sections} />
 </aside>

@@ -94,7 +94,7 @@ const VERBS = [
               >
                 <div class="story-scene__head">
                   <strong class="pixel">{item.verb}</strong>
-                  <span class="badge" data-k={item.id === "next" ? "jade" : "accent"}>
+                  <span class="badge" data-slot="badge" data-status={item.id === "next" ? "jade" : "accent"}>
                     {item.id === "next" ? "writes code" : item.id}
                   </span>
                 </div>
