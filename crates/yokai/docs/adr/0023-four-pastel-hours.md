@@ -3,6 +3,8 @@
 Status: accepted — brand hours align with
 [`DESIGN.md`](../../../../DESIGN.md) (koi's owned four-hour mix). This ADR supersedes the earlier
 pastel-ladder framing that named upstream theme families; hours are koi-native only.
+Amended by [0042](0042-terminal-theme.md): a fifth registry entry, **terminal**, inherits the
+emulator. Hours still never inherit. `[t]` snaps (0008); the cross-fade wording below is stale.
 
 ## Decision
 

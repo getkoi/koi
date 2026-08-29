@@ -172,8 +172,9 @@ pub struct RunConfig {
     /// meter when the agent doesn't report cost — checked pre-turn against the
     /// ledger's summed `tokens`.
     pub max_tokens: Option<u64>,
-    /// Cockpit hour override (`--theme` / `YOKAI_THEME`). `None` ⇒ the TUI
+    /// Cockpit theme override (`--theme` / `YOKAI_THEME`). `None` ⇒ the TUI
     /// auto-detects the terminal's light/dark mode (ADR-0023), falling back to yoru.
+    /// Detect never picks [`ThemeHour::Terminal`] (ADR-0042).
     pub theme: Option<ThemeHour>,
     /// Sandbox run mode (ADR-0024 / ADR-0027). When enabled, host `yokai` is a thin
     /// launcher unless `--host` or `YOKAI_SANDBOX_INNER` is set.
@@ -303,7 +304,7 @@ pub fn parse_memory_bytes(s: &str) -> Result<u64> {
         .ok_or_else(|| anyhow::anyhow!("memory size overflows u64"))
 }
 
-/// The Sentinel's four pastel hours — yoru / yoi / asa / hiru (ADR-0023).
+/// Cockpit theme — four pastel hours (ADR-0023) plus **terminal** inherit (ADR-0042).
 /// A launch preference only; never written to `config.yml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeHour {
@@ -311,6 +312,14 @@ pub enum ThemeHour {
     Yoi,
     Asa,
     Hiru,
+    /// Named ANSI + `Reset` — follow the emulator palette. Not an hour.
+    Terminal,
+}
+
+impl ThemeHour {
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Terminal)
+    }
 }
 
 /// Build loop knobs (Plan → Build → Seal). The gate and the judge's advisory-only
@@ -639,7 +648,7 @@ pub struct Overrides {
     /// launch choices, so they live here only — never in the committed file.
     pub max_cost: Option<f64>,
     pub max_tokens: Option<u64>,
-    /// Explicit cockpit hour; `None` ⇒ TUI auto-detects (ADR-0023).
+    /// Explicit cockpit theme; `None` ⇒ TUI auto-detects (ADR-0023).
     pub theme: Option<ThemeHour>,
 }
 

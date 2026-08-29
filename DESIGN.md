@@ -157,7 +157,9 @@ drop-shadows. Motion is ambient (eye-flicker, wind-blown cherry blossoms) with c
 feedback. Social / OG art stays **yoru**.
 
 The TUI follows the same four hours (cockpit + The Kitsune intro), with best-effort terminal detect
-(dark → `yoru`, light → `hiru`) and an explicit `--theme` / `YOKAI_THEME` override. Circling **koi**
+(dark → `yoru`, light → `hiru`) and an explicit `--theme` / `YOKAI_THEME` override. `--theme
+terminal` is the opt-out: the cockpit inherits the emulator's 16-color slots; The Kitsune drawing
+keeps its branded RGB. Circling **koi**
 are koi's product mark; **The Sentinel** is junji's mark; **The Kitsune** is yokai's mark (pale face
 + blood-lacquer markings). Site chrome is an
 icon rail (Koi, Sentinel, Kitsune, closed book) plus a rounded main stage with a dimmed corner

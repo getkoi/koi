@@ -18,8 +18,8 @@
 //! Post-splash UI snaps: no dissolves, pulse, or header flashes; `[t]` and the
 //! context gauge jump immediately. Steady-state parks with no tick when nothing is
 //! dirty, so an idle cockpit draws near-zero CPU (ADR-0008 / ADR-0034). The whole
-//! palette is a swappable [`Theme`] (yoru · yoi · asa · hiru) carrying its own
-//! background, so the cockpit stays legible on any terminal. Keys (and matching
+//! palette is a swappable [`Theme`] (yoru · yoi · asa · hiru · terminal). Hours
+//! carry their own background; `terminal` inherits the emulator (ADR-0042). Keys (and matching
 //! mouse reframes): [w] switch the body view (cockpit → sessions → deliverable) ·
 //! [t] cycle the theme · ↑/↓/PgUp/PgDn / wheel scroll the agent stream
 //! (or the deliverable tree/patch) · [x] abort the in-flight phase · [r] resume
@@ -131,9 +131,10 @@ const QUIET_AFTER: Duration = Duration::from_secs(1);
 // Every colour the cockpit draws lives in a `Theme`. The two visual axes the UI
 // encodes are: acts colour the left rail (the "where in the phase" axis); source
 // glyphs colour the line (the "what kind of line" axis) — together they answer
-// "which act?" and "agent or judge?" at a glance. A theme also carries its own
-// `bg`, so the cockpit looks identical (and stays legible) on any terminal,
-// light or dark, rather than inheriting whatever the terminal background is.
+// "which act?" and "agent or judge?" at a glance. Hours also carry their own
+// `bg`, so those cockpits look identical on any terminal. The `terminal` theme
+// is the exception: `Color::Reset` + named ANSI so the emulator owns the ground
+// (ADR-0042). The Kitsune drawing keeps its RGB tokens either way.
 //
 // To add a theme: define another `const … : Theme` below and append it to
 // `THEMES`. `[t]` cycles the registry and snaps the palette immediately.
@@ -298,8 +299,45 @@ const HIRU: Theme = Theme {
     grad_b: (141, 94, 143),
 };
 
+/// Follow the emulator: default fg/bg plus the 16 ANSI slots (ADR-0042).
+/// RGB fields are unused; helpers branch on [`Theme::is_terminal`].
+const TERMINAL: Theme = Theme {
+    name: "terminal",
+    bg: Color::Reset,
+    plan: Color::LightBlue,
+    build: Color::Yellow,
+    seal: Color::LightGreen,
+    turn: Color::Magenta,
+    agent: Color::Reset,
+    tool: Color::Cyan,
+    file: Color::LightCyan,
+    judge: Color::LightBlue,
+    think: Color::DarkGray,
+    pass: Color::Green,
+    fail: Color::Red,
+    run: Color::Yellow,
+    done: Color::Green,
+    halt: Color::Red,
+    driver: Color::DarkGray,
+    mute: Color::DarkGray,
+    rule: Color::DarkGray,
+    border: Color::DarkGray,
+    select: Color::Reset,
+    gauge_lo: (0, 0, 0),
+    gauge_mid: (0, 0, 0),
+    gauge_hi: (0, 0, 0),
+    grad_a: (1, 0, 0),
+    grad_b: (0, 1, 0),
+};
+
+impl Theme {
+    fn is_terminal(self) -> bool {
+        matches!(self.name, "terminal")
+    }
+}
+
 /// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
-const THEMES: &[Theme] = &[YORU, YOI, ASA, HIRU];
+const THEMES: &[Theme] = &[YORU, YOI, ASA, HIRU, TERMINAL];
 
 fn theme_idx_for(hour: ThemeHour) -> usize {
     match hour {
@@ -307,6 +345,7 @@ fn theme_idx_for(hour: ThemeHour) -> usize {
         ThemeHour::Yoi => 1,
         ThemeHour::Asa => 2,
         ThemeHour::Hiru => 3,
+        ThemeHour::Terminal => 4,
     }
 }
 
@@ -315,6 +354,7 @@ fn hour_for_idx(idx: usize) -> ThemeHour {
         1 => ThemeHour::Yoi,
         2 => ThemeHour::Asa,
         3 => ThemeHour::Hiru,
+        4 => ThemeHour::Terminal,
         _ => ThemeHour::Yoru,
     }
 }
@@ -343,16 +383,25 @@ fn detect_terminal_hour() -> ThemeHour {
 /// chosen by the pill colour's relative luminance, so an act banner stays readable
 /// whatever the theme paints the pill (amber wants dark ink; blue/teal want light).
 fn readable_ink(c: Color) -> Color {
-    let lum = match c {
+    match c {
         Color::Rgb(r, g, b) => {
-            0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b)
+            let lum = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+            if lum > 128.0 {
+                Color::Rgb(17, 18, 28)
+            } else {
+                Color::Rgb(247, 248, 250)
+            }
         }
-        _ => 255.0,
-    };
-    if lum > 128.0 {
-        Color::Rgb(17, 18, 28)
-    } else {
-        Color::Rgb(247, 248, 250)
+        Color::Yellow
+        | Color::LightYellow
+        | Color::White
+        | Color::Gray
+        | Color::LightGreen
+        | Color::LightCyan
+        | Color::LightMagenta
+        | Color::LightRed
+        | Color::LightBlue => Color::Black,
+        _ => Color::White,
     }
 }
 
@@ -659,8 +708,9 @@ enum PhaseRailMark {
     Skipped,
 }
 
-/// Cached gradient wordmark: endpoints + prebuilt spans.
+/// Cached gradient wordmark: theme name + endpoints + prebuilt spans.
 struct WordmarkCache {
+    name: &'static str,
     grad_a: (u8, u8, u8),
     grad_b: (u8, u8, u8),
     spans: Vec<Span<'static>>,
@@ -1034,9 +1084,10 @@ impl UiState {
         let stale = self
             .wordmark
             .as_ref()
-            .is_none_or(|w| w.grad_a != th.grad_a || w.grad_b != th.grad_b);
+            .is_none_or(|w| w.name != th.name || w.grad_a != th.grad_a || w.grad_b != th.grad_b);
         if stale {
             self.wordmark = Some(WordmarkCache {
+                name: th.name,
                 grad_a: th.grad_a,
                 grad_b: th.grad_b,
                 spans: wordmark_spans(th, " yokai"),
@@ -1633,6 +1684,9 @@ fn gradient_spans(
 
 /// Wordmark spans for the active theme gradient — rebuilt only when grad endpoints change.
 fn wordmark_spans(th: &Theme, text: &str) -> Vec<Span<'static>> {
+    if th.is_terminal() {
+        return vec![Span::styled(text.to_string(), bold(th.turn))];
+    }
     gradient_spans(text, th.grad_a, th.grad_b, Modifier::BOLD)
 }
 
@@ -1644,11 +1698,27 @@ fn bold(c: Color) -> Style {
 }
 
 /// Full-row selection chrome: heat-tinted background + bold foreground.
+/// `terminal` uses reverse video so we don't invent a gray wash.
 fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
-    Style::default()
-        .fg(fg_color)
-        .bg(th.select)
-        .add_modifier(Modifier::BOLD)
+    if th.is_terminal() {
+        Style::default()
+            .fg(fg_color)
+            .add_modifier(Modifier::BOLD | Modifier::REVERSED)
+    } else {
+        Style::default()
+            .fg(fg_color)
+            .bg(th.select)
+            .add_modifier(Modifier::BOLD)
+    }
+}
+
+/// Footer / action chip: branded wash on hours, reverse video on `terminal`.
+fn chip_style(th: &Theme, fg: Color) -> Style {
+    if th.is_terminal() {
+        bold(fg).add_modifier(Modifier::REVERSED)
+    } else {
+        bold(fg).bg(th.select)
+    }
 }
 
 /// Header chip for where the supervisor is running (host vs sandbox instance).
@@ -1666,6 +1736,7 @@ fn execution_locus_label(inner: bool, backend: SandboxBackend, sandbox_name: &st
 /// Soft add/del washes for quiet pretty diffs (hour-tinted charcoal / stone).
 fn highlight_add_del_bg(th: &Theme) -> (Color, Color) {
     match th.name {
+        "terminal" => (Color::Reset, Color::Reset),
         "hiru" => (Color::Rgb(220, 236, 228), Color::Rgb(240, 220, 220)),
         "asa" => (Color::Rgb(48, 72, 56), Color::Rgb(72, 48, 52)),
         "yoi" => (Color::Rgb(40, 58, 48), Color::Rgb(64, 40, 48)),
@@ -1701,6 +1772,15 @@ fn ctx_ratio(used: u64, size: u64) -> f64 {
 /// the active theme's gauge stops), so the bar's colour alone reads how close the
 /// window is to full.
 fn ctx_color(th: &Theme, ratio: f64) -> Color {
+    if th.is_terminal() {
+        return if ratio < CTX_WARN {
+            Color::Green
+        } else if ratio < CTX_ALERT {
+            Color::Yellow
+        } else {
+            Color::Red
+        };
+    }
     let lerp = |a: (u8, u8, u8), b: (u8, u8, u8), t: f64| {
         let t = t.clamp(0.0, 1.0) as f32;
         Color::Rgb(
@@ -1841,15 +1921,19 @@ fn act_banner(th: &Theme, act: Act, width: usize) -> Line<'static> {
     let c = act_color(th, Some(act));
     let label = format!(" {} ", act.label());
     let used = 2 + label.len() + 1;
+    let pill = if th.is_terminal() {
+        Style::default()
+            .fg(c)
+            .add_modifier(Modifier::BOLD | Modifier::REVERSED)
+    } else {
+        Style::default()
+            .fg(readable_ink(c))
+            .bg(c)
+            .add_modifier(Modifier::BOLD)
+    };
     Line::from(vec![
         Span::raw("  "),
-        Span::styled(
-            label,
-            Style::default()
-                .fg(readable_ink(c))
-                .bg(c)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Span::styled(label, pill),
         Span::raw(" "),
         rule_to(width, used, c),
     ])
@@ -2286,10 +2370,10 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let t_chip = format!(" Theme {active_theme} ");
     let mut fspans = vec![Span::styled(prefix, fg(th.mute))];
     fspans.extend([
-        Span::styled(w_chip.clone(), bold(th.turn).bg(th.select)),
+        Span::styled(w_chip.clone(), chip_style(&th, th.turn)),
         Span::styled(" w ", fg(th.think)),
         Span::styled("  ", fg(th.mute)),
-        Span::styled(t_chip.clone(), bold(th.turn).bg(th.select)),
+        Span::styled(t_chip.clone(), chip_style(&th, th.turn)),
         Span::styled(" t ", fg(th.think)),
         Span::styled("  ", fg(th.mute)),
     ]);
@@ -2316,9 +2400,9 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     };
     if let Some((key, label)) = action_chip {
         let key_style = if s.drive == DriveUi::Stopped {
-            bold(th.done).bg(th.select)
+            chip_style(&th, th.done)
         } else {
-            bold(th.halt).bg(th.select)
+            chip_style(&th, th.halt)
         };
         fspans.extend([
             Span::styled(key, key_style),
@@ -2326,7 +2410,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         ]);
     }
     fspans.extend([
-        Span::styled(" Quit ", bold(th.turn).bg(th.select)),
+        Span::styled(" Quit ", chip_style(&th, th.turn)),
         Span::styled(" q ", fg(th.think)),
     ]);
     f.render_widget(
@@ -2420,7 +2504,7 @@ fn render_quit_popup(f: &mut Frame, th: &Theme) -> Rect {
 }
 
 /// Draw the intro title card and play the splash coalesce over it. The void ground
-/// follows the active hour (yoru / yoi / asa / hiru).
+/// follows the active hour; `terminal` uses `Reset` so the mask sits on the emulator.
 fn render_kitsune_splash(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let full = f.area();
     let hour = hour_for_idx(s.theme_idx);
@@ -2465,8 +2549,12 @@ fn render_kitsune_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
     };
     let wm_y = top + mh + 1;
     if wm_y < area.bottom() {
-        let (ga, gb) = mascot::accent_gradient(hour);
-        let wm = Line::from(gradient_spans("y o k a i", ga, gb, Modifier::BOLD));
+        let wm = if hour.is_terminal() {
+            Line::from(Span::styled("y o k a i", bold(Color::Magenta)))
+        } else {
+            let (ga, gb) = mascot::accent_gradient(hour);
+            Line::from(gradient_spans("y o k a i", ga, gb, Modifier::BOLD))
+        };
         f.render_widget(caption(wm), row(wm_y));
     }
 }
@@ -4092,6 +4180,8 @@ mod tests {
         assert_eq!(s.target_theme().name, "asa");
         s.switch_theme();
         assert_eq!(s.target_theme().name, "hiru");
+        s.switch_theme();
+        assert_eq!(s.target_theme().name, "terminal");
         s.switch_theme(); // wraps back to the first theme
         assert_eq!(s.theme_idx, 0);
         assert_eq!(s.target_theme().name, "yoru");
@@ -4109,6 +4199,109 @@ mod tests {
             !s.needs_anim(),
             "theme snap must not keep the anim tick alive"
         );
+    }
+
+    #[test]
+    fn terminal_theme_uses_reset_and_named_ansi() {
+        assert_eq!(TERMINAL.bg, Color::Reset);
+        assert_eq!(TERMINAL.agent, Color::Reset);
+        assert_eq!(act_color(&TERMINAL, Some(Act::Plan)), Color::LightBlue);
+        assert_eq!(act_color(&TERMINAL, Some(Act::Build)), Color::Yellow);
+        assert_eq!(act_color(&TERMINAL, Some(Act::Seal)), Color::LightGreen);
+        assert_eq!(ctx_color(&TERMINAL, 0.0), Color::Green);
+        assert_eq!(ctx_color(&TERMINAL, CTX_WARN), Color::Yellow);
+        assert_eq!(ctx_color(&TERMINAL, 1.0), Color::Red);
+        assert_eq!(
+            highlight_add_del_bg(&TERMINAL),
+            (Color::Reset, Color::Reset)
+        );
+        assert_eq!(mascot::void_for(ThemeHour::Terminal), Color::Reset);
+        assert!(ThemeHour::Terminal.is_terminal());
+        assert_eq!(
+            resolve_theme_hour(Some(ThemeHour::Terminal)),
+            ThemeHour::Terminal
+        );
+    }
+
+    #[test]
+    fn terminal_theme_paints_reset_ground_and_keeps_kitsune_rgb() {
+        use ratatui::layout::Position;
+        use ratatui::{backend::TestBackend, Terminal};
+        let (w, h) = (70u16, 16u16);
+        let mut state = UiState::new(test_cfg());
+        state.theme_idx = theme_idx_for(ThemeHour::Terminal);
+        state.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "match the term".into(),
+        });
+        state.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+            "hello from the terminal theme.\n".into(),
+        )));
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let reset_bg = (0..h).any(|y| {
+            (0..w).any(|x| buf.cell(Position::new(x, y)).map(|c| c.bg) == Some(Color::Reset))
+        });
+        assert!(
+            reset_bg,
+            "terminal theme must leave the emulator background"
+        );
+        let hour_void = (0..h).any(|y| {
+            (0..w).any(|x| {
+                matches!(
+                    buf.cell(Position::new(x, y)).map(|c| c.bg),
+                    Some(bg) if bg == YORU.bg || bg == HIRU.bg
+                )
+            })
+        });
+        assert!(
+            !hour_void,
+            "terminal cockpit must not paint an hour void over the emulator"
+        );
+    }
+
+    #[test]
+    fn terminal_splash_keeps_kitsune_blood_on_reset_void() {
+        use ratatui::layout::Position;
+        use ratatui::{backend::TestBackend, Terminal};
+        let (w, h) = (60u16, 30u16);
+        let mut state = UiState::new(test_cfg());
+        state.theme_idx = theme_idx_for(ThemeHour::Terminal);
+        state.arm_intro();
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ui(f, &mut state, FxDuration::from_millis(5000)))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let mut blood = false;
+        let mut face = false;
+        let mut reset_void = false;
+        for y in 0..h {
+            for x in 0..w {
+                if let Some(c) = buf.cell(Position::new(x, y)) {
+                    if c.bg == Color::Reset {
+                        reset_void = true;
+                    }
+                    if matches!(c.fg, Color::Rgb(223, 74, 93))
+                        || matches!(c.bg, Color::Rgb(223, 74, 93))
+                    {
+                        blood = true;
+                    }
+                    if matches!(c.fg, Color::Rgb(203, 197, 236))
+                        || matches!(c.bg, Color::Rgb(203, 197, 236))
+                    {
+                        face = true;
+                    }
+                }
+            }
+        }
+        assert!(
+            reset_void,
+            "terminal splash void is the emulator background"
+        );
+        assert!(blood, "kitsune blood markings stay branded RGB");
+        assert!(face, "kitsune pale face stays branded RGB");
     }
 
     #[test]
