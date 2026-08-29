@@ -3265,7 +3265,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
     );
 }
 
-/// Spawn a blocking thread that forwards terminal events (keys + mouse) to the async loop.
+/// Spawn a blocking thread that forwards terminal events (keys, mouse, resize) to the async loop.
 fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         while !quit.load(Ordering::Relaxed) {
@@ -3297,7 +3297,7 @@ fn drain_supervisor(
     }
 }
 
-/// Outcome of a key/mouse reframe.
+/// Outcome of a key, mouse, or resize event.
 enum InputOutcome {
     Quit,
     Continue,
@@ -3312,7 +3312,7 @@ enum MouseOutcome {
     Resume,
 }
 
-/// Handle one terminal input event. Sets `dirty` when the view changes.
+/// Handle one terminal input event. Sets `dirty` when the view changes (including resize).
 fn handle_input(
     state: &mut UiState,
     ctrl_tx: &UnboundedSender<Control>,
@@ -3461,6 +3461,9 @@ fn handle_input(
             }
             MouseOutcome::Consumed | MouseOutcome::None => {}
         },
+        Event::Resize(_, _) => {
+            state.dirty = true;
+        }
         _ => {}
     }
     InputOutcome::Continue
@@ -4610,6 +4613,19 @@ mod tests {
         assert_eq!(press(&mut s, 'r'), vec![Control::Resume]);
         s.drive = DriveUi::Halted;
         assert!(press(&mut s, 'r').is_empty());
+    }
+
+    #[test]
+    fn resize_marks_dirty_so_idle_cockpit_redraws() {
+        let mut s = UiState::new(test_cfg());
+        s.dirty = false;
+        let (tx, mut rx) = unbounded_channel();
+        assert!(matches!(
+            handle_input(&mut s, &tx, Event::Resize(120, 40)),
+            InputOutcome::Continue
+        ));
+        assert!(s.dirty);
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
