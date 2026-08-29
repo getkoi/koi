@@ -125,7 +125,7 @@ const HALTS = [
           <span class="contract-grid__n mono">{String(index + 1).padStart(2, "0")}</span>
           <strong class="pixel">{name}</strong>
           <span>{detail}</span>
-          <span class="badge" data-k="jade">verified</span>
+          <span class="badge" data-slot="badge" data-status="jade">verified</span>
         </li>
       ))
     }
@@ -206,7 +206,7 @@ const HALTS = [
         <div role="listitem">
           <b class="mono">{name}</b>
           <span>{condition}</span>
-          <span class="badge" data-k="amber">{timing}</span>
+          <span class="badge" data-slot="badge" data-status="amber">{timing}</span>
         </div>
       ))
     }
@@ -222,13 +222,13 @@ const HALTS = [
   </p>
   <div class="recovery-flow">
     <article class="pixel-frame dither-surface dither-card">
-      <span class="badge" data-k="jade">repair</span>
+      <span class="badge" data-slot="badge" data-status="jade">repair</span>
       <h3>Gate green, bookkeeping wrong.</h3>
       <p>Repair the phase marker, commit state, or other recoverable contract bookkeeping.</p>
     </article>
     <span class="recovery-flow__arrow mono" aria-hidden="true">→</span>
     <article class="pixel-frame dither-surface dither-card">
-      <span class="badge" data-k="amber">triage</span>
+      <span class="badge" data-slot="badge" data-status="amber">triage</span>
       <h3>Build did not converge.</h3>
       <p>Diagnose the durable evidence and leave a precise handoff when correction is exhausted.</p>
     </article>

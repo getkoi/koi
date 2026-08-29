@@ -1,4 +1,4 @@
-import { Tooltip } from "@base-ui/react/tooltip";
+import { Tooltip } from "../dotto/react/tooltip";
 import { Github } from "pixelarticons/react/Github.js";
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -30,9 +30,7 @@ function RailTip({ label, children }: { label: string; children: ReactNode }) {
       {children}
       <Tooltip.Portal>
         <Tooltip.Positioner side="right" sideOffset={8} className="z-[80] max-docs:hidden">
-          <Tooltip.Popup className="rounded-[2px] border border-line bg-obsidian px-2 py-1 font-mono text-[0.72rem] text-bone shadow-accent">
-            {label}
-          </Tooltip.Popup>
+          <Tooltip.Popup>{label}</Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>
     </Tooltip.Root>
@@ -72,6 +70,7 @@ const ITEMS: RailItem[] = [
 ];
 
 function itemCurrent(item: RailItem, surface: Surface, pathname: string) {
+  if (pathname === "/dotto" || pathname.startsWith("/dotto/")) return false;
   if (item.id === "llms") {
     return pathname === "/llms.txt" || pathname.endsWith("/llms.txt");
   }
@@ -233,9 +232,7 @@ function RailLink({
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side="right" sideOffset={8} className="z-[80] max-docs:hidden">
-          <Tooltip.Popup className="rounded-[2px] border border-line bg-obsidian px-2 py-1 font-mono text-[0.72rem] text-bone shadow-accent">
-            {item.name}
-          </Tooltip.Popup>
+          <Tooltip.Popup>{item.name}</Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>
     </Tooltip.Root>
@@ -279,9 +276,7 @@ function ExpandToggle({
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side="right" sideOffset={8} className="z-[80] max-docs:hidden">
-          <Tooltip.Popup className="rounded-[2px] border border-line bg-obsidian px-2 py-1 font-mono text-[0.72rem] text-bone shadow-accent">
-            {label}
-          </Tooltip.Popup>
+          <Tooltip.Popup>{label}</Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>
     </Tooltip.Root>

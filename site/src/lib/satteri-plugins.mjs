@@ -40,12 +40,8 @@ export function mermaidFramesPlugin() {
           type: "element",
           tagName: "figure",
           properties: {
-            className: [
-              "mermaid-frame",
-              "pixel-frame",
-              "dither-surface",
-              "dither-diagram",
-            ],
+            className: ["mermaid-frame", "pixel-frame", "dither-surface", "dither-diagram"],
+            "data-slot": "mermaid",
             "data-mermaid-frame": "",
           },
           children: [
@@ -86,6 +82,7 @@ export function docsBlockquotePlugin() {
           if (!classes.includes(c)) classes.push(c);
         }
         ctx.setProperty(node, "className", classes);
+        node.properties = { ...node.properties, "data-slot": "alert", "data-status": "accent" };
       },
     },
   };
@@ -117,7 +114,11 @@ export function docsCodeFramesPlugin() {
           tagName: "button",
           properties: {
             type: "button",
-            className: ["copy", "code-copy"],
+            className: ["copy"],
+            "data-slot": "copy-button",
+            "data-size": "sm",
+            "data-variant": "ghost",
+            "data-surface": "frame",
             "aria-label": "Copy code snippet",
           },
           children: [{ type: "text", value: "copy" }],
@@ -126,7 +127,7 @@ export function docsCodeFramesPlugin() {
         return {
           type: "element",
           tagName: "figure",
-          properties: { className: ["code-frame"] },
+          properties: { className: ["code-frame"], "data-slot": "code-block" },
           children: [copyButton, node],
         };
       },

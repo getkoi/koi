@@ -1,0 +1,54 @@
+# Dotto anatomy
+
+Open-box contract for v1. CSS targets these attributes. Hours remap on `html[data-theme]`. Base UI adds `data-open`, `data-pressed`, `data-highlighted`, `data-checked`, `data-unchecked`, `data-disabled`, `data-starting-style`, `data-ending-style`, `data-panel-open`.
+
+## Axes
+
+| Attribute | Values |
+|-----------|--------|
+| `data-variant` | `default` · `accent` · `ghost` · `outline` · `destructive` |
+| `data-status` | `neutral` · `accent` · `jade` · `amber` · `blood` · `plan` · `tool` · `file` · `judge` |
+| `data-surface` | `frame` · `notch` |
+| `data-size` | `sm` · `md` · `lg` |
+
+`md` / `lg` interactive hits are 44px. `sm` is 36px. Ash is never copy. Jade/amber/blood only on Badge, Alert, Progress.
+
+Links that look like buttons: `<a data-slot="button" …>` — do not wrap `<a>` in Base UI Button.
+
+## Parts
+
+| Component | Slots |
+|-----------|--------|
+| Button | `button` |
+| IconButton | `icon-button` |
+| CopyButton | `copy-button` |
+| Link | `link` |
+| Field | `field`, `field-label`, `field-description`, `field-error` |
+| Input | `input` |
+| Checkbox | `checkbox` (native, chips) · `checkbox-control` (Base UI) · `checkbox-indicator` |
+| Chip | `chip`, `chip-label` |
+| Combobox | `combobox`, `combobox-label`, `combobox-input`, `combobox-positioner`, `combobox-popup`, `combobox-list`, `combobox-item`, `combobox-empty`, `combobox-status` |
+| Tooltip | `tooltip-trigger`, `tooltip-positioner`, `tooltip-popup` |
+| Drawer | `drawer-trigger`, `drawer-backdrop`, `drawer-viewport`, `drawer-popup`, `drawer-title`, `drawer-description`, `drawer-close` |
+| ScrollArea | `scroll-area`, `scroll-area-viewport`, `scroll-area-scrollbar`, `scroll-area-thumb` |
+| Collapsible | `collapsible`, `collapsible-trigger`, `collapsible-panel` |
+| Separator | `separator` |
+| Breadcrumb | `breadcrumb`, `breadcrumb-list`, `breadcrumb-item`, `breadcrumb-link`, `breadcrumb-current` |
+| NavLink | `nav-link` |
+| Toc | `toc`, `toc-title`, `toc-list`, `toc-link` |
+| PrevNext | `prev-next`, `prev-next-link`, `prev-next-kicker`, `prev-next-title` |
+| Panel | `panel` |
+| Badge | `badge` |
+| Alert | `alert` |
+| Kbd | `kbd` |
+| CodeBlock | `code-block` + nested `copy-button` |
+| Table | `table` |
+| Prose | `prose` |
+| Mermaid | `mermaid`, `mermaid-error` |
+
+## A11y
+
+- Body: bone or fog on void/obsidian. Fog on charcoal fails AA on asa — mermaid labels use bone.
+- Focus: 2px accent ring, offset 2.
+- `prefers-reduced-motion: reduce` kills drawer/collapsible transitions and notch dither.
+- Combobox is the docs search listbox. `/` focuses the visible `combobox-input`.

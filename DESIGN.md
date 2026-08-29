@@ -1,10 +1,11 @@
-<!-- koi design system — owned mix (sakura × lacquer × iron) across four hours. -->
+<!-- dotto — pixel design system for koi. Owned mix (sakura × lacquer × iron) across four hours. -->
 ---
-name: koi
+name: dotto
 description: >-
-  A four-hour Japanese pixel-art world for a verification-obsessed engineering
-  framework — circling koi, The Sentinel, and The Kitsune. Owned
-  sakura / lacquer / iron mix remapped across yoru / yoi / asa / hiru.
+  Pixel design system for the koi product: four hours yoru / yoi / asa / hiru
+  from an owned sakura / lacquer / iron mix, Geist Pixel Square display, Geist
+  body, CSS-first open-box components on Base UI. Circling koi, The Sentinel,
+  and The Kitsune are product marks that sit on this system.
 seeds:
   sakura: "#d4a5e8"
   lacquer: "#e23d4f"
@@ -118,16 +119,18 @@ typography:
     lineHeight: 1.5
     letterSpacing: "0.02em"
 spacing: [4, 8, 12, 16, 24, 32, 48, 64]
-radius: [0, 4, 8, 12]
+radius: [0, 2, 4, 8, 12]
 motion:
   ambient: "6s–12s loops"
   feedback: "120ms–180ms"
   theme: "≤200ms token swap"
 ---
 
-# Design System: koi
+# Design System: dotto
 
 ## 1. Overview
+
+**dotto** is the pixel design system. **koi** is the product that wears it. Cast marks (circling koi, The Sentinel, The Kitsune, the closed book) sit on this system; they are not the name of it.
 
 **Creative North Star: a hand-built mythic instrument**
 
@@ -335,7 +338,7 @@ Surfaces separate by tone and a 1px `steel` border. Glow is light (accent), not 
 
 **Base unit: 4px.** Scale: `4 / 8 / 12 / 16 / 24 / 32 / 48 / 64`.
 
-**Radius:** `0 | 4 | 8 | 12`. Use radius on chrome (stage, chips, buttons) — not on pixel sprites.
+**Radius:** `0 | 2 | 4 | 8 | 12`. **2px** is the pixel-chrome default (`frame` surface: chips, docs buttons, code frames). 4 / 8 / 12 are for larger stage chrome. Do not use radius on pixel sprites.
 Sprites stay on an integer pixel grid and scale by integer factors with `image-rendering: pixelate`.
 
 ## 7. Motion
@@ -363,17 +366,24 @@ hours remount correctly; baked PNGs may lag one regen pass.
 
 ## 9. Components
 
-Canonical primitives share the token set:
+Implementation lives in [`site/src/dotto/`](site/src/dotto/). Open-box: parts stamp `data-slot`, `data-variant`, `data-size`, `data-surface`, `data-status`. CSS targets those attributes with Tailwind tokens. React wrappers add Base UI behavior (`data-open`, `data-pressed`, `data-highlighted`). Astro stamps the same slots with no island. Hours remap via `html[data-theme]`.
 
-- Accent-glow primary buttons (`.btn-accent`)
-- Flat charcoal cards with 1px steel borders
-- Monospace verb chips
-- Pixel-scene heroes with inlined role-based SVG marks (emissive details follow `--accent`)
-- Four-hour theme cycle in the icon rail
-- Ambient blossom + flicker
-- Docs surfaces share the same tokens
-- TUI chrome is mouse-first (labeled hit chips) with keyboard chords as dim secondary hints; prefer
-  generous spacing and clear hit targets
+### Axes
+
+| Axis | Values | Where |
+|------|--------|--------|
+| **variant** | `default` \| `accent` \| `ghost` \| `outline` \| `destructive` | actions (Button, IconButton, Link-as-button) |
+| **status** | `neutral` \| `accent` \| `jade` \| `amber` \| `blood` plus harness `plan` / `tool` / `file` / `judge` | Badge, Alert, Progress only |
+| **surface** | `frame` (docs default: 2px radius, 1px steel, hard offset) \| `notch` (marketing CTA: clip-path dither) | Button |
+| **size** | `sm` \| `md` \| `lg` | controls; `md`/`lg` min hit 44px |
+
+Jade and amber are status-only — never a `tone="green"` on Button. Destructive is blood, for halt/delete only. Links that look like buttons are styled `<a data-slot="button">`, not Base UI Button (that component enforces button semantics).
+
+Slot names are unprefixed (`button`, `combobox-popup`, …) so a later package extraction stays stable. Anatomy: [`site/src/dotto/ANATOMY.md`](site/src/dotto/ANATOMY.md).
+
+Mermaid uses `theme: "base"` and a per-hour `themeVariables` map from the same tokens (node fill charcoal, labels bone, edges steel/fog). No `handDrawn` look — it fails body-text contrast. Diagrams re-render on `koi:theme-change`. Do not bake `classDef` hexes into docs MDX.
+
+Product chrome that is not a primitive: pixel-scene heroes with inlined role SVG marks, four-hour cycle in the icon rail, ambient blossom + flicker. TUI chrome follows the same hours, mouse-first.
 
 ## 10. Act semantics
 
@@ -432,7 +442,7 @@ above is canonical; JSON below must stay in lockstep.
 
 ```json
 {
-  "name": "koi",
+  "name": "dotto",
   "seeds": {
     "sakura": "#d4a5e8",
     "lacquer": "#e23d4f",
@@ -543,7 +553,7 @@ above is canonical; JSON below must stay in lockstep.
     }
   },
   "spacing": [4, 8, 12, 16, 24, 32, 48, 64],
-  "radius": [0, 4, 8, 12],
+  "radius": [0, 2, 4, 8, 12],
   "typography": {
     "display": "Geist Pixel Square",
     "body": "Geist",

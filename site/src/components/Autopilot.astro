@@ -15,7 +15,7 @@
     </p>
 
     <div class="auto">
-      <div class="flow panel" aria-label="the driver loop">
+      <div class="flow panel" data-slot="panel" aria-label="the driver loop">
         <div class="ln"><span class="tok accent">spawn</span> fresh: <code>claude -p "do the next task"</code></div>
         <div class="pipe" aria-hidden="true">│</div>
         <div class="ln">run <span class="tok accent">one</span> phase &nbsp;<code>(next)</code></div>
@@ -48,8 +48,8 @@
             red one. It does not take the agent's word for done.
           </span>
         </p>
-        <a class="btn btn-mono" href="/yokai">See the driver contract →</a>
-        <a class="btn btn-mono" href="/docs/yokai">Drive with yokai →</a>
+        <a data-slot="button" data-surface="notch" data-variant="default" data-size="md" class="font-mono" href="/yokai">See the driver contract →</a>
+        <a data-slot="button" data-surface="notch" data-variant="default" data-size="md" class="font-mono" href="/docs/yokai">Drive with yokai →</a>
       </aside>
     </div>
   </div>
@@ -129,7 +129,7 @@
   .say code {
     color: var(--accent);
   }
-  .say .btn {
+  .say [data-slot="button"] {
     display: inline-flex;
     margin: 0 12px 8px 0;
   }
