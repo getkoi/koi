@@ -36,16 +36,32 @@ _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserve
 
 **Turn**:
 One prompt→stop exchange with an agent — the connector's unit of work (`TurnRequest` → `TurnSummary`). A
-junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005). Each turn opens
-its own **session** (below).
+junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005). A finished
+turn opens its own **session**; an interrupted turn may reattach (below).
 _Avoid_: phase (junji's unit, above a turn), request, run.
 
 **Session**:
-The ACP session a turn runs in — opened by `session/new`, identified by a `session_id`. In this driver a
-session is **1:1 with a turn**: every turn opens a fresh session and none are resumed, so a phase
-spawns one session per act and per Build iteration (coder + judge). The **session log** (`sessions.jsonl`) and the TUI's sessions view key off it; the run
-ledger stays per-phase (ADR-0009). The cockpit **agent stream** is separate — live, bounded, not the session log (ADR-0025).
-_Avoid_: turn (the unit of work the session hosts — 1:1 here, but a distinct concept), run
+The ACP session a turn runs in — identified by a `session_id`. A **finished** turn is **1:1** with a
+fresh session (`session/new`); completed conversations are never resumed (ADR-0009). An **interrupted**
+turn may reattach that in-flight session (`session/resume`, else `session/load`, else `session/new`)
+via the **live session** file (ADR-0041). A phase still fans out into many sessions — one per finished
+act and per Build iteration (coder + judge). The **session log** (`sessions.jsonl`) and the TUI's
+sessions view key off finished turns; the run ledger stays per-phase. The cockpit **agent stream** is
+separate — live, bounded, not the session log (ADR-0025).
+_Avoid_: turn (the unit of work the session hosts), run, STOPPED (run chrome, not an ACP session)
+
+**Live session**:
+`.koi/run/live-session.json` — crash-safe handle for the ACP session that was in flight when a turn
+was interrupted. Written the moment the session exists; cleared only when that turn finishes without
+error. Not the session log. Ignored (and cleared) when its `agent` does not match the next turn.
+_Avoid_: session log, sessions.jsonl, Claude CLI `--resume`
+
+**Stopped** (run chrome):
+TUI state after user abort (`[x]`) or an agent interrupt the cockpit can still see (timeout, adapter
+death, connection drop). Footer `[r]` continues the same on-disk run. Distinct from **HALT** (contract
+red: gate, stall, cost ceiling, gated-pending — no `[r]`). Power-off is not this chrome: the next
+`yokai` launch auto-continues.
+_Avoid_: halted (contract), paused session, stepped
 
 **Agent stream**:
 The live attributed lines in the cockpit body (agent prose, thoughts, tools, banners) for the *current*
@@ -349,12 +365,12 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 - **"building" vs "iteration" vs "station"** — backlog **`[building]`** is the act-level heading tag.
   A Build **iteration** is one coder→sensors→judge pass inside that act. A rail **station** is TUI
   chrome (plan/coder/sensors/judge/seal/gate), not a backlog tag.
-- **"Turn" vs "Session"** — 1:1 in this driver, but distinct concepts. A **turn** is the unit of *work* (one
-  prompt→stop exchange); a **session** is the ACP *container* it runs in (its `session_id`). Because every
-  turn opens a fresh session, a phase fans out into many sessions — exactly what the `[w]` sessions view
-  shows, grouped under their phase (ADR-0009). Say "turn" for the work, "session" for the ACP identity the
-  view and logs record. The `[w]` key cycles three body views: Cockpit → Sessions → Deliverable
-  (ADR-0019).
+- **"Turn" vs "Session"** — distinct concepts. A **turn** is the unit of *work* (one prompt→stop exchange);
+  a **session** is the ACP *container* it runs in (its `session_id`). A finished turn is 1:1 with a fresh
+  session; an interrupted turn may reattach (ADR-0041). A phase still fans out into many sessions — exactly
+  what the `[w]` sessions view shows, grouped under their phase (ADR-0009). Say "turn" for the work,
+  "session" for the ACP identity the view and logs record. **STOPPED** is TUI run chrome, not a session.
+  The `[w]` key cycles three body views: Cockpit → Sessions → Deliverable (ADR-0019).
 - **"Agent stream" vs "session log"** — the **agent stream** is the ephemeral cockpit pane (current phase,
   bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
   scrollback (ADR-0025).

@@ -254,6 +254,7 @@ fn print_event(ev: SupervisorEvent) {
             println!("\n↻ recovering {phase} — {} mode", mode.as_str())
         }
         SupervisorEvent::Halted(r) => eprintln!("⚠ {r}"),
+        SupervisorEvent::Stopped(r) => eprintln!("⚠ stopped — {r}"),
         SupervisorEvent::Completed => println!("✓ all phases done"),
     }
 }

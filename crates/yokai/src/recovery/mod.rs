@@ -31,6 +31,7 @@ pub struct RunRequest {
     /// Pre-built prompt (from [`repair_prompt`] / [`triage_prompt`]).
     pub prompt: String,
     pub permission: PermissionMode,
+    pub live_session_path: Option<std::path::PathBuf>,
 }
 
 /// Run one recovery turn: forward progress and capture agent text for parsing.
@@ -64,7 +65,10 @@ pub async fn run(
                 timeout: req.timeout,
                 prompt: req.prompt,
                 permission: req.permission,
-            },
+                live_session_path: None,
+                resume_session_id: None,
+            }
+            .bind_live_session(req.live_session_path.as_deref()),
             ptx,
         )
         .await?;

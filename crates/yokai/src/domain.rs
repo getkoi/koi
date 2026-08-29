@@ -157,8 +157,10 @@ pub struct RunRecord {
 }
 
 /// One line in the **session log** — the per-turn counterpart to `RunRecord`. Each
-/// turn opens its own ACP session (the connector always calls `session/new`), so a
-/// phase spawns one of these per act and per Build iteration (coder + judge).
+/// finished turn is its own ACP session (`session/new`; completed conversations are
+/// not resumed). A phase spawns one of these per act and per Build iteration
+/// (coder + judge). An interrupted turn may reattach before this record is written
+/// (ADR-0041).
 /// Where `RunRecord` rolls a whole phase into one audit line, `SessionRecord`
 /// keeps every turn — so the sessions view can show *every session spawned*, each
 /// with a coherent context bar (a fresh session = a fresh window, so

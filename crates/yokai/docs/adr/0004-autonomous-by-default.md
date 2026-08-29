@@ -1,6 +1,7 @@
 # 0004 — Driver runs autonomously by default; remove interactive pacing, honor gated via a launch flag
 
-Status: accepted
+Status: accepted — amended by [0041](0041-tui-resume-after-abort.md): `[x]` parks the TUI
+run (STOPPED) rather than halt-and-exit; `[r]` continues. Contract halt is unchanged.
 
 ## Decision
 
@@ -8,9 +9,9 @@ The driver runs every phase start to finish with **no human keypresses**. Step m
 toggle are removed; the supervisor always loops until a halt condition. A single phase can still be run with
 `--once`. `[gated]` phases are honored **non-interactively**: the run halts at one — a plain stop, like a
 red gate — unless it was launched with `--allow-gated`, which is the human go-ahead given once up front
-instead of a per-phase `[g]` keypress. The TUI is a live read-only cockpit with two escape-hatch keys only —
-`[q]`/Esc (quit) and `[x]` (abort the in-flight phase and halt). Completion surfaces the `consolidate` hint
-and never auto-runs it.
+instead of a per-phase `[g]` keypress. The TUI is a live read-only cockpit with escape-hatch keys only —
+`[q]`/Esc (quit), `[x]` (abort the in-flight phase and park), `[r]` (resume a parked run).
+Completion surfaces the `consolidate` hint and never auto-runs it.
 
 ## Context
 
@@ -57,8 +58,10 @@ defeating the very stop it was meant to enforce. The wanted workflow is launch-a
   `next` protocol (METHOD.md) stops at a `[gated]` phase, so without telling the agent the phase is
   pre-authorized, the driver's go-ahead would simply stall on the agent's refusal. `METHOD.template.md`,
   `skills/junji/SKILL.md`, and `references/autonomous-driver.md` note the override.
-- The TUI is a monitor plus two escape hatches. `[x]` means **abort-and-halt** — there is no step to
-  re-release an aborted phase, so it stops the run for inspection instead of leaving it pending.
+- The TUI is a monitor plus escape hatches. `[x]` **parks** the run (STOPPED chrome) so a human can
+  inspect and `[r]` continue; it is not a contract halt. There is still no pacing to re-release a
+  phase. A contract halt (gate red, stall, cost ceiling, gated-pending) stays HALT with no `[r]`
+  (amended by [0041](0041-tui-resume-after-abort.md); originally abort-and-halt with no re-release).
 - **Verification and the contract are unchanged:** "done" is still phase `[done]` + a new commit + gate green,
   decided by git and the gate, never the agent's self-report. Halt conditions are unchanged except that
   await-gated becomes a plain halt (or proceeds under `--allow-gated`).

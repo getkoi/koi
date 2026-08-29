@@ -450,6 +450,7 @@ async fn build(
             max_iters: acfg.max_iters,
         },
         fresh_thread,
+        live_session_path: Some(cfg.live_session_path()),
     };
 
     // Forward Build loop events to the supervisor's stream. Each loop concept
@@ -549,7 +550,10 @@ async fn agent_turn(
         timeout: cfg.agent_timeout,
         prompt,
         permission: PermissionMode::ApproveAll,
-    };
+        live_session_path: None,
+        resume_session_id: None,
+    }
+    .bind_live_session(Some(&cfg.live_session_path()));
     let summary = connector.run_turn(req, ptx).await?;
     let _ = fwd.await;
     Ok(summary)

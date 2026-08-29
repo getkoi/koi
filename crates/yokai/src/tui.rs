@@ -22,10 +22,11 @@
 //! background, so the cockpit stays legible on any terminal. Keys (and matching
 //! mouse reframes): [w] switch the body view (cockpit → sessions → deliverable) ·
 //! [t] cycle the theme · ↑/↓/PgUp/PgDn / wheel scroll the agent stream
-//! (or the deliverable tree/patch) · [x] abort the in-flight phase and halt ·
-//! [q]/Esc ask to quit (confirm in a popup) — escape hatches and reframes only
-//! (ADR-0004); the run is autonomous, with no pacing. The UI is just another
-//! `SupervisorEvent` consumer; the supervisor runs in a `drive` task.
+//! (or the deliverable tree/patch) · [x] abort the in-flight phase · [r] resume
+//! after abort or disconnect · [q]/Esc ask to quit (confirm in a popup) — escape
+//! hatches and reframes only (ADR-0004 / ADR-0041); the run is autonomous, with no
+//! pacing. The UI is just another `SupervisorEvent` consumer; the supervisor runs
+//! in a `drive` task.
 
 use crate::config::{RoleKind, RunConfig, SandboxBackend, ThemeHour};
 use crate::deliverable::{
@@ -465,7 +466,7 @@ impl View {
     }
 }
 
-/// Last-frame hit regions for mouse reframes (ADR-0004: no run control).
+/// Last-frame hit regions for mouse reframes and escape-hatch chips (ADR-0041).
 #[derive(Clone, Copy, Default)]
 struct HitAreas {
     header: Rect,
@@ -473,6 +474,8 @@ struct HitAreas {
     footer_w: Rect,
     /// Footer zone covering the `[t]` hint.
     footer_t: Rect,
+    /// Stop or resume chip, when shown.
+    footer_action: Option<Rect>,
     stream: Option<Rect>,
     /// Deliverable left tree (inner content) — click selects a row (ADR-0019).
     deliverable_tree: Option<Rect>,
@@ -529,6 +532,8 @@ struct UiState {
     /// The model the gauge is tracking; a switch resets the bar.
     ctx_model: Option<String>,
     done: bool,
+    /// Drive loop chrome — stop/resume availability is this, not `running`.
+    drive: DriveUi,
     /// Partial agent-text line being streamed (flushed on newline / next event).
     cur: String,
     /// Partial reasoning line being streamed — a stream separate from `cur`.
@@ -587,6 +592,16 @@ enum WaitKind {
     None,
     Agent,
     Sensors,
+}
+
+/// Supervisor loop as the footer/header see it (ADR-0041).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum DriveUi {
+    #[default]
+    Live,
+    Stopped,
+    Halted,
+    Complete,
 }
 
 /// Stations on the cockpit **phase rail** (ADR-0037) — flattened Plan / Build-loop /
@@ -678,6 +693,7 @@ impl UiState {
             ctx_shown: 0.0,
             ctx_model: None,
             done: false,
+            drive: DriveUi::Live,
             cur: String::new(),
             cur_thought: String::new(),
             cur_phase: None,
@@ -1179,10 +1195,8 @@ impl UiState {
         }
     }
 
-    /// Handle a mouse reframe. Returns `Some(true)` when the quit confirm should exit
-    /// the run loop, `Some(false)` when the event was consumed without quitting, and
-    /// `None` when nothing matched.
-    fn handle_mouse(&mut self, mouse: MouseEvent) -> Option<bool> {
+    /// Handle a mouse reframe. Escape-hatch chips (stop/resume/quit) are not pacing.
+    fn handle_mouse(&mut self, mouse: MouseEvent) -> MouseOutcome {
         let col = mouse.column;
         let row = mouse.row;
         let contains = |r: Rect| {
@@ -1196,34 +1210,42 @@ impl UiState {
             MouseEventKind::Down(MouseButton::Left) => {
                 if self.splash.is_some() {
                     self.end_splash();
-                    return Some(false);
+                    return MouseOutcome::Consumed;
                 }
                 if self.quit_confirm {
                     if let Some(q) = self.hits.quit {
                         if contains(q) {
-                            // Left half = yes, right half = cancel.
                             let mid = q.x.saturating_add(q.width / 2);
                             if col < mid {
-                                return Some(true);
+                                return MouseOutcome::Quit;
                             }
                             self.quit_confirm = false;
                             self.dirty = true;
-                            return Some(false);
+                            return MouseOutcome::Consumed;
                         }
                     }
-                    return Some(false);
+                    return MouseOutcome::Consumed;
                 }
                 if contains(self.hits.header) {
                     self.switch_theme();
-                    return Some(false);
+                    return MouseOutcome::Consumed;
                 }
                 if contains(self.hits.footer_w) {
                     self.cycle_view();
-                    return Some(false);
+                    return MouseOutcome::Consumed;
                 }
                 if contains(self.hits.footer_t) {
                     self.switch_theme();
-                    return Some(false);
+                    return MouseOutcome::Consumed;
+                }
+                if let Some(a) = self.hits.footer_action {
+                    if contains(a) {
+                        return match self.drive {
+                            DriveUi::Live => MouseOutcome::Abort,
+                            DriveUi::Stopped => MouseOutcome::Resume,
+                            DriveUi::Halted | DriveUi::Complete => MouseOutcome::Consumed,
+                        };
+                    }
                 }
                 if let Some(tree) = self.hits.deliverable_tree {
                     if contains(tree) {
@@ -1236,15 +1258,15 @@ impl UiState {
                             self.deliverable.focus = DeliverableFocus::Tree;
                             self.dirty = true;
                         }
-                        return Some(false);
+                        return MouseOutcome::Consumed;
                     }
                 }
                 if self.hits.deliverable_patch.is_some_and(contains) {
                     self.deliverable.focus = DeliverableFocus::Patch;
                     self.dirty = true;
-                    return Some(false);
+                    return MouseOutcome::Consumed;
                 }
-                Some(false)
+                MouseOutcome::Consumed
             }
             MouseEventKind::ScrollUp => {
                 if self.hits.stream.is_some_and(contains) {
@@ -1265,7 +1287,7 @@ impl UiState {
                 {
                     self.deliverable_move(-1);
                 }
-                Some(false)
+                MouseOutcome::Consumed
             }
             MouseEventKind::ScrollDown => {
                 if self.hits.stream.is_some_and(contains) {
@@ -1286,7 +1308,7 @@ impl UiState {
                 {
                     self.deliverable_move(1);
                 }
-                Some(false)
+                MouseOutcome::Consumed
             }
             MouseEventKind::ScrollLeft => {
                 if self.view == View::Deliverable
@@ -1295,7 +1317,7 @@ impl UiState {
                 {
                     self.deliverable_scroll_patch_x(-4);
                 }
-                Some(false)
+                MouseOutcome::Consumed
             }
             MouseEventKind::ScrollRight => {
                 if self.view == View::Deliverable
@@ -1304,9 +1326,9 @@ impl UiState {
                 {
                     self.deliverable_scroll_patch_x(4);
                 }
-                Some(false)
+                MouseOutcome::Consumed
             }
-            _ => None,
+            _ => MouseOutcome::None,
         }
     }
 
@@ -1335,6 +1357,7 @@ impl UiState {
             }
             SupervisorEvent::PhaseStarted { id, title } => {
                 self.running = Some(id.clone());
+                self.drive = DriveUi::Live;
                 self.status = format!("running {id}");
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
@@ -1541,10 +1564,19 @@ impl UiState {
                     mode.as_str()
                 )));
             }
+            SupervisorEvent::Stopped(r) => {
+                self.running = None;
+                self.wait_kind = WaitKind::None;
+                self.rail_mute();
+                self.drive = DriveUi::Stopped;
+                self.status = format!("STOPPED — {r}");
+                self.push(Entry::Halt(r));
+            }
             SupervisorEvent::Halted(r) => {
                 self.running = None;
                 self.wait_kind = WaitKind::None;
                 self.rail_mute();
+                self.drive = DriveUi::Halted;
                 // Prefer the start of the reason (phase + sensor id) — the header is
                 // narrow; the full string stays in the stream Halt entry.
                 self.status = format!("HALT — {r}");
@@ -1555,6 +1587,7 @@ impl UiState {
                 self.wait_kind = WaitKind::None;
                 self.rail_mute();
                 self.done = true;
+                self.drive = DriveUi::Complete;
                 self.status = "complete — no runnable phases".into();
                 self.push(Entry::System("complete — all phases [done]".to_string()));
             }
@@ -2136,9 +2169,13 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
 
     // ── Header: kitsune mark + gradient wordmark + segmented status ──
     let model = s.model.clone().unwrap_or_else(|| "—".into());
-    let status_color = if s.done {
+    let status_color = if s.done || s.drive == DriveUi::Complete {
         th.done
-    } else if s.status.starts_with("HALT") {
+    } else if s.drive == DriveUi::Stopped
+        || s.drive == DriveUi::Halted
+        || s.status.starts_with("HALT")
+        || s.status.starts_with("STOPPED")
+    {
         th.halt
     } else if s.running.is_some() {
         th.run
@@ -2237,8 +2274,10 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         View::Deliverable => "cockpit",
     };
     let active_theme = th.name;
-    let prefix = if s.done {
+    let prefix = if s.drive == DriveUi::Complete || s.done {
         " done — "
+    } else if s.drive == DriveUi::Stopped {
+        " stopped — "
     } else {
         " autonomous — "
     };
@@ -2270,10 +2309,20 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
             Span::styled(" pane  ", fg(th.mute)),
         ]);
     }
-    if !s.done {
+    let action_chip = match s.drive {
+        DriveUi::Live => Some((" x ", "stop  ")),
+        DriveUi::Stopped => Some((" r ", "resume  ")),
+        DriveUi::Halted | DriveUi::Complete => None,
+    };
+    if let Some((key, label)) = action_chip {
+        let key_style = if s.drive == DriveUi::Stopped {
+            bold(th.done).bg(th.select)
+        } else {
+            bold(th.halt).bg(th.select)
+        };
         fspans.extend([
-            Span::styled(" x ", bold(th.halt).bg(th.select)),
-            Span::styled("stop  ", fg(th.mute)),
+            Span::styled(key, key_style),
+            Span::styled(label, fg(th.mute)),
         ]);
     }
     fspans.extend([
@@ -2309,6 +2358,22 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         width: t_width.min(footer_inner.width.saturating_sub(t_start)),
         height: footer_inner.height.max(1),
     };
+    let mut action_col = t_start + t_width + 4; // " t " + "  "
+    if s.view == View::Cockpit {
+        action_col = action_col.saturating_add(5 + 9); // "wheel" + " scroll  "
+    }
+    if s.view == View::Deliverable {
+        action_col = action_col.saturating_add(5 + 7 + 5 + 8 + 3 + 7); // click tree wheel patch Tab pane
+    }
+    s.hits.footer_action = action_chip.map(|(key, label)| {
+        let w = (key.chars().count() + label.chars().count()) as u16;
+        Rect {
+            x: footer_inner.x.saturating_add(action_col),
+            y: footer_inner.y,
+            width: w.min(footer_inner.width.saturating_sub(action_col)),
+            height: footer_inner.height.max(1),
+        }
+    });
     s.hits.stream = stream_area;
 
     // ── Splash effects only (full-frame coalesce). ──
@@ -3150,6 +3215,15 @@ enum InputOutcome {
     Continue,
 }
 
+/// Mouse click that maps to a control (or was consumed as a reframe).
+enum MouseOutcome {
+    None,
+    Consumed,
+    Quit,
+    Abort,
+    Resume,
+}
+
 /// Handle one terminal input event. Sets `dirty` when the view changes.
 fn handle_input(
     state: &mut UiState,
@@ -3195,7 +3269,14 @@ fn handle_input(
                     }
                 }
                 KeyCode::Char('x') => {
-                    let _ = ctrl_tx.send(Control::Abort);
+                    if state.drive == DriveUi::Live {
+                        let _ = ctrl_tx.send(Control::Abort);
+                    }
+                }
+                KeyCode::Char('r') => {
+                    if state.drive == DriveUi::Stopped {
+                        let _ = ctrl_tx.send(Control::Resume);
+                    }
                 }
                 KeyCode::Char('w') => {
                     state.cycle_view();
@@ -3279,12 +3360,19 @@ fn handle_input(
                 _ => {}
             }
         }
-        Event::Mouse(m) => {
-            if let Some(true) = state.handle_mouse(m) {
+        Event::Mouse(m) => match state.handle_mouse(m) {
+            MouseOutcome::Quit => {
                 let _ = ctrl_tx.send(Control::Quit);
                 return InputOutcome::Quit;
             }
-        }
+            MouseOutcome::Abort => {
+                let _ = ctrl_tx.send(Control::Abort);
+            }
+            MouseOutcome::Resume => {
+                let _ = ctrl_tx.send(Control::Resume);
+            }
+            MouseOutcome::Consumed | MouseOutcome::None => {}
+        },
         _ => {}
     }
     InputOutcome::Continue
@@ -3416,6 +3504,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::crossterm::event::KeyEvent;
 
     fn test_cfg() -> RunConfig {
         cfg_for("claude")
@@ -4250,6 +4339,146 @@ mod tests {
         );
         assert!(frame.contains("[y]"), "confirm key missing\n{frame}");
         assert!(frame.contains("[n]"), "cancel key missing\n{frame}");
+    }
+
+    fn press(s: &mut UiState, c: char) -> Vec<Control> {
+        let (tx, mut rx) = unbounded_channel();
+        let ev = Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        handle_input(s, &tx, ev);
+        let mut out = Vec::new();
+        while let Ok(ctrl) = rx.try_recv() {
+            out.push(ctrl);
+        }
+        out
+    }
+
+    #[test]
+    fn stopped_chrome_shows_resume_not_stop() {
+        let frame = render(100, 18, |s| {
+            s.apply_event(SupervisorEvent::Stopped(
+                "aborted — in-flight phase killed; [r] to resume".into(),
+            ));
+        });
+        assert!(
+            frame.contains("STOPPED"),
+            "expected STOPPED chrome\n{frame}"
+        );
+        assert!(frame.contains("resume"), "expected resume chip\n{frame}");
+        assert!(
+            !frame.contains(" x "),
+            "stop chip must hide while parked\n{frame}"
+        );
+        assert!(
+            frame.contains("stopped"),
+            "expected stopped footer\n{frame}"
+        );
+    }
+
+    #[test]
+    fn halt_chrome_hides_stop_and_resume() {
+        let frame = render(100, 18, |s| {
+            s.apply_event(SupervisorEvent::Halted("gate red after phase P0".into()));
+        });
+        assert!(frame.contains("HALT"), "expected HALT chrome\n{frame}");
+        assert!(
+            !frame.contains("resume"),
+            "no resume on contract halt\n{frame}"
+        );
+        assert!(
+            !frame.contains(" x "),
+            "stop chip must hide after halt\n{frame}"
+        );
+    }
+
+    #[test]
+    fn live_footer_shows_stop() {
+        let frame = render(100, 18, |s| {
+            s.drive = DriveUi::Live;
+        });
+        assert!(frame.contains(" x "), "live run shows stop\n{frame}");
+        assert!(!frame.contains(" r "), "live run hides resume\n{frame}");
+    }
+
+    #[test]
+    fn x_aborts_only_while_live() {
+        let mut s = UiState::new(test_cfg());
+        assert_eq!(press(&mut s, 'x'), vec![Control::Abort]);
+        s.drive = DriveUi::Stopped;
+        assert!(press(&mut s, 'x').is_empty());
+        s.drive = DriveUi::Halted;
+        assert!(press(&mut s, 'x').is_empty());
+    }
+
+    #[test]
+    fn r_resumes_only_while_stopped() {
+        let mut s = UiState::new(test_cfg());
+        assert!(press(&mut s, 'r').is_empty());
+        s.drive = DriveUi::Stopped;
+        assert_eq!(press(&mut s, 'r'), vec![Control::Resume]);
+        s.drive = DriveUi::Halted;
+        assert!(press(&mut s, 'r').is_empty());
+    }
+
+    #[test]
+    fn stopped_event_sets_drive_ui() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(SupervisorEvent::Stopped("aborted".into()));
+        assert_eq!(s.drive, DriveUi::Stopped);
+        assert!(s.status.starts_with("STOPPED"));
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P0".into(),
+            title: "t".into(),
+        });
+        assert_eq!(s.drive, DriveUi::Live);
+    }
+
+    fn populate_hits(s: &mut UiState, width: u16, height: u16) {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+        term.draw(|f| ui(f, s, FxDuration::from_millis(5000)))
+            .unwrap();
+    }
+
+    fn click_rect(s: &mut UiState, r: Rect) -> Vec<Control> {
+        let (tx, mut rx) = unbounded_channel();
+        let ev = Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: r.x,
+            row: r.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        handle_input(s, &tx, ev);
+        let mut out = Vec::new();
+        while let Ok(ctrl) = rx.try_recv() {
+            out.push(ctrl);
+        }
+        out
+    }
+
+    #[test]
+    fn footer_stop_chip_is_clickable_while_live() {
+        let mut s = UiState::new(test_cfg());
+        s.drive = DriveUi::Live;
+        populate_hits(&mut s, 120, 18);
+        let chip = s.hits.footer_action.expect("live footer shows stop");
+        assert_eq!(click_rect(&mut s, chip), vec![Control::Abort]);
+    }
+
+    #[test]
+    fn footer_resume_chip_is_clickable_while_stopped() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(SupervisorEvent::Stopped("aborted".into()));
+        populate_hits(&mut s, 120, 18);
+        let chip = s.hits.footer_action.expect("stopped footer shows resume");
+        assert_eq!(click_rect(&mut s, chip), vec![Control::Resume]);
+    }
+
+    #[test]
+    fn halt_footer_has_no_action_chip() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(SupervisorEvent::Halted("gate red".into()));
+        populate_hits(&mut s, 120, 18);
+        assert!(s.hits.footer_action.is_none());
     }
 
     #[test]
