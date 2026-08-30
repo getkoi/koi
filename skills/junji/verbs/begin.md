@@ -28,5 +28,21 @@ Chat like `references/chat.md`. Write CONTEXT / BACKLOG / METHOD as their types 
    - **Toolchain** — detected build / test / lint commands (raw material for `plan` — do *not* set the bar).
    - **Deliverable spec model** — detect host convention: scan `specs/`, `docs/adr/`, `rfcs/`, note any
      authoring skill (`specification`, `rfc-writer`, `prd-writer`). Record what you **found**; `plan` pins it.
+   - **Skills (Skill scout).** Facts only — copy what the repo already says; do not invent Must rows.
+     1. **Catalog.** Walk `.claude/skills/`, `.cursor/skills/`, `.agents/skills/`, `skills/` for
+        `SKILL.md`. Skip folders named `junji` or `yokai`. Record repo-root-relative path, YAML `name`,
+        one line from `description`.
+     2. **Must.** Read project docs that exist: `AGENTS.md`, `CLAUDE.md`, `DESIGN.md`, `PRODUCT.md`,
+        `.cursor/rules` (and `*.mdc` under that folder). Extract skill names the docs tell agents to
+        follow, plus any *when* clause as written. Resolve each name to a catalog path (folder or YAML
+        name, case-insensitive). Unresolved names: keep the name, `path: unresolved`, mark **guess**.
+     3. **Roles.** Map as the docs state. If they only imply the work, guess and mark **guess**:
+        implementation / "when writing code" → `next` + `coder`; review / critique of diffs → `judge`;
+        visual / UI / frontend design → `design`; commit / seal hygiene → `seal`; planning the phase
+        file → `plan`. Do not assign triage/repair unless a doc names a recovery skill. Do not bind
+        to phase numbers (the list does not exist yet).
+     4. **Available.** Catalog entries not in Must. Coder/judge/seal will not load these.
+     5. Write `CONTEXT.md › Skills` (Must, Available, By role). Empty Must / none-per-role is normal.
    Leave **verification bar**, **locked decisions**, **scope**, and **standing overrides** empty.
+   Do **not** leave Skills as the template placeholders once scout has run.
 4. **Stop.** First line: `Next action: /junji plan`. Then what you scaffolded and surveyed. **Decide nothing.**

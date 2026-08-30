@@ -12,7 +12,7 @@ Backlog headings use tags. Pick **first_runnable**: the first
 the human to leave only one. Yokai writes the same tags before each act; this verb writes them at the
 matching steps below.
 
-1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/BACKLOG.md` (status + Carry-forward), and
+1. **Load state.** Read `.koi/run/CONTEXT.md` (including **Skills**), `.koi/run/BACKLOG.md` (status + Carry-forward), and
    `.koi/run/METHOD.md`. If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it),
    **read it** — binding for any human-facing output in this phase. Pick `first_runnable`.
    **If it is `[gated]`, stop and ask the human — do not proceed** (unless this run pre-authorized gated
@@ -26,13 +26,16 @@ matching steps below.
    `[planning]` (keep `[gated]` if present) and create the file from `templates/phase-plan.template.md`.
    Fill "Goal & scope" with an explicit **Explicitly out** list — that list stops scope creep.
    **Approach** is a numbered recipe, one bounded action per step. If the phase touches a human-facing
-   surface and `DESIGN.md` exists, cite it under constraints / approach. Never write under repo-root
+   surface and `DESIGN.md` exists, cite it under constraints / approach. If Skills Must lists **plan**,
+   follow those `SKILL.md` files while writing the phase plan. Never write under repo-root
    `phases/`. The phase-plan `Status:` line points at the BACKLOG heading; do not mirror tags there.
 4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set the heading to `[building]`
    (keep `[gated]`; never leave a reused plan as `[planning]`). On the project's fixed branch (from
    `.koi/run/CONTEXT.md › Standing overrides`), scoped strictly to this phase. When shipping
-   human-facing UI, obey `.koi/run/DESIGN.md` with the same weight as Locked decisions. Resist adjacent
-   improvements — record them as follow-ups in the phase plan.
+   human-facing UI, obey `.koi/run/DESIGN.md` with the same weight as Locked decisions. Follow
+   **Skills** Must rows for `next` whose *when* matches this phase (read those `SKILL.md` files and the
+   files they say to load). Do not load Available. Resist adjacent improvements — record them as
+   follow-ups in the phase plan.
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (runnable form of
    `.koi/run/CONTEXT.md › Verification bar`; keep the two in sync). Every command exits 0.
    **Never weaken a gate to pass** — fix the root cause or halt. Build non-convergence stays

@@ -35,7 +35,9 @@ Chat like `references/chat.md`. Write `PLAN.md` as **explanation** and `CONTEXT.
 7. **Promote into `.koi/run/CONTEXT.md`, and materialize sensors.** Fill the skeleton `begin` left:
    orientation, **Language** (canonicalize begin's candidates — pick terms, `_Avoid_` aliases, resolve
    conflicts), locked decisions (**fact-only** — the decision, not why), verification bar, file map,
-   deliverable spec model, standing overrides, code style. CONTEXT must be self-sufficient for execution.
+   deliverable spec model, standing overrides, code style. **Keep `CONTEXT.md › Skills`** from Skill
+   scout unless grilling settled a different Must / role assignment (then edit Skills to match the
+   lock). CONTEXT must be self-sufficient for execution.
    Then, **if `.koi/sensors/` has no `*.sh`**, create the folder and write one atomic script per bar
    concern from `templates/sensors/sensor.template.sh` (filename = concern, e.g. `cargo-test.sh`). **If
    scripts exist**, derive CONTEXT › Verification bar from them — do not overwrite. **CONTEXT ›

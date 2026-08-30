@@ -42,7 +42,7 @@ One **iteration** is a fresh agent turn (implement or correct) plus a **sensing*
 
 After every iteration, yokai **senses** the tree. Authoritative sensors are `.koi/sensors/*.sh`. Exit 0 means pass. The aggregate pass is the **gate**. Do not call one script "the gate."
 
-The **judge** is a separate read-only review turn against the spec. It emits JSON findings. It is advisory: blocking findings veto; they never grant a pass.
+The **judge** is a separate read-only review turn against the spec. It emits JSON findings. It is advisory: blocking findings veto; they never grant a pass. The judge prompt also reads `.koi/run/CONTEXT.md › Skills` for **`judge`** and uses those Must `SKILL.md` files as a rubric ([ADR-0043](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0043-judge-reads-context-skills.md)). Missing Skills or `none` for judge is a no-op.
 
 ```
 converged  iff  every AUTHORITATIVE sensor green
@@ -64,7 +64,7 @@ feedforward ──►  [ guides │ spec │ FEEDBACK.md ]  ◄── feedback
                  one coder turn
 ```
 
-- **Guide**. Caller-supplied, static: file reference (`CONTEXT.md`) or inline imperative. Injected **before** the coder acts.
+- **Guide**. Caller-supplied, static: file reference (`CONTEXT.md`) or inline imperative. Injected **before** the coder acts. Distinct from **Skills** (in-repo `SKILL.md` mapped by role in CONTEXT). The coder prompt also points at Skills for **`coder`**.
 - **`FEEDBACK.md`**. Append-only failures and findings. Injected **after** prior iterations failed.
 
 ## Verdict

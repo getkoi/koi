@@ -15,7 +15,7 @@ below); from then on every "do the next task" runs `next`. After every phase is 
 
 ## On "do the next task" (= `/junji next`)
 
-1. **Load state.** Read `.koi/run/CONTEXT.md`, `.koi/run/BACKLOG.md` (status + "Carry-forward decisions"), and
+1. **Load state.** Read `.koi/run/CONTEXT.md` (including **Skills**), `.koi/run/BACKLOG.md` (status + "Carry-forward decisions"), and
    this file (`.koi/run/METHOD.md`). If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract`
    names it), read it — binding for human-facing output. Pick **first_runnable**: the first
    `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. Two in-flight tags → stop.
@@ -29,12 +29,15 @@ below); from then on every "do the next task" runs `next`. After every phase is 
    create it from the phase-plan template. NN is the heading number, zero-padded: `P0` →
    `phase-00-<slug>.md`, not `phase-01`. Fill the **Explicitly out** list — it is what
    prevents scope creep. **Approach** is a numbered recipe. If the phase ships UI and `DESIGN.md` exists,
-   cite it under constraints. Never write under repo-root `phases/`. The plan's `Status:` line points at
+   cite it under constraints. If a Must row lists **plan**, follow those `SKILL.md` files while writing
+   the phase plan. Never write under repo-root `phases/`. The plan's `Status:` line points at
    the BACKLOG heading; do not mirror tags there.
 4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set `[building]` (never leave a
    reused plan as `[planning]`). On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped
-   strictly to this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Do not start the
-   next phase. Record adjacent ideas as follow-ups, don't act on them.
+   strictly to this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Follow
+   `CONTEXT.md › Skills` Must rows for **next** / **coder** whose *when* matches this phase (read those
+   `SKILL.md` files). Do not load Available. Do not start the next phase. Record adjacent ideas as
+   follow-ups, don't act on them.
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (keep them in lockstep with
    `.koi/run/CONTEXT.md › Verification bar`). Every script exits 0. Never weaken a sensor to pass — fix the
    root cause or halt. Build non-convergence stays `[building]`.
@@ -63,7 +66,8 @@ below); from then on every "do the next task" runs `next`. After every phase is 
   collapse. Adding more work after that is `/junji iterate`, not this file.
 - Keep `.koi/run/CONTEXT.md` and this file stable; churn lives in `.koi/run/BACKLOG.md` (compacted) and
   `.koi/run/phases/`.
-- Follow the repo's code style and commit conventions (see `.koi/run/CONTEXT.md`).
+- Follow the repo's code style and commit conventions (see `.koi/run/CONTEXT.md`). Honor **Skills** Must
+  rows for this act.
 - Never weaken lint/test/typecheck or any sensor to pass. Fix root causes.
 - Report what the gate actually says. If a metric is misleading, frame it honestly rather than shipping a
   flattering-but-wrong number.

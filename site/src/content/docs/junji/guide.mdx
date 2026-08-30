@@ -47,10 +47,10 @@ A git-committed `.koi/run/` working folder with:
 
 1. In the agent: `/junji begin`
 2. Skill creates `.koi/run/` from templates: `METHOD.md`, skeleton `CONTEXT.md`, `BACKLOG.md` with empty phase list, empty `phases/`
-3. Surveys the repo for observable facts only: file map, toolchain commands, spec conventions. **No load-bearing decisions.**
+3. Surveys the repo for observable facts only: file map, toolchain commands, spec conventions, **Skill scout** (`CONTEXT.md › Skills`: Must from `AGENTS.md` / `DESIGN.md` / siblings, catalog of in-repo `SKILL.md`, by-role index). **No load-bearing decisions.**
 4. Leaves `.koi/run/config.yml` and existing `.koi/sensors/*.sh` untouched
 
-**Verification:** `BACKLOG.md` shows `Next action: /junji plan`. No `PLAN.md` yet.
+**Verification:** `BACKLOG.md` shows `Next action: /junji plan`. No `PLAN.md` yet. Skills section is filled (`none` is valid).
 
 **Failure:** Files at wrong paths (repo root or `.koi/` root). Delete them and re-run `begin`.
 
@@ -78,12 +78,12 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 **Steps:**
 
 1. `/junji design` with reference URLs/paths, a brief, and/or the project `DESIGN.md`
-2. Research notes under `.koi/run/designs/NN-<slug>.md`; analyse directions; consolidate binding `.koi/run/DESIGN.md`
+2. Follow `CONTEXT.md › Skills` Must rows for `design` (or a design-flavored Available skill if none). Research notes under `.koi/run/designs/NN-<slug>.md`; analyse directions; grill if visual direction or which skill is unsettled; consolidate binding `.koi/run/DESIGN.md`
 3. Updates `CONTEXT.md › Design contract` to point at the run file (inherits project design doc when present; never overwrites it)
 
 **Verification:** `.koi/run/DESIGN.md` on disk; **Next action unchanged**.
 
-`plan` may activate this when the work is human-facing and `DESIGN.md` is missing. `iterate` may too. `next` obeys it for UI phases.
+`plan` may activate this when the work is human-facing and `DESIGN.md` is missing. `iterate` may too. `next` obeys it for UI phases and follows Skills Must rows whose *when* matches the phase.
 
 ---
 
