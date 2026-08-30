@@ -3,7 +3,7 @@ const WORKFLOWS = [
   {
     id: "full",
     title: "plan, then leave",
-    when: "Long project. Plan it, then leave yokai running unattended.",
+    when: "Long project. Plan it, then leave yokai running.",
     sequence: [
       "Scaffold the folder: koi setup, then koi init",
       "Plan in junji: begin, plan, refine. Backlog and sensors land on disk",
@@ -17,7 +17,7 @@ const WORKFLOWS = [
   {
     id: "junji-only",
     title: "stay in the seat",
-    when: "Stay in the session. You want the method, and you will supervise yourself.",
+    when: "Run the method in the session you are already in.",
     sequence: [
       "Install the junji skill; scaffold with /junji begin",
       "research, plan, grill, refine: markdown only",
@@ -26,12 +26,12 @@ const WORKFLOWS = [
       "consolidate when the backlog is done",
     ],
     path: ["junji", "agent"],
-    note: "Same folder, same verification bar. You are doing the job yokai would do.",
+    note: "Same folder, same verification bar. yokai is optional.",
   },
   {
     id: "driver-contract",
     title: "folder already exists",
-    when: "The backlog, context, and sensors are already on disk. Skip the verbs.",
+    when: "The folder is already on disk. Drive it.",
     sequence: [
       "Confirm .koi/run/ and .koi/sensors/ are what yokai expects",
       "koi doctor --probe from the repo root",
@@ -40,7 +40,7 @@ const WORKFLOWS = [
       "Consolidate yourself when the driver suggests it",
     ],
     path: ["yokai", "agent"],
-    note: "yokai still drives and verifies on disk. junji is the usual way to produce the folder, not required on every run.",
+    note: "yokai drives and verifies on disk. junji is one way to produce the folder, not required on every run.",
   },
 ] as const;
 ---
@@ -49,12 +49,11 @@ const WORKFLOWS = [
   <div class="wrap">
     <div class="koi-workflows__intro reveal">
       <p class="kicker">how you enter</p>
-      <h2 class="sec-h" id="workflows-h">Stay in the seat, or leave.</h2>
+      <h2 class="sec-h" id="workflows-h">Three ways in. Same folder.</h2>
       <p class="sec-p">
-        Same folder either way. Stay and run the verbs yourself, hand the folder to
-        yokai, or drive a tree that is already on disk. yokai never writes product
-        code. That stays with the agent, through yokai or a manual
-        <code>/junji next</code>.
+        Stay and run junji yourself, plan then leave yokai running, or drive a tree
+        that is already on disk. Each is a complete use of koi. yokai never writes
+        product code.
       </p>
     </div>
 
