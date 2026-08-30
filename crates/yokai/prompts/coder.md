@@ -1,5 +1,8 @@
 You are converging a working tree to pass a set of automated checks.
 
+Read `.koi/run/CONTEXT.md › Skills` for **coder**. Follow Must `SKILL.md` files whose *when* matches this
+task. Do not load Available. Distinct from Guides below.
+
 {{guides}}## Task
 {{spec}}
 

@@ -147,6 +147,22 @@ mod tests {
         let p = judge("SPECTEXT");
         assert!(p.contains("SPECTEXT"));
         assert!(p.contains("READ-ONLY"));
+        assert!(p.contains("CONTEXT.md › Skills"));
+        assert!(p.contains("**judge**"));
         assert!(p.contains("```json"));
+    }
+
+    #[test]
+    fn coder_points_at_skills_for_coder() {
+        let p = coder("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &[]);
+        assert!(p.contains("CONTEXT.md › Skills"));
+        assert!(p.contains("**coder**"));
+    }
+
+    #[test]
+    fn seal_points_at_skills_for_seal() {
+        let p = seal("P3", "/hww");
+        assert!(p.contains("Skills"));
+        assert!(p.contains("**seal**"));
     }
 }

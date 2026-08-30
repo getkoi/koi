@@ -17,7 +17,7 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
 
 `iterate` never occupies Next action.
 
-1. **Gather.** Read `.koi/run/CONTEXT.md`, `.koi/run/PLAN.md`, `.koi/run/BACKLOG.md` (Carry-forward +
+1. **Gather.** Read `.koi/run/CONTEXT.md` (including **Skills**), `.koi/run/PLAN.md`, `.koi/run/BACKLOG.md` (Carry-forward +
    compacted phases). If `.koi/run/researches/` exists, **read every research note**. If
    `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it), **read it**. Skim the
    implemented code enough to name what the request would change.

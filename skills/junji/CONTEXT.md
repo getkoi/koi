@@ -43,9 +43,9 @@ _Avoid_: command, subcommand, action
 
 **begin**:
 The verb that scaffolds the working folder and surveys the repo for *observable* facts (candidate terms,
-file map, toolchain). Makes no load-bearing decisions and is idempotent.
+file map, toolchain, **Skill scout**). Makes no load-bearing decisions and is idempotent.
 _Avoid_: init (the driver's CLI wizard, a different thing), setup (the CLI's project-home
-scaffold, also a different thing)
+scaffold, also a different thing), scout (the step, not a verb)
 
 **research**:
 An optional on-demand verb that investigates factual questions against primary sources and writes one
@@ -57,17 +57,19 @@ _Avoid_: investigate, study, phase research
 **design**:
 An optional on-demand verb that synthesizes a binding **visual / experiential contract** for human-facing
 surfaces into `.koi/run/DESIGN.md` (working notes under `.koi/run/designs/`). Research → analyse →
-consolidate; may grill soft visual direction via `verbs/grill.md`. Does not advance the Next-action
-pointer. `plan` and `iterate` may activate it when the work is human-facing and `DESIGN.md` is missing.
-Distinct from grilling's **design tree** (decision topology).
-_Avoid_: design tree, frontend-design skill, mockup, wireframe
+consolidate; follows **Skills** rows for this verb; may grill unsettled visual direction or which of
+several design skills via `verbs/grill.md`. Does not advance the Next-action pointer. `plan` and
+`iterate` may activate it when the work is human-facing and `DESIGN.md` is missing. Distinct from
+grilling's **design tree** (decision topology).
+_Avoid_: design tree, mockup, wireframe, Skill scout (begin's step)
 
 **plan**:
 The thinking verb: turns a source doc into `PLAN.md` after a reason + grill pass (reading research notes
 and `DESIGN.md` when present), defines the verification bar, scaffolds `.koi/sensors/*.sh` once when the
 folder has no scripts (durable sensors are then repo-owned), and promotes locked decisions and the
 glossary into a managed project's `CONTEXT.md`. Where the load-bearing decisions are made. May invoke
-`design` for human-facing work before locking surface decisions.
+`design` for human-facing work before locking surface decisions. Keeps `CONTEXT.md › Skills` from
+**Skill scout** unless grilling settled a different assignment.
 _Avoid_: spec, blueprint
 
 **grill**:
@@ -86,7 +88,8 @@ _Avoid_: decompose (only its first mode), breakdown, iterate
 The verb that runs ONE full phase end to end — load → phase research → write or reuse the phase plan →
 implement → verify → compact → commit — then stops. The per-phase loop a human or an autonomous driver
 calls repeatedly. Skips writing the phase file when a matching `phases/phase-NN-*.md` already exists
-(`iterate` writes these). Obeys `.koi/run/DESIGN.md` when present for human-facing output.
+(`iterate` writes these). Obeys `.koi/run/DESIGN.md` when present for human-facing output. Implement
+follows **Skills** Must rows for `next` whose *when* matches the phase.
 _Avoid_: run (the driver's CLI subcommand), execute-all, step
 
 **iterate**:
@@ -131,7 +134,7 @@ _Avoid_: DESIGN.md, research note
 
 **CONTEXT.md** (of a managed project):
 The stable **reference** inside a managed project's working folder — orientation, locked decisions
-(**fact-only**), optional Design contract, verification bar, file map, deliverable spec model, standing
+(**fact-only**), optional Design contract, **Skills**, verification bar, file map, deliverable spec model, standing
 overrides. A `next` window reads this and never needs `PLAN.md`. Not this repo's own root `CONTEXT.md`.
 Verification-bar prose mirrors the durable `.koi/sensors/*.sh` scripts when any already exist.
 _Avoid_: spec, plan, config, explanation
@@ -139,7 +142,25 @@ _Avoid_: spec, plan, config, explanation
 **Design contract** (CONTEXT section):
 The CONTEXT pointer filled by `design`: path to `.koi/run/DESIGN.md` plus the rule that human-facing
 surfaces in this run must obey it. Absent or "none" when design never ran.
-_Avoid_: DESIGN.md (the file), verification bar
+_Avoid_: DESIGN.md (the file), verification bar, Skills (the skill map)
+
+**Skill scout**:
+The `begin` step that records which in-repo skills this run must follow. Reads project docs for
+**Must** names, resolves them against on-disk `SKILL.md` trees (**catalog**), writes
+`CONTEXT.md › Skills`. Facts only; not a verb. Distinct from begin's whole **reconnaissance**
+(orientation, file map, toolchain, this step).
+_Avoid_: reconnaissance (the whole begin survey), scout verb, yokai Guide, research (the verb)
+
+**Skills** (CONTEXT section):
+The run's skill map: **Must** (named in project docs, with *when* and roles), **Available** (catalog
+not named), and a **by-role** index (`design`, `next`, yokai `plan` / `coder` / `judge` / `seal`).
+Filled by Skill scout; later windows follow their Must rows. Not File map, not Design contract.
+_Avoid_: Guide (yokai feedforward), plugin, harness skill (user-global, not in-repo)
+
+**Design skill**:
+An in-repo visual / frontend / UI `SKILL.md` that `design` follows when Must-for-`design` or, if none,
+when it is design-flavored Available (Impeccable, frontend-design, or a matching description).
+_Avoid_: design (the verb), DESIGN.md, Skill scout
 
 **METHOD.md**:
 The stable **how-to** a fresh window follows for "do the next task" — copied verbatim by `begin` and
@@ -269,9 +290,10 @@ domain model as it goes*, writing terms to `CONTEXT.md › Language` and fact-on
 decisions immediately. Each round's first line is the ask; it asks every decision whose prerequisites
 are settled (numbered, with recommended answers), then waits. If a round would exceed ~5 questions, ask
 **ADR-worthy** ones first (hard to reverse, surprising, real trade-off). Facts are explored (or
-researched into notes) rather than asked. The engine of `plan` step 3, the `grill` verb, soft visual
-direction inside `design`, and `iterate` (where the slice list is part of the same tree). Maps work as a
-**design tree** (decision topology — not the `design` verb).
+researched into notes) rather than asked. The engine of `plan` step 3, the `grill` verb, unsettled
+visual direction or design-skill choice inside `design`, and `iterate` (where the slice list is part of
+the same tree). Maps work as a **design tree** (decision topology — not the `design` verb). Must Skills
+rows are not re-litigated.
 _Avoid_: review, Q&A, interrogation, one-question-at-a-time, design (the verb)
 
 **Autonomous driver**:
@@ -294,9 +316,11 @@ _Avoid_: runner, orchestrator, bot
 - **"research"** — two senses: the optional **`research` verb** (writes cited notes under
   `.koi/run/researches/` for plan/grill) vs **phase research** (step 2 of `next` — read the files the
   phase named). Say which; never conflate them.
-- **"design"** — three senses: the optional **`design` verb** / run **`DESIGN.md`**; a durable
-  **project/root design doc**; and grilling's **design tree** (decision topology). Say which; never
-  conflate them.
+- **"design"** — four senses: the optional **`design` verb** / run **`DESIGN.md`**; a durable
+  **project/root design doc**; grilling's **design tree** (decision topology); and a **design skill**
+  (in-repo `SKILL.md` that `design` follows). Say which; never conflate them.
+- **"scout"** — **Skill scout** is a `begin` step, not a verb. Begin's whole survey is
+  **reconnaissance** (yokai ADR-0007). Yokai **Guide** is feedforward into the coder prompt, not a skill.
 - **"step"** — not a method term, though the `next` protocol is numbered 1–7. The unit is the **phase**;
   under yokai the named sub-units are *acts* (Plan/Build/Seal) and *iterations*. Say which; never "step".
 - **"iterate" vs "iteration"** — **iterate** is the junji verb that grills a post-execution delta onto the

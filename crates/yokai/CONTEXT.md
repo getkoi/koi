@@ -151,7 +151,9 @@ _Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends p
 **Judge**:
 A read-only agent turn that reviews the produced diff against the spec and emits findings. Run only
 after every authoritative sensor is green. Blocking findings veto convergence; nits do not. The
-judge never grants "done". A finding yokai cannot parse is surfaced but does not veto.
+judge never grants "done". A finding yokai cannot parse is surfaced but does not veto. The turn prompt
+tells the judge to read `.koi/run/CONTEXT.md › Skills` for `judge` as a review rubric (method Skill
+scout; ADR-0043).
 _Avoid_: gate, approver, reviewer-as-authority, inferential sensor.
 
 **Guide**:
@@ -162,8 +164,9 @@ _Avoid_: rule, sensor (a sensor checks after), prompt, instruction.
 
 **Turn prompt**:
 Markdown-shaped string yokai builds for a Turn. Lives in `crates/yokai/prompts/`. Distinct from a
-**Guide** (feedforward content) and a **Spec** (task body).
-_Avoid_: skill, subagent, system prompt, guide.
+**Guide** (feedforward content), a **Spec** (task body), and a project **skill** (`SKILL.md` listed in
+the run's `CONTEXT.md › Skills`).
+_Avoid_: skill (the prompt itself), subagent, system prompt, guide.
 
 **Feedback thread** (`FEEDBACK.md`):
 The on-disk, append-only record of sensor and judge findings. Yokai is its **sole writer**; the
@@ -346,7 +349,10 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 
 ## Flagged ambiguities
 
-- **"Gate" vs "gated" vs "sensor"** — the **gate** is the aggregate verification-bar verdict (all sensors
+- **"skill" vs "Guide" vs "Turn prompt"** — a **skill** is an in-repo `SKILL.md` listed in the run's
+  `CONTEXT.md › Skills` (method Skill scout). A **Guide** is yokai feedforward (file path or inline) in
+  the coder prompt. A **Turn prompt** is yokai's markdown in `crates/yokai/prompts/`. Never call the
+  prompt a skill.
   exit 0). A **sensor** is one `.koi/sensors/*.sh` script. A **gated phase** is one flagged `[gated]` for human
   approval. A gated phase must *also* pass the gate; the checks are unrelated. Never write "gate" to mean
   "gated phase" or a single sensor file.

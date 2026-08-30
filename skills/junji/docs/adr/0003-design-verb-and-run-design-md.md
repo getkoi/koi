@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted — amended in part by [0006](0006-skill-scout-and-context-skills.md): in-repo
+design skills are in-bounds; hardcoded vendor MCP recipes stay rejected.
 
 ## Context
 
@@ -50,7 +51,9 @@ framework-specific codegen).
 - **Required design step in the Next-action pipeline** — fights optional; forces empty work on non-UI runs.
 - **Aesthetic sensors / visual scoring in the gate** — judgment call; verification bar stays exit-0 commands.
 - **Separate design skill** — fragments `/junji` dispatch; ADR-0001 already rejected multi-skill verbs.
+  (0006: *consuming* a host-repo design skill from `CONTEXT.md › Skills` is allowed; junji stays one method skill.)
 - **Stitch/MCP or framework-specific codegen in the verb** — method must stay universal.
+  (0006: no hardcoded vendor recipe; optional in-repo `SKILL.md` follow is not a recipe in the verb.)
 - **Overwrite project/root DESIGN.md from the verb** — durable product system is repo-owned; run file is
   this-effort application.
 - **Single rolling notes file without `designs/`** — hard to cite per reference; fights parallel research.

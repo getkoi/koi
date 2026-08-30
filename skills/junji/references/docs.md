@@ -12,7 +12,7 @@ the writing SSOT.
 | File | Type | Reader | Purpose |
 |---|---|---|---|
 | `PLAN.md` | explanation | human | Why this approach. Argument + rejected alternatives. |
-| `CONTEXT.md` | reference | fresh window | Binding facts a window obeys. No rationale. |
+| `CONTEXT.md` | reference | fresh window | Binding facts a window obeys. No rationale. Includes Skills. |
 | `BACKLOG.md` | reference | fresh window | Position: Next action, phase list, carry-forward. |
 | `DESIGN.md` | reference | window shipping UI | Binding visual / experiential tokens and rules. |
 | research / design notes | reference | `plan` / `grill` / `design` / `iterate` | Cited findings. Claims only. |

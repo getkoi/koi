@@ -27,7 +27,7 @@ and writes `.koi/`.
 ```mermaid
 flowchart TB
     subgraph planning["Human-driven planning — markdown only, no code"]
-        begin["begin<br/>scaffold + survey · no decisions"]
+        begin["begin<br/>scaffold + survey · Skill scout · no decisions"]
         research["research<br/>optional primary-source notes"]
         design["design<br/>optional visual contract"]
         plan["plan<br/>reason · grill · define the bar"]

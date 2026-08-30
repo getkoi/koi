@@ -4,8 +4,8 @@ Junji's relentless interview for sharpening a plan **and** building the project'
 Self-contained — no external skill required. Same method in four places:
 
 - **Inside `plan`** (step 3) — harden the freshly-reasoned approach before decisions are locked.
-- **Inside `design`** (analyse) — settle soft visual / experiential direction before consolidating
-  `.koi/run/DESIGN.md`.
+- **Inside `design`** (analyse) — settle unsettled visual / experiential direction, or which of several
+  design skills to follow, before consolidating `.koi/run/DESIGN.md`.
 - **Inside `iterate`** — harden a post-execution request, including how to slice it into phases, before
   writing BACKLOG headings and phase contracts.
 - **As the `grill` verb** — a standalone pass any time the plan feels soft, scope is fuzzy, or terminology
@@ -29,6 +29,10 @@ as factual context — don't re-litigate them without cause. Missing folder is f
 If `.koi/run/DESIGN.md` exists, **read it** — binding visual / experiential contract for human-facing
 surfaces. Missing file is fine (skip; no error). When the soft spot is visual direction, prefer settling
 those decisions into `DESIGN.md` (see Crystallize below) rather than overloading PLAN.
+
+If `.koi/run/CONTEXT.md › Skills` exists, **read it** — Must rows are standing orders for their roles;
+do not re-litigate whether to obey them. Guess-marked mappings and which of several *Available* design
+skills to follow may still be grilled. Missing section is fine (skip).
 
 ## The interview — frontier rounds
 
@@ -80,6 +84,8 @@ The moment something settles, write it where it belongs.
   consolidate sections if the file is missing mid-grill and the work is human-facing) and keep
   `CONTEXT.md › Design contract` pointing at it. Put the same choice into PLAN / Locked decisions **only**
   when it is also a product/strategy lock.
+- **Which skill a role follows settles →** fact-only lock in `CONTEXT.md › Locked decisions` and update
+  `CONTEXT.md › Skills` By role / Must to match. Do not grill whether to obey an existing Must row.
 - **A goal gets reframed →** directive into `CONTEXT.md › Standing overrides`.
 - **The verification bar changes →** edit `.koi/sensors/*.sh` and `CONTEXT.md › Verification bar` in the same
   breath — one bar in two forms, never drift.

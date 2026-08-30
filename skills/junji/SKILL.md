@@ -9,7 +9,7 @@ license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.9.0"
+  version: "0.10.0"
 ---
 
 # Junji execution
@@ -32,7 +32,7 @@ can spawn a fresh process per phase — see `references/autonomous-driver.md`.
   sandbox-setup.sh?        # optional repo hook (runs once per sandbox)
   run/                     # working folder — consolidate deletes ONLY this
     config.yml             # agent, model, effort, permission, recovery, build — NO sandbox block
-    CONTEXT.md             STABLE — reference: orientation, locked facts, bar, file map, overrides
+    CONTEXT.md             STABLE — reference: orientation, locked facts, Skills, bar, file map, overrides
     PLAN.md                STRATEGY — explanation: why, argument, decisions+rationale
     DESIGN.md?             OPTIONAL — reference: binding visual / experiential contract
     METHOD.md              STABLE — how-to: per-phase protocol (copied verbatim by begin)
@@ -96,9 +96,9 @@ Types are fixed. Full rules: `references/docs.md`.
 
 | Verb | Description | Reference |
 |---|---|---|
-| `begin` | Scaffold working folder + survey repo (facts only, no decisions) | [verbs/begin.md](verbs/begin.md) |
+| `begin` | Scaffold working folder + survey repo (facts only; includes Skill scout) | [verbs/begin.md](verbs/begin.md) |
 | `research` | Optional primary-source notes under `researches/` (does not advance Next action) | [verbs/research.md](verbs/research.md) |
-| `design` | Optional visual / experiential contract → `DESIGN.md` (does not advance Next action) | [verbs/design.md](verbs/design.md) |
+| `design` | Optional visual / experiential contract → `DESIGN.md`; follows Skills for `design` | [verbs/design.md](verbs/design.md) |
 | `plan` | Reason + grill → PLAN.md, verification bar, CONTEXT | [verbs/plan.md](verbs/plan.md) |
 | `grill` | Extra grilling pass on demand (does not advance Next action) | [verbs/grill.md](verbs/grill.md) |
 | `refine` | Decompose / reshape the phase list (markdown only) | [verbs/refine.md](verbs/refine.md) |
@@ -126,10 +126,11 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
 
 ## Rules
 
-- Stages don't collapse: `begin` scaffolds + surveys (facts only), optional `research` gathers cited notes,
-  optional `design` synthesizes the visual contract, `plan`/`grill` think, `refine` shapes the phase list,
-  `next` executes one phase, `iterate` grills a post-execution delta onto the backlog. The Next-action
-  pointer tracks where you are.
+- Stages don't collapse: `begin` scaffolds + surveys (facts only, including Skill scout into
+  `CONTEXT.md › Skills`), optional `research` gathers cited notes, optional `design` synthesizes the
+  visual contract (follows Skills for `design`), `plan`/`grill` think, `refine` shapes the phase list,
+  `next` executes one phase (Must skills whose *when* matches), `iterate` grills a post-execution delta
+  onto the backlog. The Next-action pointer tracks where you are.
 - One phase per `next`. Never start the following phase.
 - `.koi/run/PLAN.md`, `CONTEXT.md`, and `METHOD.md` are stable (PLAN/CONTEXT move only when a decision
   changes); churn lives in `BACKLOG.md` (compacted) and `phases/`. Never create those files at the repo root
@@ -138,4 +139,6 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
 - Encode candor as data (`[gated]` flags; honest gate reporting). An unattended loop amplifies whatever you encode.
 - Honor standing overrides in `.koi/run/CONTEXT.md` verbatim (branch, push policy, scope boundaries).
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
+- Honor `CONTEXT.md › Skills` Must rows for the current role (*when* matching). Do not load Available
+  on `next` / coder / judge / seal. In-repo `SKILL.md` only — never user-global plugins.
 - Chat like `references/chat.md`. Write working-folder files per `references/docs.md`.

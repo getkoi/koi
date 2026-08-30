@@ -1,8 +1,8 @@
 # <project> — context
 
-**Reference — binding facts a fresh window obeys.** Skeleton laid by `begin`; filled by `plan`. Edited
-later only when a locked decision genuinely changes (record the change under Standing overrides). No
-rationale here — that lives in `PLAN.md`.
+**Reference — binding facts a fresh window obeys.** Skeleton laid by `begin` (including **Skills**);
+filled further by `plan`. Edited later only when a locked decision genuinely changes (record the
+change under Standing overrides). No rationale here — that lives in `PLAN.md`.
 
 ## What this is
 
@@ -44,6 +44,29 @@ surfaces. Missing section (or "none") is normal for non-UI work.
 
 - **Binding file:** `<.koi/run/DESIGN.md | none>`
 - **Rule:** <e.g. "Any human-facing surface in this run must obey `.koi/run/DESIGN.md`" | "n/a — no UI">
+
+## Skills
+
+In-repo `SKILL.md` files this run must follow. Filled by `begin` **Skill scout** (facts). `plan` /
+`grill` may canonicalize guesses. Not File map, not Design contract. Paths are repo-root-relative.
+
+**Must** (named in `AGENTS.md` / `CLAUDE.md` / `DESIGN.md` / `PRODUCT.md` / `.cursor/rules`):
+
+- `<path>` (`<name>`) — <when as the docs state, or "always">. Roles: `<design | next | plan | coder | judge | seal>`. <optional: _Guess_: inferred mapping>
+
+**Available** (catalog, not named in those docs — `next` / coder / judge / seal do **not** load these):
+
+- `<path>` (`<name>`) — <one line from SKILL.md description>
+- `none`
+
+**By role** (Must paths only; `none` if empty):
+
+- **design:** `<paths or none>`
+- **next:** `<paths or none>`
+- **plan:** `<paths or none>`
+- **coder:** `<paths or none>`
+- **judge:** `<paths or none>`
+- **seal:** `<paths or none>`
 
 ## Verification bar (load-bearing — this is how "done" is decided)
 
