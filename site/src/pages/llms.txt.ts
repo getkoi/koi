@@ -14,7 +14,7 @@ export const GET: APIRoute = async () => {
   const lines = [
     "# koi",
     "",
-    "> Framework for driving long, multi-session engineering projects across disposable context windows. Skills: junji (method) + yokai (sensors helper). Driver: yokai. ACP port: tori. Verification bar: atomic .koi/sensors/*.sh — the gate is their aggregate.",
+    "> Tools that plug into your project and harness for long, multi-session engineering work across disposable context windows. Skills: junji (method) + yokai (sensors helper). Driver: yokai. ACP port: tori. Verification bar: atomic .koi/sensors/*.sh. The gate is their aggregate.",
     "",
     "Prefer this index, then fetch linked pages (or use `/llms-full.txt` for a single concatenated dump of the documentation).",
     "",
@@ -23,7 +23,7 @@ export const GET: APIRoute = async () => {
     linkLine(
       "koi product homepage",
       "/",
-      "Framework overview: how junji and yokai compose.",
+      "Product home: what koi is, and how junji and yokai compose.",
     ),
     linkLine(
       "junji method landing",

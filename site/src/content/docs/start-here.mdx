@@ -7,11 +7,13 @@ kind: hub
 order: 10
 ---
 
-The filesystem is durable memory. The context window is a disposable cache.
+You have work that will not fit in one window. **koi** is a small set of tools that plug into the project and harness you already use. Together they run that work across disposable windows. Each piece also works alone. It is not a new harness.
 
-**koi** is a framework for driving long, multi-session engineering projects across those disposable windows. A large effort becomes an ordered list of small phases. Each phase is verified on disk (a passing gate and a real commit), never from the agent's self-report.
+The filesystem is durable memory. The context window is a disposable cache. A large effort becomes an ordered list of small phases. Each phase is verified on disk (a passing gate and a real commit), never from the agent's self-report.
 
 ## Pieces
+
+Each piece works alone. Together they run long agent work.
 
 | Piece | What it is |
 |-------|------------|
@@ -79,7 +81,7 @@ you ──► junji verbs (plan, refine, next, …)     human or agent in the se
      contract check on disk                       [done] + commit + green gate + clean tree
 ```
 
-junji is the method. It plans one phase and can execute it through `next` in a single agent session. yokai loops phases unattended and checks the contract after each one. Both read the same `.koi/run/` files.
+junji is the method. It plans one phase and can execute it through `next` in a single agent session. yokai loops phases unattended and checks the contract after each one. You can stop at junji, or add yokai later. Both read the same `.koi/run/` files.
 
 Bare `yokai` loops until halt or completion. It pre-authorizes gated phases. Use `yokai --guarded` when you want a non-interactive stop before each gated phase.
 

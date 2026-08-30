@@ -18,7 +18,7 @@ const NODES = [
     id: "agent",
     title: "coding agent",
     role: "implements",
-    body: "Claude, Cursor, OpenCode. They implement. koi does not replace them.",
+    body: "Claude, Cursor, OpenCode, via ACP. They implement. koi does not replace the harness.",
     kind: "accent",
   },
 ] as const;
@@ -43,7 +43,9 @@ const LINKS = [
       <p class="sec-p">
         <strong>junji</strong> writes the plan and the phases into <code>.koi/</code>.
         <strong>yokai</strong> runs a phase through your coding agent, then checks git
-        and the sensors. The agent implements. koi does not replace it.
+        and the sensors. Use one piece or all of them. You keep plan, grill, gated
+        calls, and sensors; the agent (Claude, Cursor, OpenCode, via ACP) implements.
+        koi does not replace the harness.
       </p>
     </div>
 
