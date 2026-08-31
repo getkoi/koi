@@ -1,4 +1,4 @@
-# Method for <project>
+# Method
 
 **How-to — the recipe for "do the next task."** Stable: copied verbatim by `begin`, never edited per
 phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in `.koi/run/BACKLOG.md`.

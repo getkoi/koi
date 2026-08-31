@@ -7,9 +7,11 @@ The working-folder how-to is **`METHOD.md`** (was `HOW-WE-WORK.md`). The living 
 **`BACKLOG.md`** (was `WORKLOG.md`). Glossaries use **Method** and **Backlog**; **worklog** is the old
 name.
 
-`begin` copies `METHOD.template.md` and `BACKLOG.template.md` verbatim into `.koi/run/`. Yokai reads
-those paths only. `koi init`'s live-project heuristic is `BACKLOG.md` present. Hard cut: no dual-read of
-the old names. In-flight trees `git mv` the two files.
+`begin` copies `METHOD.template.md` and `BACKLOG.template.md` verbatim into `.koi/run/`. Those templates
+are begin-ready: METHOD has no project name; BACKLOG has `Next action: /junji plan` and an empty phase
+list (no example headings yokai would parse). Yokai reads those paths only. `koi init`'s live-project
+heuristic is `BACKLOG.md` present. Hard cut: no dual-read of the old names. In-flight trees `git mv`
+the two files.
 
 ## Why
 

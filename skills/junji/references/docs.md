@@ -16,7 +16,7 @@ the writing SSOT.
 | `BACKLOG.md` | reference | fresh window | Position: Next action, phase list, carry-forward. |
 | `DESIGN.md` | reference | window shipping UI | Binding visual / experiential tokens and rules. |
 | research / design notes | reference | `plan` / `grill` / `design` / `iterate` | Cited findings. Claims only. |
-| `METHOD.md` | how-to | `next` window | Recipe for one phase. Copied verbatim; never rewritten per project. |
+| `METHOD.md` | how-to | `next` window | Recipe for one phase. Byte-copied by `begin`; never rewritten per project. |
 | phase plan | how-to | Build loop / `iterate` | Contract for one slice: in/out, numbered approach, gate. |
 | consolidate deliverable | host outline | later human | Follow CONTEXT › Deliverable spec model verbatim. Narrative default: explanation + locked facts, not a changelog. |
 

@@ -42,8 +42,9 @@ Next-action pointer). `iterate` is on demand after every phase is `[done]`; it m
 _Avoid_: command, subcommand, action
 
 **begin**:
-The verb that scaffolds the working folder and surveys the repo for *observable* facts (candidate terms,
-file map, toolchain, **Skill scout**). Makes no load-bearing decisions and is idempotent.
+The verb that copies `METHOD.md` and `BACKLOG.md` from the skill templates (byte-identical, no rewrite)
+and surveys the repo for *observable* facts into `CONTEXT.md` (candidate terms, file map, toolchain,
+**Skill scout**). Makes no load-bearing decisions and is idempotent. CONTEXT is the only file it authors.
 _Avoid_: init (the driver's CLI wizard, a different thing), setup (the CLI's project-home
 scaffold, also a different thing), scout (the step, not a verb)
 
@@ -163,9 +164,9 @@ when it is design-flavored Available (Impeccable, frontend-design, or a matching
 _Avoid_: design (the verb), DESIGN.md, Skill scout
 
 **METHOD.md**:
-The stable **how-to** a fresh window follows for "do the next task" — copied verbatim by `begin` and
-never edited afterward. Includes a **Report** subsection so `next` windows chat without reloading the
-skill.
+The stable **how-to** a fresh window follows for "do the next task" — byte-copied from the skill
+template by `begin` and never edited afterward. Includes a **Report** subsection so `next` windows chat
+without reloading the skill.
 _Avoid_: HOW-WE-WORK (old name), readme, guide, process doc
 
 **Backlog** (`BACKLOG.md`):
