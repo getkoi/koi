@@ -49,13 +49,12 @@ Header `Σ` and ledger remain authoritative for cost.
 
 ## Themes (`t` / Theme chip)
 
-Four pastel **hours** (ADR-0023): **yoru** (night) → **yoi** → **asa** → **hiru** (day), then
+Four pastel **hours** (ADR-0023): **yoru** (night) → **yoi** → **asa** → **hiru** (day), after
 **terminal** (ADR-0042). `terminal` is not an hour: it uses the emulator's default fg/bg and the
 16 ANSI colors. The Kitsune drawing keeps its branded RGB.
 
-The initial theme comes from `--theme` or `YOKAI_THEME`. Otherwise yokai detects the terminal's
-light/dark mode: dark uses yoru, light uses hiru. Detection never picks `terminal`. If detection
-fails, it falls back to yoru. Press `t` or click the Theme chip to snap to the next entry.
+The initial theme is **terminal**. `--theme` or `YOKAI_THEME` override it. Press `t` or click the
+Theme chip to snap to the next entry (`terminal` → `yoru` → `yoi` → `asa` → `hiru`).
 
 ## Controls
 
