@@ -10,8 +10,9 @@ See `.koi/run/CONTEXT.md` (facts / bar), `.koi/run/PLAN.md` (why), and `.koi/run
 "do the next task" protocol).
 
 Status tags (exactly one per heading): `[todo]` `[planning]` `[building]` `[sealing]` `[done]`.
-Optional `[gated]` prefix for a phase that must not auto-run (destructive, irreversible, or needs a
-human decision).
+Exactly one strategy tag after optional `[gated]` and before status: `[plain]` or `[swarm]` (`refine`
+and `iterate` always name it). Optional `[gated]` prefix for a phase that must not auto-run (destructive,
+irreversible, or needs a human decision).
 
 ## Carry-forward decisions
 
@@ -33,16 +34,16 @@ _(empty at begin)_
 > After every phase is `[done]`, `iterate` may append more headings (and write the matching `phases/` contracts).
 > The examples below show the shape `refine` produces.
 
-### [todo] P0 - <first real slice>
+### [plain] [todo] P0 - <first real slice>
 <Goal in one line. Source files to port/change. What it does + the source files to read.>
 
-### [todo] P1 - <next slice>
+### [plain] [todo] P1 - <next slice>
 <Goal in one line. depends_on: P0.>
 
-### [todo] P2 - <next slice>
-<Goal in one line. depends_on: P1.>
+### [swarm] [todo] P2 - <many independently mergeable items>
+<Goal in one line. depends_on: P1. Same mechanical step across N files/handlers — yokai may fan out.>
 
-### [gated] [todo] PN - <terminal / irreversible step>
+### [gated] [plain] [todo] PN - <terminal / irreversible step>
 <e.g. flip the default, delete the old implementation, drop the dependency. GATED: runs only on explicit
 human go-ahead. The autonomous driver must halt here.>
 
@@ -50,5 +51,5 @@ human go-ahead. The autonomous driver must halt here.>
 
 ### Example of a compacted, completed phase (what `next` leaves behind)
 
-### [done] P0 - Port the CLI entrypoint (2026-01-01)
+### [plain] [done] P0 - Port the CLI entrypoint (2026-01-01)
 Mirrored `<source>` into `<dest>`; language + repo sensors green. Gate green. → `.koi/run/phases/phase-00-entrypoint.md`.

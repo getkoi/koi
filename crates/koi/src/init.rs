@@ -59,7 +59,7 @@ pub(crate) struct Resolved {
     pub(crate) role_overrides_enabled: bool,
     /// Per-role agent/model/effort overrides; only written when enabled and non-empty.
     pub(crate) roles: RolesFileConfig,
-    /// Inside-phase fan-out (ADR-0045). Off when omitted from the file.
+    /// Inside-phase fan-out (ADR-0045 / ADR-0047). Off when omitted from the file.
     pub(crate) swarm_enabled: bool,
     /// Item cap and concurrency when swarm is on. Default 8.
     pub(crate) swarm_max_workers: u32,
@@ -329,7 +329,7 @@ fn render_swarm_yml(r: &Resolved) -> String {
         let n = r.swarm_max_workers.max(1);
         format!("swarm:\n  enabled: true\n  max_workers: {n}         # item cap and concurrency\n")
     } else {
-        "# swarm:                    # omit = off (ADR-0045)\n\
+        "# swarm:                    # omit = off (kill-switch; [swarm] phases still need enabled)\n\
          #   enabled: true\n\
          #   max_workers: 8          # item cap and concurrency\n"
             .into()

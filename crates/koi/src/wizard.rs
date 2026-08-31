@@ -694,13 +694,13 @@ impl Wizard {
             StepId::Swarm => vec![
                 OptionRow {
                     label: "No".into(),
-                    detail: Some("single coder (and judge) each Build pass (default)".into()),
+                    detail: Some(
+                        "every phase stays a single coder, even if tagged [swarm] (default)".into(),
+                    ),
                 },
                 OptionRow {
                     label: "Yes".into(),
-                    detail: Some(
-                        "split → parallel workers → merge inside the first Build pass".into(),
-                    ),
+                    detail: Some("honor [swarm] phases: split → parallel workers → merge".into()),
                 },
             ],
             StepId::SwarmWorkers => {
@@ -1056,8 +1056,8 @@ impl Wizard {
                 "repair + saves; sensors + git still declare done. No halts immediately.",
             ),
             StepId::Swarm => (
-                "Swarm — fan out the first Build pass into parallel worker turns?",
-                "off by default; workers write scratches, merge writes the product tree",
+                "Swarm — allow fan-out on phases tagged [swarm]?",
+                "off by default; refine picks [plain] or [swarm] per phase",
             ),
             StepId::SwarmWorkers => (
                 "Swarm — how many work items / concurrent workers?",

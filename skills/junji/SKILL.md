@@ -63,6 +63,8 @@ contract (CONTEXT › Design contract points at it). Writing rules: `references/
 
 Scaffolds live in this skill's `templates/` folder. Status vocabulary in `.koi/run/BACKLOG.md`:
 `[todo] · [planning] · [building] · [sealing] · [done]`. A phase that must not auto-run is prefixed `[gated]`.
+Every heading names a strategy `[plain]` or `[swarm]` (`refine` and `iterate` write it; yokai may fan out
+only when `[swarm]` and `swarm.enabled` are both on).
 
 Two senses of "compact":
 - **Context compaction** (`/compact`): keep ONE long human session alive. A fresh window per phase makes it unnecessary.
@@ -136,7 +138,7 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
   changes); churn lives in `BACKLOG.md` (compacted) and `phases/`. Never create those files at the repo root
   or `.koi/` root.
 - The verification gate is sacred — never weakened to pass.
-- Encode candor as data (`[gated]` flags; honest gate reporting). An unattended loop amplifies whatever you encode.
+- Encode candor as data (`[gated]` flags; `[plain]` / `[swarm]` strategy; honest gate reporting). An unattended loop amplifies whatever you encode.
 - Honor standing overrides in `.koi/run/CONTEXT.md` verbatim (branch, push policy, scope boundaries).
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
 - Honor `CONTEXT.md › Skills` Must rows for the current role (*when* matching). Do not load Available

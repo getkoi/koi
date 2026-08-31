@@ -42,6 +42,32 @@ impl PhaseStatus {
     }
 }
 
+/// How yokai should Build this phase (`[plain]` or `[swarm]` on the BACKLOG heading).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BuildStrategy {
+    #[default]
+    Plain,
+    Swarm,
+}
+
+impl BuildStrategy {
+    /// The heading tag, including brackets.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::Plain => "[plain]",
+            Self::Swarm => "[swarm]",
+        }
+    }
+
+    pub(crate) fn from_tag(tag: &str) -> Option<Self> {
+        match tag {
+            "[plain]" => Some(Self::Plain),
+            "[swarm]" => Some(Self::Swarm),
+            _ => None,
+        }
+    }
+}
+
 /// One of the acts a phase runs as: **Plan** / **Build** / **Seal**. An act sits
 /// between a phase and a turn. See `CONTEXT.md` › Act.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +132,8 @@ pub struct Phase {
     pub status: PhaseStatus,
     /// `[gated]` — must not auto-run; the supervisor halts and asks a human.
     pub gated: bool,
+    /// `[plain]` or `[swarm]` — how yokai Builds this phase (ADR-0047).
+    pub strategy: BuildStrategy,
 }
 
 /// Result of running the verification gate (the only arbiter of "done"

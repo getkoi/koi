@@ -25,14 +25,16 @@ below); from then on every "do the next task" runs `next`. After every phase is 
    bar: faithful to current behavior AND idiomatic, clean, lint-passing.
 3. **Write the phase plan.** If status is `[building]` or `[sealing]`, or exactly one matching
    `.koi/run/phases/phase-NN-*.md` already exists for this phase, **reuse it** — do not rewrite
-   (`iterate` writes these; the driver skips Plan when they exist). Otherwise set `[planning]` and
+   (`iterate` writes these; the driver skips Plan when they exist). Otherwise set `[planning]`
+   (keep `[gated]` and `[plain]` / `[swarm]`) and
    create it from the phase-plan template. NN is the heading number, zero-padded: `P0` →
    `phase-00-<slug>.md`, not `phase-01`. Fill the **Explicitly out** list — it is what
    prevents scope creep. **Approach** is a numbered recipe. If the phase ships UI and `DESIGN.md` exists,
    cite it under constraints. If a Must row lists **plan**, follow those `SKILL.md` files while writing
    the phase plan. Never write under repo-root `phases/`. The plan's `Status:` line points at
    the BACKLOG heading; do not mirror tags there.
-4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set `[building]` (never leave a
+4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set `[building]` (keep `[gated]`
+   and `[plain]` / `[swarm]`; never leave a
    reused plan as `[planning]`). On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped
    strictly to this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Follow
    `CONTEXT.md › Skills` Must rows for **next** / **coder** whose *when* matches this phase (read those
@@ -41,8 +43,9 @@ below); from then on every "do the next task" runs `next`. After every phase is 
 5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (keep them in lockstep with
    `.koi/run/CONTEXT.md › Verification bar`). Every script exits 0. Never weaken a sensor to pass — fix the
    root cause or halt. Build non-convergence stays `[building]`.
-6. **Compact the backlog.** Set `[sealing]`, then mark the phase `[done]` with a 1–2 line summary. Move
-   anything later phases depend on into "Carry-forward decisions". Trim the finished phase; keep the next
+6. **Compact the backlog.** Set `[sealing]`, then mark the phase `[done]` with a 1–2 line summary
+   (keep `[gated]` and `[plain]` / `[swarm]`). Move anything later phases depend on into
+   "Carry-forward decisions". Trim the finished phase; keep the next
    detailed. Add an **Outcome** section to the phase plan. Update `Next action` (`/junji next` while
    `[todo]` or in-flight phases remain, else `/junji consolidate`). (When run unattended, make
    carry-forward + Outcome fatter and self-contained.)

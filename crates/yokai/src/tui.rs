@@ -33,7 +33,9 @@ use crate::config::{RoleKind, RunConfig, SandboxBackend, ThemeHour};
 use crate::deliverable::{
     short_sha, DeliverableFocus, DeliverableMsg, DeliverableState, LoadState, TreeRow,
 };
-use crate::domain::{Act, Phase, PhaseStatus, RecoveryMode, RunRecord, SessionRecord};
+use crate::domain::{
+    Act, BuildStrategy, Phase, PhaseStatus, RecoveryMode, RunRecord, SessionRecord,
+};
 use crate::highlight::HighlightPalette;
 use crate::kitsune::{KitsuneMark, KitsuneMascot};
 use crate::mascot;
@@ -788,11 +790,6 @@ impl UiState {
     fn new(cfg: RunConfig) -> Self {
         // Prefer an already-resolved hour (from `run`); default terminal in tests / headless.
         let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Terminal));
-        let rail_len = if cfg.swarm.enabled {
-            SWARM_RAIL_STATIONS.len()
-        } else {
-            PHASE_RAIL_STATIONS.len()
-        };
         let mut s = Self {
             cfg,
             view: View::Cockpit,
@@ -846,7 +843,7 @@ impl UiState {
             wait_kind: WaitKind::None,
             wordmark: None,
             deliverable: DeliverableState::default(),
-            rail: vec![PhaseRailMark::Upcoming; rail_len],
+            rail: vec![PhaseRailMark::Upcoming; PHASE_RAIL_STATIONS.len()],
             rail_current: None,
             rail_muted: true,
         };
@@ -866,7 +863,16 @@ impl UiState {
     }
 
     fn swarm_rail(&self) -> bool {
-        self.cfg.swarm.enabled
+        if !self.cfg.swarm.enabled {
+            return false;
+        }
+        let Some(id) = self.cur_phase.as_deref() else {
+            return false;
+        };
+        self.phases
+            .iter()
+            .find(|p| p.id == id)
+            .is_some_and(|p| p.strategy == BuildStrategy::Swarm)
     }
 
     fn stations(&self) -> &'static [PhaseRailStation] {
@@ -1991,6 +1997,7 @@ impl UiState {
                 self.cur_phase = Some(id.clone());
                 self.cur_act = None;
                 self.cur_iter = None;
+                self.refresh_phases();
                 self.rail_reset();
                 // Fresh ACP session per phase: clear live occupancy so P0's fill
                 // does not masquerade as P1. Keep a known window size as declared
@@ -2010,7 +2017,6 @@ impl UiState {
                 self.swarm = None;
                 self.stream_worker = None;
                 self.clear_agent_stream();
-                self.refresh_phases();
                 self.push(Entry::Phase { id, title });
             }
             SupervisorEvent::ActStarted { act } => {
@@ -2027,7 +2033,7 @@ impl UiState {
                     Act::Build => {
                         self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
                         // Plan is done; IterationStarted lights coder, or SplitStarted
-                        // when swarm is on for the first pass.
+                        // when this phase fans out on the first pass.
                         if self.rail_current == Some(PhaseRailStation::Plan) {
                             self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
                             self.rail_current = None;
@@ -2784,11 +2790,14 @@ fn stream_title(th: &Theme, s: &UiState) -> Line<'static> {
 
 /// Worklog status tags for the phases list (not rail stations).
 fn status_label(p: &Phase) -> String {
+    let mut s = String::new();
     if p.gated {
-        format!("[gated] {}", p.status.tag())
-    } else {
-        p.status.tag().to_string()
+        s.push_str("[gated] ");
     }
+    s.push_str(p.strategy.tag());
+    s.push(' ');
+    s.push_str(p.status.tag());
+    s
 }
 
 /// One ledger row as styled spans: outcome mark · phase · model · cost · tokens.
@@ -2910,7 +2919,7 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
 }
 
 /// Paint the cockpit phase rail: `plan → coder → … → gate` (ADR-0037), plus
-/// split / workers / merge when swarm is on (ADR-0045).
+/// split / workers / merge when the live phase fans out (ADR-0045, ADR-0047).
 fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     let muted = s.rail_muted;
     let mut spans: Vec<Span<'static>> = Vec::with_capacity(32);
@@ -4665,6 +4674,18 @@ mod tests {
         cfg
     }
 
+    fn arm_live_swarm(s: &mut UiState, id: &str) {
+        s.cur_phase = Some(id.into());
+        s.phases = vec![Phase {
+            id: id.into(),
+            title: "swarm".into(),
+            status: PhaseStatus::Building,
+            gated: false,
+            strategy: BuildStrategy::Swarm,
+        }];
+        s.rail_reset();
+    }
+
     fn progress(event: ProgressEvent) -> SupervisorEvent {
         SupervisorEvent::Progress {
             worker: None,
@@ -5078,6 +5099,7 @@ mod tests {
                 title: "scaffold".into(),
                 status: PhaseStatus::Done,
                 gated: false,
+                strategy: BuildStrategy::Plain,
             }];
             // The phase's rollup outcome/age come from the ledger row.
             s.ledger = vec![ledger_record(
@@ -5168,6 +5190,7 @@ mod tests {
                 title: "wire it".into(),
                 status: PhaseStatus::Building,
                 gated: false,
+                strategy: BuildStrategy::Plain,
             }];
             s.running = Some("P2".into());
             s.cur_act = Some(Act::Build);
@@ -5528,6 +5551,7 @@ mod tests {
                 title: "ship it".into(),
                 status: PhaseStatus::Done,
                 gated: false,
+                strategy: BuildStrategy::Plain,
             }];
             s.ledger = vec![ledger_record(
                 "P1",
@@ -5567,6 +5591,7 @@ mod tests {
                 title: "unknown window".into(),
                 status: PhaseStatus::Done,
                 gated: false,
+                strategy: BuildStrategy::Plain,
             }];
             s.sessions = vec![sess_model(
                 "P2",
@@ -6195,6 +6220,7 @@ mod tests {
     #[test]
     fn phase_rail_swarm_first_pass_lights_workers_not_coder() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::PhaseStarted {
             id: "P1".into(),
             title: "swarm".into(),
@@ -6244,6 +6270,7 @@ mod tests {
     #[test]
     fn phase_rail_swarm_skip_fanout_lights_coder() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::PhaseStarted {
             id: "P1".into(),
             title: "one".into(),
@@ -6259,8 +6286,30 @@ mod tests {
     }
 
     #[test]
+    fn phase_rail_plain_phase_hides_swarm_stations_when_enabled() {
+        let mut s = UiState::new(cfg_swarm());
+        s.cur_phase = Some("P1".into());
+        s.phases = vec![Phase {
+            id: "P1".into(),
+            title: "small slice".into(),
+            status: PhaseStatus::Building,
+            gated: false,
+            strategy: BuildStrategy::Plain,
+        }];
+        s.rail_reset();
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
+        assert!(
+            s.station_index(PhaseRailStation::Split).is_none(),
+            "plain phase must not show swarm stations"
+        );
+    }
+
+    #[test]
     fn phase_rail_swarm_renders_extra_stations() {
         let frame = render_with(cfg_swarm(), 160, 30, |s| {
+            arm_live_swarm(s, "P3");
             s.apply_event(SupervisorEvent::PhaseStarted {
                 id: "P3".into(),
                 title: "rail".into(),
@@ -6288,6 +6337,7 @@ mod tests {
                 title: "fan out".into(),
                 status: PhaseStatus::Building,
                 gated: false,
+                strategy: BuildStrategy::Plain,
             }];
             s.sessions = vec![
                 sess("P0", Some(Act::Build), Some(1), Some("split"), None, None),
@@ -6342,6 +6392,7 @@ mod tests {
     #[test]
     fn swarm_roster_opens_on_workers_started_and_counts_on_the_rail() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::PhaseStarted {
             id: "P1".into(),
             title: "swarm".into(),
@@ -6357,6 +6408,7 @@ mod tests {
         assert_eq!(s.swarm_running_total(), Some((2, 2, SwarmKind::Implement)));
 
         let frame = render_with(cfg_swarm(), 100, 28, |st| {
+            arm_live_swarm(st, "P1");
             st.apply_event(SupervisorEvent::PhaseStarted {
                 id: "P1".into(),
                 title: "swarm".into(),
@@ -6381,6 +6433,7 @@ mod tests {
     #[test]
     fn tagged_progress_updates_that_row_last_line_only() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Implement,
             items: work_items(&["a", "b"]),
@@ -6412,6 +6465,7 @@ mod tests {
     #[test]
     fn running_roster_row_shows_quiet_age_after_silence() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Implement,
             items: work_items(&["auth", "api"]),
@@ -6437,6 +6491,7 @@ mod tests {
     #[test]
     fn focus_worker_stays_after_that_worker_ends() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Implement,
             items: work_items(&["a", "b"]),
@@ -6470,6 +6525,7 @@ mod tests {
     #[test]
     fn worker_error_marks_fail_and_workers_ended_aborts_siblings() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Implement,
             items: work_items(&["a", "b"]),
@@ -6492,6 +6548,7 @@ mod tests {
     #[test]
     fn one_item_skip_does_not_open_a_roster() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::SplitStarted {
             kind: SwarmKind::Implement,
         });
@@ -6502,6 +6559,7 @@ mod tests {
     #[test]
     fn judge_workers_use_the_same_morph() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Judge,
             items: work_items(&["corr", "style"]),
@@ -6509,6 +6567,7 @@ mod tests {
         assert_eq!(s.rail_current, Some(PhaseRailStation::JudgeWorkers));
         assert_eq!(s.swarm_running_total(), Some((2, 2, SwarmKind::Judge)));
         let frame = render_with(cfg_swarm(), 100, 28, |st| {
+            arm_live_swarm(st, "P1");
             st.apply_event(SupervisorEvent::WorkersStarted {
                 kind: SwarmKind::Judge,
                 items: work_items(&["corr", "style"]),
@@ -6530,6 +6589,7 @@ mod tests {
                 title: "fan out".into(),
                 status: PhaseStatus::Building,
                 gated: false,
+                strategy: BuildStrategy::Plain,
             }];
             s.apply_event(SupervisorEvent::WorkersStarted {
                 kind: SwarmKind::Implement,
@@ -6549,6 +6609,7 @@ mod tests {
     #[test]
     fn roster_click_sets_focused_worker() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Implement,
             items: work_items(&["a", "b"]),
@@ -6573,6 +6634,7 @@ mod tests {
     #[test]
     fn roster_scroll_is_independent_of_the_stream() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Implement,
             items: work_items(&["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"]),
@@ -6595,6 +6657,7 @@ mod tests {
     #[test]
     fn wheel_over_roster_does_not_pan_the_stream() {
         let mut s = UiState::new(cfg_swarm());
+        arm_live_swarm(&mut s, "P1");
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Implement,
             items: work_items(&["a", "b"]),

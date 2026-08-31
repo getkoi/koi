@@ -74,9 +74,10 @@ _Avoid_: session log, log, scrollback, transcript, history
 
 **Phase rail**:
 The Cockpit-only strip under the context gauge that shows where the live phase is on the flattened
-path `plan → coder → sensors → judge → seal → gate`. With **swarm** on, the first Build pass adds
-split / workers / merge (and judge-split / judge-workers / judge-merge). Later iterations still
-replay coder / sensors / judge in place; recovery leaves the rail muted (ADR-0037, ADR-0045).
+path `plan → coder → sensors → judge → seal → gate`. When the live phase actually fans out
+(`swarm.enabled` and `[swarm]`), the first Build pass adds split / workers / merge (and
+judge-split / judge-workers / judge-merge). Later iterations still replay coder / sensors / judge
+in place; recovery leaves the rail muted (ADR-0037, ADR-0045, ADR-0047).
 _Avoid_: step map, progress bar, act banner (those live in the agent stream)
 
 **Swarm roster**:
@@ -139,6 +140,12 @@ A phase flagged `[gated]` that must not auto-run — destructive, irreversible, 
 gated behavior — a non-interactive stop, like a red gate — when the human wants a safer run.
 _Avoid_: blocked, locked, paused
 
+**Strategy**:
+The BACKLOG heading tag that names how yokai should Build this phase: `[plain]` (single coder) or
+`[swarm]` (first-pass partition-and-merge). `refine` always writes one; a missing tag is `[plain]`.
+Yokai fans out only when this is `[swarm]` **and** `swarm.enabled` is on (ADR-0047).
+_Avoid_: triage (Diagnose's role profile), mode, workflow, task
+
 **Gate**:
 The verification bar — the commands that must all exit 0 for a phase to count as done (language checks +
 repo gates; ordinary `.koi/sensors/*.sh`).
@@ -159,14 +166,15 @@ _Avoid_: pipeline, workflow, orchestrator, tengu.
 One pass of the loop: a single fresh coder **turn** followed by sensors, then (only when those
 authoritative sensors are green) an optional judge turn. Sits *below* a phase (one phase contains
 one loop). Each coder/judge turn is a fresh agent process that rehydrates from the working tree +
-`FEEDBACK.md` + the spec. With **swarm** on, the first pass may replace that coder (and that judge)
-with split → workers → merge; later iterations stay a single coder.
+`FEEDBACK.md` + the spec. When the live phase fans out, the first pass may replace that coder (and that
+judge) with split → workers → merge; later iterations stay a single coder.
 _Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are `[done]`)
 
 **Swarm**:
-Optional Build fan-out (`swarm` in `config.yml`, off when omitted). The supervisor runs a **split
+Optional Build fan-out. `swarm.enabled` in `config.yml` is the run kill-switch (off when omitted).
+The live phase must also be tagged `[swarm]`. When both hold, the supervisor runs a **split
 turn**, then concurrent **worker turns**, then a **merge turn**. Partition-and-merge inside one
-phase — not parallel phases, not two yokai processes. Same flag also fans out the judge by aspect
+phase — not parallel phases, not two yokai processes. The same pair also fans out the judge by aspect
 after sensors are green (first pass only).
 _Avoid_: session swarm, orchestrator, subagent, phase swarm (later product)
 
@@ -266,10 +274,11 @@ _Avoid_: gated phase, sensor (one script)
 **Config file**:
 The driver's per-run settings inside the working folder: `config.yml` (agent, model, effort,
 session options, timeouts, permission, **recovery** as a boolean, optional **role profiles**,
-**build** knobs: max_iters, judge, guides, and optional **swarm**).
+**build** knobs: max_iters, judge, guides, and optional **swarm** as a kill-switch).
 Written by `koi init`, read by `yokai`/`koi doctor`. Driver-owned: the skill never reads them, and
 `consolidate` removes them with the rest of `run/`. Per-run choices (`--once`, `--headless`, `--guarded`,
-`--host`) stay launch flags. There is no `--swarm` flag.
+`--host`) stay launch flags. There is no `--swarm` flag. `swarm.enabled` does not fan out a `[plain]`
+phase.
 _Avoid_: settings, rc-file, preferences, sandbox config (that is `sandbox.yml`), tengu.yml
 
 **Sandbox config**:
@@ -318,16 +327,16 @@ _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Backlog**:
 The living `BACKLOG.md` inside the working folder: the ordered phase list with **status tags**
-(`[todo]` `[planning]` `[building]` `[sealing]` `[done]`) and carry-forward decisions. Optional
-`[gated]` prefixes a heading that must not auto-run. The supervisor's source of truth for
-"what's next" (ADR-0040).
+(`[todo]` `[planning]` `[building]` `[sealing]` `[done]`), a **strategy** tag (`[plain]` or
+`[swarm]`), and carry-forward decisions. Optional `[gated]` prefixes a heading that must not auto-run.
+The supervisor's source of truth for "what's next" (ADR-0040, ADR-0047).
 _Avoid_: worklog (old name), pending (the old name for todo), log
 
 **Status tag**:
 The bracket token on a backlog heading that records which act is live: `[todo]` (not started),
 `[planning]` (Plan), `[building]` (Build), `[sealing]` (Seal), `[done]` (compacted). Distinct from
-`[gated]`, from Build **iteration**, and from rail **stations**.
-_Avoid_: pending, in progress, station, iteration
+`[gated]`, from **strategy**, from Build **iteration**, and from rail **stations**.
+_Avoid_: pending, in progress, station, iteration, plain, swarm (those two are strategy)
 
 **Gated**:
 The `[gated]` prefix on a backlog heading — must not auto-run unless the run pre-authorizes it.
@@ -441,9 +450,11 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   Say "turn" for the work, "session" for the ACP identity the view and logs record. **STOPPED** is TUI run
   chrome, not a session. Never "session swarm". The `[w]` key cycles three body views: Cockpit → Sessions
   → Deliverable (ADR-0019). The **swarm roster** is Cockpit chrome during fan-out, not a fourth View (ADR-0046).
-- **"Swarm" vs "Supervisor"** — the **supervisor** waits and fans out; it does not invent the partition.
-  Never call it an orchestrator. **Swarm** is the optional Build fan-out, not a junji verb and not a
-  second yokai process. Worker turns must not split again.
+- **"Swarm" vs "Supervisor" vs "Strategy"** — the **supervisor** waits and fans out; it does not invent
+  the partition. Never call it an orchestrator. **Swarm** is the optional Build fan-out (kill-switch plus
+  `[swarm]` tag), not a junji verb and not a second yokai process. **Strategy** is the heading tag
+  (`[plain]` / `[swarm]`) `refine` writes. Worker turns must not split again. Never call the selector
+  **triage**.
 - **"Agent stream" vs "session log"** — the **agent stream** is the ephemeral cockpit pane (current phase,
   bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
   scrollback (ADR-0025).

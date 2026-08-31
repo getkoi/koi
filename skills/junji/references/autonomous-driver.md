@@ -98,12 +98,14 @@ plan in as its spec and the verification bar in as its authoritative sensors. Se
 
 ## Swarm (optional yokai knob)
 
-When `.koi/run/config.yml` has `swarm.enabled: true`, yokai may fan out **inside one Build act**: a split
-turn writes work items, concurrent worker turns write isolated scratches under `.koi/run/swarm/`, and a
-merge turn is the only product-tree writer. One work item skips the fan-out and uses today's single coder
-(or single judge). Cap `max_workers` (default 8) is both item count and concurrency; over the cap, bad JSON,
-or any worker error is a Build miss. Later iterations stay a single coder. This is not a junji verb.
-**next** in an interactive window stays one serial phase. `koi init` asks whether to turn swarm on.
+Yokai fans out **inside one Build act** only when `swarm.enabled` is on **and** the live phase is tagged
+`[swarm]` (`refine` and `iterate` write `[plain]` or `[swarm]` on every heading). A split turn writes work items,
+concurrent worker turns write isolated scratches under `.koi/run/swarm/`, and a merge turn is the only
+product-tree writer. One work item skips the fan-out and uses today's single coder (or single judge).
+Cap `max_workers` (default 8) is both item count and concurrency; over the cap, bad JSON, or any worker
+error is a Build miss. Later iterations stay a single coder. `[plain]` phases, and headings with no
+strategy tag, stay a single coder even when swarm is enabled. This is not a junji verb. **next** in an
+interactive window stays one serial phase. `koi init` asks whether this run may honor `[swarm]` phases.
 
 ```yaml
 swarm:

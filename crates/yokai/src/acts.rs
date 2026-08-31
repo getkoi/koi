@@ -13,14 +13,14 @@
 
 use crate::backlog;
 use crate::config::{BuildConfig, RoleKind, RunConfig};
-use crate::domain::{Act, Phase, PhaseStatus};
+use crate::domain::{Act, BuildStrategy, Phase, PhaseStatus};
 use crate::sessions;
 use crate::supervisor::SupervisorEvent;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc::Sender;
 use tori::{progress_channel, PROGRESS_CHANNEL_CAP};
-use tori::{AgentConnector, PermissionMode, TurnRequest, TurnSummary};
+use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
 
 /// Snapshot of a green Build sensor pass, reusable at the supervisor gate when
 /// Seal left the product tree unchanged (ADR-0035).
@@ -450,7 +450,18 @@ async fn build(
     let coder = cfg.role(RoleKind::Coder);
     let plan_role = cfg.role(RoleKind::Plan);
     let (spent_cost, spent_tokens) = crate::ledger::totals(&cfg.ledger_path());
-    let swarm = cfg.swarm.enabled.then(|| crate::build::SwarmLoop {
+    if phase.strategy == BuildStrategy::Swarm && !cfg.swarm.enabled {
+        let _ = tx
+            .send(SupervisorEvent::Progress {
+                worker: None,
+                event: ProgressEvent::Notice(format!(
+                    "{} is [swarm] but swarm.enabled is off — running plain",
+                    phase.id
+                )),
+            })
+            .await;
+    }
+    let swarm = swarm_active(cfg, phase).then(|| crate::build::SwarmLoop {
         max_workers: cfg.swarm.max_workers,
         split_agent: plan_role.agent.clone(),
         split_model: plan_role.model.clone(),
@@ -794,6 +805,12 @@ pub(crate) fn seal_only_touched_working_folder(
         .all(|p| p == prefix || p.starts_with(&format!("{prefix}/")) || p.starts_with(".koi/run/"))
 }
 
+/// First-pass fan-out only when the run allows swarm and this phase asked for it
+/// (ADR-0047).
+fn swarm_active(cfg: &RunConfig, phase: &Phase) -> bool {
+    cfg.swarm.enabled && phase.strategy == BuildStrategy::Swarm
+}
+
 /// Sum two optional totals; `None` + `None` stays `None` so "nothing reported" is
 /// never recorded as a real zero (used to roll act costs into one ledger row).
 fn sum_u64(a: Option<u64>, b: Option<u64>) -> Option<u64> {
@@ -814,7 +831,7 @@ fn sum_f64(a: Option<f64>, b: Option<f64>) -> Option<f64> {
 mod tests {
     use super::*;
     use crate::config::{BuildConfig, RoleProfiles, RunConfig};
-    use crate::domain::{Phase, PhaseStatus};
+    use crate::domain::{BuildStrategy, Phase, PhaseStatus};
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tori::{PermissionMode, ProgressEvent, PROGRESS_CHANNEL_CAP};
@@ -825,6 +842,7 @@ mod tests {
             title: "Test".into(),
             status: PhaseStatus::Todo,
             gated: false,
+            strategy: BuildStrategy::Plain,
         }
     }
 
@@ -1132,5 +1150,19 @@ mod tests {
             sessions.iter().all(|s| s.act != Some(Act::Build)),
             "Build session must not be recorded when sealing: {sessions:?}"
         );
+    }
+
+    #[test]
+    fn swarm_active_requires_enabled_and_swarm_tag() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = cfg_with_wf(dir.path(), dir.path().to_path_buf());
+        let mut phase = phase_p0();
+        assert!(!swarm_active(&cfg, &phase));
+        cfg.swarm.enabled = true;
+        assert!(!swarm_active(&cfg, &phase));
+        phase.strategy = BuildStrategy::Swarm;
+        assert!(swarm_active(&cfg, &phase));
+        cfg.swarm.enabled = false;
+        assert!(!swarm_active(&cfg, &phase));
     }
 }
