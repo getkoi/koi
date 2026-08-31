@@ -10,6 +10,11 @@ This is READ-ONLY on the product tree: do not edit source, do not run the build 
 ## Task the change must accomplish
 {{spec}}
 
+## Prior findings
+A feedback file is maintained at {{feedback}}. Read it if it exists for context: do not re-litigate
+nits that were not blocking. Partition the CURRENT diff by independently mergeable review aspects —
+not by those prior findings.
+
 ## What to write
 Write ONLY this JSON file (create parent dirs if needed):
 

@@ -98,9 +98,9 @@ Legacy: `build.judge_model` folds into `roles.judge.model`; `recovery.model` fol
 
 Unknown keys are rejected (`deny_unknown_fields`).
 
-### `swarm:` (ADR-0045, ADR-0047)
+### `swarm:` (ADR-0045, ADR-0047, ADR-0048)
 
-Optional first-pass fan-out inside Build. **Omit the block to leave it off.** `koi init` asks whether
+Optional fan-out inside Build (each iteration of a `[swarm]` phase). **Omit the block to leave it off.** `koi init` asks whether
 this run may honor `[swarm]` phases, plus the worker cap; `--yes` leaves it omitted.
 
 | Field | Default when omitted |

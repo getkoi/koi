@@ -116,14 +116,15 @@ Off when omitted. `swarm.enabled` is the run kill-switch: yokai fans out only wh
 the live phase is tagged `[swarm]` (`refine` writes `[plain]` or `[swarm]` on every heading). A
 `[plain]` phase, or a legacy heading with no strategy tag, stays a single coder — no split turn.
 
-When both hold, the **first** Build pass may partition the spec, run worker turns in parallel, then
+When both hold, **each** Build iteration may partition remaining work, run worker turns in parallel, then
 merge. Workers write under `.koi/run/swarm/` (excluded from dirty-tree).
 Yokai removes that kind's scratch after a successful merge or a one-item skip. Merge is the only
 product-tree writer. Quit or abort cancels in-flight workers but keeps `items.json`. The next
-continue **picks up**: skip the split when that file still parses, skip workers that already have
+continue **picks up** only at loop-entry resume: skip the split when that file still parses, skip workers that already have
 a successful session record, re-run the rest (each with `{scratch}/live-session.json`), then merge.
-A new split still wipes leftover scratch. The same pair can fan out the judge after authoritative
-sensors are green, on that first pass only. Later iterations are a single coder. If the phase is
+A later in-process iteration always starts a new split. A new split still wipes leftover scratch. The same pair can fan out the judge after authoritative
+sensors are green, on that iteration. Implement later-splits around remaining work in `FEEDBACK.md`;
+judge later-splits still review the current diff by aspect. If the phase is
 `[swarm]` but swarm is off, the cockpit notes that once and runs plain.
 
 One work item skips the fan-out. `max_workers` (default 8) caps both the item list and concurrency. Over
@@ -155,7 +156,7 @@ out.
 | **FEEDBACK.md** | Append-only correction thread; yokai sole writer |
 | **Budget** | `max_iters` (or unbounded) |
 | **Verdict** | `converged` or `not-converged` |
-| **Swarm** | First-pass fan-out when `swarm.enabled` and the phase is `[swarm]` |
+| **Swarm** | Fan-out each iteration when `swarm.enabled` and the phase is `[swarm]` |
 
 ## Four rules
 

@@ -74,7 +74,7 @@ pub struct LoopRequest {
     /// Session log used to skip workers that already finished (swarm pickup).
     /// `None` in unit tests that do not exercise pickup.
     pub sessions_path: Option<PathBuf>,
-    /// When `Some`, first Build pass may fan out (ADR-0045).
+    /// When `Some`, each Build iteration may fan out (ADR-0045, ADR-0048).
     pub swarm: Option<SwarmLoop>,
 }
 
@@ -209,34 +209,38 @@ pub async fn run(
             .send(LoopEvent::IterationStarted { n, max: cap })
             .await;
 
-        let first_pass = n == start;
+        // Pickup only at loop-entry resume (ADR-0048). Later in-process
+        // iterations always split_fresh; a new phase never pickups.
+        let allow_pickup = n == start && !req.fresh_thread;
+        let pass = swarm::FanoutPass {
+            iter: n,
+            allow_pickup,
+        };
         let mut skip_coder = false;
-        if first_pass {
-            if let Some(swarm) = req.swarm.as_ref() {
-                match swarm::implement(
-                    &req,
-                    swarm,
-                    connector,
-                    &events,
-                    n,
-                    &mut cost_usd,
-                    &mut tokens,
-                )
-                .await?
-                {
-                    swarm::Fanout::SkipToSingle => {}
-                    swarm::Fanout::Merged => skip_coder = true,
-                    swarm::Fanout::Miss(reason) => {
-                        feedback::append_swarm_miss(&feedback_path, &reason)?;
-                        return Ok(Verdict {
-                            converged: false,
-                            iterations: n,
-                            sensors: last,
-                            judge: last_judge,
-                            cost_usd,
-                            tokens,
-                        });
-                    }
+        if let Some(swarm) = req.swarm.as_ref() {
+            match swarm::implement(
+                &req,
+                swarm,
+                connector,
+                &events,
+                pass,
+                &mut cost_usd,
+                &mut tokens,
+            )
+            .await?
+            {
+                swarm::Fanout::SkipToSingle => {}
+                swarm::Fanout::Merged => skip_coder = true,
+                swarm::Fanout::Miss(reason) => {
+                    feedback::append_swarm_miss(&feedback_path, &reason)?;
+                    return Ok(Verdict {
+                        converged: false,
+                        iterations: n,
+                        sensors: last,
+                        judge: last_judge,
+                        cost_usd,
+                        tokens,
+                    });
                 }
             }
         }
@@ -301,65 +305,47 @@ pub async fn run(
         let judge_report = if authoritative_green {
             match &req.judge {
                 Some(j) => {
-                    if first_pass {
-                        if let Some(swarm) = req.swarm.as_ref() {
-                            match swarm::judge_with_report(
-                                &req,
-                                swarm,
-                                connector,
-                                &events,
-                                n,
-                                &mut cost_usd,
-                                &mut tokens,
-                            )
-                            .await?
-                            {
-                                (swarm::Fanout::SkipToSingle, _) => {
-                                    let _ = events.send(LoopEvent::JudgeStarted).await;
-                                    let (report, judge_summary) =
-                                        run_judge(connector, j, &req, &events).await?;
-                                    add_cost(&mut cost_usd, judge_summary.cost_usd);
-                                    add_tokens(&mut tokens, judge_summary.tokens);
-                                    let _ = events
-                                        .send(LoopEvent::TurnCompleted {
-                                            iter: n,
-                                            role: TurnRole::Judge,
-                                            summary: judge_summary,
-                                            work_item: None,
-                                            work_title: None,
-                                        })
-                                        .await;
-                                    Some(report)
-                                }
-                                (swarm::Fanout::Merged, report) => report,
-                                (swarm::Fanout::Miss(reason), _) => {
-                                    feedback::append_swarm_miss(&feedback_path, &reason)?;
-                                    return Ok(Verdict {
-                                        converged: false,
-                                        iterations: n,
-                                        sensors: outcomes,
-                                        judge: last_judge,
-                                        cost_usd,
-                                        tokens,
-                                    });
-                                }
+                    if let Some(swarm) = req.swarm.as_ref() {
+                        match swarm::judge_with_report(
+                            &req,
+                            swarm,
+                            connector,
+                            &events,
+                            pass,
+                            &mut cost_usd,
+                            &mut tokens,
+                        )
+                        .await?
+                        {
+                            (swarm::Fanout::SkipToSingle, _) => {
+                                let _ = events.send(LoopEvent::JudgeStarted).await;
+                                let (report, judge_summary) =
+                                    run_judge(connector, j, &req, &events).await?;
+                                add_cost(&mut cost_usd, judge_summary.cost_usd);
+                                add_tokens(&mut tokens, judge_summary.tokens);
+                                let _ = events
+                                    .send(LoopEvent::TurnCompleted {
+                                        iter: n,
+                                        role: TurnRole::Judge,
+                                        summary: judge_summary,
+                                        work_item: None,
+                                        work_title: None,
+                                    })
+                                    .await;
+                                Some(report)
                             }
-                        } else {
-                            let _ = events.send(LoopEvent::JudgeStarted).await;
-                            let (report, judge_summary) =
-                                run_judge(connector, j, &req, &events).await?;
-                            add_cost(&mut cost_usd, judge_summary.cost_usd);
-                            add_tokens(&mut tokens, judge_summary.tokens);
-                            let _ = events
-                                .send(LoopEvent::TurnCompleted {
-                                    iter: n,
-                                    role: TurnRole::Judge,
-                                    summary: judge_summary,
-                                    work_item: None,
-                                    work_title: None,
-                                })
-                                .await;
-                            Some(report)
+                            (swarm::Fanout::Merged, report) => report,
+                            (swarm::Fanout::Miss(reason), _) => {
+                                feedback::append_swarm_miss(&feedback_path, &reason)?;
+                                return Ok(Verdict {
+                                    converged: false,
+                                    iterations: n,
+                                    sensors: outcomes,
+                                    judge: last_judge,
+                                    cost_usd,
+                                    tokens,
+                                });
+                            }
                         }
                     } else {
                         let _ = events.send(LoopEvent::JudgeStarted).await;
@@ -1365,6 +1351,52 @@ mod tests {
             !dir.path().join("swarm").join("implement").exists(),
             "implement scratch must already be gone"
         );
+    }
+
+    #[tokio::test]
+    async fn swarm_later_iteration_fans_out_after_blocking_judge() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let blocking =
+            r#"[{"severity":"blocking","file":null,"line":null,"message":"still wrong"}]"#;
+        let conn = fake(Some(1), vec![blocking, "[]"]);
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("test -f marker", true)],
+            3,
+            Some(Judge::default()),
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(v.converged, "second iteration should clear the veto");
+        assert_eq!(v.iterations, 2);
+        let impl_splits = events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    LoopEvent::SplitStarted {
+                        kind: SwarmKind::Implement,
+                        ..
+                    }
+                )
+            })
+            .count();
+        let judge_splits = events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    LoopEvent::SplitStarted {
+                        kind: SwarmKind::Judge,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(impl_splits, 2, "implement split each iteration: {events:?}");
+        assert_eq!(judge_splits, 2, "judge split each iteration: {events:?}");
     }
 
     fn worker_session(id: &str, ok: bool) -> crate::domain::SessionRecord {

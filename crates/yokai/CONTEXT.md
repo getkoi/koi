@@ -75,9 +75,9 @@ _Avoid_: session log, log, scrollback, transcript, history
 **Phase rail**:
 The Cockpit-only strip under the context gauge that shows where the live phase is on the flattened
 path `plan → coder → sensors → judge → seal → gate`. When the live phase actually fans out
-(`swarm.enabled` and `[swarm]`), the first Build pass adds split / workers / merge (and
-judge-split / judge-workers / judge-merge). Later iterations still replay coder / sensors / judge
-in place; recovery leaves the rail muted (ADR-0037, ADR-0045, ADR-0047).
+(`swarm.enabled` and `[swarm]`), the rail adds split / workers / merge (and
+judge-split / judge-workers / judge-merge). Later iterations replay those swarm stations
+in place; recovery leaves the rail muted (ADR-0037, ADR-0045, ADR-0047, ADR-0048).
 _Avoid_: step map, progress bar, act banner (those live in the agent stream)
 
 **Swarm roster**:
@@ -142,7 +142,7 @@ _Avoid_: blocked, locked, paused
 
 **Strategy**:
 The BACKLOG heading tag that names how yokai should Build this phase: `[plain]` (single coder) or
-`[swarm]` (first-pass partition-and-merge). `refine` always writes one; a missing tag is `[plain]`.
+`[swarm]` (partition-and-merge each Build iteration). `refine` always writes one; a missing tag is `[plain]`.
 Yokai fans out only when this is `[swarm]` **and** `swarm.enabled` is on (ADR-0047).
 _Avoid_: triage (Diagnose's role profile), mode, workflow, task
 
@@ -166,16 +166,16 @@ _Avoid_: pipeline, workflow, orchestrator, tengu.
 One pass of the loop: a single fresh coder **turn** followed by sensors, then (only when those
 authoritative sensors are green) an optional judge turn. Sits *below* a phase (one phase contains
 one loop). Each coder/judge turn is a fresh agent process that rehydrates from the working tree +
-`FEEDBACK.md` + the spec. When the live phase fans out, the first pass may replace that coder (and that
-judge) with split → workers → merge; later iterations stay a single coder.
+`FEEDBACK.md` + the spec. When the live phase fans out, each iteration may replace that coder (and that
+judge) with split → workers → merge.
 _Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are `[done]`)
 
 **Swarm**:
 Optional Build fan-out. `swarm.enabled` in `config.yml` is the run kill-switch (off when omitted).
-The live phase must also be tagged `[swarm]`. When both hold, the supervisor runs a **split
-turn**, then concurrent **worker turns**, then a **merge turn**. Partition-and-merge inside one
-phase — not parallel phases, not two yokai processes. The same pair also fans out the judge by aspect
-after sensors are green (first pass only).
+The live phase must also be tagged `[swarm]`. When both hold, **each Build iteration**
+runs a **split turn**, then concurrent **worker turns**, then a **merge turn**. Partition-and-merge
+inside one phase — not parallel phases, not two yokai processes. The same pair also fans out the
+judge by aspect after sensors are green on that iteration.
 _Avoid_: session swarm, orchestrator, subagent, phase swarm (later product)
 
 **Split turn**:

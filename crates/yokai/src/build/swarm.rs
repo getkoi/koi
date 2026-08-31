@@ -47,12 +47,19 @@ pub enum Fanout {
     Miss(String),
 }
 
+/// One iteration's fan-out. Pickup is loop-entry resume only (ADR-0048).
+#[derive(Clone, Copy)]
+pub struct FanoutPass {
+    pub iter: u32,
+    pub allow_pickup: bool,
+}
+
 pub async fn implement(
     req: &LoopRequest,
     swarm: &SwarmLoop,
     connector: &dyn AgentConnector,
     events: &Sender<LoopEvent>,
-    iter: u32,
+    pass: FanoutPass,
     cost_usd: &mut Option<f64>,
     tokens: &mut Option<u64>,
 ) -> Result<Fanout> {
@@ -61,7 +68,7 @@ pub async fn implement(
         swarm,
         connector,
         events,
-        iter,
+        pass,
         &mut Spend { cost_usd, tokens },
         SwarmKind::Implement,
     )
@@ -74,13 +81,13 @@ pub async fn judge_with_report(
     swarm: &SwarmLoop,
     connector: &dyn AgentConnector,
     events: &Sender<LoopEvent>,
-    iter: u32,
+    pass: FanoutPass,
     cost_usd: &mut Option<f64>,
     tokens: &mut Option<u64>,
 ) -> Result<(Fanout, Option<super::JudgeReport>)> {
     let spend = &mut Spend { cost_usd, tokens };
     let items =
-        match prepare_items(req, swarm, connector, events, iter, spend, SwarmKind::Judge).await? {
+        match prepare_items(req, swarm, connector, events, pass, spend, SwarmKind::Judge).await? {
             Prepared::SkipToSingle => return Ok((Fanout::SkipToSingle, None)),
             Prepared::Miss(reason) => return Ok((Fanout::Miss(reason), None)),
             Prepared::Ready { items, remaining } => {
@@ -91,7 +98,7 @@ pub async fn judge_with_report(
                     req,
                     connector,
                     events,
-                    iter,
+                    pass.iter,
                     SwarmKind::Judge,
                     spend,
                     &remaining,
@@ -112,10 +119,18 @@ pub async fn judge_with_report(
         })
         .await;
     let scratches = scratch_list(&req.feedback_dir, SwarmKind::Judge, &items);
-    let prompt = prompts::judge_merge(&req.spec, &scratches);
+    let prompt = prompts::judge_merge(&req.spec, &scratches, &feedback_abs(req));
     let (text, summary) =
         run_turn_collecting_text(connector, judge_merge_request(req, prompt), events).await?;
-    record_turn(events, iter, TurnRole::JudgeMerge, &summary, spend, None).await;
+    record_turn(
+        events,
+        pass.iter,
+        TurnRole::JudgeMerge,
+        &summary,
+        spend,
+        None,
+    )
+    .await;
     if summary.is_error {
         return Ok((
             Fanout::Miss("judge merge turn reported an error".into()),
@@ -149,24 +164,24 @@ async fn prepare_items(
     swarm: &SwarmLoop,
     connector: &dyn AgentConnector,
     events: &Sender<LoopEvent>,
-    iter: u32,
+    pass: FanoutPass,
     spend: &mut Spend<'_>,
     kind: SwarmKind,
 ) -> Result<Prepared> {
     if let Some(msg) = spend.halt(swarm) {
         anyhow::bail!("{msg}");
     }
-    let items = if !req.fresh_thread {
+    let items = if pass.allow_pickup {
         if let Ok(items) = items::load(&req.feedback_dir, kind, swarm.max_workers) {
             items
         } else {
-            match split_fresh(req, swarm, connector, events, iter, spend, kind).await? {
+            match split_fresh(req, swarm, connector, events, pass.iter, spend, kind).await? {
                 Ok(items) => items,
                 Err(reason) => return Ok(Prepared::Miss(reason)),
             }
         }
     } else {
-        match split_fresh(req, swarm, connector, events, iter, spend, kind).await? {
+        match split_fresh(req, swarm, connector, events, pass.iter, spend, kind).await? {
             Ok(items) => items,
             Err(reason) => return Ok(Prepared::Miss(reason)),
         }
@@ -196,9 +211,12 @@ async fn split_fresh(
     let _ = events.send(LoopEvent::SplitStarted { kind }).await;
     items::reset_kind_dir(&req.feedback_dir, kind)?;
     let items_abs = abs(&items::items_path(&req.feedback_dir, kind));
+    let feedback = feedback_abs(req);
     let prompt = match kind {
-        SwarmKind::Implement => prompts::split(&req.spec, &items_abs, swarm.max_workers),
-        SwarmKind::Judge => prompts::judge_split(&req.spec, &items_abs, swarm.max_workers),
+        SwarmKind::Implement => prompts::split(&req.spec, &items_abs, swarm.max_workers, &feedback),
+        SwarmKind::Judge => {
+            prompts::judge_split(&req.spec, &items_abs, swarm.max_workers, &feedback)
+        }
     };
     let split = sequential_turn(
         req,
@@ -270,11 +288,11 @@ async fn fan_out(
     swarm: &SwarmLoop,
     connector: &dyn AgentConnector,
     events: &Sender<LoopEvent>,
-    iter: u32,
+    pass: FanoutPass,
     spend: &mut Spend<'_>,
     kind: SwarmKind,
 ) -> Result<Fanout> {
-    let items = match prepare_items(req, swarm, connector, events, iter, spend, kind).await? {
+    let items = match prepare_items(req, swarm, connector, events, pass, spend, kind).await? {
         Prepared::SkipToSingle => return Ok(Fanout::SkipToSingle),
         Prepared::Miss(reason) => return Ok(Fanout::Miss(reason)),
         Prepared::Ready { items, remaining } => {
@@ -282,7 +300,7 @@ async fn fan_out(
                 anyhow::bail!("{msg}");
             }
             if let Err(e) =
-                run_remaining(req, connector, events, iter, kind, spend, &remaining).await
+                run_remaining(req, connector, events, pass.iter, kind, spend, &remaining).await
             {
                 return Ok(Fanout::Miss(e));
             }
@@ -296,10 +314,9 @@ async fn fan_out(
     let scratches = scratch_list(&req.feedback_dir, kind, &items);
     let prompt = match kind {
         SwarmKind::Implement => {
-            let feedback_abs = abs(&req.feedback_dir.join(super::feedback::FILENAME));
-            prompts::merge(&req.spec, &feedback_abs, &req.guides, &scratches)
+            prompts::merge(&req.spec, &feedback_abs(req), &req.guides, &scratches)
         }
-        SwarmKind::Judge => prompts::judge_merge(&req.spec, &scratches),
+        SwarmKind::Judge => prompts::judge_merge(&req.spec, &scratches, &feedback_abs(req)),
     };
     let perm = match kind {
         SwarmKind::Implement => PermissionMode::ApproveAll,
@@ -310,7 +327,7 @@ async fn fan_out(
         SwarmKind::Implement => TurnRole::Merge,
         SwarmKind::Judge => TurnRole::JudgeMerge,
     };
-    record_turn(events, iter, role, &merge, spend, None).await;
+    record_turn(events, pass.iter, role, &merge, spend, None).await;
     if merge.is_error {
         return Ok(Fanout::Miss("merge turn reported an error".into()));
     }
@@ -437,9 +454,14 @@ fn worker_turn(req: &LoopRequest, item: &WorkItem, kind: SwarmKind) -> TurnReque
     let _ = std::fs::create_dir_all(&scratch_dir);
     let live = scratch_dir.join("live-session.json");
     let scratch = abs(&scratch_dir);
+    let feedback = feedback_abs(req);
     let prompt = match kind {
-        SwarmKind::Implement => prompts::worker(&req.spec, &item.id, &item.title, &scratch),
-        SwarmKind::Judge => prompts::judge_worker(&req.spec, &item.id, &item.title, &scratch),
+        SwarmKind::Implement => {
+            prompts::worker(&req.spec, &item.id, &item.title, &scratch, &feedback)
+        }
+        SwarmKind::Judge => {
+            prompts::judge_worker(&req.spec, &item.id, &item.title, &scratch, &feedback)
+        }
     };
     let (agent, model, effort, permission) = match kind {
         SwarmKind::Implement => (
@@ -492,6 +514,10 @@ fn scratch_list(working_folder: &std::path::Path, kind: SwarmKind, items: &[Work
 
 fn abs(p: &std::path::Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+fn feedback_abs(req: &LoopRequest) -> PathBuf {
+    abs(&req.feedback_dir.join(super::feedback::FILENAME))
 }
 
 async fn record_turn(

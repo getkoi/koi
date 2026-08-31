@@ -8,6 +8,12 @@ this task. Do not load Available.
 ## Task
 {{spec}}
 
+## Feedback from previous attempts
+A feedback file is maintained at {{feedback}}. Read it FIRST if it exists. If it lists unresolved
+failing checks or blocking findings, partition THAT remaining work into independently mergeable
+slices of this spec (Honor Explicitly-out). If it lists no iterations, or nothing unresolved,
+partition the whole spec as usual.
+
 ## What to write
 Write ONLY this JSON file (create parent dirs if needed):
 
