@@ -37,7 +37,7 @@ Two more surfaces reuse that model metadata. **`koi init`** lists the agent's re
 context windows. And a **`[w]` window-switch** key cycles the cockpit body to sessions / deliverable
 views. `[w]` joins `[x]`/`[q]`; the cockpit stays read-only (0004).
 
-The whole palette is a swappable **`Theme`** (yoru / yoi / asa / hiru, plus **terminal**
+The whole palette is a swappable **`Theme`** (**terminal** default, then yoru / yoi / asa / hiru
 per [0042](0042-terminal-theme.md)). Hours each carry their own background.
 **`[t]`** cycles the registry and snaps immediately. Act-banner ink is picked per-pill by relative
 luminance. Adding a theme is one `const Theme` plus one registry entry.

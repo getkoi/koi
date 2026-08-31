@@ -18,7 +18,7 @@
 //! Post-splash UI snaps: no dissolves, pulse, or header flashes; `[t]` and the
 //! context gauge jump immediately. Steady-state parks with no tick when nothing is
 //! dirty, so an idle cockpit draws near-zero CPU (ADR-0008 / ADR-0034). The whole
-//! palette is a swappable [`Theme`] (yoru · yoi · asa · hiru · terminal). Hours
+//! palette is a swappable [`Theme`] (terminal default, then yoru · yoi · asa · hiru). Hours
 //! carry their own background; `terminal` inherits the emulator (ADR-0042). Keys (and matching
 //! mouse reframes): [w] switch the body view (cockpit → sessions → deliverable) ·
 //! [t] cycle the theme · ↑/↓/PgUp/PgDn / wheel scroll the agent stream
@@ -337,46 +337,31 @@ impl Theme {
 }
 
 /// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
-const THEMES: &[Theme] = &[YORU, YOI, ASA, HIRU, TERMINAL];
+const THEMES: &[Theme] = &[TERMINAL, YORU, YOI, ASA, HIRU];
 
 fn theme_idx_for(hour: ThemeHour) -> usize {
     match hour {
-        ThemeHour::Yoru => 0,
-        ThemeHour::Yoi => 1,
-        ThemeHour::Asa => 2,
-        ThemeHour::Hiru => 3,
-        ThemeHour::Terminal => 4,
+        ThemeHour::Terminal => 0,
+        ThemeHour::Yoru => 1,
+        ThemeHour::Yoi => 2,
+        ThemeHour::Asa => 3,
+        ThemeHour::Hiru => 4,
     }
 }
 
 fn hour_for_idx(idx: usize) -> ThemeHour {
     match idx % THEMES.len() {
-        1 => ThemeHour::Yoi,
-        2 => ThemeHour::Asa,
-        3 => ThemeHour::Hiru,
-        4 => ThemeHour::Terminal,
-        _ => ThemeHour::Yoru,
+        1 => ThemeHour::Yoru,
+        2 => ThemeHour::Yoi,
+        3 => ThemeHour::Asa,
+        4 => ThemeHour::Hiru,
+        _ => ThemeHour::Terminal,
     }
 }
 
-/// Resolve the initial cockpit hour: explicit override → OSC detect → yoru.
-/// Must run **before** `ratatui::init` and the input thread (ADR-0023).
+/// Resolve the initial cockpit theme: `--theme` / `YOKAI_THEME`, else **terminal**.
 pub fn resolve_theme_hour(override_hour: Option<ThemeHour>) -> ThemeHour {
-    if let Some(h) = override_hour {
-        return h;
-    }
-    detect_terminal_hour()
-}
-
-fn detect_terminal_hour() -> ThemeHour {
-    use std::io::IsTerminal;
-    if !std::io::stdout().is_terminal() {
-        return ThemeHour::Yoru;
-    }
-    match terminal_colorsaurus::theme_mode(terminal_colorsaurus::QueryOptions::default()) {
-        Ok(terminal_colorsaurus::ThemeMode::Light) => ThemeHour::Hiru,
-        Ok(terminal_colorsaurus::ThemeMode::Dark) | Err(_) => ThemeHour::Yoru,
-    }
+    override_hour.unwrap_or(ThemeHour::Terminal)
 }
 
 /// A legible ink (near-black or near-white) for text set *on* a coloured pill —
@@ -718,8 +703,8 @@ struct WordmarkCache {
 
 impl UiState {
     fn new(cfg: RunConfig) -> Self {
-        // Prefer an already-resolved hour (from `run`); default yoru in tests / headless.
-        let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Yoru));
+        // Prefer an already-resolved hour (from `run`); default terminal in tests / headless.
+        let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Terminal));
         let mut s = Self {
             cfg,
             view: View::Cockpit,
@@ -1436,6 +1421,7 @@ impl UiState {
                 self.push(Entry::Phase { id, title });
             }
             SupervisorEvent::ActStarted { act } => {
+                self.refresh_phases();
                 self.cur_act = Some(act);
                 self.cur_iter = None;
                 self.set_wait(WaitKind::Agent);
@@ -1510,6 +1496,7 @@ impl UiState {
                 self.push(Entry::Judge { blocking, nits })
             }
             SupervisorEvent::GateStarted => {
+                self.refresh_phases();
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
                 self.rail_advance(PhaseRailStation::Gate);
@@ -1605,6 +1592,7 @@ impl UiState {
             SupervisorEvent::Recovering { phase, mode } => {
                 // Defined in P2, emitted in P3/P5. Minimal render for now — a driver
                 // line; the attributed last-look rendering is P3's "surface it" work.
+                self.refresh_phases();
                 self.rail_mute();
                 self.active_agent = Some(match mode {
                     RecoveryMode::Repair | RecoveryMode::Fix => self.cfg.agent.clone(),
@@ -1618,6 +1606,7 @@ impl UiState {
                 )));
             }
             SupervisorEvent::Stopped(r) => {
+                self.refresh_phases();
                 self.running = None;
                 self.wait_kind = WaitKind::None;
                 self.rail_mute();
@@ -1626,6 +1615,7 @@ impl UiState {
                 self.push(Entry::Halt(r));
             }
             SupervisorEvent::Halted(r) => {
+                self.refresh_phases();
                 self.running = None;
                 self.wait_kind = WaitKind::None;
                 self.rail_mute();
@@ -1636,6 +1626,7 @@ impl UiState {
                 self.push(Entry::Halt(r));
             }
             SupervisorEvent::Completed => {
+                self.refresh_phases();
                 self.running = None;
                 self.wait_kind = WaitKind::None;
                 self.rail_mute();
@@ -3490,8 +3481,6 @@ fn handle_input(
 }
 
 pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
-    // Resolve the hour *before* ratatui init / the input thread so OSC replies
-    // don't race with key events (ADR-0023).
     let hour = resolve_theme_hour(cfg.theme);
     let mut cfg = cfg;
     cfg.theme = Some(hour);
@@ -3619,6 +3608,17 @@ mod tests {
 
     fn test_cfg() -> RunConfig {
         cfg_for("claude")
+    }
+
+    fn cfg_in(dir: &std::path::Path) -> RunConfig {
+        let mut cfg = test_cfg();
+        cfg.working_folder = dir.to_path_buf();
+        cfg.repo = dir.to_path_buf();
+        cfg
+    }
+
+    fn write_backlog(dir: &std::path::Path, heading: &str) {
+        std::fs::write(dir.join("BACKLOG.md"), format!("{heading}\n")).unwrap();
     }
 
     fn cfg_for(agent: &str) -> RunConfig {
@@ -4202,32 +4202,38 @@ mod tests {
     fn theme_cycles_through_the_registry_with_t() {
         let mut s = UiState::new(test_cfg());
         assert_eq!(s.theme_idx, 0);
-        assert_eq!(s.target_theme().name, "yoru"); // default
+        assert_eq!(s.target_theme().name, "terminal"); // default
+        s.switch_theme();
+        assert_eq!(s.target_theme().name, "yoru");
         s.switch_theme();
         assert_eq!(s.target_theme().name, "yoi");
         s.switch_theme();
         assert_eq!(s.target_theme().name, "asa");
         s.switch_theme();
         assert_eq!(s.target_theme().name, "hiru");
-        s.switch_theme();
-        assert_eq!(s.target_theme().name, "terminal");
         s.switch_theme(); // wraps back to the first theme
         assert_eq!(s.theme_idx, 0);
-        assert_eq!(s.target_theme().name, "yoru");
+        assert_eq!(s.target_theme().name, "terminal");
     }
 
     #[test]
     fn theme_switch_snaps_immediately() {
         let mut s = UiState::new(test_cfg());
         s.anims.clear();
+        assert_eq!(s.theme().bg, TERMINAL.bg);
+        s.switch_theme(); // terminal → yoru
         assert_eq!(s.theme().bg, YORU.bg);
-        s.switch_theme(); // yoru → yoi
-        assert_eq!(s.theme().bg, YOI.bg);
-        assert_eq!(s.target_theme().name, "yoi");
+        assert_eq!(s.target_theme().name, "yoru");
         assert!(
             !s.needs_anim(),
             "theme snap must not keep the anim tick alive"
         );
+    }
+
+    #[test]
+    fn resolve_theme_hour_defaults_to_terminal() {
+        assert_eq!(resolve_theme_hour(None), ThemeHour::Terminal);
+        assert_eq!(resolve_theme_hour(Some(ThemeHour::Yoru)), ThemeHour::Yoru);
     }
 
     #[test]
@@ -4246,10 +4252,6 @@ mod tests {
         );
         assert_eq!(mascot::void_for(ThemeHour::Terminal), Color::Reset);
         assert!(ThemeHour::Terminal.is_terminal());
-        assert_eq!(
-            resolve_theme_hour(Some(ThemeHour::Terminal)),
-            ThemeHour::Terminal
-        );
     }
 
     #[test]
@@ -5149,5 +5151,36 @@ mod tests {
             frame.contains("iter 1/3"),
             "Build iter badge should appear on the rail: {frame}"
         );
+    }
+
+    #[test]
+    fn phases_pane_shows_planning_tag_after_act_started() {
+        let dir = tempfile::tempdir().unwrap();
+        write_backlog(dir.path(), "### [todo] P0 - wire it");
+        let mut s = UiState::new(cfg_in(dir.path()));
+        assert_eq!(s.phases[0].status, PhaseStatus::Todo);
+
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P0".into(),
+            title: "wire it".into(),
+        });
+        assert_eq!(s.phases[0].status, PhaseStatus::Todo);
+
+        write_backlog(dir.path(), "### [planning] P0 - wire it");
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+        assert_eq!(s.phases[0].status, PhaseStatus::Planning);
+        assert_eq!(s.phases[0].id, "P0");
+    }
+
+    #[test]
+    fn phases_pane_shows_todo_tag_after_halted_unmark() {
+        let dir = tempfile::tempdir().unwrap();
+        write_backlog(dir.path(), "### [done] P0 - wire it (2026-08-30)");
+        let mut s = UiState::new(cfg_in(dir.path()));
+        assert_eq!(s.phases[0].status, PhaseStatus::Done);
+
+        write_backlog(dir.path(), "### [todo] P0 - wire it");
+        s.apply_event(SupervisorEvent::Halted("gate red after phase P0".into()));
+        assert_eq!(s.phases[0].status, PhaseStatus::Todo);
     }
 }

@@ -348,13 +348,12 @@ not product source. Prompt-scoped; the contract is re-verified afterward. Produc
 _Avoid_: repair (green-gate bookkeeping), coder.
 
 **Theme**:
-The TUI's complete colour palette — one of four Japanese day-cycle hours: **yoru** (夜, deep night,
-default), **yoi** (宵, evening), **asa** (朝, morning), or **hiru** (昼, day) — or **terminal**,
-which inherits the emulator's default fg/bg and the 16 ANSI slots instead of painting koi RGB
-(ADR-0042). Hours each carry their own background so the cockpit stays legible on any terminal.
-The initial choice follows `--theme` / `YOKAI_THEME`, else a best-effort terminal light/dark query
-(dark → yoru, light → hiru), else yoru (ADR-0023). Detect never picks **terminal**. The `[t]` key
-(and mouse Theme chip) cycles the registry and snaps. A presentation concern only: switching a
+The TUI's complete colour palette — **terminal** (default: the emulator's fg/bg and 16 ANSI slots)
+or one of four Japanese day-cycle hours: **yoru** (夜, deep night), **yoi** (宵, evening),
+**asa** (朝, morning), or **hiru** (昼, day). Hours each carry their own background so the cockpit
+stays legible on any terminal. The initial choice follows `--theme` / `YOKAI_THEME`, else
+**terminal** (ADR-0042). The `[t]` key (and mouse Theme chip) cycles the registry
+(`terminal → yoru → yoi → asa → hiru`) and snaps. A presentation concern only: switching a
 theme never changes what the supervisor does (ADR-0004, ADR-0008).
 _Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the theme itself);
 dark/light as theme names (say yoru / yoi / asa / hiru); calling **terminal** an hour

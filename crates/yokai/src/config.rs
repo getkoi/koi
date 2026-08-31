@@ -171,9 +171,8 @@ pub struct RunConfig {
     /// meter when the agent doesn't report cost — checked pre-turn against the
     /// ledger's summed `tokens`.
     pub max_tokens: Option<u64>,
-    /// Cockpit theme override (`--theme` / `YOKAI_THEME`). `None` ⇒ the TUI
-    /// auto-detects the terminal's light/dark mode (ADR-0023), falling back to yoru.
-    /// Detect never picks [`ThemeHour::Terminal`] (ADR-0042).
+    /// Cockpit theme override (`--theme` / `YOKAI_THEME`). `None` ⇒ **terminal**
+    /// (ADR-0042). Hours are opt-in via the flag or the `[t]` cycle.
     pub theme: Option<ThemeHour>,
     /// Sandbox run mode (ADR-0024 / ADR-0027). When enabled, host `yokai` is a thin
     /// launcher unless `--host` or `YOKAI_SANDBOX_INNER` is set.
@@ -660,7 +659,7 @@ pub struct Overrides {
     /// launch choices, so they live here only — never in the committed file.
     pub max_cost: Option<f64>,
     pub max_tokens: Option<u64>,
-    /// Explicit cockpit theme; `None` ⇒ TUI auto-detects (ADR-0023).
+    /// Explicit cockpit theme; `None` ⇒ **terminal** (ADR-0042).
     pub theme: Option<ThemeHour>,
 }
 
