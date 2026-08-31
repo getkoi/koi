@@ -156,6 +156,8 @@ pub struct RunConfig {
     pub permission: PermissionMode,
     /// Build loop tuning (`build:` in config.yml): max_iters, judge, guides.
     pub build: BuildConfig,
+    /// Optional inside-phase fan-out (ADR-0045). Off when omitted.
+    pub swarm: SwarmConfig,
     /// Recovery on/off (ADR-0044). Default on: repair plus diagnose → fix → re-enter.
     /// Off is fail-fast Halt on a contract/Build miss.
     pub recovery: bool,
@@ -334,6 +336,26 @@ pub struct BuildConfig {
     /// Feedforward guide files the coder reads first (besides CONTEXT/METHOD).
     pub guides: Vec<PathBuf>,
 }
+
+/// Optional Build fan-out (ADR-0045). `enabled: false` and `max_workers: 8` when omitted.
+#[derive(Debug, Clone)]
+pub struct SwarmConfig {
+    pub enabled: bool,
+    /// Item cap and concurrency. Default 8.
+    pub max_workers: u32,
+}
+
+impl Default for SwarmConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_workers: DEFAULT_MAX_WORKERS,
+        }
+    }
+}
+
+/// Default `swarm.max_workers` (item cap and concurrency).
+pub const DEFAULT_MAX_WORKERS: u32 = 8;
 
 impl RunConfig {
     /// Durable project home (`.koi/`) derived from [`Self::working_folder`].
@@ -535,6 +557,8 @@ pub struct ProjectConfig {
     pub build: Option<BuildFileConfig>,
     /// Per-role agent/model/effort overrides (ADR-0038).
     pub roles: Option<RolesFileConfig>,
+    /// Optional inside-phase fan-out (ADR-0045).
+    pub swarm: Option<SwarmFileConfig>,
 }
 
 /// `.koi/sandbox.yml` — durable sandbox declaration (ADR-0027). Flat keys (not nested).
@@ -610,6 +634,14 @@ pub struct BuildFileConfig {
     pub guides: Option<Vec<PathBuf>>,
 }
 
+/// The `swarm:` block in `config.yml` (ADR-0045).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwarmFileConfig {
+    pub enabled: Option<bool>,
+    pub max_workers: Option<u32>,
+}
+
 pub fn project_config_path(working_folder: &Path) -> PathBuf {
     working_folder.join("config.yml")
 }
@@ -677,6 +709,11 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     };
     let recovery_file = proj.recovery;
     let recovery = recovery_file.as_ref().map(|r| r.enabled).unwrap_or(true);
+    let swarm_file = proj.swarm.unwrap_or_default();
+    let swarm = SwarmConfig {
+        enabled: swarm_file.enabled.unwrap_or(false),
+        max_workers: swarm_file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
+    };
     let triage_model_legacy = recovery_file
         .as_ref()
         .and_then(|r| r.legacy_model.as_deref());
@@ -720,6 +757,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
             .or(proj.permission.map(Into::into))
             .unwrap_or_default(),
         build,
+        swarm,
         recovery,
         roles,
         // Per-run launch choices (ADR-0010): straight from the flags, no file
@@ -762,6 +800,8 @@ mod tests {
         assert_eq!(cfg.build.max_iters, None);
         assert!(cfg.build.judge);
         assert!(cfg.recovery);
+        assert!(!cfg.swarm.enabled);
+        assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
     }
 
     #[test]
@@ -1059,5 +1099,40 @@ mod tests {
         .unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert_eq!(cfg.agents_in_use(), vec!["claude", "cursor", "opencode"]);
+    }
+
+    #[test]
+    fn swarm_omitted_is_off_with_default_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert!(!cfg.swarm.enabled);
+        assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
+    }
+
+    #[test]
+    fn swarm_enabled_defaults_max_workers() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("config.yml"), "swarm:\n  enabled: true\n").unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert!(cfg.swarm.enabled);
+        assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
+    }
+
+    #[test]
+    fn swarm_max_workers_from_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "swarm:\n  enabled: true\n  max_workers: 3\n",
+        )
+        .unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.swarm.max_workers, 3);
+    }
+
+    #[test]
+    fn swarm_unknown_field_fails() {
+        let parsed = serde_yaml::from_str::<ProjectConfig>("swarm:\n  bogus: 1\n");
+        assert!(parsed.is_err());
     }
 }

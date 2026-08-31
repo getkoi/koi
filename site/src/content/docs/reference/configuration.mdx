@@ -35,6 +35,7 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 | `recovery` | `true` \| `false` | `true` (repair + Diagnose cycle + saves) |
 | `build` | block (below) | omitted `max_iters` = unlimited; `judge: true`; `guides: []` |
 | `roles` | per-role `agent` / `model` / `effort` (below) | inherit top-level defaults |
+| `swarm` | block (below) | omitted = off |
 
 **Not in this file:** sandbox (`../sandbox.yml`), launch-only flags, theme, cost/token ceilings.
 
@@ -74,6 +75,9 @@ build:
   judge: true
 #   guides:
 #     - docs/style.md
+# swarm:
+#   enabled: true
+#   max_workers: 8          # item cap and concurrency
 ```
 
 ### `roles:` (ADR-0038)
@@ -93,6 +97,17 @@ First-class turn profiles for `plan`, `coder`, `judge`, `seal`, and `triage`. Ea
 Legacy: `build.judge_model` folds into `roles.judge.model`; `recovery.model` folds into `roles.triage.model`. Prefer `roles:` when both are set.
 
 Unknown keys are rejected (`deny_unknown_fields`).
+
+### `swarm:` (ADR-0045)
+
+Optional first-pass fan-out inside Build. **Omit the block to leave it off.** `koi init` asks on/off and the worker cap; `--yes` leaves it omitted.
+
+| Field | Default when omitted |
+|-------|----------------------|
+| `enabled` | `false` |
+| `max_workers` | `8` (item cap **and** concurrency) |
+
+When on, the first Build pass splits the spec, runs worker turns in parallel, then merges. One work item skips the fan-out. There is no `--swarm` flag.
 
 ## `.koi/run/config.yml` `build:`
 

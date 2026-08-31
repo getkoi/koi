@@ -2,7 +2,11 @@
 
 Status: accepted — amends [0004](0004-autonomous-by-default.md) (TUI escape hatches) and
 [0009](0009-per-session-records-and-the-sessions-view.md) (when a session may be reattached).
-Worklog act pickup is unchanged ([0040](0040-worklog-act-status.md)).
+Worklog act pickup is unchanged ([0040](0040-worklog-act-status.md)). Amended by
+[0045](0045-swarm-inside-build.md): sequential split / merge / coder / judge / seal reattach via
+`.koi/run/live-session.json`. Worker turns reattach via `{scratch}/live-session.json`. Abort
+cancels the JoinSet; the next continue **picks up** unfinished work items (skip split when
+`items.json` still parses; skip workers with a successful session record).
 
 ## Decision
 
@@ -19,11 +23,12 @@ Headless still maps an agent interrupt to halt + exit 2. Relaunch is the recover
 **Run resume** is still worklog `first_runnable` (0040). Each continue uses a fresh `LoopState`
 (stall guard resets like a relaunch).
 
-**ACP reattach** applies only to an **interrupted mid-turn**. `.koi/run/live-session.json` is
-written atomically as soon as `session/new`, `session/resume`, or `session/load` returns an id.
-The file is kept on abort, drop, `is_error`, and timeout. It is deleted only when that turn
-finishes without error. A file whose `agent` does not match the next turn (plan vs coder vs
-judge) is ignored and cleared.
+**ACP reattach** applies only to an **interrupted mid-turn**. Sequential turns write
+`.koi/run/live-session.json` atomically as soon as `session/new`, `session/resume`, or
+`session/load` returns an id. A worker turn writes `{scratch}/live-session.json` instead (one
+file cannot name eight sessions). The file is kept on abort, drop, `is_error`, and timeout. It
+is deleted only when that turn finishes without error. A file whose `agent` does not match the
+next turn (plan vs coder vs judge) is ignored and cleared.
 
 On the next turn, after `initialize`: try `session/resume` if the agent advertises it; else
 `session/load` (history replay is drained, not shown in the cockpit); on missing capability, RPC

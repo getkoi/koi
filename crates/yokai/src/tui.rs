@@ -21,13 +21,14 @@
 //! palette is a swappable [`Theme`] (terminal default, then yoru · yoi · asa · hiru). Hours
 //! carry their own background; `terminal` inherits the emulator (ADR-0042). Keys (and matching
 //! mouse reframes): [w] switch the body view (cockpit → sessions → deliverable) ·
-//! [t] cycle the theme · ↑/↓/PgUp/PgDn / wheel scroll the agent stream
+//! [t] cycle the theme · ↑/↓/←/→/PgUp/PgDn / wheel scroll the agent stream
 //! (or the deliverable tree/patch) · [x] abort the in-flight phase · [r] resume
 //! after abort or disconnect · [q]/Esc ask to quit (confirm in a popup) — escape
 //! hatches and reframes only (ADR-0004 / ADR-0041); the run is autonomous, with no
 //! pacing. The UI is just another `SupervisorEvent` consumer; the supervisor runs
 //! in a `drive` task.
 
+use crate::build::{SwarmKind, WorkItem};
 use crate::config::{RoleKind, RunConfig, SandboxBackend, ThemeHour};
 use crate::deliverable::{
     short_sha, DeliverableFocus, DeliverableMsg, DeliverableState, LoadState, TreeRow,
@@ -58,7 +59,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         Block, Clear, LineGauge, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState, Wrap,
+        ScrollbarState,
     },
     Frame,
 };
@@ -476,6 +477,59 @@ impl Entry {
     }
 }
 
+/// One ring-buffer line. `worker` tags fan-out output so the focused stream can
+/// filter (ADR-0046).
+struct LogItem {
+    worker: Option<String>,
+    entry: Entry,
+}
+
+impl LogItem {
+    fn retained_bytes(&self) -> usize {
+        self.entry.retained_bytes()
+    }
+
+    fn is_budget_notice(&self) -> bool {
+        self.entry.is_budget_notice()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RosterStatus {
+    Running,
+    Done,
+    Fail,
+    Aborted,
+}
+
+struct RosterRow {
+    id: String,
+    title: String,
+    status: RosterStatus,
+    last_line: String,
+    last_emit: Instant,
+    cur: String,
+    cur_thought: String,
+    ctx_used: u64,
+    ctx_size: u64,
+    ctx_declared: u64,
+    ctx_seen: bool,
+    ctx_shown: f64,
+    ctx_model: Option<String>,
+}
+
+struct SwarmRoster {
+    kind: SwarmKind,
+    rows: Vec<RosterRow>,
+    /// Work-item id whose stream is showing. Sticky until a roster click (ADR-0046).
+    focused: String,
+    scroll_y: u16,
+    scroll_x: u16,
+    viewport_h: u16,
+    viewport_w: u16,
+    content_w: u16,
+}
+
 /// Which body the cockpit is showing. `[w]` cycles through them (window switch); the
 /// shared header (with the live gauge) and footer stay put across views.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -520,6 +574,10 @@ struct HitAreas {
     /// Deliverable right patch pane (inner) — wheel scrolls the patch.
     deliverable_patch: Option<Rect>,
     quit: Option<Rect>,
+    /// Swarm roster pane (full bordered area) — click focuses a row (ADR-0046).
+    swarm_roster: Option<Rect>,
+    /// Vertical scroll applied when the roster was last painted (for click → row).
+    swarm_roster_scroll: u16,
 }
 
 struct UiState {
@@ -534,7 +592,7 @@ struct UiState {
     /// Every recorded session (turn) — seeded from `sessions.jsonl`, appended live on
     /// `SessionRecorded`. The sessions view groups these under their phase (ADR-0009).
     sessions: Vec<SessionRecord>,
-    log: VecDeque<Entry>,
+    log: VecDeque<LogItem>,
     /// Sum of [`Entry::retained_bytes`] in `log` — kept in sync by [`Self::push`] /
     /// [`Self::clear_agent_stream`] for O(1) byte-budget eviction (ADR-0025).
     log_bytes: usize,
@@ -572,6 +630,10 @@ struct UiState {
     cur: String,
     /// Partial reasoning line being streamed — a stream separate from `cur`.
     cur_thought: String,
+    /// Work-item id tagging the next `push` during fan-out.
+    stream_worker: Option<String>,
+    /// Live fan-out roster; `None` outside worker turns (ADR-0046).
+    swarm: Option<SwarmRoster>,
     // ── live attribution context (drives the pane title) ──
     cur_phase: Option<String>,
     cur_act: Option<Act>,
@@ -586,11 +648,16 @@ struct UiState {
     /// render path pins this to the bottom each frame; otherwise ↑/↓/PgUp/PgDn / wheel
     /// move it.
     stream_scroll: u16,
+    /// Left-column offset into the agent stream (unwrap; ←/→ / Shift+wheel).
+    stream_scroll_x: u16,
     /// Stick to the newest stream lines. Cleared when the user scrolls up; re-armed
-    /// when they reach the bottom again.
+    /// when they reach the bottom again. Vertical only — horizontal pan does not
+    /// clear it.
     stream_follow: bool,
     /// Last drawn stream viewport height (inner rows) — page-scroll uses this.
     stream_viewport_h: u16,
+    /// Last drawn stream viewport width (inner cols) — horizontal scroll uses this.
+    stream_viewport_w: u16,
     /// Cached `build_stream` output; rebuilt when log/theme/width dirty.
     /// `Arc` so paints share the cache and only clone the visible window.
     stream_cache: Option<(usize, usize, Arc<Vec<Line<'static>>>)>,
@@ -611,8 +678,8 @@ struct UiState {
     wordmark: Option<WordmarkCache>,
     /// Deliverable view state (ADR-0019) — lazy git/highlight off the draw path.
     deliverable: DeliverableState,
-    /// Cockpit phase rail marks (plan→…→gate); see ADR-0037.
-    rail: [PhaseRailMark; 6],
+    /// Cockpit phase rail marks (plan→…→gate); see ADR-0037 / ADR-0045.
+    rail: Vec<PhaseRailMark>,
     /// Which station is current (`None` when muted / idle / skipped flash).
     rail_current: Option<PhaseRailStation>,
     /// When true, the rail paints fully dim (recovery / halt / between phases).
@@ -638,19 +705,25 @@ enum DriveUi {
     Complete,
 }
 
-/// Stations on the cockpit **phase rail** (ADR-0037) — flattened Plan / Build-loop /
-/// Seal / gate path. Not domain "steps"; UI stations only.
+/// Stations on the cockpit **phase rail** (ADR-0037 / ADR-0045) — flattened Plan /
+/// Build-loop / Seal / gate path. Not domain "steps"; UI stations only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PhaseRailStation {
     Plan,
+    Split,
+    Workers,
+    Merge,
     Coder,
     Sensors,
+    JudgeSplit,
+    JudgeWorkers,
+    JudgeMerge,
     Judge,
     Seal,
     Gate,
 }
 
-const PHASE_RAIL_STATIONS: [PhaseRailStation; 6] = [
+const PHASE_RAIL_STATIONS: &[PhaseRailStation] = &[
     PhaseRailStation::Plan,
     PhaseRailStation::Coder,
     PhaseRailStation::Sensors,
@@ -659,23 +732,33 @@ const PHASE_RAIL_STATIONS: [PhaseRailStation; 6] = [
     PhaseRailStation::Gate,
 ];
 
-impl PhaseRailStation {
-    fn index(self) -> usize {
-        match self {
-            PhaseRailStation::Plan => 0,
-            PhaseRailStation::Coder => 1,
-            PhaseRailStation::Sensors => 2,
-            PhaseRailStation::Judge => 3,
-            PhaseRailStation::Seal => 4,
-            PhaseRailStation::Gate => 5,
-        }
-    }
+const SWARM_RAIL_STATIONS: &[PhaseRailStation] = &[
+    PhaseRailStation::Plan,
+    PhaseRailStation::Split,
+    PhaseRailStation::Workers,
+    PhaseRailStation::Merge,
+    PhaseRailStation::Coder,
+    PhaseRailStation::Sensors,
+    PhaseRailStation::JudgeSplit,
+    PhaseRailStation::JudgeWorkers,
+    PhaseRailStation::JudgeMerge,
+    PhaseRailStation::Judge,
+    PhaseRailStation::Seal,
+    PhaseRailStation::Gate,
+];
 
+impl PhaseRailStation {
     fn label(self) -> &'static str {
         match self {
             PhaseRailStation::Plan => "plan",
+            PhaseRailStation::Split => "split",
+            PhaseRailStation::Workers => "workers",
+            PhaseRailStation::Merge => "merge",
             PhaseRailStation::Coder => "coder",
             PhaseRailStation::Sensors => "sensors",
+            PhaseRailStation::JudgeSplit => "judge-split",
+            PhaseRailStation::JudgeWorkers => "judge-workers",
+            PhaseRailStation::JudgeMerge => "judge-merge",
             PhaseRailStation::Judge => "judge",
             PhaseRailStation::Seal => "seal",
             PhaseRailStation::Gate => "gate",
@@ -705,6 +788,11 @@ impl UiState {
     fn new(cfg: RunConfig) -> Self {
         // Prefer an already-resolved hour (from `run`); default terminal in tests / headless.
         let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Terminal));
+        let rail_len = if cfg.swarm.enabled {
+            SWARM_RAIL_STATIONS.len()
+        } else {
+            PHASE_RAIL_STATIONS.len()
+        };
         let mut s = Self {
             cfg,
             view: View::Cockpit,
@@ -731,6 +819,8 @@ impl UiState {
             drive: DriveUi::Live,
             cur: String::new(),
             cur_thought: String::new(),
+            stream_worker: None,
+            swarm: None,
             cur_phase: None,
             cur_act: None,
             cur_iter: None,
@@ -741,8 +831,10 @@ impl UiState {
             }],
             splash: None,
             stream_scroll: 0,
+            stream_scroll_x: 0,
             stream_follow: true,
             stream_viewport_h: 20,
+            stream_viewport_w: 40,
             stream_cache: None,
             stream_dirty: true,
             quit_confirm: false,
@@ -754,7 +846,7 @@ impl UiState {
             wait_kind: WaitKind::None,
             wordmark: None,
             deliverable: DeliverableState::default(),
-            rail: [PhaseRailMark::Upcoming; 6],
+            rail: vec![PhaseRailMark::Upcoming; rail_len],
             rail_current: None,
             rail_muted: true,
         };
@@ -773,9 +865,39 @@ impl UiState {
         self
     }
 
+    fn swarm_rail(&self) -> bool {
+        self.cfg.swarm.enabled
+    }
+
+    fn stations(&self) -> &'static [PhaseRailStation] {
+        if self.swarm_rail() {
+            SWARM_RAIL_STATIONS
+        } else {
+            PHASE_RAIL_STATIONS
+        }
+    }
+
+    fn station_index(&self, station: PhaseRailStation) -> Option<usize> {
+        self.stations().iter().position(|&s| s == station)
+    }
+
+    fn rail_get(&self, station: PhaseRailStation) -> PhaseRailMark {
+        self.station_index(station)
+            .and_then(|i| self.rail.get(i).copied())
+            .unwrap_or(PhaseRailMark::Upcoming)
+    }
+
+    fn rail_set(&mut self, station: PhaseRailStation, mark: PhaseRailMark) {
+        if let Some(i) = self.station_index(station) {
+            if let Some(slot) = self.rail.get_mut(i) {
+                *slot = mark;
+            }
+        }
+    }
+
     /// Reset the phase rail for a new phase (all upcoming, unmuted, no current).
     fn rail_reset(&mut self) {
-        self.rail = [PhaseRailMark::Upcoming; 6];
+        self.rail = vec![PhaseRailMark::Upcoming; self.stations().len()];
         self.rail_current = None;
         self.rail_muted = false;
     }
@@ -788,37 +910,69 @@ impl UiState {
 
     /// Mark `station` current; previous current becomes Done.
     fn rail_advance(&mut self, station: PhaseRailStation) {
+        if self.station_index(station).is_none() {
+            return;
+        }
         self.rail_muted = false;
         if let Some(prev) = self.rail_current {
-            if prev != station {
-                let i = prev.index();
-                if self.rail[i] == PhaseRailMark::Current {
-                    self.rail[i] = PhaseRailMark::Done;
-                }
+            if prev != station && self.rail_get(prev) == PhaseRailMark::Current {
+                self.rail_set(prev, PhaseRailMark::Done);
             }
         }
-        self.rail[station.index()] = PhaseRailMark::Current;
+        self.rail_set(station, PhaseRailMark::Current);
         self.rail_current = Some(station);
     }
 
-    /// Replay the Build segment: plan stays done; coder/sensors/judge reset; coder current.
+    /// Replay the Build segment: plan (and a finished implement swarm) stay done;
+    /// coder/sensors/judge reset; coder current.
     fn rail_replay_build(&mut self) {
         self.rail_muted = false;
-        self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
-        self.rail[PhaseRailStation::Coder.index()] = PhaseRailMark::Current;
-        self.rail[PhaseRailStation::Sensors.index()] = PhaseRailMark::Upcoming;
-        self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Upcoming;
-        // Seal/gate stay Upcoming until Build converges.
+        self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
+        if self.swarm_rail() {
+            self.rail_set(PhaseRailStation::Split, PhaseRailMark::Done);
+            for st in [PhaseRailStation::Workers, PhaseRailStation::Merge] {
+                match self.rail_get(st) {
+                    PhaseRailMark::Current | PhaseRailMark::Done => {
+                        self.rail_set(st, PhaseRailMark::Done);
+                    }
+                    _ => self.rail_set(st, PhaseRailMark::Skipped),
+                }
+            }
+            for st in [
+                PhaseRailStation::JudgeSplit,
+                PhaseRailStation::JudgeWorkers,
+                PhaseRailStation::JudgeMerge,
+            ] {
+                match self.rail_get(st) {
+                    PhaseRailMark::Current | PhaseRailMark::Done => {
+                        self.rail_set(st, PhaseRailMark::Done);
+                    }
+                    _ => self.rail_set(st, PhaseRailMark::Skipped),
+                }
+            }
+        }
+        self.rail_set(PhaseRailStation::Coder, PhaseRailMark::Current);
+        self.rail_set(PhaseRailStation::Sensors, PhaseRailMark::Upcoming);
+        self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Upcoming);
         self.rail_current = Some(PhaseRailStation::Coder);
     }
 
-    /// Authoritative sensors red (or judge off) — judge flashes skipped.
+    /// Authoritative sensors red (or judge off) — judge stations flash skipped.
     fn rail_skip_judge(&mut self) {
         self.rail_muted = false;
         if self.rail_current == Some(PhaseRailStation::Sensors) {
-            self.rail[PhaseRailStation::Sensors.index()] = PhaseRailMark::Done;
+            self.rail_set(PhaseRailStation::Sensors, PhaseRailMark::Done);
         }
-        self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Skipped;
+        for st in [
+            PhaseRailStation::JudgeSplit,
+            PhaseRailStation::JudgeWorkers,
+            PhaseRailStation::JudgeMerge,
+            PhaseRailStation::Judge,
+        ] {
+            if self.station_index(st).is_some() {
+                self.rail_set(st, PhaseRailMark::Skipped);
+            }
+        }
         self.rail_current = None;
     }
 
@@ -834,6 +988,51 @@ impl UiState {
         if next != self.stream_scroll || self.stream_follow != (next >= max) {
             self.stream_scroll = next;
             self.stream_follow = next >= max;
+            self.dirty = true;
+        }
+    }
+
+    /// Scroll the agent stream horizontally by `delta` columns. Does not clear follow.
+    fn scroll_stream_x(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let max = stream_max_scroll_x(self);
+        let next = (i32::from(self.stream_scroll_x) + delta).clamp(0, i32::from(max)) as u16;
+        if next != self.stream_scroll_x {
+            self.stream_scroll_x = next;
+            self.dirty = true;
+        }
+    }
+
+    fn scroll_roster(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let Some(s) = self.swarm.as_mut() else {
+            return;
+        };
+        let max = s.rows.len().saturating_sub(s.viewport_h.max(1) as usize) as i32;
+        let next = (i32::from(s.scroll_y) + delta).clamp(0, max.max(0)) as u16;
+        if next != s.scroll_y {
+            s.scroll_y = next;
+            self.dirty = true;
+        }
+    }
+
+    fn scroll_roster_x(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let Some(s) = self.swarm.as_mut() else {
+            return;
+        };
+        let max = (s.content_w as i32)
+            .saturating_sub(i32::from(s.viewport_w.max(1)))
+            .max(0);
+        let next = (i32::from(s.scroll_x) + delta).clamp(0, max) as u16;
+        if next != s.scroll_x {
+            s.scroll_x = next;
             self.dirty = true;
         }
     }
@@ -905,16 +1104,23 @@ impl UiState {
         self.log_bytes = 0;
         self.cur.clear();
         self.cur_thought.clear();
+        self.stream_worker = None;
         self.stream_cache = None;
         self.stream_dirty = true;
         self.stream_budget_notified = false;
         self.stream_scroll = 0;
+        self.stream_scroll_x = 0;
         self.stream_follow = true;
     }
 
     fn push(&mut self, e: Entry) {
-        let bytes = e.retained_bytes();
-        self.log.push_back(e);
+        self.push_tagged(self.stream_worker.clone(), e);
+    }
+
+    fn push_tagged(&mut self, worker: Option<String>, e: Entry) {
+        let item = LogItem { worker, entry: e };
+        let bytes = item.retained_bytes();
+        self.log.push_back(item);
         self.log_bytes += bytes;
         let mut evicted = false;
         while self.log.len() > LOG_LINE_CAP || self.log_bytes > LOG_BYTE_BUDGET {
@@ -936,7 +1142,7 @@ impl UiState {
         if self.log.is_empty() {
             return false;
         }
-        let notice_front = self.log.front().is_some_and(Entry::is_budget_notice);
+        let notice_front = self.log.front().is_some_and(LogItem::is_budget_notice);
         if notice_front && self.log.len() >= 2 {
             let notice = self.log.pop_front().expect("notice");
             let old = self.log.pop_front().expect("second");
@@ -953,10 +1159,13 @@ impl UiState {
     }
 
     fn pin_budget_notice(&mut self) {
-        if self.log.front().is_some_and(Entry::is_budget_notice) {
+        if self.log.front().is_some_and(LogItem::is_budget_notice) {
             return;
         }
-        let notice = Entry::Driver("… earlier stream dropped (memory budget)".into());
+        let notice = LogItem {
+            worker: None,
+            entry: Entry::Driver("… earlier stream dropped (memory budget)".into()),
+        };
         let nb = notice.retained_bytes();
         while !self.log.is_empty()
             && (self.log.len() >= LOG_LINE_CAP || self.log_bytes + nb > LOG_BYTE_BUDGET)
@@ -1008,6 +1217,314 @@ impl UiState {
             if !line.is_empty() {
                 self.push(Entry::Thought(line));
             }
+        }
+    }
+
+    fn roster_row_mut(&mut self, id: &str) -> Option<&mut RosterRow> {
+        self.swarm
+            .as_mut()
+            .and_then(|s| s.rows.iter_mut().find(|r| r.id == id))
+    }
+
+    fn focused_id(&self) -> Option<&str> {
+        let s = self.swarm.as_ref()?;
+        if s.rows.iter().any(|r| r.id == s.focused) {
+            Some(s.focused.as_str())
+        } else {
+            s.rows.first().map(|r| r.id.as_str())
+        }
+    }
+
+    fn focused_row(&self) -> Option<&RosterRow> {
+        let id = self.focused_id()?;
+        self.swarm.as_ref()?.rows.iter().find(|r| r.id == id)
+    }
+
+    fn swarm_running_total(&self) -> Option<(usize, usize, SwarmKind)> {
+        let s = self.swarm.as_ref()?;
+        let running = s
+            .rows
+            .iter()
+            .filter(|r| r.status == RosterStatus::Running)
+            .count();
+        Some((running, s.rows.len(), s.kind))
+    }
+
+    fn open_roster(&mut self, kind: SwarmKind, items: Vec<WorkItem>) {
+        let rows: Vec<RosterRow> = items
+            .into_iter()
+            .map(|item| RosterRow {
+                id: item.id,
+                title: item.title,
+                status: RosterStatus::Running,
+                last_line: String::new(),
+                last_emit: Instant::now(),
+                cur: String::new(),
+                cur_thought: String::new(),
+                ctx_used: 0,
+                ctx_size: 0,
+                ctx_declared: 0,
+                ctx_seen: false,
+                ctx_shown: 0.0,
+                ctx_model: None,
+            })
+            .collect();
+        let focused = rows.first().map(|r| r.id.clone()).unwrap_or_default();
+        self.swarm = Some(SwarmRoster {
+            kind,
+            rows,
+            focused,
+            scroll_y: 0,
+            scroll_x: 0,
+            viewport_h: 8,
+            viewport_w: 20,
+            content_w: 0,
+        });
+        self.stream_scroll_x = 0;
+        self.stream_follow = true;
+        self.stream_dirty = true;
+        self.apply_focused_gauge();
+    }
+
+    fn lift_roster(&mut self) {
+        if let Some(s) = self.swarm.as_mut() {
+            for row in &mut s.rows {
+                if row.status == RosterStatus::Running {
+                    row.status = RosterStatus::Aborted;
+                    if row.last_line.is_empty() {
+                        row.last_line = "aborted".into();
+                    }
+                }
+            }
+        }
+        self.flush_all_roster_partials();
+        self.swarm = None;
+        self.stream_worker = None;
+        self.pinned_gauge_from_global();
+        self.stream_follow = true;
+        self.stream_dirty = true;
+    }
+
+    fn flush_all_roster_partials(&mut self) {
+        let ids: Vec<String> = self
+            .swarm
+            .as_ref()
+            .map(|s| s.rows.iter().map(|r| r.id.clone()).collect())
+            .unwrap_or_default();
+        for id in ids {
+            self.flush_worker_cur(&id);
+            self.flush_worker_thought(&id);
+        }
+    }
+
+    fn flush_worker_cur(&mut self, id: &str) {
+        let line = self.roster_row_mut(id).and_then(|row| {
+            if row.cur.is_empty() {
+                None
+            } else {
+                Some(std::mem::take(&mut row.cur))
+            }
+        });
+        if let Some(line) = line {
+            self.push_tagged(
+                Some(id.to_string()),
+                Entry::Agent(line.trim_end().to_string()),
+            );
+        }
+    }
+
+    fn flush_worker_thought(&mut self, id: &str) {
+        let line = self.roster_row_mut(id).and_then(|row| {
+            if row.cur_thought.is_empty() {
+                None
+            } else {
+                Some(std::mem::take(&mut row.cur_thought))
+            }
+        });
+        if let Some(line) = line {
+            let line = line.trim_end().to_string();
+            if !line.is_empty() {
+                self.push_tagged(Some(id.to_string()), Entry::Thought(line));
+            }
+        }
+    }
+
+    fn focus_worker(&mut self, id: &str) {
+        let exists = self
+            .swarm
+            .as_ref()
+            .is_some_and(|s| s.rows.iter().any(|r| r.id == id));
+        if !exists {
+            return;
+        }
+        if self.focused_id() == Some(id) {
+            return;
+        }
+        if let Some(s) = self.swarm.as_mut() {
+            s.focused = id.to_string();
+        }
+        self.stream_scroll_x = 0;
+        self.stream_follow = true;
+        self.stream_dirty = true;
+        self.apply_focused_gauge();
+        self.dirty = true;
+    }
+
+    fn mark_worker_done(&mut self, id: &str, fail: bool) {
+        let status = if fail {
+            RosterStatus::Fail
+        } else {
+            RosterStatus::Done
+        };
+        if let Some(row) = self.roster_row_mut(id) {
+            row.status = status;
+            if fail && row.last_line.is_empty() {
+                row.last_line = "failed".into();
+            }
+        }
+        self.flush_worker_cur(id);
+        self.flush_worker_thought(id);
+        self.apply_focused_gauge();
+        self.stream_dirty = true;
+    }
+
+    fn apply_focused_gauge(&mut self) {
+        let snap = {
+            let Some(row) = self.focused_row() else {
+                return;
+            };
+            (
+                row.ctx_used,
+                row.ctx_size,
+                row.ctx_declared,
+                row.ctx_seen,
+                row.ctx_shown,
+                row.ctx_model.clone(),
+            )
+        };
+        self.ctx_used = snap.0;
+        self.ctx_size = snap.1;
+        self.ctx_declared = snap.2;
+        self.ctx_seen = snap.3;
+        self.ctx_shown = snap.4;
+        self.ctx_model = snap.5.clone();
+        if let Some(m) = snap.5 {
+            self.model = Some(m);
+        }
+    }
+
+    fn pinned_gauge_from_global(&mut self) {
+        // After lift, gauge follows the next sequential turn's untagged usage.
+        self.ctx_used = 0;
+        self.ctx_size = 0;
+        self.ctx_seen = false;
+        self.ctx_shown = 0.0;
+        // Keep ctx_declared / ctx_model so OpenCode still has a window size.
+    }
+
+    fn set_row_last_line(&mut self, id: &str, line: &str) {
+        if let Some(row) = self.roster_row_mut(id) {
+            row.last_line = truncate_last_line(line);
+        }
+    }
+
+    fn touch_row_emit(&mut self, id: &str) {
+        if let Some(row) = self.roster_row_mut(id) {
+            row.last_emit = Instant::now();
+        }
+    }
+
+    fn store_row_usage(&mut self, id: &str, used: u64, size: u64) {
+        let focused = self.focused_id() == Some(id);
+        if let Some(row) = self.roster_row_mut(id) {
+            row.ctx_used = used;
+            row.ctx_size = size;
+            row.ctx_seen = true;
+            row.ctx_shown = ctx_ratio(used, size);
+        }
+        if focused {
+            self.ctx_used = used;
+            self.ctx_size = size;
+            self.ctx_seen = true;
+            self.sync_ctx_shown();
+        }
+    }
+
+    fn store_row_window(&mut self, id: &str, size: u64) {
+        let focused = self.focused_id() == Some(id);
+        if let Some(row) = self.roster_row_mut(id) {
+            row.ctx_declared = size;
+        }
+        if focused {
+            self.ctx_declared = size;
+        }
+    }
+
+    fn store_row_model(&mut self, id: &str, m: &str) {
+        let focused = self.focused_id() == Some(id);
+        if let Some(row) = self.roster_row_mut(id) {
+            if row.ctx_model.as_deref() != Some(m) {
+                row.ctx_used = 0;
+                row.ctx_size = 0;
+                row.ctx_declared = 0;
+                row.ctx_seen = false;
+                row.ctx_shown = 0.0;
+                row.ctx_model = Some(m.to_string());
+            }
+        }
+        if focused {
+            if self.ctx_model.as_deref() != Some(m) {
+                self.ctx_used = 0;
+                self.ctx_size = 0;
+                self.ctx_declared = 0;
+                self.ctx_seen = false;
+                self.ctx_shown = 0.0;
+                self.ctx_model = Some(m.to_string());
+            }
+            self.model = Some(m.to_string());
+        }
+    }
+
+    fn accumulate_worker(&mut self, id: &str, t: &str) {
+        let lines = if let Some(row) = self.roster_row_mut(id) {
+            append_capped(&mut row.cur, t, CUR_BYTE_CAP);
+            let mut flushed = Vec::new();
+            while let Some(i) = row.cur.find('\n') {
+                let line = row.cur[..i].trim_end().to_string();
+                row.cur.replace_range(..=i, "");
+                flushed.push(line);
+            }
+            if let Some(last) = flushed.last() {
+                row.last_line = truncate_last_line(last);
+            } else if !row.cur.is_empty() {
+                row.last_line = truncate_last_line(&row.cur);
+            }
+            flushed
+        } else {
+            Vec::new()
+        };
+        for line in lines {
+            self.push_tagged(Some(id.to_string()), Entry::Agent(line));
+        }
+    }
+
+    fn accumulate_worker_thought(&mut self, id: &str, t: &str) {
+        let lines = if let Some(row) = self.roster_row_mut(id) {
+            append_capped(&mut row.cur_thought, t, CUR_BYTE_CAP);
+            let mut flushed = Vec::new();
+            while let Some(i) = row.cur_thought.find('\n') {
+                let line = row.cur_thought[..i].trim_end().to_string();
+                row.cur_thought.replace_range(..=i, "");
+                if !line.is_empty() {
+                    flushed.push(line);
+                }
+            }
+            flushed
+        } else {
+            Vec::new()
+        };
+        for line in lines {
+            self.push_tagged(Some(id.to_string()), Entry::Thought(line));
         }
     }
 
@@ -1283,6 +1800,25 @@ impl UiState {
                         };
                     }
                 }
+                if let Some(roster) = self.hits.swarm_roster {
+                    if contains(roster) {
+                        let inner_y = row.saturating_sub(roster.y).saturating_sub(1);
+                        let inner_h = roster.height.saturating_sub(2);
+                        if inner_y < inner_h {
+                            let idx =
+                                usize::from(inner_y.saturating_add(self.hits.swarm_roster_scroll));
+                            let id = self
+                                .swarm
+                                .as_ref()
+                                .and_then(|s| s.rows.get(idx))
+                                .map(|r| r.id.clone());
+                            if let Some(id) = id {
+                                self.focus_worker(&id);
+                            }
+                        }
+                        return MouseOutcome::Consumed;
+                    }
+                }
                 if let Some(tree) = self.hits.deliverable_tree {
                     if contains(tree) {
                         let local_y = row.saturating_sub(tree.y);
@@ -1305,8 +1841,18 @@ impl UiState {
                 MouseOutcome::Consumed
             }
             MouseEventKind::ScrollUp => {
-                if self.hits.stream.is_some_and(contains) {
-                    self.scroll_stream(-3);
+                if self.hits.swarm_roster.is_some_and(contains) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.scroll_roster_x(-4);
+                    } else {
+                        self.scroll_roster(-3);
+                    }
+                } else if self.hits.stream.is_some_and(contains) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.scroll_stream_x(-4);
+                    } else {
+                        self.scroll_stream(-3);
+                    }
                 } else if self.hits.deliverable_patch.is_some_and(contains)
                     || (self.view == View::Deliverable
                         && self.deliverable.focus == DeliverableFocus::Patch
@@ -1326,8 +1872,18 @@ impl UiState {
                 MouseOutcome::Consumed
             }
             MouseEventKind::ScrollDown => {
-                if self.hits.stream.is_some_and(contains) {
-                    self.scroll_stream(3);
+                if self.hits.swarm_roster.is_some_and(contains) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.scroll_roster_x(4);
+                    } else {
+                        self.scroll_roster(3);
+                    }
+                } else if self.hits.stream.is_some_and(contains) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.scroll_stream_x(4);
+                    } else {
+                        self.scroll_stream(3);
+                    }
                 } else if self.hits.deliverable_patch.is_some_and(contains)
                     || (self.view == View::Deliverable
                         && self.deliverable.focus == DeliverableFocus::Patch
@@ -1347,7 +1903,11 @@ impl UiState {
                 MouseOutcome::Consumed
             }
             MouseEventKind::ScrollLeft => {
-                if self.view == View::Deliverable
+                if self.hits.swarm_roster.is_some_and(contains) {
+                    self.scroll_roster_x(-4);
+                } else if self.hits.stream.is_some_and(contains) {
+                    self.scroll_stream_x(-4);
+                } else if self.view == View::Deliverable
                     && (self.hits.deliverable_patch.is_some_and(contains)
                         || self.deliverable.focus == DeliverableFocus::Patch)
                 {
@@ -1356,7 +1916,11 @@ impl UiState {
                 MouseOutcome::Consumed
             }
             MouseEventKind::ScrollRight => {
-                if self.view == View::Deliverable
+                if self.hits.swarm_roster.is_some_and(contains) {
+                    self.scroll_roster_x(4);
+                } else if self.hits.stream.is_some_and(contains) {
+                    self.scroll_stream_x(4);
+                } else if self.view == View::Deliverable
                     && (self.hits.deliverable_patch.is_some_and(contains)
                         || self.deliverable.focus == DeliverableFocus::Patch)
                 {
@@ -1373,15 +1937,42 @@ impl UiState {
         // thoughts are separate streams: starting one flushes the other, and any
         // non-streaming event flushes both, so arrival order is preserved.
         match &ev {
-            SupervisorEvent::Progress(ProgressEvent::AgentText(_)) => self.flush_thought(),
-            SupervisorEvent::Progress(ProgressEvent::Thought(_)) => self.flush_cur(),
+            SupervisorEvent::Progress {
+                worker,
+                event: ProgressEvent::AgentText(_),
+            } => {
+                if let Some(id) = worker {
+                    self.flush_worker_thought(id);
+                } else {
+                    self.flush_thought();
+                }
+            }
+            SupervisorEvent::Progress {
+                worker,
+                event: ProgressEvent::Thought(_),
+            } => {
+                if let Some(id) = worker {
+                    self.flush_worker_cur(id);
+                } else {
+                    self.flush_cur();
+                }
+            }
             // Usage and the declared context window are side-band telemetry — they
             // drive the gauge and must neither flush nor appear in the streams.
-            SupervisorEvent::Progress(ProgressEvent::Usage { .. })
-            | SupervisorEvent::Progress(ProgressEvent::ContextWindow { .. }) => {}
+            SupervisorEvent::Progress {
+                event: ProgressEvent::Usage { .. } | ProgressEvent::ContextWindow { .. },
+                ..
+            } => {}
+            SupervisorEvent::Progress {
+                worker: Some(id), ..
+            } => {
+                self.flush_worker_cur(id);
+                self.flush_worker_thought(id);
+            }
             _ => {
                 self.flush_cur();
                 self.flush_thought();
+                self.flush_all_roster_partials();
             }
         }
         match ev {
@@ -1416,6 +2007,8 @@ impl UiState {
                 self.ctx_shown = 0.0;
                 self.ctx_declared = known;
                 // Phase-scoped agent stream — prior phase chatter leaves RAM (ADR-0025).
+                self.swarm = None;
+                self.stream_worker = None;
                 self.clear_agent_stream();
                 self.refresh_phases();
                 self.push(Entry::Phase { id, title });
@@ -1433,12 +2026,13 @@ impl UiState {
                     }
                     Act::Build => {
                         self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
-                        // Plan is done; IterationStarted will light coder.
+                        // Plan is done; IterationStarted lights coder, or SplitStarted
+                        // when swarm is on for the first pass.
                         if self.rail_current == Some(PhaseRailStation::Plan) {
-                            self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
+                            self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
                             self.rail_current = None;
                         } else {
-                            self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
+                            self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
                         }
                     }
                     Act::Seal => {
@@ -1451,24 +2045,77 @@ impl UiState {
             SupervisorEvent::IterationStarted { n, max } => {
                 self.cur_iter = Some((n, max));
                 self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
-                // After the coder turn, sensors run next — mark wait before results arrive.
+                // After the implement turn, sensors run next — mark wait before results arrive.
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
-                self.rail_replay_build();
+                let first_swarm_pass = self.swarm_rail()
+                    && self.rail_get(PhaseRailStation::Split) == PhaseRailMark::Upcoming;
+                if !first_swarm_pass {
+                    self.rail_replay_build();
+                }
                 self.push(Entry::Iter { n, max });
+            }
+            SupervisorEvent::SplitStarted { kind } => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                self.active_agent = Some(self.cfg.role(RoleKind::Plan).agent.clone());
+                match kind {
+                    SwarmKind::Implement => self.rail_advance(PhaseRailStation::Split),
+                    SwarmKind::Judge => self.rail_advance(PhaseRailStation::JudgeSplit),
+                }
+            }
+            SupervisorEvent::WorkersStarted { kind, items } => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                match kind {
+                    SwarmKind::Implement => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                        self.rail_advance(PhaseRailStation::Workers);
+                    }
+                    SwarmKind::Judge => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                        self.rail_advance(PhaseRailStation::JudgeWorkers);
+                    }
+                }
+                self.open_roster(kind, items);
+            }
+            SupervisorEvent::WorkersEnded { kind: _ } => {
+                self.lift_roster();
+            }
+            SupervisorEvent::MergeStarted { kind } => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                match kind {
+                    SwarmKind::Implement => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                        self.rail_advance(PhaseRailStation::Merge);
+                    }
+                    SwarmKind::Judge => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                        self.rail_advance(PhaseRailStation::JudgeMerge);
+                    }
+                }
+            }
+            SupervisorEvent::CoderStarted => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                self.rail_advance(PhaseRailStation::Coder);
             }
             SupervisorEvent::SensorResult { name, passed } => {
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
-                // Advance coder→sensors if SessionRecorded hasn't yet (race with sensor loop).
-                if self.cur_act == Some(Act::Build)
-                    && self.rail[PhaseRailStation::Sensors.index()] != PhaseRailMark::Done
-                    && self.rail[PhaseRailStation::Sensors.index()] != PhaseRailMark::Current
-                    && matches!(
-                        self.rail[PhaseRailStation::Coder.index()],
-                        PhaseRailMark::Current | PhaseRailMark::Done
-                    )
-                {
+                // Advance implement→sensors if SessionRecorded hasn't yet (race with sensor loop).
+                let sensors_idle = self.rail_get(PhaseRailStation::Sensors) != PhaseRailMark::Done
+                    && self.rail_get(PhaseRailStation::Sensors) != PhaseRailMark::Current;
+                let implement_ready = matches!(
+                    self.rail_get(PhaseRailStation::Coder),
+                    PhaseRailMark::Current | PhaseRailMark::Done
+                ) || matches!(
+                    self.rail_get(PhaseRailStation::Merge),
+                    PhaseRailMark::Current | PhaseRailMark::Done
+                );
+                if self.cur_act == Some(Act::Build) && sensors_idle && implement_ready {
                     self.rail_advance(PhaseRailStation::Sensors);
                 }
                 self.push(Entry::Sensor { name, passed })
@@ -1477,6 +2124,13 @@ impl UiState {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
                 self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                if self.swarm_rail()
+                    && self.rail_get(PhaseRailStation::JudgeSplit) != PhaseRailMark::Upcoming
+                {
+                    self.rail_set(PhaseRailStation::JudgeSplit, PhaseRailMark::Done);
+                    self.rail_set(PhaseRailStation::JudgeWorkers, PhaseRailMark::Skipped);
+                    self.rail_set(PhaseRailStation::JudgeMerge, PhaseRailMark::Skipped);
+                }
                 self.rail_advance(PhaseRailStation::Judge);
             }
             SupervisorEvent::JudgeSkipped => {
@@ -1487,11 +2141,17 @@ impl UiState {
             SupervisorEvent::JudgeReviewed { blocking, nits } => {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
-                if self.rail_current == Some(PhaseRailStation::Judge) {
-                    self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Done;
+                if self.rail_current == Some(PhaseRailStation::JudgeMerge)
+                    || self.rail_get(PhaseRailStation::JudgeMerge) == PhaseRailMark::Current
+                {
+                    self.rail_set(PhaseRailStation::JudgeMerge, PhaseRailMark::Done);
+                    self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Done);
+                    self.rail_current = None;
+                } else if self.rail_current == Some(PhaseRailStation::Judge) {
+                    self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Done);
                     self.rail_current = None;
                 } else {
-                    self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Done;
+                    self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Done);
                 }
                 self.push(Entry::Judge { blocking, nits })
             }
@@ -1504,13 +2164,18 @@ impl UiState {
             // A turn finished and was recorded — append it so the sessions view shows
             // it live, grouped under its phase. Already persisted by the emitter.
             SupervisorEvent::SessionRecorded(rec) => {
-                if rec.act == Some(Act::Build) && rec.role.as_deref() == Some("coder") {
+                if rec.act == Some(Act::Build)
+                    && matches!(rec.role.as_deref(), Some("coder") | Some("merge"))
+                {
                     self.rail_advance(PhaseRailStation::Sensors);
+                }
+                if let Some(id) = rec.work_item.clone() {
+                    self.mark_worker_done(&id, rec.is_error);
                 }
                 self.active_agent = Some(rec.agent.clone());
                 self.push_session(rec);
             }
-            SupervisorEvent::Progress(p) => {
+            SupervisorEvent::Progress { worker, event: p } => {
                 // Usage / ContextWindow are side-band gauge telemetry — they must not
                 // reset the quiet-FPS timer, or periodic usage_update heartbeats keep
                 // the cockpit at full streaming FPS forever (ADR-0034).
@@ -1521,23 +2186,49 @@ impl UiState {
                 if !side_band {
                     self.set_wait(WaitKind::Agent);
                     self.note_progress();
+                    if let Some(id) = worker.as_deref() {
+                        self.touch_row_emit(id);
+                    }
                 }
+                self.stream_worker = worker.clone();
                 match p {
-                    ProgressEvent::AgentText(t) => self.accumulate(&t),
-                    ProgressEvent::Thought(t) => self.accumulate_thought(&t),
+                    ProgressEvent::AgentText(t) => {
+                        if let Some(id) = worker.as_deref() {
+                            self.accumulate_worker(id, &t);
+                        } else {
+                            self.accumulate(&t);
+                        }
+                    }
+                    ProgressEvent::Thought(t) => {
+                        if let Some(id) = worker.as_deref() {
+                            self.accumulate_worker_thought(id, &t);
+                        } else {
+                            self.accumulate_thought(&t);
+                        }
+                    }
                     ProgressEvent::ToolCall { name, detail } => {
                         let text = if detail.is_empty() {
                             name
                         } else {
                             format!("{name} · {detail}")
                         };
+                        if let Some(id) = worker.as_deref() {
+                            self.set_row_last_line(id, &text);
+                        }
                         self.push(Entry::Tool(text));
                     }
-                    ProgressEvent::FileEdit { path } => self.push(Entry::File(path)),
+                    ProgressEvent::FileEdit { path } => {
+                        if let Some(id) = worker.as_deref() {
+                            self.set_row_last_line(id, &path);
+                        }
+                        self.push(Entry::File(path));
+                    }
                     ProgressEvent::Model(m) => {
-                        // A model switch (e.g. opus coder → sonnet judge) starts a
-                        // fresh context window: reset the gauge so the change reads.
-                        if self.ctx_model.as_deref() != Some(m.as_str()) {
+                        if let Some(id) = worker.as_deref() {
+                            self.store_row_model(id, &m);
+                        } else if self.ctx_model.as_deref() != Some(m.as_str()) {
+                            // A model switch (e.g. opus coder → sonnet judge) starts a
+                            // fresh context window: reset the gauge so the change reads.
                             self.ctx_used = 0;
                             self.ctx_size = 0;
                             self.ctx_declared = 0;
@@ -1545,26 +2236,43 @@ impl UiState {
                             self.ctx_shown = 0.0;
                             self.ctx_model = Some(m.clone());
                         }
-                        self.model = Some(m.clone());
+                        if worker.is_none() {
+                            self.model = Some(m.clone());
+                        }
                         self.push(Entry::Model(m));
                     }
                     ProgressEvent::Usage { used, size } => {
-                        self.ctx_used = used;
-                        self.ctx_size = size;
-                        self.ctx_seen = true;
-                        self.sync_ctx_shown();
+                        if let Some(id) = worker.as_deref() {
+                            self.store_row_usage(id, used, size);
+                        } else {
+                            self.ctx_used = used;
+                            self.ctx_size = size;
+                            self.ctx_seen = true;
+                            self.sync_ctx_shown();
+                        }
                     }
                     ProgressEvent::ContextWindow { size } => {
-                        // Declared window — gauge denominator when the agent streams
-                        // no live usage (cursor). No stream line.
-                        self.ctx_declared = size;
+                        if let Some(id) = worker.as_deref() {
+                            self.store_row_window(id, size);
+                        } else {
+                            self.ctx_declared = size;
+                        }
                     }
-                    ProgressEvent::Notice(n) => self.push(Entry::Notice(n)),
+                    ProgressEvent::Notice(n) => {
+                        if let Some(id) = worker.as_deref() {
+                            self.set_row_last_line(id, &n);
+                        }
+                        self.push(Entry::Notice(n));
+                    }
                     ProgressEvent::Raw(r) => {
                         let r: String = r.chars().take(200).collect();
+                        if let Some(id) = worker.as_deref() {
+                            self.set_row_last_line(id, &r);
+                        }
                         self.push(Entry::Raw(r));
                     }
                 }
+                self.stream_worker = None;
             }
             SupervisorEvent::PhaseVerified {
                 id,
@@ -1734,6 +2442,19 @@ fn highlight_add_del_bg(th: &Theme) -> (Color, Color) {
         "asa" => (Color::Rgb(48, 72, 56), Color::Rgb(72, 48, 52)),
         "yoi" => (Color::Rgb(40, 58, 48), Color::Rgb(64, 40, 48)),
         _ => (Color::Rgb(30, 48, 40), Color::Rgb(52, 32, 40)), // yoru
+    }
+}
+
+fn truncate_last_line(s: &str) -> String {
+    const CAP: usize = 48;
+    let one = s.lines().next().unwrap_or(s).trim();
+    let chars: Vec<char> = one.chars().collect();
+    if chars.len() <= CAP {
+        one.to_string()
+    } else {
+        let mut out: String = chars[..CAP.saturating_sub(1)].iter().collect();
+        out.push('…');
+        out
     }
 }
 
@@ -1965,7 +2686,18 @@ fn stream_line_count(s: &UiState) -> usize {
     s.log.len()
 }
 
-/// Clone only the rows that can appear in the viewport (+1 pad for wrap overflow).
+fn stream_content_width(s: &UiState) -> usize {
+    s.stream_cache
+        .as_ref()
+        .map(|(_, _, lines)| crate::highlight::max_line_width(lines))
+        .unwrap_or(0)
+}
+
+fn stream_max_scroll_x(s: &UiState) -> u16 {
+    stream_content_width(s).saturating_sub(s.stream_viewport_w.max(1) as usize) as u16
+}
+
+/// Clone only the rows that can appear in the viewport (+1 pad).
 fn visible_window(lines: &[Line<'static>], scroll: u16, viewport_h: u16) -> Vec<Line<'static>> {
     if lines.is_empty() {
         return Vec::new();
@@ -1994,8 +2726,17 @@ fn ensure_stream_cache(th: &Theme, s: &mut UiState, width: usize) {
 fn build_stream(th: &Theme, s: &UiState, width: usize) -> Vec<Line<'static>> {
     let mut out: Vec<Line> = Vec::new();
     let mut act: Option<Act> = None;
-    for e in &s.log {
-        match e {
+    let focus = s.focused_id().map(str::to_string);
+    for item in &s.log {
+        if let Some(focus) = focus.as_deref() {
+            match item.worker.as_deref() {
+                Some(w) if w == focus => {}
+                _ => continue,
+            }
+        } else if item.worker.is_some() {
+            continue;
+        }
+        match &item.entry {
             Entry::Phase { id, title } => {
                 if !out.is_empty() {
                     out.push(Line::from(""));
@@ -2034,6 +2775,9 @@ fn stream_title(th: &Theme, s: &UiState) -> Line<'static> {
                 ));
             }
         }
+    }
+    if let Some(id) = s.focused_id() {
+        spans.push(Span::styled(format!("· {id} "), fg(th.tool)));
     }
     Line::from(spans)
 }
@@ -2165,19 +2909,37 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     );
 }
 
-/// Paint the cockpit phase rail: `plan → coder → sensors → judge → seal → gate`.
+/// Paint the cockpit phase rail: `plan → coder → … → gate` (ADR-0037), plus
+/// split / workers / merge when swarm is on (ADR-0045).
 fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     let muted = s.rail_muted;
-    let mut spans: Vec<Span<'static>> = Vec::with_capacity(20);
-    for (i, station) in PHASE_RAIL_STATIONS.iter().enumerate() {
+    let mut spans: Vec<Span<'static>> = Vec::with_capacity(32);
+    for (i, station) in s.stations().iter().enumerate() {
         if i > 0 {
             spans.push(Span::styled(" → ", fg(th.rule)));
         }
-        let mark = s.rail[station.index()];
-        let label = if mark == PhaseRailMark::Skipped {
-            format!("—{}", station.label())
-        } else {
-            station.label().to_string()
+        let mark = s.rail_get(*station);
+        let label = {
+            let base = if mark == PhaseRailMark::Skipped {
+                format!("—{}", station.label())
+            } else {
+                station.label().to_string()
+            };
+            if mark == PhaseRailMark::Current {
+                if let Some((running, total, kind)) = s.swarm_running_total() {
+                    match (station, kind) {
+                        (PhaseRailStation::Workers, SwarmKind::Implement)
+                        | (PhaseRailStation::JudgeWorkers, SwarmKind::Judge) => {
+                            format!("{} {running}/{total}", station.label())
+                        }
+                        _ => base,
+                    }
+                } else {
+                    base
+                }
+            } else {
+                base
+            }
         };
         let style = if muted {
             fg(th.mute)
@@ -2208,7 +2970,15 @@ fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
 fn rail_station_color(th: &Theme, station: PhaseRailStation) -> Color {
     match station {
         PhaseRailStation::Plan => th.plan,
-        PhaseRailStation::Coder | PhaseRailStation::Sensors | PhaseRailStation::Judge => th.build,
+        PhaseRailStation::Split
+        | PhaseRailStation::Workers
+        | PhaseRailStation::Merge
+        | PhaseRailStation::Coder
+        | PhaseRailStation::Sensors
+        | PhaseRailStation::JudgeSplit
+        | PhaseRailStation::JudgeWorkers
+        | PhaseRailStation::JudgeMerge
+        | PhaseRailStation::Judge => th.build,
         PhaseRailStation::Seal => th.seal,
         PhaseRailStation::Gate => th.pass,
     }
@@ -2360,6 +3130,10 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         s.hits.deliverable_patch = None;
         s.hits.deliverable_tree_rows = 0;
         s.hits.deliverable_tree_scroll = 0;
+    }
+    if s.view != View::Cockpit {
+        s.hits.swarm_roster = None;
+        s.hits.swarm_roster_scroll = 0;
     }
 
     // ── Footer: mouse-first chips (View / Theme) with dim key hints; escape hatches. ──
@@ -2629,7 +3403,19 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
 
     // Agent stream — attributed lines, with a vertical scrollbar. Follow pins to the
     // bottom; otherwise the user's scroll offset is clamped to the content.
-    let stream_w = body[1].width.saturating_sub(2) as usize;
+    s.hits.swarm_roster = None;
+    s.hits.swarm_roster_scroll = 0;
+    let stream_rect = if s.swarm.is_some() {
+        let split = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
+            .split(body[1]);
+        render_swarm_roster(f, s, split[0], th);
+        split[1]
+    } else {
+        body[1]
+    };
+    let stream_w = stream_rect.width.saturating_sub(2) as usize;
     ensure_stream_cache(th, s, stream_w);
     let cache = Arc::clone(
         &s.stream_cache
@@ -2638,32 +3424,169 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
             .2,
     );
     let n_lines = cache.len();
-    let inner_h = body[1].height.saturating_sub(2);
+    let inner_h = stream_rect.height.saturating_sub(2);
+    let inner_w = stream_rect.width.saturating_sub(2);
     s.stream_viewport_h = inner_h;
+    s.stream_viewport_w = inner_w;
     let max_scroll = (n_lines as u16).saturating_sub(inner_h);
     if s.stream_follow {
         s.stream_scroll = max_scroll;
     } else {
         s.stream_scroll = s.stream_scroll.min(max_scroll);
     }
+    let content_w = crate::highlight::max_line_width(&cache);
+    let max_x = content_w.saturating_sub(inner_w as usize) as u16;
+    s.stream_scroll_x = s.stream_scroll_x.min(max_x);
     let scroll = s.stream_scroll;
+    let scroll_x = s.stream_scroll_x;
     // Paint only the visible window — avoid cloning the full attributed log each frame.
     let visible = visible_window(&cache, scroll, inner_h);
     let block = Block::bordered()
         .title(stream_title(th, s))
         .border_style(fg(th.border));
-    let inner = block.inner(body[1]);
+    let inner = block.inner(stream_rect);
     f.render_widget(
-        Paragraph::new(visible)
-            .block(block)
-            .wrap(Wrap { trim: false }),
-        body[1],
+        Paragraph::new(visible).block(block).scroll((0, scroll_x)),
+        stream_rect,
     );
-    // Thumb only when content overflows the viewport.
-    if max_scroll > 0 {
-        let mut sb_state = ScrollbarState::new(n_lines)
-            .position(scroll as usize)
-            .viewport_content_length(inner_h as usize);
+    paint_overflow_scrollbars(
+        f,
+        inner,
+        th,
+        OverflowScroll {
+            n_lines,
+            viewport_h: inner_h,
+            scroll_y: scroll,
+            content_w,
+            viewport_w: inner_w,
+            scroll_x,
+        },
+    );
+
+    stream_rect
+}
+
+fn swarm_roster_lines(
+    th: &Theme,
+    roster: &SwarmRoster,
+    focused: Option<&str>,
+    now: Instant,
+) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line> = Vec::new();
+    for row in &roster.rows {
+        let (mark, mc) = match row.status {
+            RosterStatus::Running => ("●", th.run),
+            RosterStatus::Done => ("✔", th.done),
+            RosterStatus::Fail => ("✗", th.fail),
+            RosterStatus::Aborted => ("—", th.mute),
+        };
+        let selected = focused == Some(row.id.as_str());
+        let id_style = if selected {
+            selected_row_style(th, th.agent)
+        } else {
+            fg(th.agent)
+        };
+        let mut label = row.id.clone();
+        if !row.title.is_empty() {
+            label.push_str(" · ");
+            label.push_str(&row.title);
+        }
+        if !row.last_line.is_empty() {
+            label.push_str(" · ");
+            label.push_str(&row.last_line);
+        }
+        if row.status == RosterStatus::Running {
+            let secs = now
+                .checked_duration_since(row.last_emit)
+                .unwrap_or_default()
+                .as_secs();
+            if let Some(quiet) = fmt_quiet_age(secs) {
+                label.push_str(" · ");
+                label.push_str(&quiet);
+            }
+        }
+        lines.push(Line::from(vec![
+            Span::styled(format!("{mark} "), fg(mc)),
+            Span::styled(label, id_style),
+        ]));
+    }
+    lines
+}
+
+fn render_swarm_roster(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
+    let Some(roster) = s.swarm.as_ref() else {
+        return;
+    };
+    let focused = s.focused_id().map(str::to_string);
+    let lines = swarm_roster_lines(th, roster, focused.as_deref(), Instant::now());
+    let kind = match roster.kind {
+        SwarmKind::Implement => "workers",
+        SwarmKind::Judge => "judge-workers",
+    };
+    let running = roster
+        .rows
+        .iter()
+        .filter(|r| r.status == RosterStatus::Running)
+        .count();
+    let n = roster.rows.len();
+    let content_w = crate::highlight::max_line_width(&lines);
+    let block = Block::bordered()
+        .title(Line::from(vec![
+            Span::styled(format!(" {kind} "), bold(th.agent)),
+            Span::styled(format!("· {running}/{} ", roster.rows.len()), fg(th.mute)),
+        ]))
+        .border_style(fg(th.border));
+    let inner = block.inner(area);
+    let max_y = n.saturating_sub(inner.height as usize) as u16;
+    let max_x = content_w.saturating_sub(inner.width as usize) as u16;
+    let (scroll_y, scroll_x) = if let Some(r) = s.swarm.as_mut() {
+        r.viewport_h = inner.height;
+        r.viewport_w = inner.width;
+        r.content_w = content_w as u16;
+        r.scroll_y = r.scroll_y.min(max_y);
+        r.scroll_x = r.scroll_x.min(max_x);
+        (r.scroll_y, r.scroll_x)
+    } else {
+        return;
+    };
+    s.hits.swarm_roster = Some(area);
+    s.hits.swarm_roster_scroll = scroll_y;
+    f.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .scroll((scroll_y, scroll_x)),
+        area,
+    );
+    paint_overflow_scrollbars(
+        f,
+        inner,
+        th,
+        OverflowScroll {
+            n_lines: n,
+            viewport_h: inner.height,
+            scroll_y,
+            content_w,
+            viewport_w: inner.width,
+            scroll_x,
+        },
+    );
+}
+
+struct OverflowScroll {
+    n_lines: usize,
+    viewport_h: u16,
+    scroll_y: u16,
+    content_w: usize,
+    viewport_w: u16,
+    scroll_x: u16,
+}
+
+fn paint_overflow_scrollbars(f: &mut Frame, inner: Rect, th: &Theme, o: OverflowScroll) {
+    let max_v = o.n_lines.saturating_sub(o.viewport_h as usize);
+    if max_v > 0 {
+        let mut sb_state = ScrollbarState::new(o.n_lines)
+            .position(o.scroll_y as usize)
+            .viewport_content_length(o.viewport_h as usize);
         f.render_stateful_widget(
             Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .begin_symbol(Some("↑"))
@@ -2674,8 +3597,23 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
             &mut sb_state,
         );
     }
-
-    body[1]
+    let max_h = o.content_w.saturating_sub(o.viewport_w as usize);
+    if max_h > 0 {
+        let mut sb_state = ScrollbarState::new(o.content_w)
+            .position(o.scroll_x as usize)
+            .viewport_content_length(o.viewport_w as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
+                .begin_symbol(None)
+                .end_symbol(None)
+                .track_symbol(Some("─"))
+                .thumb_symbol("━")
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            inner,
+            &mut sb_state,
+        );
+    }
 }
 
 /// A human age for a past timestamp: "just now", "45s ago", "12m ago", "3h ago", "2d ago".
@@ -2687,6 +3625,16 @@ fn fmt_age(secs_ago: u64) -> String {
         3600..=86_399 => format!("{}h ago", secs_ago / 3600),
         _ => format!("{}d ago", secs_ago / 86_400),
     }
+}
+
+/// Roster quiet age: `quiet 2m`. Hidden while the worker is still talking.
+fn fmt_quiet_age(secs_ago: u64) -> Option<String> {
+    if secs_ago < 5 {
+        return None;
+    }
+    let age = fmt_age(secs_ago);
+    let trimmed = age.strip_suffix(" ago").unwrap_or(&age);
+    Some(format!("quiet {trimmed}"))
 }
 
 /// A fixed-width inline context bar as styled spans — `width` cells, the filled portion
@@ -2828,7 +3776,7 @@ fn turn_line(
     let mut spans = vec![
         Span::styled(format!("    {mark} "), fg(mark_color)),
         // Trailing space in the field guarantees a gap even when a label fills it.
-        Span::styled(format!("{label:<23} "), label_style),
+        Span::styled(format!("{label:<30} "), label_style),
         Span::styled(format!("{agent_model:<22} "), fg(th.mute)),
     ];
     spans.extend(ctx_bar_spans(th, used, size, bar_w));
@@ -2859,8 +3807,8 @@ fn live_turn_label(s: &UiState) -> String {
 }
 
 /// The sessions view: **every session (turn) spawned**, grouped under the phase that
-/// spawned it (ADR-0009). A phase header rolls up outcome/age/count/cost; nested rows
-/// show each turn — Plan, every Build coder + judge iteration, Seal — with its own
+/// spawned it (ADR-0009 / ADR-0045). A phase header rolls up outcome/age/count/cost; nested rows
+/// show each turn — Plan, every Build coder / worker / merge / judge iteration, Seal — with its own
 /// model and a coherent context bar. The running phase's rows fill in live as each
 /// turn completes, capped by the in-flight `● … (running)` row. A phase that spawned
 /// a single turn collapses to one row. `[w]` toggles it with the cockpit.
@@ -3195,9 +4143,18 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             continue;
         }
 
-        // Count the in-flight turn too, so a just-started phase reads "1 session",
-        // not "0 sessions" with a live row beneath it.
-        let n_sessions = recs.len() + usize::from(is_running);
+        let live_workers = s.swarm.as_ref().map(|roster| {
+            roster
+                .rows
+                .iter()
+                .filter(|row| {
+                    !recs
+                        .iter()
+                        .any(|rec| rec.work_item.as_deref() == Some(row.id.as_str()))
+                })
+                .count()
+        });
+        let n_sessions = recs.len() + live_workers.unwrap_or_else(|| usize::from(is_running));
         lines.push(phase_header_line(
             th,
             mark,
@@ -3233,7 +4190,53 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 false,
             ));
         }
-        if is_running {
+        if let Some(roster) = &s.swarm {
+            let role = match roster.kind {
+                SwarmKind::Implement => "worker",
+                SwarmKind::Judge => "judge-worker",
+            };
+            let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
+            for row in &roster.rows {
+                if recs
+                    .iter()
+                    .any(|rec| rec.work_item.as_deref() == Some(row.id.as_str()))
+                {
+                    continue;
+                }
+                let (tmark, tmc) = match row.status {
+                    RosterStatus::Running => ("●", th.run),
+                    RosterStatus::Fail => ("✗", th.fail),
+                    RosterStatus::Aborted => ("—", th.mute),
+                    RosterStatus::Done => ("·", th.done),
+                };
+                let am = agent_model_label(agent, row.ctx_model.as_deref().or(s.model.as_deref()));
+                let used = row.ctx_seen.then_some(row.ctx_used);
+                let size = if row.ctx_size > 0 {
+                    Some(row.ctx_size)
+                } else if row.ctx_declared > 0 {
+                    Some(row.ctx_declared)
+                } else {
+                    None
+                };
+                let label = match row.status {
+                    RosterStatus::Running => format!("{role} · {} (running)", row.id),
+                    RosterStatus::Fail => format!("{role} · {} (failed)", row.id),
+                    RosterStatus::Aborted => format!("{role} · {} (aborted)", row.id),
+                    RosterStatus::Done => format!("{role} · {}", row.id),
+                };
+                lines.push(turn_line(
+                    th,
+                    tmark,
+                    tmc,
+                    &label,
+                    &am,
+                    used,
+                    size,
+                    BAR_W,
+                    row.status == RosterStatus::Running,
+                ));
+            }
+        } else if is_running {
             let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
             let am = agent_model_label(agent, s.ctx_model.as_deref().or(s.model.as_deref()));
             let used = s.ctx_seen.then_some(s.ctx_used);
@@ -3410,17 +4413,23 @@ fn handle_input(
                         state.scroll_stream(1);
                     }
                 }
-                KeyCode::Left
+                KeyCode::Left => {
                     if state.view == View::Deliverable
-                        && state.deliverable.focus == DeliverableFocus::Patch =>
-                {
-                    state.deliverable_scroll_patch_x(-4);
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable_scroll_patch_x(-4);
+                    } else {
+                        state.scroll_stream_x(-4);
+                    }
                 }
-                KeyCode::Right
+                KeyCode::Right => {
                     if state.view == View::Deliverable
-                        && state.deliverable.focus == DeliverableFocus::Patch =>
-                {
-                    state.deliverable_scroll_patch_x(4);
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable_scroll_patch_x(4);
+                    } else {
+                        state.scroll_stream_x(4);
+                    }
                 }
                 KeyCode::PageUp => {
                     if state.view == View::Deliverable {
@@ -3640,6 +4649,7 @@ mod tests {
                 judge_model: None,
                 guides: vec![],
             },
+            swarm: crate::config::SwarmConfig::default(),
             recovery: true,
             roles: crate::config::RoleProfiles::from_defaults(agent, None, None),
             max_cost: None,
@@ -3647,6 +4657,35 @@ mod tests {
             theme: None,
             sandbox: crate::config::SandboxConfig::default(),
         }
+    }
+
+    fn cfg_swarm() -> RunConfig {
+        let mut cfg = test_cfg();
+        cfg.swarm.enabled = true;
+        cfg
+    }
+
+    fn progress(event: ProgressEvent) -> SupervisorEvent {
+        SupervisorEvent::Progress {
+            worker: None,
+            event,
+        }
+    }
+
+    fn worker_progress(id: &str, event: ProgressEvent) -> SupervisorEvent {
+        SupervisorEvent::Progress {
+            worker: Some(id.into()),
+            event,
+        }
+    }
+
+    fn work_items(ids: &[&str]) -> Vec<WorkItem> {
+        ids.iter()
+            .map(|id| WorkItem {
+                id: (*id).into(),
+                title: format!("{id} slice"),
+            })
+            .collect()
     }
 
     #[test]
@@ -3705,10 +4744,8 @@ mod tests {
     fn usage_drives_the_gauge_off_stream() {
         let mut s = UiState::new(test_cfg());
         s.log.clear();
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
-            "opus".into(),
-        )));
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+        s.apply_event(progress(ProgressEvent::Model("opus".into())));
+        s.apply_event(progress(ProgressEvent::Usage {
             used: 120_000,
             size: 200_000,
         }));
@@ -3724,19 +4761,13 @@ mod tests {
     #[test]
     fn model_switch_resets_the_gauge() {
         let mut s = UiState::new(test_cfg());
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
-            "opus".into(),
-        )));
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
-            size: 200_000,
-        }));
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+        s.apply_event(progress(ProgressEvent::Model("opus".into())));
+        s.apply_event(progress(ProgressEvent::ContextWindow { size: 200_000 }));
+        s.apply_event(progress(ProgressEvent::Usage {
             used: 180_000,
             size: 200_000,
         }));
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
-            "sonnet".into(),
-        )));
+        s.apply_event(progress(ProgressEvent::Model("sonnet".into())));
         // A new model means a fresh window: the bar starts over.
         assert_eq!(s.ctx_model.as_deref(), Some("sonnet"));
         assert_eq!(s.ctx_used, 0);
@@ -3750,12 +4781,10 @@ mod tests {
     fn declared_window_without_live_usage() {
         // cursor declares its window (parsed from the model id) but streams no usage.
         let mut s = UiState::new(cfg_for("cursor"));
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+        s.apply_event(progress(ProgressEvent::Model(
             "claude-sonnet-4-6[context=200k]".into(),
         )));
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
-            size: 200_000,
-        }));
+        s.apply_event(progress(ProgressEvent::ContextWindow { size: 200_000 }));
         // The window is known (the denominator), but no live occupancy arrived…
         assert_eq!(s.ctx_declared, 200_000);
         assert!(!s.ctx_seen);
@@ -3771,12 +4800,10 @@ mod tests {
                 id: "P1".into(),
                 title: "do it".into(),
             });
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            s.apply_event(progress(ProgressEvent::Model(
                 "claude-sonnet-4-6[context=200k]".into(),
             )));
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
-                size: 200_000,
-            }));
+            s.apply_event(progress(ProgressEvent::ContextWindow { size: 200_000 }));
         });
         eprintln!("\n{frame}");
         assert!(
@@ -3798,10 +4825,10 @@ mod tests {
             id: "P0".into(),
             title: "scaffold".into(),
         });
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+        s.apply_event(progress(ProgressEvent::Model(
             "opencode/deepseek-v4-flash-free".into(),
         )));
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+        s.apply_event(progress(ProgressEvent::Usage {
             used: 35_709,
             size: 200_000,
         }));
@@ -3827,7 +4854,7 @@ mod tests {
                 id: "P0".into(),
                 title: "scaffold".into(),
             });
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            s.apply_event(progress(ProgressEvent::Usage {
                 used: 35_709,
                 size: 200_000,
             }));
@@ -3859,7 +4886,7 @@ mod tests {
                 id: "P0".into(),
                 title: "scaffold".into(),
             });
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
+            s.apply_event(progress(ProgressEvent::Model(
                 "opencode/deepseek-v4-flash-free".into(),
             )));
         });
@@ -4035,6 +5062,8 @@ mod tests {
             context_size,
             cost_usd: Some(0.01),
             is_error: false,
+            work_item: None,
+            work_title: None,
             ended_at_unix: 1,
         }
     }
@@ -4265,7 +5294,7 @@ mod tests {
             id: "P1".into(),
             title: "match the term".into(),
         });
-        state.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+        state.apply_event(progress(ProgressEvent::AgentText(
             "hello from the terminal theme.\n".into(),
         )));
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -4371,7 +5400,7 @@ mod tests {
     fn usage_snaps_context_gauge() {
         let mut s = UiState::new(test_cfg());
         s.anims.clear();
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+        s.apply_event(progress(ProgressEvent::Usage {
             used: 50,
             size: 100,
         }));
@@ -4389,14 +5418,12 @@ mod tests {
         assert_eq!(s.frame_ms(), FRAME_MS_QUIET);
         assert!(s.quiet_waiting());
         for i in 0..5 {
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            s.apply_event(progress(ProgressEvent::Usage {
                 used: 10 + i,
                 size: 100,
             }));
         }
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::ContextWindow {
-            size: 200_000,
-        }));
+        s.apply_event(progress(ProgressEvent::ContextWindow { size: 200_000 }));
         assert_eq!(
             s.frame_ms(),
             FRAME_MS_QUIET,
@@ -4406,9 +5433,7 @@ mod tests {
         assert_eq!(s.ctx_used, 14);
         assert_eq!(s.ctx_declared, 200_000);
         // Real stream progress re-arms the full streaming budget.
-        s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
-            "hi\n".into(),
-        )));
+        s.apply_event(progress(ProgressEvent::AgentText("hi\n".into())));
         assert_eq!(s.frame_ms(), FRAME_MS);
         assert!(!s.quiet_waiting());
     }
@@ -4453,6 +5478,22 @@ mod tests {
         s.scroll_stream(0);
         assert_eq!(s.stream_scroll, 0, "empty overflow clamps to 0");
         assert!(s.stream_follow, "already at bottom ⇒ follow");
+    }
+
+    #[test]
+    fn stream_horizontal_scroll_does_not_clear_follow() {
+        let mut s = UiState::new(test_cfg());
+        s.push(Entry::Agent("x".repeat(200)));
+        populate_hits(&mut s, 40, 16);
+        assert!(s.stream_follow);
+        s.scroll_stream_x(8);
+        assert!(
+            s.stream_scroll_x > 0,
+            "long line must overflow horizontally"
+        );
+        assert!(s.stream_follow, "horizontal pan keeps follow");
+        s.scroll_stream_x(10_000);
+        assert_eq!(s.stream_scroll_x, stream_max_scroll_x(&s));
     }
 
     #[test]
@@ -4755,7 +5796,7 @@ mod tests {
             id: "P1".into(),
             title: "make it pretty".into(),
         });
-        state.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+        state.apply_event(progress(ProgressEvent::AgentText(
             "Designing the hiru theme.\n".into(),
         )));
         let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -4834,23 +5875,21 @@ mod tests {
                 id: "P3".into(),
                 title: "wire the gate".into(),
             });
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Model(
-                "opus".into(),
-            )));
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Usage {
+            s.apply_event(progress(ProgressEvent::Model("opus".into())));
+            s.apply_event(progress(ProgressEvent::Usage {
                 used: 124_000,
                 size: 200_000,
             }));
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::Thought(
+            s.apply_event(progress(ProgressEvent::Thought(
                 "The gate sensors must compare stdout byte-for-byte.\n".into(),
             )));
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+            s.apply_event(progress(ProgressEvent::AgentText(
                 "Reading METHOD and drafting the plan…\n".into(),
             )));
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
             s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: Some(3) });
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::ToolCall {
+            s.apply_event(progress(ProgressEvent::ToolCall {
                 name: "edit".into(),
                 detail: "src/lib.rs".into(),
             }));
@@ -4862,7 +5901,7 @@ mod tests {
                 blocking: 1,
                 nits: 2,
             });
-            s.apply_event(SupervisorEvent::Progress(ProgressEvent::AgentText(
+            s.apply_event(progress(ProgressEvent::AgentText(
                 "Fixing the off-by-one in the parser.\n".into(),
             )));
         });
@@ -4962,17 +6001,17 @@ mod tests {
         assert!(
             s.log
                 .iter()
-                .all(|e| !matches!(e, Entry::Agent(t) if t == "old chatter")),
+                .all(|e| !matches!(&e.entry, Entry::Agent(t) if t == "old chatter")),
             "prior phase agent lines must leave RAM"
         );
         assert!(s.cur.is_empty() && s.cur_thought.is_empty());
         assert!(
-            matches!(s.log.front(), Some(Entry::Phase { id, .. }) if id == "P1"),
+            matches!(s.log.front(), Some(LogItem { entry: Entry::Phase { id, .. }, .. }) if id == "P1"),
             "new phase banner is the stream start"
         );
         assert_eq!(
             s.log_bytes,
-            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+            s.log.iter().map(LogItem::retained_bytes).sum::<usize>()
         );
     }
 
@@ -4986,14 +6025,14 @@ mod tests {
         assert!(s.stream_budget_notified);
         assert!(
             s.log.iter().any(|e| matches!(
-                e,
+                &e.entry,
                 Entry::Driver(m) if m.contains("memory budget")
             )),
             "first eviction notifies once"
         );
         assert_eq!(
             s.log_bytes,
-            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+            s.log.iter().map(LogItem::retained_bytes).sum::<usize>()
         );
     }
 
@@ -5009,7 +6048,7 @@ mod tests {
         assert!(s.log.len() < 4, "oldest fat lines must have been dropped");
         assert_eq!(
             s.log_bytes,
-            s.log.iter().map(Entry::retained_bytes).sum::<usize>()
+            s.log.iter().map(LogItem::retained_bytes).sum::<usize>()
         );
     }
 
@@ -5154,6 +6193,122 @@ mod tests {
     }
 
     #[test]
+    fn phase_rail_swarm_first_pass_lights_workers_not_coder() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "swarm".into(),
+        });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
+        assert_eq!(s.rail_current, None, "first swarm pass waits for split");
+        assert_eq!(
+            s.rail_get(PhaseRailStation::Coder),
+            PhaseRailMark::Upcoming,
+            "must not pretend the rail is on coder during swarm"
+        );
+
+        s.apply_event(SupervisorEvent::SplitStarted {
+            kind: SwarmKind::Implement,
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Split));
+
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["a", "b"]),
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Workers));
+        assert_eq!(s.rail_get(PhaseRailStation::Coder), PhaseRailMark::Upcoming);
+
+        s.apply_event(SupervisorEvent::WorkersEnded {
+            kind: SwarmKind::Implement,
+        });
+        s.apply_event(SupervisorEvent::MergeStarted {
+            kind: SwarmKind::Implement,
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Merge));
+
+        let mut merge = sess("P1", Some(Act::Build), Some(1), Some("merge"), None, None);
+        merge.session_id = Some("m1".into());
+        s.apply_event(SupervisorEvent::SessionRecorded(merge));
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Sensors));
+        assert_eq!(s.rail_get(PhaseRailStation::Merge), PhaseRailMark::Done);
+
+        s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: Some(3) });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
+        assert_eq!(s.rail_get(PhaseRailStation::Split), PhaseRailMark::Done);
+        assert_eq!(s.rail_get(PhaseRailStation::Workers), PhaseRailMark::Done);
+    }
+
+    #[test]
+    fn phase_rail_swarm_skip_fanout_lights_coder() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "one".into(),
+        });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(2) });
+        s.apply_event(SupervisorEvent::SplitStarted {
+            kind: SwarmKind::Implement,
+        });
+        s.apply_event(SupervisorEvent::CoderStarted);
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
+        assert_eq!(s.rail_get(PhaseRailStation::Split), PhaseRailMark::Done);
+    }
+
+    #[test]
+    fn phase_rail_swarm_renders_extra_stations() {
+        let frame = render_with(cfg_swarm(), 160, 30, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P3".into(),
+                title: "rail".into(),
+            });
+            s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+            s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
+            s.apply_event(SupervisorEvent::SplitStarted {
+                kind: SwarmKind::Implement,
+            });
+        });
+        for needle in ["split", "workers", "merge", "judge-split", "coder", "gate"] {
+            assert!(
+                frame.contains(needle),
+                "swarm rail missing {needle:?}: {frame}"
+            );
+        }
+    }
+
+    #[test]
+    fn sessions_view_groups_worker_turns_under_the_phase() {
+        let frame = render(110, 24, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P0".into(),
+                title: "fan out".into(),
+                status: PhaseStatus::Building,
+                gated: false,
+            }];
+            s.sessions = vec![
+                sess("P0", Some(Act::Build), Some(1), Some("split"), None, None),
+                sess("P0", Some(Act::Build), Some(1), Some("worker"), None, None),
+                sess("P0", Some(Act::Build), Some(1), Some("worker"), None, None),
+                sess("P0", Some(Act::Build), Some(1), Some("merge"), None, None),
+            ];
+        });
+        for needle in [
+            "Build · iter 1 · split",
+            "Build · iter 1 · worker",
+            "Build · iter 1 · merge",
+        ] {
+            assert!(
+                frame.contains(needle),
+                "sessions missing {needle:?}\n{frame}"
+            );
+        }
+    }
+
+    #[test]
     fn phases_pane_shows_planning_tag_after_act_started() {
         let dir = tempfile::tempdir().unwrap();
         write_backlog(dir.path(), "### [todo] P0 - wire it");
@@ -5182,5 +6337,289 @@ mod tests {
         write_backlog(dir.path(), "### [todo] P0 - wire it");
         s.apply_event(SupervisorEvent::Halted("gate red after phase P0".into()));
         assert_eq!(s.phases[0].status, PhaseStatus::Todo);
+    }
+
+    #[test]
+    fn swarm_roster_opens_on_workers_started_and_counts_on_the_rail() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "swarm".into(),
+        });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["auth", "api"]),
+        });
+        assert_eq!(s.swarm.as_ref().map(|r| r.rows.len()), Some(2));
+        assert_eq!(s.focused_id(), Some("auth"));
+        assert_eq!(s.swarm_running_total(), Some((2, 2, SwarmKind::Implement)));
+
+        let frame = render_with(cfg_swarm(), 100, 28, |st| {
+            st.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P1".into(),
+                title: "swarm".into(),
+            });
+            st.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+            st.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
+            st.apply_event(SupervisorEvent::WorkersStarted {
+                kind: SwarmKind::Implement,
+                items: work_items(&["auth", "api"]),
+            });
+        });
+        assert!(
+            frame.contains("workers 2/2"),
+            "rail should show running/total: {frame}"
+        );
+        assert!(
+            frame.contains("auth") && frame.contains("api"),
+            "roster should list work-item ids: {frame}"
+        );
+    }
+
+    #[test]
+    fn tagged_progress_updates_that_row_last_line_only() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["a", "b"]),
+        });
+        s.apply_event(worker_progress(
+            "b",
+            ProgressEvent::ToolCall {
+                name: "Read".into(),
+                detail: String::new(),
+            },
+        ));
+        let rows = &s.swarm.as_ref().unwrap().rows;
+        assert_eq!(rows[0].last_line, "");
+        assert!(rows[1].last_line.contains("Read"), "{}", rows[1].last_line);
+        assert_eq!(
+            s.focused_id(),
+            Some("a"),
+            "sibling activity must not steal focus"
+        );
+    }
+
+    #[test]
+    fn fmt_quiet_age_hides_recent_emits() {
+        assert_eq!(fmt_quiet_age(0), None);
+        assert_eq!(fmt_quiet_age(4), None);
+        assert_eq!(fmt_quiet_age(120).as_deref(), Some("quiet 2m"));
+    }
+
+    #[test]
+    fn running_roster_row_shows_quiet_age_after_silence() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["auth", "api"]),
+        });
+        if let Some(row) = s.swarm.as_mut().and_then(|r| r.rows.first_mut()) {
+            row.last_emit = Instant::now()
+                .checked_sub(Duration::from_secs(120))
+                .unwrap_or_else(Instant::now);
+        }
+        let th = s.theme();
+        let roster = s.swarm.as_ref().unwrap();
+        let lines = swarm_roster_lines(&th, roster, s.focused_id(), Instant::now());
+        let text: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|sp| sp.content.as_ref()))
+            .collect();
+        assert!(
+            text.contains("quiet 2m"),
+            "running row should show quiet age: {text}"
+        );
+    }
+
+    #[test]
+    fn focus_worker_stays_after_that_worker_ends() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["a", "b"]),
+        });
+        s.focus_worker("a");
+        s.apply_event(worker_progress(
+            "b",
+            ProgressEvent::ToolCall {
+                name: "Write".into(),
+                detail: String::new(),
+            },
+        ));
+        assert_eq!(s.focused_id(), Some("a"));
+
+        let mut rec = sess("P1", Some(Act::Build), Some(1), Some("worker"), None, None);
+        rec.work_item = Some("a".into());
+        rec.work_title = Some("a slice".into());
+        s.running = Some("P1".into());
+        s.apply_event(SupervisorEvent::SessionRecorded(rec));
+        assert_eq!(s.focused_id(), Some("a"), "finished worker stays focused");
+        assert_eq!(s.swarm.as_ref().unwrap().rows[0].status, RosterStatus::Done);
+
+        s.focus_worker("a");
+        assert_eq!(
+            s.focused_id(),
+            Some("a"),
+            "clicking the focused row is a no-op"
+        );
+    }
+
+    #[test]
+    fn worker_error_marks_fail_and_workers_ended_aborts_siblings() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["a", "b"]),
+        });
+        let mut rec = sess("P1", Some(Act::Build), Some(1), Some("worker"), None, None);
+        rec.work_item = Some("a".into());
+        rec.is_error = true;
+        s.apply_event(SupervisorEvent::SessionRecorded(rec));
+        assert_eq!(s.swarm.as_ref().unwrap().rows[0].status, RosterStatus::Fail);
+        assert_eq!(
+            s.swarm.as_ref().unwrap().rows[1].status,
+            RosterStatus::Running
+        );
+        s.apply_event(SupervisorEvent::WorkersEnded {
+            kind: SwarmKind::Implement,
+        });
+        assert!(s.swarm.is_none(), "morph lifts after WorkersEnded");
+    }
+
+    #[test]
+    fn one_item_skip_does_not_open_a_roster() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::SplitStarted {
+            kind: SwarmKind::Implement,
+        });
+        s.apply_event(SupervisorEvent::CoderStarted);
+        assert!(s.swarm.is_none());
+    }
+
+    #[test]
+    fn judge_workers_use_the_same_morph() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Judge,
+            items: work_items(&["corr", "style"]),
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::JudgeWorkers));
+        assert_eq!(s.swarm_running_total(), Some((2, 2, SwarmKind::Judge)));
+        let frame = render_with(cfg_swarm(), 100, 28, |st| {
+            st.apply_event(SupervisorEvent::WorkersStarted {
+                kind: SwarmKind::Judge,
+                items: work_items(&["corr", "style"]),
+            });
+        });
+        assert!(
+            frame.contains("judge-workers 2/2"),
+            "judge rail count: {frame}"
+        );
+    }
+
+    #[test]
+    fn sessions_shows_one_running_row_per_work_item() {
+        let frame = render_with(cfg_swarm(), 110, 24, |s| {
+            s.view = View::Sessions;
+            s.running = Some("P0".into());
+            s.phases = vec![Phase {
+                id: "P0".into(),
+                title: "fan out".into(),
+                status: PhaseStatus::Building,
+                gated: false,
+            }];
+            s.apply_event(SupervisorEvent::WorkersStarted {
+                kind: SwarmKind::Implement,
+                items: work_items(&["auth", "api"]),
+            });
+        });
+        assert!(
+            frame.contains("worker · auth (running)"),
+            "live worker row: {frame}"
+        );
+        assert!(
+            frame.contains("worker · api (running)"),
+            "second live worker: {frame}"
+        );
+    }
+
+    #[test]
+    fn roster_click_sets_focused_worker() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["a", "b"]),
+        });
+        populate_hits(&mut s, 120, 30);
+        assert_eq!(s.focused_id(), Some("a"));
+        let roster = s.hits.swarm_roster.expect("roster hit area");
+        let (tx, _) = unbounded_channel();
+        handle_input(
+            &mut s,
+            &tx,
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: roster.x.saturating_add(2),
+                row: roster.y.saturating_add(2),
+                modifiers: KeyModifiers::NONE,
+            }),
+        );
+        assert_eq!(s.focused_id(), Some("b"));
+    }
+
+    #[test]
+    fn roster_scroll_is_independent_of_the_stream() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"]),
+        });
+        if let Some(r) = s.swarm.as_mut() {
+            r.viewport_h = 3;
+            r.viewport_w = 10;
+            r.content_w = 80;
+        }
+        s.scroll_roster(10);
+        assert_eq!(s.swarm.as_ref().unwrap().scroll_y, 5);
+        s.stream_follow = true;
+        s.scroll_roster_x(100);
+        assert_eq!(s.swarm.as_ref().unwrap().scroll_x, 70);
+        assert!(s.stream_follow);
+        assert_eq!(s.stream_scroll_x, 0);
+        assert_eq!(s.focused_id(), Some("w1"));
+    }
+
+    #[test]
+    fn wheel_over_roster_does_not_pan_the_stream() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["a", "b"]),
+        });
+        if let Some(row) = s.roster_row_mut("a") {
+            row.title = "x".repeat(80);
+        }
+        populate_hits(&mut s, 120, 30);
+        let roster = s.hits.swarm_roster.expect("roster hit area");
+        let (tx, _) = unbounded_channel();
+        handle_input(
+            &mut s,
+            &tx,
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: roster.x.saturating_add(2),
+                row: roster.y.saturating_add(1),
+                modifiers: KeyModifiers::SHIFT,
+            }),
+        );
+        assert!(
+            s.swarm.as_ref().unwrap().scroll_x > 0,
+            "shift+wheel over roster pans the roster"
+        );
+        assert_eq!(s.stream_scroll_x, 0);
+        assert_eq!(s.focused_id(), Some("a"));
     }
 }

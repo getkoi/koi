@@ -17,15 +17,19 @@ use tori::{
 
 mod feedback;
 mod guide;
+mod items;
 mod judge;
 mod prompts;
 mod sensor;
+mod swarm;
 mod verdict;
 
 pub use guide::Guide;
+pub use items::{SwarmKind, WorkItem};
 pub use judge::{Finding, Judge, JudgeReport, Severity};
 pub use prompts::{build_spec, coder, judge as judge_prompt, plan, seal};
 pub use sensor::{Sensor, SensorOutcome};
+pub use swarm::SwarmLoop;
 pub use verdict::{Budget, Verdict};
 
 /// Everything the loop needs for a run. The connector is injected separately so
@@ -67,6 +71,11 @@ pub struct LoopRequest {
     pub fresh_thread: bool,
     /// Crash-safe ACP session handle (ADR-0041). `None` in unit tests.
     pub live_session_path: Option<PathBuf>,
+    /// Session log used to skip workers that already finished (swarm pickup).
+    /// `None` in unit tests that do not exercise pickup.
+    pub sessions_path: Option<PathBuf>,
+    /// When `Some`, first Build pass may fan out (ADR-0045).
+    pub swarm: Option<SwarmLoop>,
 }
 
 /// Which turn within a Build iteration produced a summary — the coder (who edits)
@@ -76,6 +85,12 @@ pub struct LoopRequest {
 pub enum TurnRole {
     Coder,
     Judge,
+    Split,
+    Worker,
+    Merge,
+    JudgeSplit,
+    JudgeWorker,
+    JudgeMerge,
 }
 
 impl TurnRole {
@@ -83,6 +98,12 @@ impl TurnRole {
         match self {
             TurnRole::Coder => "coder",
             TurnRole::Judge => "judge",
+            TurnRole::Split => "split",
+            TurnRole::Worker => "worker",
+            TurnRole::Merge => "merge",
+            TurnRole::JudgeSplit => "judge-split",
+            TurnRole::JudgeWorker => "judge-worker",
+            TurnRole::JudgeMerge => "judge-merge",
         }
     }
 }
@@ -95,8 +116,11 @@ pub enum LoopEvent {
         /// `None` when the Budget is unbounded (ADR-0044).
         max: Option<u32>,
     },
-    /// Forwarded from a coder or judge turn.
-    Progress(ProgressEvent),
+    /// Forwarded from a turn. `worker` is the work-item id during fan-out (ADR-0046).
+    Progress {
+        worker: Option<String>,
+        event: ProgressEvent,
+    },
     SensorResult(SensorOutcome),
     /// The judge turn is about to start (authoritative sensors green, judge configured).
     JudgeStarted,
@@ -113,7 +137,25 @@ pub enum LoopEvent {
         iter: u32,
         role: TurnRole,
         summary: TurnSummary,
+        work_item: Option<String>,
+        work_title: Option<String>,
     },
+    SplitStarted {
+        kind: SwarmKind,
+    },
+    WorkersStarted {
+        kind: SwarmKind,
+        items: Vec<WorkItem>,
+    },
+    /// Fan-out finished (ok or fail). Remaining running workers were aborted.
+    WorkersEnded {
+        kind: SwarmKind,
+    },
+    MergeStarted {
+        kind: SwarmKind,
+    },
+    /// Swarm skipped fan-out (one work item); the single coder turn is starting.
+    CoderStarted,
 }
 
 /// Run the loop: coder turn → sensors → (judge only if authoritative sensors are
@@ -167,32 +209,71 @@ pub async fn run(
             .send(LoopEvent::IterationStarted { n, max: cap })
             .await;
 
-        // Coder turn — a fresh agent that rehydrates from the tree + spec +
-        // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
-        let prompt = prompts::coder(&req.spec, &feedback_abs, &req.guides);
-        let coder = TurnRequest {
-            repo: req.repo.clone(),
-            agent: req.agent.clone(),
-            model: req.model.clone(),
-            effort: req.effort.clone(),
-            session_options: req.session_options.clone(),
-            timeout: req.turn_timeout,
-            prompt,
-            permission: PermissionMode::ApproveAll,
-            live_session_path: None,
-            resume_session_id: None,
+        let first_pass = n == start;
+        let mut skip_coder = false;
+        if first_pass {
+            if let Some(swarm) = req.swarm.as_ref() {
+                match swarm::implement(
+                    &req,
+                    swarm,
+                    connector,
+                    &events,
+                    n,
+                    &mut cost_usd,
+                    &mut tokens,
+                )
+                .await?
+                {
+                    swarm::Fanout::SkipToSingle => {}
+                    swarm::Fanout::Merged => skip_coder = true,
+                    swarm::Fanout::Miss(reason) => {
+                        feedback::append_swarm_miss(&feedback_path, &reason)?;
+                        return Ok(Verdict {
+                            converged: false,
+                            iterations: n,
+                            sensors: last,
+                            judge: last_judge,
+                            cost_usd,
+                            tokens,
+                        });
+                    }
+                }
+            }
         }
-        .bind_live_session(req.live_session_path.as_deref());
-        let coder_summary = run_turn_forwarding(connector, coder, &events).await?;
-        add_cost(&mut cost_usd, coder_summary.cost_usd);
-        add_tokens(&mut tokens, coder_summary.tokens);
-        let _ = events
-            .send(LoopEvent::TurnCompleted {
-                iter: n,
-                role: TurnRole::Coder,
-                summary: coder_summary,
-            })
-            .await;
+
+        if !skip_coder {
+            if req.swarm.is_some() {
+                let _ = events.send(LoopEvent::CoderStarted).await;
+            }
+            // Coder turn — a fresh agent that rehydrates from the tree + spec +
+            // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
+            let prompt = prompts::coder(&req.spec, &feedback_abs, &req.guides);
+            let coder = TurnRequest {
+                repo: req.repo.clone(),
+                agent: req.agent.clone(),
+                model: req.model.clone(),
+                effort: req.effort.clone(),
+                session_options: req.session_options.clone(),
+                timeout: req.turn_timeout,
+                prompt,
+                permission: PermissionMode::ApproveAll,
+                live_session_path: None,
+                resume_session_id: None,
+            }
+            .bind_live_session(req.live_session_path.as_deref());
+            let coder_summary = run_turn_forwarding(connector, coder, &events, None).await?;
+            add_cost(&mut cost_usd, coder_summary.cost_usd);
+            add_tokens(&mut tokens, coder_summary.tokens);
+            let _ = events
+                .send(LoopEvent::TurnCompleted {
+                    iter: n,
+                    role: TurnRole::Coder,
+                    summary: coder_summary,
+                    work_item: None,
+                    work_title: None,
+                })
+                .await;
+        }
 
         // Sense — sensor commands against the tree.
         let mut outcomes = Vec::with_capacity(req.sensors.len());
@@ -220,18 +301,83 @@ pub async fn run(
         let judge_report = if authoritative_green {
             match &req.judge {
                 Some(j) => {
-                    let _ = events.send(LoopEvent::JudgeStarted).await;
-                    let (report, judge_summary) = run_judge(connector, j, &req, &events).await?;
-                    add_cost(&mut cost_usd, judge_summary.cost_usd);
-                    add_tokens(&mut tokens, judge_summary.tokens);
-                    let _ = events
-                        .send(LoopEvent::TurnCompleted {
-                            iter: n,
-                            role: TurnRole::Judge,
-                            summary: judge_summary,
-                        })
-                        .await;
-                    Some(report)
+                    if first_pass {
+                        if let Some(swarm) = req.swarm.as_ref() {
+                            match swarm::judge_with_report(
+                                &req,
+                                swarm,
+                                connector,
+                                &events,
+                                n,
+                                &mut cost_usd,
+                                &mut tokens,
+                            )
+                            .await?
+                            {
+                                (swarm::Fanout::SkipToSingle, _) => {
+                                    let _ = events.send(LoopEvent::JudgeStarted).await;
+                                    let (report, judge_summary) =
+                                        run_judge(connector, j, &req, &events).await?;
+                                    add_cost(&mut cost_usd, judge_summary.cost_usd);
+                                    add_tokens(&mut tokens, judge_summary.tokens);
+                                    let _ = events
+                                        .send(LoopEvent::TurnCompleted {
+                                            iter: n,
+                                            role: TurnRole::Judge,
+                                            summary: judge_summary,
+                                            work_item: None,
+                                            work_title: None,
+                                        })
+                                        .await;
+                                    Some(report)
+                                }
+                                (swarm::Fanout::Merged, report) => report,
+                                (swarm::Fanout::Miss(reason), _) => {
+                                    feedback::append_swarm_miss(&feedback_path, &reason)?;
+                                    return Ok(Verdict {
+                                        converged: false,
+                                        iterations: n,
+                                        sensors: outcomes,
+                                        judge: last_judge,
+                                        cost_usd,
+                                        tokens,
+                                    });
+                                }
+                            }
+                        } else {
+                            let _ = events.send(LoopEvent::JudgeStarted).await;
+                            let (report, judge_summary) =
+                                run_judge(connector, j, &req, &events).await?;
+                            add_cost(&mut cost_usd, judge_summary.cost_usd);
+                            add_tokens(&mut tokens, judge_summary.tokens);
+                            let _ = events
+                                .send(LoopEvent::TurnCompleted {
+                                    iter: n,
+                                    role: TurnRole::Judge,
+                                    summary: judge_summary,
+                                    work_item: None,
+                                    work_title: None,
+                                })
+                                .await;
+                            Some(report)
+                        }
+                    } else {
+                        let _ = events.send(LoopEvent::JudgeStarted).await;
+                        let (report, judge_summary) =
+                            run_judge(connector, j, &req, &events).await?;
+                        add_cost(&mut cost_usd, judge_summary.cost_usd);
+                        add_tokens(&mut tokens, judge_summary.tokens);
+                        let _ = events
+                            .send(LoopEvent::TurnCompleted {
+                                iter: n,
+                                role: TurnRole::Judge,
+                                summary: judge_summary,
+                                work_item: None,
+                                work_title: None,
+                            })
+                            .await;
+                        Some(report)
+                    }
                 }
                 None => {
                     let _ = events.send(LoopEvent::JudgeSkipped).await;
@@ -285,23 +431,60 @@ fn converged(outcomes: &[SensorOutcome], judge: Option<&JudgeReport>) -> bool {
 }
 
 /// Run a turn, forwarding its progress to `events` as `LoopEvent::Progress`.
-async fn run_turn_forwarding(
+/// `worker` tags the stream during fan-out (ADR-0046); `None` for sequential turns.
+pub(crate) async fn run_turn_forwarding(
     connector: &dyn AgentConnector,
     turn: TurnRequest,
     events: &Sender<LoopEvent>,
+    worker: Option<String>,
 ) -> Result<TurnSummary> {
     let (ptx, mut prx) = progress_channel();
     let fwd = {
         let events = events.clone();
         tokio::spawn(async move {
             while let Some(ev) = prx.recv().await {
-                let _ = events.send(LoopEvent::Progress(ev)).await;
+                let _ = events
+                    .send(LoopEvent::Progress {
+                        worker: worker.clone(),
+                        event: ev,
+                    })
+                    .await;
             }
         })
     };
     let summary = connector.run_turn(turn, ptx).await?;
     let _ = fwd.await;
     Ok(summary)
+}
+
+/// Like [`run_turn_forwarding`], but also returns concatenated agent text (judge merge).
+pub(crate) async fn run_turn_collecting_text(
+    connector: &dyn AgentConnector,
+    turn: TurnRequest,
+    events: &Sender<LoopEvent>,
+) -> Result<(String, TurnSummary)> {
+    let (ptx, mut prx) = progress_channel();
+    let collector = {
+        let events = events.clone();
+        tokio::spawn(async move {
+            let mut text = String::new();
+            while let Some(ev) = prx.recv().await {
+                if let ProgressEvent::AgentText(t) = &ev {
+                    text.push_str(t);
+                }
+                let _ = events
+                    .send(LoopEvent::Progress {
+                        worker: None,
+                        event: ev,
+                    })
+                    .await;
+            }
+            text
+        })
+    };
+    let summary = connector.run_turn(turn, ptx).await?;
+    let text = collector.await.unwrap_or_default();
+    Ok((text, summary))
 }
 
 /// Run the read-only judge turn: forward its progress, capture its text, parse the
@@ -334,7 +517,12 @@ async fn run_judge(
                 if let ProgressEvent::AgentText(t) = &ev {
                     text.push_str(t);
                 }
-                let _ = events.send(LoopEvent::Progress(ev)).await;
+                let _ = events
+                    .send(LoopEvent::Progress {
+                        worker: None,
+                        event: ev,
+                    })
+                    .await;
             }
             text
         })
@@ -354,14 +542,14 @@ async fn run_judge(
 
 /// Fold an optional turn cost into a running total. `None` + `None` stays `None`
 /// so "nothing reported" is never recorded as a real `$0`.
-fn add_cost(acc: &mut Option<f64>, v: Option<f64>) {
+pub(crate) fn add_cost(acc: &mut Option<f64>, v: Option<f64>) {
     if let Some(x) = v {
         *acc = Some(acc.unwrap_or(0.0) + x);
     }
 }
 
 /// Fold an optional token count into a running total.
-fn add_tokens(acc: &mut Option<u64>, v: Option<u64>) {
+pub(crate) fn add_tokens(acc: &mut Option<u64>, v: Option<u64>) {
     if let Some(x) = v {
         *acc = Some(acc.unwrap_or(0) + x);
     }
@@ -372,8 +560,8 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use std::path::Path;
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
     use tokio::task::JoinHandle;
     use tori::TurnSummary;
 
@@ -388,6 +576,12 @@ mod tests {
         judge_calls: Arc<AtomicU32>,
         marker_on_coder_call: Option<u32>,
         judge_responses: Vec<String>,
+        implement_items: Vec<(String, String)>,
+        judge_items: Vec<(String, String)>,
+        fail_worker: bool,
+        worker_ids: Arc<Mutex<Vec<String>>>,
+        worker_lives: Arc<Mutex<Vec<Option<PathBuf>>>>,
+        saw_stale: Arc<AtomicBool>,
     }
 
     #[async_trait]
@@ -397,7 +591,36 @@ mod tests {
             req: TurnRequest,
             events: tokio::sync::mpsc::Sender<ProgressEvent>,
         ) -> Result<TurnSummary> {
-            if req.prompt.contains("code reviewer") {
+            if req.prompt.contains("SWARM-SPLIT-IMPLEMENT") {
+                if !self.implement_items.is_empty() {
+                    write_items(&req.repo, "implement", &self.implement_items)?;
+                }
+            } else if req.prompt.contains("SWARM-SPLIT-JUDGE") {
+                if !self.judge_items.is_empty() {
+                    write_items(&req.repo, "judge", &self.judge_items)?;
+                }
+            } else if req.prompt.contains("SWARM-WORKER-IMPLEMENT") {
+                note_worker(self, &req, "implement");
+                if self.fail_worker {
+                    return Ok(TurnSummary {
+                        is_error: true,
+                        cost_usd: Some(COST_PER_TURN),
+                        tokens: Some(TOK_PER_TURN),
+                        ..Default::default()
+                    });
+                }
+                write_worker_scratch(&req.prompt, &req.repo, "implement")?;
+            } else if req.prompt.contains("SWARM-WORKER-JUDGE") {
+                note_worker(self, &req, "judge");
+                write_worker_scratch(&req.prompt, &req.repo, "judge")?;
+            } else if req.prompt.contains("SWARM-MERGE-IMPLEMENT") {
+                let t = self.coder_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                if Some(t) == self.marker_on_coder_call {
+                    std::fs::write(req.repo.join("marker"), "ok")?;
+                }
+            } else if req.prompt.contains("SWARM-MERGE-JUDGE")
+                || req.prompt.contains("code reviewer")
+            {
                 let idx = self.judge_calls.fetch_add(1, Ordering::SeqCst) as usize;
                 let resp = self
                     .judge_responses
@@ -418,6 +641,64 @@ mod tests {
                 ..Default::default()
             })
         }
+
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            Box::new(Self {
+                coder_calls: self.coder_calls.clone(),
+                judge_calls: self.judge_calls.clone(),
+                marker_on_coder_call: self.marker_on_coder_call,
+                judge_responses: self.judge_responses.clone(),
+                implement_items: self.implement_items.clone(),
+                judge_items: self.judge_items.clone(),
+                fail_worker: self.fail_worker,
+                worker_ids: self.worker_ids.clone(),
+                worker_lives: self.worker_lives.clone(),
+                saw_stale: self.saw_stale.clone(),
+            })
+        }
+    }
+
+    fn note_worker(conn: &FakeConnector, req: &TurnRequest, kind: &str) {
+        let id = req
+            .prompt
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("- id: "))
+            .unwrap_or("x")
+            .to_string();
+        conn.worker_ids.lock().unwrap().push(id);
+        conn.worker_lives
+            .lock()
+            .unwrap()
+            .push(req.live_session_path.clone());
+        if req.repo.join("swarm").join(kind).join("old").exists() {
+            conn.saw_stale.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn write_items(repo: &Path, kind: &str, items: &[(String, String)]) -> Result<()> {
+        let dir = repo.join("swarm").join(kind);
+        std::fs::create_dir_all(&dir)?;
+        let body = serde_json::json!({
+            "items": items.iter().map(|(id, title)| {
+                serde_json::json!({ "id": id, "title": title })
+            }).collect::<Vec<_>>()
+        });
+        std::fs::write(dir.join("items.json"), serde_json::to_string(&body)?)?;
+        Ok(())
+    }
+
+    fn write_worker_scratch(prompt: &str, repo: &Path, kind: &str) -> Result<()> {
+        let id = prompt
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("- id: "))
+            .unwrap_or("x");
+        let dir = repo.join("swarm").join(kind).join(id);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("NOTES.md"), "ok")?;
+        if kind == "judge" {
+            std::fs::write(dir.join("findings.json"), "[]")?;
+        }
+        Ok(())
     }
 
     fn fake(marker_on_coder_call: Option<u32>, judge_responses: Vec<&str>) -> FakeConnector {
@@ -426,6 +707,18 @@ mod tests {
             judge_calls: Arc::new(AtomicU32::new(0)),
             marker_on_coder_call,
             judge_responses: judge_responses.into_iter().map(String::from).collect(),
+            implement_items: vec![
+                ("a".into(), "slice a".into()),
+                ("b".into(), "slice b".into()),
+            ],
+            judge_items: vec![
+                ("corr".into(), "correctness".into()),
+                ("scope".into(), "scope".into()),
+            ],
+            fail_worker: false,
+            worker_ids: Arc::new(Mutex::new(Vec::new())),
+            worker_lives: Arc::new(Mutex::new(Vec::new())),
+            saw_stale: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -471,6 +764,8 @@ mod tests {
             },
             fresh_thread: true,
             live_session_path: None,
+            sessions_path: None,
+            swarm: None,
         }
     }
 
@@ -793,5 +1088,445 @@ mod tests {
         assert!(events
             .iter()
             .any(|e| matches!(e, LoopEvent::IterationStarted { n: 1, max: Some(1) })));
+    }
+
+    fn swarm_loop() -> SwarmLoop {
+        SwarmLoop {
+            max_workers: 8,
+            split_agent: "fake".into(),
+            split_model: None,
+            split_effort: None,
+            max_cost: None,
+            max_tokens: None,
+            spent_cost: 0.0,
+            spent_tokens: 0,
+        }
+    }
+
+    fn request_swarm(
+        repo: PathBuf,
+        sensors: Vec<Sensor>,
+        max_iters: u32,
+        judge: Option<Judge>,
+        swarm: SwarmLoop,
+    ) -> LoopRequest {
+        let mut req = request(repo, sensors, max_iters, judge);
+        req.swarm = Some(swarm);
+        req
+    }
+
+    #[tokio::test]
+    async fn swarm_one_item_skips_fanout_and_uses_coder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let mut conn = fake(Some(1), vec![]);
+        conn.implement_items = vec![("only".into(), "one slice".into())];
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(v.converged);
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::SplitStarted { .. })));
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::WorkersStarted { .. })));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Coder,
+                ..
+            }
+        )));
+        assert!(
+            !dir.path().join("swarm").join("implement").exists(),
+            "one-item skip must drop leftover items.json"
+        );
+    }
+
+    #[tokio::test]
+    async fn swarm_over_cap_is_a_build_miss() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let mut conn = fake(None, vec![]);
+        conn.implement_items = (1..=9).map(|i| (i.to_string(), format!("s{i}"))).collect();
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("true", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let _ = h.await;
+        assert!(!v.converged);
+        let fb = read_feedback(dir.path());
+        assert!(fb.contains("Swarm miss"), "{fb}");
+        assert!(fb.contains("max_workers"), "{fb}");
+    }
+
+    #[tokio::test]
+    async fn swarm_unreadable_items_is_a_build_miss() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let mut conn = fake(None, vec![]);
+        conn.implement_items = vec![];
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("true", true)],
+            1,
+            None,
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let _ = h.await;
+        assert!(!v.converged);
+        let fb = read_feedback(dir.path());
+        assert!(fb.contains("Swarm miss"), "{fb}");
+    }
+
+    #[tokio::test]
+    async fn swarm_worker_error_skips_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let mut conn = fake(None, vec![]);
+        conn.fail_worker = true;
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("true", true)],
+            1,
+            None,
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(!v.converged);
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Merge,
+                ..
+            }
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::WorkersEnded {
+                kind: SwarmKind::Implement,
+                ..
+            }
+        )));
+        assert!(read_feedback(dir.path()).contains("Swarm miss"));
+        assert!(
+            dir.path().join("swarm").join("implement").exists(),
+            "miss must keep scratch for Diagnose"
+        );
+    }
+
+    #[tokio::test]
+    async fn swarm_two_items_merges_then_senses() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let conn = fake(Some(1), vec![]);
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(v.converged);
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::WorkersStarted { items, .. } if items.len() == 2)));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Merge,
+                ..
+            }
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::WorkersEnded {
+                kind: SwarmKind::Implement,
+                ..
+            }
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Worker,
+                work_item: Some(_),
+                ..
+            }
+        )));
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Coder,
+                ..
+            }
+        )));
+        assert!(
+            !dir.path().join("swarm").join("implement").exists(),
+            "implement scratch must go after merge"
+        );
+        let lives = conn.worker_lives.lock().unwrap().clone();
+        assert_eq!(lives.len(), 2, "both workers should run");
+        for p in &lives {
+            let p = p.as_ref().expect("worker live-session path");
+            assert_eq!(
+                p.file_name().and_then(|n| n.to_str()),
+                Some("live-session.json")
+            );
+            let s = p.to_string_lossy();
+            assert!(
+                s.contains("/swarm/implement/"),
+                "worker live session must sit under that scratch: {s}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn swarm_judge_only_after_green_sensors() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let conn = fake(None, vec![]);
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("false", true)],
+            1,
+            Some(Judge::default()),
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(!v.converged);
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            LoopEvent::SplitStarted {
+                kind: SwarmKind::Judge,
+                ..
+            }
+        )));
+        assert!(events.iter().any(|e| matches!(e, LoopEvent::JudgeSkipped)));
+    }
+
+    #[tokio::test]
+    async fn swarm_judge_runs_when_sensors_green() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, h) = drain();
+        let conn = fake(Some(1), vec!["[]"]);
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            Some(Judge::default()),
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(v.converged);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::SplitStarted {
+                kind: SwarmKind::Judge,
+                ..
+            }
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::WorkersStarted {
+                kind: SwarmKind::Judge,
+                items,
+                ..
+            } if items.len() == 2
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::JudgeMerge,
+                ..
+            }
+        )));
+        assert!(
+            !dir.path().join("swarm").join("judge").exists(),
+            "judge scratch must go after merge"
+        );
+        assert!(
+            !dir.path().join("swarm").join("implement").exists(),
+            "implement scratch must already be gone"
+        );
+    }
+
+    fn worker_session(id: &str, ok: bool) -> crate::domain::SessionRecord {
+        crate::domain::SessionRecord {
+            phase: "P1".into(),
+            act: Some(crate::domain::Act::Build),
+            iter: Some(1),
+            role: Some("worker".into()),
+            agent: "fake".into(),
+            model: None,
+            session_id: Some("s".into()),
+            tokens: None,
+            context_size: None,
+            cost_usd: None,
+            is_error: !ok,
+            work_item: Some(id.into()),
+            work_title: Some(format!("{id} slice")),
+            ended_at_unix: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn swarm_pickup_skips_split_and_finished_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        write_items(
+            repo,
+            "implement",
+            &[
+                ("a".into(), "slice a".into()),
+                ("b".into(), "slice b".into()),
+            ],
+        )
+        .unwrap();
+        let stale = repo.join("swarm").join("implement").join("old");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join("NOTES.md"), "leftover").unwrap();
+        let a = repo.join("swarm").join("implement").join("a");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::write(a.join("NOTES.md"), "done").unwrap();
+
+        let sessions = repo.join("sessions.jsonl");
+        crate::sessions::append(&sessions, &worker_session("a", true)).unwrap();
+
+        let (tx, h) = drain();
+        let conn = fake(Some(1), vec![]);
+        let mut req = request_swarm(
+            repo.to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        req.fresh_thread = false;
+        req.sessions_path = Some(sessions);
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+
+        assert!(v.converged);
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, LoopEvent::SplitStarted { .. })),
+            "pickup must not re-split: {events:?}"
+        );
+        let ids = conn.worker_ids.lock().unwrap().clone();
+        assert_eq!(
+            ids,
+            vec!["b".to_string()],
+            "only the unfinished worker runs"
+        );
+        assert!(
+            conn.saw_stale.load(Ordering::SeqCst),
+            "pickup must not wipe the kind dir before workers"
+        );
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Merge,
+                ..
+            }
+        )));
+        assert!(
+            !repo.join("swarm").join("implement").exists(),
+            "merge still drops the kind dir"
+        );
+    }
+
+    #[tokio::test]
+    async fn swarm_fresh_split_wipes_stale_scratch() {
+        let dir = tempfile::tempdir().unwrap();
+        let stale = dir.path().join("swarm").join("implement").join("old");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join("NOTES.md"), "leftover").unwrap();
+
+        let (tx, h) = drain();
+        let conn = fake(Some(1), vec![]);
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(v.converged);
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::SplitStarted { .. })));
+        assert!(
+            !conn.saw_stale.load(Ordering::SeqCst),
+            "fresh split must wipe leftover scratch before workers"
+        );
+    }
+
+    #[tokio::test]
+    async fn swarm_pickup_all_finished_goes_to_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        write_items(
+            repo,
+            "implement",
+            &[
+                ("a".into(), "slice a".into()),
+                ("b".into(), "slice b".into()),
+            ],
+        )
+        .unwrap();
+        for id in ["a", "b"] {
+            let p = repo.join("swarm").join("implement").join(id);
+            std::fs::create_dir_all(&p).unwrap();
+            std::fs::write(p.join("NOTES.md"), "done").unwrap();
+        }
+        let sessions = repo.join("sessions.jsonl");
+        crate::sessions::append(&sessions, &worker_session("a", true)).unwrap();
+        crate::sessions::append(&sessions, &worker_session("b", true)).unwrap();
+
+        let (tx, h) = drain();
+        let conn = fake(Some(1), vec![]);
+        let mut req = request_swarm(
+            repo.to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        req.fresh_thread = false;
+        req.sessions_path = Some(sessions);
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(v.converged);
+        assert!(conn.worker_ids.lock().unwrap().is_empty());
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::WorkersStarted { .. })));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Merge,
+                ..
+            }
+        )));
     }
 }

@@ -84,6 +84,95 @@ pub fn judge(spec: &str) -> String {
     .to_string()
 }
 
+/// Implement split turn: write `items.json` only.
+pub fn split(spec: &str, items_abs: &Path, max_workers: u32) -> String {
+    fill(
+        include_str!("../../prompts/split.md"),
+        &[
+            ("spec", spec.trim()),
+            ("items", &items_abs.display().to_string()),
+            ("max", &max_workers.to_string()),
+        ],
+    )
+    .trim()
+    .to_string()
+}
+
+/// Implement worker: write one scratch only.
+pub fn worker(spec: &str, id: &str, title: &str, scratch_abs: &Path) -> String {
+    fill(
+        include_str!("../../prompts/worker.md"),
+        &[
+            ("spec", spec.trim()),
+            ("id", id),
+            ("title", title),
+            ("scratch", &scratch_abs.display().to_string()),
+        ],
+    )
+    .trim()
+    .to_string()
+}
+
+/// Implement merge: apply scratches to the product tree.
+pub fn merge(spec: &str, feedback_abs: &Path, guides: &[Guide], scratches: &str) -> String {
+    let guides_block = guide::render(guides);
+    let guides_block = if guides_block.is_empty() {
+        String::new()
+    } else {
+        format!("{guides_block}\n")
+    };
+    fill(
+        include_str!("../../prompts/merge.md"),
+        &[
+            ("guides", &guides_block),
+            ("spec", spec.trim()),
+            ("scratches", scratches),
+            ("feedback", &feedback_abs.display().to_string()),
+        ],
+    )
+    .trim_end()
+    .to_string()
+}
+
+/// Judge split: write aspect `items.json` only.
+pub fn judge_split(spec: &str, items_abs: &Path, max_workers: u32) -> String {
+    fill(
+        include_str!("../../prompts/judge-split.md"),
+        &[
+            ("spec", spec.trim()),
+            ("items", &items_abs.display().to_string()),
+            ("max", &max_workers.to_string()),
+        ],
+    )
+    .trim()
+    .to_string()
+}
+
+/// Judge worker: write aspect findings under scratch.
+pub fn judge_worker(spec: &str, id: &str, title: &str, scratch_abs: &Path) -> String {
+    fill(
+        include_str!("../../prompts/judge-worker.md"),
+        &[
+            ("spec", spec.trim()),
+            ("id", id),
+            ("title", title),
+            ("scratch", &scratch_abs.display().to_string()),
+        ],
+    )
+    .trim()
+    .to_string()
+}
+
+/// Judge merge: one JudgeReport from aspect scratches.
+pub fn judge_merge(spec: &str, scratches: &str) -> String {
+    fill(
+        include_str!("../../prompts/judge-merge.md"),
+        &[("spec", spec.trim()), ("scratches", scratches)],
+    )
+    .trim()
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::Guide;
@@ -164,5 +253,48 @@ mod tests {
         let p = seal("P3", "/hww");
         assert!(p.contains("Skills"));
         assert!(p.contains("**seal**"));
+    }
+
+    #[test]
+    fn split_names_items_path_and_cap() {
+        let p = split("SPECTEXT", Path::new("/tmp/items.json"), 8);
+        assert!(p.contains("SPECTEXT"));
+        assert!(p.contains("/tmp/items.json"));
+        assert!(p.contains("8"));
+        assert!(p.contains("SWARM-SPLIT-IMPLEMENT"));
+        assert!(p.contains("Do NOT edit product source"));
+    }
+
+    #[test]
+    fn worker_forbids_product_tree_and_nested_swarm() {
+        let p = worker("SPECTEXT", "a", "slice a", Path::new("/tmp/scratch"));
+        assert!(p.contains("SWARM-WORKER-IMPLEMENT"));
+        assert!(p.contains("/tmp/scratch"));
+        assert!(p.contains("Nested swarm is forbidden"));
+        assert!(p.contains("Do NOT edit the product tree"));
+    }
+
+    #[test]
+    fn merge_is_the_product_tree_writer() {
+        let p = merge("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &[], "- /tmp/a\n");
+        assert!(p.contains("SWARM-MERGE-IMPLEMENT"));
+        assert!(p.contains("only writer of product source"));
+    }
+
+    #[test]
+    fn judge_split_is_read_only() {
+        let p = judge_split("SPECTEXT", Path::new("/tmp/j.json"), 4);
+        assert!(p.contains("SWARM-SPLIT-JUDGE"));
+        assert!(p.contains("READ-ONLY"));
+    }
+
+    #[test]
+    fn judge_worker_and_merge_ask_for_findings() {
+        let w = judge_worker("SPECTEXT", "corr", "correctness", Path::new("/tmp/j"));
+        assert!(w.contains("SWARM-WORKER-JUDGE"));
+        assert!(w.contains("findings.json"));
+        let m = judge_merge("SPECTEXT", "- /tmp/j\n");
+        assert!(m.contains("SWARM-MERGE-JUDGE"));
+        assert!(m.contains("```json"));
     }
 }

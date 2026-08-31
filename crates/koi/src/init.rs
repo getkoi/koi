@@ -20,7 +20,7 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use yokai::config::{
     self, project_home_of, sandbox_config_path, PermissionChoice, RoleOverride, RolesFileConfig,
-    SandboxBackend,
+    SandboxBackend, DEFAULT_MAX_WORKERS,
 };
 use yokai::sensors::SENSORS_DIR_NAME;
 
@@ -59,6 +59,10 @@ pub(crate) struct Resolved {
     pub(crate) role_overrides_enabled: bool,
     /// Per-role agent/model/effort overrides; only written when enabled and non-empty.
     pub(crate) roles: RolesFileConfig,
+    /// Inside-phase fan-out (ADR-0045). Off when omitted from the file.
+    pub(crate) swarm_enabled: bool,
+    /// Item cap and concurrency when swarm is on. Default 8.
+    pub(crate) swarm_max_workers: u32,
     /// Agents to bake into the Dockerfile scaffold (union; setup only). Empty ⇒ use [`Self::agent`].
     pub(crate) scaffold_agents: Vec<String>,
 }
@@ -164,6 +168,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
     let build = proj.build.unwrap_or_default();
     let roles = proj.roles.unwrap_or_default();
     let role_overrides_enabled = roles_any_set(&roles);
+    let swarm = proj.swarm.unwrap_or_default();
     let defaults = Resolved {
         agent: opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
         model: opts.model.or(proj.model),
@@ -183,6 +188,8 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         sandbox_image: String::new(),
         role_overrides_enabled,
         roles,
+        swarm_enabled: swarm.enabled.unwrap_or(false),
+        swarm_max_workers: swarm.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
         scaffold_agents: Vec::new(),
     };
 
@@ -270,6 +277,7 @@ fn render_config_yml(r: &Resolved) -> String {
     } else {
         String::new()
     };
+    let swarm = render_swarm_yml(r);
     let iters = match r.max_iters {
         Some(n) => format!(
             "  max_iters: {n}        # coder iterations to turn the gate green before halting"
@@ -300,6 +308,7 @@ build:
 #   guides:                 # extra feedforward files the coder reads first
 #     - docs/style.md
 recovery: {recovery}          # repair + diagnose → fix → re-enter; false = halt immediately
+{swarm}
 ",
         agent = r.agent,
         model = model,
@@ -311,7 +320,20 @@ recovery: {recovery}          # repair + diagnose → fix → re-enter; false = 
         iters = iters,
         judge = r.build_judge,
         recovery = r.recovery,
+        swarm = swarm,
     )
+}
+
+fn render_swarm_yml(r: &Resolved) -> String {
+    if r.swarm_enabled {
+        let n = r.swarm_max_workers.max(1);
+        format!("swarm:\n  enabled: true\n  max_workers: {n}         # item cap and concurrency\n")
+    } else {
+        "# swarm:                    # omit = off (ADR-0045)\n\
+         #   enabled: true\n\
+         #   max_workers: 8          # item cap and concurrency\n"
+            .into()
+    }
 }
 
 fn role_override_is_set(o: &RoleOverride) -> bool {
@@ -472,6 +494,8 @@ mod tests {
             sandbox_image: "node:22".into(),
             role_overrides_enabled: false,
             roles: RolesFileConfig::default(),
+            swarm_enabled: false,
+            swarm_max_workers: DEFAULT_MAX_WORKERS,
             scaffold_agents: Vec::new(),
         };
         let yml = render_config_yml(&r);
@@ -508,6 +532,10 @@ mod tests {
             "unlimited Budget omits max_iters: {cfg}"
         );
         assert!(cfg.contains("recovery: true"), "{cfg}");
+        assert!(
+            !cfg.lines().any(|l| l.trim_start().starts_with("swarm:")),
+            "swarm omitted (off) by default: {cfg}"
+        );
         assert!(!run_dir.join("tengu.yml").exists());
         // the stub is written, but no skeleton (no BACKLOG).
         let ctx = std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap();
@@ -592,6 +620,61 @@ mod tests {
             "enabled: true\nbackend: apple\nimage: hand-picked\n"
         );
         assert!(!repo.join(".koi/Dockerfile.sandbox").exists());
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    fn resolved_for_render() -> Resolved {
+        Resolved {
+            agent: "claude".into(),
+            model: None,
+            effort: None,
+            session_options: Default::default(),
+            permission: PermissionChoice::ApproveAll,
+            max_iters: None,
+            build_judge: true,
+            recovery: true,
+            sandbox_enabled: false,
+            sandbox_backend: SandboxBackend::default(),
+            sandbox_image: String::new(),
+            role_overrides_enabled: false,
+            roles: RolesFileConfig::default(),
+            swarm_enabled: false,
+            swarm_max_workers: DEFAULT_MAX_WORKERS,
+            scaffold_agents: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn render_config_writes_swarm_when_enabled() {
+        let mut r = resolved_for_render();
+        r.swarm_enabled = true;
+        r.swarm_max_workers = 4;
+        let yml = render_config_yml(&r);
+        assert!(yml.contains("swarm:"), "{yml}");
+        assert!(yml.contains("  enabled: true"), "{yml}");
+        assert!(yml.contains("  max_workers: 4"), "{yml}");
+        assert!(!yml.contains("# swarm:"), "{yml}");
+    }
+
+    #[tokio::test]
+    async fn reconfigure_keeps_existing_swarm() {
+        let (repo, run_dir) = run_layout("reconf-swarm");
+        std::fs::create_dir_all(&run_dir).unwrap();
+        std::fs::write(run_dir.join("BACKLOG.md"), "# live\n").unwrap();
+        std::fs::write(
+            run_dir.join("config.yml"),
+            "agent: claude\nswarm:\n  enabled: true\n  max_workers: 3\n",
+        )
+        .unwrap();
+
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        super::run(o).await.unwrap();
+
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        assert!(cfg.contains("enabled: true"), "{cfg}");
+        assert!(cfg.contains("max_workers: 3"), "{cfg}");
 
         let _ = std::fs::remove_dir_all(&repo);
     }

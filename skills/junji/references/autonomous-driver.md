@@ -96,6 +96,21 @@ Yokai runs over the shared tori Connector. The driver wires the phase
 plan in as its spec and the verification bar in as its authoritative sensors. See
 [`crates/yokai/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md).
 
+## Swarm (optional yokai knob)
+
+When `.koi/run/config.yml` has `swarm.enabled: true`, yokai may fan out **inside one Build act**: a split
+turn writes work items, concurrent worker turns write isolated scratches under `.koi/run/swarm/`, and a
+merge turn is the only product-tree writer. One work item skips the fan-out and uses today's single coder
+(or single judge). Cap `max_workers` (default 8) is both item count and concurrency; over the cap, bad JSON,
+or any worker error is a Build miss. Later iterations stay a single coder. This is not a junji verb.
+**next** in an interactive window stays one serial phase. `koi init` asks whether to turn swarm on.
+
+```yaml
+swarm:
+  enabled: true
+  max_workers: 8
+```
+
 ## Recovery (default on)
 
 When a phase would Halt, yokai can keep the run moving: one **repair** turn if the miss is green-gate

@@ -106,6 +106,8 @@ enum StepId {
     BuildIters,
     BuildJudge,
     Recovery,
+    Swarm,
+    SwarmWorkers,
     RoleOverrides,
     RoleAgent(RoleSlot),
     RoleModel(RoleSlot),
@@ -126,6 +128,8 @@ impl StepId {
             Self::BuildIters => "Build iters",
             Self::BuildJudge => "Build judge",
             Self::Recovery => "Recovery",
+            Self::Swarm => "Swarm",
+            Self::SwarmWorkers => "Swarm workers",
             Self::RoleOverrides => "Role overrides",
             Self::RoleAgent(RoleSlot::Plan) => "Plan agent",
             Self::RoleAgent(RoleSlot::Coder) => "Coder agent",
@@ -296,8 +300,12 @@ impl Wizard {
                     StepId::BuildIters,
                     StepId::BuildJudge,
                     StepId::Recovery,
-                    StepId::RoleOverrides,
+                    StepId::Swarm,
                 ];
+                if self.draft.swarm_enabled {
+                    s.push(StepId::SwarmWorkers);
+                }
+                s.push(StepId::RoleOverrides);
                 if self.draft.role_overrides_enabled {
                     for slot in RoleSlot::all() {
                         s.push(StepId::RoleAgent(slot));
@@ -683,6 +691,43 @@ impl Wizard {
                     detail: Some("halt immediately on a contract or Build miss".into()),
                 },
             ],
+            StepId::Swarm => vec![
+                OptionRow {
+                    label: "No".into(),
+                    detail: Some("single coder (and judge) each Build pass (default)".into()),
+                },
+                OptionRow {
+                    label: "Yes".into(),
+                    detail: Some(
+                        "split → parallel workers → merge inside the first Build pass".into(),
+                    ),
+                },
+            ],
+            StepId::SwarmWorkers => {
+                let mut rows = Vec::new();
+                for n in [2u32, 4, 8] {
+                    rows.push(OptionRow {
+                        label: n.to_string(),
+                        detail: Some(if n == yokai::config::DEFAULT_MAX_WORKERS {
+                            "item cap and concurrency (default)".into()
+                        } else {
+                            "item cap and concurrency".into()
+                        }),
+                    });
+                }
+                let n = self.draft.swarm_max_workers;
+                if ![2, 4, 8].contains(&n) {
+                    rows.push(OptionRow {
+                        label: n.to_string(),
+                        detail: Some("current".into()),
+                    });
+                }
+                rows.push(OptionRow {
+                    label: TYPE_YOUR_OWN.into(),
+                    detail: Some("positive integer; over-cap is a Build miss".into()),
+                });
+                rows
+            }
             StepId::RoleOverrides => vec![
                 OptionRow {
                     label: "No".into(),
@@ -885,6 +930,19 @@ impl Wizard {
                     1
                 }
             }
+            StepId::Swarm => {
+                if self.draft.swarm_enabled {
+                    1
+                } else {
+                    0
+                }
+            }
+            StepId::SwarmWorkers => {
+                let opts = self.options_for(StepId::SwarmWorkers);
+                opts.iter()
+                    .position(|r| r.label == self.draft.swarm_max_workers.to_string())
+                    .unwrap_or(0)
+            }
             StepId::RoleOverrides => {
                 if self.draft.role_overrides_enabled {
                     1
@@ -996,6 +1054,14 @@ impl Wizard {
             StepId::Recovery => (
                 "Recovery — when a phase would halt, diagnose, fix the run, and continue?",
                 "repair + saves; sensors + git still declare done. No halts immediately.",
+            ),
+            StepId::Swarm => (
+                "Swarm — fan out the first Build pass into parallel worker turns?",
+                "off by default; workers write scratches, merge writes the product tree",
+            ),
+            StepId::SwarmWorkers => (
+                "Swarm — how many work items / concurrent workers?",
+                "cap is both the item list and concurrency; over the cap is a Build miss",
             ),
             StepId::RoleOverrides => (
                 "Advanced: per-role agent / model / effort overrides?",
@@ -1153,6 +1219,22 @@ impl Wizard {
             StepId::Recovery => {
                 self.draft.recovery = row.label == "Yes";
             }
+            StepId::Swarm => {
+                let enabled = row.label == "Yes";
+                let prev = self.draft.swarm_enabled;
+                self.draft.swarm_enabled = enabled;
+                if enabled && self.draft.swarm_max_workers == 0 {
+                    self.draft.swarm_max_workers = yokai::config::DEFAULT_MAX_WORKERS;
+                }
+                if enabled != prev {
+                    self.rebuild_steps(Some(StepId::Swarm));
+                }
+            }
+            StepId::SwarmWorkers => {
+                if let Ok(n) = row.label.parse::<u32>() {
+                    self.draft.swarm_max_workers = n.max(1);
+                }
+            }
             StepId::RoleOverrides => {
                 let enabled = row.label == "Yes";
                 let prev = self.draft.role_overrides_enabled;
@@ -1261,6 +1343,16 @@ impl Wizard {
             StepId::BuildIters => match raw.parse::<u32>() {
                 Ok(n) if n >= 1 => {
                     self.draft.max_iters = Some(n);
+                    self.status = None;
+                }
+                _ => {
+                    self.status = Some("enter a positive integer".into());
+                    return false;
+                }
+            },
+            StepId::SwarmWorkers => match raw.parse::<u32>() {
+                Ok(n) if n >= 1 => {
+                    self.draft.swarm_max_workers = n;
                     self.status = None;
                 }
                 _ => {
@@ -1720,7 +1812,9 @@ impl Wizard {
                 StepId::RoleModel(_) | StepId::RoleEffort(_) => {
                     "type a value · blank = Inherit · Enter keep · Esc cancel"
                 }
-                StepId::BuildIters => "type a positive integer · Enter keep · Esc cancel",
+                StepId::BuildIters | StepId::SwarmWorkers => {
+                    "type a positive integer · Enter keep · Esc cancel"
+                }
                 StepId::Image => "type an OCI image tag · Enter keep · Esc cancel",
                 _ => "type a value · Enter keep · Esc cancel",
             };
@@ -1743,6 +1837,7 @@ impl Wizard {
                     }
                 }
                 StepId::BuildIters => "1",
+                StepId::SwarmWorkers => "8",
                 _ => "",
             };
             let input_line = if buffer.is_empty() {
@@ -1905,6 +2000,12 @@ impl Wizard {
                     "recovery",
                     if r.recovery { "on" } else { "off" },
                 ));
+                let swarm = if r.swarm_enabled {
+                    format!("on, max_workers={}", r.swarm_max_workers)
+                } else {
+                    "off".into()
+                };
+                lines.push(review_line("swarm", &swarm));
                 if r.role_overrides_enabled && roles_any_set(&r.roles) {
                     lines.push(review_line("roles", &format_roles_summary(&r.roles)));
                 } else {

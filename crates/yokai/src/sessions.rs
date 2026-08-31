@@ -39,6 +39,19 @@ pub fn read(sessions_path: &Path) -> Vec<SessionRecord> {
         .collect()
 }
 
+/// Work-item ids that already have a successful session for `role` (`worker` /
+/// `judge-worker`). Used to skip finished workers on swarm pickup (ADR-0045).
+pub fn successful_work_items(
+    sessions_path: &Path,
+    role: &str,
+) -> std::collections::HashSet<String> {
+    read(sessions_path)
+        .into_iter()
+        .filter(|r| !r.is_error && r.role.as_deref() == Some(role))
+        .filter_map(|r| r.work_item)
+        .collect()
+}
+
 /// Turn a finished turn into a recorded session: build the `SessionRecord`, append
 /// it to the log, and emit it on the supervisor's stream so the live TUI sees it
 /// too. The single place a turn becomes a session (ADR-0009) — called once per
@@ -54,6 +67,8 @@ pub fn record(
     iter: Option<u32>,
     role: Option<&str>,
     summary: &TurnSummary,
+    work_item: Option<&str>,
+    work_title: Option<&str>,
 ) {
     let rec = SessionRecord {
         phase: phase.to_string(),
@@ -67,6 +82,8 @@ pub fn record(
         context_size: summary.context_size,
         cost_usd: summary.cost_usd,
         is_error: summary.is_error,
+        work_item: work_item.map(str::to_string),
+        work_title: work_title.map(str::to_string),
         ended_at_unix: now_unix(),
     };
     if let Err(e) = append(sessions_path, &rec) {
@@ -96,6 +113,8 @@ mod tests {
             context_size: Some(200_000),
             cost_usd: Some(0.01),
             is_error: false,
+            work_item: None,
+            work_title: None,
             ended_at_unix: 1,
         }
     }
@@ -135,7 +154,36 @@ mod tests {
     }
 
     #[test]
+    fn worker_turn_label_includes_work_item_id() {
+        let mut r = rec("P1", Some(Act::Build), Some(1), Some("worker"));
+        r.work_item = Some("auth-routes".into());
+        r.work_title = Some("add auth".into());
+        assert_eq!(r.turn_label(), "Build · iter 1 · worker · auth-routes");
+    }
+
+    #[test]
     fn missing_log_is_empty() {
         assert!(read(Path::new("/no/such/sessions.jsonl")).is_empty());
+    }
+
+    #[test]
+    fn successful_work_items_skips_errors_and_other_roles() {
+        let dir = std::env::temp_dir().join(format!("junji-sessions-success-{}", now_unix()));
+        let path = dir.join("sessions.jsonl");
+        let mut ok = rec("P1", Some(Act::Build), Some(1), Some("worker"));
+        ok.work_item = Some("a".into());
+        let mut err = rec("P1", Some(Act::Build), Some(1), Some("worker"));
+        err.work_item = Some("b".into());
+        err.is_error = true;
+        let mut judge = rec("P1", Some(Act::Build), Some(1), Some("judge-worker"));
+        judge.work_item = Some("corr".into());
+        append(&path, &ok).unwrap();
+        append(&path, &err).unwrap();
+        append(&path, &judge).unwrap();
+        let got = successful_work_items(&path, "worker");
+        assert!(got.contains("a"));
+        assert!(!got.contains("b"));
+        assert!(!got.contains("corr"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

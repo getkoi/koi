@@ -115,6 +115,14 @@ pub(crate) fn iteration_section(
     s
 }
 
+/// Record a swarm fan-out miss so the next Build (or Diagnose) can see why.
+pub(crate) fn append_swarm_miss(path: &Path, reason: &str) -> Result<()> {
+    use std::io::Write as _;
+    let mut f = std::fs::OpenOptions::new().append(true).open(path)?;
+    writeln!(f, "\n## Swarm miss\n\n{reason}\n")?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::judge::{Finding, JudgeReport, Severity};

@@ -4,6 +4,10 @@ Status: accepted — builds on [0008](0008-attributed-tui-stream-and-effects.md)
 [0004](0004-autonomous-by-default.md) (the read-only cockpit); adds the glossary term **Session** to
 [`CONTEXT.md`](../../CONTEXT.md). Amended by [0041](0041-tui-resume-after-abort.md): never resume
 **completed** turns; an interrupted mid-turn may reattach via `session/resume` / `session/load`.
+Amended by [0045](0045-swarm-inside-build.md): each swarm worker turn is an extra `SessionRecord`
+under the phase (`role` split / worker / merge / judge-split / judge-worker / judge-merge).
+Amended by [0046](0046-swarm-cockpit-roster.md): worker records persist `work_item` / `work_title`;
+the live Sessions view shows one in-flight row per work item during fan-out.
 
 ## Decision
 

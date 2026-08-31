@@ -2,7 +2,10 @@
 
 Status: accepted — extends the attributed cockpit in
 [0008](0008-attributed-tui-stream-and-effects.md); glossary term **Phase rail** in
-[`CONTEXT.md`](../../CONTEXT.md).
+[`CONTEXT.md`](../../CONTEXT.md). Amended by [0045](0045-swarm-inside-build.md): when swarm is on,
+the first Build pass adds split / workers / merge (and judge-split / judge-workers / judge-merge);
+later iterations still replay coder / sensors / judge in place. Amended by [0046](0046-swarm-cockpit-roster.md):
+while workers are Current the station label is `workers {running}/{total}` (same for judge-workers).
 
 ## Decision
 

@@ -1,6 +1,8 @@
 # 0022 — Repair restores a clean tree; gate side-effects are not contract dirt
 
 Status: accepted — extends [0010](0010-recovery-last-look-before-halt.md) and [0017](0017-amabie-recovery-harness.md).
+Amended by [0045](0045-swarm-inside-build.md): paths under `swarm/` in the working folder are
+driver scratch (worker output), not contract dirt.
 
 ## Decision
 

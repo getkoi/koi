@@ -67,13 +67,36 @@ pub enum SupervisorEvent {
         blocking: usize,
         nits: usize,
     },
+    /// Swarm split turn is about to start (ADR-0045).
+    SplitStarted {
+        kind: crate::build::SwarmKind,
+    },
+    /// Concurrent worker turns are in flight.
+    WorkersStarted {
+        kind: crate::build::SwarmKind,
+        items: Vec<crate::build::WorkItem>,
+    },
+    /// Fan-out finished (ok or fail). Remaining running workers were aborted.
+    WorkersEnded {
+        kind: crate::build::SwarmKind,
+    },
+    /// Swarm merge turn is about to start.
+    MergeStarted {
+        kind: crate::build::SwarmKind,
+    },
+    /// Single coder turn after a one-item split skip (ADR-0045).
+    CoderStarted,
     /// Post-Seal contract gate check is underway (reuse or live sensors).
     GateStarted,
     /// A turn finished and was recorded as a session — Plan / Seal, or a
     /// Build coder/judge turn. Carries the durable `SessionRecord` (already appended to
     /// `sessions.jsonl`) so the TUI's sessions view shows every turn live (ADR-0009).
     SessionRecorded(SessionRecord),
-    Progress(ProgressEvent),
+    /// Connector progress. `worker` is set during fan-out (ADR-0046).
+    Progress {
+        worker: Option<String>,
+        event: ProgressEvent,
+    },
     PhaseVerified {
         id: String,
         gate_passed: bool,
@@ -481,6 +504,8 @@ impl Supervisor {
             None,
             Some("repair"),
             &summary,
+            None,
+            None,
         );
         if summary.is_error {
             return Ok(StepResult::Interrupted(format!(
@@ -578,6 +603,8 @@ impl Supervisor {
                 None,
                 Some("diagnose"),
                 &summary,
+                None,
+                None,
             );
             if summary.is_error {
                 return Ok(StepResult::Interrupted(format!(
@@ -706,6 +733,8 @@ impl Supervisor {
             None,
             Some("fix"),
             &summary,
+            None,
+            None,
         );
         if summary.is_error {
             return Ok(StepResult::Interrupted(format!(
@@ -899,7 +928,12 @@ impl Supervisor {
             let tx = tx.clone();
             tokio::spawn(async move {
                 while let Some(ev) = prx.recv().await {
-                    let _ = tx.send(SupervisorEvent::Progress(ev)).await;
+                    let _ = tx
+                        .send(SupervisorEvent::Progress {
+                            worker: None,
+                            event: ev,
+                        })
+                        .await;
                 }
             })
         };
@@ -1298,7 +1332,8 @@ fn contract_dirty(before: &[String], after: &[String]) -> Vec<String> {
 
 /// Is `path` (repo-relative, forward-slashed, as `git status` reports it) a
 /// driver-owned bookkeeping file — a `.jsonl` audit log, the `RECOVERY.md` index,
-/// the live-session handle, or a save under `saves/` — inside the working folder?
+/// the live-session handle, a save under `saves/`, or swarm scratch under `swarm/`
+/// — inside the working folder?
 /// Those are the supervisor's own appends, written during a turn or its recovery
 /// and never the agent's to commit, so they must not count as a dirty tree.
 fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
@@ -1312,6 +1347,10 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
         Some(name) => {
             if let Some(rest) = name.strip_prefix("saves/") {
                 return !rest.is_empty() && !rest.contains('/');
+            }
+            // Worker scratches (ADR-0045) — entire `swarm/` tree is driver scratch.
+            if name == "swarm" || name.starts_with("swarm/") {
+                return true;
             }
             !name.contains('/')
                 && (name.ends_with(".jsonl")
@@ -1356,6 +1395,7 @@ mod tests {
             run_once: false,
             permission: PermissionMode::default(),
             build: default_build(),
+            swarm: crate::config::SwarmConfig::default(),
             recovery: true,
             roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,
@@ -1496,6 +1536,8 @@ mod tests {
         assert!(is_driver_audit_log(".koi/RECOVERY.md", wf));
         assert!(is_driver_audit_log(".koi/live-session.json", wf));
         assert!(is_driver_audit_log(".koi/saves/0001.md", wf));
+        assert!(is_driver_audit_log(".koi/swarm/implement/1/foo", wf));
+        assert!(is_driver_audit_log(".koi/swarm/judge/items.json", wf));
         // Still dirty: a non-audit working file, a nested file, a source file, bare
         // root files, a nested save, and the case where the working folder can't be resolved.
         assert!(!is_driver_audit_log(".koi/BACKLOG.md", wf));
@@ -1598,6 +1640,10 @@ mod tests {
                 ..TurnSummary::default()
             })
         }
+
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            Box::new(Self::noop())
+        }
     }
 
     /// Bounded event channel with a background drain so tests never block on send.
@@ -1662,6 +1708,7 @@ mod tests {
             run_once: false,
             permission: PermissionMode::default(),
             build: default_build(),
+            swarm: crate::config::SwarmConfig::default(),
             recovery: true,
             roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,

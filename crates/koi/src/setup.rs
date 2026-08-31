@@ -150,6 +150,8 @@ pub async fn run(opts: SetupOptions) -> Result<()> {
         sandbox_image: opts.image.or(sandbox_file.image).unwrap_or_default(),
         role_overrides_enabled: false,
         roles: Default::default(),
+        swarm_enabled: false,
+        swarm_max_workers: yokai::config::DEFAULT_MAX_WORKERS,
         scaffold_agents,
     };
 
@@ -551,6 +553,8 @@ mod tests {
             sandbox_image: image.into(),
             role_overrides_enabled: false,
             roles: Default::default(),
+            swarm_enabled: false,
+            swarm_max_workers: yokai::config::DEFAULT_MAX_WORKERS,
             scaffold_agents: vec![agent.into()],
         }
     }

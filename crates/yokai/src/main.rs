@@ -221,6 +221,19 @@ fn print_event(ev: SupervisorEvent) {
         SupervisorEvent::JudgeReviewed { blocking, nits } => {
             println!("  ⚖ judge: {blocking} blocking, {nits} nit(s)")
         }
+        SupervisorEvent::SplitStarted { kind } => {
+            println!("  ▦ split ({})", kind.dir_name())
+        }
+        SupervisorEvent::WorkersStarted { kind, items } => {
+            println!("  ▦ {} workers ({})", items.len(), kind.dir_name())
+        }
+        SupervisorEvent::WorkersEnded { kind } => {
+            println!("  ▦ workers ended ({})", kind.dir_name())
+        }
+        SupervisorEvent::MergeStarted { kind } => {
+            println!("  ▦ merge ({})", kind.dir_name())
+        }
+        SupervisorEvent::CoderStarted => println!("  ▦ coder (single item)"),
         SupervisorEvent::GateStarted => println!("  ▣ gate"),
         SupervisorEvent::SessionRecorded(r) => {
             let label = r.turn_label();
@@ -236,17 +249,9 @@ fn print_event(ev: SupervisorEvent) {
                 .unwrap_or_else(|| "—".into());
             println!("  ◆ session {what} · {model} · {toks}");
         }
-        SupervisorEvent::Progress(p) => match p {
-            ProgressEvent::AgentText(t) => print!("{t}"),
-            ProgressEvent::Thought(t) => print!("{t}"),
-            ProgressEvent::ToolCall { name, .. } => println!("  ⚙ {name}"),
-            ProgressEvent::FileEdit { path } => println!("  ✎ {path}"),
-            ProgressEvent::Model(m) => println!("  ⊙ model: {m}"),
-            ProgressEvent::Usage { used, size } => println!("  ▒ context {used}/{size} tok"),
-            ProgressEvent::ContextWindow { size } => println!("  ▒ context window {size} tok"),
-            ProgressEvent::Notice(n) => println!("  … {n}"),
-            ProgressEvent::Raw(r) => println!("  ? {r}"),
-        },
+        SupervisorEvent::Progress { worker, event } => {
+            print!("{}", format_progress(worker.as_deref(), &event));
+        }
         SupervisorEvent::PhaseVerified {
             id,
             gate_passed,
@@ -263,5 +268,51 @@ fn print_event(ev: SupervisorEvent) {
         SupervisorEvent::Halted(r) => eprintln!("⚠ {r}"),
         SupervisorEvent::Stopped(r) => eprintln!("⚠ stopped — {r}"),
         SupervisorEvent::Completed => println!("✓ all phases done"),
+    }
+}
+
+/// Headless progress line. Worker fan-out prefixes `[id]` (ADR-0046).
+fn format_progress(worker: Option<&str>, p: &ProgressEvent) -> String {
+    let pfx = worker.map(|id| format!("[{id}] ")).unwrap_or_default();
+    match p {
+        ProgressEvent::AgentText(t) => format!("{pfx}{t}"),
+        ProgressEvent::Thought(t) => format!("{pfx}{t}"),
+        ProgressEvent::ToolCall { name, .. } => format!("{pfx}  ⚙ {name}\n"),
+        ProgressEvent::FileEdit { path } => format!("{pfx}  ✎ {path}\n"),
+        ProgressEvent::Model(m) => format!("{pfx}  ⊙ model: {m}\n"),
+        ProgressEvent::Usage { used, size } => format!("{pfx}  ▒ context {used}/{size} tok\n"),
+        ProgressEvent::ContextWindow { size } => format!("{pfx}  ▒ context window {size} tok\n"),
+        ProgressEvent::Notice(n) => format!("{pfx}  … {n}\n"),
+        ProgressEvent::Raw(r) => format!("{pfx}  ? {r}\n"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_progress_prefixes_worker_id() {
+        let line = format_progress(
+            Some("auth-routes"),
+            &ProgressEvent::ToolCall {
+                name: "Read".into(),
+                detail: String::new(),
+            },
+        );
+        assert!(line.starts_with("[auth-routes]"), "{line}");
+        assert!(line.contains("Read"), "{line}");
+    }
+
+    #[test]
+    fn format_progress_untagged_has_no_bracket_prefix() {
+        let line = format_progress(
+            None,
+            &ProgressEvent::ToolCall {
+                name: "Read".into(),
+                detail: String::new(),
+            },
+        );
+        assert!(!line.starts_with('['), "{line}");
     }
 }
