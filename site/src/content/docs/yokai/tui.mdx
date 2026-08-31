@@ -21,7 +21,7 @@ cannot load fonts.
 | Left | phase list + recent runs from ledger (outcome · cost) |
 | Gauge strip | live context-window occupancy (green → amber → red) |
 | Body | current **view** (below) |
-| Right (Cockpit) | **agent stream**: prose, tools, act banners (`Plan` / `Build` / `Seal`, iteration) |
+| Right (Cockpit) | **agent stream**: prose, tools, act banners (`Plan` / `Build` / `Seal`, iteration). During swarm fan-out this pane splits: **swarm roster** (each work item) \| focused worker stream |
 
 **Agent stream** is ephemeral and bounded per phase. Durable per-turn history is
 `sessions.jsonl` and the **Sessions** view.
@@ -39,6 +39,13 @@ Header `Σ` and ledger remain authoritative for cost.
 Under the gauge, a thin strip of stations: `plan → coder → sensors → judge → seal → gate`. With
 `swarm` on, the first Build pass adds `split → workers → merge` (and `judge-split → judge-workers →
 judge-merge`). Later iterations still replay coder / sensors / judge. Recovery mutes the strip.
+While `workers` (or `judge-workers`) is the current station, the label is `workers 3/5` (still
+running / work-item total).
+
+During fan-out the agent pane morphs: a **swarm roster** lists each work item (id, title, status,
+last event) beside one **focused** stream. Click a roster row to pin; otherwise the stream follows
+the worker that last emitted. The context gauge tracks the focused worker. Split, merge, and a
+one-item skip stay the normal single stream. This is Cockpit chrome, not a fourth `w` view.
 
 ## Views (`w` / View chip)
 
@@ -47,7 +54,7 @@ judge-merge`). Later iterations still replay coder / sensors / judge. Recovery m
 | View | Shows |
 |------|-------|
 | **Cockpit** | phases + attributed agent stream (default) |
-| **Sessions** | every session a phase spawned (Plan, each Build coder/worker/merge/judge turn, Seal), with per-session context bar |
+| **Sessions** | every session a phase spawned (Plan, each Build coder/worker/merge/judge turn, Seal), with per-session context bar. Worker rows include the work-item id; during fan-out each in-flight worker has a live row |
 | **Deliverable** | proving commit range for a ledger row: file tree + highlighted patch |
 
 **Deliverable view keys** (when focused): `↑`/`↓` tree or patch scroll, `Tab` toggle tree/patch,

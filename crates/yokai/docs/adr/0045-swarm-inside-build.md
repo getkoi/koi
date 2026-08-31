@@ -21,3 +21,5 @@ non-empty, no `/` or `..`, `[A-Za-z0-9._-]+`.
 
 Implement swarm runs **once** at the start of the Build act; later iterations are a single coder.
 Judge swarm (same flag) runs after authoritative sensors are green on that first pass only.
+Amended by [0046](0046-swarm-cockpit-roster.md): the Cockpit morphs a swarm roster plus focused stream
+during worker turns.

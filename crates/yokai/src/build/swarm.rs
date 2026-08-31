@@ -99,7 +99,7 @@ pub async fn judge_with_report(
         true,
     )
     .await?;
-    record_turn(events, iter, TurnRole::JudgeSplit, &split, spend).await;
+    record_turn(events, iter, TurnRole::JudgeSplit, &split, spend, None).await;
     if split.is_error {
         return Ok((
             Fanout::Miss("judge split turn reported an error".into()),
@@ -119,7 +119,7 @@ pub async fn judge_with_report(
     let _ = events
         .send(LoopEvent::WorkersStarted {
             kind: SwarmKind::Judge,
-            n: items.len(),
+            items: items.clone(),
         })
         .await;
     match run_workers(
@@ -134,8 +134,20 @@ pub async fn judge_with_report(
     .await
     {
         Ok(()) => {}
-        Err(e) => return Ok((Fanout::Miss(format!("{e:#}")), None)),
+        Err(e) => {
+            let _ = events
+                .send(LoopEvent::WorkersEnded {
+                    kind: SwarmKind::Judge,
+                })
+                .await;
+            return Ok((Fanout::Miss(format!("{e:#}")), None));
+        }
     }
+    let _ = events
+        .send(LoopEvent::WorkersEnded {
+            kind: SwarmKind::Judge,
+        })
+        .await;
     if let Some(msg) = spend.halt(swarm) {
         anyhow::bail!("{msg}");
     }
@@ -148,7 +160,7 @@ pub async fn judge_with_report(
     let prompt = prompts::judge_merge(&req.spec, &scratches);
     let (text, summary) =
         run_turn_collecting_text(connector, judge_merge_request(req, prompt), events).await?;
-    record_turn(events, iter, TurnRole::JudgeMerge, &summary, spend).await;
+    record_turn(events, iter, TurnRole::JudgeMerge, &summary, spend, None).await;
     if summary.is_error {
         return Ok((
             Fanout::Miss("judge merge turn reported an error".into()),
@@ -198,7 +210,7 @@ async fn fan_out(
         SwarmKind::Implement => TurnRole::Split,
         SwarmKind::Judge => TurnRole::JudgeSplit,
     };
-    record_turn(events, iter, role, &split, spend).await;
+    record_turn(events, iter, role, &split, spend, None).await;
     if split.is_error {
         return Ok(Fanout::Miss("split turn reported an error".into()));
     }
@@ -215,12 +227,14 @@ async fn fan_out(
     let _ = events
         .send(LoopEvent::WorkersStarted {
             kind,
-            n: items.len(),
+            items: items.clone(),
         })
         .await;
     if let Err(e) = run_workers(req, connector, events, iter, &items, kind, spend).await {
+        let _ = events.send(LoopEvent::WorkersEnded { kind }).await;
         return Ok(Fanout::Miss(format!("{e:#}")));
     }
+    let _ = events.send(LoopEvent::WorkersEnded { kind }).await;
     if let Some(msg) = spend.halt(swarm) {
         anyhow::bail!("{msg}");
     }
@@ -242,7 +256,7 @@ async fn fan_out(
         SwarmKind::Implement => TurnRole::Merge,
         SwarmKind::Judge => TurnRole::JudgeMerge,
     };
-    record_turn(events, iter, role, &merge, spend).await;
+    record_turn(events, iter, role, &merge, spend, None).await;
     if merge.is_error {
         return Ok(Fanout::Miss("merge turn reported an error".into()));
     }
@@ -310,7 +324,7 @@ async fn sequential_turn(
             turn.effort = j.effort.clone().or_else(|| req.effort.clone());
         }
     }
-    run_turn_forwarding(connector, turn, events).await
+    run_turn_forwarding(connector, turn, events, None).await
 }
 
 async fn run_workers(
@@ -332,13 +346,15 @@ async fn run_workers(
             SwarmKind::Judge => TurnRole::JudgeWorker,
         };
         let item_id = item.id.clone();
+        let item_title = item.title.clone();
         set.spawn(async move {
-            let summary = run_turn_forwarding(c.as_ref(), turn, &events).await;
-            (item_id, role, summary)
+            let summary =
+                run_turn_forwarding(c.as_ref(), turn, &events, Some(item_id.clone())).await;
+            (item_id, item_title, role, summary)
         });
     }
     while let Some(joined) = set.join_next().await {
-        let (id, role, summary) = match joined {
+        let (id, title, role, summary) = match joined {
             Ok(t) => t,
             Err(e) => {
                 set.abort_all();
@@ -352,7 +368,7 @@ async fn run_workers(
                 bail!("worker `{id}` failed: {e}");
             }
         };
-        record_turn(events, iter, role, &summary, spend).await;
+        record_turn(events, iter, role, &summary, spend, Some((&id, &title))).await;
         if summary.is_error {
             set.abort_all();
             bail!("worker `{id}` reported an error");
@@ -425,6 +441,7 @@ async fn record_turn(
     role: TurnRole,
     summary: &TurnSummary,
     spend: &mut Spend<'_>,
+    item: Option<(&str, &str)>,
 ) {
     add_cost(spend.cost_usd, summary.cost_usd);
     add_tokens(spend.tokens, summary.tokens);
@@ -433,6 +450,8 @@ async fn record_turn(
             iter,
             role,
             summary: summary.clone(),
+            work_item: item.map(|(id, _)| id.to_string()),
+            work_title: item.map(|(_, title)| title.to_string()),
         })
         .await;
 }

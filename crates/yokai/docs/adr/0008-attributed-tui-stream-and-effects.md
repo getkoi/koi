@@ -4,7 +4,9 @@ Status: accepted — builds on [0004](0004-autonomous-by-default.md) (the read-o
 [0006](0006-tengu-self-correction-harness.md) (Plan → Build → Seal); adds the glossary term **Act** to
 [`CONTEXT.md`](../../CONTEXT.md). Amended: cockpit motion is **splash-only** (Kitsune intro);
 post-splash UI snaps (no dissolves, pulse, theme cross-fade, or gauge ease). See also
-[0034](0034-adaptive-cockpit-and-timeouts.md).
+[0034](0034-adaptive-cockpit-and-timeouts.md). Amended by [0046](0046-swarm-cockpit-roster.md): during
+fan-out the agent pane splits into a swarm roster plus one focused stream; Progress is tagged with
+work-item id.
 
 ## Decision
 

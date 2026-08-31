@@ -25,7 +25,7 @@ mod swarm;
 mod verdict;
 
 pub use guide::Guide;
-pub use items::SwarmKind;
+pub use items::{SwarmKind, WorkItem};
 pub use judge::{Finding, Judge, JudgeReport, Severity};
 pub use prompts::{build_spec, coder, judge as judge_prompt, plan, seal};
 pub use sensor::{Sensor, SensorOutcome};
@@ -113,8 +113,11 @@ pub enum LoopEvent {
         /// `None` when the Budget is unbounded (ADR-0044).
         max: Option<u32>,
     },
-    /// Forwarded from a coder or judge turn.
-    Progress(ProgressEvent),
+    /// Forwarded from a turn. `worker` is the work-item id during fan-out (ADR-0046).
+    Progress {
+        worker: Option<String>,
+        event: ProgressEvent,
+    },
     SensorResult(SensorOutcome),
     /// The judge turn is about to start (authoritative sensors green, judge configured).
     JudgeStarted,
@@ -131,13 +134,19 @@ pub enum LoopEvent {
         iter: u32,
         role: TurnRole,
         summary: TurnSummary,
+        work_item: Option<String>,
+        work_title: Option<String>,
     },
     SplitStarted {
         kind: SwarmKind,
     },
     WorkersStarted {
         kind: SwarmKind,
-        n: usize,
+        items: Vec<WorkItem>,
+    },
+    /// Fan-out finished (ok or fail). Remaining running workers were aborted.
+    WorkersEnded {
+        kind: SwarmKind,
     },
     MergeStarted {
         kind: SwarmKind,
@@ -249,7 +258,7 @@ pub async fn run(
                 resume_session_id: None,
             }
             .bind_live_session(req.live_session_path.as_deref());
-            let coder_summary = run_turn_forwarding(connector, coder, &events).await?;
+            let coder_summary = run_turn_forwarding(connector, coder, &events, None).await?;
             add_cost(&mut cost_usd, coder_summary.cost_usd);
             add_tokens(&mut tokens, coder_summary.tokens);
             let _ = events
@@ -257,6 +266,8 @@ pub async fn run(
                     iter: n,
                     role: TurnRole::Coder,
                     summary: coder_summary,
+                    work_item: None,
+                    work_title: None,
                 })
                 .await;
         }
@@ -311,6 +322,8 @@ pub async fn run(
                                             iter: n,
                                             role: TurnRole::Judge,
                                             summary: judge_summary,
+                                            work_item: None,
+                                            work_title: None,
                                         })
                                         .await;
                                     Some(report)
@@ -339,6 +352,8 @@ pub async fn run(
                                     iter: n,
                                     role: TurnRole::Judge,
                                     summary: judge_summary,
+                                    work_item: None,
+                                    work_title: None,
                                 })
                                 .await;
                             Some(report)
@@ -354,6 +369,8 @@ pub async fn run(
                                 iter: n,
                                 role: TurnRole::Judge,
                                 summary: judge_summary,
+                                work_item: None,
+                                work_title: None,
                             })
                             .await;
                         Some(report)
@@ -411,17 +428,24 @@ fn converged(outcomes: &[SensorOutcome], judge: Option<&JudgeReport>) -> bool {
 }
 
 /// Run a turn, forwarding its progress to `events` as `LoopEvent::Progress`.
+/// `worker` tags the stream during fan-out (ADR-0046); `None` for sequential turns.
 pub(crate) async fn run_turn_forwarding(
     connector: &dyn AgentConnector,
     turn: TurnRequest,
     events: &Sender<LoopEvent>,
+    worker: Option<String>,
 ) -> Result<TurnSummary> {
     let (ptx, mut prx) = progress_channel();
     let fwd = {
         let events = events.clone();
         tokio::spawn(async move {
             while let Some(ev) = prx.recv().await {
-                let _ = events.send(LoopEvent::Progress(ev)).await;
+                let _ = events
+                    .send(LoopEvent::Progress {
+                        worker: worker.clone(),
+                        event: ev,
+                    })
+                    .await;
             }
         })
     };
@@ -445,7 +469,12 @@ pub(crate) async fn run_turn_collecting_text(
                 if let ProgressEvent::AgentText(t) = &ev {
                     text.push_str(t);
                 }
-                let _ = events.send(LoopEvent::Progress(ev)).await;
+                let _ = events
+                    .send(LoopEvent::Progress {
+                        worker: None,
+                        event: ev,
+                    })
+                    .await;
             }
             text
         })
@@ -485,7 +514,12 @@ async fn run_judge(
                 if let ProgressEvent::AgentText(t) = &ev {
                     text.push_str(t);
                 }
-                let _ = events.send(LoopEvent::Progress(ev)).await;
+                let _ = events
+                    .send(LoopEvent::Progress {
+                        worker: None,
+                        event: ev,
+                    })
+                    .await;
             }
             text
         })
@@ -1144,6 +1178,13 @@ mod tests {
                 ..
             }
         )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::WorkersEnded {
+                kind: SwarmKind::Implement,
+                ..
+            }
+        )));
         assert!(read_feedback(dir.path()).contains("Swarm miss"));
     }
 
@@ -1164,11 +1205,26 @@ mod tests {
         assert!(v.converged);
         assert!(events
             .iter()
-            .any(|e| matches!(e, LoopEvent::WorkersStarted { n: 2, .. })));
+            .any(|e| matches!(e, LoopEvent::WorkersStarted { items, .. } if items.len() == 2)));
         assert!(events.iter().any(|e| matches!(
             e,
             LoopEvent::TurnCompleted {
                 role: TurnRole::Merge,
+                ..
+            }
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::WorkersEnded {
+                kind: SwarmKind::Implement,
+                ..
+            }
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Worker,
+                work_item: Some(_),
                 ..
             }
         )));
@@ -1232,9 +1288,9 @@ mod tests {
             e,
             LoopEvent::WorkersStarted {
                 kind: SwarmKind::Judge,
-                n: 2,
+                items,
                 ..
-            }
+            } if items.len() == 2
         )));
         assert!(events.iter().any(|e| matches!(
             e,

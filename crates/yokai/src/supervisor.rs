@@ -74,7 +74,11 @@ pub enum SupervisorEvent {
     /// Concurrent worker turns are in flight.
     WorkersStarted {
         kind: crate::build::SwarmKind,
-        n: usize,
+        items: Vec<crate::build::WorkItem>,
+    },
+    /// Fan-out finished (ok or fail). Remaining running workers were aborted.
+    WorkersEnded {
+        kind: crate::build::SwarmKind,
     },
     /// Swarm merge turn is about to start.
     MergeStarted {
@@ -88,7 +92,11 @@ pub enum SupervisorEvent {
     /// Build coder/judge turn. Carries the durable `SessionRecord` (already appended to
     /// `sessions.jsonl`) so the TUI's sessions view shows every turn live (ADR-0009).
     SessionRecorded(SessionRecord),
-    Progress(ProgressEvent),
+    /// Connector progress. `worker` is set during fan-out (ADR-0046).
+    Progress {
+        worker: Option<String>,
+        event: ProgressEvent,
+    },
     PhaseVerified {
         id: String,
         gate_passed: bool,
@@ -496,6 +504,8 @@ impl Supervisor {
             None,
             Some("repair"),
             &summary,
+            None,
+            None,
         );
         if summary.is_error {
             return Ok(StepResult::Interrupted(format!(
@@ -593,6 +603,8 @@ impl Supervisor {
                 None,
                 Some("diagnose"),
                 &summary,
+                None,
+                None,
             );
             if summary.is_error {
                 return Ok(StepResult::Interrupted(format!(
@@ -721,6 +733,8 @@ impl Supervisor {
             None,
             Some("fix"),
             &summary,
+            None,
+            None,
         );
         if summary.is_error {
             return Ok(StepResult::Interrupted(format!(
@@ -914,7 +928,12 @@ impl Supervisor {
             let tx = tx.clone();
             tokio::spawn(async move {
                 while let Some(ev) = prx.recv().await {
-                    let _ = tx.send(SupervisorEvent::Progress(ev)).await;
+                    let _ = tx
+                        .send(SupervisorEvent::Progress {
+                            worker: None,
+                            event: ev,
+                        })
+                        .await;
                 }
             })
         };

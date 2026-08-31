@@ -54,6 +54,8 @@ pub fn record(
     iter: Option<u32>,
     role: Option<&str>,
     summary: &TurnSummary,
+    work_item: Option<&str>,
+    work_title: Option<&str>,
 ) {
     let rec = SessionRecord {
         phase: phase.to_string(),
@@ -67,6 +69,8 @@ pub fn record(
         context_size: summary.context_size,
         cost_usd: summary.cost_usd,
         is_error: summary.is_error,
+        work_item: work_item.map(str::to_string),
+        work_title: work_title.map(str::to_string),
         ended_at_unix: now_unix(),
     };
     if let Err(e) = append(sessions_path, &rec) {
@@ -96,6 +100,8 @@ mod tests {
             context_size: Some(200_000),
             cost_usd: Some(0.01),
             is_error: false,
+            work_item: None,
+            work_title: None,
             ended_at_unix: 1,
         }
     }
@@ -132,6 +138,14 @@ mod tests {
         assert_eq!(got[4].act, None);
         assert_eq!(got[4].turn_label(), "");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn worker_turn_label_includes_work_item_id() {
+        let mut r = rec("P1", Some(Act::Build), Some(1), Some("worker"));
+        r.work_item = Some("auth-routes".into());
+        r.work_title = Some("add auth".into());
+        assert_eq!(r.turn_label(), "Build · iter 1 · worker · auth-routes");
     }
 
     #[test]

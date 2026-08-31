@@ -23,7 +23,7 @@ impl SwarmKind {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct WorkItem {
     pub id: String,
     pub title: String,

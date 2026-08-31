@@ -199,12 +199,18 @@ pub struct SessionRecord {
     /// The turn reported an error (the agent run failed).
     #[serde(default)]
     pub is_error: bool,
+    /// Work-item id when this session was a swarm worker turn (ADR-0046).
+    #[serde(default)]
+    pub work_item: Option<String>,
+    /// Work-item title when this session was a swarm worker turn (display).
+    #[serde(default)]
+    pub work_title: Option<String>,
     pub ended_at_unix: u64,
 }
 
 impl SessionRecord {
     /// Human label for the turn within its phase: `Plan`, `Build · iter 2 · judge`,
-    /// `Build · iter 1 · worker`, `Seal`.
+    /// `Build · iter 1 · worker · auth-routes`, `Seal`.
     pub fn turn_label(&self) -> String {
         match self.act {
             None => String::new(),
@@ -217,6 +223,9 @@ impl SessionRecord {
                 }
                 if let Some(role) = &self.role {
                     s.push_str(&format!(" · {role}"));
+                }
+                if let Some(id) = &self.work_item {
+                    s.push_str(&format!(" · {id}"));
                 }
                 s
             }

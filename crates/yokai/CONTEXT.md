@@ -77,6 +77,14 @@ split / workers / merge (and judge-split / judge-workers / judge-merge). Later i
 replay coder / sensors / judge in place; recovery leaves the rail muted (ADR-0037, ADR-0045).
 _Avoid_: step map, progress bar, act banner (those live in the agent stream)
 
+**Swarm roster**:
+The Cockpit-only column that lists each **work item** while worker turns are in flight (id, title, status, last event). Not a **View**.
+_Avoid_: view, swarm view, session swarm, worker list as a View
+
+**Focused worker**:
+The **work item** whose full **agent stream** and context gauge the Cockpit shows during fan-out. Auto-follows last activity unless a roster row is pinned by click.
+_Avoid_: selected (pacing), current worker (ambiguous with the rail station)
+
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
 program the connector launches (Claude Code needs one); sometimes built into the agent itself (Cursor CLI and
@@ -430,7 +438,7 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   what the `[w]` sessions view shows, grouped under their phase (ADR-0009), including swarm worker turns.
   Say "turn" for the work, "session" for the ACP identity the view and logs record. **STOPPED** is TUI run
   chrome, not a session. Never "session swarm". The `[w]` key cycles three body views: Cockpit → Sessions
-  → Deliverable (ADR-0019).
+  → Deliverable (ADR-0019). The **swarm roster** is Cockpit chrome during fan-out, not a fourth View (ADR-0046).
 - **"Swarm" vs "Supervisor"** — the **supervisor** waits and fans out; it does not invent the partition.
   Never call it an orchestrator. **Swarm** is the optional Build fan-out, not a junji verb and not a
   second yokai process. Worker turns must not split again.

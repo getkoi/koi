@@ -129,6 +129,8 @@ pub(crate) async fn run(
                 None,
                 None,
                 &summary,
+                None,
+                None,
             );
             if summary.is_error {
                 match existing_phase_plan(cfg, phase)? {
@@ -200,6 +202,8 @@ async fn seal_only(
         None,
         None,
         &seal_summary,
+        None,
+        None,
     );
     Ok(ActsOutcome::Sealed {
         summary: seal_summary,
@@ -340,6 +344,8 @@ async fn build_and_seal(
         None,
         None,
         &seal_summary,
+        None,
+        None,
     );
     // The phase's ledger row is the whole flow: carried + every Build turn + Seal.
     Ok(ActsOutcome::Sealed {
@@ -497,6 +503,8 @@ async fn build(
                         iter,
                         role,
                         summary,
+                        work_item,
+                        work_title,
                     } => {
                         let agent = match role {
                             crate::build::TurnRole::Coder
@@ -518,10 +526,12 @@ async fn build(
                             Some(iter),
                             Some(role.as_str()),
                             &summary,
+                            work_item.as_deref(),
+                            work_title.as_deref(),
                         );
                     }
-                    crate::build::LoopEvent::Progress(p) => {
-                        let _ = tx.send(SupervisorEvent::Progress(p)).await;
+                    crate::build::LoopEvent::Progress { worker, event } => {
+                        let _ = tx.send(SupervisorEvent::Progress { worker, event }).await;
                     }
                     crate::build::LoopEvent::IterationStarted { n, max } => {
                         let _ = tx.send(SupervisorEvent::IterationStarted { n, max }).await;
@@ -548,8 +558,13 @@ async fn build(
                     crate::build::LoopEvent::SplitStarted { kind } => {
                         let _ = tx.send(SupervisorEvent::SplitStarted { kind }).await;
                     }
-                    crate::build::LoopEvent::WorkersStarted { kind, n } => {
-                        let _ = tx.send(SupervisorEvent::WorkersStarted { kind, n }).await;
+                    crate::build::LoopEvent::WorkersStarted { kind, items } => {
+                        let _ = tx
+                            .send(SupervisorEvent::WorkersStarted { kind, items })
+                            .await;
+                    }
+                    crate::build::LoopEvent::WorkersEnded { kind } => {
+                        let _ = tx.send(SupervisorEvent::WorkersEnded { kind }).await;
                     }
                     crate::build::LoopEvent::MergeStarted { kind } => {
                         let _ = tx.send(SupervisorEvent::MergeStarted { kind }).await;
@@ -579,7 +594,12 @@ async fn agent_turn(
         let tx = tx.clone();
         tokio::spawn(async move {
             while let Some(ev) = prx.recv().await {
-                let _ = tx.send(SupervisorEvent::Progress(ev)).await;
+                let _ = tx
+                    .send(SupervisorEvent::Progress {
+                        worker: None,
+                        event: ev,
+                    })
+                    .await;
             }
         })
     };
