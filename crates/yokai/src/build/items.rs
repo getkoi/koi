@@ -34,9 +34,14 @@ struct WorkItemsFile {
     items: Vec<WorkItem>,
 }
 
+/// `{working_folder}/swarm/`
+pub fn swarm_dir(working_folder: &Path) -> PathBuf {
+    working_folder.join("swarm")
+}
+
 /// `{working_folder}/swarm/{kind}/`
 pub fn kind_dir(working_folder: &Path, kind: SwarmKind) -> PathBuf {
-    working_folder.join("swarm").join(kind.dir_name())
+    swarm_dir(working_folder).join(kind.dir_name())
 }
 
 pub fn items_path(working_folder: &Path, kind: SwarmKind) -> PathBuf {
@@ -47,10 +52,28 @@ pub fn scratch_dir(working_folder: &Path, kind: SwarmKind, id: &str) -> PathBuf 
     kind_dir(working_folder, kind).join(id)
 }
 
-pub fn ensure_kind_dir(working_folder: &Path, kind: SwarmKind) -> Result<PathBuf> {
+/// Wipe `{working_folder}/swarm/{kind}/` if it exists, then recreate it (fail-closed).
+pub fn reset_kind_dir(working_folder: &Path, kind: SwarmKind) -> Result<PathBuf> {
     let dir = kind_dir(working_folder, kind);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).with_context(|| format!("clearing {}", dir.display()))?;
+    }
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     Ok(dir)
+}
+
+/// Best-effort delete of `{working_folder}/swarm/{kind}/`. Drops empty `swarm/` too.
+pub fn remove_kind_dir(working_folder: &Path, kind: SwarmKind) {
+    let dir = kind_dir(working_folder, kind);
+    let _ = std::fs::remove_dir_all(&dir);
+    let parent = swarm_dir(working_folder);
+    if parent.is_dir() {
+        if let Ok(mut entries) = std::fs::read_dir(&parent) {
+            if entries.next().is_none() {
+                let _ = std::fs::remove_dir(&parent);
+            }
+        }
+    }
 }
 
 /// Parse `items.json`. Fail-closed: missing, unreadable, empty, over-cap, or a bad `id`.
@@ -154,5 +177,40 @@ mod tests {
             8
         )
         .is_err());
+    }
+
+    #[test]
+    fn reset_kind_dir_drops_stale_sibling_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let stale = scratch_dir(dir.path(), SwarmKind::Implement, "old");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join("NOTES.md"), "leftover").unwrap();
+        reset_kind_dir(dir.path(), SwarmKind::Implement).unwrap();
+        assert!(
+            !stale.exists(),
+            "prior-phase scratch must not survive reset"
+        );
+        assert!(kind_dir(dir.path(), SwarmKind::Implement).is_dir());
+    }
+
+    #[test]
+    fn remove_kind_dir_drops_empty_swarm_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        reset_kind_dir(dir.path(), SwarmKind::Implement).unwrap();
+        std::fs::write(items_path(dir.path(), SwarmKind::Implement), "{}").unwrap();
+        remove_kind_dir(dir.path(), SwarmKind::Implement);
+        assert!(!kind_dir(dir.path(), SwarmKind::Implement).exists());
+        assert!(!swarm_dir(dir.path()).exists());
+    }
+
+    #[test]
+    fn remove_kind_dir_keeps_sibling_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        reset_kind_dir(dir.path(), SwarmKind::Implement).unwrap();
+        reset_kind_dir(dir.path(), SwarmKind::Judge).unwrap();
+        remove_kind_dir(dir.path(), SwarmKind::Implement);
+        assert!(!kind_dir(dir.path(), SwarmKind::Implement).exists());
+        assert!(kind_dir(dir.path(), SwarmKind::Judge).is_dir());
+        assert!(swarm_dir(dir.path()).is_dir());
     }
 }

@@ -21,7 +21,7 @@
 //! palette is a swappable [`Theme`] (terminal default, then yoru · yoi · asa · hiru). Hours
 //! carry their own background; `terminal` inherits the emulator (ADR-0042). Keys (and matching
 //! mouse reframes): [w] switch the body view (cockpit → sessions → deliverable) ·
-//! [t] cycle the theme · ↑/↓/PgUp/PgDn / wheel scroll the agent stream
+//! [t] cycle the theme · ↑/↓/←/→/PgUp/PgDn / wheel scroll the agent stream
 //! (or the deliverable tree/patch) · [x] abort the in-flight phase · [r] resume
 //! after abort or disconnect · [q]/Esc ask to quit (confirm in a popup) — escape
 //! hatches and reframes only (ADR-0004 / ADR-0041); the run is autonomous, with no
@@ -59,7 +59,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         Block, Clear, LineGauge, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState, Wrap,
+        ScrollbarState,
     },
     Frame,
 };
@@ -520,9 +520,13 @@ struct RosterRow {
 struct SwarmRoster {
     kind: SwarmKind,
     rows: Vec<RosterRow>,
-    /// Click-pinned work-item id. `None` = auto-follow last activity.
-    pinned: Option<String>,
-    last_active: Option<String>,
+    /// Work-item id whose stream is showing. Sticky until a roster click (ADR-0046).
+    focused: String,
+    scroll_y: u16,
+    scroll_x: u16,
+    viewport_h: u16,
+    viewport_w: u16,
+    content_w: u16,
 }
 
 /// Which body the cockpit is showing. `[w]` cycles through them (window switch); the
@@ -569,8 +573,10 @@ struct HitAreas {
     /// Deliverable right patch pane (inner) — wheel scrolls the patch.
     deliverable_patch: Option<Rect>,
     quit: Option<Rect>,
-    /// Swarm roster inner content — click pins a row (ADR-0046).
+    /// Swarm roster pane (full bordered area) — click focuses a row (ADR-0046).
     swarm_roster: Option<Rect>,
+    /// Vertical scroll applied when the roster was last painted (for click → row).
+    swarm_roster_scroll: u16,
 }
 
 struct UiState {
@@ -641,11 +647,16 @@ struct UiState {
     /// render path pins this to the bottom each frame; otherwise ↑/↓/PgUp/PgDn / wheel
     /// move it.
     stream_scroll: u16,
+    /// Left-column offset into the agent stream (unwrap; ←/→ / Shift+wheel).
+    stream_scroll_x: u16,
     /// Stick to the newest stream lines. Cleared when the user scrolls up; re-armed
-    /// when they reach the bottom again.
+    /// when they reach the bottom again. Vertical only — horizontal pan does not
+    /// clear it.
     stream_follow: bool,
     /// Last drawn stream viewport height (inner rows) — page-scroll uses this.
     stream_viewport_h: u16,
+    /// Last drawn stream viewport width (inner cols) — horizontal scroll uses this.
+    stream_viewport_w: u16,
     /// Cached `build_stream` output; rebuilt when log/theme/width dirty.
     /// `Arc` so paints share the cache and only clone the visible window.
     stream_cache: Option<(usize, usize, Arc<Vec<Line<'static>>>)>,
@@ -819,8 +830,10 @@ impl UiState {
             }],
             splash: None,
             stream_scroll: 0,
+            stream_scroll_x: 0,
             stream_follow: true,
             stream_viewport_h: 20,
+            stream_viewport_w: 40,
             stream_cache: None,
             stream_dirty: true,
             quit_confirm: false,
@@ -978,6 +991,51 @@ impl UiState {
         }
     }
 
+    /// Scroll the agent stream horizontally by `delta` columns. Does not clear follow.
+    fn scroll_stream_x(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let max = stream_max_scroll_x(self);
+        let next = (i32::from(self.stream_scroll_x) + delta).clamp(0, i32::from(max)) as u16;
+        if next != self.stream_scroll_x {
+            self.stream_scroll_x = next;
+            self.dirty = true;
+        }
+    }
+
+    fn scroll_roster(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let Some(s) = self.swarm.as_mut() else {
+            return;
+        };
+        let max = s.rows.len().saturating_sub(s.viewport_h.max(1) as usize) as i32;
+        let next = (i32::from(s.scroll_y) + delta).clamp(0, max.max(0)) as u16;
+        if next != s.scroll_y {
+            s.scroll_y = next;
+            self.dirty = true;
+        }
+    }
+
+    fn scroll_roster_x(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let Some(s) = self.swarm.as_mut() else {
+            return;
+        };
+        let max = (s.content_w as i32)
+            .saturating_sub(i32::from(s.viewport_w.max(1)))
+            .max(0);
+        let next = (i32::from(s.scroll_x) + delta).clamp(0, max) as u16;
+        if next != s.scroll_x {
+            s.scroll_x = next;
+            self.dirty = true;
+        }
+    }
+
     /// Raise The Kitsune title card for the intro. Called only from `run` (the
     /// live path), so the coalesce already queued in `new` plays *over the guardian*
     /// first; when the card lifts, a fresh coalesce brings the cockpit in.
@@ -1050,6 +1108,7 @@ impl UiState {
         self.stream_dirty = true;
         self.stream_budget_notified = false;
         self.stream_scroll = 0;
+        self.stream_scroll_x = 0;
         self.stream_follow = true;
     }
 
@@ -1168,10 +1227,11 @@ impl UiState {
 
     fn focused_id(&self) -> Option<&str> {
         let s = self.swarm.as_ref()?;
-        s.pinned
-            .as_deref()
-            .or(s.last_active.as_deref())
-            .or(s.rows.first().map(|r| r.id.as_str()))
+        if s.rows.iter().any(|r| r.id == s.focused) {
+            Some(s.focused.as_str())
+        } else {
+            s.rows.first().map(|r| r.id.as_str())
+        }
     }
 
     fn focused_row(&self) -> Option<&RosterRow> {
@@ -1207,13 +1267,18 @@ impl UiState {
                 ctx_model: None,
             })
             .collect();
-        let last_active = rows.first().map(|r| r.id.clone());
+        let focused = rows.first().map(|r| r.id.clone()).unwrap_or_default();
         self.swarm = Some(SwarmRoster {
             kind,
             rows,
-            pinned: None,
-            last_active,
+            focused,
+            scroll_y: 0,
+            scroll_x: 0,
+            viewport_h: 8,
+            viewport_w: 20,
+            content_w: 0,
         });
+        self.stream_scroll_x = 0;
         self.stream_follow = true;
         self.stream_dirty = true;
         self.apply_focused_gauge();
@@ -1282,31 +1347,7 @@ impl UiState {
         }
     }
 
-    fn note_worker_activity(&mut self, id: &str) {
-        let (exists, unpinned, changed) = match self.swarm.as_ref() {
-            Some(s) => (
-                s.rows.iter().any(|r| r.id == id),
-                s.pinned.is_none(),
-                s.last_active.as_deref() != Some(id),
-            ),
-            None => return,
-        };
-        if !exists {
-            return;
-        }
-        if unpinned {
-            if let Some(s) = self.swarm.as_mut() {
-                s.last_active = Some(id.to_string());
-            }
-            if changed {
-                self.stream_follow = true;
-                self.stream_dirty = true;
-                self.apply_focused_gauge();
-            }
-        }
-    }
-
-    fn pin_worker(&mut self, id: &str) {
+    fn focus_worker(&mut self, id: &str) {
         let exists = self
             .swarm
             .as_ref()
@@ -1314,10 +1355,13 @@ impl UiState {
         if !exists {
             return;
         }
-        if let Some(s) = self.swarm.as_mut() {
-            s.pinned = Some(id.to_string());
-            s.last_active = Some(id.to_string());
+        if self.focused_id() == Some(id) {
+            return;
         }
+        if let Some(s) = self.swarm.as_mut() {
+            s.focused = id.to_string();
+        }
+        self.stream_scroll_x = 0;
         self.stream_follow = true;
         self.stream_dirty = true;
         self.apply_focused_gauge();
@@ -1338,22 +1382,6 @@ impl UiState {
         }
         self.flush_worker_cur(id);
         self.flush_worker_thought(id);
-        let unpin = self
-            .swarm
-            .as_ref()
-            .is_some_and(|s| s.pinned.as_deref() == Some(id));
-        if unpin {
-            if let Some(s) = self.swarm.as_mut() {
-                s.pinned = None;
-            }
-            self.stream_follow = true;
-        }
-        if fail {
-            if let Some(s) = self.swarm.as_mut() {
-                s.last_active = Some(id.to_string());
-            }
-            self.stream_follow = true;
-        }
         self.apply_focused_gauge();
         self.stream_dirty = true;
     }
@@ -1766,14 +1794,19 @@ impl UiState {
                 }
                 if let Some(roster) = self.hits.swarm_roster {
                     if contains(roster) {
-                        let local_y = row.saturating_sub(roster.y);
-                        let id = self
-                            .swarm
-                            .as_ref()
-                            .and_then(|s| s.rows.get(usize::from(local_y)))
-                            .map(|r| r.id.clone());
-                        if let Some(id) = id {
-                            self.pin_worker(&id);
+                        let inner_y = row.saturating_sub(roster.y).saturating_sub(1);
+                        let inner_h = roster.height.saturating_sub(2);
+                        if inner_y < inner_h {
+                            let idx =
+                                usize::from(inner_y.saturating_add(self.hits.swarm_roster_scroll));
+                            let id = self
+                                .swarm
+                                .as_ref()
+                                .and_then(|s| s.rows.get(idx))
+                                .map(|r| r.id.clone());
+                            if let Some(id) = id {
+                                self.focus_worker(&id);
+                            }
                         }
                         return MouseOutcome::Consumed;
                     }
@@ -1800,8 +1833,18 @@ impl UiState {
                 MouseOutcome::Consumed
             }
             MouseEventKind::ScrollUp => {
-                if self.hits.stream.is_some_and(contains) {
-                    self.scroll_stream(-3);
+                if self.hits.swarm_roster.is_some_and(contains) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.scroll_roster_x(-4);
+                    } else {
+                        self.scroll_roster(-3);
+                    }
+                } else if self.hits.stream.is_some_and(contains) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.scroll_stream_x(-4);
+                    } else {
+                        self.scroll_stream(-3);
+                    }
                 } else if self.hits.deliverable_patch.is_some_and(contains)
                     || (self.view == View::Deliverable
                         && self.deliverable.focus == DeliverableFocus::Patch
@@ -1821,8 +1864,18 @@ impl UiState {
                 MouseOutcome::Consumed
             }
             MouseEventKind::ScrollDown => {
-                if self.hits.stream.is_some_and(contains) {
-                    self.scroll_stream(3);
+                if self.hits.swarm_roster.is_some_and(contains) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.scroll_roster_x(4);
+                    } else {
+                        self.scroll_roster(3);
+                    }
+                } else if self.hits.stream.is_some_and(contains) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.scroll_stream_x(4);
+                    } else {
+                        self.scroll_stream(3);
+                    }
                 } else if self.hits.deliverable_patch.is_some_and(contains)
                     || (self.view == View::Deliverable
                         && self.deliverable.focus == DeliverableFocus::Patch
@@ -1842,7 +1895,11 @@ impl UiState {
                 MouseOutcome::Consumed
             }
             MouseEventKind::ScrollLeft => {
-                if self.view == View::Deliverable
+                if self.hits.swarm_roster.is_some_and(contains) {
+                    self.scroll_roster_x(-4);
+                } else if self.hits.stream.is_some_and(contains) {
+                    self.scroll_stream_x(-4);
+                } else if self.view == View::Deliverable
                     && (self.hits.deliverable_patch.is_some_and(contains)
                         || self.deliverable.focus == DeliverableFocus::Patch)
                 {
@@ -1851,7 +1908,11 @@ impl UiState {
                 MouseOutcome::Consumed
             }
             MouseEventKind::ScrollRight => {
-                if self.view == View::Deliverable
+                if self.hits.swarm_roster.is_some_and(contains) {
+                    self.scroll_roster_x(4);
+                } else if self.hits.stream.is_some_and(contains) {
+                    self.scroll_stream_x(4);
+                } else if self.view == View::Deliverable
                     && (self.hits.deliverable_patch.is_some_and(contains)
                         || self.deliverable.focus == DeliverableFocus::Patch)
                 {
@@ -2117,9 +2178,6 @@ impl UiState {
                 if !side_band {
                     self.set_wait(WaitKind::Agent);
                     self.note_progress();
-                }
-                if let Some(id) = worker.as_deref() {
-                    self.note_worker_activity(id);
                 }
                 self.stream_worker = worker.clone();
                 match p {
@@ -2617,7 +2675,18 @@ fn stream_line_count(s: &UiState) -> usize {
     s.log.len()
 }
 
-/// Clone only the rows that can appear in the viewport (+1 pad for wrap overflow).
+fn stream_content_width(s: &UiState) -> usize {
+    s.stream_cache
+        .as_ref()
+        .map(|(_, _, lines)| crate::highlight::max_line_width(lines))
+        .unwrap_or(0)
+}
+
+fn stream_max_scroll_x(s: &UiState) -> u16 {
+    stream_content_width(s).saturating_sub(s.stream_viewport_w.max(1) as usize) as u16
+}
+
+/// Clone only the rows that can appear in the viewport (+1 pad).
 fn visible_window(lines: &[Line<'static>], scroll: u16, viewport_h: u16) -> Vec<Line<'static>> {
     if lines.is_empty() {
         return Vec::new();
@@ -3053,6 +3122,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     }
     if s.view != View::Cockpit {
         s.hits.swarm_roster = None;
+        s.hits.swarm_roster_scroll = 0;
     }
 
     // ── Footer: mouse-first chips (View / Theme) with dim key hints; escape hatches. ──
@@ -3323,17 +3393,13 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     // Agent stream — attributed lines, with a vertical scrollbar. Follow pins to the
     // bottom; otherwise the user's scroll offset is clamped to the content.
     s.hits.swarm_roster = None;
+    s.hits.swarm_roster_scroll = 0;
     let stream_rect = if s.swarm.is_some() {
         let split = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
             .split(body[1]);
         render_swarm_roster(f, s, split[0], th);
-        s.hits.swarm_roster = Some(
-            Block::bordered()
-                .padding(ratatui::widgets::Padding::horizontal(1))
-                .inner(split[0]),
-        );
         split[1]
     } else {
         body[1]
@@ -3348,14 +3414,20 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     );
     let n_lines = cache.len();
     let inner_h = stream_rect.height.saturating_sub(2);
+    let inner_w = stream_rect.width.saturating_sub(2);
     s.stream_viewport_h = inner_h;
+    s.stream_viewport_w = inner_w;
     let max_scroll = (n_lines as u16).saturating_sub(inner_h);
     if s.stream_follow {
         s.stream_scroll = max_scroll;
     } else {
         s.stream_scroll = s.stream_scroll.min(max_scroll);
     }
+    let content_w = crate::highlight::max_line_width(&cache);
+    let max_x = content_w.saturating_sub(inner_w as usize) as u16;
+    s.stream_scroll_x = s.stream_scroll_x.min(max_x);
     let scroll = s.stream_scroll;
+    let scroll_x = s.stream_scroll_x;
     // Paint only the visible window — avoid cloning the full attributed log each frame.
     let visible = visible_window(&cache, scroll, inner_h);
     let block = Block::bordered()
@@ -3363,35 +3435,31 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
         .border_style(fg(th.border));
     let inner = block.inner(stream_rect);
     f.render_widget(
-        Paragraph::new(visible)
-            .block(block)
-            .wrap(Wrap { trim: false }),
+        Paragraph::new(visible).block(block).scroll((0, scroll_x)),
         stream_rect,
     );
-    // Thumb only when content overflows the viewport.
-    if max_scroll > 0 {
-        let mut sb_state = ScrollbarState::new(n_lines)
-            .position(scroll as usize)
-            .viewport_content_length(inner_h as usize);
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .begin_symbol(Some("↑"))
-                .end_symbol(Some("↓"))
-                .style(fg(th.mute))
-                .thumb_style(fg(th.turn)),
-            inner,
-            &mut sb_state,
-        );
-    }
+    paint_overflow_scrollbars(
+        f,
+        inner,
+        th,
+        OverflowScroll {
+            n_lines,
+            viewport_h: inner_h,
+            scroll_y: scroll,
+            content_w,
+            viewport_w: inner_w,
+            scroll_x,
+        },
+    );
 
     stream_rect
 }
 
-fn render_swarm_roster(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
-    let Some(roster) = s.swarm.as_ref() else {
-        return;
-    };
-    let focused = s.focused_id();
+fn swarm_roster_lines(
+    th: &Theme,
+    roster: &SwarmRoster,
+    focused: Option<&str>,
+) -> Vec<Line<'static>> {
     let mut lines: Vec<Line> = Vec::new();
     for row in &roster.rows {
         let (mark, mc) = match row.status {
@@ -3417,9 +3485,18 @@ fn render_swarm_roster(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
         }
         lines.push(Line::from(vec![
             Span::styled(format!("{mark} "), fg(mc)),
-            Span::styled(truncate_last_line(&label), id_style),
+            Span::styled(label, id_style),
         ]));
     }
+    lines
+}
+
+fn render_swarm_roster(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
+    let Some(roster) = s.swarm.as_ref() else {
+        return;
+    };
+    let focused = s.focused_id().map(str::to_string);
+    let lines = swarm_roster_lines(th, roster, focused.as_deref());
     let kind = match roster.kind {
         SwarmKind::Implement => "workers",
         SwarmKind::Judge => "judge-workers",
@@ -3429,17 +3506,92 @@ fn render_swarm_roster(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
         .iter()
         .filter(|r| r.status == RosterStatus::Running)
         .count();
+    let n = roster.rows.len();
+    let content_w = crate::highlight::max_line_width(&lines);
+    let block = Block::bordered()
+        .title(Line::from(vec![
+            Span::styled(format!(" {kind} "), bold(th.agent)),
+            Span::styled(format!("· {running}/{} ", roster.rows.len()), fg(th.mute)),
+        ]))
+        .border_style(fg(th.border));
+    let inner = block.inner(area);
+    let max_y = n.saturating_sub(inner.height as usize) as u16;
+    let max_x = content_w.saturating_sub(inner.width as usize) as u16;
+    let (scroll_y, scroll_x) = if let Some(r) = s.swarm.as_mut() {
+        r.viewport_h = inner.height;
+        r.viewport_w = inner.width;
+        r.content_w = content_w as u16;
+        r.scroll_y = r.scroll_y.min(max_y);
+        r.scroll_x = r.scroll_x.min(max_x);
+        (r.scroll_y, r.scroll_x)
+    } else {
+        return;
+    };
+    s.hits.swarm_roster = Some(area);
+    s.hits.swarm_roster_scroll = scroll_y;
     f.render_widget(
-        Paragraph::new(lines).block(
-            Block::bordered()
-                .title(Line::from(vec![
-                    Span::styled(format!(" {kind} "), bold(th.agent)),
-                    Span::styled(format!("· {running}/{} ", roster.rows.len()), fg(th.mute)),
-                ]))
-                .border_style(fg(th.border)),
-        ),
+        Paragraph::new(lines)
+            .block(block)
+            .scroll((scroll_y, scroll_x)),
         area,
     );
+    paint_overflow_scrollbars(
+        f,
+        inner,
+        th,
+        OverflowScroll {
+            n_lines: n,
+            viewport_h: inner.height,
+            scroll_y,
+            content_w,
+            viewport_w: inner.width,
+            scroll_x,
+        },
+    );
+}
+
+struct OverflowScroll {
+    n_lines: usize,
+    viewport_h: u16,
+    scroll_y: u16,
+    content_w: usize,
+    viewport_w: u16,
+    scroll_x: u16,
+}
+
+fn paint_overflow_scrollbars(f: &mut Frame, inner: Rect, th: &Theme, o: OverflowScroll) {
+    let max_v = o.n_lines.saturating_sub(o.viewport_h as usize);
+    if max_v > 0 {
+        let mut sb_state = ScrollbarState::new(o.n_lines)
+            .position(o.scroll_y as usize)
+            .viewport_content_length(o.viewport_h as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .begin_symbol(Some("↑"))
+                .end_symbol(Some("↓"))
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            inner,
+            &mut sb_state,
+        );
+    }
+    let max_h = o.content_w.saturating_sub(o.viewport_w as usize);
+    if max_h > 0 {
+        let mut sb_state = ScrollbarState::new(o.content_w)
+            .position(o.scroll_x as usize)
+            .viewport_content_length(o.viewport_w as usize);
+        f.render_stateful_widget(
+            Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
+                .begin_symbol(None)
+                .end_symbol(None)
+                .track_symbol(Some("─"))
+                .thumb_symbol("━")
+                .style(fg(th.mute))
+                .thumb_style(fg(th.turn)),
+            inner,
+            &mut sb_state,
+        );
+    }
 }
 
 /// A human age for a past timestamp: "just now", "45s ago", "12m ago", "3h ago", "2d ago".
@@ -4229,17 +4381,23 @@ fn handle_input(
                         state.scroll_stream(1);
                     }
                 }
-                KeyCode::Left
+                KeyCode::Left => {
                     if state.view == View::Deliverable
-                        && state.deliverable.focus == DeliverableFocus::Patch =>
-                {
-                    state.deliverable_scroll_patch_x(-4);
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable_scroll_patch_x(-4);
+                    } else {
+                        state.scroll_stream_x(-4);
+                    }
                 }
-                KeyCode::Right
+                KeyCode::Right => {
                     if state.view == View::Deliverable
-                        && state.deliverable.focus == DeliverableFocus::Patch =>
-                {
-                    state.deliverable_scroll_patch_x(4);
+                        && state.deliverable.focus == DeliverableFocus::Patch
+                    {
+                        state.deliverable_scroll_patch_x(4);
+                    } else {
+                        state.scroll_stream_x(4);
+                    }
                 }
                 KeyCode::PageUp => {
                     if state.view == View::Deliverable {
@@ -5291,6 +5449,22 @@ mod tests {
     }
 
     #[test]
+    fn stream_horizontal_scroll_does_not_clear_follow() {
+        let mut s = UiState::new(test_cfg());
+        s.push(Entry::Agent("x".repeat(200)));
+        populate_hits(&mut s, 40, 16);
+        assert!(s.stream_follow);
+        s.scroll_stream_x(8);
+        assert!(
+            s.stream_scroll_x > 0,
+            "long line must overflow horizontally"
+        );
+        assert!(s.stream_follow, "horizontal pan keeps follow");
+        s.scroll_stream_x(10_000);
+        assert_eq!(s.stream_scroll_x, stream_max_scroll_x(&s));
+    }
+
+    #[test]
     fn quit_confirm_toggles_without_side_effects() {
         let mut s = UiState::new(test_cfg());
         assert!(!s.quit_confirm);
@@ -6189,17 +6363,21 @@ mod tests {
         let rows = &s.swarm.as_ref().unwrap().rows;
         assert_eq!(rows[0].last_line, "");
         assert!(rows[1].last_line.contains("Read"), "{}", rows[1].last_line);
-        assert_eq!(s.focused_id(), Some("b"), "auto-follow last activity");
+        assert_eq!(
+            s.focused_id(),
+            Some("a"),
+            "sibling activity must not steal focus"
+        );
     }
 
     #[test]
-    fn pin_worker_stays_until_that_worker_ends() {
+    fn focus_worker_stays_after_that_worker_ends() {
         let mut s = UiState::new(cfg_swarm());
         s.apply_event(SupervisorEvent::WorkersStarted {
             kind: SwarmKind::Implement,
             items: work_items(&["a", "b"]),
         });
-        s.pin_worker("a");
+        s.focus_worker("a");
         s.apply_event(worker_progress(
             "b",
             ProgressEvent::ToolCall {
@@ -6207,7 +6385,6 @@ mod tests {
                 detail: String::new(),
             },
         ));
-        assert_eq!(s.swarm.as_ref().unwrap().pinned.as_deref(), Some("a"));
         assert_eq!(s.focused_id(), Some("a"));
 
         let mut rec = sess("P1", Some(Act::Build), Some(1), Some("worker"), None, None);
@@ -6215,8 +6392,15 @@ mod tests {
         rec.work_title = Some("a slice".into());
         s.running = Some("P1".into());
         s.apply_event(SupervisorEvent::SessionRecorded(rec));
-        assert!(s.swarm.as_ref().unwrap().pinned.is_none());
+        assert_eq!(s.focused_id(), Some("a"), "finished worker stays focused");
         assert_eq!(s.swarm.as_ref().unwrap().rows[0].status, RosterStatus::Done);
+
+        s.focus_worker("a");
+        assert_eq!(
+            s.focused_id(),
+            Some("a"),
+            "clicking the focused row is a no-op"
+        );
     }
 
     #[test]
@@ -6296,5 +6480,82 @@ mod tests {
             frame.contains("worker · api (running)"),
             "second live worker: {frame}"
         );
+    }
+
+    #[test]
+    fn roster_click_sets_focused_worker() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["a", "b"]),
+        });
+        populate_hits(&mut s, 120, 30);
+        assert_eq!(s.focused_id(), Some("a"));
+        let roster = s.hits.swarm_roster.expect("roster hit area");
+        let (tx, _) = unbounded_channel();
+        handle_input(
+            &mut s,
+            &tx,
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: roster.x.saturating_add(2),
+                row: roster.y.saturating_add(2),
+                modifiers: KeyModifiers::NONE,
+            }),
+        );
+        assert_eq!(s.focused_id(), Some("b"));
+    }
+
+    #[test]
+    fn roster_scroll_is_independent_of_the_stream() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"]),
+        });
+        if let Some(r) = s.swarm.as_mut() {
+            r.viewport_h = 3;
+            r.viewport_w = 10;
+            r.content_w = 80;
+        }
+        s.scroll_roster(10);
+        assert_eq!(s.swarm.as_ref().unwrap().scroll_y, 5);
+        s.stream_follow = true;
+        s.scroll_roster_x(100);
+        assert_eq!(s.swarm.as_ref().unwrap().scroll_x, 70);
+        assert!(s.stream_follow);
+        assert_eq!(s.stream_scroll_x, 0);
+        assert_eq!(s.focused_id(), Some("w1"));
+    }
+
+    #[test]
+    fn wheel_over_roster_does_not_pan_the_stream() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["a", "b"]),
+        });
+        if let Some(row) = s.roster_row_mut("a") {
+            row.title = "x".repeat(80);
+        }
+        populate_hits(&mut s, 120, 30);
+        let roster = s.hits.swarm_roster.expect("roster hit area");
+        let (tx, _) = unbounded_channel();
+        handle_input(
+            &mut s,
+            &tx,
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: roster.x.saturating_add(2),
+                row: roster.y.saturating_add(1),
+                modifiers: KeyModifiers::SHIFT,
+            }),
+        );
+        assert!(
+            s.swarm.as_ref().unwrap().scroll_x > 0,
+            "shift+wheel over roster pans the roster"
+        );
+        assert_eq!(s.stream_scroll_x, 0);
+        assert_eq!(s.focused_id(), Some("a"));
     }
 }

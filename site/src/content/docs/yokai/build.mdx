@@ -114,8 +114,9 @@ CLI: `yokai --max-iters 3`.
 
 Off when omitted. When `swarm.enabled` is true, the **first** Build pass may partition the spec, run
 worker turns in parallel, then merge. Workers write under `.koi/run/swarm/` (excluded from dirty-tree).
-Merge is the only product-tree writer. The same flag can fan out the judge after authoritative sensors
-are green, on that first pass only. Later iterations are a single coder.
+Yokai removes that kind's scratch after a successful merge or a one-item skip. Merge is the only
+product-tree writer. The same flag can fan out the judge after authoritative sensors are green, on
+that first pass only. Later iterations are a single coder.
 
 One work item skips the fan-out. `max_workers` (default 8) caps both the item list and concurrency. Over
 the cap, unreadable `items.json`, or any worker error is `not-converged` (no partial merge). Cost and

@@ -43,9 +43,11 @@ While `workers` (or `judge-workers`) is the current station, the label is `worke
 running / work-item total).
 
 During fan-out the agent pane morphs: a **swarm roster** lists each work item (id, title, status,
-last event) beside one **focused** stream. Click a roster row to pin; otherwise the stream follows
-the worker that last emitted. The context gauge tracks the focused worker. Split, merge, and a
-one-item skip stay the normal single stream. This is Cockpit chrome, not a fourth `w` view.
+last event) beside one **focused** stream. The first work item is focused until you click another
+row; sibling activity does not switch the stream. Both panes scroll horizontally and vertically
+(wheel over the pane; Shift+wheel or `←`/`→` for the stream). The context gauge tracks the focused
+worker. Split, merge, and a one-item skip stay the normal single stream. This is Cockpit chrome,
+not a fourth `w` view.
 
 ## Views (`w` / View chip)
 
@@ -87,8 +89,10 @@ flag.
 | `x` | abort the in-flight phase while **Live**: kills the agent and parks the run (**STOPPED**) |
 | `r` | resume a **STOPPED** run (same on-disk worklog pickup; no confirm) |
 | `q` / `Esc` | quit confirm (then `y` confirm, `n` cancel) |
-| `↑` / `↓` | scroll agent stream (Cockpit/Sessions) or deliverable tree/patch |
+| `↑` / `↓` | scroll agent stream (Cockpit) or deliverable tree/patch |
+| `←` / `→` | scroll agent stream horizontally (Cockpit) or deliverable patch |
 | `PgUp` / `PgDn` | page scroll |
+| Shift+wheel | horizontal scroll (Cockpit stream or roster under the cursor; deliverable patch) |
 
 Quit kills the in-flight agent run.
 

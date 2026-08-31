@@ -1112,6 +1112,10 @@ mod tests {
                 ..
             }
         )));
+        assert!(
+            !dir.path().join("swarm").join("implement").exists(),
+            "one-item skip must drop leftover items.json"
+        );
     }
 
     #[tokio::test]
@@ -1186,6 +1190,10 @@ mod tests {
             }
         )));
         assert!(read_feedback(dir.path()).contains("Swarm miss"));
+        assert!(
+            dir.path().join("swarm").join("implement").exists(),
+            "miss must keep scratch for Diagnose"
+        );
     }
 
     #[tokio::test]
@@ -1235,6 +1243,10 @@ mod tests {
                 ..
             }
         )));
+        assert!(
+            !dir.path().join("swarm").join("implement").exists(),
+            "implement scratch must go after merge"
+        );
     }
 
     #[tokio::test]
@@ -1299,5 +1311,13 @@ mod tests {
                 ..
             }
         )));
+        assert!(
+            !dir.path().join("swarm").join("judge").exists(),
+            "judge scratch must go after merge"
+        );
+        assert!(
+            !dir.path().join("swarm").join("implement").exists(),
+            "implement scratch must already be gone"
+        );
     }
 }

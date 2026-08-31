@@ -82,8 +82,8 @@ The Cockpit-only column that lists each **work item** while worker turns are in 
 _Avoid_: view, swarm view, session swarm, worker list as a View
 
 **Focused worker**:
-The **work item** whose full **agent stream** and context gauge the Cockpit shows during fan-out. Auto-follows last activity unless a roster row is pinned by click.
-_Avoid_: selected (pacing), current worker (ambiguous with the rail station)
+The **work item** whose full **agent stream** and context gauge the Cockpit shows during fan-out. The operator chooses it — the first work item at roster open, then a click on a roster row. Sibling activity does not steal it; a finished worker stays focused until another row is clicked.
+_Avoid_: selected (pacing), current worker (ambiguous with the rail station), pin, auto-follow
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
@@ -175,7 +175,7 @@ _Avoid_: orchestrator, planner (the Plan act), decompose
 
 **Work item**:
 One slice (implement) or review aspect (judge) in the split turn's JSON list. Its `id` names the
-worker scratch directory under `.koi/run/swarm/`.
+worker scratch directory under `.koi/run/swarm/`, which yokai removes after that fan-out's merge or skip.
 _Avoid_: phase, task, ticket, session
 
 **Worker turn**:

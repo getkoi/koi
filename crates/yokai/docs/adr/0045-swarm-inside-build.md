@@ -13,7 +13,9 @@ in-flight phase. `/junji next` does not swarm. One work item skips the fan-out a
 coder or judge path. Cap `max_workers` (default 8) is item count and concurrency; over-cap,
 unreadable JSON, empty list, or any worker error is a **Build miss** (no partial merge, no
 per-worker retry, abort cancels siblings). Recovery may Diagnose. Workers write under
-`.koi/run/swarm/` which is excluded from dirty-tree. Nested swarm is forbidden.
+`.koi/run/swarm/` which is excluded from dirty-tree. Yokai wipes that kind's tree at split start
+and deletes it after a successful merge or one-item skip (a miss keeps it until the next split of
+that kind). Nested swarm is forbidden.
 
 Work-item file `{ "items": [ { "id": "<slug>", "title": "..." } ] }` at
 `swarm/implement/items.json` or `swarm/judge/items.json`. `id` is the scratch directory name:

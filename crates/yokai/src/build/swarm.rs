@@ -86,7 +86,7 @@ pub async fn judge_with_report(
             kind: SwarmKind::Judge,
         })
         .await;
-    items::ensure_kind_dir(&req.feedback_dir, SwarmKind::Judge)?;
+    items::reset_kind_dir(&req.feedback_dir, SwarmKind::Judge)?;
     let items_abs = abs(&items::items_path(&req.feedback_dir, SwarmKind::Judge));
     let prompt = prompts::judge_split(&req.spec, &items_abs, swarm.max_workers);
     let split = sequential_turn(
@@ -111,6 +111,7 @@ pub async fn judge_with_report(
         Err(e) => return Ok((Fanout::Miss(format!("{e:#}")), None)),
     };
     if items.len() == 1 {
+        items::remove_kind_dir(&req.feedback_dir, SwarmKind::Judge);
         return Ok((Fanout::SkipToSingle, None));
     }
     if let Some(msg) = spend.halt(swarm) {
@@ -174,6 +175,7 @@ pub async fn judge_with_report(
             nits: report.nit_count(),
         })
         .await;
+    items::remove_kind_dir(&req.feedback_dir, SwarmKind::Judge);
     Ok((Fanout::Merged, Some(report)))
 }
 
@@ -190,7 +192,7 @@ async fn fan_out(
         anyhow::bail!("{msg}");
     }
     let _ = events.send(LoopEvent::SplitStarted { kind }).await;
-    items::ensure_kind_dir(&req.feedback_dir, kind)?;
+    items::reset_kind_dir(&req.feedback_dir, kind)?;
     let items_abs = abs(&items::items_path(&req.feedback_dir, kind));
     let prompt = match kind {
         SwarmKind::Implement => prompts::split(&req.spec, &items_abs, swarm.max_workers),
@@ -219,6 +221,7 @@ async fn fan_out(
         Err(e) => return Ok(Fanout::Miss(format!("{e:#}"))),
     };
     if items.len() == 1 {
+        items::remove_kind_dir(&req.feedback_dir, kind);
         return Ok(Fanout::SkipToSingle);
     }
     if let Some(msg) = spend.halt(swarm) {
@@ -260,6 +263,7 @@ async fn fan_out(
     if merge.is_error {
         return Ok(Fanout::Miss("merge turn reported an error".into()));
     }
+    items::remove_kind_dir(&req.feedback_dir, kind);
     Ok(Fanout::Merged)
 }
 
