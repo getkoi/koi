@@ -35,7 +35,7 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 | `recovery` | `true` \| `false` | `true` (repair + Diagnose cycle + saves) |
 | `build` | block (below) | omitted `max_iters` = unlimited; `judge: true`; `guides: []` |
 | `roles` | per-role `agent` / `model` / `effort` (below) | inherit top-level defaults |
-| `swarm` | block (below) | omitted = off |
+| `swarm` | block (below) | omitted = off (kill-switch; per-phase `[swarm]` still required) |
 
 **Not in this file:** sandbox (`../sandbox.yml`), launch-only flags, theme, cost/token ceilings.
 
@@ -75,7 +75,7 @@ build:
   judge: true
 #   guides:
 #     - docs/style.md
-# swarm:
+# swarm:                    # omit = off; [swarm] phases still need enabled
 #   enabled: true
 #   max_workers: 8          # item cap and concurrency
 ```
@@ -98,16 +98,18 @@ Legacy: `build.judge_model` folds into `roles.judge.model`; `recovery.model` fol
 
 Unknown keys are rejected (`deny_unknown_fields`).
 
-### `swarm:` (ADR-0045)
+### `swarm:` (ADR-0045, ADR-0047)
 
-Optional first-pass fan-out inside Build. **Omit the block to leave it off.** `koi init` asks on/off and the worker cap; `--yes` leaves it omitted.
+Optional first-pass fan-out inside Build. **Omit the block to leave it off.** `koi init` asks whether
+this run may honor `[swarm]` phases, plus the worker cap; `--yes` leaves it omitted.
 
 | Field | Default when omitted |
 |-------|----------------------|
-| `enabled` | `false` |
+| `enabled` | `false` (kill-switch; does not fan out `[plain]` phases) |
 | `max_workers` | `8` (item cap **and** concurrency) |
 
-When on, the first Build pass splits the spec, runs worker turns in parallel, then merges. One work item skips the fan-out. There is no `--swarm` flag.
+Fan-out runs only when `enabled` is true **and** the live BACKLOG heading is `[swarm]`. `[plain]`
+(or a missing tag) stays a single coder. One work item skips the fan-out. There is no `--swarm` flag.
 
 ## `.koi/run/config.yml` `build:`
 

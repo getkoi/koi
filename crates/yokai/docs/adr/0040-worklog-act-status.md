@@ -1,32 +1,34 @@
 # 0040 — Worklog act status tags
 
-Status: accepted — extends [0036](0036-unmark-worklog-on-gate-red.md). Method pairing:
-junji backlog grammar.
+Status: accepted — extends [0036](0036-unmark-worklog-on-gate-red.md). Amended by
+[0047](0047-per-phase-build-strategy.md). Method pairing: junji backlog grammar.
 
 ## Decision
 
 `BACKLOG.md` phase headings carry **bracket tags**. Optional `[gated]`, then
-exactly one status tag, then `P{n}`, then ASCII ` - ` and the title:
+exactly one **strategy** tag (`[plain]` or `[swarm]`), then exactly one status
+tag, then `P{n}`, then ASCII ` - ` and the title:
 
 ```
-### [todo] P0 - Title
-### [planning] P0 - Title
-### [building] P0 - Title
-### [sealing] P0 - Title
-### [done] P0 - Title (2026-08-22)
-### [gated] [sealing] P9 - Title
+### [plain] [todo] P0 - Title
+### [swarm] [planning] P0 - Title
+### [plain] [building] P0 - Title
+### [plain] [sealing] P0 - Title
+### [plain] [done] P0 - Title (2026-08-22)
+### [gated] [plain] [sealing] P9 - Title
 ```
 
-Canonical status tags: `[todo]` `[planning]` `[building]` `[sealing]` `[done]`.
+A heading with no strategy tag still parses (legacy); the driver treats it as
+`[plain]`. Canonical status tags: `[todo]` `[planning]` `[building]` `[sealing]` `[done]`.
 `[planning]` is the spelling. **todo** replaces the old glossary **pending**. **gated** is a
-prefix tag.
+prefix tag. **plain** / **swarm** are strategy tags (ADR-0047).
 
 ### Who writes
 
 Yokai writes the in-flight tag **before** each act it is about to run. Human `/junji next`
 writes the same tags at the matching METHOD steps. Seal (the agent) still writes
 `[done]` plus compact prose. The supervisor still un-marks `[done]` → `[todo]` on post-Seal
-gate-red (ADR-0036), preserving `[gated]` when present. There is no halt tag; Build
+gate-red (ADR-0036), preserving `[gated]` and the strategy tag when present. There is no halt tag; Build
 non-convergence stays `[building]` with `FEEDBACK.md`.
 
 Marks are uncommitted (same as a Plan file).
@@ -54,5 +56,6 @@ contract for the driver and `/junji next`.
 
 ## Consequences
 
-- `PhaseStatus` is `Todo | Planning | Building | Sealing | Done`; `gated` is a separate bool.
+- `PhaseStatus` is `Todo | Planning | Building | Sealing | Done`; `gated` is a separate bool;
+  `BuildStrategy` is `Plain | Swarm` (ADR-0047).
 - Relaunch after a killed Build resumes Build; after a killed Seal resumes Seal only.

@@ -36,9 +36,10 @@ Header `Σ` and ledger remain authoritative for cost.
 
 ### Phase rail
 
-Under the gauge, a thin strip of stations: `plan → coder → sensors → judge → seal → gate`. With
-`swarm` on, the first Build pass adds `split → workers → merge` (and `judge-split → judge-workers →
-judge-merge`). Later iterations still replay coder / sensors / judge. Recovery mutes the strip.
+Under the gauge, a thin strip of stations: `plan → coder → sensors → judge → seal → gate`. When the
+live phase actually fans out (`swarm.enabled` and `[swarm]`), the first Build pass adds
+`split → workers → merge` (and `judge-split → judge-workers → judge-merge`). Later iterations still
+replay coder / sensors / judge. Recovery mutes the strip.
 While `workers` (or `judge-workers`) is the current station, the label is `workers 3/5` (still
 running / work-item total).
 

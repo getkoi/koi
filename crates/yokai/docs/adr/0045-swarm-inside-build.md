@@ -3,9 +3,12 @@
 Status: accepted — amends [0009](0009-per-session-records-and-the-sessions-view.md),
 [0022](0022-repair-clean-tree-and-gate-dirty-attribution.md),
 [0037](0037-phase-rail.md), and [0041](0041-tui-resume-after-abort.md).
+Amended by [0047](0047-per-phase-build-strategy.md).
 Glossary: **Swarm**, **split turn**, **work item**, **worker turn**, **merge turn**.
 
-Optional `config.yml` `swarm:` (off when omitted). When on, the supervisor stays the waiter:
+Optional `config.yml` `swarm:` (off when omitted). Amended by
+[0047](0047-per-phase-build-strategy.md): `enabled` is the run kill-switch;
+fan-out also requires the live phase to be tagged `[swarm]`. When both hold, the supervisor stays the waiter:
 a **split turn** (plan role) writes a machine-readable work-item list; yokai fans out concurrent
 **worker turns** (each on its own ACP connector, live-session file under that scratch); a **merge
 turn** is the only product-tree writer (implement) or the only JudgeReport writer (judge). BACKLOG
@@ -25,6 +28,6 @@ Work-item file `{ "items": [ { "id": "<slug>", "title": "..." } ] }` at
 non-empty, no `/` or `..`, `[A-Za-z0-9._-]+`.
 
 Implement swarm runs **once** at the start of the Build act; later iterations are a single coder.
-Judge swarm (same flag) runs after authoritative sensors are green on that first pass only.
+Judge swarm (same flag, same heading tag) runs after authoritative sensors are green on that first pass only.
 Amended by [0046](0046-swarm-cockpit-roster.md): the Cockpit morphs a swarm roster plus focused stream
 during worker turns.

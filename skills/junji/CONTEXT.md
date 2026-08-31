@@ -231,8 +231,16 @@ _Avoid_: blocked, locked, paused
 
 **Status tag**:
 The bracket token on a BACKLOG heading: `[todo]` `[planning]` `[building]` `[sealing]` `[done]`. Optional
-`[gated]` prefix. Distinct from yokai Build **iteration** and from the TUI rail's **stations**.
+`[gated]` prefix. Distinct from **strategy**, from yokai Build **iteration**, and from the TUI rail's
+**stations**.
 _Avoid_: pending, in progress
+
+**Strategy**:
+The BACKLOG heading tag that names how yokai should Build this phase: `[plain]` or `[swarm]`, after
+optional `[gated]` and before the status tag. `refine` and `iterate` always write one. Default `[plain]`.
+`[swarm]` means yokai may partition-and-merge the first Build pass when `swarm.enabled` is on.
+Interactive `next` stays serial. Missing tag is `[plain]`.
+_Avoid_: task, triage, mode, workflow
 
 ### Correctness and decisions
 
@@ -300,9 +308,9 @@ _Avoid_: review, Q&A, interrogation, one-question-at-a-time, design (the verb)
 A thin external supervisor that loops `next` unattended — spawning a fresh window per phase and verifying
 the on-disk contract — only after a human has run `begin → plan → refine` (and, later, `iterate` if they
 want more work). Carries no work-intelligence; it never grills or iterates. The yokai driver is one
-implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)). A phase *may* **swarm**
-only when that driver has `swarm` on in `config.yml`; **next** in an interactive window stays one serial
-phase. Swarm is not a verb.
+implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)). A phase tagged
+`[swarm]` *may* fan out only when that driver also has `swarm.enabled` in `config.yml`; **next** in an
+interactive window stays one serial phase. Swarm is not a verb.
 _Avoid_: runner, orchestrator, bot
 
 ## Flagged ambiguities
@@ -333,15 +341,16 @@ _Avoid_: runner, orchestrator, bot
   backlog tag.
 - **"driver"** — the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the
   root `CONTEXT.md` is the Rust application that implements it.
-- **"swarm"** — yokai Build fan-out (driver-owned, off by default). Not a junji verb. **next** does not
-  fan out via host subagents.
+- **"swarm"** — the `[swarm]` **strategy** tag on a phase heading, plus yokai's Build fan-out when
+  that tag and `swarm.enabled` both hold. Not a junji verb. **next** does not fan out via host
+  subagents. Do not call the selector **triage**.
 
 ## Example dialogue
 
 **Dev:** I ran `plan` and it wrote sensors under `.koi/sensors/`. Can I start coding the first phase?
-**Expert:** Not yet — `plan` sets the strategy and the bar, but the phase list doesn't exist until you run
-`refine`. `refine` decomposes `PLAN.md` into ordered, independently-verifiable phases; then `next` runs the
-first one.
+**Expert:** Not yet — `plan` sets the approach and the bar, but the phase list doesn't exist until you run
+`refine`. `refine` decomposes `PLAN.md` into ordered, independently-verifiable phases and tags each
+`[plain]` or `[swarm]`; then `next` runs the first one.
 **Dev:** And where does a fresh window look to know what to do?
 **Expert:** `CONTEXT.md` and `BACKLOG.md` — never `PLAN.md`. PLAN is the human rationale; CONTEXT is the
 execution contract a window obeys, and BACKLOG's Next-action pointer says which verb comes next.

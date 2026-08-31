@@ -25,22 +25,38 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
    `DESIGN.md` → follow **`verbs/design.md`** (or instruct `/junji design …`) before locking surface
    decisions. Pure backend / library / non-UI work: skip entirely.
 2. **Reason.** Form a position on the request *before* grilling: what changes, what stays out, a candidate
-   slice list (count, boundaries, `depends_on`, gated).
+   slice list (count, boundaries, `depends_on`, `[gated]`, `[plain]` / `[swarm]`).
 3. **Grill.** Follow **`verbs/grill.md`**. The frontier includes the slice list (how many phases, each
-   phase's in/out, `depends_on`, `[gated]`). Do **not** write phase files or BACKLOG headings until the
-   frontier is empty and the user confirms shared understanding.
+   phase's in/out, `depends_on`, `[gated]`, and **strategy** `[plain]` vs `[swarm]`). Do **not** write phase
+   files or BACKLOG headings until the frontier is empty and the user confirms shared understanding.
 4. **Crystallize.** Already happening during the grill. New terms → `CONTEXT.md › Language`. New locks →
    CONTEXT (fact) + `PLAN.md › Key decisions` (rationale). Do not rewrite PLAN's problem/approach unless
    the goal is reframed (standing override). Touch `.koi/sensors/` only if grilling settles a bar change
    (keep `CONTEXT.md › Verification bar` in lockstep). Visual locks → `.koi/run/DESIGN.md`.
-5. **Write the backlog.** Continue `P{max+1}` (yokai only parses `P<digits>`). For each settled phase:
-   - Append a BACKLOG heading (`### [todo] PN - title`, `[gated]` prefix when gated) with one-line goal, source files,
-     `depends_on` where it isn't obvious.
+5. **Select strategy.** For every phase you are about to write, pick exactly one of `[plain]` or `[swarm]`.
+   Default `[plain]`. Pick `[swarm]` only when **all** of these hold (same rubric as `verbs/refine.md`
+   step 4 — apply it here; do not skip this step):
+   - The phase is still one verification bar — do not use swarm instead of splitting into phases.
+   - The work is the same kind of step across many independently mergeable items (N files, N handlers,
+     a mechanical migration).
+   - Workers would not contend on the same files or on a shared API-shape decision.
+   - A split would produce more than one work item. If it would collapse to one, `[plain]`.
+   Compacted `[done]` headings on the existing list are **not** a template — they may lack a strategy
+   tag. A phase with no choice is not written.
+6. **Write the backlog.** Continue `P{max+1}` (yokai only parses `P<digits>`). For each settled phase:
+   - Append a BACKLOG heading that **includes the strategy tag**:
+     `### [plain] [todo] PN - title` or `### [swarm] [todo] PN - title`
+     (`[gated]` first when gated: `### [gated] [plain] [todo] PN - title`).
+     Then one-line goal, source files, `depends_on` where it isn't obvious.
    - Write `.koi/run/phases/phase-NN-<slug>.md` from `templates/phase-plan.template.md` — full how-to
      contract (**Explicitly out**, numbered Approach). Pad NN to match siblings (usually two digits;
-     yokai match is padding-robust). Never write under repo-root `phases/`.
-   Write **no product code**.
-6. **Commit.** Conventional commit of the working-folder artifacts (PLAN / CONTEXT / BACKLOG / new phase
+     yokai match is padding-robust). Never write under repo-root `phases/`. Do not mirror strategy on
+     the phase-plan `Status:` line.
+   After writing, re-read the **new** headings. If any omit both `[plain]` and `[swarm]`, add the tag
+   before commit. Write **no product code**.
+7. **Commit.** Conventional commit of the working-folder artifacts (PLAN / CONTEXT / BACKLOG / new phase
    files, DESIGN if touched). Honor Standing overrides (e.g. commit locally, never push). No product tree.
-7. **Advance the pointer & stop.** Set `.koi/run/BACKLOG.md › Next action` to `/junji next`. First line:
-   `Next action: /junji next`. Then the numbered new phase list (chat cap 5; full list in BACKLOG).
+8. **Advance the pointer & stop.** Set `.koi/run/BACKLOG.md › Next action` to `/junji next`. First line:
+   `Next action: /junji next`. Win line: `Strategy selected.` Then the numbered new phase list, **each
+   line showing its strategy tag** (chat cap 5; the full list is in BACKLOG):
+   `1. [plain] P12 - …` / `2. [swarm] P13 - …`
