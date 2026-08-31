@@ -442,6 +442,18 @@ async fn build(
     });
 
     let coder = cfg.role(RoleKind::Coder);
+    let plan_role = cfg.role(RoleKind::Plan);
+    let (spent_cost, spent_tokens) = crate::ledger::totals(&cfg.ledger_path());
+    let swarm = cfg.swarm.enabled.then(|| crate::build::SwarmLoop {
+        max_workers: cfg.swarm.max_workers,
+        split_agent: plan_role.agent.clone(),
+        split_model: plan_role.model.clone(),
+        split_effort: plan_role.effort.clone(),
+        max_cost: cfg.max_cost,
+        max_tokens: cfg.max_tokens,
+        spent_cost,
+        spent_tokens,
+    });
     let req = crate::build::LoopRequest {
         repo: cfg.repo.clone(),
         // FEEDBACK.md goes in the working folder, not loose at the repo root.
@@ -461,6 +473,7 @@ async fn build(
         },
         fresh_thread,
         live_session_path: Some(cfg.live_session_path()),
+        swarm,
     };
 
     // Forward Build loop events to the supervisor's stream. Each loop concept
@@ -476,6 +489,7 @@ async fn build(
         let phase_id = phase.id.clone();
         let coder_agent = coder.agent.clone();
         let judge_agent = judge_role.agent.clone();
+        let plan_agent = plan_role.agent.clone();
         tokio::spawn(async move {
             while let Some(ev) = lrx.recv().await {
                 match ev {
@@ -485,8 +499,15 @@ async fn build(
                         summary,
                     } => {
                         let agent = match role {
-                            crate::build::TurnRole::Coder => coder_agent.as_str(),
-                            crate::build::TurnRole::Judge => judge_agent.as_str(),
+                            crate::build::TurnRole::Coder
+                            | crate::build::TurnRole::Worker
+                            | crate::build::TurnRole::Merge => coder_agent.as_str(),
+                            crate::build::TurnRole::Judge
+                            | crate::build::TurnRole::JudgeWorker
+                            | crate::build::TurnRole::JudgeMerge => judge_agent.as_str(),
+                            crate::build::TurnRole::Split | crate::build::TurnRole::JudgeSplit => {
+                                plan_agent.as_str()
+                            }
                         };
                         sessions::record(
                             &sessions_path,
@@ -523,6 +544,18 @@ async fn build(
                         let _ = tx
                             .send(SupervisorEvent::JudgeReviewed { blocking, nits })
                             .await;
+                    }
+                    crate::build::LoopEvent::SplitStarted { kind } => {
+                        let _ = tx.send(SupervisorEvent::SplitStarted { kind }).await;
+                    }
+                    crate::build::LoopEvent::WorkersStarted { kind, n } => {
+                        let _ = tx.send(SupervisorEvent::WorkersStarted { kind, n }).await;
+                    }
+                    crate::build::LoopEvent::MergeStarted { kind } => {
+                        let _ = tx.send(SupervisorEvent::MergeStarted { kind }).await;
+                    }
+                    crate::build::LoopEvent::CoderStarted => {
+                        let _ = tx.send(SupervisorEvent::CoderStarted).await;
                     }
                 }
             }
@@ -793,6 +826,7 @@ mod tests {
                 judge_model: None,
                 guides: vec![],
             },
+            swarm: crate::config::SwarmConfig::default(),
             recovery: true,
             roles: RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,
@@ -851,6 +885,10 @@ mod tests {
                 f(&req.repo);
             }
             Ok(summary.clone())
+        }
+
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            Box::new(Self::with_summaries(vec![TurnSummary::default()]))
         }
     }
 

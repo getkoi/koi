@@ -110,6 +110,28 @@ roles:
 
 CLI: `yokai --max-iters 3`.
 
+## Swarm (optional)
+
+Off when omitted. When `swarm.enabled` is true, the **first** Build pass may partition the spec, run
+worker turns in parallel, then merge. Workers write under `.koi/run/swarm/` (excluded from dirty-tree).
+Merge is the only product-tree writer. The same flag can fan out the judge after authoritative sensors
+are green, on that first pass only. Later iterations are a single coder.
+
+One work item skips the fan-out. `max_workers` (default 8) caps both the item list and concurrency. Over
+the cap, unreadable `items.json`, or any worker error is `not-converged` (no partial merge). Cost and
+token ceilings still Halt. There is no `--swarm` flag and no extra role slots: split uses the plan
+profile; implement workers and merge use coder; judge workers and judge merge use judge. `koi init`
+asks on/off and the worker cap.
+
+```yaml
+swarm:
+  enabled: true
+  max_workers: 8    # item cap and concurrency
+```
+
+This costs more tokens in exchange for wall-clock. Nested swarm is forbidden. `/junji next` does not fan
+out.
+
 ## Vocabulary
 
 | Term | One line |
@@ -124,6 +146,7 @@ CLI: `yokai --max-iters 3`.
 | **FEEDBACK.md** | Append-only correction thread; yokai sole writer |
 | **Budget** | `max_iters` (or unbounded) |
 | **Verdict** | `converged` or `not-converged` |
+| **Swarm** | Optional first-pass fan-out inside Build (`config.yml`) |
 
 ## Four rules
 

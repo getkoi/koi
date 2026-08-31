@@ -28,6 +28,7 @@
 //! pacing. The UI is just another `SupervisorEvent` consumer; the supervisor runs
 //! in a `drive` task.
 
+use crate::build::SwarmKind;
 use crate::config::{RoleKind, RunConfig, SandboxBackend, ThemeHour};
 use crate::deliverable::{
     short_sha, DeliverableFocus, DeliverableMsg, DeliverableState, LoadState, TreeRow,
@@ -611,8 +612,8 @@ struct UiState {
     wordmark: Option<WordmarkCache>,
     /// Deliverable view state (ADR-0019) — lazy git/highlight off the draw path.
     deliverable: DeliverableState,
-    /// Cockpit phase rail marks (plan→…→gate); see ADR-0037.
-    rail: [PhaseRailMark; 6],
+    /// Cockpit phase rail marks (plan→…→gate); see ADR-0037 / ADR-0045.
+    rail: Vec<PhaseRailMark>,
     /// Which station is current (`None` when muted / idle / skipped flash).
     rail_current: Option<PhaseRailStation>,
     /// When true, the rail paints fully dim (recovery / halt / between phases).
@@ -638,19 +639,25 @@ enum DriveUi {
     Complete,
 }
 
-/// Stations on the cockpit **phase rail** (ADR-0037) — flattened Plan / Build-loop /
-/// Seal / gate path. Not domain "steps"; UI stations only.
+/// Stations on the cockpit **phase rail** (ADR-0037 / ADR-0045) — flattened Plan /
+/// Build-loop / Seal / gate path. Not domain "steps"; UI stations only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PhaseRailStation {
     Plan,
+    Split,
+    Workers,
+    Merge,
     Coder,
     Sensors,
+    JudgeSplit,
+    JudgeWorkers,
+    JudgeMerge,
     Judge,
     Seal,
     Gate,
 }
 
-const PHASE_RAIL_STATIONS: [PhaseRailStation; 6] = [
+const PHASE_RAIL_STATIONS: &[PhaseRailStation] = &[
     PhaseRailStation::Plan,
     PhaseRailStation::Coder,
     PhaseRailStation::Sensors,
@@ -659,23 +666,33 @@ const PHASE_RAIL_STATIONS: [PhaseRailStation; 6] = [
     PhaseRailStation::Gate,
 ];
 
-impl PhaseRailStation {
-    fn index(self) -> usize {
-        match self {
-            PhaseRailStation::Plan => 0,
-            PhaseRailStation::Coder => 1,
-            PhaseRailStation::Sensors => 2,
-            PhaseRailStation::Judge => 3,
-            PhaseRailStation::Seal => 4,
-            PhaseRailStation::Gate => 5,
-        }
-    }
+const SWARM_RAIL_STATIONS: &[PhaseRailStation] = &[
+    PhaseRailStation::Plan,
+    PhaseRailStation::Split,
+    PhaseRailStation::Workers,
+    PhaseRailStation::Merge,
+    PhaseRailStation::Coder,
+    PhaseRailStation::Sensors,
+    PhaseRailStation::JudgeSplit,
+    PhaseRailStation::JudgeWorkers,
+    PhaseRailStation::JudgeMerge,
+    PhaseRailStation::Judge,
+    PhaseRailStation::Seal,
+    PhaseRailStation::Gate,
+];
 
+impl PhaseRailStation {
     fn label(self) -> &'static str {
         match self {
             PhaseRailStation::Plan => "plan",
+            PhaseRailStation::Split => "split",
+            PhaseRailStation::Workers => "workers",
+            PhaseRailStation::Merge => "merge",
             PhaseRailStation::Coder => "coder",
             PhaseRailStation::Sensors => "sensors",
+            PhaseRailStation::JudgeSplit => "judge-split",
+            PhaseRailStation::JudgeWorkers => "judge-workers",
+            PhaseRailStation::JudgeMerge => "judge-merge",
             PhaseRailStation::Judge => "judge",
             PhaseRailStation::Seal => "seal",
             PhaseRailStation::Gate => "gate",
@@ -705,6 +722,11 @@ impl UiState {
     fn new(cfg: RunConfig) -> Self {
         // Prefer an already-resolved hour (from `run`); default terminal in tests / headless.
         let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Terminal));
+        let rail_len = if cfg.swarm.enabled {
+            SWARM_RAIL_STATIONS.len()
+        } else {
+            PHASE_RAIL_STATIONS.len()
+        };
         let mut s = Self {
             cfg,
             view: View::Cockpit,
@@ -754,7 +776,7 @@ impl UiState {
             wait_kind: WaitKind::None,
             wordmark: None,
             deliverable: DeliverableState::default(),
-            rail: [PhaseRailMark::Upcoming; 6],
+            rail: vec![PhaseRailMark::Upcoming; rail_len],
             rail_current: None,
             rail_muted: true,
         };
@@ -773,9 +795,39 @@ impl UiState {
         self
     }
 
+    fn swarm_rail(&self) -> bool {
+        self.cfg.swarm.enabled
+    }
+
+    fn stations(&self) -> &'static [PhaseRailStation] {
+        if self.swarm_rail() {
+            SWARM_RAIL_STATIONS
+        } else {
+            PHASE_RAIL_STATIONS
+        }
+    }
+
+    fn station_index(&self, station: PhaseRailStation) -> Option<usize> {
+        self.stations().iter().position(|&s| s == station)
+    }
+
+    fn rail_get(&self, station: PhaseRailStation) -> PhaseRailMark {
+        self.station_index(station)
+            .and_then(|i| self.rail.get(i).copied())
+            .unwrap_or(PhaseRailMark::Upcoming)
+    }
+
+    fn rail_set(&mut self, station: PhaseRailStation, mark: PhaseRailMark) {
+        if let Some(i) = self.station_index(station) {
+            if let Some(slot) = self.rail.get_mut(i) {
+                *slot = mark;
+            }
+        }
+    }
+
     /// Reset the phase rail for a new phase (all upcoming, unmuted, no current).
     fn rail_reset(&mut self) {
-        self.rail = [PhaseRailMark::Upcoming; 6];
+        self.rail = vec![PhaseRailMark::Upcoming; self.stations().len()];
         self.rail_current = None;
         self.rail_muted = false;
     }
@@ -788,37 +840,69 @@ impl UiState {
 
     /// Mark `station` current; previous current becomes Done.
     fn rail_advance(&mut self, station: PhaseRailStation) {
+        if self.station_index(station).is_none() {
+            return;
+        }
         self.rail_muted = false;
         if let Some(prev) = self.rail_current {
-            if prev != station {
-                let i = prev.index();
-                if self.rail[i] == PhaseRailMark::Current {
-                    self.rail[i] = PhaseRailMark::Done;
-                }
+            if prev != station && self.rail_get(prev) == PhaseRailMark::Current {
+                self.rail_set(prev, PhaseRailMark::Done);
             }
         }
-        self.rail[station.index()] = PhaseRailMark::Current;
+        self.rail_set(station, PhaseRailMark::Current);
         self.rail_current = Some(station);
     }
 
-    /// Replay the Build segment: plan stays done; coder/sensors/judge reset; coder current.
+    /// Replay the Build segment: plan (and a finished implement swarm) stay done;
+    /// coder/sensors/judge reset; coder current.
     fn rail_replay_build(&mut self) {
         self.rail_muted = false;
-        self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
-        self.rail[PhaseRailStation::Coder.index()] = PhaseRailMark::Current;
-        self.rail[PhaseRailStation::Sensors.index()] = PhaseRailMark::Upcoming;
-        self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Upcoming;
-        // Seal/gate stay Upcoming until Build converges.
+        self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
+        if self.swarm_rail() {
+            self.rail_set(PhaseRailStation::Split, PhaseRailMark::Done);
+            for st in [PhaseRailStation::Workers, PhaseRailStation::Merge] {
+                match self.rail_get(st) {
+                    PhaseRailMark::Current | PhaseRailMark::Done => {
+                        self.rail_set(st, PhaseRailMark::Done);
+                    }
+                    _ => self.rail_set(st, PhaseRailMark::Skipped),
+                }
+            }
+            for st in [
+                PhaseRailStation::JudgeSplit,
+                PhaseRailStation::JudgeWorkers,
+                PhaseRailStation::JudgeMerge,
+            ] {
+                match self.rail_get(st) {
+                    PhaseRailMark::Current | PhaseRailMark::Done => {
+                        self.rail_set(st, PhaseRailMark::Done);
+                    }
+                    _ => self.rail_set(st, PhaseRailMark::Skipped),
+                }
+            }
+        }
+        self.rail_set(PhaseRailStation::Coder, PhaseRailMark::Current);
+        self.rail_set(PhaseRailStation::Sensors, PhaseRailMark::Upcoming);
+        self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Upcoming);
         self.rail_current = Some(PhaseRailStation::Coder);
     }
 
-    /// Authoritative sensors red (or judge off) — judge flashes skipped.
+    /// Authoritative sensors red (or judge off) — judge stations flash skipped.
     fn rail_skip_judge(&mut self) {
         self.rail_muted = false;
         if self.rail_current == Some(PhaseRailStation::Sensors) {
-            self.rail[PhaseRailStation::Sensors.index()] = PhaseRailMark::Done;
+            self.rail_set(PhaseRailStation::Sensors, PhaseRailMark::Done);
         }
-        self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Skipped;
+        for st in [
+            PhaseRailStation::JudgeSplit,
+            PhaseRailStation::JudgeWorkers,
+            PhaseRailStation::JudgeMerge,
+            PhaseRailStation::Judge,
+        ] {
+            if self.station_index(st).is_some() {
+                self.rail_set(st, PhaseRailMark::Skipped);
+            }
+        }
         self.rail_current = None;
     }
 
@@ -1433,12 +1517,13 @@ impl UiState {
                     }
                     Act::Build => {
                         self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
-                        // Plan is done; IterationStarted will light coder.
+                        // Plan is done; IterationStarted lights coder, or SplitStarted
+                        // when swarm is on for the first pass.
                         if self.rail_current == Some(PhaseRailStation::Plan) {
-                            self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
+                            self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
                             self.rail_current = None;
                         } else {
-                            self.rail[PhaseRailStation::Plan.index()] = PhaseRailMark::Done;
+                            self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
                         }
                     }
                     Act::Seal => {
@@ -1451,24 +1536,73 @@ impl UiState {
             SupervisorEvent::IterationStarted { n, max } => {
                 self.cur_iter = Some((n, max));
                 self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
-                // After the coder turn, sensors run next — mark wait before results arrive.
+                // After the implement turn, sensors run next — mark wait before results arrive.
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
-                self.rail_replay_build();
+                let first_swarm_pass = self.swarm_rail()
+                    && self.rail_get(PhaseRailStation::Split) == PhaseRailMark::Upcoming;
+                if !first_swarm_pass {
+                    self.rail_replay_build();
+                }
                 self.push(Entry::Iter { n, max });
+            }
+            SupervisorEvent::SplitStarted { kind } => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                self.active_agent = Some(self.cfg.role(RoleKind::Plan).agent.clone());
+                match kind {
+                    SwarmKind::Implement => self.rail_advance(PhaseRailStation::Split),
+                    SwarmKind::Judge => self.rail_advance(PhaseRailStation::JudgeSplit),
+                }
+            }
+            SupervisorEvent::WorkersStarted { kind, n: _ } => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                match kind {
+                    SwarmKind::Implement => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                        self.rail_advance(PhaseRailStation::Workers);
+                    }
+                    SwarmKind::Judge => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                        self.rail_advance(PhaseRailStation::JudgeWorkers);
+                    }
+                }
+            }
+            SupervisorEvent::MergeStarted { kind } => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                match kind {
+                    SwarmKind::Implement => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                        self.rail_advance(PhaseRailStation::Merge);
+                    }
+                    SwarmKind::Judge => {
+                        self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                        self.rail_advance(PhaseRailStation::JudgeMerge);
+                    }
+                }
+            }
+            SupervisorEvent::CoderStarted => {
+                self.set_wait(WaitKind::Agent);
+                self.note_progress();
+                self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                self.rail_advance(PhaseRailStation::Coder);
             }
             SupervisorEvent::SensorResult { name, passed } => {
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
-                // Advance coder→sensors if SessionRecorded hasn't yet (race with sensor loop).
-                if self.cur_act == Some(Act::Build)
-                    && self.rail[PhaseRailStation::Sensors.index()] != PhaseRailMark::Done
-                    && self.rail[PhaseRailStation::Sensors.index()] != PhaseRailMark::Current
-                    && matches!(
-                        self.rail[PhaseRailStation::Coder.index()],
-                        PhaseRailMark::Current | PhaseRailMark::Done
-                    )
-                {
+                // Advance implement→sensors if SessionRecorded hasn't yet (race with sensor loop).
+                let sensors_idle = self.rail_get(PhaseRailStation::Sensors) != PhaseRailMark::Done
+                    && self.rail_get(PhaseRailStation::Sensors) != PhaseRailMark::Current;
+                let implement_ready = matches!(
+                    self.rail_get(PhaseRailStation::Coder),
+                    PhaseRailMark::Current | PhaseRailMark::Done
+                ) || matches!(
+                    self.rail_get(PhaseRailStation::Merge),
+                    PhaseRailMark::Current | PhaseRailMark::Done
+                );
+                if self.cur_act == Some(Act::Build) && sensors_idle && implement_ready {
                     self.rail_advance(PhaseRailStation::Sensors);
                 }
                 self.push(Entry::Sensor { name, passed })
@@ -1477,6 +1611,13 @@ impl UiState {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
                 self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                if self.swarm_rail()
+                    && self.rail_get(PhaseRailStation::JudgeSplit) != PhaseRailMark::Upcoming
+                {
+                    self.rail_set(PhaseRailStation::JudgeSplit, PhaseRailMark::Done);
+                    self.rail_set(PhaseRailStation::JudgeWorkers, PhaseRailMark::Skipped);
+                    self.rail_set(PhaseRailStation::JudgeMerge, PhaseRailMark::Skipped);
+                }
                 self.rail_advance(PhaseRailStation::Judge);
             }
             SupervisorEvent::JudgeSkipped => {
@@ -1487,11 +1628,17 @@ impl UiState {
             SupervisorEvent::JudgeReviewed { blocking, nits } => {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
-                if self.rail_current == Some(PhaseRailStation::Judge) {
-                    self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Done;
+                if self.rail_current == Some(PhaseRailStation::JudgeMerge)
+                    || self.rail_get(PhaseRailStation::JudgeMerge) == PhaseRailMark::Current
+                {
+                    self.rail_set(PhaseRailStation::JudgeMerge, PhaseRailMark::Done);
+                    self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Done);
+                    self.rail_current = None;
+                } else if self.rail_current == Some(PhaseRailStation::Judge) {
+                    self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Done);
                     self.rail_current = None;
                 } else {
-                    self.rail[PhaseRailStation::Judge.index()] = PhaseRailMark::Done;
+                    self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Done);
                 }
                 self.push(Entry::Judge { blocking, nits })
             }
@@ -1504,7 +1651,9 @@ impl UiState {
             // A turn finished and was recorded — append it so the sessions view shows
             // it live, grouped under its phase. Already persisted by the emitter.
             SupervisorEvent::SessionRecorded(rec) => {
-                if rec.act == Some(Act::Build) && rec.role.as_deref() == Some("coder") {
+                if rec.act == Some(Act::Build)
+                    && matches!(rec.role.as_deref(), Some("coder") | Some("merge"))
+                {
                     self.rail_advance(PhaseRailStation::Sensors);
                 }
                 self.active_agent = Some(rec.agent.clone());
@@ -2165,15 +2314,16 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     );
 }
 
-/// Paint the cockpit phase rail: `plan → coder → sensors → judge → seal → gate`.
+/// Paint the cockpit phase rail: `plan → coder → … → gate` (ADR-0037), plus
+/// split / workers / merge when swarm is on (ADR-0045).
 fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     let muted = s.rail_muted;
-    let mut spans: Vec<Span<'static>> = Vec::with_capacity(20);
-    for (i, station) in PHASE_RAIL_STATIONS.iter().enumerate() {
+    let mut spans: Vec<Span<'static>> = Vec::with_capacity(32);
+    for (i, station) in s.stations().iter().enumerate() {
         if i > 0 {
             spans.push(Span::styled(" → ", fg(th.rule)));
         }
-        let mark = s.rail[station.index()];
+        let mark = s.rail_get(*station);
         let label = if mark == PhaseRailMark::Skipped {
             format!("—{}", station.label())
         } else {
@@ -2208,7 +2358,15 @@ fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
 fn rail_station_color(th: &Theme, station: PhaseRailStation) -> Color {
     match station {
         PhaseRailStation::Plan => th.plan,
-        PhaseRailStation::Coder | PhaseRailStation::Sensors | PhaseRailStation::Judge => th.build,
+        PhaseRailStation::Split
+        | PhaseRailStation::Workers
+        | PhaseRailStation::Merge
+        | PhaseRailStation::Coder
+        | PhaseRailStation::Sensors
+        | PhaseRailStation::JudgeSplit
+        | PhaseRailStation::JudgeWorkers
+        | PhaseRailStation::JudgeMerge
+        | PhaseRailStation::Judge => th.build,
         PhaseRailStation::Seal => th.seal,
         PhaseRailStation::Gate => th.pass,
     }
@@ -2828,7 +2986,7 @@ fn turn_line(
     let mut spans = vec![
         Span::styled(format!("    {mark} "), fg(mark_color)),
         // Trailing space in the field guarantees a gap even when a label fills it.
-        Span::styled(format!("{label:<23} "), label_style),
+        Span::styled(format!("{label:<30} "), label_style),
         Span::styled(format!("{agent_model:<22} "), fg(th.mute)),
     ];
     spans.extend(ctx_bar_spans(th, used, size, bar_w));
@@ -2859,8 +3017,8 @@ fn live_turn_label(s: &UiState) -> String {
 }
 
 /// The sessions view: **every session (turn) spawned**, grouped under the phase that
-/// spawned it (ADR-0009). A phase header rolls up outcome/age/count/cost; nested rows
-/// show each turn — Plan, every Build coder + judge iteration, Seal — with its own
+/// spawned it (ADR-0009 / ADR-0045). A phase header rolls up outcome/age/count/cost; nested rows
+/// show each turn — Plan, every Build coder / worker / merge / judge iteration, Seal — with its own
 /// model and a coherent context bar. The running phase's rows fill in live as each
 /// turn completes, capped by the in-flight `● … (running)` row. A phase that spawned
 /// a single turn collapses to one row. `[w]` toggles it with the cockpit.
@@ -3640,6 +3798,7 @@ mod tests {
                 judge_model: None,
                 guides: vec![],
             },
+            swarm: crate::config::SwarmConfig::default(),
             recovery: true,
             roles: crate::config::RoleProfiles::from_defaults(agent, None, None),
             max_cost: None,
@@ -3647,6 +3806,12 @@ mod tests {
             theme: None,
             sandbox: crate::config::SandboxConfig::default(),
         }
+    }
+
+    fn cfg_swarm() -> RunConfig {
+        let mut cfg = test_cfg();
+        cfg.swarm.enabled = true;
+        cfg
     }
 
     #[test]
@@ -5151,6 +5316,119 @@ mod tests {
             frame.contains("iter 1/3"),
             "Build iter badge should appear on the rail: {frame}"
         );
+    }
+
+    #[test]
+    fn phase_rail_swarm_first_pass_lights_workers_not_coder() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "swarm".into(),
+        });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
+        assert_eq!(s.rail_current, None, "first swarm pass waits for split");
+        assert_eq!(
+            s.rail_get(PhaseRailStation::Coder),
+            PhaseRailMark::Upcoming,
+            "must not pretend the rail is on coder during swarm"
+        );
+
+        s.apply_event(SupervisorEvent::SplitStarted {
+            kind: SwarmKind::Implement,
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Split));
+
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            n: 2,
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Workers));
+        assert_eq!(s.rail_get(PhaseRailStation::Coder), PhaseRailMark::Upcoming);
+
+        s.apply_event(SupervisorEvent::MergeStarted {
+            kind: SwarmKind::Implement,
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Merge));
+
+        let mut merge = sess("P1", Some(Act::Build), Some(1), Some("merge"), None, None);
+        merge.session_id = Some("m1".into());
+        s.apply_event(SupervisorEvent::SessionRecorded(merge));
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Sensors));
+        assert_eq!(s.rail_get(PhaseRailStation::Merge), PhaseRailMark::Done);
+
+        s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: Some(3) });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
+        assert_eq!(s.rail_get(PhaseRailStation::Split), PhaseRailMark::Done);
+        assert_eq!(s.rail_get(PhaseRailStation::Workers), PhaseRailMark::Done);
+    }
+
+    #[test]
+    fn phase_rail_swarm_skip_fanout_lights_coder() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "one".into(),
+        });
+        s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(2) });
+        s.apply_event(SupervisorEvent::SplitStarted {
+            kind: SwarmKind::Implement,
+        });
+        s.apply_event(SupervisorEvent::CoderStarted);
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
+        assert_eq!(s.rail_get(PhaseRailStation::Split), PhaseRailMark::Done);
+    }
+
+    #[test]
+    fn phase_rail_swarm_renders_extra_stations() {
+        let frame = render_with(cfg_swarm(), 160, 30, |s| {
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P3".into(),
+                title: "rail".into(),
+            });
+            s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
+            s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
+            s.apply_event(SupervisorEvent::SplitStarted {
+                kind: SwarmKind::Implement,
+            });
+        });
+        for needle in ["split", "workers", "merge", "judge-split", "coder", "gate"] {
+            assert!(
+                frame.contains(needle),
+                "swarm rail missing {needle:?}: {frame}"
+            );
+        }
+    }
+
+    #[test]
+    fn sessions_view_groups_worker_turns_under_the_phase() {
+        let frame = render(110, 24, |s| {
+            s.view = View::Sessions;
+            s.phases = vec![Phase {
+                id: "P0".into(),
+                title: "fan out".into(),
+                status: PhaseStatus::Building,
+                gated: false,
+            }];
+            s.sessions = vec![
+                sess("P0", Some(Act::Build), Some(1), Some("split"), None, None),
+                sess("P0", Some(Act::Build), Some(1), Some("worker"), None, None),
+                sess("P0", Some(Act::Build), Some(1), Some("worker"), None, None),
+                sess("P0", Some(Act::Build), Some(1), Some("merge"), None, None),
+            ];
+        });
+        for needle in [
+            "Build · iter 1 · split",
+            "Build · iter 1 · worker",
+            "Build · iter 1 · merge",
+        ] {
+            assert!(
+                frame.contains(needle),
+                "sessions missing {needle:?}\n{frame}"
+            );
+        }
     }
 
     #[test]

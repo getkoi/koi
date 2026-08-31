@@ -1,0 +1,23 @@
+# 0045 — Swarm: optional partition-and-merge fan-out inside one Build act
+
+Status: accepted — amends [0009](0009-per-session-records-and-the-sessions-view.md),
+[0022](0022-repair-clean-tree-and-gate-dirty-attribution.md),
+[0037](0037-phase-rail.md), and [0041](0041-tui-resume-after-abort.md).
+Glossary: **Swarm**, **split turn**, **work item**, **worker turn**, **merge turn**.
+
+Optional `config.yml` `swarm:` (off when omitted). When on, the supervisor stays the waiter:
+a **split turn** (plan role) writes a machine-readable work-item list; yokai fans out concurrent
+**worker turns** (each on its own ACP connector, no `live-session.json`); a **merge turn** is the
+only product-tree writer (implement) or the only JudgeReport writer (judge). BACKLOG stays one
+in-flight phase. `/junji next` does not swarm. One work item skips the fan-out and uses today's
+coder or judge path. Cap `max_workers` (default 8) is item count and concurrency; over-cap,
+unreadable JSON, empty list, or any worker error is a **Build miss** (no partial merge, no
+per-worker retry, abort cancels siblings). Recovery may Diagnose. Workers write under
+`.koi/run/swarm/` which is excluded from dirty-tree. Nested swarm is forbidden.
+
+Work-item file `{ "items": [ { "id": "<slug>", "title": "..." } ] }` at
+`swarm/implement/items.json` or `swarm/judge/items.json`. `id` is the scratch directory name:
+non-empty, no `/` or `..`, `[A-Za-z0-9._-]+`.
+
+Implement swarm runs **once** at the start of the Build act; later iterations are a single coder.
+Judge swarm (same flag) runs after authoritative sensors are green on that first pass only.

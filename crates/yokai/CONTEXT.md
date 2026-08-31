@@ -72,8 +72,9 @@ _Avoid_: session log, log, scrollback, transcript, history
 
 **Phase rail**:
 The Cockpit-only strip under the context gauge that shows where the live phase is on the flattened
-path `plan → coder → sensors → judge → seal → gate`. Build iterations replay the middle three
-stations in place; recovery leaves the rail muted (ADR-0037).
+path `plan → coder → sensors → judge → seal → gate`. With **swarm** on, the first Build pass adds
+split / workers / merge (and judge-split / judge-workers / judge-merge). Later iterations still
+replay coder / sensors / judge in place; recovery leaves the rail muted (ADR-0037, ADR-0045).
 _Avoid_: step map, progress bar, act banner (those live in the agent stream)
 
 **ACP adapter**:
@@ -96,8 +97,10 @@ _Avoid_: agent, harness, LLM
 **Role profile**:
 The resolved `agent` / `model` / `effort` for one turn kind — plan, coder, judge, seal, or
 triage — from top-level defaults plus optional `roles:` overrides in `config.yml` (ADR-0038).
-Repair inherits the run defaults (no dedicated slot). Same-agent omissions inherit; cross-agent
-omissions use that agent's defaults. The cockpit shows the **active** profile for the live turn.
+Repair inherits the run defaults (no dedicated slot). Swarm adds no slots: split uses **plan**;
+implement worker and merge use **coder**; judge workers and judge merge use **judge**. Same-agent
+omissions inherit; cross-agent omissions use that agent's defaults. The cockpit shows the **active**
+profile for the live turn.
 _Avoid_: permission mode (run-global), session options map (run-global in v1)
 
 **Effort**:
@@ -146,8 +149,38 @@ _Avoid_: pipeline, workflow, orchestrator, tengu.
 One pass of the loop: a single fresh coder **turn** followed by sensors, then (only when those
 authoritative sensors are green) an optional judge turn. Sits *below* a phase (one phase contains
 one loop). Each coder/judge turn is a fresh agent process that rehydrates from the working tree +
-`FEEDBACK.md` + the spec.
+`FEEDBACK.md` + the spec. With **swarm** on, the first pass may replace that coder (and that judge)
+with split → workers → merge; later iterations stay a single coder.
 _Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are `[done]`)
+
+**Swarm**:
+Optional Build fan-out (`swarm` in `config.yml`, off when omitted). The supervisor runs a **split
+turn**, then concurrent **worker turns**, then a **merge turn**. Partition-and-merge inside one
+phase — not parallel phases, not two yokai processes. Same flag also fans out the judge by aspect
+after sensors are green (first pass only).
+_Avoid_: session swarm, orchestrator, subagent, phase swarm (later product)
+
+**Split turn**:
+The agent turn that writes the **work item** list on disk. Uses the **plan** role profile. Does
+not edit the product tree.
+_Avoid_: orchestrator, planner (the Plan act), decompose
+
+**Work item**:
+One slice (implement) or review aspect (judge) in the split turn's JSON list. Its `id` names the
+worker scratch directory under `.koi/run/swarm/`.
+_Avoid_: phase, task, ticket, session
+
+**Worker turn**:
+One ACP **turn** that does a single work item and writes only that item's scratch. No product-tree
+edits, no nested swarm, no `FEEDBACK.md` writes, no live-session reattach. Finished, it is still a
+**session** (1:1 with the turn).
+_Avoid_: subagent, session swarm, yokai process
+
+**Merge turn**:
+The agent turn that reads every scratch and writes the product tree (implement) or one JudgeReport
+(judge). The only product-tree writer in an implement fan-out. Uses **coder** (implement) or
+**judge** (judge path).
+_Avoid_: orchestrator, mechanical concat (contradictions are this turn's job)
 
 **Judge**:
 A read-only agent turn that reviews the produced diff against the spec and emits findings. Run only
@@ -171,7 +204,8 @@ _Avoid_: skill (the prompt itself), subagent, system prompt, guide.
 
 **Feedback thread** (`FEEDBACK.md`):
 The on-disk, append-only record of sensor and judge findings. Yokai is its **sole writer**; the
-coder reads it on the next iteration.
+coder reads it on the next iteration. Split, worker, and merge turns do not append it. A swarm
+Build miss is yokai-appended like other Build findings.
 _Avoid_: log, report, review comments, transcript.
 
 **Spec**:
@@ -221,11 +255,11 @@ _Avoid_: gated phase, sensor (one script)
 
 **Config file**:
 The driver's per-run settings inside the working folder: `config.yml` (agent, model, effort,
-session options, timeouts, permission, **recovery** as a boolean, optional **role profiles**, and
-**build** knobs: max_iters, judge, guides).
+session options, timeouts, permission, **recovery** as a boolean, optional **role profiles**,
+**build** knobs: max_iters, judge, guides, and optional **swarm**).
 Written by `koi init`, read by `yokai`/`koi doctor`. Driver-owned: the skill never reads them, and
 `consolidate` removes them with the rest of `run/`. Per-run choices (`--once`, `--headless`, `--guarded`,
-`--host`) stay launch flags.
+`--host`) stay launch flags. There is no `--swarm` flag.
 _Avoid_: settings, rc-file, preferences, sandbox config (that is `sandbox.yml`), tengu.yml
 
 **Sandbox config**:
@@ -393,9 +427,13 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 - **"Turn" vs "Session"** — distinct concepts. A **turn** is the unit of *work* (one prompt→stop exchange);
   a **session** is the ACP *container* it runs in (its `session_id`). A finished turn is 1:1 with a fresh
   session; an interrupted turn may reattach (ADR-0041). A phase still fans out into many sessions — exactly
-  what the `[w]` sessions view shows, grouped under their phase (ADR-0009). Say "turn" for the work,
-  "session" for the ACP identity the view and logs record. **STOPPED** is TUI run chrome, not a session.
-  The `[w]` key cycles three body views: Cockpit → Sessions → Deliverable (ADR-0019).
+  what the `[w]` sessions view shows, grouped under their phase (ADR-0009), including swarm worker turns.
+  Say "turn" for the work, "session" for the ACP identity the view and logs record. **STOPPED** is TUI run
+  chrome, not a session. Never "session swarm". The `[w]` key cycles three body views: Cockpit → Sessions
+  → Deliverable (ADR-0019).
+- **"Swarm" vs "Supervisor"** — the **supervisor** waits and fans out; it does not invent the partition.
+  Never call it an orchestrator. **Swarm** is the optional Build fan-out, not a junji verb and not a
+  second yokai process. Worker turns must not split again.
 - **"Agent stream" vs "session log"** — the **agent stream** is the ephemeral cockpit pane (current phase,
   bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
   scrollback (ADR-0025).

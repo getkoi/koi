@@ -221,6 +221,16 @@ fn print_event(ev: SupervisorEvent) {
         SupervisorEvent::JudgeReviewed { blocking, nits } => {
             println!("  ⚖ judge: {blocking} blocking, {nits} nit(s)")
         }
+        SupervisorEvent::SplitStarted { kind } => {
+            println!("  ▦ split ({})", kind.dir_name())
+        }
+        SupervisorEvent::WorkersStarted { kind, n } => {
+            println!("  ▦ {n} workers ({})", kind.dir_name())
+        }
+        SupervisorEvent::MergeStarted { kind } => {
+            println!("  ▦ merge ({})", kind.dir_name())
+        }
+        SupervisorEvent::CoderStarted => println!("  ▦ coder (single item)"),
         SupervisorEvent::GateStarted => println!("  ▣ gate"),
         SupervisorEvent::SessionRecorded(r) => {
             let label = r.turn_label();

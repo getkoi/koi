@@ -193,6 +193,10 @@ pub trait AgentConnector: Send + Sync {
         req: TurnRequest,
         events: Sender<ProgressEvent>,
     ) -> Result<TurnSummary>;
+
+    /// Independent connector for a concurrent worker turn (yokai ADR-0045).
+    /// Each call must not share an ACP pipe with another in-flight `run_turn`.
+    fn for_parallel(&self) -> Box<dyn AgentConnector>;
 }
 
 pub mod live_session;

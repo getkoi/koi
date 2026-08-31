@@ -34,6 +34,12 @@ usage at **turn end** only, so during a long phase the strip may read `usage at 
 
 Header `Σ` and ledger remain authoritative for cost.
 
+### Phase rail
+
+Under the gauge, a thin strip of stations: `plan → coder → sensors → judge → seal → gate`. With
+`swarm` on, the first Build pass adds `split → workers → merge` (and `judge-split → judge-workers →
+judge-merge`). Later iterations still replay coder / sensors / judge. Recovery mutes the strip.
+
 ## Views (`w` / View chip)
 
 `w` cycles **Cockpit → Sessions → Deliverable** (round-robin). Mouse: click **View**.
@@ -41,7 +47,7 @@ Header `Σ` and ledger remain authoritative for cost.
 | View | Shows |
 |------|-------|
 | **Cockpit** | phases + attributed agent stream (default) |
-| **Sessions** | every session a phase spawned (Plan, each Build coder/judge iter, Seal), with per-session context bar |
+| **Sessions** | every session a phase spawned (Plan, each Build coder/worker/merge/judge turn, Seal), with per-session context bar |
 | **Deliverable** | proving commit range for a ledger row: file tree + highlighted patch |
 
 **Deliverable view keys** (when focused): `↑`/`↓` tree or patch scroll, `Tab` toggle tree/patch,

@@ -48,8 +48,8 @@ It never initiates a run and never spawns a model fetch.
 
 ### `koi init`
 
-Writes the volatile **working folder** `.koi/run/` only: `config.yml` (including `build:`) and a
-`CONTEXT.md` stub (if absent). Run once per effort. It does not write `.koi/sandbox.yml` or
+Writes the volatile **working folder** `.koi/run/` only: `config.yml` (including `build:` and optional
+`swarm:`) and a `CONTEXT.md` stub (if absent). Run once per effort. It does not write `.koi/sandbox.yml` or
 `Dockerfile.sandbox`; that is `koi setup`. It also does not scaffold junji markdown; use
 `/junji begin` for that. It still ensures the `.gitignore` block as a safety net, and prints a hint to
 run `koi setup` when the project home is not set up.

@@ -300,7 +300,9 @@ _Avoid_: review, Q&A, interrogation, one-question-at-a-time, design (the verb)
 A thin external supervisor that loops `next` unattended — spawning a fresh window per phase and verifying
 the on-disk contract — only after a human has run `begin → plan → refine` (and, later, `iterate` if they
 want more work). Carries no work-intelligence; it never grills or iterates. The yokai driver is one
-implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)).
+implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)). A phase *may* **swarm**
+only when that driver has `swarm` on in `config.yml`; **next** in an interactive window stays one serial
+phase. Swarm is not a verb.
 _Avoid_: runner, orchestrator, bot
 
 ## Flagged ambiguities
@@ -331,6 +333,8 @@ _Avoid_: runner, orchestrator, bot
   backlog tag.
 - **"driver"** — the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the
   root `CONTEXT.md` is the Rust application that implements it.
+- **"swarm"** — yokai Build fan-out (driver-owned, off by default). Not a junji verb. **next** does not
+  fan out via host subagents.
 
 ## Example dialogue
 

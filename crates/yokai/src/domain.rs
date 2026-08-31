@@ -204,7 +204,7 @@ pub struct SessionRecord {
 
 impl SessionRecord {
     /// Human label for the turn within its phase: `Plan`, `Build · iter 2 · judge`,
-    /// `Seal`.
+    /// `Build · iter 1 · worker`, `Seal`.
     pub fn turn_label(&self) -> String {
         match self.act {
             None => String::new(),

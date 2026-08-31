@@ -60,6 +60,12 @@ type MetaMap = serde_json::Map<String, serde_json::Value>;
 /// recipe is chosen per `agent` name at run time (see [`agent_command`]).
 pub struct NativeAcpConnector;
 
+impl Clone for NativeAcpConnector {
+    fn clone(&self) -> Self {
+        Self
+    }
+}
+
 /// How the `request_permission` callback should answer, distilled from
 /// [`PermissionMode`].
 #[derive(Clone, Copy)]
@@ -294,6 +300,10 @@ impl AgentConnector for NativeAcpConnector {
         emitter.emit(ProgressEvent::Notice("agent adapter session closed".into()));
         emitter.flush();
         Ok(summary)
+    }
+
+    fn for_parallel(&self) -> Box<dyn AgentConnector> {
+        Box::new(NativeAcpConnector)
     }
 }
 
