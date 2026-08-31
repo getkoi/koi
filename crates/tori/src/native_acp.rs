@@ -137,6 +137,7 @@ impl AgentConnector for NativeAcpConnector {
         let n_events = emitter.clone();
         let n_acc = acc.clone();
         let c_events = emitter.clone();
+        let p_events = emitter.clone();
         let c_acc = acc.clone();
         let skip_stream = Arc::new(AtomicBool::new(false));
         let n_skip = skip_stream.clone();
@@ -164,8 +165,15 @@ impl AgentConnector for NativeAcpConnector {
             .on_receive_request(
                 move |req: RequestPermissionRequest,
                       responder: Responder<RequestPermissionResponse>,
-                      _cx| async move {
-                    responder.respond(RequestPermissionResponse::new(decide(&req, posture)))
+                      _cx| {
+                    let events = p_events.clone();
+                    async move {
+                        callback_ok(
+                            responder
+                                .respond(RequestPermissionResponse::new(decide(&req, posture))),
+                            Some(&events),
+                        )
+                    }
                 },
                 agent_client_protocol::on_receive_request!(),
             )
@@ -333,10 +341,12 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
             move |_req: RequestPermissionRequest,
                   responder: Responder<RequestPermissionResponse>,
                   _cx| async move {
-                // No prompt is sent, so none is expected; cancel defensively.
-                responder.respond(RequestPermissionResponse::new(
-                    RequestPermissionOutcome::Cancelled,
-                ))
+                callback_ok(
+                    responder.respond(RequestPermissionResponse::new(
+                        RequestPermissionOutcome::Cancelled,
+                    )),
+                    None,
+                )
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -383,9 +393,12 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
             move |_req: RequestPermissionRequest,
                   responder: Responder<RequestPermissionResponse>,
                   _cx| async move {
-                responder.respond(RequestPermissionResponse::new(
-                    RequestPermissionOutcome::Cancelled,
-                ))
+                callback_ok(
+                    responder.respond(RequestPermissionResponse::new(
+                        RequestPermissionOutcome::Cancelled,
+                    )),
+                    None,
+                )
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -1064,6 +1077,20 @@ fn handle_update(
     }
 }
 
+/// Client callbacks must return `Ok(())`. Returning `Err` shuts the connection
+/// down. Protocol failures stay on the wire (`respond`) or as a Notice.
+fn callback_ok(
+    respond: Result<(), agent_client_protocol::Error>,
+    events: Option<&ProgressEmitter>,
+) -> Result<(), agent_client_protocol::Error> {
+    if let Err(e) = respond {
+        if let Some(events) = events {
+            events.emit(ProgressEvent::Notice(format!("ACP reply failed ({e})")));
+        }
+    }
+    Ok(())
+}
+
 /// Decide a permission outcome from the run's posture. Factored out so a future
 /// Rust-native policy evaluator can replace this without touching the trait.
 fn decide(req: &RequestPermissionRequest, posture: Posture) -> RequestPermissionOutcome {
@@ -1124,6 +1151,31 @@ fn kind_str(kind: ToolKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::progress_channel;
+
+    #[test]
+    fn callback_ok_swallows_respond_error() {
+        let err = agent_client_protocol::Error::new(-32603, "reply failed");
+        assert!(callback_ok(Err(err), None).is_ok());
+    }
+
+    #[test]
+    fn callback_ok_emits_notice_on_respond_error() {
+        let (tx, mut rx) = progress_channel();
+        let emitter = ProgressEmitter::new(tx);
+        let err = agent_client_protocol::Error::new(-32603, "reply failed");
+        assert!(callback_ok(Err(err), Some(&emitter)).is_ok());
+        emitter.flush();
+        drop(emitter);
+        let mut evs = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            evs.push(e);
+        }
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, ProgressEvent::Notice(n) if n.contains("ACP reply failed"))),
+            "{evs:?}"
+        );
+    }
 
     /// Run one update through the mapper and collect what it produced.
     fn drain(update: SessionUpdate) -> (Acc, Vec<ProgressEvent>) {

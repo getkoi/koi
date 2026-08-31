@@ -479,6 +479,7 @@ async fn build(
         },
         fresh_thread,
         live_session_path: Some(cfg.live_session_path()),
+        sessions_path: Some(cfg.sessions_path()),
         swarm,
     };
 

@@ -71,6 +71,9 @@ pub struct LoopRequest {
     pub fresh_thread: bool,
     /// Crash-safe ACP session handle (ADR-0041). `None` in unit tests.
     pub live_session_path: Option<PathBuf>,
+    /// Session log used to skip workers that already finished (swarm pickup).
+    /// `None` in unit tests that do not exercise pickup.
+    pub sessions_path: Option<PathBuf>,
     /// When `Some`, first Build pass may fan out (ADR-0045).
     pub swarm: Option<SwarmLoop>,
 }
@@ -557,8 +560,8 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use std::path::Path;
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
     use tokio::task::JoinHandle;
     use tori::TurnSummary;
 
@@ -576,6 +579,9 @@ mod tests {
         implement_items: Vec<(String, String)>,
         judge_items: Vec<(String, String)>,
         fail_worker: bool,
+        worker_ids: Arc<Mutex<Vec<String>>>,
+        worker_lives: Arc<Mutex<Vec<Option<PathBuf>>>>,
+        saw_stale: Arc<AtomicBool>,
     }
 
     #[async_trait]
@@ -594,6 +600,7 @@ mod tests {
                     write_items(&req.repo, "judge", &self.judge_items)?;
                 }
             } else if req.prompt.contains("SWARM-WORKER-IMPLEMENT") {
+                note_worker(self, &req, "implement");
                 if self.fail_worker {
                     return Ok(TurnSummary {
                         is_error: true,
@@ -604,6 +611,7 @@ mod tests {
                 }
                 write_worker_scratch(&req.prompt, &req.repo, "implement")?;
             } else if req.prompt.contains("SWARM-WORKER-JUDGE") {
+                note_worker(self, &req, "judge");
                 write_worker_scratch(&req.prompt, &req.repo, "judge")?;
             } else if req.prompt.contains("SWARM-MERGE-IMPLEMENT") {
                 let t = self.coder_calls.fetch_add(1, Ordering::SeqCst) + 1;
@@ -643,7 +651,27 @@ mod tests {
                 implement_items: self.implement_items.clone(),
                 judge_items: self.judge_items.clone(),
                 fail_worker: self.fail_worker,
+                worker_ids: self.worker_ids.clone(),
+                worker_lives: self.worker_lives.clone(),
+                saw_stale: self.saw_stale.clone(),
             })
+        }
+    }
+
+    fn note_worker(conn: &FakeConnector, req: &TurnRequest, kind: &str) {
+        let id = req
+            .prompt
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("- id: "))
+            .unwrap_or("x")
+            .to_string();
+        conn.worker_ids.lock().unwrap().push(id);
+        conn.worker_lives
+            .lock()
+            .unwrap()
+            .push(req.live_session_path.clone());
+        if req.repo.join("swarm").join(kind).join("old").exists() {
+            conn.saw_stale.store(true, Ordering::SeqCst);
         }
     }
 
@@ -688,6 +716,9 @@ mod tests {
                 ("scope".into(), "scope".into()),
             ],
             fail_worker: false,
+            worker_ids: Arc::new(Mutex::new(Vec::new())),
+            worker_lives: Arc::new(Mutex::new(Vec::new())),
+            saw_stale: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -733,6 +764,7 @@ mod tests {
             },
             fresh_thread: true,
             live_session_path: None,
+            sessions_path: None,
             swarm: None,
         }
     }
@@ -1247,6 +1279,20 @@ mod tests {
             !dir.path().join("swarm").join("implement").exists(),
             "implement scratch must go after merge"
         );
+        let lives = conn.worker_lives.lock().unwrap().clone();
+        assert_eq!(lives.len(), 2, "both workers should run");
+        for p in &lives {
+            let p = p.as_ref().expect("worker live-session path");
+            assert_eq!(
+                p.file_name().and_then(|n| n.to_str()),
+                Some("live-session.json")
+            );
+            let s = p.to_string_lossy();
+            assert!(
+                s.contains("/swarm/implement/"),
+                "worker live session must sit under that scratch: {s}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -1319,5 +1365,168 @@ mod tests {
             !dir.path().join("swarm").join("implement").exists(),
             "implement scratch must already be gone"
         );
+    }
+
+    fn worker_session(id: &str, ok: bool) -> crate::domain::SessionRecord {
+        crate::domain::SessionRecord {
+            phase: "P1".into(),
+            act: Some(crate::domain::Act::Build),
+            iter: Some(1),
+            role: Some("worker".into()),
+            agent: "fake".into(),
+            model: None,
+            session_id: Some("s".into()),
+            tokens: None,
+            context_size: None,
+            cost_usd: None,
+            is_error: !ok,
+            work_item: Some(id.into()),
+            work_title: Some(format!("{id} slice")),
+            ended_at_unix: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn swarm_pickup_skips_split_and_finished_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        write_items(
+            repo,
+            "implement",
+            &[
+                ("a".into(), "slice a".into()),
+                ("b".into(), "slice b".into()),
+            ],
+        )
+        .unwrap();
+        let stale = repo.join("swarm").join("implement").join("old");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join("NOTES.md"), "leftover").unwrap();
+        let a = repo.join("swarm").join("implement").join("a");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::write(a.join("NOTES.md"), "done").unwrap();
+
+        let sessions = repo.join("sessions.jsonl");
+        crate::sessions::append(&sessions, &worker_session("a", true)).unwrap();
+
+        let (tx, h) = drain();
+        let conn = fake(Some(1), vec![]);
+        let mut req = request_swarm(
+            repo.to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        req.fresh_thread = false;
+        req.sessions_path = Some(sessions);
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+
+        assert!(v.converged);
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, LoopEvent::SplitStarted { .. })),
+            "pickup must not re-split: {events:?}"
+        );
+        let ids = conn.worker_ids.lock().unwrap().clone();
+        assert_eq!(
+            ids,
+            vec!["b".to_string()],
+            "only the unfinished worker runs"
+        );
+        assert!(
+            conn.saw_stale.load(Ordering::SeqCst),
+            "pickup must not wipe the kind dir before workers"
+        );
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Merge,
+                ..
+            }
+        )));
+        assert!(
+            !repo.join("swarm").join("implement").exists(),
+            "merge still drops the kind dir"
+        );
+    }
+
+    #[tokio::test]
+    async fn swarm_fresh_split_wipes_stale_scratch() {
+        let dir = tempfile::tempdir().unwrap();
+        let stale = dir.path().join("swarm").join("implement").join("old");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join("NOTES.md"), "leftover").unwrap();
+
+        let (tx, h) = drain();
+        let conn = fake(Some(1), vec![]);
+        let req = request_swarm(
+            dir.path().to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(v.converged);
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::SplitStarted { .. })));
+        assert!(
+            !conn.saw_stale.load(Ordering::SeqCst),
+            "fresh split must wipe leftover scratch before workers"
+        );
+    }
+
+    #[tokio::test]
+    async fn swarm_pickup_all_finished_goes_to_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        write_items(
+            repo,
+            "implement",
+            &[
+                ("a".into(), "slice a".into()),
+                ("b".into(), "slice b".into()),
+            ],
+        )
+        .unwrap();
+        for id in ["a", "b"] {
+            let p = repo.join("swarm").join("implement").join(id);
+            std::fs::create_dir_all(&p).unwrap();
+            std::fs::write(p.join("NOTES.md"), "done").unwrap();
+        }
+        let sessions = repo.join("sessions.jsonl");
+        crate::sessions::append(&sessions, &worker_session("a", true)).unwrap();
+        crate::sessions::append(&sessions, &worker_session("b", true)).unwrap();
+
+        let (tx, h) = drain();
+        let conn = fake(Some(1), vec![]);
+        let mut req = request_swarm(
+            repo.to_path_buf(),
+            vec![comp("test -f marker", true)],
+            2,
+            None,
+            swarm_loop(),
+        );
+        req.fresh_thread = false;
+        req.sessions_path = Some(sessions);
+        let v = run(req, &conn, tx).await.unwrap();
+        let events = h.await.unwrap();
+        assert!(v.converged);
+        assert!(conn.worker_ids.lock().unwrap().is_empty());
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, LoopEvent::WorkersStarted { .. })));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            LoopEvent::TurnCompleted {
+                role: TurnRole::Merge,
+                ..
+            }
+        )));
     }
 }

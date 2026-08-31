@@ -4,6 +4,7 @@ use super::items::{self, SwarmKind, WorkItem};
 use super::prompts;
 use super::{LoopEvent, LoopRequest, TurnRole};
 use anyhow::{bail, Result};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use tokio::sync::mpsc::Sender;
 use tori::{AgentConnector, PermissionMode, TurnRequest, TurnSummary};
@@ -78,77 +79,30 @@ pub async fn judge_with_report(
     tokens: &mut Option<u64>,
 ) -> Result<(Fanout, Option<super::JudgeReport>)> {
     let spend = &mut Spend { cost_usd, tokens };
-    if let Some(msg) = spend.halt(swarm) {
-        anyhow::bail!("{msg}");
-    }
-    let _ = events
-        .send(LoopEvent::SplitStarted {
-            kind: SwarmKind::Judge,
-        })
-        .await;
-    items::reset_kind_dir(&req.feedback_dir, SwarmKind::Judge)?;
-    let items_abs = abs(&items::items_path(&req.feedback_dir, SwarmKind::Judge));
-    let prompt = prompts::judge_split(&req.spec, &items_abs, swarm.max_workers);
-    let split = sequential_turn(
-        req,
-        swarm,
-        connector,
-        events,
-        prompt,
-        PermissionMode::ApproveAll,
-        true,
-    )
-    .await?;
-    record_turn(events, iter, TurnRole::JudgeSplit, &split, spend, None).await;
-    if split.is_error {
-        return Ok((
-            Fanout::Miss("judge split turn reported an error".into()),
-            None,
-        ));
-    }
-    let items = match items::load(&req.feedback_dir, SwarmKind::Judge, swarm.max_workers) {
-        Ok(i) => i,
-        Err(e) => return Ok((Fanout::Miss(format!("{e:#}")), None)),
-    };
-    if items.len() == 1 {
-        items::remove_kind_dir(&req.feedback_dir, SwarmKind::Judge);
-        return Ok((Fanout::SkipToSingle, None));
-    }
-    if let Some(msg) = spend.halt(swarm) {
-        anyhow::bail!("{msg}");
-    }
-    let _ = events
-        .send(LoopEvent::WorkersStarted {
-            kind: SwarmKind::Judge,
-            items: items.clone(),
-        })
-        .await;
-    match run_workers(
-        req,
-        connector,
-        events,
-        iter,
-        &items,
-        SwarmKind::Judge,
-        spend,
-    )
-    .await
-    {
-        Ok(()) => {}
-        Err(e) => {
-            let _ = events
-                .send(LoopEvent::WorkersEnded {
-                    kind: SwarmKind::Judge,
-                })
-                .await;
-            return Ok((Fanout::Miss(format!("{e:#}")), None));
-        }
-    }
-    let _ = events
-        .send(LoopEvent::WorkersEnded {
-            kind: SwarmKind::Judge,
-        })
-        .await;
+    let items =
+        match prepare_items(req, swarm, connector, events, iter, spend, SwarmKind::Judge).await? {
+            Prepared::SkipToSingle => return Ok((Fanout::SkipToSingle, None)),
+            Prepared::Miss(reason) => return Ok((Fanout::Miss(reason), None)),
+            Prepared::Ready { items, remaining } => {
+                if let Some(msg) = spend.halt(swarm) {
+                    anyhow::bail!("{msg}");
+                }
+                if let Err(e) = run_remaining(
+                    req,
+                    connector,
+                    events,
+                    iter,
+                    SwarmKind::Judge,
+                    spend,
+                    &remaining,
+                )
+                .await
+                {
+                    return Ok((Fanout::Miss(e), None));
+                }
+                items
+            }
+        };
     if let Some(msg) = spend.halt(swarm) {
         anyhow::bail!("{msg}");
     }
@@ -179,7 +133,18 @@ pub async fn judge_with_report(
     Ok((Fanout::Merged, Some(report)))
 }
 
-async fn fan_out(
+enum Prepared {
+    SkipToSingle,
+    Miss(String),
+    Ready {
+        items: Vec<WorkItem>,
+        remaining: Vec<WorkItem>,
+    },
+}
+
+/// Load an in-flight `items.json` (pickup) or wipe + split. Skip workers that
+/// already have a successful session record.
+async fn prepare_items(
     req: &LoopRequest,
     swarm: &SwarmLoop,
     connector: &dyn AgentConnector,
@@ -187,10 +152,47 @@ async fn fan_out(
     iter: u32,
     spend: &mut Spend<'_>,
     kind: SwarmKind,
-) -> Result<Fanout> {
+) -> Result<Prepared> {
     if let Some(msg) = spend.halt(swarm) {
         anyhow::bail!("{msg}");
     }
+    let items = if !req.fresh_thread {
+        if let Ok(items) = items::load(&req.feedback_dir, kind, swarm.max_workers) {
+            items
+        } else {
+            match split_fresh(req, swarm, connector, events, iter, spend, kind).await? {
+                Ok(items) => items,
+                Err(reason) => return Ok(Prepared::Miss(reason)),
+            }
+        }
+    } else {
+        match split_fresh(req, swarm, connector, events, iter, spend, kind).await? {
+            Ok(items) => items,
+            Err(reason) => return Ok(Prepared::Miss(reason)),
+        }
+    };
+    if items.len() == 1 {
+        items::remove_kind_dir(&req.feedback_dir, kind);
+        return Ok(Prepared::SkipToSingle);
+    }
+    let done = finished_ids(req, kind);
+    let remaining: Vec<WorkItem> = items
+        .iter()
+        .filter(|i| !done.contains(i.id.as_str()))
+        .cloned()
+        .collect();
+    Ok(Prepared::Ready { items, remaining })
+}
+
+async fn split_fresh(
+    req: &LoopRequest,
+    swarm: &SwarmLoop,
+    connector: &dyn AgentConnector,
+    events: &Sender<LoopEvent>,
+    iter: u32,
+    spend: &mut Spend<'_>,
+    kind: SwarmKind,
+) -> Result<Result<Vec<WorkItem>, String>> {
     let _ = events.send(LoopEvent::SplitStarted { kind }).await;
     items::reset_kind_dir(&req.feedback_dir, kind)?;
     let items_abs = abs(&items::items_path(&req.feedback_dir, kind));
@@ -214,30 +216,79 @@ async fn fan_out(
     };
     record_turn(events, iter, role, &split, spend, None).await;
     if split.is_error {
-        return Ok(Fanout::Miss("split turn reported an error".into()));
+        let msg = match kind {
+            SwarmKind::Implement => "split turn reported an error",
+            SwarmKind::Judge => "judge split turn reported an error",
+        };
+        return Ok(Err(msg.into()));
     }
-    let items = match items::load(&req.feedback_dir, kind, swarm.max_workers) {
-        Ok(i) => i,
-        Err(e) => return Ok(Fanout::Miss(format!("{e:#}"))),
+    match items::load(&req.feedback_dir, kind, swarm.max_workers) {
+        Ok(items) => Ok(Ok(items)),
+        Err(e) => Ok(Err(format!("{e:#}"))),
+    }
+}
+
+fn finished_ids(req: &LoopRequest, kind: SwarmKind) -> HashSet<String> {
+    let Some(path) = req.sessions_path.as_deref() else {
+        return HashSet::new();
     };
-    if items.len() == 1 {
-        items::remove_kind_dir(&req.feedback_dir, kind);
-        return Ok(Fanout::SkipToSingle);
-    }
-    if let Some(msg) = spend.halt(swarm) {
-        anyhow::bail!("{msg}");
+    let role = match kind {
+        SwarmKind::Implement => TurnRole::Worker.as_str(),
+        SwarmKind::Judge => TurnRole::JudgeWorker.as_str(),
+    };
+    crate::sessions::successful_work_items(path, role)
+}
+
+async fn run_remaining(
+    req: &LoopRequest,
+    connector: &dyn AgentConnector,
+    events: &Sender<LoopEvent>,
+    iter: u32,
+    kind: SwarmKind,
+    spend: &mut Spend<'_>,
+    remaining: &[WorkItem],
+) -> Result<(), String> {
+    if remaining.is_empty() {
+        return Ok(());
     }
     let _ = events
         .send(LoopEvent::WorkersStarted {
             kind,
-            items: items.clone(),
+            items: remaining.to_vec(),
         })
         .await;
-    if let Err(e) = run_workers(req, connector, events, iter, &items, kind, spend).await {
+    if let Err(e) = run_workers(req, connector, events, iter, remaining, kind, spend).await {
         let _ = events.send(LoopEvent::WorkersEnded { kind }).await;
-        return Ok(Fanout::Miss(format!("{e:#}")));
+        return Err(format!("{e:#}"));
     }
     let _ = events.send(LoopEvent::WorkersEnded { kind }).await;
+    Ok(())
+}
+
+async fn fan_out(
+    req: &LoopRequest,
+    swarm: &SwarmLoop,
+    connector: &dyn AgentConnector,
+    events: &Sender<LoopEvent>,
+    iter: u32,
+    spend: &mut Spend<'_>,
+    kind: SwarmKind,
+) -> Result<Fanout> {
+    let items = match prepare_items(req, swarm, connector, events, iter, spend, kind).await? {
+        Prepared::SkipToSingle => return Ok(Fanout::SkipToSingle),
+        Prepared::Miss(reason) => return Ok(Fanout::Miss(reason)),
+        Prepared::Ready { items, remaining } => {
+            if let Some(msg) = spend.halt(swarm) {
+                anyhow::bail!("{msg}");
+            }
+            if let Err(e) =
+                run_remaining(req, connector, events, iter, kind, spend, &remaining).await
+            {
+                return Ok(Fanout::Miss(e));
+            }
+            items
+        }
+    };
     if let Some(msg) = spend.halt(swarm) {
         anyhow::bail!("{msg}");
     }
@@ -382,7 +433,10 @@ async fn run_workers(
 }
 
 fn worker_turn(req: &LoopRequest, item: &WorkItem, kind: SwarmKind) -> TurnRequest {
-    let scratch = abs(&items::scratch_dir(&req.feedback_dir, kind, &item.id));
+    let scratch_dir = items::scratch_dir(&req.feedback_dir, kind, &item.id);
+    let _ = std::fs::create_dir_all(&scratch_dir);
+    let live = scratch_dir.join("live-session.json");
+    let scratch = abs(&scratch_dir);
     let prompt = match kind {
         SwarmKind::Implement => prompts::worker(&req.spec, &item.id, &item.title, &scratch),
         SwarmKind::Judge => prompts::judge_worker(&req.spec, &item.id, &item.title, &scratch),
@@ -419,6 +473,7 @@ fn worker_turn(req: &LoopRequest, item: &WorkItem, kind: SwarmKind) -> TurnReque
         live_session_path: None,
         resume_session_id: None,
     }
+    .bind_live_session(Some(&live))
 }
 
 fn scratch_list(working_folder: &std::path::Path, kind: SwarmKind, items: &[WorkItem]) -> String {

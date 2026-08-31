@@ -507,6 +507,7 @@ struct RosterRow {
     title: String,
     status: RosterStatus,
     last_line: String,
+    last_emit: Instant,
     cur: String,
     cur_thought: String,
     ctx_used: u64,
@@ -1257,6 +1258,7 @@ impl UiState {
                 title: item.title,
                 status: RosterStatus::Running,
                 last_line: String::new(),
+                last_emit: Instant::now(),
                 cur: String::new(),
                 cur_thought: String::new(),
                 ctx_used: 0,
@@ -1423,6 +1425,12 @@ impl UiState {
     fn set_row_last_line(&mut self, id: &str, line: &str) {
         if let Some(row) = self.roster_row_mut(id) {
             row.last_line = truncate_last_line(line);
+        }
+    }
+
+    fn touch_row_emit(&mut self, id: &str) {
+        if let Some(row) = self.roster_row_mut(id) {
+            row.last_emit = Instant::now();
         }
     }
 
@@ -2178,6 +2186,9 @@ impl UiState {
                 if !side_band {
                     self.set_wait(WaitKind::Agent);
                     self.note_progress();
+                    if let Some(id) = worker.as_deref() {
+                        self.touch_row_emit(id);
+                    }
                 }
                 self.stream_worker = worker.clone();
                 match p {
@@ -3459,6 +3470,7 @@ fn swarm_roster_lines(
     th: &Theme,
     roster: &SwarmRoster,
     focused: Option<&str>,
+    now: Instant,
 ) -> Vec<Line<'static>> {
     let mut lines: Vec<Line> = Vec::new();
     for row in &roster.rows {
@@ -3483,6 +3495,16 @@ fn swarm_roster_lines(
             label.push_str(" · ");
             label.push_str(&row.last_line);
         }
+        if row.status == RosterStatus::Running {
+            let secs = now
+                .checked_duration_since(row.last_emit)
+                .unwrap_or_default()
+                .as_secs();
+            if let Some(quiet) = fmt_quiet_age(secs) {
+                label.push_str(" · ");
+                label.push_str(&quiet);
+            }
+        }
         lines.push(Line::from(vec![
             Span::styled(format!("{mark} "), fg(mc)),
             Span::styled(label, id_style),
@@ -3496,7 +3518,7 @@ fn render_swarm_roster(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
         return;
     };
     let focused = s.focused_id().map(str::to_string);
-    let lines = swarm_roster_lines(th, roster, focused.as_deref());
+    let lines = swarm_roster_lines(th, roster, focused.as_deref(), Instant::now());
     let kind = match roster.kind {
         SwarmKind::Implement => "workers",
         SwarmKind::Judge => "judge-workers",
@@ -3603,6 +3625,16 @@ fn fmt_age(secs_ago: u64) -> String {
         3600..=86_399 => format!("{}h ago", secs_ago / 3600),
         _ => format!("{}d ago", secs_ago / 86_400),
     }
+}
+
+/// Roster quiet age: `quiet 2m`. Hidden while the worker is still talking.
+fn fmt_quiet_age(secs_ago: u64) -> Option<String> {
+    if secs_ago < 5 {
+        return None;
+    }
+    let age = fmt_age(secs_ago);
+    let trimmed = age.strip_suffix(" ago").unwrap_or(&age);
+    Some(format!("quiet {trimmed}"))
 }
 
 /// A fixed-width inline context bar as styled spans — `width` cells, the filled portion
@@ -6367,6 +6399,38 @@ mod tests {
             s.focused_id(),
             Some("a"),
             "sibling activity must not steal focus"
+        );
+    }
+
+    #[test]
+    fn fmt_quiet_age_hides_recent_emits() {
+        assert_eq!(fmt_quiet_age(0), None);
+        assert_eq!(fmt_quiet_age(4), None);
+        assert_eq!(fmt_quiet_age(120).as_deref(), Some("quiet 2m"));
+    }
+
+    #[test]
+    fn running_roster_row_shows_quiet_age_after_silence() {
+        let mut s = UiState::new(cfg_swarm());
+        s.apply_event(SupervisorEvent::WorkersStarted {
+            kind: SwarmKind::Implement,
+            items: work_items(&["auth", "api"]),
+        });
+        if let Some(row) = s.swarm.as_mut().and_then(|r| r.rows.first_mut()) {
+            row.last_emit = Instant::now()
+                .checked_sub(Duration::from_secs(120))
+                .unwrap_or_else(Instant::now);
+        }
+        let th = s.theme();
+        let roster = s.swarm.as_ref().unwrap();
+        let lines = swarm_roster_lines(&th, roster, s.focused_id(), Instant::now());
+        let text: String = lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|sp| sp.content.as_ref()))
+            .collect();
+        assert!(
+            text.contains("quiet 2m"),
+            "running row should show quiet age: {text}"
         );
     }
 

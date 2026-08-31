@@ -43,11 +43,12 @@ While `workers` (or `judge-workers`) is the current station, the label is `worke
 running / work-item total).
 
 During fan-out the agent pane morphs: a **swarm roster** lists each work item (id, title, status,
-last event) beside one **focused** stream. The first work item is focused until you click another
-row; sibling activity does not switch the stream. Both panes scroll horizontally and vertically
-(wheel over the pane; Shift+wheel or `←`/`→` for the stream). The context gauge tracks the focused
-worker. Split, merge, and a one-item skip stay the normal single stream. This is Cockpit chrome,
-not a fourth `w` view.
+last event; a running row that has gone silent shows `quiet 2m`) beside one **focused** stream.
+The first work item is focused until you click another row; sibling activity does not switch the
+stream. Both panes scroll horizontally and vertically (wheel over the pane; Shift+wheel or `←`/`→`
+for the stream). The context gauge tracks the focused worker. Split, merge, and a one-item skip
+stay the normal single stream. This is Cockpit chrome, not a fourth `w` view. Quiet age is
+visibility only; the 30-minute turn timeout is still the only adapter kill.
 
 ## Views (`w` / View chip)
 

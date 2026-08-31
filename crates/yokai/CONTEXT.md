@@ -51,9 +51,11 @@ separate — live, bounded, not the session log (ADR-0025).
 _Avoid_: turn (the unit of work the session hosts), run, STOPPED (run chrome, not an ACP session)
 
 **Live session**:
-`.koi/run/live-session.json` — crash-safe handle for the ACP session that was in flight when a turn
-was interrupted. Written the moment the session exists; cleared only when that turn finishes without
-error. Not the session log. Ignored (and cleared) when its `agent` does not match the next turn.
+Crash-safe handle for the ACP session that was in flight when a turn was interrupted. Sequential
+turns (plan, split, merge, coder, judge, seal) write `.koi/run/live-session.json`. A **worker turn**
+writes `{scratch}/live-session.json` so each concurrent worker can reattach on pickup. Written the
+moment the session exists; cleared only when that turn finishes without error. Not the session log.
+Ignored (and cleared) when its `agent` does not match the next turn.
 _Avoid_: session log, sessions.jsonl, Claude CLI `--resume`
 
 **Stopped** (run chrome):
@@ -78,7 +80,7 @@ replay coder / sensors / judge in place; recovery leaves the rail muted (ADR-003
 _Avoid_: step map, progress bar, act banner (those live in the agent stream)
 
 **Swarm roster**:
-The Cockpit-only column that lists each **work item** while worker turns are in flight (id, title, status, last event). Not a **View**.
+The Cockpit-only column that lists each **work item** while worker turns are in flight (id, title, status, last event, quiet age while running and silent). Not a **View**.
 _Avoid_: view, swarm view, session swarm, worker list as a View
 
 **Focused worker**:
@@ -180,8 +182,8 @@ _Avoid_: phase, task, ticket, session
 
 **Worker turn**:
 One ACP **turn** that does a single work item and writes only that item's scratch. No product-tree
-edits, no nested swarm, no `FEEDBACK.md` writes, no live-session reattach. Finished, it is still a
-**session** (1:1 with the turn).
+edits, no nested swarm, no `FEEDBACK.md` writes. Reattaches via that scratch's live-session file.
+Finished, it is still a **session** (1:1 with the turn).
 _Avoid_: subagent, session swarm, yokai process
 
 **Merge turn**:
