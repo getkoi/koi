@@ -156,10 +156,9 @@ pub struct RunConfig {
     pub permission: PermissionMode,
     /// Build loop tuning (`build:` in config.yml): max_iters, judge, guides.
     pub build: BuildConfig,
-    /// Recovery settings (ADR-0010) — the intelligent last look before a halt
-    /// becomes final. Always present (resolved from defaults): `repair` ships on,
-    /// `triage` is opt-in.
-    pub recovery: RecoveryConfig,
+    /// Recovery on/off (ADR-0044). Default on: repair plus diagnose → fix → re-enter.
+    /// Off is fail-fast Halt on a contract/Build miss.
+    pub recovery: bool,
     /// Resolved per-role agent/model/effort (ADR-0038). Plan/coder/judge/seal/triage
     /// turns use these; repair uses the top-level defaults.
     pub roles: RoleProfiles,
@@ -326,42 +325,15 @@ impl ThemeHour {
 /// authority are junji's contract, not configurable here.
 #[derive(Debug, Clone)]
 pub struct BuildConfig {
-    /// Max coder iterations for the Build act.
-    pub max_iters: u32,
+    /// Max coder iterations for the Build act. `None` ⇒ unbounded (ADR-0044).
+    /// `Some(0)` still means run zero iterations.
+    pub max_iters: Option<u32>,
     /// Run the advisory review judge each iteration.
     pub judge: bool,
     /// Model for the judge's review turn; `None` ⇒ reuse `model`.
     pub judge_model: Option<String>,
     /// Feedforward guide files the coder reads first (besides CONTEXT/METHOD).
     pub guides: Vec<PathBuf>,
-}
-
-/// Resolved recovery settings (ADR-0010 / ADR-0022). `repair` restores a clean tree
-/// under a green gate (on by default); `triage` adjudicates one more
-/// bounded Build run on non-convergence (opt-in, P5). `model` is an opaque
-/// passthrough — `None` ⇒ the recovery turn reuses the phase `model` (the driver
-/// never names or ranks models), mirroring [`BuildConfig::judge_model`].
-/// `max_grants` is the structural count cap.
-#[derive(Debug, Clone)]
-pub struct RecoveryConfig {
-    pub repair: bool,
-    /// Opt-in (ADR-0010). Gates the triage path in `step_once`'s BuildHalted arm.
-    pub triage: bool,
-    pub model: Option<String>,
-    pub max_grants: u32,
-}
-
-impl Default for RecoveryConfig {
-    fn default() -> Self {
-        // The ADR-0010 rollout defaults — repair on, triage off, one grant. A hand
-        // impl because `repair` must be `true`, not the derived bool default.
-        Self {
-            repair: true,
-            triage: false,
-            model: None,
-            max_grants: 1,
-        }
-    }
 }
 
 impl RunConfig {
@@ -412,14 +384,18 @@ impl RunConfig {
         self.working_folder.join("live-session.json")
     }
 
-    /// The recovery log (ADR-0010) — driver-owned, append-only prose, one entry per
-    /// recovery event. Excluded from the clean-tree check like the audit logs.
+    /// The recovery index (ADR-0044) — driver-owned. Episode bodies live in [`Self::saves_dir`].
     pub fn recovery_path(&self) -> PathBuf {
         self.working_folder.join("RECOVERY.md")
     }
 
+    /// Recovery episode documents (ADR-0044). Excluded from the clean-tree check.
+    pub fn saves_dir(&self) -> PathBuf {
+        self.working_folder.join("saves")
+    }
+
     /// The Build feedback thread, in the working folder (yokai is its sole
-    /// writer). Triage points its read-only adjudication turn at this path (ADR-0010).
+    /// writer). Diagnose reads this path on a non-converged Build (ADR-0044).
     pub fn feedback_path(&self) -> PathBuf {
         self.working_folder.join("FEEDBACK.md")
     }
@@ -577,15 +553,51 @@ pub struct SandboxFileConfig {
     pub cpus: Option<u32>,
 }
 
-/// The `recovery:` block in `config.yml` (ADR-0010) — every field optional, falling
-/// back through [`resolve`] to [`RecoveryConfig::default`].
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `recovery:` in `config.yml` (ADR-0044) — a boolean, or a legacy 0010 mapping.
+#[derive(Debug, Clone)]
 pub struct RecoveryFileConfig {
-    pub repair: Option<bool>,
-    pub triage: Option<bool>,
-    pub model: Option<String>,
-    pub max_grants: Option<u32>,
+    pub enabled: bool,
+    /// Present only when a legacy mapping set `model`; folded into `roles.triage`.
+    pub legacy_model: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for RecoveryFileConfig {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct LegacyMap {
+            repair: Option<bool>,
+            triage: Option<bool>,
+            #[serde(rename = "continue")]
+            continue_: Option<bool>,
+            model: Option<String>,
+            max_grants: Option<u32>,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Flag(bool),
+            Map(LegacyMap),
+        }
+        match Raw::deserialize(deserializer)? {
+            Raw::Flag(enabled) => Ok(Self {
+                enabled,
+                legacy_model: None,
+            }),
+            Raw::Map(m) => {
+                // All-off only when repair is explicitly false and triage/continue
+                // are absent or false. Any other mapping → on.
+                let _ = m.max_grants; // accepted so legacy files still parse
+                let enabled = !(m.repair == Some(false)
+                    && m.triage != Some(true)
+                    && m.continue_ != Some(true));
+                Ok(Self {
+                    enabled,
+                    legacy_model: m.model,
+                })
+            }
+        }
+    }
 }
 
 /// The `build:` block in `config.yml`. The gate and the judge's advisory-only
@@ -659,20 +671,16 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let home = project_home_of(&cli.working_folder);
     let bf = proj.build.unwrap_or_default();
     let build = BuildConfig {
-        max_iters: cli.max_iters.or(bf.max_iters).unwrap_or(3),
+        max_iters: cli.max_iters.or(bf.max_iters),
         judge: bf.judge.unwrap_or(true),
         judge_model: bf.judge_model,
         guides: bf.guides.unwrap_or_default(),
     };
-    // Recovery (ADR-0010): each field from the file over the rollout defaults.
-    let rf = proj.recovery.unwrap_or_default();
-    let rd = RecoveryConfig::default();
-    let recovery = RecoveryConfig {
-        repair: rf.repair.unwrap_or(rd.repair),
-        triage: rf.triage.unwrap_or(rd.triage),
-        model: rf.model,
-        max_grants: rf.max_grants.unwrap_or(rd.max_grants),
-    };
+    let recovery_file = proj.recovery;
+    let recovery = recovery_file.as_ref().map(|r| r.enabled).unwrap_or(true);
+    let triage_model_legacy = recovery_file
+        .as_ref()
+        .and_then(|r| r.legacy_model.as_deref());
     let sf = load_sandbox(&home)?;
     let backend = sf.backend.unwrap_or_default();
     let image = sf.image.filter(|s| !s.is_empty());
@@ -695,7 +703,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         &effort,
         proj.roles.as_ref(),
         build.judge_model.as_deref(),
-        recovery.model.as_deref(),
+        triage_model_legacy,
     );
     Ok(RunConfig {
         repo: cli.repo,
@@ -752,44 +760,61 @@ mod tests {
 
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
 
-        assert_eq!(cfg.build.max_iters, 3);
+        assert_eq!(cfg.build.max_iters, None);
         assert!(cfg.build.judge);
+        assert!(cfg.recovery);
     }
 
     #[test]
-    fn recovery_block_parses_every_field() {
+    fn recovery_bool_parses() {
+        let on: ProjectConfig = serde_yaml::from_str("recovery: true\n").unwrap();
+        assert!(on.recovery.expect("a recovery key").enabled);
+        let off: ProjectConfig = serde_yaml::from_str("recovery: false\n").unwrap();
+        assert!(!off.recovery.expect("a recovery key").enabled);
+    }
+
+    #[test]
+    fn recovery_legacy_mapping_all_off_is_false() {
+        let proj: ProjectConfig =
+            serde_yaml::from_str("recovery:\n  repair: false\n  triage: false\n").unwrap();
+        let r = proj.recovery.expect("a recovery block");
+        assert!(!r.enabled);
+    }
+
+    #[test]
+    fn recovery_legacy_mapping_otherwise_is_true() {
         let proj: ProjectConfig = serde_yaml::from_str(
             "recovery:\n  repair: false\n  triage: true\n  model: opus\n  max_grants: 2\n",
         )
         .unwrap();
         let r = proj.recovery.expect("a recovery block");
-        assert_eq!(r.repair, Some(false));
-        assert_eq!(r.triage, Some(true));
-        assert_eq!(r.model.as_deref(), Some("opus"));
-        assert_eq!(r.max_grants, Some(2));
+        assert!(r.enabled);
+        assert_eq!(r.legacy_model.as_deref(), Some("opus"));
     }
 
     #[test]
     fn recovery_block_rejects_an_unknown_field() {
-        // `deny_unknown_fields` catches a typo'd sub-key, matching the strictness of
-        // the other config blocks.
         let parsed = serde_yaml::from_str::<ProjectConfig>("recovery:\n  bogus: 1\n");
         assert!(parsed.is_err(), "a typo'd recovery key must be rejected");
     }
 
     #[test]
-    fn resolve_defaults_recovery_when_no_config() {
-        // No config.yml ⇒ the rollout defaults: repair on, triage off, one grant.
+    fn resolve_defaults_recovery_on_when_no_config() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert!(cfg.recovery.repair);
-        assert!(!cfg.recovery.triage);
-        assert_eq!(cfg.recovery.max_grants, 1);
-        assert_eq!(cfg.recovery.model, None);
+        assert!(cfg.recovery);
     }
 
     #[test]
-    fn resolve_reads_a_partial_recovery_block_and_defaults_the_rest() {
+    fn resolve_reads_recovery_false() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("config.yml"), "recovery: false\n").unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert!(!cfg.recovery);
+    }
+
+    #[test]
+    fn resolve_reads_a_legacy_recovery_block() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("config.yml"),
@@ -797,14 +822,28 @@ mod tests {
         )
         .unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert!(cfg.recovery.repair, "repair defaults on when unspecified");
-        assert!(cfg.recovery.triage, "triage from the file");
-        assert_eq!(cfg.recovery.max_grants, 3, "max_grants from the file");
+        assert!(cfg.recovery);
         assert_eq!(
-            cfg.recovery.model.as_deref(),
+            cfg.role(RoleKind::Triage).model.as_deref(),
             Some("opus"),
-            "model is an opaque passthrough"
+            "legacy recovery.model folds into roles.triage"
         );
+    }
+
+    #[test]
+    fn resolve_omitted_max_iters_is_unbounded() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("config.yml"), "build:\n  judge: true\n").unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.build.max_iters, None);
+    }
+
+    #[test]
+    fn resolve_max_iters_zero_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("config.yml"), "build:\n  max_iters: 0\n").unwrap();
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.build.max_iters, Some(0));
     }
 
     #[test]

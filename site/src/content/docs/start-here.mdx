@@ -76,7 +76,7 @@ you ──► junji verbs (plan, refine, next, …)     human or agent in the se
           │
           ▼
      yokai ──► Plan → Build → Seal                 per phase
-          │         repair | triage                 optional recovery
+          │         repair | Diagnose | Fix            recovery (default on)
           ▼
      contract check on disk                       [done] + commit + green gate + clean tree
 ```
@@ -97,7 +97,7 @@ Bare `yokai` loops until halt or completion. It pre-authorizes gated phases. Use
 | Wire the verification bar | [Sensors](/docs/sensors) |
 | Run inside a Linux VM sandbox | [Sandbox overview](/docs/sandbox/overview) |
 | Understand Plan → Build → Seal | [Build](/docs/yokai/build) |
-| Understand repair and triage | [Recovery](/docs/yokai/recovery) |
+| Understand recovery | [Recovery](/docs/yokai/recovery) |
 | Deep glossaries and ADRs | [Reference glossaries](/docs/reference/glossaries) and [decision records](/docs/reference/decision-records) |
 
 Precise driver vocabulary: [yokai CONTEXT.md](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md). Method vocabulary: [junji CONTEXT.md](https://github.com/getkoi/koi/blob/main/skills/junji/CONTEXT.md).

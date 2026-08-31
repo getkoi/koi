@@ -51,7 +51,7 @@ deliverable to the repo's native spec home and removes **only** `.koi/run/`.
 `METHOD.md` at the repo root or at `.koi/` root. Correct: `.koi/run/phases/phase-00-….md`.
 
 The optional `yokai` CLI keeps **driver-owned** files under `.koi/run/` — `config.yml`,
-`ledger.jsonl`, and when recovery fires `RECOVERY.md` / `FEEDBACK.md`. The skill never reads or writes
+`ledger.jsonl`, and when recovery fires `RECOVERY.md`, `saves/`, `FEEDBACK.md`. The skill never reads or writes
 those. `.koi/sensors/*.sh` are **skill-authored** — `plan` scaffolds them once when the folder has
 no `*.sh`; if scripts exist, `plan` mirrors them into `.koi/run/CONTEXT.md › Verification bar`
 (no silent overwrite).

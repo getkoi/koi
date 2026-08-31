@@ -28,7 +28,7 @@ pub mod vcs;
 pub use config::{
     leftover_tengu_yml, load_project, load_sandbox, parse_memory_bytes, project_config_path,
     project_home_of, resolve, sandbox_config_path, BuildConfig, Overrides, PermissionChoice,
-    ProjectConfig, RecoveryConfig, ResolvedRole, RoleKind, RoleOverride, RoleProfiles,
+    ProjectConfig, RecoveryFileConfig, ResolvedRole, RoleKind, RoleOverride, RoleProfiles,
     RolesFileConfig, RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, ThemeHour,
     APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME, DEFAULT_WORKING_FOLDER,
     SANDBOX_DOCKERFILE_NAME, SETUP_SCRIPT_NAME,

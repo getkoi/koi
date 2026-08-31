@@ -58,9 +58,10 @@ _Avoid_: session log, sessions.jsonl, Claude CLI `--resume`
 
 **Stopped** (run chrome):
 TUI state after user abort (`[x]`) or an agent interrupt the cockpit can still see (timeout, adapter
-death, connection drop). Footer `[r]` continues the same on-disk run. Distinct from **HALT** (contract
-red: gate, stall, cost ceiling, gated-pending — no `[r]`). Power-off is not this chrome: the next
-`yokai` launch auto-continues.
+death, connection drop). Footer `[r]` continues the same on-disk run. Distinct from **HALT** (cost
+ceiling, `--guarded` gated-pending, `recovery: false` contract miss, pre-turn driver errors — no `[r]`).
+With **recovery** on, a classified contract miss is Recovering, not Halt. Power-off is not this chrome:
+the next `yokai` launch auto-continues.
 _Avoid_: halted (contract), paused session, stepped
 
 **Agent stream**:
@@ -179,9 +180,10 @@ plan (`phases/phase-NN-*.md`).
 _Avoid_: phase plan (that's junji's name for one kind of spec), ticket, requirements.
 
 **Budget**:
-The bound on the loop: a maximum iteration count. Exhaustion without convergence yields a
-`not-converged` verdict; the supervisor decides what that means (junji halts).
-_Avoid_: timeout, retry limit, max-turns.
+The bound on the Build loop: a maximum iteration count, or unbounded when omitted. Exhaustion
+without convergence yields a `not-converged` verdict; the supervisor decides what that means
+(recovery intercepts it when on). Zero means run no iterations.
+_Avoid_: timeout, retry limit, max-turns, infinite (say unbounded).
 
 **Verdict**:
 The loop's terminal result: `converged` (all authoritative sensors green, no unresolved blocking
@@ -219,8 +221,8 @@ _Avoid_: gated phase, sensor (one script)
 
 **Config file**:
 The driver's per-run settings inside the working folder: `config.yml` (agent, model, effort,
-session options, timeouts, permission, recovery, optional **role profiles**, and **build** knobs:
-max_iters, judge, guides).
+session options, timeouts, permission, **recovery** as a boolean, optional **role profiles**, and
+**build** knobs: max_iters, judge, guides).
 Written by `koi init`, read by `yokai`/`koi doctor`. Driver-owned: the skill never reads them, and
 `consolidate` removes them with the rest of `run/`. Per-run choices (`--once`, `--headless`, `--guarded`,
 `--host`) stay launch flags.
@@ -309,24 +311,41 @@ queue (ADR-0025).
 _Avoid_: message, notification, token
 
 **Stall**:
-A phase that two consecutive fresh runs both fail to advance. A stall halts the supervisor (the liveness
-guard) instead of respawning forever.
+A phase that two consecutive fresh runs both fail to advance. The first miss is a blind Retry; the
+second is a stall. With **recovery** on, a stall enters the recovery cycle; with recovery off, it Halts.
 _Avoid_: hang, deadlock, retry-loop
 
 **Recovery**:
-The supervisor's intelligent *last look* before a halt becomes final. Yokai classifies the miss and
-runs the recovery Turn, then re-verifies the **contract** on disk. Two modes, split by gate state:
-**repair** (gate green: restore a clean tree) and **triage** (Build non-converged: read-only
-adjudication that may grant one more Build run). Conservative by default; bounded by a **count cap**
-and optional **cost ceiling**; never declares "done". Only the gate does.
-_Avoid_: fix-agent (triage fixes nothing), retry (blind; recovery is targeted), self-heal, repair (one of its
-two modes, not the whole concept), amabie.
+The on/off capability (`recovery:` in `config.yml`, default on) that intercepts a classified contract
+or Build miss instead of Halting. Repair is the cheap green-gate arm; otherwise Diagnose (read-only)
+may Fix the run, then the supervisor re-enters Build or transcribes `[done]`. Never declares "done".
+Off is fail-fast Halt on the miss. Cost ceiling, abort, and `--guarded` still Halt.
+_Avoid_: last look (0010's model), continue (config key rejected), autonomous (ADR-0004's pacing),
+retry, self-heal, amabie, triage (old last-look mode; Diagnose is the cycle's read-only turn).
+
+**Save**:
+One recovery episode document under `.koi/run/saves/` (what failed, diagnosis, what was tried,
+outcome). Driver-owned; `RECOVERY.md` is the index. Unlimited; removed at `consolidate`. Not a
+snapshot or checkpoint — "put back" means re-enter the run.
+_Avoid_: checkpoint, snapshot, restore, slot.
 
 **Repair**:
-Green-gate bookkeeping that restores a clean tree: commit a left-behind **deliverable**, or
-gitignore + `git rm --cached` **regenerable noise**. Not a code fix; success is ledgered as **resolved**.
-Contract dirtiness excludes paths the supervisor's own gate run just dirtied (ADR-0022).
+Green-gate bookkeeping that restores a clean tree: commit a left-behind **deliverable**, gitignore +
+`git rm --cached` **regenerable noise**, or transcribe `[done]` when the gate is green and a commit
+already exists. Not a product-code fix. Contract dirtiness excludes paths the supervisor's own gate
+run just dirtied (ADR-0022).
 _Avoid_: fix, patch, commit-only (too narrow), discard (out of bounds).
+
+**Diagnose**:
+The recovery cycle's read-only turn: reads `FEEDBACK.md`, prior **saves**, and the miss, then names
+the next action (`fix` / `repair` / `grant_build`). Cannot Halt; an unreadable decision grants Build.
+Uses the **triage** role profile.
+_Avoid_: triage (the deleted last-look mode), judge, retry.
+
+**Fix** (recovery):
+The recovery cycle's write turn that may edit the run (`.koi/`, `.gitignore`, backlog/phase files),
+not product source. Prompt-scoped; the contract is re-verified afterward. Product code is for Build.
+_Avoid_: repair (green-gate bookkeeping), coder.
 
 **Theme**:
 The TUI's complete colour palette — one of four Japanese day-cycle hours: **yoru** (夜, deep night,
@@ -383,16 +402,16 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   scrollback (ADR-0025).
 - **"Deliverable" vs live edits** — a **deliverable** is the post-verify commit range on disk; live
   `FileEdit` progress events are path-only breadcrumbs during a turn, not a deliverable.
-- **"Recovery" vs "Stall"** — a **stall** is a *blind* liveness re-run when a phase makes no progress across
-  two fresh runs; **recovery** is a *targeted* intervention on a *classified* contract violation. Recovery's
-  *repair* mode pre-empts the stall for a green-gate phase that only failed bookkeeping; the stall still owns
-  the no-progress case. Never call a recovery a retry.
-- **"Recovery" vs "Build loop"** — recovery's *triage* mode sits *above* a loop: it decides whether to grant
-  another bounded run; it is not an **iteration** within one. *Repair* is outside the loop entirely:
-  post-gate-green bookkeeping.
-- **"Recovery" vs "Judge"** — the **judge** vetoes within a single Build **iteration**'s diff; **triage**
-  adjudicates the whole halted loop's outcome, after Build. Both are conservative-only: neither can grant
-  "done".
+- **"Recovery" vs "Stall"** — a **stall** is a *blind* liveness miss (second consecutive no-progress);
+  **recovery** is a *targeted* cycle on a *classified* contract violation. Repair pre-empts the stall for a
+  green-gate bookkeeping miss. Never call a recovery a retry.
+- **"Recovery" vs "Build loop"** — Diagnose sits *above* a loop: it may grant another Budget run; it is not
+  an **iteration** within one. Repair is outside the loop: post-gate-green bookkeeping.
+- **"Recovery" vs "Judge"** — the **judge** vetoes within a single Build **iteration**'s diff; **Diagnose**
+  names the next recovery action after Build. Neither can grant "done".
+- **"Save" vs snapshot** — a **save** is a written episode; it does not restore the tree. Re-entry continues
+  the run from the current disk state.
+- **"recovery: false" vs last look** — off means Halt immediately, not 0010's bounded last look.
 - **"Dirty tree" vs gate side-effects** — the clean-tree contract only counts paths that were already dirty
   *before* the supervisor ran the gate. Files the gate itself rewrote are not a bookkeeping miss and must
   not trigger repair.

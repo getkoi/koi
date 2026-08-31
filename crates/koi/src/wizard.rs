@@ -105,6 +105,7 @@ enum StepId {
     Image,
     BuildIters,
     BuildJudge,
+    Recovery,
     RoleOverrides,
     RoleAgent(RoleSlot),
     RoleModel(RoleSlot),
@@ -124,6 +125,7 @@ impl StepId {
             Self::Image => "Image",
             Self::BuildIters => "Build iters",
             Self::BuildJudge => "Build judge",
+            Self::Recovery => "Recovery",
             Self::RoleOverrides => "Role overrides",
             Self::RoleAgent(RoleSlot::Plan) => "Plan agent",
             Self::RoleAgent(RoleSlot::Coder) => "Coder agent",
@@ -293,6 +295,7 @@ impl Wizard {
                     StepId::Permission,
                     StepId::BuildIters,
                     StepId::BuildJudge,
+                    StepId::Recovery,
                     StepId::RoleOverrides,
                 ];
                 if self.draft.role_overrides_enabled {
@@ -633,19 +636,23 @@ impl Wizard {
                 rows
             }
             StepId::BuildIters => {
-                let presets = [1u32, 2, 3, 5];
-                let mut rows: Vec<OptionRow> = presets
-                    .into_iter()
-                    .map(|n| OptionRow {
+                let mut rows = vec![OptionRow {
+                    label: "∞".into(),
+                    detail: Some("unlimited until sensors converge".into()),
+                }];
+                for n in [1u32, 2, 3, 5] {
+                    rows.push(OptionRow {
                         label: n.to_string(),
                         detail: None,
-                    })
-                    .collect();
-                if !presets.contains(&self.draft.max_iters) {
-                    rows.push(OptionRow {
-                        label: self.draft.max_iters.to_string(),
-                        detail: Some("current".into()),
                     });
+                }
+                if let Some(n) = self.draft.max_iters {
+                    if ![1, 2, 3, 5].contains(&n) {
+                        rows.push(OptionRow {
+                            label: n.to_string(),
+                            detail: Some("current".into()),
+                        });
+                    }
                 }
                 rows.push(OptionRow {
                     label: TYPE_YOUR_OWN.into(),
@@ -661,6 +668,19 @@ impl Wizard {
                 OptionRow {
                     label: "No".into(),
                     detail: Some("skip the judge".into()),
+                },
+            ],
+            StepId::Recovery => vec![
+                OptionRow {
+                    label: "Yes".into(),
+                    detail: Some(
+                        "repair + saves; sensors + git still declare done. No halts immediately."
+                            .into(),
+                    ),
+                },
+                OptionRow {
+                    label: "No".into(),
+                    detail: Some("halt immediately on a contract or Build miss".into()),
                 },
             ],
             StepId::RoleOverrides => vec![
@@ -842,14 +862,24 @@ impl Wizard {
                 }
             }
             StepId::BuildIters => {
-                let presets = [1u32, 2, 3, 5];
-                presets
-                    .iter()
-                    .position(|&n| n == self.draft.max_iters)
-                    .unwrap_or(presets.len())
+                let opts = self.options_for(StepId::BuildIters);
+                match self.draft.max_iters {
+                    None => 0,
+                    Some(n) => opts
+                        .iter()
+                        .position(|r| r.label == n.to_string())
+                        .unwrap_or(0),
+                }
             }
             StepId::BuildJudge => {
                 if self.draft.build_judge {
+                    0
+                } else {
+                    1
+                }
+            }
+            StepId::Recovery => {
+                if self.draft.recovery {
                     0
                 } else {
                     1
@@ -956,12 +986,16 @@ impl Wizard {
                 "repo-owned template; stock bases without an agent CLI will fail preflight",
             ),
             StepId::BuildIters => (
-                "Build: max correction iterations per phase?",
-                "passes to turn sensors green before halting",
+                "Build: how many coder iterations before the loop stops?",
+                "∞ is unlimited; a number caps the Budget. 0 is not unlimited.",
             ),
             StepId::BuildJudge => (
                 "Build: run the advisory review judge each iteration?",
                 "read-only reviewer; never bypasses sensors",
+            ),
+            StepId::Recovery => (
+                "Recovery — when a phase would halt, diagnose, fix the run, and continue?",
+                "repair + saves; sensors + git still declare done. No halts immediately.",
             ),
             StepId::RoleOverrides => (
                 "Advanced: per-role agent / model / effort overrides?",
@@ -1107,12 +1141,17 @@ impl Wizard {
                 }
             }
             StepId::BuildIters => {
-                if let Ok(n) = row.label.parse::<u32>() {
-                    self.draft.max_iters = n.max(1);
+                if row.label == "∞" {
+                    self.draft.max_iters = None;
+                } else if let Ok(n) = row.label.parse::<u32>() {
+                    self.draft.max_iters = Some(n.max(1));
                 }
             }
             StepId::BuildJudge => {
                 self.draft.build_judge = row.label == "Yes";
+            }
+            StepId::Recovery => {
+                self.draft.recovery = row.label == "Yes";
             }
             StepId::RoleOverrides => {
                 let enabled = row.label == "Yes";
@@ -1221,7 +1260,7 @@ impl Wizard {
             }
             StepId::BuildIters => match raw.parse::<u32>() {
                 Ok(n) if n >= 1 => {
-                    self.draft.max_iters = n;
+                    self.draft.max_iters = Some(n);
                     self.status = None;
                 }
                 _ => {
@@ -1703,7 +1742,7 @@ impl Wizard {
                         self.draft.sandbox_image.as_str()
                     }
                 }
-                StepId::BuildIters => "3",
+                StepId::BuildIters => "1",
                 _ => "",
             };
             let input_line = if buffer.is_empty() {
@@ -1852,12 +1891,20 @@ impl Wizard {
             WizardFlow::Init => {
                 let model = r.model.clone().unwrap_or_else(|| "(agent default)".into());
                 let effort = r.effort.clone().unwrap_or_else(|| "(agent default)".into());
-                let build = format!("max_iters={}, judge={}", r.max_iters, r.build_judge);
+                let iters = r
+                    .max_iters
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "∞".into());
+                let build = format!("max_iters={iters}, judge={}", r.build_judge);
                 lines.push(review_line("agent", &r.agent));
                 lines.push(review_line("model", &model));
                 lines.push(review_line("effort", &effort));
                 lines.push(review_line("permission", perm_kebab(r.permission)));
                 lines.push(review_line("build", &build));
+                lines.push(review_line(
+                    "recovery",
+                    if r.recovery { "on" } else { "off" },
+                ));
                 if r.role_overrides_enabled && roles_any_set(&r.roles) {
                     lines.push(review_line("roles", &format_roles_summary(&r.roles)));
                 } else {

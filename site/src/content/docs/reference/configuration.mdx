@@ -32,8 +32,8 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 | `agent_timeout_secs` | wall-clock seconds per agent turn | `1800` (30m) |
 | `sensor_timeout_secs` | wall-clock seconds per sensor script | `900` (15m) |
 | `permission` | `approve-all` \| `approve-reads` \| `deny-all` | `approve-all` |
-| `recovery` | block (below) | repair on, triage off, `max_grants: 1` |
-| `build` | block (below) | `max_iters: 3`, `judge: true`, `guides: []` |
+| `recovery` | `true` \| `false` | `true` (repair + Diagnose cycle + saves) |
+| `build` | block (below) | omitted `max_iters` = unlimited; `judge: true`; `guides: []` |
 | `roles` | per-role `agent` / `model` / `effort` (below) | inherit top-level defaults |
 
 **Not in this file:** sandbox (`../sandbox.yml`), launch-only flags, theme, cost/token ceilings.
@@ -51,11 +51,7 @@ session_options:
 # agent_timeout_secs: 1800
 # sensor_timeout_secs: 900
 permission: approve-all
-recovery:
-  repair: true      # green gate + dirty tree → one repair turn (default on)
-  triage: false     # Build non-convergence → one steered re-run (opt-in)
-  # model:          # deprecated — prefer roles.triage.model (ADR-0038)
-  max_grants: 1
+recovery: true              # false = halt immediately on a miss
 # Optional multi-agent / multi-model profiles (ADR-0038):
 # roles:
 #   plan:
@@ -74,7 +70,7 @@ recovery:
 #   triage:
 #     model: opus            # agent inherits default
 build:
-  max_iters: 3
+  # max_iters: 3            # omit = unlimited
   judge: true
 #   guides:
 #     - docs/style.md
@@ -104,7 +100,7 @@ Plan → Build → Seal tuning for every phase. Written by `koi init`; overridab
 
 | Field | Default when omitted |
 |-------|----------------------|
-| `max_iters` | `3` |
+| `max_iters` | omitted = unlimited (`0` still means zero iterations) |
 | `judge` | `true` (advisory review each Build iteration) |
 | `judge_model` | **deprecated** — prefer `roles.judge.model`; still read for back-compat |
 | `guides` | `[]` — extra feedforward files for the coder |
@@ -118,7 +114,7 @@ Example:
 ```yaml
 # inside .koi/run/config.yml
 build:
-  max_iters: 3
+  # max_iters: 3            # omit = unlimited
   judge: true
 #   judge_model: sonnet       # deprecated — use roles.judge.model
 #   guides:
@@ -177,10 +173,11 @@ Auto-created files under `.koi/run/`. Removed with `consolidate` unless copied e
 |------|--------|---------|
 | `ledger.jsonl` | yokai | Per-phase audit: outcome, cost, tokens, gate, commit |
 | `sessions.jsonl` | yokai | Per-turn session records (Plan, Build iterations, Seal) |
-| `RECOVERY.md` | yokai | Append-only recovery notes when repair or triage fires |
+| `RECOVERY.md` | yokai | Index of recovery saves when recovery fires |
+| `saves/` | yokai | Episode documents (`0001.md` …) |
 | `FEEDBACK.md` | yokai | Build self-correction thread; lives in **working folder** |
 
-**`FEEDBACK.md` location:** under `.koi/run/FEEDBACK.md` during a phase (not repo root). Triage reads that path. On convergence, yokai removes it before Seal. On non-convergence it stays for the human or triage.
+**`FEEDBACK.md` location:** under `.koi/run/FEEDBACK.md` during a phase (not repo root). Diagnose reads that path. On convergence, yokai removes it before Seal. On non-convergence it stays for the human or Diagnose.
 
 Copy `ledger.jsonl` and `sessions.jsonl` before `consolidate` if you want the audit trail outside git history.
 

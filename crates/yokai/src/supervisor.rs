@@ -48,10 +48,10 @@ pub enum SupervisorEvent {
     ActStarted {
         act: Act,
     },
-    /// A new Build iteration began (`n` of `max`). Build act only.
+    /// A new Build iteration began (`n` of `max`; `max` is `None` when unbounded).
     IterationStarted {
         n: u32,
-        max: u32,
+        max: Option<u32>,
     },
     /// One sensor's verdict for the current iteration (the gate, the judge…).
     SensorResult {
@@ -82,10 +82,7 @@ pub enum SupervisorEvent {
         cost_usd: Option<f64>,
         tokens: Option<u64>,
     },
-    /// A recovery turn is underway for a phase that would otherwise halt — `repair`
-    /// (restore a clean tree under a green gate) or `triage` (adjudicate one more
-    /// Build run). Defined here (ADR-0010 / ADR-0022) so the attributed TUI stream
-    /// (ADR-0008) can surface the last look live. Constructed by both recovery modes.
+    /// A recovery turn is underway — repair, Diagnose, or Fix (ADR-0044).
     Recovering {
         phase: String,
         mode: RecoveryMode,
@@ -269,7 +266,7 @@ impl Supervisor {
         // sum is genuinely run-wide) — and halt at a phase boundary if a configured
         // ceiling is reached. Unset ceilings impose no limit. A turn's own cost is
         // unknowable until it runs, so a single turn may overshoot; the next phase's
-        // pre-turn check is what halts (the `max_grants` cap is the within-phase floor).
+        // pre-turn check is what halts (the cost/token ceiling is the economic brake).
         let (spent_cost, spent_tokens) = ledger::totals(&self.cfg.ledger_path());
         if let Some(reason) = cost_ceiling_halt_totals(
             spent_cost,
@@ -321,12 +318,10 @@ impl Supervisor {
                     head_before.clone(),
                     head_after,
                 )?;
-                // The last look before a tengu halt (ADR-0010): with triage on,
-                // adjudicate whether one more bounded run is warranted before the
-                // halt stands. Conservative — only an explicit grant proceeds, and
-                // the gate (not tengu) still decides done.
-                if self.cfg.recovery.triage {
-                    return self.triage(&next, head_before, st, tx).await;
+                if self.cfg.recovery {
+                    return self
+                        .recover_cycle(&next, &reason, head_before, st, tx)
+                        .await;
                 }
                 return Ok(StepResult::Halt(reason));
             }
@@ -398,191 +393,181 @@ impl Supervisor {
                 Ok(StepResult::Retry)
             }
             Verdict::Halt(reason) => {
-                // The last look before the halt becomes final (ADR-0010): a green-gate
-                // bookkeeping miss earns one (capped) repair turn, re-verified on disk.
-                // Everything else — a red gate, a stall — stays terminal.
-                if self.cfg.recovery.repair && recovery::repairable(&facts) {
-                    self.repair(&facts, head_before, st, tx).await
-                } else {
-                    // Gate red after Seal often left BACKLOG `[done]` (agent marked done before
-                    // the supervisor gate). Un-mark so a relaunch retries this phase
-                    // (ADR-0036). Do this *after* classify — re-parsing advanced=false
-                    // here would turn the verdict into Retry. Leave the Seal commit;
-                    // leave BACKLOG dirty (no driver commit).
+                if !self.cfg.recovery {
                     if !facts.gate.passed && facts.advanced {
-                        match backlog::unmark_done(&self.cfg.backlog_path(), &facts.phase_id) {
-                            Ok(true) => {
-                                let _ = tx
-                                    .send(SupervisorEvent::Log(format!(
-                                        "backlog: unmarked {} after gate red — relaunch will retry",
-                                        facts.phase_id
-                                    )))
-                                    .await;
-                            }
-                            Ok(false) => {}
-                            Err(e) => {
-                                let _ = tx
-                                    .send(SupervisorEvent::Log(format!(
-                                        "backlog: failed to unmark {} after gate red: {e}",
-                                        facts.phase_id
-                                    )))
-                                    .await;
-                            }
-                        }
+                        self.unmark_after_gate_red(&facts.phase_id, tx).await;
                     }
-                    Ok(StepResult::Halt(reason))
+                    return Ok(StepResult::Halt(reason));
                 }
+                if let Some(ceiling) = ledger_ceiling(&self.cfg) {
+                    return Ok(StepResult::Halt(ceiling));
+                }
+                if recovery::repairable(&facts) {
+                    match self
+                        .repair_once(&next.id, &facts.dirty, head_before.clone(), &reason, tx)
+                        .await?
+                    {
+                        StepResult::Advanced(id) => {
+                            st.stalled_phase = None;
+                            return Ok(StepResult::Advanced(id));
+                        }
+                        StepResult::Interrupted(m) => {
+                            return Ok(StepResult::Interrupted(m));
+                        }
+                        StepResult::Halt(m) if is_ceiling_halt(&m) => {
+                            return Ok(StepResult::Halt(m));
+                        }
+                        _ => {}
+                    }
+                } else if !facts.gate.passed && facts.advanced {
+                    self.unmark_after_gate_red(&facts.phase_id, tx).await;
+                }
+                self.recover_cycle(&next, &reason, head_before, st, tx)
+                    .await
             }
         }
     }
 
-    /// Repair: the green-gate recovery mode (ADR-0010 / ADR-0022). The phase's code
-    /// is proven correct (gate green) but the tree is still dirty; spawn up to
-    /// `max_grants` fresh recovery turns that restore a clean tree (commit a
-    /// deliverable or ignore+untrack regenerable noise), re-verifying the contract
-    /// on disk after each. Advance on a clean re-verify; else halt for real. The
-    /// turn's intelligence is the agent's, the verification is git + the gate —
-    /// never the turn's self-report. Persists a `RECOVERY.md` note (agent-emitted,
-    /// else fact-derived) and a ledger marker row.
-    async fn repair(
-        &self,
-        facts: &ContractFacts,
-        head_before: Option<String>,
-        st: &mut LoopState,
-        tx: &Sender<SupervisorEvent>,
-    ) -> Result<StepResult> {
-        let phase_id = facts.phase_id.clone();
-        let max = self.cfg.recovery.max_grants.max(1);
-        for attempt in 1..=max {
-            let _ = tx
-                .send(SupervisorEvent::Recovering {
-                    phase: phase_id.clone(),
-                    mode: RecoveryMode::Repair,
-                })
-                .await;
-            let (summary, text) = self
-                .run_recovery_turn(
-                    recovery::repair_prompt(&phase_id, &facts.dirty),
-                    PermissionMode::ApproveAll,
-                    /* triage */ false,
-                    tx,
-                )
-                .await?;
-            // The recovery turn is a turn like any other — record it as a session.
-            sessions::record(
-                &self.cfg.sessions_path(),
-                tx,
-                &phase_id,
-                &self.cfg.agent,
-                None,
-                None,
-                Some("repair"),
-                &summary,
-            );
-            if summary.is_error {
-                return Ok(StepResult::Interrupted(format!(
-                    "recovery turn for {phase_id} reported an error — [r] to resume"
-                )));
-            }
-
-            // Re-verify the contract on disk — commit relative to the phase's start.
-            let after = backlog::parse(&self.cfg.backlog_path())?;
-            let advanced = backlog::is_done(&after, &phase_id);
-            let head_after = vcs::head(&self.cfg.repo).await?;
-            let commit_made = head_after != head_before;
-            let dirty_before = self.audit_filtered_dirty().await?;
-            let gate_outcome = gate::run(
-                &self.cfg.repo,
-                &self.cfg.sensors_dir(),
-                self.cfg.sensor_timeout,
-            )
-            .await?;
-            let dirty_after = self.audit_filtered_dirty().await?;
-            let dirty = contract_dirty(&dirty_before, &dirty_after);
-            let re_facts = ContractFacts {
-                phase_id: phase_id.clone(),
-                advanced,
-                commit_made,
-                gate: gate_outcome,
-                dirty,
-                already_stalled: false,
-            };
-            let advanced_now = classify(&re_facts) == Verdict::Advanced;
-            let outcome = if advanced_now {
-                "resolved"
-            } else {
-                "unresolved"
-            };
-
-            // Persist the note + a ledger marker row. RECOVERY.md and these audit
-            // writes are driver-owned and excluded from the clean-tree check, so they
-            // never affect this re-verify or the next phase's.
-            let note = build_repair_note(&phase_id, &facts.dirty, head_after.as_deref(), &text);
-            recovery::append_note(&self.cfg.recovery_path(), &note)?;
-            self.append_recovery_ledger_row(
-                &summary,
-                &re_facts,
-                head_before.clone(),
-                head_after,
-                RecoveryMode::Repair,
-                outcome,
-            )?;
-
-            if advanced_now {
-                st.stalled_phase = None;
+    async fn unmark_after_gate_red(&self, phase_id: &str, tx: &Sender<SupervisorEvent>) {
+        match backlog::unmark_done(&self.cfg.backlog_path(), phase_id) {
+            Ok(true) => {
                 let _ = tx
                     .send(SupervisorEvent::Log(format!(
-                        "recovered {phase_id} (repair) — restored a clean tree; advancing"
+                        "backlog: unmarked {phase_id} after gate red — relaunch will retry"
                     )))
                     .await;
-                return Ok(StepResult::Advanced(phase_id));
             }
+            Ok(false) => {}
+            Err(e) => {
+                let _ = tx
+                    .send(SupervisorEvent::Log(format!(
+                        "backlog: failed to unmark {phase_id} after gate red: {e}"
+                    )))
+                    .await;
+            }
+        }
+    }
+
+    /// One repair turn (ADR-0010 / ADR-0044). Advance on a clean re-verify; else
+    /// return Halt so the caller can escalate into Diagnose. Never loops.
+    async fn repair_once(
+        &self,
+        phase_id: &str,
+        dirty: &[String],
+        head_before: Option<String>,
+        miss: &str,
+        tx: &Sender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let _ = tx
+            .send(SupervisorEvent::Recovering {
+                phase: phase_id.to_string(),
+                mode: RecoveryMode::Repair,
+            })
+            .await;
+        let (summary, text) = self
+            .run_recovery_turn(
+                recovery::repair_prompt(phase_id, dirty),
+                PermissionMode::ApproveAll,
+                /* diagnose */ false,
+                tx,
+            )
+            .await?;
+        sessions::record(
+            &self.cfg.sessions_path(),
+            tx,
+            phase_id,
+            &self.cfg.agent,
+            None,
+            None,
+            Some("repair"),
+            &summary,
+        );
+        if summary.is_error {
+            return Ok(StepResult::Interrupted(format!(
+                "recovery turn for {phase_id} reported an error — [r] to resume"
+            )));
+        }
+        let re_facts = self.reverify(phase_id, &head_before).await?;
+        let advanced_now = classify(&re_facts) == Verdict::Advanced;
+        let outcome = if advanced_now {
+            "resolved"
+        } else {
+            "unresolved"
+        };
+        let head_after = vcs::head(&self.cfg.repo).await?;
+        let (decision, why, pointer) = match recovery::parse_emitted(&text) {
+            Some(e) => (e.decision, e.why, e.pointer.or(head_after.clone())),
+            None => (
+                "repair turn".into(),
+                "the gate was green; repair restored bookkeeping".into(),
+                head_after.clone(),
+            ),
+        };
+        self.persist_episode(
+            recovery::Episode {
+                phase: phase_id.to_string(),
+                mode: RecoveryMode::Repair,
+                miss: miss.to_string(),
+                decision,
+                why,
+                outcome: outcome.to_string(),
+                pointer,
+            },
+            &summary,
+            &re_facts,
+            head_before.clone(),
+        )
+        .await?;
+        if advanced_now {
             let _ = tx
                 .send(SupervisorEvent::Log(format!(
-                    "repair attempt {attempt}/{max} for {phase_id} did not clear the contract"
+                    "recovered {phase_id} (repair) — restored a clean tree; advancing"
                 )))
                 .await;
+            return Ok(StepResult::Advanced(phase_id.to_string()));
         }
+        let _ = tx
+            .send(SupervisorEvent::Log(format!(
+                "repair for {phase_id} did not clear the contract"
+            )))
+            .await;
         Ok(StepResult::Halt(format!(
-            "repair could not resolve {phase_id} after {max} attempt(s) — halting for a human"
+            "repair could not resolve {phase_id}"
         )))
     }
 
-    /// Triage: the tengu-non-converged recovery mode (ADR-0010). The Build loop ran
-    /// out of budget with the gate still red; spawn up to `max_grants` **read-only**
-    /// adjudication turns, each diagnosing `FEEDBACK.md` and deciding — conservatively
-    /// — whether one more bounded tengu run is warranted. A grant re-enters Build →
-    /// Seal steered by the diagnosis (a `Guide::Inline`) and re-verifies the contract
-    /// on disk; a decline (or an unreadable turn, or a reached cost ceiling) halts with
-    /// the diagnosis in `RECOVERY.md`. Triage never edits code and never declares done
-    /// — only the gate (via [`classify`]) does. Mirrors [`Supervisor::repair`].
-    async fn triage(
+    /// Diagnose → optional Fix → supervisor put-back, looping until Advanced or a
+    /// real Halt (cost ceiling, interrupt). Diagnose cannot Halt (ADR-0044).
+    async fn recover_cycle(
         &self,
         phase: &Phase,
+        miss: &str,
         head_before: Option<String>,
         st: &mut LoopState,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phase_id = phase.id.clone();
-        let acfg = self.cfg.build.clone();
-        let feedback = self.cfg.feedback_path();
-        let max = self.cfg.recovery.max_grants.max(1);
-
-        for attempt in 1..=max {
+        loop {
+            if let Some(reason) = ledger_ceiling(&self.cfg) {
+                return Ok(StepResult::Halt(reason));
+            }
             let _ = tx
                 .send(SupervisorEvent::Recovering {
                     phase: phase_id.clone(),
-                    mode: RecoveryMode::Triage,
+                    mode: RecoveryMode::Diagnose,
                 })
                 .await;
-            // Read-only: triage adjudicates, it must not touch code (that is tengu's).
+            let recent = recovery::recent_bodies(&self.cfg.saves_dir(), 3);
+            let prompt = recovery::diagnose_prompt(
+                &phase_id,
+                miss,
+                &self.cfg.feedback_path(),
+                &self.cfg.recovery_path(),
+                &self.cfg.saves_dir(),
+                &recent,
+            );
             let (summary, text) = self
-                .run_recovery_turn(
-                    recovery::triage_prompt(&phase_id, &feedback),
-                    PermissionMode::ApproveReads,
-                    /* triage */ true,
-                    tx,
-                )
+                .run_recovery_turn(prompt, PermissionMode::ApproveReads, true, tx)
                 .await?;
             sessions::record(
                 &self.cfg.sessions_path(),
@@ -591,153 +576,317 @@ impl Supervisor {
                 &self.cfg.role(crate::config::RoleKind::Triage).agent,
                 None,
                 None,
-                Some("triage"),
+                Some("diagnose"),
                 &summary,
             );
             if summary.is_error {
                 return Ok(StepResult::Interrupted(format!(
-                    "triage turn for {phase_id} reported an error — [r] to resume"
+                    "recovery turn for {phase_id} reported an error — [r] to resume"
                 )));
             }
-
-            // The granted run is past `step_once`'s pre-turn ceiling check, so triage
-            // re-enforces the budget itself (the ledger already carries the failed
-            // Build's cost). A reached ceiling overrides any grant.
-            let (spent_cost, spent_tokens) = ledger::totals(&self.cfg.ledger_path());
-            let ceiling = cost_ceiling_halt_totals(
-                spent_cost,
-                spent_tokens,
-                self.cfg.max_cost,
-                self.cfg.max_tokens,
-            );
-            let decision = recovery::parse_triage(&text);
-
-            match recovery::triage_step(ceiling.as_deref(), decision.as_ref()) {
-                recovery::TriageStep::Halt { diagnosis } => {
-                    let note = recovery::note(
-                        phase_id.clone(),
-                        RecoveryMode::Triage,
-                        "halted: declined to grant another Build run".to_string(),
-                        diagnosis.clone(),
-                        Some(feedback.display().to_string()),
-                    );
-                    recovery::append_note(&self.cfg.recovery_path(), &note)?;
-                    // The adjudication turn was read-only, so the contract is unchanged
-                    // from the Build halt: not advanced, no commit, gate red.
-                    let facts = ContractFacts {
-                        phase_id: phase_id.clone(),
-                        advanced: false,
-                        commit_made: false,
-                        gate: GateOutcome {
-                            passed: false,
-                            code: None,
-                            output_tail: String::new(),
-                            failed_sensor: None,
-                        },
-                        dirty: Vec::new(),
-                        already_stalled: false,
-                    };
-                    self.append_recovery_ledger_row(
-                        &summary,
-                        &facts,
-                        head_before.clone(),
-                        head_before.clone(),
-                        RecoveryMode::Triage,
-                        "halted",
-                    )?;
-                    return Ok(StepResult::Halt(format!(
-                        "triage halted {phase_id}: {diagnosis}"
-                    )));
+            let decision = recovery::parse_diagnose(&text);
+            let step = recovery::diagnose_step(None, decision.as_ref());
+            let (next_kind, diagnosis, guide) = match step {
+                recovery::DiagnoseStep::Ceiling { reason } => {
+                    return Ok(StepResult::Halt(reason));
                 }
-                recovery::TriageStep::Grant { guide, diagnosis } => {
-                    let note = recovery::note(
-                        phase_id.clone(),
-                        RecoveryMode::Triage,
-                        format!("granted one more bounded Build run (grant {attempt}/{max})"),
-                        diagnosis,
-                        Some(feedback.display().to_string()),
-                    );
-                    recovery::append_note(&self.cfg.recovery_path(), &note)?;
+                recovery::DiagnoseStep::Fix { diagnosis } => ("fix", diagnosis, None),
+                recovery::DiagnoseStep::Repair { diagnosis } => ("repair", diagnosis, None),
+                recovery::DiagnoseStep::GrantBuild { guide, diagnosis } => {
+                    ("grant_build", diagnosis, Some(guide))
+                }
+            };
+            let facts = self.reverify(&phase_id, &head_before).await?;
+            self.persist_episode(
+                recovery::Episode {
+                    phase: phase_id.clone(),
+                    mode: RecoveryMode::Diagnose,
+                    miss: miss.to_string(),
+                    decision: next_kind.to_string(),
+                    why: diagnosis.clone(),
+                    outcome: "diagnosed".into(),
+                    pointer: None,
+                },
+                &summary,
+                &facts,
+                head_before.clone(),
+            )
+            .await?;
+            if let Some(reason) = ledger_ceiling(&self.cfg) {
+                return Ok(StepResult::Halt(reason));
+            }
 
-                    // Re-enter Build → Seal steered by the diagnosis. Whatever tengu
-                    // reports, the contract is re-checked on disk below — `converged`
-                    // is never "done".
-                    let acts = acts::rerun_with_guide(
-                        &self.cfg,
-                        self.connector.as_ref(),
+            let after = match next_kind {
+                "fix" => {
+                    self.fix_once(&phase_id, &diagnosis, miss, head_before.clone(), tx)
+                        .await?
+                }
+                "repair" => {
+                    let dirty = self.audit_filtered_dirty().await?;
+                    self.repair_once(&phase_id, &dirty, head_before.clone(), miss, tx)
+                        .await?
+                }
+                _ => {
+                    self.grant_build(
                         phase,
-                        &acfg,
-                        guide,
+                        guide.unwrap_or(diagnosis.clone()),
+                        head_before.clone(),
+                        miss,
                         tx,
                     )
-                    .await?;
-
-                    let build_gate = match &acts {
-                        acts::ActsOutcome::Sealed { build_gate, .. } => build_gate.clone(),
-                        acts::ActsOutcome::BuildHalted { .. } => None,
-                    };
-
-                    let after = backlog::parse(&self.cfg.backlog_path())?;
-                    let advanced = backlog::is_done(&after, &phase_id);
-                    let head_after = vcs::head(&self.cfg.repo).await?;
-                    let commit_made = head_after != head_before;
-                    let dirty_before = self.audit_filtered_dirty().await?;
-                    let gate_outcome = self
-                        .resolve_gate(build_gate.as_ref(), &head_after, tx)
-                        .await?;
-                    let dirty_after = self.audit_filtered_dirty().await?;
-                    let dirty = contract_dirty(&dirty_before, &dirty_after);
-                    let re_facts = ContractFacts {
-                        phase_id: phase_id.clone(),
-                        advanced,
-                        commit_made,
-                        gate: gate_outcome,
-                        dirty,
-                        already_stalled: false,
-                    };
-                    let advanced_now = classify(&re_facts) == Verdict::Advanced;
-                    let outcome = if advanced_now {
-                        "advanced"
-                    } else {
-                        "unresolved"
-                    };
-                    // One ledger row for the grant: adjudication + the re-run's spend.
-                    let combined = merge_summaries(&summary, acts.summary());
-                    self.append_recovery_ledger_row(
-                        &combined,
-                        &re_facts,
-                        head_before.clone(),
-                        head_after,
-                        RecoveryMode::Triage,
-                        outcome,
-                    )?;
-
-                    if advanced_now {
+                    .await?
+                }
+            };
+            match after {
+                StepResult::Advanced(id) => {
+                    st.stalled_phase = None;
+                    return Ok(StepResult::Advanced(id));
+                }
+                StepResult::Interrupted(m) => return Ok(StepResult::Interrupted(m)),
+                StepResult::Halt(m) if is_ceiling_halt(&m) => {
+                    return Ok(StepResult::Halt(m));
+                }
+                _ => {
+                    let re = self.reverify(&phase_id, &head_before).await?;
+                    if classify(&re) == Verdict::Advanced {
                         st.stalled_phase = None;
-                        let _ = tx
-                            .send(SupervisorEvent::Log(format!(
-                            "recovered {phase_id} (triage): steered Build to convergence; advancing"
-                        )))
-                            .await;
                         return Ok(StepResult::Advanced(phase_id));
                     }
-                    let _ = tx
-                        .send(SupervisorEvent::Log(format!(
-                            "triage grant {attempt}/{max} for {phase_id} did not converge"
-                        )))
-                        .await;
+                    if recovery::repairable(&re) {
+                        match self
+                            .repair_once(&phase_id, &re.dirty, head_before.clone(), miss, tx)
+                            .await?
+                        {
+                            StepResult::Advanced(id) => {
+                                st.stalled_phase = None;
+                                return Ok(StepResult::Advanced(id));
+                            }
+                            StepResult::Interrupted(m) => {
+                                return Ok(StepResult::Interrupted(m));
+                            }
+                            StepResult::Halt(m) if is_ceiling_halt(&m) => {
+                                return Ok(StepResult::Halt(m));
+                            }
+                            _ => {}
+                        }
+                    }
                 }
             }
         }
+    }
+
+    async fn fix_once(
+        &self,
+        phase_id: &str,
+        diagnosis: &str,
+        miss: &str,
+        head_before: Option<String>,
+        tx: &Sender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let _ = tx
+            .send(SupervisorEvent::Recovering {
+                phase: phase_id.to_string(),
+                mode: RecoveryMode::Fix,
+            })
+            .await;
+        let (summary, text) = self
+            .run_recovery_turn(
+                recovery::fix_prompt(phase_id, diagnosis),
+                PermissionMode::ApproveAll,
+                false,
+                tx,
+            )
+            .await?;
+        sessions::record(
+            &self.cfg.sessions_path(),
+            tx,
+            phase_id,
+            &self.cfg.agent,
+            None,
+            None,
+            Some("fix"),
+            &summary,
+        );
+        if summary.is_error {
+            return Ok(StepResult::Interrupted(format!(
+                "recovery turn for {phase_id} reported an error — [r] to resume"
+            )));
+        }
+        let re_facts = self.reverify(phase_id, &head_before).await?;
+        let advanced_now = classify(&re_facts) == Verdict::Advanced;
+        let (decision, why, pointer) = match recovery::parse_emitted(&text) {
+            Some(e) => (e.decision, e.why, e.pointer),
+            None => ("fix turn".into(), diagnosis.to_string(), None),
+        };
+        self.persist_episode(
+            recovery::Episode {
+                phase: phase_id.to_string(),
+                mode: RecoveryMode::Fix,
+                miss: miss.to_string(),
+                decision,
+                why,
+                outcome: if advanced_now {
+                    "resolved".into()
+                } else {
+                    "unresolved".into()
+                },
+                pointer,
+            },
+            &summary,
+            &re_facts,
+            head_before,
+        )
+        .await?;
+        if advanced_now {
+            return Ok(StepResult::Advanced(phase_id.to_string()));
+        }
         Ok(StepResult::Halt(format!(
-            "triage could not resolve {phase_id} after {max} grant(s) — halting; the diagnosis is in {}",
-            self.cfg.recovery_path().display()
+            "fix did not clear the contract for {phase_id}"
         )))
     }
 
-    /// Run one recovery turn via **amabie**: forward progress and capture agent text.
-    /// Repair uses run defaults; triage uses `roles.triage` (ADR-0038). Repair runs
-    /// `ApproveAll`; triage runs `ApproveReads`.
+    async fn grant_build(
+        &self,
+        phase: &Phase,
+        guide: String,
+        head_before: Option<String>,
+        miss: &str,
+        tx: &Sender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let phase_id = phase.id.clone();
+        if let Some(reason) = ledger_ceiling(&self.cfg) {
+            return Ok(StepResult::Halt(reason));
+        }
+        let acts = acts::rerun_with_guide(
+            &self.cfg,
+            self.connector.as_ref(),
+            phase,
+            &self.cfg.build,
+            guide,
+            tx,
+        )
+        .await?;
+        if acts.summary().is_error {
+            return Ok(StepResult::Interrupted(format!(
+                "agent turn for {phase_id} failed or timed out — [r] to resume"
+            )));
+        }
+        let build_gate = match &acts {
+            acts::ActsOutcome::Sealed { build_gate, .. } => build_gate.clone(),
+            acts::ActsOutcome::BuildHalted { .. } => None,
+        };
+        let re_facts = self
+            .reverify_with_gate(&phase_id, &head_before, build_gate.as_ref(), tx)
+            .await?;
+        let advanced_now = classify(&re_facts) == Verdict::Advanced;
+        self.persist_episode(
+            recovery::Episode {
+                phase: phase_id.clone(),
+                mode: RecoveryMode::Diagnose,
+                miss: miss.to_string(),
+                decision: "grant_build".into(),
+                why: "granted a full Build run".into(),
+                outcome: if advanced_now {
+                    "advanced".into()
+                } else {
+                    "unresolved".into()
+                },
+                pointer: Some(self.cfg.feedback_path().display().to_string()),
+            },
+            acts.summary(),
+            &re_facts,
+            head_before,
+        )
+        .await?;
+        if advanced_now {
+            let _ = tx
+                .send(SupervisorEvent::Log(format!(
+                    "recovered {phase_id} (diagnose) — granted Build advanced"
+                )))
+                .await;
+            return Ok(StepResult::Advanced(phase_id));
+        }
+        Ok(StepResult::Halt(format!(
+            "granted Build did not clear the contract for {phase_id}"
+        )))
+    }
+
+    async fn persist_episode(
+        &self,
+        ep: recovery::Episode,
+        summary: &TurnSummary,
+        facts: &ContractFacts,
+        head_before: Option<String>,
+    ) -> Result<()> {
+        let head_after = vcs::head(&self.cfg.repo).await?;
+        recovery::write_episode(&self.cfg.saves_dir(), &self.cfg.recovery_path(), &ep)?;
+        self.append_recovery_ledger_row(
+            summary,
+            facts,
+            head_before,
+            head_after,
+            ep.mode,
+            &ep.outcome,
+        )
+    }
+
+    async fn reverify(
+        &self,
+        phase_id: &str,
+        head_before: &Option<String>,
+    ) -> Result<ContractFacts> {
+        self.reverify_inner(phase_id, head_before, None, None).await
+    }
+
+    async fn reverify_with_gate(
+        &self,
+        phase_id: &str,
+        head_before: &Option<String>,
+        build_gate: Option<&acts::BuildGateCache>,
+        tx: &Sender<SupervisorEvent>,
+    ) -> Result<ContractFacts> {
+        self.reverify_inner(phase_id, head_before, build_gate, Some(tx))
+            .await
+    }
+
+    async fn reverify_inner(
+        &self,
+        phase_id: &str,
+        head_before: &Option<String>,
+        build_gate: Option<&acts::BuildGateCache>,
+        tx: Option<&Sender<SupervisorEvent>>,
+    ) -> Result<ContractFacts> {
+        let after = backlog::parse(&self.cfg.backlog_path())?;
+        let advanced = backlog::is_done(&after, phase_id);
+        let head_after = vcs::head(&self.cfg.repo).await?;
+        let commit_made = head_after != *head_before;
+        let dirty_before = self.audit_filtered_dirty().await?;
+        let gate_outcome = match tx {
+            Some(tx) => self.resolve_gate(build_gate, &head_after, tx).await?,
+            None => {
+                gate::run(
+                    &self.cfg.repo,
+                    &self.cfg.sensors_dir(),
+                    self.cfg.sensor_timeout,
+                )
+                .await?
+            }
+        };
+        let dirty_after = self.audit_filtered_dirty().await?;
+        let dirty = contract_dirty(&dirty_before, &dirty_after);
+        Ok(ContractFacts {
+            phase_id: phase_id.to_string(),
+            advanced,
+            commit_made,
+            gate: gate_outcome,
+            dirty,
+            already_stalled: false,
+        })
+    }
+
+    /// Run one recovery turn: forward progress and capture agent text.
+    /// Repair and Fix use run defaults; Diagnose uses `roles.triage` (ADR-0038).
+    /// Repair/Fix run `ApproveAll`; Diagnose runs `ApproveReads`.
     async fn run_recovery_turn(
         &self,
         prompt: String,
@@ -837,10 +986,9 @@ impl Supervisor {
         .await
     }
 
-    /// Append a ledger row for a recovery turn, carrying the [`RecoveryMarker`] in the
-    /// given `mode` (repair / triage). A distinct row from the phase's own (already
-    /// appended) line — append-only — so the recovery turn's cost and outcome are
-    /// audited without rewriting history.
+    /// Append a ledger row for a recovery turn, carrying the [`RecoveryMarker`].
+    /// A distinct row from the phase's own (already appended) line — append-only —
+    /// so the recovery turn's cost and outcome are audited without rewriting history.
     fn append_recovery_ledger_row(
         &self,
         summary: &TurnSummary,
@@ -1093,6 +1241,15 @@ fn cost_ceiling_halt_totals(
     None
 }
 
+fn ledger_ceiling(cfg: &RunConfig) -> Option<String> {
+    let (spent_cost, spent_tokens) = ledger::totals(&cfg.ledger_path());
+    cost_ceiling_halt_totals(spent_cost, spent_tokens, cfg.max_cost, cfg.max_tokens)
+}
+
+fn is_ceiling_halt(m: &str) -> bool {
+    m.contains("cost ceiling") || m.contains("token ceiling")
+}
+
 #[cfg(test)]
 fn cost_ceiling_halt(
     rows: &[RunRecord],
@@ -1140,14 +1297,10 @@ fn contract_dirty(before: &[String], after: &[String]) -> Vec<String> {
 }
 
 /// Is `path` (repo-relative, forward-slashed, as `git status` reports it) a
-/// driver-owned bookkeeping file — a `.jsonl` audit log or the `RECOVERY.md` note,
-/// *directly* inside the working folder? Those are the supervisor's own appends
-/// (`ledger.jsonl`, the `sessions.jsonl` from ADR-0009, and the ADR-0010
-/// `RECOVERY.md`), written during a turn or its recovery and never the agent's to
-/// commit, so they must not count as a dirty tree (`sessions.jsonl` slipping through
-/// was the literal cause of the motivating halt; `RECOVERY.md` would re-introduce it
-/// the moment repair writes a note). A nested file or any other name still counts as
-/// dirty, so a genuinely uncommitted deliverable still halts.
+/// driver-owned bookkeeping file — a `.jsonl` audit log, the `RECOVERY.md` index,
+/// the live-session handle, or a save under `saves/` — inside the working folder?
+/// Those are the supervisor's own appends, written during a turn or its recovery
+/// and never the agent's to commit, so they must not count as a dirty tree.
 fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
     let Some(wf) = working_folder_rel else {
         return false;
@@ -1156,9 +1309,10 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
         .strip_prefix(wf)
         .and_then(|rest| rest.strip_prefix('/'))
     {
-        // A direct child (no further `/`) that is a `.jsonl` audit log, the
-        // live-session handle, or RECOVERY.md.
         Some(name) => {
+            if let Some(rest) = name.strip_prefix("saves/") {
+                return !rest.is_empty() && !rest.contains('/');
+            }
             !name.contains('/')
                 && (name.ends_with(".jsonl")
                     || name == "RECOVERY.md"
@@ -1168,69 +1322,9 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
     }
 }
 
-/// Build a repair note: the agent's emitted JSON if it gave one, else a fact-derived
-/// note (the judge→tengu pattern — never deadlock on an unreadable turn). The
-/// pointer falls back to the new HEAD when the agent didn't supply one.
-fn build_repair_note(
-    phase_id: &str,
-    dirty: &[String],
-    new_head: Option<&str>,
-    text: &str,
-) -> recovery::RecoveryNote {
-    let (decision, why, pointer) = match recovery::parse_emitted(text) {
-        Some(e) => (
-            e.decision,
-            e.why,
-            e.pointer.or_else(|| new_head.map(str::to_string)),
-        ),
-        None => {
-            let decision = if dirty.is_empty() {
-                "restored a clean tree".to_string()
-            } else {
-                format!("restored a clean tree ({})", dirty.join(", "))
-            };
-            let why = "the gate was green and the phase was marked done, but the tree was \
-                       still dirty; repair committed a deliverable or ignored regenerable noise"
-                .to_string();
-            (decision, why, new_head.map(str::to_string))
-        }
-    };
-    recovery::note(
-        phase_id.to_string(),
-        RecoveryMode::Repair,
-        decision,
-        why,
-        pointer,
-    )
-}
-
-/// Sum two turn summaries' cost/tokens into one ledger row — triage's adjudication
-/// turn plus its granted re-run. `None` + `None` stays `None` (nothing reported is not
-/// a real zero); the model/session/window come from the first (the adjudication turn),
-/// and the window size is a model property, never summed.
-fn merge_summaries(a: &TurnSummary, b: &TurnSummary) -> TurnSummary {
-    let sum_u = |x: Option<u64>, y: Option<u64>| match (x, y) {
-        (None, None) => None,
-        _ => Some(x.unwrap_or(0) + y.unwrap_or(0)),
-    };
-    let sum_f = |x: Option<f64>, y: Option<f64>| match (x, y) {
-        (None, None) => None,
-        _ => Some(x.unwrap_or(0.0) + y.unwrap_or(0.0)),
-    };
-    TurnSummary {
-        session_id: a.session_id.clone(),
-        model: a.model.clone().or_else(|| b.model.clone()),
-        tokens: sum_u(a.tokens, b.tokens),
-        context_size: a.context_size.or(b.context_size),
-        cost_usd: sum_f(a.cost_usd, b.cost_usd),
-        is_error: a.is_error || b.is_error,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::RecoveryConfig;
     use async_trait::async_trait;
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
@@ -1241,7 +1335,7 @@ mod tests {
 
     fn default_build() -> crate::config::BuildConfig {
         crate::config::BuildConfig {
-            max_iters: 1,
+            max_iters: Some(1),
             judge: false,
             judge_model: None,
             guides: vec![],
@@ -1262,7 +1356,7 @@ mod tests {
             run_once: false,
             permission: PermissionMode::default(),
             build: default_build(),
-            recovery: RecoveryConfig::default(),
+            recovery: true,
             roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,
             max_tokens: None,
@@ -1399,13 +1493,15 @@ mod tests {
         // The driver's own appends — excluded so they never read as uncommitted work.
         assert!(is_driver_audit_log(".koi/sessions.jsonl", wf));
         assert!(is_driver_audit_log(".koi/ledger.jsonl", wf));
-        assert!(is_driver_audit_log(".koi/RECOVERY.md", wf)); // the ADR-0010 note
+        assert!(is_driver_audit_log(".koi/RECOVERY.md", wf));
         assert!(is_driver_audit_log(".koi/live-session.json", wf));
+        assert!(is_driver_audit_log(".koi/saves/0001.md", wf));
         // Still dirty: a non-audit working file, a nested file, a source file, bare
-        // root files, and the case where the working folder can't be resolved.
+        // root files, a nested save, and the case where the working folder can't be resolved.
         assert!(!is_driver_audit_log(".koi/BACKLOG.md", wf));
         assert!(!is_driver_audit_log(".koi/phases/p.jsonl", wf));
         assert!(!is_driver_audit_log(".koi/phases/RECOVERY.md", wf));
+        assert!(!is_driver_audit_log(".koi/saves/nested/0001.md", wf));
         assert!(!is_driver_audit_log("src/main.rs", wf));
         assert!(!is_driver_audit_log("sessions.jsonl", wf));
         assert!(!is_driver_audit_log("RECOVERY.md", wf));
@@ -1566,7 +1662,7 @@ mod tests {
             run_once: false,
             permission: PermissionMode::default(),
             build: default_build(),
-            recovery: RecoveryConfig::default(),
+            recovery: true,
             roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
             max_cost: None,
             max_tokens: None,
@@ -1578,7 +1674,9 @@ mod tests {
     #[tokio::test]
     async fn step_once_drives_through_classify_retry_then_stall() {
         let dir = setup_repo();
-        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::noop()));
+        let mut cfg = cfg_in_repo(dir.path());
+        cfg.recovery = false;
+        let sup = Supervisor::new(cfg, Box::new(FakeConnector::noop()));
         let tx = event_tx();
         let mut st = LoopState::default();
 
@@ -1600,7 +1698,7 @@ mod tests {
         // OFF this is the raw contract halt; with repair on (the default) this same
         // green-gate bookkeeping miss is instead intercepted — see the repair tests.
         let mut cfg = cfg_in_repo(dir.path());
-        cfg.recovery.repair = false;
+        cfg.recovery = false;
         let sup = Supervisor::new(
             cfg,
             Box::new(FakeConnector::with_effect(|repo| {
@@ -1628,7 +1726,7 @@ mod tests {
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
         let mut cfg = cfg_in_repo(&repo);
-        cfg.recovery.repair = false;
+        cfg.recovery = false;
         // Build leaves sensors green; Seal marks [done], commits product, then
         // breaks the sensor so the supervisor gate re-runs red (ADR-0036).
         // (Plan is skipped — setup_repo already has the phase plan.)
@@ -1779,10 +1877,12 @@ mod tests {
             StepResult::Advanced(id) => assert_eq!(id, "P0"),
             r => panic!("expected advance after repair, got {r:?}"),
         }
-        // The note was persisted, carrying the agent's emitted decision.
+        // The save was persisted, carrying the agent's emitted decision.
         let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
-        assert!(note.contains("## P0 — repair"), "{note}");
+        assert!(note.contains("[0001](saves/0001.md)"), "{note}");
         assert!(note.contains("committed leftover.txt"), "{note}");
+        let save = std::fs::read_to_string(repo.join(".koi/saves/0001.md")).unwrap();
+        assert!(save.contains("committed leftover.txt"), "{save}");
         // The leftover really is committed now — it no longer shows as dirty.
         let dirty = vcs::dirty_paths(&repo).await.unwrap();
         assert!(
@@ -1940,55 +2040,114 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn repair_halts_when_the_re_verify_is_still_dirty() {
+    async fn repair_then_diagnose_grant_build_clears_the_dirty_tree() {
+        // Failed repair escalates into Diagnose → grant_build; the granted Build
+        // commits the leftover and advances (ADR-0044).
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
         let sup = Supervisor::new(
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
-                phase_leaves_an_uncommitted_deliverable(), // Build coder
+                phase_leaves_an_uncommitted_deliverable(),
                 seal_marks_done(),
-                // A recovery turn that does NOT commit — the tree stays dirty.
-                TurnBehavior::effect(|_repo| {}),
+                TurnBehavior::effect(|_repo| {}), // repair: still dirty
+                TurnBehavior::effect(|_| {}).with_text(
+                    "{\"next\":\"grant_build\",\"diagnosis\":\"leftover uncommitted\",\"guide\":\"commit leftover.txt\"}",
+                ),
+                TurnBehavior::effect(|repo| {
+                    git(repo, &["add", "-A"]);
+                    git(repo, &["commit", "-q", "-m", "recover: commit leftover"]);
+                }),
+                TurnBehavior::effect(|repo| {
+                    let wl = repo.join(".koi/BACKLOG.md");
+                    let done = std::fs::read_to_string(&wl)
+                        .unwrap()
+                        .replace("[todo]", "[done]")
+                        .replace("[planning]", "[done]")
+                        .replace("[building]", "[done]")
+                        .replace("[sealing]", "[done]");
+                    std::fs::write(&wl, done).unwrap();
+                    git(repo, &["add", "-A"]);
+                    let porcelain = std::process::Command::new("git")
+                        .args(["status", "--porcelain"])
+                        .current_dir(repo)
+                        .output()
+                        .unwrap();
+                    if !porcelain.stdout.is_empty() {
+                        git(repo, &["commit", "-q", "-m", "seal after grant"]);
+                    }
+                }),
             ])),
         );
         let tx = event_tx();
         let mut st = LoopState::default();
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => assert!(m.contains("repair could not resolve"), "{m}"),
-            r => panic!("expected halt after a failed repair, got {r:?}"),
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance after diagnose grant, got {r:?}"),
         }
-        // The single attempt (max_grants default 1) was still recorded.
         let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
-        assert_eq!(note.matches("## P0 — repair").count(), 1, "{note}");
+        assert!(note.contains("[0001](saves/0001.md)"), "{note}");
+        assert!(
+            note.contains("grant_build") || note.contains("repair"),
+            "{note}"
+        );
+        assert!(repo.join(".koi/saves/0001.md").is_file());
+        let dirty = vcs::dirty_paths(&repo).await.unwrap();
+        assert!(
+            !dirty.iter().any(|p| p.contains("leftover.txt")),
+            "leftover should be committed: {dirty:?}"
+        );
     }
 
     #[tokio::test]
-    async fn repair_respects_the_max_grants_cap() {
+    async fn transcription_repair_marks_done_on_stall() {
+        // Green gate, a commit exists, phase unmarked — stall Halt is repairable
+        // transcription (ADR-0044). First miss is still Retry.
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
-        let mut cfg = cfg_in_repo(&repo);
-        cfg.recovery.max_grants = 2;
         let sup = Supervisor::new(
-            cfg,
+            cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
-                phase_leaves_an_uncommitted_deliverable(), // Build coder
-                seal_marks_done(),
-                // Every recovery turn fails to clean the tree.
-                TurnBehavior::effect(|_repo| {}),
+                TurnBehavior::effect(|repo| {
+                    std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                    git(repo, &["add", "deliverable.txt"]);
+                    git(repo, &["commit", "-q", "-m", "P0 work"]);
+                }),
+                TurnBehavior::effect(|_| {}), // Seal: does not mark [done]
+                TurnBehavior::effect(|repo| {
+                    let wl = repo.join(".koi/BACKLOG.md");
+                    let done = std::fs::read_to_string(&wl)
+                        .unwrap()
+                        .replace("[todo]", "[done]")
+                        .replace("[planning]", "[done]")
+                        .replace("[building]", "[done]")
+                        .replace("[sealing]", "[done]");
+                    std::fs::write(&wl, done).unwrap();
+                    git(repo, &["add", ".koi/BACKLOG.md"]);
+                    git(repo, &["commit", "-q", "-m", "transcribe [done]"]);
+                })
+                .with_text(
+                    "{\"decision\":\"transcribed [done]\",\"why\":\"commit exists; phase unmarked\"}",
+                ),
             ])),
         );
         let tx = event_tx();
-        let mut st = LoopState::default();
+        let mut st = LoopState {
+            stalled_phase: Some("P0".into()),
+        };
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => assert!(m.contains("2 attempt"), "{m}"),
-            r => panic!("expected halt, got {r:?}"),
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected transcription repair to advance, got {r:?}"),
         }
-        // Exactly max_grants recovery turns ran — one note per attempt.
-        let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
-        assert_eq!(note.matches("## P0 — repair").count(), 2, "{note}");
+        let wl = std::fs::read_to_string(repo.join(".koi/BACKLOG.md")).unwrap();
+        assert!(wl.contains("[done]"), "{wl}");
+        let save = std::fs::read_to_string(repo.join(".koi/saves/0001.md")).unwrap();
+        assert!(
+            save.contains("transcribed [done]") || save.contains("repair"),
+            "{save}"
+        );
     }
 
     // --- The run-wide cost ceiling (ADR-0010 P4): summed pre-turn from the ledger ---
@@ -2101,9 +2260,9 @@ mod tests {
         );
     }
 
-    // --- Triage (ADR-0010 P5): the tengu-non-converged recovery, end to end ---
+    // --- Diagnose cycle (ADR-0044): Build non-converge → Diagnose → grant Build ---
 
-    /// A temp repo set up for tengu recovery tests: a committed `.koi/` with a pending
+    /// A temp repo set up for Build-recovery tests: a committed `.koi/` with a pending
     /// P0, a pre-written phase plan (so the re-run can locate it), and the given gate.
     fn setup_tengu_repo(gate_body: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -2125,78 +2284,54 @@ mod tests {
         dir
     }
 
-    /// `cfg_in_repo` with triage on (tengu max_iters=1, no judge).
-    fn tengu_triage_cfg(repo: &Path) -> RunConfig {
-        let mut cfg = cfg_in_repo(repo);
-        cfg.build = default_build();
-        cfg.recovery.triage = true;
-        cfg
-    }
-
     #[tokio::test]
-    async fn triage_halts_with_a_diagnosis_when_it_declines() {
-        // An always-red gate ⇒ tengu never converges ⇒ BuildHalted ⇒ triage.
+    async fn recovery_off_halts_immediately_on_build_non_converge() {
         let dir = setup_tengu_repo("#!/usr/bin/env bash\nexit 1\n");
         let repo = dir.path().to_path_buf();
+        let mut cfg = cfg_in_repo(&repo);
+        cfg.recovery = false;
         let sup = Supervisor::new(
-            tengu_triage_cfg(&repo),
-            Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}), // Build coder — stays red (Plan skipped)
-                // Triage adjudication: conservatively declines.
-                TurnBehavior::effect(|_| {}).with_text(
-                    "{\"grant\":false,\"diagnosis\":\"the failing assertion needs a fixture that does not exist yet\"}",
-                ),
-            ])),
+            cfg,
+            Box::new(FakeConnector::scripted(vec![TurnBehavior::effect(|_| {})])),
         );
         let tx = event_tx();
         let mut st = LoopState::default();
-
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => {
-                assert!(m.contains("triage halted"), "{m}");
-                assert!(m.contains("fixture"), "{m}");
-            }
-            r => panic!("expected a triage halt, got {r:?}"),
+            StepResult::Halt(m) => assert!(
+                m.contains("did not converge")
+                    || m.contains("not-converged")
+                    || m.contains("Build"),
+                "{m}"
+            ),
+            r => panic!("expected fail-fast Halt, got {r:?}"),
         }
-        // The diagnosis is recorded; the phase did not advance.
-        let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
-        assert!(note.contains("## P0 — triage"), "{note}");
-        assert!(note.contains("declined"), "{note}");
-        let wl = std::fs::read_to_string(repo.join(".koi/BACKLOG.md")).unwrap();
         assert!(
-            wl.contains("[building]"),
-            "Build halt stays [building]: {wl}"
-        );
-        assert!(
-            !wl.contains("[done]"),
-            "declined triage must not mark [done]: {wl}"
+            !repo.join(".koi/RECOVERY.md").is_file(),
+            "recovery off must not write saves"
         );
     }
 
     #[tokio::test]
-    async fn triage_grants_one_steered_rerun_then_advances() {
+    async fn diagnose_grants_one_steered_rerun_then_advances() {
         // The gate is red until a `marker` file exists — the *re-run* coder writes it.
         let dir = setup_tengu_repo("#!/usr/bin/env bash\ntest -f marker\n");
         let repo = dir.path().to_path_buf();
         let sup = Supervisor::new(
-            tengu_triage_cfg(&repo),
+            cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
                 TurnBehavior::effect(|_| {}), // first Build coder — no marker, gate red
-                // Triage grants, steered by a guide.
                 TurnBehavior::effect(|_| {}).with_text(
-                    "{\"grant\":true,\"diagnosis\":\"the coder never created the marker\",\"guide\":\"create the marker file\"}",
+                    "{\"next\":\"grant_build\",\"diagnosis\":\"the coder never created the marker\",\"guide\":\"create the marker file\"}",
                 ),
-                // Granted re-run's Build coder — creates the marker, so the gate goes green.
                 TurnBehavior::effect(|repo| {
                     std::fs::write(repo.join("marker"), "x\n").unwrap();
                 }),
-                // Seal — mark P0 [done] and commit everything the phase produced.
                 TurnBehavior::effect(|repo| {
                     let wl = repo.join(".koi/BACKLOG.md");
                     let done = std::fs::read_to_string(&wl).unwrap().replace("[todo]", "[done]").replace("[planning]", "[done]").replace("[building]", "[done]").replace("[sealing]", "[done]");
                     std::fs::write(&wl, done).unwrap();
                     git(repo, &["add", "-A"]);
-                    git(repo, &["commit", "-q", "-m", "P0 via triage"]);
+                    git(repo, &["commit", "-q", "-m", "P0 via diagnose"]);
                 }),
             ])),
         );
@@ -2205,15 +2340,11 @@ mod tests {
 
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
             StepResult::Advanced(id) => assert_eq!(id, "P0"),
-            r => panic!("expected advance after a granted triage re-run, got {r:?}"),
+            r => panic!("expected advance after a granted Diagnose re-run, got {r:?}"),
         }
         let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
-        assert!(note.contains("## P0 — triage"), "{note}");
-        assert!(
-            note.contains("granted one more bounded Build run"),
-            "{note}"
-        );
-        // The deliverable really is committed — the gate is green and the tree clean.
+        assert!(note.contains("grant_build"), "{note}");
+        assert!(repo.join(".koi/saves/0001.md").is_file());
         let dirty = vcs::dirty_paths(&repo).await.unwrap();
         assert!(
             !dirty.iter().any(|p| p.contains("marker")),
@@ -2222,41 +2353,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn triage_grants_at_most_max_grants_then_halts() {
-        // Always red: the granted re-run also fails, and max_grants (default 1) caps it.
-        let dir = setup_tengu_repo("#!/usr/bin/env bash\nexit 1\n");
+    async fn diagnose_unreadable_json_still_grants_build() {
+        let dir = setup_tengu_repo("#!/usr/bin/env bash\ntest -f marker\n");
         let repo = dir.path().to_path_buf();
         let sup = Supervisor::new(
-            tengu_triage_cfg(&repo),
+            cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
-                TurnBehavior::effect(|_| {}), // first Build coder — red
-                TurnBehavior::effect(|_| {}).with_text(
-                    "{\"grant\":true,\"diagnosis\":\"looks fixable\",\"guide\":\"try X\"}",
-                ),
-                TurnBehavior::effect(|_| {}), // granted re-run Build coder — still red
+                TurnBehavior::effect(|_| {}),
+                TurnBehavior::effect(|_| {}).with_text("no json here"),
+                TurnBehavior::effect(|repo| {
+                    std::fs::write(repo.join("marker"), "x\n").unwrap();
+                }),
+                TurnBehavior::effect(|repo| {
+                    let wl = repo.join(".koi/BACKLOG.md");
+                    let done = std::fs::read_to_string(&wl)
+                        .unwrap()
+                        .replace("[todo]", "[done]")
+                        .replace("[planning]", "[done]")
+                        .replace("[building]", "[done]")
+                        .replace("[sealing]", "[done]");
+                    std::fs::write(&wl, done).unwrap();
+                    git(repo, &["add", "-A"]);
+                    git(repo, &["commit", "-q", "-m", "P0 via unreadable diagnose"]);
+                }),
             ])),
         );
         let tx = event_tx();
         let mut st = LoopState::default();
-
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
-            StepResult::Halt(m) => {
-                assert!(m.contains("could not resolve"), "{m}");
-                assert!(m.contains("1 grant"), "{m}");
-            }
-            r => panic!("expected a cap halt, got {r:?}"),
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("unreadable Diagnose must grant Build, got {r:?}"),
         }
-        // Exactly one grant was recorded — the cap held.
         let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
-        assert_eq!(
-            note.matches("granted one more bounded Build run").count(),
-            1,
-            "{note}"
-        );
-        // The granted re-run must not wipe the first Build's feedback thread.
-        let fb = std::fs::read_to_string(repo.join(".koi/FEEDBACK.md")).unwrap();
-        assert!(fb.contains("## Iteration 1"), "{fb}");
-        assert!(fb.contains("## Iteration 2"), "{fb}");
+        assert!(note.contains("grant_build"), "{note}");
     }
 
     #[tokio::test]

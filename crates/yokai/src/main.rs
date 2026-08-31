@@ -74,6 +74,7 @@ struct Cli {
     permission: Option<PermissionArg>,
 
     /// Max Build correction iterations. Overrides config.yml `build.max_iters`.
+    /// Omit both the flag and the YAML key for unlimited.
     #[arg(long)]
     max_iters: Option<u32>,
 
@@ -207,7 +208,12 @@ fn print_event(ev: SupervisorEvent) {
         SupervisorEvent::Log(m) => println!("· {m}"),
         SupervisorEvent::PhaseStarted { id, title } => println!("\n▶ {id} — {title}"),
         SupervisorEvent::ActStarted { act } => println!("\n── {} ──", act.label()),
-        SupervisorEvent::IterationStarted { n, max } => println!("  ↻ iteration {n}/{max}"),
+        SupervisorEvent::IterationStarted { n, max } => {
+            println!(
+                "  ↻ iteration {n}/{}",
+                max.map(|m| m.to_string()).unwrap_or_else(|| "∞".into())
+            )
+        }
         SupervisorEvent::SensorResult { name, passed } => {
             println!("  {} sensor {name}", if passed { "✓" } else { "✗" })
         }

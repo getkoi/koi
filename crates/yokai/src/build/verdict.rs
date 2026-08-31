@@ -4,12 +4,13 @@
 use super::judge::JudgeReport;
 use super::sensor::SensorOutcome;
 
-/// The bound on the loop. Exhausting it without convergence yields a
-/// `not-converged` verdict; the caller decides what that means (junji halts).
+/// The bound on the loop. `None` is unbounded (ADR-0044). Exhausting a finite
+/// budget without convergence yields a `not-converged` verdict; the caller
+/// decides what that means. `Some(0)` means run zero iterations.
 #[derive(Debug, Clone)]
 pub struct Budget {
-    /// Maximum coder iterations before giving up. (A token ceiling is future work.)
-    pub max_iters: u32,
+    /// Maximum coder iterations before giving up, or unbounded.
+    pub max_iters: Option<u32>,
 }
 
 /// What the loop returns. `converged` is never "done" — only the caller owns that

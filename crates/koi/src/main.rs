@@ -120,7 +120,7 @@ struct InitArgs {
     /// Pre-set the permission posture instead of asking.
     #[arg(long, value_enum)]
     permission: Option<PermissionArg>,
-    /// Pre-set Build max iterations.
+    /// Pre-set Build max iterations (`None` / omitted = unlimited).
     #[arg(long)]
     max_iters: Option<u32>,
 }

@@ -92,7 +92,8 @@ impl TurnRole {
 pub enum LoopEvent {
     IterationStarted {
         n: u32,
-        max: u32,
+        /// `None` when the Budget is unbounded (ADR-0044).
+        max: Option<u32>,
     },
     /// Forwarded from a coder or judge turn.
     Progress(ProgressEvent),
@@ -141,7 +142,7 @@ pub async fn run(
     let mut cost_usd: Option<f64> = None;
     let mut tokens: Option<u64> = None;
 
-    if req.budget.max_iters == 0 {
+    if req.budget.max_iters == Some(0) {
         return Ok(Verdict {
             converged: false,
             iterations: ran,
@@ -152,10 +153,19 @@ pub async fn run(
         });
     }
     let start = last_recorded.saturating_add(1);
-    let max = start.saturating_add(req.budget.max_iters.saturating_sub(1));
-    for n in start..=max {
+    let cap = req
+        .budget
+        .max_iters
+        .map(|c| start.saturating_add(c.saturating_sub(1)));
+    let mut n = start;
+    loop {
+        if cap.is_some_and(|max| n > max) {
+            break;
+        }
         ran = n;
-        let _ = events.send(LoopEvent::IterationStarted { n, max }).await;
+        let _ = events
+            .send(LoopEvent::IterationStarted { n, max: cap })
+            .await;
 
         // Coder turn — a fresh agent that rehydrates from the tree + spec +
         // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
@@ -249,6 +259,7 @@ pub async fn run(
         feedback::append_iteration(&feedback_path, n, &failing, judge_report.as_ref())?;
         last = outcomes;
         last_judge = judge_report;
+        n = n.saturating_add(1);
     }
 
     Ok(Verdict {
@@ -455,7 +466,9 @@ mod tests {
             sensors,
             judge,
             guides: vec![],
-            budget: Budget { max_iters },
+            budget: Budget {
+                max_iters: Some(max_iters),
+            },
             fresh_thread: true,
             live_session_path: None,
         }
@@ -747,7 +760,7 @@ mod tests {
         assert!(
             events
                 .iter()
-                .any(|e| matches!(e, LoopEvent::IterationStarted { n: 2, max: 2 })),
+                .any(|e| matches!(e, LoopEvent::IterationStarted { n: 2, max: Some(2) })),
             "resume must emit IterationStarted at n=2, not restart at 1: {events:?}"
         );
         assert!(!events
@@ -779,6 +792,6 @@ mod tests {
         assert!(fb.contains("## Iteration 1"), "{fb}");
         assert!(events
             .iter()
-            .any(|e| matches!(e, LoopEvent::IterationStarted { n: 1, max: 1 })));
+            .any(|e| matches!(e, LoopEvent::IterationStarted { n: 1, max: Some(1) })));
     }
 }

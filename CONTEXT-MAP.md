@@ -30,7 +30,7 @@ ubiquitous language; this map ties them together.
 ## Turn prompts
 
 Yokai owns markdown turn prompts (not skills, not subagents) under [`crates/yokai/prompts/`](./crates/yokai/prompts/):
-plan, seal, build-spec, coder, judge, repair, triage.
+plan, seal, build-spec, coder, judge, repair, diagnose, fix.
 
 Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 
@@ -42,8 +42,8 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
   yokai is a concrete implementation of the method's *autonomous driver*.
 - **Driver → Build loop**: every phase runs Plan → Build → Seal. Neither replaces the driver's
   **contract**. Cheap path = `config.yml` `build:` knobs (`judge`, `max_iters`), not a second runtime.
-- **Driver → Recovery**: on a classified contract miss, yokai may run repair or triage; yokai still
-  re-checks the contract and owns Build re-entry on a triage grant.
+- **Driver → Recovery**: on a classified contract miss, yokai may run repair or Diagnose (then Fix
+  or a granted Build); yokai still re-checks the contract and owns Build re-entry.
 - **Driver ↔ tori**: yokai reaches coding agents through the `tori` port, one **turn** at a time.
 - **Site → Method + Driver**: the site markets **koi** (product) and publishes written guides under
   `/docs` (markdown remains the source of truth); glossaries index at `/docs/reference/glossaries`.
