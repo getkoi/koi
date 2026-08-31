@@ -46,8 +46,8 @@ A git-committed `.koi/run/` working folder with:
 **Steps:**
 
 1. In the agent: `/junji begin`
-2. Skill creates `.koi/run/` from templates: `METHOD.md`, skeleton `CONTEXT.md`, `BACKLOG.md` with empty phase list, empty `phases/`
-3. Surveys the repo for observable facts only: file map, toolchain commands, spec conventions, **Skill scout** (`CONTEXT.md › Skills`: Must from `AGENTS.md` / `DESIGN.md` / siblings, catalog of in-repo `SKILL.md`, by-role index). **No load-bearing decisions.**
+2. Skill copies `METHOD.md` and `BACKLOG.md` from templates (byte-identical; Next action already `/junji plan`). Copies the CONTEXT skeleton if missing or still the init stub. Empty `phases/`.
+3. Surveys the repo for observable facts only: file map, toolchain commands, spec conventions, **Skill scout** (`CONTEXT.md › Skills`: Must from `AGENTS.md` / `DESIGN.md` / siblings, catalog of in-repo `SKILL.md`, by-role index). **No load-bearing decisions.** The agent authors CONTEXT only.
 4. Leaves `.koi/run/config.yml` and existing `.koi/sensors/*.sh` untouched
 
 **Verification:** `BACKLOG.md` shows `Next action: /junji plan`. No `PLAN.md` yet. Skills section is filled (`none` is valid).

@@ -35,7 +35,7 @@ can spawn a fresh process per phase — see `references/autonomous-driver.md`.
     CONTEXT.md             STABLE — reference: orientation, locked facts, Skills, bar, file map, overrides
     PLAN.md                STRATEGY — explanation: why, argument, decisions+rationale
     DESIGN.md?             OPTIONAL — reference: binding visual / experiential contract
-    METHOD.md              STABLE — how-to: per-phase protocol (copied verbatim by begin)
+    METHOD.md              STABLE — how-to: per-phase protocol (byte-copied by begin, never rewritten)
     BACKLOG.md             LIVING — reference: Next-action pointer + phase list + carry-forward
     phases/                APPEND — how-to contract per phase (phase-00-*.md, …), Outcome on completion
     researches/            OPTIONAL — reference notes from the research verb (NN-<slug>.md)
@@ -98,7 +98,7 @@ Types are fixed. Full rules: `references/docs.md`.
 
 | Verb | Description | Reference |
 |---|---|---|
-| `begin` | Scaffold working folder + survey repo (facts only; includes Skill scout) | [verbs/begin.md](verbs/begin.md) |
+| `begin` | Copy METHOD/BACKLOG templates; survey repo into CONTEXT (facts only; Skill scout) | [verbs/begin.md](verbs/begin.md) |
 | `research` | Optional primary-source notes under `researches/` (does not advance Next action) | [verbs/research.md](verbs/research.md) |
 | `design` | Optional visual / experiential contract → `DESIGN.md`; follows Skills for `design` | [verbs/design.md](verbs/design.md) |
 | `plan` | Reason + grill → PLAN.md, verification bar, CONTEXT | [verbs/plan.md](verbs/plan.md) |
@@ -128,7 +128,7 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
 
 ## Rules
 
-- Stages don't collapse: `begin` scaffolds + surveys (facts only, including Skill scout into
+- Stages don't collapse: `begin` copies METHOD/BACKLOG then surveys (facts only, including Skill scout into
   `CONTEXT.md › Skills`), optional `research` gathers cited notes, optional `design` synthesizes the
   visual contract (follows Skills for `design`), `plan`/`grill` think, `refine` shapes the phase list,
   `next` executes one phase (Must skills whose *when* matches), `iterate` grills a post-execution delta

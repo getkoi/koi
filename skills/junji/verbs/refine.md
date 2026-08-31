@@ -25,6 +25,29 @@ Chat like `references/chat.md`. Write the phase list in BACKLOG as **reference**
    stays serial; the tag is for yokai.
 5. Set `.koi/run/BACKLOG.md › Next action` to `/junji next`.
 
+Heading shape (write these into BACKLOG; yokai parses every `### [status] P<n>` line as a phase):
+
+```
+### [plain] [todo] P0 - <first real slice>
+Goal in one line. Source files to change. What to read.
+
+### [plain] [todo] P1 - <next slice>
+depends_on: P0.
+
+### [swarm] [todo] P2 - <many independently mergeable items>
+depends_on: P1. Same mechanical step across N files — yokai may fan out.
+
+### [gated] [plain] [todo] PN - <terminal / irreversible step>
+GATED: explicit human go-ahead.
+```
+
+Compacted `[done]` line `next` leaves behind:
+
+```
+### [plain] [done] P0 - Port the CLI entrypoint (2026-01-01)
+One-line summary. Gate green. → `.koi/run/phases/phase-00-entrypoint.md`.
+```
+
 **Later runs — reshape.** A phase list exists, at least one phase is not `[done]`, and the list is the wrong
 shape (too big, too small, mis-ordered, or a goal reframe changed things):
 
