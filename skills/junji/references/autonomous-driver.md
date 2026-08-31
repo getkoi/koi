@@ -57,12 +57,13 @@ driver just refuses to advance until it's green. That is why wiring a strong, st
 - **Halt for human (not a failure):** the next phase is `[gated]` and the run was launched with
   `--guarded` (safer mode). Bare `yokai` pre-authorizes gated phases.
 - **Halt on broken contract:** phase didn't mark itself `[done]`; or the gate re-run is red; or the work is left
-  uncommitted / the tree is dirty. Never paper over a violated on-disk invariant. *Exception:* when the gate
-  is **green** but bookkeeping is unfinished (marked `[done]` with no new commit, or a dirty tree of
-  contract-attributed paths), **repair** (see "Recovery", on by default) restores a clean tree first and
-  only halts if the re-verify still fails — set `recovery.repair: false` to restore the unconditional halt.
-- **Liveness guard:** if two consecutive fresh windows fail to advance the *same* phase, halt — don't
-  burn tokens respawning a stuck phase.
+  uncommitted / the tree is dirty. Never paper over a violated on-disk invariant. *Exception:* when
+  **recovery** is on (default), yokai intercepts the miss: repair (green-gate bookkeeping, including
+  transcription of `[done]`) then Diagnose → optional Fix → supervisor re-entry. Set `recovery: false`
+  for fail-fast Halt. Cost ceiling, abort, and `--guarded` still Halt.
+- **Liveness guard:** if two consecutive fresh windows fail to advance the *same* phase, that stall
+  enters recovery when it is on (default); `recovery: false` Halts. Don't burn tokens respawning a
+  stuck phase without Diagnose.
 - **Budget guard (cost ceiling):** with `--max-cost <usd>` or `--max-tokens <n>`, the driver sums the ledger
   **before each phase's turn** and halts pre-turn once spend ≥ the ceiling — `cost ceiling reached — the run
   has spent $X, at or above the --max-cost $Y ceiling …`. Cost is the preferred meter (precise,
@@ -85,9 +86,9 @@ envelope) unchanged:
 2. **Build** — a loop converges the implementation (steps 4–5): a coder turn → run the gate
    (authoritative) + an advisory **judge** (a read-only review turn) → on red, append findings to
    `.koi/run/FEEDBACK.md` → repeat until the gate is green and the judge raises no blocking finding, or an
-   iteration budget is spent. The judge can **veto** convergence (drive another iteration) but never
-   **grant** it — only the gate decides green. If the loop can't converge, the driver **halts before Seal**
-   and leaves `.koi/run/FEEDBACK.md` for a human.
+   iteration budget is spent (omit `max_iters` for unlimited). The judge can **veto** convergence (drive another iteration) but never
+   **grant** it — only the gate decides green. If the loop can't converge, **recovery** (default on)
+   Diagnoses and may grant another Build; `recovery: false` **halts before Seal** and leaves `.koi/run/FEEDBACK.md`.
 3. **Seal** — a fresh agent run does steps 6–7: compact the backlog (`[done]`, carry-forward, Outcome) and make
    the one commit.
 
@@ -95,36 +96,18 @@ Yokai runs over the shared tori Connector. The driver wires the phase
 plan in as its spec and the verification bar in as its authoritative sensors. See
 [`crates/yokai/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md).
 
-## Optional: recovery (a last look before halt)
+## Recovery (default on)
 
-A *remediable* halt — one a careful human would fix in seconds rather than abandon the run over — can instead
-be resolved by **one bounded, re-verified agent turn**. Recovery is supervisor-level and orthogonal to the Build loop; it engages only on the remediable set and never relaxes the contract. Two modes, by gate state:
+When a phase would Halt, yokai can keep the run moving: one **repair** turn if the miss is green-gate
+bookkeeping, otherwise **Diagnose** (read-only) → optional **Fix** (run files only) → supervisor
+re-entry (transcription of `[done]` or a full-Budget Build). Diagnose cannot Halt; unreadable JSON
+grants Build. Cycles and **saves** (`.koi/run/saves/NNNN.md`; `RECOVERY.md` is the index) are
+unlimited. `--max-cost` / `--max-tokens` (if set), user abort, and `--guarded` still Halt.
 
-- **repair** (on by default) — the gate is **green** but the tree is still dirty (marked `[done]` with
-  no new commit, or contract-attributed dirty paths). A scoped turn restores a clean tree: commit a
-  left-behind deliverable, or gitignore + `git rm --cached` regenerable noise (never discard product
-  source; never `--amend`). Then the contract is **re-verified on disk**. Paths the supervisor’s own
-  gate just dirtied do not count (ADR-0022). Success is ledgered as `resolved`.
-- **triage** (opt-in) — the Build **didn't converge** (it left `.koi/run/FEEDBACK.md` behind). A
-  **read-only** adjudication turn reads `.koi/run/FEEDBACK.md` and either grants **one** more steered Build
-  run (the diagnosis injected as a *guide* — triage never writes `FEEDBACK.md`) or halts with a
-  diagnosis. The granted re-run is re-verified by the gate on disk: triage **extends budget, never declares
-  "done."**
-
-Both are conservative (halt-with-diagnosis unless there's concrete convergence evidence), bounded by
-`max_grants` (default 1) and the cost ceiling above, and leave an append-only `.koi/run/RECOVERY.md` note plus
-a ledger row. When triage can't resolve a phase it halts — `triage halted <phase>: <diagnosis>` (it declined
-to grant) or `triage could not resolve <phase> after N grant(s) — halting; the diagnosis is in RECOVERY.md`.
-
-Config — a `recovery:` block in `.koi/run/config.yml`:
+Config in `.koi/run/config.yml`:
 
 ```yaml
-recovery:
-  repair: true        # restore a clean tree when the gate is green (default on)
-  triage: false       # grant one steered Build re-run on non-convergence (opt-in)
-  model:              # opaque pass-through; omitted ⇒ reuse the phase model
-  max_grants: 1       # hard cap on recovery turns per phase
+recovery: true    # default when omitted; false = halt immediately
 ```
 
-`recovery.repair: false` disables automatic repair. The cost ceiling is set per run with
-`--max-cost` / `--max-tokens` (a launch choice, never `config.yml`). See the driver's ADR-0010.
+Legacy nested maps still parse. Diagnose uses `roles.triage`. See the driver's ADR-0044 (amends 0010).

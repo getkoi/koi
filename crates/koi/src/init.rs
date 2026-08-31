@@ -47,8 +47,10 @@ pub(crate) struct Resolved {
     /// Opaque ACP session-config overrides (Cursor reasoning/fast, Mode, …).
     pub(crate) session_options: std::collections::BTreeMap<String, String>,
     pub(crate) permission: PermissionChoice,
-    pub(crate) max_iters: u32,
+    pub(crate) max_iters: Option<u32>,
     pub(crate) build_judge: bool,
+    /// Recovery on/off (ADR-0044). Default true.
+    pub(crate) recovery: bool,
     pub(crate) sandbox_enabled: bool,
     pub(crate) sandbox_backend: SandboxBackend,
     /// Repo-owned OCI image — required when [`Self::sandbox_enabled`].
@@ -171,8 +173,9 @@ pub async fn run(opts: InitOptions) -> Result<()> {
             .permission
             .or(proj.permission)
             .unwrap_or(PermissionChoice::ApproveAll),
-        max_iters: opts.max_iters.or(build.max_iters).unwrap_or(3),
+        max_iters: opts.max_iters.or(build.max_iters),
         build_judge: build.judge.unwrap_or(true),
+        recovery: proj.recovery.as_ref().map(|r| r.enabled).unwrap_or(true),
         // Inert for init — sandbox is `koi setup`'s concern (ADR-0032); the shared
         // wizard draft carries the fields but init never writes them.
         sandbox_enabled: false,
@@ -267,6 +270,15 @@ fn render_config_yml(r: &Resolved) -> String {
     } else {
         String::new()
     };
+    let iters = match r.max_iters {
+        Some(n) => format!(
+            "  max_iters: {n}        # coder iterations to turn the gate green before halting"
+        ),
+        None => {
+            "  # max_iters: 3          # omit = unlimited coder iterations (sensors + judge decide)"
+                .into()
+        }
+    };
     format!(
         "# .koi/run/config.yml — how the junji driver runs this project (ADR-0007 / ADR-0004).
 # Written by `koi init`; read by `yokai` / `koi doctor`.
@@ -283,10 +295,11 @@ agent: {agent}              # claude | cursor | opencode
 permission: {perm}          # approve-all | approve-reads | deny-all
 {roles}
 build:
-  max_iters: {iters}        # coder iterations to turn the gate green before halting
+{iters}
   judge: {judge}            # run the advisory review judge each iteration
 #   guides:                 # extra feedforward files the coder reads first
 #     - docs/style.md
+recovery: {recovery}          # repair + diagnose → fix → re-enter; false = halt immediately
 ",
         agent = r.agent,
         model = model,
@@ -295,8 +308,9 @@ build:
         timeouts = timeouts,
         perm = perm_kebab(r.permission),
         roles = roles,
-        iters = r.max_iters,
+        iters = iters,
         judge = r.build_judge,
+        recovery = r.recovery,
     )
 }
 
@@ -450,8 +464,9 @@ mod tests {
             effort: None,
             session_options: Default::default(),
             permission: PermissionChoice::ApproveAll,
-            max_iters: 3,
+            max_iters: None,
             build_judge: true,
+            recovery: true,
             sandbox_enabled: true,
             sandbox_backend: SandboxBackend::Docker,
             sandbox_image: "node:22".into(),
@@ -487,7 +502,12 @@ mod tests {
         assert!(!repo.join(".koi/sensors").exists());
 
         assert!(cfg.contains("build:"));
-        assert!(cfg.contains("max_iters:"));
+        assert!(
+            !cfg.lines()
+                .any(|l| l.trim_start().starts_with("max_iters:")),
+            "unlimited Budget omits max_iters: {cfg}"
+        );
+        assert!(cfg.contains("recovery: true"), "{cfg}");
         assert!(!run_dir.join("tengu.yml").exists());
         // the stub is written, but no skeleton (no BACKLOG).
         let ctx = std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap();

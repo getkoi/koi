@@ -435,7 +435,7 @@ enum Entry {
     Act(Act),
     Iter {
         n: u32,
-        max: u32,
+        max: Option<u32>,
     },
     Agent(String),
     Thought(String),
@@ -590,7 +590,7 @@ struct UiState {
     // ── live attribution context (drives the pane title) ──
     cur_phase: Option<String>,
     cur_act: Option<Act>,
-    cur_iter: Option<(u32, u32)>,
+    cur_iter: Option<(u32, Option<u32>)>,
     // ── splash-only effects (Kitsune intro) ──
     anims: Vec<Anim>,
     /// While `Some`, The Kitsune title card owns the frame until this deadline
@@ -1607,8 +1607,10 @@ impl UiState {
                 // line; the attributed last-look rendering is P3's "surface it" work.
                 self.rail_mute();
                 self.active_agent = Some(match mode {
-                    RecoveryMode::Repair => self.cfg.agent.clone(),
-                    RecoveryMode::Triage => self.cfg.role(RoleKind::Triage).agent.clone(),
+                    RecoveryMode::Repair | RecoveryMode::Fix => self.cfg.agent.clone(),
+                    RecoveryMode::Diagnose | RecoveryMode::Triage => {
+                        self.cfg.role(RoleKind::Triage).agent.clone()
+                    }
                 });
                 self.push(Entry::Driver(format!(
                     "↻ recovering {phase} — {} mode",
@@ -1939,10 +1941,22 @@ fn act_banner(th: &Theme, act: Act, width: usize) -> Line<'static> {
     ])
 }
 
+/// Format the Build iteration cap for banners (`3` or `∞`).
+fn fmt_iter_max(max: Option<u32>) -> String {
+    max.map(|m| m.to_string()).unwrap_or_else(|| "∞".into())
+}
+
 /// An iteration sub-banner inside the Build act.
-fn iter_banner(th: &Theme, n: u32, max: u32, act: Option<Act>, width: usize) -> Line<'static> {
+fn iter_banner(
+    th: &Theme,
+    n: u32,
+    max: Option<u32>,
+    act: Option<Act>,
+    width: usize,
+) -> Line<'static> {
     let c = act_color(th, act);
-    let label = format!("◦ iteration {n}/{max} ");
+    let cap = fmt_iter_max(max);
+    let label = format!("◦ iteration {n}/{cap} ");
     let used = 4 + label.len();
     Line::from(vec![
         Span::raw("    "),
@@ -2023,7 +2037,10 @@ fn stream_title(th: &Theme, s: &UiState) -> Line<'static> {
         spans.push(Span::styled(format!("· {} ", a.label()), bold(c)));
         if a == Act::Build {
             if let Some((n, m)) = s.cur_iter {
-                spans.push(Span::styled(format!("· iter {n}/{m} "), fg(c)));
+                spans.push(Span::styled(
+                    format!("· iter {n}/{} ", fmt_iter_max(m)),
+                    fg(c),
+                ));
             }
         }
     }
@@ -2187,7 +2204,10 @@ fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
         if let Some((n, max)) = s.cur_iter {
             if s.cur_act == Some(Act::Build) {
                 spans.push(Span::styled("  ", fg(th.mute)));
-                spans.push(Span::styled(format!("iter {n}/{max}"), fg(th.build)));
+                spans.push(Span::styled(
+                    format!("iter {n}/{}", fmt_iter_max(max)),
+                    fg(th.build),
+                ));
             }
         }
     }
@@ -3615,12 +3635,12 @@ mod tests {
             run_once: false,
             permission: tori::PermissionMode::default(),
             build: crate::config::BuildConfig {
-                max_iters: 1,
+                max_iters: Some(1),
                 judge: false,
                 judge_model: None,
                 guides: vec![],
             },
-            recovery: crate::config::RecoveryConfig::default(),
+            recovery: true,
             roles: crate::config::RoleProfiles::from_defaults(agent, None, None),
             max_cost: None,
             max_tokens: None,
@@ -3635,6 +3655,12 @@ mod tests {
         assert_eq!(fmt_tokens(950), "950");
         assert_eq!(fmt_tokens(18_000), "18.0k");
         assert_eq!(fmt_tokens(1_200_000), "1.2M");
+    }
+
+    #[test]
+    fn iter_max_renders_infinity_when_unbounded() {
+        assert_eq!(fmt_iter_max(None), "∞");
+        assert_eq!(fmt_iter_max(Some(3)), "3");
     }
 
     #[test]
@@ -4116,7 +4142,7 @@ mod tests {
             }];
             s.running = Some("P2".into());
             s.cur_act = Some(Act::Build);
-            s.cur_iter = Some((2, 3));
+            s.cur_iter = Some((2, Some(3)));
             // The first iteration's coder turn already recorded; the second is in flight.
             s.sessions = vec![sess(
                 "P2",
@@ -4821,7 +4847,7 @@ mod tests {
                 "Reading METHOD and drafting the plan…\n".into(),
             )));
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
-            s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: 3 });
+            s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: Some(3) });
             s.apply_event(SupervisorEvent::Progress(ProgressEvent::ToolCall {
                 name: "edit".into(),
                 detail: "src/lib.rs".into(),
@@ -5030,7 +5056,7 @@ mod tests {
         s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
         assert_eq!(s.rail[0], PhaseRailMark::Done);
 
-        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: 3 });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
         assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
         assert_eq!(s.rail[1], PhaseRailMark::Current);
         assert_eq!(s.rail[2], PhaseRailMark::Upcoming);
@@ -5080,7 +5106,7 @@ mod tests {
         });
         s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
         s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
-        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: 5 });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(5) });
         s.apply_event(SupervisorEvent::SensorResult {
             name: "gate".into(),
             passed: false,
@@ -5091,16 +5117,16 @@ mod tests {
         assert_eq!(s.rail[3], PhaseRailMark::Skipped);
         assert_eq!(s.rail_current, None);
 
-        s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: 5 });
+        s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: Some(5) });
         assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
         assert_eq!(s.rail[1], PhaseRailMark::Current);
         assert_eq!(s.rail[2], PhaseRailMark::Upcoming);
         assert_eq!(s.rail[3], PhaseRailMark::Upcoming);
-        assert_eq!(s.cur_iter, Some((2, 5)));
+        assert_eq!(s.cur_iter, Some((2, Some(5))));
 
         s.apply_event(SupervisorEvent::Recovering {
             phase: "P2".into(),
-            mode: crate::domain::RecoveryMode::Triage,
+            mode: crate::domain::RecoveryMode::Diagnose,
         });
         assert!(s.rail_muted);
     }
@@ -5113,7 +5139,7 @@ mod tests {
                 title: "rail".into(),
             });
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
-            s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: 3 });
+            s.apply_event(SupervisorEvent::IterationStarted { n: 1, max: Some(3) });
         });
         assert!(
             frame.contains("plan") && frame.contains("coder") && frame.contains("gate"),

@@ -36,7 +36,7 @@ One **iteration** is a fresh agent turn (implement or correct) plus a **sensing*
       verdict
 ```
 
-**Budget:** `max_iters` (default 3 via `config.yml` `build.max_iters` or `--max-iters`). Exhaustion without convergence means `not-converged`.
+**Budget:** `max_iters` (omit in `config.yml` for unlimited; `--max-iters` still a positive cap). Exhaustion without convergence means `not-converged`. `0` still means zero iterations.
 
 ## Sensors
 
@@ -89,8 +89,9 @@ yokai maps junji `next` to three **acts**:
                 └────────────────┬───────────────────┘
                                  │ not-converged
                                  ▼
-                          HALT before Seal
-                          FEEDBACK.md for human / triage
+                          recovery (Diagnose) by default
+                          FEEDBACK.md for human / Diagnose
+                          (`recovery: false` Halts before Seal)
 ```
 
 On convergence, yokai deletes `FEEDBACK.md` before Seal so it is not committed. `verdict.converged` is an **input** to the contract, not a substitute for `[done]` + commit + gate + clean tree.
@@ -99,7 +100,7 @@ Tune Build in `.koi/run/config.yml`:
 
 ```yaml
 build:
-  max_iters: 3
+  # max_iters: 3      # omit = unlimited
   judge: true
   guides: []          # extra feedforward references
 roles:
@@ -121,7 +122,7 @@ CLI: `yokai --max-iters 3`.
 | **Guide** | Feedforward before the coder acts |
 | **Spec** | Opaque task body. For junji, the phase plan |
 | **FEEDBACK.md** | Append-only correction thread; yokai sole writer |
-| **Budget** | `max_iters` |
+| **Budget** | `max_iters` (or unbounded) |
 | **Verdict** | `converged` or `not-converged` |
 
 ## Four rules

@@ -23,7 +23,7 @@ Volatile (working folder `.koi/run/`):
   (method ADR-0003); created on first `design` use
 - optional research notes (`researches/`) — created on first `research` use
 - driver run prefs (`config.yml`, optional `tengu.yml`)
-- audit/recovery artifacts (`ledger.jsonl`, `sessions.jsonl`, `RECOVERY.md`, `FEEDBACK.md`)
+- audit/recovery artifacts (`ledger.jsonl`, `sessions.jsonl`, `RECOVERY.md`, `saves/`, `FEEDBACK.md`)
 
 One junji project per repo still holds. Escape hatch `--working-folder` still points at the
 *volatile* working folder (default `.koi/run`).

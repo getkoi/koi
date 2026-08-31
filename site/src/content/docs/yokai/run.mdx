@@ -63,8 +63,8 @@ yokai --max-iters 3
 ```
 
 Overrides `.koi/run/config.yml` `build.max_iters`. Each phase runs Plan → Build → Seal (see
-[Build](/docs/yokai/build)). Non-convergence halts before Seal and leaves
-`.koi/run/FEEDBACK.md` for you (or [triage](/docs/yokai/recovery)).
+[Build](/docs/yokai/build)). Non-convergence enters [recovery](/docs/yokai/recovery) by default
+(Diagnose → grant Build) and leaves `.koi/run/FEEDBACK.md`. `recovery: false` Halts immediately.
 
 ### Run-wide cost ceiling
 
@@ -97,9 +97,9 @@ After each phase the supervisor checks the **contract**:
 3. gate green (every `.koi/sensors/*.sh` exit 0)
 4. clean working tree
 
-Failure ⇒ halt (or [recovery](/docs/yokai/recovery) when classified remediable).
+Failure ⇒ [recovery](/docs/yokai/recovery) by default (Diagnose cycle). `recovery: false` Halts immediately.
 
-**Stall:** two consecutive runs fail to advance the same phase ⇒ halt.
+**Stall:** two consecutive runs fail to advance the same phase. With recovery on, that miss enters the cycle; with recovery off, Halt.
 
 ## Sandbox mode
 
@@ -170,5 +170,5 @@ More: [Troubleshooting](/docs/reference/troubleshooting).
 ## Next
 
 - [TUI](/docs/yokai/tui): observe a live run
-- [Recovery](/docs/yokai/recovery): repair and triage
+- [Recovery](/docs/yokai/recovery): repair, Diagnose, Fix
 - [Reference: yokai flags](/docs/reference/cli): full flag list

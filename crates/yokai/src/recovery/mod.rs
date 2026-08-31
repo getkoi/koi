@@ -1,8 +1,7 @@
-//! Recovery: repair (green-gate bookkeeping) and triage (non-convergence).
-//! The supervisor classifies whether to call it. This module owns the turn,
-//! prompts, parsers, and `RECOVERY.md` notes. It never declares a phase done.
+//! Recovery: repair, Diagnose, Fix (ADR-0044). The supervisor classifies whether
+//! to call it. This module owns the turn, prompts, parsers, and saves. It never
+//! declares a phase done.
 
-use crate::domain::RecoveryMode;
 use crate::supervisor::ContractFacts;
 use anyhow::Result;
 use tokio::sync::mpsc::Sender;
@@ -10,14 +9,14 @@ use tori::{
     progress_channel, AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary,
 };
 
-mod note;
 mod prompts;
+mod save;
 
-pub use note::{append_note, Mode, RecoveryNote};
 pub use prompts::{
-    parse_emitted, parse_triage, repair as repair_prompt, triage as triage_prompt, triage_step,
-    EmittedNote, TriageDecision, TriageStep,
+    diagnose as diagnose_prompt, diagnose_step, fix as fix_prompt, parse_diagnose, parse_emitted,
+    repair as repair_prompt, DiagnoseDecision, DiagnoseNext, DiagnoseStep, EmittedNote,
 };
+pub use save::{recent_bodies, write_episode, Episode};
 
 /// Inputs for one recovery turn.
 #[derive(Debug, Clone)]
@@ -28,7 +27,6 @@ pub struct RunRequest {
     pub effort: Option<String>,
     pub session_options: std::collections::BTreeMap<String, String>,
     pub timeout: Option<std::time::Duration>,
-    /// Pre-built prompt (from [`repair_prompt`] / [`triage_prompt`]).
     pub prompt: String,
     pub permission: PermissionMode,
     pub live_session_path: Option<std::path::PathBuf>,
@@ -76,36 +74,19 @@ pub async fn run(
     Ok((summary, text))
 }
 
-fn note_mode(mode: RecoveryMode) -> Mode {
-    match mode {
-        RecoveryMode::Repair => Mode::Repair,
-        RecoveryMode::Triage => Mode::Triage,
-    }
-}
-
-/// Build a [`RecoveryNote`] from yokai's recovery mode.
-pub fn note(
-    phase: String,
-    mode: RecoveryMode,
-    decision: String,
-    why: String,
-    pointer: Option<String>,
-) -> RecoveryNote {
-    RecoveryNote {
-        phase,
-        mode: note_mode(mode),
-        decision,
-        why,
-        pointer,
-    }
-}
-
-/// Is this would-be halt a repair case: a green-gate bookkeeping miss recovery
-/// may finish (ADR-0010)? True iff the gate proved the code correct, the phase is
-/// ticked, and the only miss is unfinished bookkeeping: no commit, or a dirty tree
-/// of contract-attributed paths. A red gate or a stall is never repairable.
+/// Green-gate bookkeeping recovery may finish (ADR-0010 / ADR-0044). True when the
+/// gate proved the code correct and the only miss is unfinished bookkeeping: marked
+/// done with no commit or a dirty tree, **or** unmarked with a commit already on
+/// disk (transcription). A red gate is never repairable.
 pub fn repairable(f: &ContractFacts) -> bool {
-    f.gate.passed && f.advanced && (!f.commit_made || !f.dirty.is_empty())
+    if !f.gate.passed {
+        return false;
+    }
+    if f.advanced && (!f.commit_made || !f.dirty.is_empty()) {
+        return true;
+    }
+    // Transcription: green ∧ commit ∧ unmarked (ADR-0044).
+    !f.advanced && f.commit_made
 }
 
 #[cfg(test)]
@@ -135,9 +116,10 @@ mod tests {
     }
 
     #[test]
-    fn repairable_is_only_a_green_gate_bookkeeping_miss() {
+    fn repairable_is_green_gate_bookkeeping_or_transcription() {
         assert!(repairable(&facts(true, true, true, &["README.md"])));
         assert!(repairable(&facts(true, false, true, &[])));
+        assert!(repairable(&facts(false, true, true, &[])));
         assert!(!repairable(&facts(true, true, false, &["README.md"])));
         assert!(!repairable(&facts(false, false, true, &[])));
         assert!(!repairable(&facts(true, true, true, &[])));

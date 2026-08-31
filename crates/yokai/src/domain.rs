@@ -62,15 +62,16 @@ impl Act {
     }
 }
 
-/// Which kind of recovery a would-be halt warrants (ADR-0010 / ADR-0022), split by gate
-/// state: **repair** when the gate is green and only bookkeeping is unfinished
-/// (commit a deliverable or ignore+untrack regenerable noise), **triage** when a Build
-/// loop didn't converge (adjudicate one more bounded run). Carried by the ledger's
-/// recovery marker, the `RECOVERY.md` note, and the `Recovering` event.
+/// Which kind of recovery turn ran (ADR-0010 / ADR-0044). Carried by the ledger's
+/// recovery marker, the save / `RECOVERY.md` index, and the `Recovering` event.
+/// `triage` is kept so pre-0044 ledger rows still parse; new code emits
+/// repair / diagnose / fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RecoveryMode {
     Repair,
+    Diagnose,
+    Fix,
     Triage,
 }
 
@@ -79,6 +80,8 @@ impl RecoveryMode {
     pub fn as_str(self) -> &'static str {
         match self {
             RecoveryMode::Repair => "repair",
+            RecoveryMode::Diagnose => "diagnose",
+            RecoveryMode::Fix => "fix",
             RecoveryMode::Triage => "triage",
         }
     }

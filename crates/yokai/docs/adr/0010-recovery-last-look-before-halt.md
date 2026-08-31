@@ -1,8 +1,9 @@
 # 0010 — Recovery: an intelligent last look before a halt becomes final
 
-Status: accepted — depends on [0004](0004-autonomous-by-default.md) (the halt model) and
+Status: accepted — amended by [0044](0044-recovery-continue-and-saves.md). Depends on
+[0004](0004-autonomous-by-default.md) (the halt model) and
 [0006](0006-tengu-self-correction-harness.md) (the tengu loop + budget); glossary in
-[`CONTEXT.md`](../../CONTEXT.md) (the *Recovery* term + its three ambiguity guards).
+[`CONTEXT.md`](../../CONTEXT.md).
 
 ## Decision
 

@@ -226,7 +226,7 @@ When sensors and phases are reliable, **yokai** loops without a human:
 ```
 spawn agent → one phase → contract on disk?
   `[done]` + commit + green gate + clean tree → next `[todo]` or done
-  else → halt (or recovery once — see [recovery](/docs/yokai/recovery))
+  else → [recovery](/docs/yokai/recovery) (default on) or Halt if `recovery: false`
 ```
 
 The driver carries no engineering smarts. The gate does QA. Wire a strong, stable verification bar in `plan`. That is the decision with the most leverage.

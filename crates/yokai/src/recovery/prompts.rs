@@ -1,4 +1,4 @@
-//! Repair and triage turn prompts + parsers.
+//! Repair, Diagnose, and Fix turn prompts + parsers (ADR-0044).
 
 use serde::Deserialize;
 use std::path::Path;
@@ -12,10 +12,10 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
     out
 }
 
-/// Repair turn prompt: green gate, dirty tree — restore a clean tree.
+/// Repair turn prompt: green gate, unfinished bookkeeping.
 pub fn repair(phase_id: &str, dirty: &[String]) -> String {
     let paths = if dirty.is_empty() {
-        "(the working tree has uncommitted changes)".to_string()
+        "(gate green; transcribe [done] if a commit exists and the phase is unmarked, else restore a clean tree)".to_string()
     } else {
         dirty.join(", ")
     };
@@ -27,20 +27,46 @@ pub fn repair(phase_id: &str, dirty: &[String]) -> String {
     .to_string()
 }
 
-/// Triage turn prompt: Build did not converge.
-pub fn triage(phase_id: &str, feedback_path: &Path) -> String {
+/// Diagnose turn prompt: classified miss, read-only, always a next action.
+pub fn diagnose(
+    phase_id: &str,
+    miss: &str,
+    feedback_path: &Path,
+    index_path: &Path,
+    saves_dir: &Path,
+    recent: &str,
+) -> String {
+    let recent = if recent.trim().is_empty() {
+        "(no prior saves)"
+    } else {
+        recent
+    };
     fill(
-        include_str!("../../prompts/triage.md"),
+        include_str!("../../prompts/diagnose.md"),
         &[
             ("phase_id", phase_id),
+            ("miss", miss),
             ("feedback", &feedback_path.display().to_string()),
+            ("index", &index_path.display().to_string()),
+            ("saves", &saves_dir.display().to_string()),
+            ("recent", recent),
         ],
     )
     .trim()
     .to_string()
 }
 
-/// A repair turn's emitted note.
+/// Fix turn prompt: run files only.
+pub fn fix(phase_id: &str, diagnosis: &str) -> String {
+    fill(
+        include_str!("../../prompts/fix.md"),
+        &[("phase_id", phase_id), ("diagnosis", diagnosis)],
+    )
+    .trim()
+    .to_string()
+}
+
+/// A repair or fix turn's emitted note.
 #[derive(Debug, Clone, Deserialize)]
 pub struct EmittedNote {
     pub decision: String,
@@ -49,7 +75,7 @@ pub struct EmittedNote {
     pub pointer: Option<String>,
 }
 
-/// Parse a repair turn's emitted JSON note. `None` when nothing parses.
+/// Parse a repair/fix turn's emitted JSON note. `None` when nothing parses.
 pub fn parse_emitted(text: &str) -> Option<EmittedNote> {
     let lb = text.find('{')?;
     let rb = text.rfind('}')?;
@@ -59,49 +85,66 @@ pub fn parse_emitted(text: &str) -> Option<EmittedNote> {
     serde_json::from_str::<EmittedNote>(&text[lb..=rb]).ok()
 }
 
-/// A triage adjudication turn's emitted decision.
+/// Next action Diagnose may name. Never Halt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagnoseNext {
+    Fix,
+    Repair,
+    GrantBuild,
+}
+
+/// A Diagnose turn's emitted decision.
 #[derive(Debug, Clone, Deserialize)]
-pub struct TriageDecision {
-    pub grant: bool,
+pub struct DiagnoseDecision {
+    pub next: DiagnoseNext,
     pub diagnosis: String,
     #[serde(default)]
     pub guide: Option<String>,
 }
 
-/// Parse a triage turn's emitted JSON decision.
-pub fn parse_triage(text: &str) -> Option<TriageDecision> {
+/// Parse Diagnose JSON. `None` when nothing parses.
+pub fn parse_diagnose(text: &str) -> Option<DiagnoseDecision> {
     let lb = text.find('{')?;
     let rb = text.rfind('}')?;
     if rb <= lb {
         return None;
     }
-    serde_json::from_str::<TriageDecision>(&text[lb..=rb]).ok()
+    serde_json::from_str::<DiagnoseDecision>(&text[lb..=rb]).ok()
 }
 
-/// What triage does this attempt.
+/// What Diagnose does this attempt. Cost ceiling overrides; unreadable → grant Build.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TriageStep {
-    Grant { guide: String, diagnosis: String },
-    Halt { diagnosis: String },
+pub enum DiagnoseStep {
+    Fix { diagnosis: String },
+    Repair { diagnosis: String },
+    GrantBuild { guide: String, diagnosis: String },
+    Ceiling { reason: String },
 }
 
-/// Decide a triage attempt conservatively. Cost ceiling overrides everything.
-pub fn triage_step(ceiling: Option<&str>, decision: Option<&TriageDecision>) -> TriageStep {
+/// Decide the next recovery action. Diagnose cannot Halt (ADR-0044).
+pub fn diagnose_step(ceiling: Option<&str>, decision: Option<&DiagnoseDecision>) -> DiagnoseStep {
     if let Some(reason) = ceiling {
-        return TriageStep::Halt {
-            diagnosis: reason.to_string(),
+        return DiagnoseStep::Ceiling {
+            reason: reason.to_string(),
         };
     }
     match decision {
-        Some(d) if d.grant => TriageStep::Grant {
-            guide: d.guide.clone().unwrap_or_else(|| d.diagnosis.clone()),
-            diagnosis: d.diagnosis.clone(),
+        Some(d) => match d.next {
+            DiagnoseNext::Fix => DiagnoseStep::Fix {
+                diagnosis: d.diagnosis.clone(),
+            },
+            DiagnoseNext::Repair => DiagnoseStep::Repair {
+                diagnosis: d.diagnosis.clone(),
+            },
+            DiagnoseNext::GrantBuild => DiagnoseStep::GrantBuild {
+                guide: d.guide.clone().unwrap_or_else(|| d.diagnosis.clone()),
+                diagnosis: d.diagnosis.clone(),
+            },
         },
-        Some(d) => TriageStep::Halt {
-            diagnosis: d.diagnosis.clone(),
-        },
-        None => TriageStep::Halt {
-            diagnosis: "triage could not read a decision from the recovery turn".to_string(),
+        None => DiagnoseStep::GrantBuild {
+            guide: "diagnose could not read a decision; granting another Build run".into(),
+            diagnosis: "diagnose could not read a decision from the recovery turn".into(),
         },
     }
 }
@@ -120,11 +163,19 @@ mod tests {
     }
 
     #[test]
-    fn triage_prompt_points_at_feedback() {
-        let p = triage("P3", Path::new("/tmp/FEEDBACK.md"));
+    fn diagnose_prompt_points_at_feedback_and_saves() {
+        let p = diagnose(
+            "P3",
+            "Build did not converge",
+            Path::new("/tmp/FEEDBACK.md"),
+            Path::new("/tmp/RECOVERY.md"),
+            Path::new("/tmp/saves"),
+            "",
+        );
         assert!(p.contains("P3"));
         assert!(p.contains("/tmp/FEEDBACK.md"));
-        assert!(p.contains("TRIAGING"));
+        assert!(p.contains("/tmp/saves"));
+        assert!(p.contains("DIAGNOSING"));
     }
 
     #[test]
@@ -138,34 +189,41 @@ mod tests {
     }
 
     #[test]
-    fn parse_triage_reads_grant_decline_or_none() {
-        let g = parse_triage(
-            "Diagnosis done. {\"grant\":true,\"diagnosis\":\"missing fixture\",\"guide\":\"add tests/data/x.json\"}",
+    fn parse_diagnose_reads_next_or_none() {
+        let g = parse_diagnose(
+            "ok {\"next\":\"grant_build\",\"diagnosis\":\"missing fixture\",\"guide\":\"add tests/data/x.json\"}",
         )
         .expect("a decision");
-        assert!(g.grant);
+        assert_eq!(g.next, DiagnoseNext::GrantBuild);
         assert_eq!(g.guide.as_deref(), Some("add tests/data/x.json"));
-        assert!(parse_triage("no json").is_none());
+        assert!(parse_diagnose("no json").is_none());
     }
 
     #[test]
-    fn triage_step_is_conservative_and_the_ceiling_overrides() {
-        let grant = TriageDecision {
-            grant: true,
+    fn diagnose_step_cannot_halt_and_the_ceiling_overrides() {
+        let grant = DiagnoseDecision {
+            next: DiagnoseNext::GrantBuild,
             diagnosis: "missing fixture".into(),
             guide: Some("add the fixture".into()),
         };
         assert_eq!(
-            triage_step(None, Some(&grant)),
-            TriageStep::Grant {
+            diagnose_step(None, Some(&grant)),
+            DiagnoseStep::GrantBuild {
                 guide: "add the fixture".into(),
                 diagnosis: "missing fixture".into(),
             }
         );
         assert_eq!(
-            triage_step(Some("cost ceiling reached"), Some(&grant)),
-            TriageStep::Halt {
-                diagnosis: "cost ceiling reached".into()
+            diagnose_step(Some("cost ceiling reached"), Some(&grant)),
+            DiagnoseStep::Ceiling {
+                reason: "cost ceiling reached".into()
+            }
+        );
+        assert_eq!(
+            diagnose_step(None, None),
+            DiagnoseStep::GrantBuild {
+                guide: "diagnose could not read a decision; granting another Build run".into(),
+                diagnosis: "diagnose could not read a decision from the recovery turn".into(),
             }
         );
     }
