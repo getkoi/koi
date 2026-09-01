@@ -18,7 +18,7 @@ pub struct WatchFile {
     pub threads: BTreeMap<String, ThreadRecord>,
 }
 
-/// One thread's persisted fields. OID / commit / reply stay `null` until later slices.
+/// One thread's persisted fields. `produced_commit` / `reply_id` filled after a host reply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadRecord {
     pub state: ThreadState,
