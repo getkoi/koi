@@ -634,7 +634,7 @@ pub struct BuildFileConfig {
     pub guides: Option<Vec<PathBuf>>,
 }
 
-/// The `swarm:` block in `config.yml` (ADR-0045, ADR-0047).
+/// The `swarm:` block in `config.yml` (ADR-0045, ADR-0047, ADR-0048).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SwarmFileConfig {

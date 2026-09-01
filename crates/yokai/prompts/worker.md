@@ -12,6 +12,10 @@ this task. Do not load Available.
 - id: {{id}}
 - title: {{title}}
 
+## Feedback from previous attempts
+A feedback file is maintained at {{feedback}}. Read it FIRST if it exists. Address unresolved items
+that fall in this slice. If none apply, do the slice as specified.
+
 ## Where to write
 Write ALL output under this scratch directory (create it). Do not write anywhere else:
 

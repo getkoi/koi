@@ -929,34 +929,32 @@ impl UiState {
         self.rail_current = Some(station);
     }
 
-    /// Replay the Build segment: plan (and a finished implement swarm) stay done;
+    /// Replay the Build swarm segment: plan stays done; implement and judge
+    /// fan-out stations reset to upcoming; wait for SplitStarted (ADR-0048).
+    fn rail_replay_swarm_build(&mut self) {
+        self.rail_muted = false;
+        self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
+        for st in [
+            PhaseRailStation::Split,
+            PhaseRailStation::Workers,
+            PhaseRailStation::Merge,
+            PhaseRailStation::Coder,
+            PhaseRailStation::Sensors,
+            PhaseRailStation::JudgeSplit,
+            PhaseRailStation::JudgeWorkers,
+            PhaseRailStation::JudgeMerge,
+            PhaseRailStation::Judge,
+        ] {
+            self.rail_set(st, PhaseRailMark::Upcoming);
+        }
+        self.rail_current = None;
+    }
+
+    /// Replay the Build segment for a `[plain]` phase: plan stays done;
     /// coder/sensors/judge reset; coder current.
     fn rail_replay_build(&mut self) {
         self.rail_muted = false;
         self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
-        if self.swarm_rail() {
-            self.rail_set(PhaseRailStation::Split, PhaseRailMark::Done);
-            for st in [PhaseRailStation::Workers, PhaseRailStation::Merge] {
-                match self.rail_get(st) {
-                    PhaseRailMark::Current | PhaseRailMark::Done => {
-                        self.rail_set(st, PhaseRailMark::Done);
-                    }
-                    _ => self.rail_set(st, PhaseRailMark::Skipped),
-                }
-            }
-            for st in [
-                PhaseRailStation::JudgeSplit,
-                PhaseRailStation::JudgeWorkers,
-                PhaseRailStation::JudgeMerge,
-            ] {
-                match self.rail_get(st) {
-                    PhaseRailMark::Current | PhaseRailMark::Done => {
-                        self.rail_set(st, PhaseRailMark::Done);
-                    }
-                    _ => self.rail_set(st, PhaseRailMark::Skipped),
-                }
-            }
-        }
         self.rail_set(PhaseRailStation::Coder, PhaseRailMark::Current);
         self.rail_set(PhaseRailStation::Sensors, PhaseRailMark::Upcoming);
         self.rail_set(PhaseRailStation::Judge, PhaseRailMark::Upcoming);
@@ -2032,8 +2030,8 @@ impl UiState {
                     }
                     Act::Build => {
                         self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
-                        // Plan is done; IterationStarted lights coder, or SplitStarted
-                        // when this phase fans out on the first pass.
+                        // Plan is done; IterationStarted lights coder, or waits
+                        // for SplitStarted when this phase fans out.
                         if self.rail_current == Some(PhaseRailStation::Plan) {
                             self.rail_set(PhaseRailStation::Plan, PhaseRailMark::Done);
                             self.rail_current = None;
@@ -2054,9 +2052,9 @@ impl UiState {
                 // After the implement turn, sensors run next — mark wait before results arrive.
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
-                let first_swarm_pass = self.swarm_rail()
-                    && self.rail_get(PhaseRailStation::Split) == PhaseRailMark::Upcoming;
-                if !first_swarm_pass {
+                if self.swarm_rail() {
+                    self.rail_replay_swarm_build();
+                } else {
                     self.rail_replay_build();
                 }
                 self.push(Entry::Iter { n, max });
@@ -6262,9 +6260,17 @@ mod tests {
         assert_eq!(s.rail_get(PhaseRailStation::Merge), PhaseRailMark::Done);
 
         s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: Some(3) });
-        assert_eq!(s.rail_current, Some(PhaseRailStation::Coder));
-        assert_eq!(s.rail_get(PhaseRailStation::Split), PhaseRailMark::Done);
-        assert_eq!(s.rail_get(PhaseRailStation::Workers), PhaseRailMark::Done);
+        assert_eq!(
+            s.rail_current, None,
+            "later swarm iteration waits for split"
+        );
+        assert_eq!(s.rail_get(PhaseRailStation::Split), PhaseRailMark::Upcoming);
+        assert_eq!(s.rail_get(PhaseRailStation::Coder), PhaseRailMark::Upcoming);
+
+        s.apply_event(SupervisorEvent::SplitStarted {
+            kind: SwarmKind::Implement,
+        });
+        assert_eq!(s.rail_current, Some(PhaseRailStation::Split));
     }
 
     #[test]

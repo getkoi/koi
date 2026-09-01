@@ -1,8 +1,8 @@
 # 0047 — Per-phase `[plain]` / `[swarm]` strategy
 
 Status: accepted — amends [0040](0040-worklog-act-status.md) and
-[0045](0045-swarm-inside-build.md). Method pairing: junji refine/iterate
-**strategy** tag. Glossary: **Strategy**.
+[0045](0045-swarm-inside-build.md). Amended by [0048](0048-swarm-every-iteration.md).
+Method pairing: junji refine/iterate **strategy** tag. Glossary: **Strategy**.
 
 `refine` (and iterate / reshape) names exactly one **strategy** on every phase
 heading: `[plain]` or `[swarm]`, after optional `[gated]` and before the status
@@ -12,7 +12,7 @@ mergeable items, workers would not contend, and a split would produce more than
 one work item.
 
 `config.yml swarm.enabled` is the run kill-switch, not “fan out every phase”.
-Yokai fans out the first Build pass (implement and judge, same as 0045) only
+Yokai fans out each Build iteration (implement and judge, same as 0045 / 0048) only
 when **both** the live phase is `[swarm]` and swarm is enabled. Missing tag on
 an old backlog is `[plain]`. A `[swarm]` heading with swarm off stays the
 single-coder path (no split turn); the cockpit notes that once. Yokai never

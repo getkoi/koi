@@ -239,7 +239,7 @@ _Avoid_: pending, in progress
 **Strategy**:
 The BACKLOG heading tag that names how yokai should Build this phase: `[plain]` or `[swarm]`, after
 optional `[gated]` and before the status tag. `refine` and `iterate` always write one. Default `[plain]`.
-`[swarm]` means yokai may partition-and-merge the first Build pass when `swarm.enabled` is on.
+`[swarm]` means yokai may partition-and-merge each Build iteration when `swarm.enabled` is on.
 Interactive `next` stays serial. Missing tag is `[plain]`.
 _Avoid_: task, triage, mode, workflow
 

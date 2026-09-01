@@ -13,6 +13,11 @@ Do not load Available.
 ## Task the change must accomplish
 {{spec}}
 
+## Prior findings
+A feedback file is maintained at {{feedback}}. Read it if it exists for context: do not re-litigate
+nits that were not blocking. Re-check whether blocking items on THIS aspect are still true. Still
+report new blocking issues on this aspect.
+
 ## Your aspect
 - id: {{id}}
 - title: {{title}}

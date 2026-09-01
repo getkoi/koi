@@ -85,13 +85,14 @@ pub fn judge(spec: &str) -> String {
 }
 
 /// Implement split turn: write `items.json` only.
-pub fn split(spec: &str, items_abs: &Path, max_workers: u32) -> String {
+pub fn split(spec: &str, items_abs: &Path, max_workers: u32, feedback_abs: &Path) -> String {
     fill(
         include_str!("../../prompts/split.md"),
         &[
             ("spec", spec.trim()),
             ("items", &items_abs.display().to_string()),
             ("max", &max_workers.to_string()),
+            ("feedback", &feedback_abs.display().to_string()),
         ],
     )
     .trim()
@@ -99,7 +100,13 @@ pub fn split(spec: &str, items_abs: &Path, max_workers: u32) -> String {
 }
 
 /// Implement worker: write one scratch only.
-pub fn worker(spec: &str, id: &str, title: &str, scratch_abs: &Path) -> String {
+pub fn worker(
+    spec: &str,
+    id: &str,
+    title: &str,
+    scratch_abs: &Path,
+    feedback_abs: &Path,
+) -> String {
     fill(
         include_str!("../../prompts/worker.md"),
         &[
@@ -107,6 +114,7 @@ pub fn worker(spec: &str, id: &str, title: &str, scratch_abs: &Path) -> String {
             ("id", id),
             ("title", title),
             ("scratch", &scratch_abs.display().to_string()),
+            ("feedback", &feedback_abs.display().to_string()),
         ],
     )
     .trim()
@@ -135,13 +143,14 @@ pub fn merge(spec: &str, feedback_abs: &Path, guides: &[Guide], scratches: &str)
 }
 
 /// Judge split: write aspect `items.json` only.
-pub fn judge_split(spec: &str, items_abs: &Path, max_workers: u32) -> String {
+pub fn judge_split(spec: &str, items_abs: &Path, max_workers: u32, feedback_abs: &Path) -> String {
     fill(
         include_str!("../../prompts/judge-split.md"),
         &[
             ("spec", spec.trim()),
             ("items", &items_abs.display().to_string()),
             ("max", &max_workers.to_string()),
+            ("feedback", &feedback_abs.display().to_string()),
         ],
     )
     .trim()
@@ -149,7 +158,13 @@ pub fn judge_split(spec: &str, items_abs: &Path, max_workers: u32) -> String {
 }
 
 /// Judge worker: write aspect findings under scratch.
-pub fn judge_worker(spec: &str, id: &str, title: &str, scratch_abs: &Path) -> String {
+pub fn judge_worker(
+    spec: &str,
+    id: &str,
+    title: &str,
+    scratch_abs: &Path,
+    feedback_abs: &Path,
+) -> String {
     fill(
         include_str!("../../prompts/judge-worker.md"),
         &[
@@ -157,6 +172,7 @@ pub fn judge_worker(spec: &str, id: &str, title: &str, scratch_abs: &Path) -> St
             ("id", id),
             ("title", title),
             ("scratch", &scratch_abs.display().to_string()),
+            ("feedback", &feedback_abs.display().to_string()),
         ],
     )
     .trim()
@@ -164,10 +180,14 @@ pub fn judge_worker(spec: &str, id: &str, title: &str, scratch_abs: &Path) -> St
 }
 
 /// Judge merge: one JudgeReport from aspect scratches.
-pub fn judge_merge(spec: &str, scratches: &str) -> String {
+pub fn judge_merge(spec: &str, scratches: &str, feedback_abs: &Path) -> String {
     fill(
         include_str!("../../prompts/judge-merge.md"),
-        &[("spec", spec.trim()), ("scratches", scratches)],
+        &[
+            ("spec", spec.trim()),
+            ("scratches", scratches),
+            ("feedback", &feedback_abs.display().to_string()),
+        ],
     )
     .trim()
     .to_string()
@@ -257,21 +277,34 @@ mod tests {
 
     #[test]
     fn split_names_items_path_and_cap() {
-        let p = split("SPECTEXT", Path::new("/tmp/items.json"), 8);
+        let p = split(
+            "SPECTEXT",
+            Path::new("/tmp/items.json"),
+            8,
+            Path::new("/tmp/FEEDBACK.md"),
+        );
         assert!(p.contains("SPECTEXT"));
         assert!(p.contains("/tmp/items.json"));
         assert!(p.contains("8"));
         assert!(p.contains("SWARM-SPLIT-IMPLEMENT"));
         assert!(p.contains("Do NOT edit product source"));
+        assert!(p.contains("/tmp/FEEDBACK.md"));
     }
 
     #[test]
     fn worker_forbids_product_tree_and_nested_swarm() {
-        let p = worker("SPECTEXT", "a", "slice a", Path::new("/tmp/scratch"));
+        let p = worker(
+            "SPECTEXT",
+            "a",
+            "slice a",
+            Path::new("/tmp/scratch"),
+            Path::new("/tmp/FEEDBACK.md"),
+        );
         assert!(p.contains("SWARM-WORKER-IMPLEMENT"));
         assert!(p.contains("/tmp/scratch"));
         assert!(p.contains("Nested swarm is forbidden"));
         assert!(p.contains("Do NOT edit the product tree"));
+        assert!(p.contains("/tmp/FEEDBACK.md"));
     }
 
     #[test]
@@ -283,18 +316,32 @@ mod tests {
 
     #[test]
     fn judge_split_is_read_only() {
-        let p = judge_split("SPECTEXT", Path::new("/tmp/j.json"), 4);
+        let p = judge_split(
+            "SPECTEXT",
+            Path::new("/tmp/j.json"),
+            4,
+            Path::new("/tmp/FEEDBACK.md"),
+        );
         assert!(p.contains("SWARM-SPLIT-JUDGE"));
         assert!(p.contains("READ-ONLY"));
+        assert!(p.contains("/tmp/FEEDBACK.md"));
     }
 
     #[test]
     fn judge_worker_and_merge_ask_for_findings() {
-        let w = judge_worker("SPECTEXT", "corr", "correctness", Path::new("/tmp/j"));
+        let w = judge_worker(
+            "SPECTEXT",
+            "corr",
+            "correctness",
+            Path::new("/tmp/j"),
+            Path::new("/tmp/FEEDBACK.md"),
+        );
         assert!(w.contains("SWARM-WORKER-JUDGE"));
         assert!(w.contains("findings.json"));
-        let m = judge_merge("SPECTEXT", "- /tmp/j\n");
+        assert!(w.contains("/tmp/FEEDBACK.md"));
+        let m = judge_merge("SPECTEXT", "- /tmp/j\n", Path::new("/tmp/FEEDBACK.md"));
         assert!(m.contains("SWARM-MERGE-JUDGE"));
         assert!(m.contains("```json"));
+        assert!(m.contains("/tmp/FEEDBACK.md"));
     }
 }

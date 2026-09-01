@@ -11,6 +11,10 @@ rubric (read-only). If the section is missing or judge is `none`, review against
 ## Task the change must accomplish
 {{spec}}
 
+## Prior findings
+A feedback file is maintained at {{feedback}}. Read it if it exists for context: do not re-litigate
+nits that were not blocking. Union the aspect scratches against the CURRENT diff.
+
 ## Aspect scratches
 Read each worker's `findings.json`. Union blocking findings. If two aspects contradict, decide —
 do not dump both blindly.
