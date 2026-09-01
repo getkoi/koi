@@ -1,0 +1,1584 @@
+//! Watch loop: poll unresolved threads, one turn per step, then host verify + publish.
+
+use crate::checkout::{origin_remote, parse_origin_url, preflight, Halted, Remote};
+use crate::cli::Cli;
+use crate::dispatch::{
+    assemble_prompt, eligible_for_dispatch, extract_reply, require_adapter, turn_request,
+    Eligibility, Inherit, PromptVars,
+};
+use crate::host::{self, Gh, Proceed, PublishSpec};
+use crate::inbox::{
+    classify, parse_review_threads, ClassifiedThread, CommentVersion, ReviewThread, ThreadState,
+};
+use crate::persist::{self, ThreadRecord, WatchFile};
+use anyhow::{anyhow, Result};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+use tokio::sync::mpsc::Sender;
+use tori::{AgentConnector, PermissionMode, ProgressEvent};
+
+const DEFAULT_POLL: u64 = 60;
+const PR_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number headRefName isDraft url}}}";
+const THREADS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved path line comments(first:100){nodes{id updatedAt body author{login __typename}}}}}}}}";
+
+fn halted(reason: impl Into<String>) -> anyhow::Error {
+    anyhow!(Halted {
+        reason: reason.into(),
+    })
+}
+
+/// Flags, then `{invoking}/komori.yml`, then defaults.
+#[derive(Debug, Clone)]
+pub struct Overlay {
+    pub pr: u32,
+    pub poll: u64,
+    pub check: Option<String>,
+    pub allow_bot: Vec<String>,
+    pub max_cost: Option<f64>,
+    pub max_attempts: Option<u32>,
+    pub headless: bool,
+    pub permission: Option<PermissionMode>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct KomoriYml {
+    poll: Option<u64>,
+    check: Option<String>,
+    allow_bot: Option<Vec<String>>,
+    max_cost: Option<f64>,
+    max_attempts: Option<u32>,
+}
+
+/// GraphQL PR identity used for checkout and the turn prompt.
+#[derive(Debug, Clone)]
+pub struct PullRequestInfo {
+    pub number: u32,
+    pub head_ref_name: String,
+    pub is_draft: bool,
+    pub url: String,
+}
+
+/// Inputs for one [`step_once`].
+pub struct StepInput<'a> {
+    pub work: &'a Path,
+    pub remote: &'a Remote,
+    pub pr: u32,
+    pub url: &'a str,
+    pub branch: &'a str,
+    pub gh: &'a Gh,
+    pub watch_path: &'a Path,
+    pub allow_bot: &'a [String],
+    pub inherit: &'a Inherit,
+    pub permission: Option<PermissionMode>,
+    pub check: Option<&'a [String]>,
+    pub max_cost: Option<f64>,
+    pub max_attempts: Option<u32>,
+}
+
+/// Result of one poll + at most one thread. Not an exit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepOutcome {
+    Quiet { parked: usize },
+    Progressed,
+}
+
+/// Header status line (WORKING / QUIET · N parked).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeaderStatus {
+    Working,
+    Quiet { parked: usize },
+}
+
+/// One inbox row for P7 / headless.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxRow {
+    pub id: String,
+    pub path: Option<String>,
+    pub state: ThreadState,
+}
+
+/// Komori-owned supervisor events. Not yokai's enum.
+#[derive(Debug, Clone)]
+pub enum SupervisorEvent {
+    Header {
+        agent: String,
+        model: Option<String>,
+        cost_usd: f64,
+        pr: u32,
+        status: HeaderStatus,
+    },
+    Inbox(Vec<InboxRow>),
+    Watching,
+    Poll {
+        seconds: u64,
+    },
+    HostFfPush,
+    HostReply,
+    Progress(ProgressEvent),
+    Parked {
+        id: String,
+        reason: String,
+    },
+    Replied {
+        id: String,
+    },
+    Halted(String),
+}
+
+/// Overlay: flag if present, else yaml, else default. Missing yaml is fine.
+pub fn overlay(cli: &Cli, invoking: &Path) -> Result<Overlay> {
+    if let Some((a, b)) = cli.pr_conflict() {
+        return Err(halted(format!("PR number conflict: {a} vs --pr {b}")));
+    }
+    let pr = cli
+        .pr_number()
+        .ok_or_else(|| halted("PR number required"))?;
+
+    let yaml_path = invoking.join("komori.yml");
+    let yaml = if yaml_path.is_file() {
+        let raw = fs::read_to_string(&yaml_path)
+            .map_err(|e| halted(format!("unreadable YAML at {}: {e}", yaml_path.display())))?;
+        serde_yaml::from_str::<KomoriYml>(&raw)
+            .map_err(|e| halted(format!("unreadable YAML at {}: {e}", yaml_path.display())))?
+    } else {
+        KomoriYml::default()
+    };
+
+    let allow_bot = if cli.allow_bot.is_empty() {
+        yaml.allow_bot.unwrap_or_default()
+    } else {
+        cli.allow_bot.clone()
+    };
+
+    Ok(Overlay {
+        pr,
+        poll: cli.poll.or(yaml.poll).unwrap_or(DEFAULT_POLL),
+        check: cli.check.clone().or(yaml.check),
+        allow_bot,
+        max_cost: cli.max_cost.or(yaml.max_cost),
+        max_attempts: cli.max_attempts.or(yaml.max_attempts),
+        headless: cli.headless,
+        permission: cli.permission.map(Into::into),
+    })
+}
+
+/// `--check` / yaml string → `bash -lc`. Else `{work}/.koi/sensors/*.sh` as one `bash -c`.
+pub fn resolve_check(check: Option<&str>, work: &Path) -> Result<Option<Vec<String>>> {
+    if let Some(cmd) = check {
+        return Ok(Some(vec!["bash".into(), "-lc".into(), cmd.to_string()]));
+    }
+    let scripts = discover_sensors(&work.join(".koi").join("sensors"))?;
+    if scripts.is_empty() {
+        return Ok(None);
+    }
+    let mut body = String::from("set -e\n");
+    for path in &scripts {
+        body.push_str("bash ");
+        body.push_str(&shell_single_quote(&path.to_string_lossy()));
+        body.push('\n');
+    }
+    Ok(Some(vec!["bash".into(), "-c".into(), body]))
+}
+
+/// Filename-sort `*.sh`. Skip dotfiles and non-files. Missing dir ⇒ empty.
+fn discover_sensors(sensors_dir: &Path) -> Result<Vec<PathBuf>> {
+    if !sensors_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut scripts = Vec::new();
+    for entry in fs::read_dir(sensors_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.ends_with(".sh") || name.starts_with('.') {
+            continue;
+        }
+        scripts.push(path);
+    }
+    scripts.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+    Ok(scripts)
+}
+
+fn shell_single_quote(s: &str) -> String {
+    let mut out = String::from("'");
+    for (i, part) in s.split('\'').enumerate() {
+        if i > 0 {
+            out.push_str("'\\''");
+        }
+        out.push_str(part);
+    }
+    out.push('\'');
+    out
+}
+
+/// Halted on non-zero `gh auth status`.
+pub fn gh_auth_status(gh: &Gh, host: &str) -> Result<()> {
+    let mut cmd = Command::new(&gh.program);
+    cmd.arg("auth").arg("status");
+    if host != "github.com" {
+        cmd.arg("--hostname").arg(host);
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| halted(format!("gh failed: {e}")))?;
+    if !out.status.success() {
+        return Err(halted(format!(
+            "gh auth status failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(())
+}
+
+/// GraphQL `pullRequest { number headRefName isDraft url }`. Missing PR ⇒ Halted.
+pub fn fetch_pull_request(gh: &Gh, remote: &Remote, pr: u32) -> Result<PullRequestInfo> {
+    let value = host::gh_graphql(
+        gh,
+        &remote.host,
+        PR_QUERY,
+        json!({
+            "owner": remote.owner,
+            "name": remote.repo,
+            "number": pr,
+        }),
+    )?;
+    let Some(pr_val) = value
+        .pointer("/data/repository/pullRequest")
+        .filter(|v| !v.is_null())
+    else {
+        return Err(halted("missing pull request"));
+    };
+    let head_ref_name = pr_val
+        .get("headRefName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| halted("missing pull request"))?;
+    let url = pr_val
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let is_draft = pr_val
+        .get("isDraft")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let number = pr_val
+        .get("number")
+        .and_then(Value::as_u64)
+        .map(|n| n as u32)
+        .unwrap_or(pr);
+    Ok(PullRequestInfo {
+        number,
+        head_ref_name: head_ref_name.to_string(),
+        is_draft,
+        url,
+    })
+}
+
+fn fetch_review_threads(gh: &Gh, remote: &Remote, pr: u32) -> Result<Vec<ReviewThread>> {
+    let value = host::gh_graphql(
+        gh,
+        &remote.host,
+        THREADS_QUERY,
+        json!({
+            "owner": remote.owner,
+            "name": remote.repo,
+            "number": pr,
+        }),
+    )?;
+    let json = serde_json::to_string(&value).map_err(|e| halted(format!("gh JSON: {e}")))?;
+    parse_review_threads(&json).map_err(|e| halted(e.to_string()))
+}
+
+fn load_watch(path: &Path, remote: &Remote, pr: u32) -> Result<WatchFile> {
+    if !path.exists() {
+        return Ok(WatchFile::new(
+            &remote.host,
+            &remote.owner,
+            &remote.repo,
+            pr,
+        ));
+    }
+    persist::load(path)
+}
+
+fn head_oid(work: &Path) -> Result<String> {
+    let out = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(work)
+        .output()
+        .map_err(|e| halted(format!("git rev-parse HEAD failed: {e}")))?;
+    if !out.status.success() {
+        return Err(halted(format!(
+            "git rev-parse HEAD failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn next_thread(classified: &[ClassifiedThread]) -> Option<&ClassifiedThread> {
+    classified
+        .iter()
+        .find(|t| t.state == ThreadState::Unseen)
+        .or_else(|| classified.iter().find(|t| t.state == ThreadState::Working))
+}
+
+fn parked_count(classified: &[ClassifiedThread]) -> usize {
+    classified
+        .iter()
+        .filter(|t| t.state == ThreadState::Parked)
+        .count()
+}
+
+fn inbox_rows(classified: &[ClassifiedThread]) -> Vec<InboxRow> {
+    classified
+        .iter()
+        .map(|t| InboxRow {
+            id: t.id.clone(),
+            path: t.path.clone(),
+            state: t.state,
+        })
+        .collect()
+}
+
+fn state_label(state: ThreadState) -> &'static str {
+    match state {
+        ThreadState::Unseen => "unseen",
+        ThreadState::Working => "working",
+        ThreadState::Replied => "replied",
+        ThreadState::Parked => "parked",
+        ThreadState::Halted => "halted",
+    }
+}
+
+fn cost_ceiling_halt(spent: f64, max_cost: Option<f64>) -> Option<String> {
+    let limit = max_cost?;
+    if spent >= limit {
+        Some(format!(
+            "cost ceiling reached — the run has spent ${spent:.2}, at or above the --max-cost \
+             ${limit:.2} ceiling; halting before the next turn (raise --max-cost to continue)"
+        ))
+    } else {
+        None
+    }
+}
+
+fn record_for(watch: &WatchFile, id: &str, version: &CommentVersion) -> ThreadRecord {
+    watch
+        .threads
+        .get(id)
+        .cloned()
+        .unwrap_or_else(|| ThreadRecord {
+            state: ThreadState::Unseen,
+            seen_comment_id: version.id.clone(),
+            seen_updated_at: version.updated_at.clone(),
+            baseline_oid: None,
+            attempt: 0,
+            produced_commit: None,
+            reply_id: None,
+        })
+}
+
+fn park(
+    watch: &mut WatchFile,
+    id: &str,
+    version: &CommentVersion,
+    existing: ThreadRecord,
+) -> ThreadRecord {
+    let mut rec = existing;
+    rec.state = ThreadState::Parked;
+    rec.seen_comment_id = version.id.clone();
+    rec.seen_updated_at = version.updated_at.clone();
+    watch.threads.insert(id.to_string(), rec.clone());
+    rec
+}
+
+async fn emit(tx: &Sender<SupervisorEvent>, ev: SupervisorEvent) {
+    let _ = tx.send(ev).await;
+}
+
+fn header_event(input: &StepInput<'_>, spent: f64, status: HeaderStatus) -> SupervisorEvent {
+    SupervisorEvent::Header {
+        agent: input.inherit.agent_or_default(),
+        model: input.inherit.model.clone(),
+        cost_usd: spent,
+        pr: input.pr,
+        status,
+    }
+}
+
+/// Header line. Quiet omits the parked clause when N is 0.
+pub fn format_header(
+    agent: &str,
+    model: Option<&str>,
+    cost_usd: f64,
+    pr: u32,
+    status: &HeaderStatus,
+) -> String {
+    let model = model.unwrap_or("—");
+    let status = match status {
+        HeaderStatus::Working => "WORKING".to_string(),
+        HeaderStatus::Quiet { parked: 0 } => "QUIET".to_string(),
+        HeaderStatus::Quiet { parked } => format!("QUIET · {parked} parked"),
+    };
+    format!("komori · {agent} · {model} · ${cost_usd:.2} · PR #{pr} · {status}")
+}
+
+fn format_progress(p: &ProgressEvent) -> Option<String> {
+    match p {
+        ProgressEvent::AgentText(t) | ProgressEvent::Thought(t) => Some(t.clone()),
+        ProgressEvent::ToolCall { name, .. } => Some(format!("  {name}")),
+        ProgressEvent::FileEdit { path } => Some(format!("  {path}")),
+        ProgressEvent::Notice(n) => Some(n.clone()),
+        ProgressEvent::Model(m) => Some(format!("  model: {m}")),
+        ProgressEvent::Usage { used, size } => Some(format!("  context {used}/{size}")),
+        ProgressEvent::ContextWindow { size } => Some(format!("  context window {size}")),
+        ProgressEvent::Raw(r) => Some(r.clone()),
+    }
+}
+
+/// Map one event to a headless line (or several, joined). Inbox/progress may be `None`.
+pub fn format_event(ev: &SupervisorEvent) -> Option<String> {
+    match ev {
+        SupervisorEvent::Header {
+            agent,
+            model,
+            cost_usd,
+            pr,
+            status,
+        } => Some(format_header(
+            agent,
+            model.as_deref(),
+            *cost_usd,
+            *pr,
+            status,
+        )),
+        SupervisorEvent::Inbox(rows) => {
+            if rows.is_empty() {
+                return None;
+            }
+            Some(
+                rows.iter()
+                    .map(|row| {
+                        let path = row.path.as_deref().unwrap_or("(none)");
+                        format!("inbox {} {path} {}", row.id, state_label(row.state))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        }
+        SupervisorEvent::Watching => Some("watching".into()),
+        SupervisorEvent::Poll { seconds } => Some(format!("next poll in {seconds}s")),
+        SupervisorEvent::HostFfPush => Some("host  ff-push".into()),
+        SupervisorEvent::HostReply => Some("host  reply".into()),
+        SupervisorEvent::Progress(p) => format_progress(p),
+        SupervisorEvent::Parked { id, reason } => Some(format!("parked {id} — {reason}")),
+        SupervisorEvent::Replied { id } => Some(format!("replied {id}")),
+        SupervisorEvent::Halted(r) => Some(format!("halt — {r}")),
+    }
+}
+
+/// Print one event as a line. Never labels Quiet `done` / `merge-ready`. Default terminal.
+pub fn print_event(ev: &SupervisorEvent) {
+    match ev {
+        SupervisorEvent::Halted(r) => eprintln!("⚠ halt — {r}"),
+        SupervisorEvent::Inbox(rows) => {
+            for row in rows {
+                let path = row.path.as_deref().unwrap_or("(none)");
+                println!("inbox {} {path} {}", row.id, state_label(row.state));
+            }
+        }
+        other => {
+            if let Some(line) = format_event(other) {
+                print_maybe_partial(&line, other);
+            }
+        }
+    }
+}
+
+fn print_maybe_partial(line: &str, ev: &SupervisorEvent) {
+    match ev {
+        SupervisorEvent::Progress(ProgressEvent::AgentText(_) | ProgressEvent::Thought(_)) => {
+            print!("{line}");
+        }
+        _ => println!("{line}"),
+    }
+}
+
+/// One poll + at most one thread. Caller sleeps `poll` seconds only after Quiet.
+pub async fn step_once(
+    connector: &dyn AgentConnector,
+    input: &StepInput<'_>,
+    spent_cost: &mut f64,
+    events: Sender<SupervisorEvent>,
+) -> Result<StepOutcome> {
+    let threads = fetch_review_threads(input.gh, input.remote, input.pr)?;
+    let mut watch = load_watch(input.watch_path, input.remote, input.pr)?;
+    let classified = classify(&threads, &watch);
+    emit(&events, SupervisorEvent::Inbox(inbox_rows(&classified))).await;
+
+    let Some(chosen) = next_thread(&classified) else {
+        let parked = parked_count(&classified);
+        emit(
+            &events,
+            header_event(input, *spent_cost, HeaderStatus::Quiet { parked }),
+        )
+        .await;
+        emit(&events, SupervisorEvent::Watching).await;
+        return Ok(StepOutcome::Quiet { parked });
+    };
+
+    let id = chosen.id.clone();
+    let version = chosen.version.clone();
+    let path = chosen.path.clone();
+    let line = chosen.line;
+
+    if eligible_for_dispatch(&version, input.allow_bot) == Eligibility::SkipBot {
+        let existing = record_for(&watch, &id, &version);
+        park(&mut watch, &id, &version, existing);
+        persist::save(input.watch_path, &watch)?;
+        emit(
+            &events,
+            header_event(input, *spent_cost, HeaderStatus::Working),
+        )
+        .await;
+        emit(
+            &events,
+            SupervisorEvent::Parked {
+                id: id.clone(),
+                reason: "bot".into(),
+            },
+        )
+        .await;
+        return Ok(StepOutcome::Progressed);
+    }
+
+    let existing = record_for(&watch, &id, &version);
+    if let Some(n) = input.max_attempts {
+        if existing.attempt >= n {
+            park(&mut watch, &id, &version, existing);
+            persist::save(input.watch_path, &watch)?;
+            emit(
+                &events,
+                header_event(input, *spent_cost, HeaderStatus::Working),
+            )
+            .await;
+            emit(
+                &events,
+                SupervisorEvent::Parked {
+                    id,
+                    reason: "attempt cap".into(),
+                },
+            )
+            .await;
+            return Ok(StepOutcome::Progressed);
+        }
+    }
+
+    if let Some(reason) = cost_ceiling_halt(*spent_cost, input.max_cost) {
+        emit(&events, SupervisorEvent::Halted(reason.clone())).await;
+        return Err(halted(reason));
+    }
+
+    emit(
+        &events,
+        header_event(input, *spent_cost, HeaderStatus::Working),
+    )
+    .await;
+
+    let mut rec = existing;
+    rec.attempt += 1;
+    rec.state = ThreadState::Working;
+    rec.seen_comment_id = version.id.clone();
+    rec.seen_updated_at = version.updated_at.clone();
+    rec.baseline_oid = Some(head_oid(input.work)?);
+    watch.threads.insert(id.clone(), rec.clone());
+    persist::save(input.watch_path, &watch)?;
+
+    let sha = rec.baseline_oid.clone().unwrap_or_default();
+    let prompt = assemble_prompt(&PromptVars {
+        pr: input.pr,
+        url: input.url,
+        branch: input.branch,
+        sha: &sha,
+        thread_id: &id,
+        path: path.as_deref(),
+        line,
+        author_login: version.author_login.as_deref(),
+        body: &version.body,
+    });
+    let mut req = turn_request(
+        input.work,
+        &input.inherit.agent_or_default(),
+        input.inherit.model.clone(),
+        input.inherit.effort.clone(),
+        prompt,
+    )?;
+    if let Some(p) = input.permission.clone() {
+        req.permission = p;
+    }
+
+    let (prog_tx, mut prog_rx) = tori::progress_channel();
+    let events_prog = events.clone();
+    let drain = tokio::spawn(async move {
+        let mut text = String::new();
+        while let Some(ev) = prog_rx.recv().await {
+            if let ProgressEvent::AgentText(t) = &ev {
+                text.push_str(t);
+            }
+            let _ = events_prog.send(SupervisorEvent::Progress(ev)).await;
+        }
+        text
+    });
+
+    let turn = connector.run_turn(req, prog_tx).await;
+    let agent_text = drain.await.unwrap_or_default();
+
+    let mut rec = watch.threads.get(&id).cloned().unwrap_or(rec);
+
+    let after = match turn {
+        Err(_) => AfterTurn::Park {
+            reason: "turn error".into(),
+        },
+        Ok(summary) => {
+            *spent_cost += summary.cost_usd.unwrap_or(0.0);
+            if summary.is_error {
+                AfterTurn::Park {
+                    reason: "turn error".into(),
+                }
+            } else {
+                match extract_reply(&agent_text) {
+                    None => AfterTurn::Park {
+                        reason: "empty reply".into(),
+                    },
+                    Some(body) => AfterTurn::Publish { body },
+                }
+            }
+        }
+    };
+
+    match after {
+        AfterTurn::Park { reason } => {
+            rec.state = ThreadState::Parked;
+            watch.threads.insert(id.clone(), rec);
+            persist::save(input.watch_path, &watch)?;
+            emit(&events, SupervisorEvent::Parked { id, reason }).await;
+            Ok(StepOutcome::Progressed)
+        }
+        AfterTurn::Publish { body } => {
+            let spec = PublishSpec {
+                branch: input.branch,
+                remote: input.remote,
+                pr: input.pr,
+                thread_id: &id,
+                gh: input.gh,
+            };
+            match host::verify_then_publish(input.work, &mut rec, input.check, &body, &spec) {
+                Ok(Proceed::Parked { reason }) => {
+                    watch.threads.insert(id.clone(), rec);
+                    persist::save(input.watch_path, &watch)?;
+                    emit(&events, SupervisorEvent::Parked { id, reason }).await;
+                    Ok(StepOutcome::Progressed)
+                }
+                Ok(Proceed::Replied { .. }) => {
+                    watch.threads.insert(id.clone(), rec);
+                    persist::save(input.watch_path, &watch)?;
+                    emit(&events, SupervisorEvent::HostFfPush).await;
+                    emit(&events, SupervisorEvent::HostReply).await;
+                    emit(&events, SupervisorEvent::Replied { id }).await;
+                    Ok(StepOutcome::Progressed)
+                }
+                Err(err) => {
+                    watch.threads.insert(id, rec);
+                    persist::save(input.watch_path, &watch)?;
+                    let reason = err
+                        .downcast_ref::<Halted>()
+                        .map(|h| h.reason.clone())
+                        .unwrap_or_else(|| err.to_string());
+                    emit(&events, SupervisorEvent::Halted(reason.clone())).await;
+                    Err(halted(reason))
+                }
+            }
+        }
+    }
+}
+
+enum AfterTurn {
+    Park { reason: String },
+    Publish { body: String },
+}
+
+/// Preflight, then loop `step_once` until Halted. Quiet sleeps `poll` seconds.
+pub async fn run_watch(
+    overlay: Overlay,
+    inherit: Inherit,
+    invoking: &Path,
+    gh: Gh,
+    connector: Box<dyn AgentConnector>,
+    worktrees_root: &Path,
+    events: Sender<SupervisorEvent>,
+) -> Result<()> {
+    let remote = parse_origin_url(&origin_remote(invoking)?)?;
+    gh_auth_status(&gh, &remote.host)?;
+    let pr_info = fetch_pull_request(&gh, &remote, overlay.pr)?;
+    let prepared = preflight(
+        invoking,
+        &pr_info.head_ref_name,
+        overlay.pr,
+        worktrees_root,
+        pr_info.is_draft,
+    )?;
+    require_adapter(&inherit.agent_or_default())?;
+    let check = resolve_check(overlay.check.as_deref(), &prepared.path)?;
+    let common = persist::git_common_dir(invoking)?;
+    let watch_path = persist::watch_path(
+        &common,
+        &prepared.remote.host,
+        &prepared.remote.owner,
+        &prepared.remote.repo,
+        overlay.pr,
+    );
+    let mut spent_cost = 0.0;
+    let input = StepInput {
+        work: &prepared.path,
+        remote: &prepared.remote,
+        pr: overlay.pr,
+        url: &pr_info.url,
+        branch: &pr_info.head_ref_name,
+        gh: &gh,
+        watch_path: &watch_path,
+        allow_bot: &overlay.allow_bot,
+        inherit: &inherit,
+        permission: overlay.permission.clone(),
+        check: check.as_deref(),
+        max_cost: overlay.max_cost,
+        max_attempts: overlay.max_attempts,
+    };
+    loop {
+        match step_once(connector.as_ref(), &input, &mut spent_cost, events.clone()).await? {
+            StepOutcome::Quiet { .. } => {
+                emit(
+                    &events,
+                    SupervisorEvent::Poll {
+                        seconds: overlay.poll,
+                    },
+                )
+                .await;
+                tokio::time::sleep(Duration::from_secs(overlay.poll)).await;
+            }
+            StepOutcome::Progressed => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::Cli;
+    use crate::dispatch::overlay_inherit;
+    use crate::inbox::is_quiet;
+    use async_trait::async_trait;
+    use clap::Parser;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    use tori::{ProgressEvent, TurnRequest, TurnSummary, PROGRESS_CHANNEL_CAP};
+
+    const BRANCH: &str = "feat/pr";
+    const PR: u32 = 51;
+    const URL: &str = "https://github.com/getkoi/koi/pull/51";
+    const THREAD: &str = "PRRT_unseen_kw";
+    const REPLY_ID: &str = "PRRC_reply1";
+    const REPLY_FENCE: &str = "```reply\nhost will post this\n```\n";
+
+    fn fixture_json(name: &str) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name);
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args([
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "user.name=t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn git_init(dir: &Path) {
+        let init_branch = format!("init.defaultBranch={BRANCH}");
+        let out = Command::new("git")
+            .args(["-c", &init_branch, "init"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git init: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn sha(dir: &Path) -> String {
+        head_oid(dir).unwrap()
+    }
+
+    fn chmod_exec(path: &Path) {
+        let mut perms = fs::metadata(path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(path, perms).unwrap();
+    }
+
+    fn write_gh_mock(
+        dir: &Path,
+        log: &Path,
+        threads_json: &Path,
+        head_json: &Path,
+        reply_json: &Path,
+        pr_json: &Path,
+    ) -> PathBuf {
+        let path = dir.join("mock-gh");
+        let script = format!(
+            r#"#!/bin/sh
+log='{log}'
+threads_json='{threads}'
+head_json='{head}'
+reply_json='{reply}'
+pr_json='{pr}'
+if [ "$1" = "auth" ]; then
+  exit 0
+fi
+if [ "$1" = "--hostname" ]; then
+  echo 'gh: unknown flag --hostname (pass after api)' >&2
+  exit 1
+fi
+input=$(cat)
+printf '%s\n' "$*" >> "$log"
+printf '%s\n' "$input" >> "$log"
+case "$input $* " in
+  *addPullRequestReviewThreadReply*)
+    cat "$reply_json"
+    ;;
+  *headRefOid*)
+    cat "$head_json"
+    ;;
+  *reviewThreads*)
+    cat "$threads_json"
+    ;;
+  *headRefName*)
+    cat "$pr_json"
+    ;;
+  *)
+    echo '{{"errors":[{{"message":"unexpected gh mock query"}}]}}' >&2
+    exit 1
+    ;;
+esac
+"#,
+            log = log.display(),
+            threads = threads_json.display(),
+            head = head_json.display(),
+            reply = reply_json.display(),
+            pr = pr_json.display(),
+        );
+        fs::write(&path, script).unwrap();
+        chmod_exec(&path);
+        path
+    }
+
+    struct FakeConnector {
+        calls: AtomicUsize,
+        commit: AtomicBool,
+        fail: AtomicBool,
+        is_error: AtomicBool,
+        cost_usd: Mutex<Option<f64>>,
+        reply: Mutex<String>,
+        work: PathBuf,
+        head_json: PathBuf,
+    }
+
+    impl FakeConnector {
+        fn new(work: PathBuf, head_json: PathBuf) -> Self {
+            Self {
+                calls: AtomicUsize::new(0),
+                commit: AtomicBool::new(true),
+                fail: AtomicBool::new(false),
+                is_error: AtomicBool::new(false),
+                cost_usd: Mutex::new(None),
+                reply: Mutex::new(REPLY_FENCE.into()),
+                work,
+                head_json,
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+
+        fn set_reply(&self, text: &str) {
+            *self.reply.lock().unwrap() = text.to_string();
+        }
+
+        fn set_commit(&self, commit: bool) {
+            self.commit.store(commit, Ordering::SeqCst);
+        }
+    }
+
+    #[async_trait]
+    impl AgentConnector for FakeConnector {
+        async fn run_turn(
+            &self,
+            _req: TurnRequest,
+            events: tokio::sync::mpsc::Sender<ProgressEvent>,
+        ) -> Result<TurnSummary> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail.load(Ordering::SeqCst) {
+                anyhow::bail!("connector failed");
+            }
+            if self.commit.load(Ordering::SeqCst) {
+                git(&self.work, &["commit", "--allow-empty", "-m", "turn"]);
+                let produced = sha(&self.work);
+                fs::write(
+                    &self.head_json,
+                    format!(
+                        r#"{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{produced}"}}}}}}}}"#
+                    ),
+                )
+                .unwrap();
+            }
+            let text = self.reply.lock().unwrap().clone();
+            let _ = events.try_send(ProgressEvent::AgentText(text));
+            Ok(TurnSummary {
+                is_error: self.is_error.load(Ordering::SeqCst),
+                cost_usd: *self.cost_usd.lock().unwrap(),
+                ..TurnSummary::default()
+            })
+        }
+
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            Box::new(Self::new(self.work.clone(), self.head_json.clone()))
+        }
+    }
+
+    fn event_tx() -> Sender<SupervisorEvent> {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        tx
+    }
+
+    struct Fixture {
+        work: tempfile::TempDir,
+        origin: tempfile::TempDir,
+        gh_home: tempfile::TempDir,
+        remote: Remote,
+        baseline: String,
+        watch_path: PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let work = tempfile::tempdir().unwrap();
+            git_init(work.path());
+            git(work.path(), &["commit", "--allow-empty", "-m", "init"]);
+
+            let origin = tempfile::tempdir().unwrap();
+            let init_branch = format!("init.defaultBranch={BRANCH}");
+            let bare = Command::new("git")
+                .args(["-c", &init_branch, "init", "--bare"])
+                .current_dir(origin.path())
+                .output()
+                .unwrap();
+            assert!(
+                bare.status.success(),
+                "git init --bare: {}",
+                String::from_utf8_lossy(&bare.stderr)
+            );
+            let origin_url = origin.path().to_str().unwrap();
+            git(work.path(), &["remote", "add", "origin", origin_url]);
+            let refspec = format!("HEAD:refs/heads/{BRANCH}");
+            git(work.path(), &["push", "origin", &refspec]);
+
+            let gh_home = tempfile::tempdir().unwrap();
+            let log = gh_home.path().join("gh.log");
+            let threads_json = gh_home.path().join("threads.json");
+            let head_json = gh_home.path().join("head.json");
+            let reply_json = gh_home.path().join("reply.json");
+            let pr_json = gh_home.path().join("pr.json");
+            fs::write(&log, "").unwrap();
+            fs::write(&threads_json, fixture_json("graphql_mixed.json")).unwrap();
+            fs::write(&head_json, "{}").unwrap();
+            fs::write(
+                &reply_json,
+                format!(
+                    r#"{{"data":{{"addPullRequestReviewThreadReply":{{"comment":{{"id":"{REPLY_ID}"}}}}}}}}"#
+                ),
+            )
+            .unwrap();
+            fs::write(
+                &pr_json,
+                format!(
+                    r#"{{"data":{{"repository":{{"pullRequest":{{"number":{PR},"headRefName":"{BRANCH}","isDraft":false,"url":"{URL}"}}}}}}}}"#
+                ),
+            )
+            .unwrap();
+            write_gh_mock(
+                gh_home.path(),
+                &log,
+                &threads_json,
+                &head_json,
+                &reply_json,
+                &pr_json,
+            );
+
+            let remote = Remote {
+                host: "github.com".into(),
+                owner: "getkoi".into(),
+                repo: "koi".into(),
+            };
+            let common = persist::git_common_dir(work.path()).unwrap();
+            let watch_path =
+                persist::watch_path(&common, &remote.host, &remote.owner, &remote.repo, PR);
+
+            Self {
+                baseline: sha(work.path()),
+                work,
+                origin,
+                gh_home,
+                remote,
+                watch_path,
+            }
+        }
+
+        fn gh(&self) -> Gh {
+            Gh {
+                program: self.gh_home.path().join("mock-gh"),
+            }
+        }
+
+        fn set_threads(&self, json: &str) {
+            fs::write(self.gh_home.path().join("threads.json"), json).unwrap();
+        }
+
+        fn gh_log(&self) -> String {
+            fs::read_to_string(self.gh_home.path().join("gh.log")).unwrap()
+        }
+
+        fn origin_sha(&self) -> String {
+            let out = Command::new("git")
+                .args(["rev-parse", &format!("refs/heads/{BRANCH}")])
+                .current_dir(self.origin.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        }
+
+        fn head_json(&self) -> PathBuf {
+            self.gh_home.path().join("head.json")
+        }
+
+        fn inherit() -> Inherit {
+            Inherit::default()
+        }
+
+        fn input<'a>(
+            &'a self,
+            gh: &'a Gh,
+            inherit: &'a Inherit,
+            allow_bot: &'a [String],
+            check: Option<&'a [String]>,
+            max_cost: Option<f64>,
+            max_attempts: Option<u32>,
+        ) -> StepInput<'a> {
+            StepInput {
+                work: self.work.path(),
+                remote: &self.remote,
+                pr: PR,
+                url: URL,
+                branch: BRANCH,
+                gh,
+                watch_path: &self.watch_path,
+                allow_bot,
+                inherit,
+                permission: None,
+                check,
+                max_cost,
+                max_attempts,
+            }
+        }
+
+        fn loaded(&self) -> WatchFile {
+            persist::load(&self.watch_path).unwrap()
+        }
+    }
+
+    fn assert_halted(err: anyhow::Error) -> Halted {
+        match err.downcast::<Halted>() {
+            Ok(h) => h,
+            Err(other) => panic!("expected Halted, got {other}"),
+        }
+    }
+
+    #[test]
+    fn yaml_poll_and_check_apply_when_flags_omit() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("komori.yml"),
+            "poll: 15\ncheck: cargo test\nallow_bot:\n  - cursor[bot]\nmax_cost: 3.5\nmax_attempts: 4\npermission: deny-all\n",
+        )
+        .unwrap();
+        let cli = Cli::try_parse_from(["komori", "142"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert_eq!(got.poll, 15);
+        assert_eq!(got.check.as_deref(), Some("cargo test"));
+        assert_eq!(got.allow_bot, ["cursor[bot]"]);
+        assert_eq!(got.max_cost, Some(3.5));
+        assert_eq!(got.max_attempts, Some(4));
+        assert!(got.permission.is_none());
+    }
+
+    #[test]
+    fn check_flag_wins_over_yaml() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("komori.yml"), "check: false\npoll: 15\n").unwrap();
+        let cli =
+            Cli::try_parse_from(["komori", "142", "--check", "true", "--poll", "60"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert_eq!(got.check.as_deref(), Some("true"));
+        assert_eq!(got.poll, 60);
+    }
+
+    #[test]
+    fn missing_yaml_is_not_halted() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli::try_parse_from(["komori", "142"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert_eq!(got.poll, 60);
+        assert_eq!(got.check, None);
+        assert!(got.allow_bot.is_empty());
+        assert_eq!(got.max_cost, None);
+        assert_eq!(got.max_attempts, None);
+    }
+
+    #[test]
+    fn unreadable_yaml_is_halted() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("komori.yml"), "poll: [\n").unwrap();
+        let cli = Cli::try_parse_from(["komori", "142"]).unwrap();
+        let err = overlay(&cli, dir.path()).unwrap_err();
+        let h = assert_halted(err);
+        assert!(h.reason.contains("unreadable YAML"), "{}", h.reason);
+    }
+
+    #[test]
+    fn allow_bot_flag_replaces_yaml() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("komori.yml"),
+            "allow_bot:\n  - cursor[bot]\n",
+        )
+        .unwrap();
+        let cli = Cli::try_parse_from(["komori", "1", "--allow-bot", "other[bot]"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert_eq!(got.allow_bot, ["other[bot]"]);
+    }
+
+    #[test]
+    fn komori_yml_does_not_read_koi_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let koi = dir.path().join(".koi").join("run");
+        fs::create_dir_all(&koi).unwrap();
+        fs::write(
+            koi.join("config.yml"),
+            "agent: cursor\npermission: deny-all\nbuild:\n  max_iters: 3\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("komori.yml"), "poll: 9\n").unwrap();
+        let cli = Cli::try_parse_from(["komori", "1"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert_eq!(got.poll, 9);
+        assert!(got.permission.is_none());
+    }
+
+    #[test]
+    fn inherit_koi_still_copies_only_three_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yml");
+        fs::write(
+            &path,
+            "agent: cursor\nmodel: opus\neffort: high\npermission: deny-all\nbuild:\n  max_iters: 3\n",
+        )
+        .unwrap();
+        let got = crate::dispatch::inherit_koi(&path).unwrap();
+        assert_eq!(got.agent.as_deref(), Some("cursor"));
+        assert_eq!(got.model.as_deref(), Some("opus"));
+        assert_eq!(got.effort.as_deref(), Some("high"));
+        let over = overlay_inherit(got, None, None, None);
+        let req = turn_request(
+            dir.path(),
+            &over.agent_or_default(),
+            over.model,
+            over.effort,
+            "hi".into(),
+        )
+        .unwrap();
+        assert!(matches!(req.permission, PermissionMode::ApproveAll));
+        assert!(req.session_options.is_empty());
+        assert!(req.resume_session_id.is_none());
+        assert!(req.live_session_path.is_none());
+    }
+
+    #[test]
+    fn resolve_check_flag_is_bash_lc() {
+        let dir = tempfile::tempdir().unwrap();
+        let argv = resolve_check(Some("cargo test --workspace"), dir.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(argv, ["bash", "-lc", "cargo test --workspace"]);
+    }
+
+    #[test]
+    fn resolve_check_sensors_filename_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let sensors = dir.path().join(".koi").join("sensors");
+        fs::create_dir_all(&sensors).unwrap();
+        fs::write(sensors.join("20-b.sh"), "#!/bin/sh\nexit 0\n").unwrap();
+        fs::write(sensors.join("10-a.sh"), "#!/bin/sh\nexit 0\n").unwrap();
+        fs::write(sensors.join(".hidden.sh"), "#!/bin/sh\nexit 1\n").unwrap();
+        fs::create_dir(sensors.join("dir.sh")).unwrap();
+        let argv = resolve_check(None, dir.path()).unwrap().unwrap();
+        assert_eq!(argv[0], "bash");
+        assert_eq!(argv[1], "-c");
+        let body = &argv[2];
+        assert!(body.starts_with("set -e\n"), "{body}");
+        let pos10 = body.find("10-a.sh").expect(body);
+        let pos20 = body.find("20-b.sh").expect(body);
+        assert!(pos10 < pos20, "{body}");
+        assert!(!body.contains(".hidden.sh"), "{body}");
+        assert!(!body.contains("dir.sh"), "{body}");
+    }
+
+    #[test]
+    fn resolve_check_missing_sensors_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(resolve_check(None, dir.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn resolve_check_flag_skips_sensors() {
+        let dir = tempfile::tempdir().unwrap();
+        let sensors = dir.path().join(".koi").join("sensors");
+        fs::create_dir_all(&sensors).unwrap();
+        fs::write(sensors.join("10-fail.sh"), "#!/bin/sh\nexit 1\n").unwrap();
+        let argv = resolve_check(Some("true"), dir.path()).unwrap().unwrap();
+        assert_eq!(argv, ["bash", "-lc", "true"]);
+    }
+
+    #[test]
+    fn headless_lines_obey_design() {
+        let quiet = format_header("claude", None, 0.0, 142, &HeaderStatus::Quiet { parked: 3 });
+        assert!(quiet.contains("QUIET · 3 parked"), "{quiet}");
+        assert!(!quiet.to_lowercase().contains("done"), "{quiet}");
+        assert!(!quiet.contains("merge-ready"), "{quiet}");
+        assert!(!quiet.contains("yoru"), "{quiet}");
+        let zero = format_header(
+            "claude",
+            Some("opus"),
+            1.5,
+            142,
+            &HeaderStatus::Quiet { parked: 0 },
+        );
+        assert!(zero.contains("QUIET"), "{zero}");
+        assert!(!zero.contains("parked"), "{zero}");
+        assert!(!zero.contains("WORKING"), "{zero}");
+        let working = format_header("claude", None, 0.0, 1, &HeaderStatus::Working);
+        assert!(working.contains("WORKING"), "{working}");
+        assert_eq!(
+            format_event(&SupervisorEvent::HostFfPush).as_deref(),
+            Some("host  ff-push")
+        );
+        assert_eq!(
+            format_event(&SupervisorEvent::HostReply).as_deref(),
+            Some("host  reply")
+        );
+        assert_eq!(
+            format_event(&SupervisorEvent::Watching).as_deref(),
+            Some("watching")
+        );
+        let watching = format_event(&SupervisorEvent::Watching).unwrap();
+        assert!(!watching.contains("done"));
+        assert!(!watching.contains("complete"));
+        assert!(!watching.contains("merge-ready"));
+    }
+
+    #[test]
+    fn production_source_has_no_yokai_or_exit_on_quiet() {
+        let src = include_str!("watch.rs");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert!(!code.contains("PhaseStarted"));
+        assert!(!code.contains("ActStarted"));
+        assert!(!code.contains("SensorResult"));
+        assert!(!code.contains("JudgeStarted"));
+        assert!(!code.contains("GateStarted"));
+        assert!(!code.contains("process::exit"));
+        assert!(!code.contains("yokai::"));
+        assert!(!code.contains("bind_live_session"));
+        assert!(!code.contains("auth_probe"));
+        assert!(!code.contains("resolveReviewThread"));
+        let dispatch = include_str!("dispatch.rs");
+        let dispatch_code = dispatch.split("#[cfg(test)]").next().unwrap();
+        assert!(!dispatch_code.contains("run_turn"));
+    }
+
+    #[tokio::test]
+    async fn same_body_after_replied_does_not_dispatch_again() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        let mut spent = 0.0;
+        let first = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(first, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        let rec = &fx.loaded().threads[THREAD];
+        assert_eq!(rec.state, ThreadState::Replied);
+        assert_eq!(fx.origin_sha(), sha(fx.work.path()));
+        assert!(fx.gh_log().contains("addPullRequestReviewThreadReply"));
+
+        let second = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert!(matches!(second, StepOutcome::Quiet { .. }), "{second:?}");
+        assert_eq!(fake.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn red_check_parks_without_push_or_reply() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("false"), fx.work.path()).unwrap();
+        let input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+    }
+
+    #[tokio::test]
+    async fn sensors_red_check_parks_without_push() {
+        let fx = Fixture::new();
+        let sensors = fx.work.path().join(".koi").join("sensors");
+        fs::create_dir_all(&sensors).unwrap();
+        let script = sensors.join("10-fail.sh");
+        fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+        chmod_exec(&script);
+        git(fx.work.path(), &["add", "-A"]);
+        git(fx.work.path(), &["commit", "-m", "sensors"]);
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(None, fx.work.path()).unwrap();
+        assert!(check.is_some());
+        let input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        let mut spent = 0.0;
+        step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+    }
+
+    #[tokio::test]
+    async fn parked_only_stays_quiet_and_does_not_exit() {
+        let fx = Fixture::new();
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", PR);
+        watch.threads.insert(
+            THREAD.into(),
+            ThreadRecord {
+                state: ThreadState::Parked,
+                seen_comment_id: "PRRC_kw2".into(),
+                seen_updated_at: "2026-08-01T00:00:00Z".into(),
+                baseline_oid: None,
+                attempt: 1,
+                produced_commit: None,
+                reply_id: None,
+            },
+        );
+        persist::save(&fx.watch_path, &watch).unwrap();
+
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        fake.set_commit(false);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+        let a = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        let b = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(a, StepOutcome::Quiet { parked: 1 });
+        assert_eq!(b, StepOutcome::Quiet { parked: 1 });
+        assert_eq!(fake.calls(), 0);
+        let threads = fetch_review_threads(&gh, &fx.remote, PR).unwrap();
+        let classified = classify(&threads, &fx.loaded());
+        assert!(is_quiet(&classified));
+        assert!(parked_count(&classified) > 0);
+    }
+
+    #[tokio::test]
+    async fn bot_skip_persists_parked_without_a_turn() {
+        let fx = Fixture::new();
+        fx.set_threads(
+            r#"{
+          "data": {
+            "repository": {
+              "pullRequest": {
+                "reviewThreads": {
+                  "nodes": [{
+                    "id": "PRRT_bot",
+                    "isResolved": false,
+                    "path": "x.rs",
+                    "line": 1,
+                    "comments": {
+                      "nodes": [{
+                        "id": "PRRC_bot",
+                        "updatedAt": "2026-08-01T00:00:00Z",
+                        "body": "from a bot",
+                        "author": {
+                          "__typename": "Bot",
+                          "login": "dependabot[bot]"
+                        }
+                      }]
+                    }
+                  }]
+                }
+              }
+            }
+          }
+        }"#,
+        );
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 0);
+        let rec = &fx.loaded().threads["PRRT_bot"];
+        assert_eq!(rec.state, ThreadState::Parked);
+        assert_eq!(rec.attempt, 0);
+    }
+
+    #[tokio::test]
+    async fn max_attempts_parks_second_unseen_without_another_turn() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        fake.set_reply("no fence");
+        fake.set_commit(false);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, Some(1));
+        let mut spent = 0.0;
+        step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(fake.calls(), 1);
+        assert_eq!(fx.loaded().threads[THREAD].attempt, 1);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+
+        fx.set_threads(&fixture_json("graphql_new_comment.json"));
+        let second = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(second, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        let rec = &fx.loaded().threads[THREAD];
+        assert_eq!(rec.state, ThreadState::Parked);
+        assert_eq!(rec.attempt, 1);
+        assert_eq!(rec.seen_comment_id, "PRRC_kw3");
+    }
+
+    #[tokio::test]
+    async fn max_cost_halts_watch_before_the_next_turn() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, Some(0.0), None);
+        let mut spent = 0.0;
+        let err = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap_err();
+        let h = assert_halted(err);
+        assert!(h.reason.contains("cost ceiling"), "{}", h.reason);
+        assert_eq!(fake.calls(), 0);
+        assert!(!fx.watch_path.exists() || !fx.loaded().threads.contains_key(THREAD));
+    }
+
+    #[tokio::test]
+    async fn empty_reply_parks_without_publish() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        fake.set_reply("no fence");
+        fake.set_commit(true);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+        step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+    }
+}

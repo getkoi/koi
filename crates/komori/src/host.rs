@@ -105,7 +105,7 @@ fn push_command_args(branch: &str) -> Vec<String> {
 }
 
 /// `gh api` argv. `--hostname` is an `api` flag, not a root `gh` flag.
-fn gh_api_args(host: &str) -> Vec<String> {
+pub(crate) fn gh_api_args(host: &str) -> Vec<String> {
     let mut args = vec!["api".to_string()];
     if host != "github.com" {
         args.push("--hostname".to_string());
@@ -173,7 +173,7 @@ fn ff_push(work: &Path, branch: &str) -> Result<()> {
     Ok(())
 }
 
-fn gh_graphql(gh: &Gh, host: &str, query: &str, variables: Value) -> Result<Value> {
+pub(crate) fn gh_graphql(gh: &Gh, host: &str, query: &str, variables: Value) -> Result<Value> {
     let payload = serde_json::to_string(&json!({
         "query": query,
         "variables": variables,
