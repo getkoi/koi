@@ -14,3 +14,13 @@ node_modules/
 
 # Rust
 /target
+
+# Local koi project home (run state, sensors, sandbox)
+.koi/
+
+# --- junji: coding-agent & tool droppings ---
+# Managed by the koi CLI (`koi setup`; `init` ensures it too). These dirty the
+# tree but are never part of a phase's deliverable; leaving them tripped junji's
+# post-phase clean-tree check. Edit freely.
+.cursor/
+.DS_Store
