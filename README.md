@@ -19,7 +19,8 @@ disk**: a passing **gate** plus a real commit, never trusted from the agent's se
 | **yokai skill** | Helper skill — wire `.koi/sensors/` and related project-home setup; not a second method |
 | **koi** (CLI) | Setup — `koi setup` scaffolds the durable project home (`.koi/`: sensors, sandbox); `koi init` writes run prefs under `.koi/run/`; `koi doctor` preflights |
 | **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent (Plan → Build → Seal, optional recovery); verifies the on-disk **contract** after each |
-| **tori** | Shared ACP connector port used by yokai |
+| **komori** | Review-thread supervisor — watches one PR's unresolved inline threads and drives one fresh **tori** turn per unseen thread; host verifies, pushes, and replies |
+| **tori** | Shared ACP connector port used by yokai and komori |
 
 Human docs live in the [reading room](https://koi.deno.dev/docs/start-here) (MDX under
 `site/src/content/docs/`). Driver mechanics, sandbox, and config detail are there, not
@@ -117,6 +118,6 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
-`./install.sh` release-builds `koi` and `yokai` into `~/.cargo/bin`.
+`./install.sh` release-builds `koi`, `yokai`, and `komori` into `~/.cargo/bin`.
 
 Site (Astro, Deno Deploy): `cd site && deno task dev` / `deno task build`.
