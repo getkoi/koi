@@ -1,0 +1,34 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "nodes": [
+            {
+              "id": "PRRT_unseen_kw",
+              "isResolved": false,
+              "path": "src/lib.rs",
+              "line": 10,
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_kw1",
+                    "updatedAt": "2026-08-02T00:00:00Z",
+                    "body": "first node",
+                    "author": { "login": "alice" }
+                  },
+                  {
+                    "id": "PRRC_kw2",
+                    "updatedAt": "2026-08-01T12:00:00Z",
+                    "body": "same id, new updatedAt",
+                    "author": { "login": "bob" }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

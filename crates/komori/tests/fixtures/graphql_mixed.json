@@ -1,0 +1,77 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "nodes": [
+            {
+              "id": "PRRT_unseen_kw",
+              "isResolved": false,
+              "isOutdated": true,
+              "path": "src/lib.rs",
+              "line": 10,
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_kw1",
+                    "updatedAt": "2026-08-02T00:00:00Z",
+                    "body": "first node; later timestamp is not the version",
+                    "author": { "login": "alice" }
+                  },
+                  {
+                    "id": "PRRC_kw2",
+                    "updatedAt": "2026-08-01T00:00:00Z",
+                    "body": "last node is the latest comment",
+                    "author": { "login": "bob" }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_resolved_kw",
+              "isResolved": true,
+              "path": "src/main.rs",
+              "line": 1,
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_resolved",
+                    "updatedAt": "2026-08-01T00:00:00Z",
+                    "body": "this thread is resolved on GitHub",
+                    "author": { "login": "carol" }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_empty_kw",
+              "isResolved": false,
+              "path": "src/empty.rs",
+              "line": 3,
+              "comments": {
+                "nodes": []
+              }
+            }
+          ]
+        },
+        "comments": {
+          "nodes": [
+            {
+              "id": "IC_conversation",
+              "body": "conversation-tab issue comment; not a review thread",
+              "author": { "login": "dave" }
+            }
+          ]
+        },
+        "issueComments": {
+          "nodes": [
+            {
+              "id": "IC_issue",
+              "body": "also ignore"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
