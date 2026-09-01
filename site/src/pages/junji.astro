@@ -15,13 +15,13 @@ import Footer from "../components/Footer.astro";
 
 <Shell
   surface="junji"
-  title="junji — how the memory is written"
-  description="junji fills .koi/ with the plan and the phases. The next window reads the folder; it does not need a chat summary. Only next writes product code."
+  title="junji — ten cards, one durable table"
+  description="Play junji's ten verb cards in sequence. Context windows are temporary hands; the tableau in .koi/run/ keeps the project position on disk."
   ogImage="/yoru-sentinel.png"
 >
   <Hero />
-  <OneIdea />
   <Pipeline />
+  <OneIdea />
   <Sensors />
   <MentalModel />
   <InsideNext />
@@ -32,9 +32,18 @@ import Footer from "../components/Footer.astro";
 
 <script>
   import { initOneIdeaLoop } from "../scripts/one-idea-loop";
+  import { initVerbDeck } from "../scripts/verb-deck";
 
   document.addEventListener("koi:page-ready", () => {
-    const stop = initOneIdeaLoop();
-    document.addEventListener("koi:before-swap", stop, { once: true });
+    const stopLoop = initOneIdeaLoop();
+    const stopDeck = initVerbDeck();
+    document.addEventListener(
+      "koi:before-swap",
+      () => {
+        stopLoop();
+        stopDeck();
+      },
+      { once: true },
+    );
   });
 </script>

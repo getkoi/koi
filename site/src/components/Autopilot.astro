@@ -3,12 +3,12 @@
 
 <section id="autopilot" aria-labelledby="auto-h">
   <div class="wrap reveal">
-    <p class="kicker">when you leave the seat</p>
-    <h2 class="sec-h" id="auto-h">Hand the folder to yokai.</h2>
+    <p class="kicker">when you leave the table</p>
+    <h2 class="sec-h" id="auto-h">Let yokai take the repetitive turns.</h2>
     <p class="sec-p">
-      Sitting through <code>next</code>, phase after phase, is yokai's job. The memory
-      is already on disk, so a thin driver can run the rest. yokai calls the same
-      shape <code>next</code> uses, then checks git and the sensors. Bare
+      The tableau is already on disk, so yokai can supervise <code>next</code> phase
+      after phase without inventing its own method. Each fresh window plays the same
+      turn, then yokai checks git and the sensors. Bare
       <code>yokai</code> pre-authorizes
       <span class="lock">[gated]</span> phases; <code>yokai --guarded</code> halts
       before one. How it runs:
@@ -19,7 +19,7 @@
       <div class="flow panel" data-slot="panel" aria-label="the driver loop">
         <div class="ln"><span class="tok accent">spawn</span> fresh: <code>claude -p "do the next task"</code></div>
         <div class="pipe" aria-hidden="true">│</div>
-        <div class="ln">run <span class="tok accent">one</span> phase &nbsp;<code>(next)</code></div>
+        <div class="ln">play <span class="tok accent">one</span> full turn &nbsp;<code>(next)</code></div>
         <div class="pipe" aria-hidden="true">│</div>
         <div class="ln">verify <strong>on disk</strong>:</div>
         <div class="checks">
@@ -29,7 +29,7 @@
         </div>
         <div class="pipe branch" aria-hidden="true">│ &nbsp;┌── contract fails / guarded phase ─►</div>
         <div class="ln">
-          more phases? ─yes─► loop
+          more cards in the sequence row? ─yes─► loop
           <span class="tok amber halt">└─► halt for a human</span>
         </div>
         <div class="pipe" aria-hidden="true">│ no</div>
@@ -38,15 +38,17 @@
 
       <aside class="say">
         <p>
-          The decision that matters is the <strong>verification bar</strong>, locked in
-          <code>plan</code>. Wire the project's real sensors (fmt, lint, typecheck, tests)
-          and keep them stable. That is what an unattended run actually checks.
+          The decision that matters is the <strong>verification bar</strong>—the house
+          rules locked by <code>plan</code>. Wire the project's real sensors (fmt,
+          lint, typecheck, tests) and keep them stable. That is what an unattended run
+          actually checks.
         </p>
         <p class="sentinel dither-surface dither-alert">
           <span class="eye" aria-hidden="true"></span>
           <span class="tx">
-            The gate is every <code>.koi/sensors/*.sh</code>, fail-fast. yokai names the
-            red one. It does not take the agent's word for done.
+            The Sentinel still guards the same gate: every
+            <code>.koi/sensors/*.sh</code>, fail-fast. yokai names the red one. It does
+            not take the agent's word for done.
           </span>
         </p>
         <a data-slot="button" data-surface="notch" data-variant="default" data-size="md" class="font-mono" href="/yokai">See the driver contract →</a>

@@ -1,404 +1,899 @@
 ---
-const VERBS = [
-  {
-    id: "begin",
-    glyph: "+",
-    verb: "/junji begin",
-    label: "Survey before deciding.",
-    body: "Scaffold the working folder and record observable repository facts. No product or architecture decision is made here.",
-    reads: "the repository",
-    writes: "METHOD · CONTEXT skeleton · BACKLOG · phases/",
-    then: "/junji plan",
-    tree: ["CONTEXT.md  ░ skeleton", "METHOD.md  ✓", "BACKLOG.md  ∅", "phases/  ∅"],
-  },
-  {
-    id: "plan",
-    glyph: "✦",
-    verb: "/junji plan",
-    label: "Make the expensive decisions in cheap text.",
-    body: "Turn a source document into PLAN.md (reading research notes when present), lock the verification bar in CONTEXT.md, and scaffold the sensors if the project has none.",
-    reads: "source document + researches/ + repository",
-    writes: "PLAN.md · CONTEXT.md · .koi/sensors/",
-    then: "/junji refine",
-    tree: ["PLAN.md  ✎ written", "CONTEXT.md  ✎ contract", "../sensors/  ✓ executable", "grill  ✦ on demand"],
-  },
-  {
-    id: "refine",
-    glyph: "≡",
-    verb: "/junji refine",
-    label: "Cut the plan into verifiable phases.",
-    body: "Decompose PLAN.md into an ordered phase list. This is still markdown-only, so phase boundaries remain cheap to resize or reorder.",
-    reads: "PLAN.md + CONTEXT.md",
-    writes: "ordered phases in BACKLOG.md",
-    then: "/junji next",
-    tree: ["PLAN.md  ✓ source", "BACKLOG.md  ✎ phase list", "phases/  ∅", "code  — untouched"],
-  },
-  {
-    id: "next",
-    glyph: "↻",
-    verb: "/junji next",
-    label: "One phase, all the way through.",
-    body: "Phase-research the named sources, write the phase plan, implement, run the gate, mark the phase complete, compact the backlog, and create one real commit. Then stop.",
-    reads: "CONTEXT.md + BACKLOG.md",
-    writes: "phase plan · code · [done] marker · one commit",
-    then: "/junji next or consolidate",
-    tree: ["BACKLOG.md  1 of n ✓", "phases/phase-01.md  ✓", "code  ✎ verified", "git HEAD  +1 commit"],
-  },
-  {
-    id: "consolidate",
-    glyph: "◆",
-    verb: "/junji consolidate",
-    label: "Leave the repository with the artifact it earned.",
-    body: "Distill the working history into one repo-native deliverable, then remove only the volatile .koi/run/ scaffolding. The project sensors and sandbox survive.",
-    reads: "the completed working folder",
-    writes: "repo-native spec · removes .koi/run/",
-    then: "done",
-    tree: [".koi/run/  — removed", ".koi/sensors/  ✓ survives", ".koi/sandbox.yml  ✓ survives", "delivered spec  ✓"],
-  },
-] as const;
+import VerbCardArt from "./junji/VerbCardArt.astro";
+import { JUNJI_CARDS, JUNJI_FAMILIES, type JunjiRelationKind } from "../data/junji-cards";
+
+const relationLabels: Record<JunjiRelationKind, string> = {
+  activates: "auto-play",
+  embeds: "plays within",
+  reads: "reads result",
+};
 ---
 
-<section id="verbs" class="verb-story" aria-labelledby="verbs-h">
+<section id="verbs" class="deck-story" aria-labelledby="verbs-h" data-verb-deck>
   <div class="wrap">
-    <div class="reveal verb-story__intro">
-      <p class="kicker">how the folder fills</p>
-      <h2 class="sec-h" id="verbs-h">Eight verbs. Markdown until next.</h2>
+    <div class="reveal deck-story__intro">
+      <p class="kicker">the ten-card method</p>
+      <h2 class="sec-h" id="verbs-h">The table is ordered. The hand is disposable.</h2>
       <p class="sec-p">
-        The expensive decisions stay in markdown. Only <strong>next</strong> touches the
-        repo. The sequence is begin, research, design, plan, grill, refine, next,
-        consolidate. Research, design, and grill run on demand; they do not move the
-        next-action pointer. Verb by verb:
-        <a href="/docs/junji/guide">the written guide</a>.
+        Each verb is a card with a precise play condition and an effect on disk.
+        Select a chained card and the rest of the table recedes while its path is
+        traced. Card chains distinguish what junji
+        <strong>activates</strong>, what a verb <strong>embeds</strong>, and what merely
+        <strong>reads an earlier result</strong>.
       </p>
+      <div class="chain-key mono" aria-label="Card relationship legend">
+        <span data-kind="activates">auto-play</span>
+        <span data-kind="embeds">plays within</span>
+        <span data-kind="reads">reads result</span>
+      </div>
     </div>
 
-    <div class="verb-story__layout">
-      <div class="verb-story__visual pixel-frame" aria-hidden="true">
-        <div class="verb-track">
+    <div class="deck-layout">
+      <div class="deck-board panel pixel-frame dither-surface" data-slot="panel">
+        <div class="deck-families" aria-label="junji verb cards">
           {
-            VERBS.map((item, index) => (
-              <span class="verb-track__node pixel-node">
-                <b class="pixel">{item.glyph}</b>
-                <small class="mono">{index + 1}</small>
-              </span>
-            ))
+            JUNJI_FAMILIES.map((family) => {
+              const cards = JUNJI_CARDS.filter((card) => card.family === family.id);
+              return (
+                <section class="card-family" aria-labelledby={`family-${family.id}`}>
+                  <header class="card-family__head">
+                    <h3 id={`family-${family.id}`} class="pixel">{family.label}</h3>
+                    <p>{family.description}</p>
+                  </header>
+                  <div class="card-family__row">
+                    {cards.map((card) => (
+                      <button
+                        class="verb-card"
+                        type="button"
+                        data-verb-card={card.id}
+                        data-family={card.family}
+                        data-relations={card.relations.map((relation) => `${relation.target}:${relation.kind}`).join(",")}
+                        data-selected={card.id === "begin" ? "true" : "false"}
+                        aria-pressed={card.id === "begin" ? "true" : "false"}
+                        aria-controls={`verb-detail-${card.id}`}
+                        tabindex={card.id === "begin" ? "0" : "-1"}
+                      >
+                        <span class="verb-card__meta mono">
+                          <span>{String(card.number).padStart(2, "0")}</span>
+                          <span>{family.label}</span>
+                        </span>
+                        <span class="verb-card__art">
+                          <VerbCardArt id={card.id} />
+                          <span class="verb-card__myth mono">{card.mythName}</span>
+                        </span>
+                        <span class="verb-card__command mono">{card.command}</span>
+                        <span class="verb-card__title">{card.title}</span>
+                        <span class="verb-card__timing mono">{card.timing}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              );
+            })
           }
         </div>
-        <div class="story-scenes">
-          {
-            VERBS.map((item, index) => (
-              <div
-                class="story-scene"
-                data-story-scene
-                data-active={index === 0 ? "true" : "false"}
-              >
-                <div class="story-scene__head">
-                  <strong class="pixel">{item.verb}</strong>
-                  <span class="badge" data-slot="badge" data-status={item.id === "next" ? "jade" : "accent"}>
-                    {item.id === "next" ? "writes code" : item.id}
-                  </span>
-                </div>
-                <dl>
-                  <dt>reads</dt><dd>{item.reads}</dd>
-                  <dt>writes</dt><dd>{item.writes}</dd>
-                  <dt>then</dt><dd>{item.then}</dd>
-                </dl>
-                <div class="story-tree mono">
-                  <p><b>.koi/</b> state</p>
-                  {item.tree.map((line) => <span>{line}</span>)}
-                </div>
-              </div>
-            ))
-          }
-        </div>
+        <svg
+          class="relation-map"
+          data-relation-map
+          aria-hidden="true"
+          focusable="false"
+          preserveAspectRatio="none"
+        >
+          <g data-relation-lines></g>
+        </svg>
       </div>
 
-      <ol class="verb-story__steps">
+      <div class="rulebook" aria-live="polite" aria-atomic="true">
         {
-          VERBS.map((item, index) => (
-            <li
-              class="verb-story__step reveal"
-              data-story-step
-              data-active={index === 0 ? "true" : "false"}
+          JUNJI_CARDS.map((card) => (
+            <article
+              class="rule-card panel pixel-frame dither-surface dither-card"
+              data-slot="panel"
+              data-verb-detail={card.id}
+              id={`verb-detail-${card.id}`}
+              hidden={card.id !== "begin"}
+              tabindex="-1"
             >
-              <span class="verb-story__count mono">{String(index + 1).padStart(2, "0")}</span>
-              <p class="verb-story__command pixel">{item.verb}</p>
-              <h3>{item.label}</h3>
-              <p>{item.body}</p>
-              {item.id === "begin" && (
-                <aside class="grill-note pixel-frame dither-surface dither-alert">
-                  <b class="mono">/junji research</b>
-                  <span>Optional primary-source notes under researches/—before plan, or any time.</span>
-                </aside>
-              )}
-              {item.id === "plan" && (
-                <aside class="grill-note pixel-frame dither-surface dither-alert">
-                  <b class="mono">/junji grill</b>
-                  <span>Frontier-round stress-test here—or later—without moving the pointer.</span>
-                </aside>
-              )}
-            </li>
+              <header class="rule-card__head">
+                <div>
+                  <p class="rule-card__family mono">
+                    {String(card.number).padStart(2, "0")} · {JUNJI_FAMILIES.find((family) => family.id === card.family)?.label}
+                  </p>
+                  <h3 class="pixel">{card.command}</h3>
+                  <p class="rule-card__title">{card.title}</p>
+                </div>
+                <span class="rule-card__status mono" data-writes-code={String(card.writesCode)}>
+                  {card.writesCode ? "writes product code" : card.timing}
+                </span>
+              </header>
+
+              <div class="rule-card__scene">
+                <VerbCardArt id={card.id} />
+                <p class="rule-card__myth mono">{card.mythName}</p>
+                <span class="visually-hidden">{card.artLabel}</span>
+              </div>
+
+              <p class="rule-card__purpose">{card.purpose}</p>
+
+              <dl class="rule-card__effects">
+                <div>
+                  <dt class="mono">play when</dt>
+                  <dd>{card.playCondition}</dd>
+                </div>
+                <div>
+                  <dt class="mono">effect on disk</dt>
+                  <dd>{card.diskEffect}</dd>
+                </div>
+                <div>
+                  <dt class="mono">turn marker</dt>
+                  <dd>{card.pointerEffect}</dd>
+                </div>
+              </dl>
+
+              <div class="rule-card__chains">
+                <p class="mono">card chains</p>
+                {card.relations.length ? (
+                  <ul>
+                    {card.relations.map((relation) => {
+                      const target = JUNJI_CARDS.find((candidate) => candidate.id === relation.target);
+                      return (
+                        <li data-kind={relation.kind}>
+                          <span class="chain-kind mono">{relationLabels[relation.kind]}</span>
+                          <span aria-hidden="true">→</span>
+                          <button type="button" class="chain-target mono" data-deck-link={relation.target}>
+                            {target?.command}
+                          </button>
+                          <span>{relation.label}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p class="rule-card__solo">
+                    This card has no automatic card calls. Its effect is complete on its own.
+                  </p>
+                )}
+              </div>
+            </article>
           ))
         }
-      </ol>
+      </div>
     </div>
+
+    <noscript>
+      <div class="deck-fallback">
+        {JUNJI_CARDS.map((card) => (
+          <article>
+            <h3>{card.command} — {card.title}</h3>
+            <p>{card.purpose}</p>
+            <p><strong>Effect:</strong> {card.diskEffect}</p>
+          </article>
+        ))}
+      </div>
+    </noscript>
+
+    <p class="deck-story__guide reveal">
+      The cards are the map, not a replacement for the rules.
+      <a href="/docs/junji/guide">Read the complete junji guide →</a>
+    </p>
   </div>
 </section>
 
 <style>
-  .verb-story {
+  .deck-story {
     padding-bottom: clamp(80px, 12vw, 150px);
   }
 
-  .verb-story__intro {
-    max-width: 760px;
+  .deck-story__intro {
+    max-width: 800px;
   }
 
-  .verb-story__layout {
+  .deck-story__intro strong {
+    color: var(--bone);
+    font-weight: 550;
+  }
+
+  .chain-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
+    font-size: 0.72rem;
+  }
+
+  .chain-key span,
+  .chain-kind {
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    background: var(--charcoal);
+    color: var(--fog);
+  }
+
+  .chain-key [data-kind="activates"],
+  [data-kind="activates"] > .chain-kind {
+    color: var(--accent);
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+
+  .chain-key [data-kind="embeds"],
+  [data-kind="embeds"] > .chain-kind {
+    color: var(--amber);
+    border-color: color-mix(in srgb, var(--amber) 38%, transparent);
+    background: var(--amber-soft);
+  }
+
+  .chain-key [data-kind="reads"],
+  [data-kind="reads"] > .chain-kind {
+    color: var(--file);
+    border-color: color-mix(in srgb, var(--file) 38%, transparent);
+    background: color-mix(in srgb, var(--file) 10%, transparent);
+  }
+
+  .deck-layout {
     display: grid;
-    grid-template-columns: minmax(340px, 0.92fr) minmax(320px, 0.78fr);
-    gap: clamp(28px, 5vw, 72px);
+    grid-template-columns: minmax(0, 1.16fr) minmax(340px, 0.84fr);
+    gap: clamp(18px, 3vw, 32px);
     align-items: start;
-    timeline-scope:
-      --verb-begin,
-      --verb-plan,
-      --verb-refine,
-      --verb-next,
-      --verb-consolidate;
+    margin-top: clamp(30px, 5vw, 52px);
   }
 
-  .verb-story__visual {
-    position: sticky;
-    top: 24px;
-    min-height: min(620px, calc(100dvh - 68px));
-    padding: clamp(18px, 3vw, 30px);
+  .deck-board {
+    position: relative;
+    isolation: isolate;
+    padding: clamp(14px, 2vw, 22px);
     overflow: hidden;
     background:
       linear-gradient(90deg, transparent 49.8%, var(--line) 50%, transparent 50.2%),
       var(--obsidian);
   }
 
-  .verb-track {
+  .deck-families {
     position: relative;
     z-index: 2;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 8px;
-    margin-bottom: 22px;
+    gap: 20px;
   }
 
-  .verb-track::before {
-    content: "";
+  .relation-map {
     position: absolute;
-    inset: 50% 8% auto;
-    border-top: 1px dashed var(--steel);
-    z-index: -1;
+    z-index: 4;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
   }
 
-  .verb-track__node {
-    justify-self: center;
-    width: 42px;
-    height: 42px;
-    display: grid;
-    place-items: center;
-    color: var(--fog);
+  :global(.relation-path-halo),
+  :global(.relation-path) {
+    fill: none;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+    vector-effect: non-scaling-stroke;
   }
 
-  .verb-track__node small {
-    position: absolute;
-    translate: 0 31px;
-    font-size: 0.6rem;
-    color: var(--fog);
+  :global(.relation-path-halo) {
+    stroke: var(--obsidian);
+    stroke-width: 7;
   }
 
-  .story-scenes {
-    display: grid;
-    min-height: 475px;
+  :global(.relation-path) {
+    stroke-width: 3;
+    stroke-dasharray: 7 5;
+    animation: relation-march 1.2s steps(6, end) infinite;
   }
 
-  .story-scene {
-    grid-area: 1 / 1;
-    align-self: stretch;
-    display: grid;
-    align-content: start;
-    padding-top: clamp(18px, 4vw, 46px);
-    opacity: 0;
-    visibility: hidden;
-    transform: translate3d(10px, 0, 0);
-    transition:
-      opacity 0.16s ease,
-      transform 0.28s var(--ease-out-quint),
-      visibility 0s linear 0.28s;
+  :global(.relation-path[data-kind="activates"]) {
+    stroke: var(--accent-core);
   }
 
-  .story-scene[data-active="true"] {
-    opacity: 1;
-    visibility: visible;
-    transform: none;
-    transition:
-      opacity 0.24s ease,
-      transform 0.34s var(--ease-out-quint),
-      visibility 0s;
+  :global(.relation-node[data-kind="activates"]) {
+    fill: var(--accent-core);
   }
 
-  .story-scene__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding-bottom: 18px;
-    border-bottom: 1px solid var(--line-2);
+  :global(.relation-path[data-kind="embeds"]) {
+    stroke: var(--amber);
   }
 
-  .story-scene__head strong {
-    color: var(--accent);
-    font-size: clamp(1rem, 2vw, 1.35rem);
+  :global(.relation-node[data-kind="embeds"]) {
+    fill: var(--amber);
   }
 
-  .story-scene dl {
-    display: grid;
-    grid-template-columns: 62px 1fr;
-    gap: 10px 14px;
-    margin: 22px 0;
+  :global(.relation-path[data-kind="reads"]) {
+    stroke: var(--file);
   }
 
-  .story-scene dt,
-  .story-scene dd {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
+  :global(.relation-node[data-kind="reads"]) {
+    fill: var(--file);
   }
 
-  .story-scene dt {
-    color: var(--fog);
+  @keyframes relation-march {
+    to { stroke-dashoffset: -24; }
   }
 
-  .story-scene dd {
-    color: var(--bone);
+  .card-family {
+    position: relative;
+    min-width: 0;
   }
 
-  .story-tree {
-    display: grid;
-    gap: 9px;
-    margin-top: auto;
-    padding: 18px;
-    border: 1px solid var(--line);
-    background: color-mix(in srgb, var(--charcoal) 62%, transparent);
-    font-size: 0.76rem;
-  }
-
-  .story-tree p {
-    margin: 0 0 5px;
-    color: var(--fog);
-  }
-
-  .story-tree b {
-    color: var(--accent);
-    font-weight: 500;
-  }
-
-  .story-tree span {
-    color: var(--bone);
-  }
-
-  .verb-story__steps {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .verb-story__step {
-    min-height: min(82dvh, 760px);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
+  .card-family + .card-family {
+    padding-top: 18px;
     border-top: 1px solid var(--line);
   }
 
-  .verb-story__step:first-child {
-    border-top: 0;
+  .card-family__head {
+    display: grid;
+    grid-template-columns: minmax(84px, 0.28fr) 1fr;
+    gap: 12px;
+    align-items: baseline;
+    margin-bottom: 10px;
   }
 
-  .verb-story__count {
-    color: var(--fog);
-    font-size: 0.75rem;
+  .card-family__head h3,
+  .card-family__head p {
+    margin: 0;
   }
 
-  .verb-story__command {
+  .card-family__head h3 {
     color: var(--accent);
-    margin: 10px 0 8px;
-    font-size: 0.9rem;
+    font-size: 0.92rem;
+    font-weight: 400;
   }
 
-  .verb-story__step h3 {
-    margin: 0 0 14px;
-    font-size: clamp(1.35rem, 2.5vw, 1.9rem);
+  .card-family__head p {
+    color: var(--fog);
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  .card-family__row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .verb-card {
+    --card-ink: var(--accent);
+    --card-cut: 8px;
+    position: relative;
+    z-index: 2;
+    min-width: 0;
+    min-height: 44px;
+    padding: 11px;
+    overflow: hidden;
+    text-align: left;
+    color: var(--bone);
+    background:
+      linear-gradient(var(--card-ink) 0 0) 10px 7px / 18px 3px no-repeat,
+      linear-gradient(var(--card-ink) 0 0) calc(100% - 10px) calc(100% - 7px) / 18px 3px no-repeat,
+      repeating-linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--charcoal) 92%, var(--card-ink)) 0 4px,
+        var(--charcoal) 4px 8px
+      );
+    border: 2px solid color-mix(in srgb, var(--card-ink) 58%, var(--steel));
+    border-bottom-width: 4px;
+    border-radius: 0;
+    cursor: pointer;
+    clip-path: polygon(
+      var(--card-cut) 0,
+      calc(100% - var(--card-cut)) 0,
+      100% var(--card-cut),
+      100% calc(100% - var(--card-cut)),
+      calc(100% - var(--card-cut)) 100%,
+      var(--card-cut) 100%,
+      0 calc(100% - var(--card-cut)),
+      0 var(--card-cut)
+    );
+    box-shadow:
+      inset 0 0 0 2px var(--obsidian),
+      inset 0 -6px 0 color-mix(in srgb, var(--card-ink) 18%, transparent);
+    transform-origin: 50% 80%;
+    transition:
+      border-color 150ms ease,
+      background 150ms ease,
+      box-shadow 150ms ease,
+      opacity 180ms ease,
+      scale 180ms var(--ease-out-quint),
+      translate 150ms ease,
+      rotate 180ms ease;
+  }
+
+  .verb-card[data-family="orient"] { --card-ink: var(--file); }
+  .verb-card[data-family="define"] { --card-ink: var(--accent); }
+  .verb-card[data-family="arrange"] { --card-ink: var(--plan); }
+  .verb-card[data-family="execute"] { --card-ink: var(--jade); }
+  .verb-card[data-family="resolve"] { --card-ink: var(--blood); }
+
+  .verb-card::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 5px;
+    pointer-events: none;
+    border: 1px solid color-mix(in srgb, var(--card-ink) 38%, transparent);
+    clip-path: polygon(
+      5px 0,
+      calc(100% - 5px) 0,
+      100% 5px,
+      100% calc(100% - 5px),
+      calc(100% - 5px) 100%,
+      5px 100%,
+      0 calc(100% - 5px),
+      0 5px
+    );
+  }
+
+  .verb-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.22;
+    background-image: radial-gradient(circle, var(--steel) 0 1px, transparent 1px);
+    background-size: 4px 4px;
+    mask-image: linear-gradient(to bottom, transparent 30%, black);
+  }
+
+  .verb-card:hover {
+    z-index: 5;
+    border-color: var(--card-ink);
+    translate: 0 -4px;
+    rotate: -0.6deg;
+    box-shadow:
+      inset 0 0 0 2px var(--obsidian),
+      inset 0 -6px 0 color-mix(in srgb, var(--card-ink) 24%, transparent),
+      4px 5px 0 color-mix(in srgb, var(--card-ink) 28%, var(--void));
+  }
+
+  .verb-card:focus-visible {
+    outline: 2px solid var(--accent-core);
+    outline-offset: 3px;
+  }
+
+  .verb-card[data-selected="true"] {
+    z-index: 6;
+    border-color: var(--card-ink);
+    background: var(--select);
+    scale: 1.025;
+    translate: 0 -2px;
+    box-shadow:
+      inset 0 0 0 2px var(--obsidian),
+      inset 0 -7px 0 color-mix(in srgb, var(--card-ink) 26%, transparent),
+      4px 5px 0 color-mix(in srgb, var(--card-ink) 42%, var(--void)),
+      var(--glow-accent);
+  }
+
+  .verb-card[data-related-kind] {
+    z-index: 5;
+    border-style: dashed;
+    opacity: 1;
+    animation: related-card-pulse 1.8s steps(2, end) infinite;
+  }
+
+  .verb-card[data-related-kind="activates"] {
+    border-color: var(--accent);
+  }
+
+  .verb-card[data-related-kind="embeds"] {
+    border-color: var(--amber);
+  }
+
+  .verb-card[data-related-kind="reads"] {
+    border-color: var(--file);
+  }
+
+  .verb-card[data-dimmed="true"] {
+    z-index: 1;
+    opacity: 0.24;
+    scale: 0.96;
+  }
+
+  .verb-card[data-dimmed="true"]:hover {
+    opacity: 0.58;
+  }
+
+  @keyframes related-card-pulse {
+    50% { translate: 0 -2px; }
+  }
+
+  .verb-card__meta,
+  .verb-card__command,
+  .verb-card__title,
+  .verb-card__timing,
+  .verb-card__art {
+    position: relative;
+    z-index: 1;
+    display: block;
+  }
+
+  .verb-card__meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    color: var(--card-ink);
+    font-size: 0.58rem;
+    text-transform: uppercase;
+  }
+
+  .verb-card__art {
+    margin: 9px 3px 11px 0;
+    border: 2px solid color-mix(in srgb, var(--card-ink) 58%, var(--steel));
+    background: var(--obsidian);
+    box-shadow: 3px 3px 0 color-mix(in srgb, var(--card-ink) 34%, var(--void));
+  }
+
+  .verb-card__myth {
+    position: absolute;
+    z-index: 2;
+    right: 3px;
+    bottom: 3px;
+    max-width: calc(100% - 6px);
+    padding: 2px 4px;
+    overflow: hidden;
+    color: var(--bone);
+    background: color-mix(in srgb, var(--void) 88%, transparent);
+    font-size: 0.48rem;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .verb-card__command {
+    color: var(--card-ink);
+    font-size: clamp(0.62rem, 1vw, 0.74rem);
+    white-space: nowrap;
+  }
+
+  .verb-card__title {
+    margin-top: 3px;
+    font-family: var(--font-display);
+    font-size: clamp(0.82rem, 1.25vw, 1rem);
     line-height: 1.2;
   }
 
-  .verb-story__step > p:last-of-type {
-    margin: 0;
+  .verb-card__timing {
+    width: fit-content;
+    margin-top: 9px;
+    padding: 3px 5px;
     color: var(--fog);
-    max-width: 46ch;
+    border: 1px solid var(--line);
+    background: var(--obsidian);
+    font-size: 0.58rem;
+    line-height: 1.35;
   }
 
-  .grill-note {
+  .rulebook {
+    position: sticky;
+    top: 16px;
+    max-height: var(--rulebook-room, calc(100dvh - 220px));
+    margin: 0 8px 16px;
+    padding: 2px 5px 8px 2px;
+    overflow: hidden auto;
+    scrollbar-color: var(--steel) transparent;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+  }
+
+  .rule-card {
+    margin: 0 4px 8px 0;
+    padding: clamp(18px, 2.8vw, 28px);
+    border: 2px solid var(--accent-line);
+    background:
+      linear-gradient(var(--accent) 0 0) 12px 8px / 28px 3px no-repeat,
+      linear-gradient(var(--accent) 0 0) calc(100% - 12px) calc(100% - 8px) / 28px 3px no-repeat,
+      repeating-linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--obsidian) 96%, var(--accent)) 0 5px,
+        var(--obsidian) 5px 10px
+      );
+    box-shadow:
+      inset 0 0 0 2px var(--void),
+      4px 5px 0 color-mix(in srgb, var(--accent) 24%, var(--void));
+  }
+
+  .rule-card[hidden] {
+    display: none;
+  }
+
+  .rule-card__head {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: start;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .rule-card__family,
+  .rule-card__head h3,
+  .rule-card__title {
+    margin: 0;
+  }
+
+  .rule-card__family {
+    color: var(--fog);
+    font-size: 0.7rem;
+  }
+
+  .rule-card__head h3 {
+    margin-top: 6px;
+    color: var(--accent);
+    font-size: clamp(1.15rem, 2.2vw, 1.55rem);
+    font-weight: 400;
+  }
+
+  .rule-card__title {
+    margin-top: 4px;
+    font-size: 1.05rem;
+  }
+
+  .rule-card__status {
+    max-width: 16ch;
+    padding: 5px 8px;
+    color: var(--fog);
+    border: 1px solid var(--line);
+    background: var(--charcoal);
+    font-size: 0.64rem;
+    text-align: right;
+  }
+
+  .rule-card__status[data-writes-code="true"] {
+    color: var(--jade);
+    border-color: color-mix(in srgb, var(--jade) 38%, transparent);
+    background: var(--jade-soft);
+  }
+
+  .rule-card__scene {
+    margin-top: 18px;
+    padding: 5px;
+    border: 2px solid var(--accent-line);
+    background: var(--charcoal);
+    box-shadow: 4px 4px 0 color-mix(in srgb, var(--accent) 22%, var(--void));
+  }
+
+  .rule-card__myth {
+    margin: 0;
+    padding: 7px 8px 3px;
+    color: var(--accent);
+    font-size: 0.68rem;
+    text-align: right;
+  }
+
+  .rule-card__purpose {
+    margin: 18px 0;
+    color: var(--bone);
+    font-size: 1rem;
+    line-height: 1.65;
+  }
+
+  .rule-card__effects {
     display: grid;
-    gap: 6px;
-    margin-top: 24px;
-    padding: 14px;
+    gap: 0;
+    margin: 0;
+    border-block: 1px solid var(--line);
+  }
+
+  .rule-card__effects div {
+    display: grid;
+    grid-template-columns: 104px 1fr;
+    gap: 12px;
+    padding: 12px 0;
+  }
+
+  .rule-card__effects div + div {
+    border-top: 1px solid var(--line);
+  }
+
+  .rule-card__effects dt,
+  .rule-card__effects dd {
+    margin: 0;
+  }
+
+  .rule-card__effects dt {
+    color: var(--accent);
+    font-size: 0.7rem;
+  }
+
+  .rule-card__effects dd {
+    color: var(--fog);
+    font-size: 1rem;
+    line-height: 1.6;
+  }
+
+  .rule-card__chains {
+    margin-top: 18px;
+  }
+
+  .rule-card__chains > p:first-child {
+    margin: 0 0 10px;
+    color: var(--fog);
+    font-size: 0.7rem;
+  }
+
+  .rule-card__chains ul {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rule-card__chains li {
+    display: grid;
+    grid-template-columns: auto auto auto 1fr;
+    gap: 8px;
+    align-items: center;
     color: var(--fog);
     font-size: 0.85rem;
   }
 
-  .grill-note b {
-    color: var(--accent);
-    font-weight: 500;
+  .chain-target {
+    min-height: 44px;
+    padding: 2px 6px;
+    color: var(--bone);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--accent-line);
+    cursor: pointer;
   }
 
-  @media (max-width: 800px) {
-    .verb-story__layout {
+  .chain-target:hover,
+  .chain-target:focus-visible {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .rule-card__solo {
+    margin: 0;
+    color: var(--fog);
+    font-size: 1rem;
+    line-height: 1.6;
+  }
+
+  .deck-fallback {
+    display: grid;
+    gap: 12px;
+    margin-top: 24px;
+  }
+
+  .deck-fallback article {
+    padding: 16px;
+    border: 1px solid var(--line);
+  }
+
+  .deck-fallback h3,
+  .deck-fallback p {
+    margin: 0 0 8px;
+  }
+
+  .deck-story__guide {
+    margin: 24px 0 0;
+    color: var(--fog);
+  }
+
+  .deck-story__guide a {
+    margin-left: 0.35em;
+    color: var(--accent);
+    text-underline-offset: 3px;
+  }
+
+  @media (max-width: 960px) {
+    .deck-layout {
       grid-template-columns: 1fr;
-      gap: 12px;
     }
 
-    .verb-story__visual {
-      top: 10px;
-      min-height: 350px;
-      max-height: 48dvh;
-      z-index: 2;
+    .deck-board {
+      overflow: hidden;
     }
 
-    .story-scenes {
-      min-height: 255px;
+    .deck-families {
+      display: flex;
+      gap: 24px;
+      overflow-x: auto;
+      padding: 4px 4px 16px;
+      scroll-snap-type: x mandatory;
+      overscroll-behavior-inline: contain;
+      scrollbar-color: var(--steel) transparent;
     }
 
-    .story-scene {
-      padding-top: 16px;
+    .card-family {
+      flex: 0 0 auto;
+      scroll-snap-align: start;
     }
 
-    .story-tree {
-      display: none;
+    .card-family + .card-family {
+      padding-top: 0;
+      padding-left: 24px;
+      border-top: 0;
+      border-left: 1px solid var(--line);
     }
 
-    .verb-story__step {
-      min-height: 66dvh;
-      padding-inline: 4px;
+    .card-family__head {
+      display: block;
+      width: min(72vw, 420px);
+      min-height: 54px;
+    }
+
+    .card-family__head p {
+      margin-top: 4px;
+    }
+
+    .card-family__row {
+      display: flex;
+    }
+
+    .verb-card {
+      flex: 0 0 min(52vw, 210px);
+      scroll-snap-align: start;
+    }
+
+    .rulebook {
+      position: static;
+      max-height: none;
+      margin: 0;
+      padding: 0 4px 8px 0;
+      overflow: visible;
+      scrollbar-gutter: auto;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .deck-board {
+      margin-inline: calc(var(--pad) * -0.45);
+      padding-inline: 12px;
+    }
+
+    .card-family__head {
+      width: 76vw;
+    }
+
+    .verb-card {
+      flex-basis: 66vw;
+    }
+
+    .rule-card__head {
+      display: grid;
+    }
+
+    .rule-card__status {
+      max-width: none;
+      justify-self: start;
+      text-align: left;
+    }
+
+    .rule-card__effects div {
+      grid-template-columns: 1fr;
+      gap: 5px;
+    }
+
+    .rule-card__chains li {
+      grid-template-columns: auto auto 1fr;
+    }
+
+    .rule-card__chains li > span:last-child {
+      grid-column: 1 / -1;
+      padding-left: 4px;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .verb-story__layout {
-      grid-template-columns: 1fr;
+    .verb-card {
+      transition: none;
     }
 
-    .verb-story__visual {
-      display: none;
+    .verb-card:hover {
+      translate: none;
+      rotate: 0deg;
     }
 
-    .verb-story__step {
-      min-height: 0;
-      padding-block: 36px;
+    .verb-card[data-related-kind],
+    :global(.relation-path) {
+      animation: none;
     }
   }
 </style>

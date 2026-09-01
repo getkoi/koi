@@ -2,23 +2,23 @@
 const STEPS = [
   {
     command: "/junji plan",
-    label: "The bar, made runnable.",
-    body: "plan scaffolds .koi/sensors/ once — only when the folder has no scripts. Existing sensors are mirrored into CONTEXT.md prose, never overwritten.",
+    label: "Write the house rules once.",
+    body: "plan scaffolds .koi/sensors/ only when the project has no scripts. Existing house rules are mirrored into CONTEXT.md prose, never overwritten.",
   },
   {
     command: "one concern per script",
-    label: "Atomic by construction.",
+    label: "One rule. One sensor.",
     body: "Each *.sh is a single check; exit 0 ⇒ pass. 10-fmt.sh can never hide a failing 30-test.sh inside one green blob.",
   },
   {
     command: "fail-fast, by name",
-    label: "Red names the sensor.",
+    label: "A broken rule ends the turn.",
     body: "yokai runs every sensor in filename order and stops at the first non-zero exit. The verdict records failed_sensor — a name, not a wall of output.",
   },
   {
     command: "aggregate = gate",
-    label: "Green is the only passport.",
-    body: "Every sensor green ⇒ the gate is green ⇒ the phase may commit. Sensors live at project home and survive consolidate.",
+    label: "The gate rules on the move.",
+    body: "Every sensor green ⇒ the gate is green ⇒ the phase becomes a sealed commit. Sensors live at project home and survive consolidate.",
   },
 ] as const;
 
@@ -52,7 +52,7 @@ const SCENES = [
     caption: "every sensor green ⇒ the gate is green",
     states: ["done", "done", "done", "done"],
     marks: ["exit 0", "exit 0", "exit 0", "exit 0"],
-    verdict: "gate green — the phase may commit",
+    verdict: "gate green — the move stands; the phase may commit",
   },
 ] as const;
 ---
@@ -60,12 +60,13 @@ const SCENES = [
 <section id="sensors" class="sensors-story" aria-labelledby="sensors-h">
   <div class="wrap">
     <div class="reveal sensors-story__intro">
-      <p class="kicker">how you know a phase is real</p>
-      <h2 class="sec-h" id="sensors-h">One gate. Many sensors.</h2>
+      <p class="kicker">house rules — .koi/sensors/</p>
+      <h2 class="sec-h" id="sensors-h">The gate decides whether the move stands.</h2>
       <p class="sec-p">
-        Each script in <code>.koi/sensors/</code> is one check. The gate is their
-        aggregate: every script exits 0, or the phase does not commit. That is how the
-        folder proves the work, independent of what the agent said.
+        The house rules are executable sensors, not flavor text. The gate is their
+        aggregate: every script in <code>.koi/sensors/</code> exits 0, or the phase
+        cannot become a sealed commit. The Sentinel guards that verdict, independent
+        of what the agent said.
       </p>
     </div>
 
@@ -123,7 +124,7 @@ const SCENES = [
     </div>
 
     <p class="sensors-story__outro reveal">
-      The yokai skill wires sensors for your stack. Copy-ready scripts live at
+      The yokai helper skill wires house rules for your stack. Copy-ready sensors live at
       <a href="/recipes">/recipes</a>. How the bar works:
       <a href="/docs/sensors">sensors</a>.
     </p>

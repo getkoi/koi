@@ -1,22 +1,23 @@
 ---
 const steps = [
-  { h: "load state", p: "read CONTEXT + BACKLOG, pick the first runnable phase" },
-  { h: "research", p: "read the exact files the phase names — nothing more" },
-  { h: "plan phase", p: "write phases/phase-NN.md with an explicit “out of scope” list" },
-  { h: "implement", p: "scoped strictly to this one phase" },
-  { h: "verify", p: "run the bar — every command exits 0, or halt" },
-  { h: "compact", p: "mark done, carry forward, advance the pointer" },
-  { h: "commit", p: "one conventional commit, then stop" },
+  { h: "read the table", p: "load CONTEXT + BACKLOG and pick the first runnable phase" },
+  { h: "study the move", p: "phase-research the exact files this slice names" },
+  { h: "lay its contract", p: "write phase-NN.md with an Explicitly out scope guard" },
+  { h: "make the move", p: "implement strictly inside this one phase" },
+  { h: "test house rules", p: "run every sensor — all exit 0, or halt" },
+  { h: "move the marker", p: "mark done, carry forward, compact BACKLOG" },
+  { h: "seal the move", p: "create one conventional commit, then stop" },
 ];
 ---
 
 <section id="next" aria-labelledby="next-h">
   <div class="wrap reveal">
-    <p class="kicker">the only verb that touches the repo</p>
-    <h2 class="sec-h" id="next-h">One phase, then stop.</h2>
+    <p class="kicker">the execution card — /junji next</p>
+    <h2 class="sec-h" id="next-h">Play one full turn. Then stop.</h2>
     <p class="sec-p">
-      <code>next</code> is the only verb that writes product code. You type "do the next
-      task"; yokai can call the same shape in a loop. It always stops at the commit.
+      <code>next</code> is the only card that writes product code. One play runs one
+      phase from load to a sealed move—a real commit. You can say “do the next task”;
+      yokai can repeat the same turn. Each play still stops at the commit.
       Steps: <a href="/docs/junji/guide">junji guide · next</a>.
     </p>
 
@@ -34,7 +35,7 @@ const steps = [
 
     <p class="gate mono dither-surface dither-alert" role="note">
       <span aria-hidden="true">▲</span>
-      The verification bar is sacred — never weaken a gate to make it pass. Fix the
+      House rules are binding — never weaken a sensor to make the gate pass. Fix the
       root cause, or halt.
     </p>
   </div>

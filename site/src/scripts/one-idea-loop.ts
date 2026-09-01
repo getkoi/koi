@@ -86,7 +86,7 @@ export function initOneIdeaLoop(): () => void {
   function cycle() {
     const phase = PHASES[phaseIndex % PHASES.length];
 
-    loopTitle.textContent = `window · phase ${phase}`;
+    loopTitle.textContent = `temporary hand · phase ${phase}`;
     loopPill.classList.remove("ok");
     loopPill.textContent = "working…";
     loopWin.classList.remove("is-leaving");

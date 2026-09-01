@@ -14,32 +14,35 @@ const sentinelMarkup = sentinelSvg
     <div
       class="scene"
       role="img"
-      aria-label="The Sentinel, junji's armored samurai in pixel art, staring out with glowing eyes. The guardian that weighs every phase."
+      aria-label="The Sentinel, junji's armored guardian in pixel art, watching over a table of verb cards and the verification gate."
     >
       <Fragment set:html={sentinelMarkup} />
       <span class="eyes" aria-hidden="true"></span>
+      <span class="guarded-cards" aria-hidden="true">
+        <i></i><i></i><i></i>
+      </span>
     </div>
 
     <p class="eyebrow dither-surface dither-alert">
-      for ports · migrations · big refactors · greenfield builds
+      one table · ten cards · one verified phase at a time
     </p>
 
     <div class="wordmark" aria-hidden="true">
       <span class="pixel jp">junji</span>
     </div>
 
-    <h1 class="thesis">This is how the memory is <em>written</em>.</h1>
+    <h1 class="thesis">Play the method. Keep the <em>table</em>.</h1>
 
     <p class="lede">
-      <strong>junji</strong> fills <code>.koi/</code> with the plan and the phases. The
-      next window reads the folder; it does not need a chat summary. Only
-      <code>next</code> writes product code. The product is
-      <a href="/">koi</a>.
+      <strong>junji</strong> is cooperative solitaire for long engineering work. You
+      and your agent play ten verb cards in sequence. The temporary hand—a context
+      window—can disappear; the tableau in <code>.koi/run/</code> keeps the position
+      on disk. The product is <a href="/">koi</a>.
     </p>
 
     <div class="cta">
-      <a data-slot="button" data-surface="notch" data-variant="accent" data-size="md" href="#install">Install the method</a>
-      <a data-slot="button" data-surface="notch" data-variant="default" data-size="md" href="#idea">The folder</a>
+      <a data-slot="button" data-surface="notch" data-variant="accent" data-size="md" href="#verbs">Open the deck</a>
+      <a data-slot="button" data-surface="notch" data-variant="default" data-size="md" href="#install">Install the method</a>
     </div>
   </div>
   <Sakura layer="front" count={4} />
@@ -105,6 +108,35 @@ const sentinelMarkup = sentinelSvg
   :global([data-theme="hiru"]) .eyes {
     mix-blend-mode: normal;
     opacity: 0.9;
+  }
+
+  .guarded-cards {
+    position: absolute;
+    left: 50%;
+    bottom: 3%;
+    display: flex;
+    gap: 5px;
+    translate: -50% 0;
+  }
+
+  .guarded-cards i {
+    width: 20px;
+    height: 28px;
+    border: 1px solid var(--accent-line);
+    background:
+      linear-gradient(var(--accent) 0 0) center / 6px 6px no-repeat,
+      repeating-linear-gradient(135deg, var(--charcoal) 0 3px, var(--obsidian) 3px 6px);
+    image-rendering: pixelated;
+  }
+
+  .guarded-cards i:first-child {
+    rotate: -8deg;
+    translate: 0 2px;
+  }
+
+  .guarded-cards i:last-child {
+    rotate: 8deg;
+    translate: 0 2px;
   }
   @keyframes flicker {
     0%,

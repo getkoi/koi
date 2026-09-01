@@ -15,30 +15,31 @@ const context = [
 
 <section id="model" aria-labelledby="model-h">
   <div class="wrap reveal">
-    <p class="kicker">two files in that memory</p>
-    <h2 class="sec-h" id="model-h">PLAN is the why. CONTEXT is the contract.</h2>
+    <p class="kicker">the rulebook records</p>
+    <h2 class="sec-h" id="model-h">One record explains. One record binds.</h2>
     <p class="sec-p">
-      PLAN.md is for you. CONTEXT.md is what a fresh window obeys. When a decision
-      moves, edit both.
+      The strategy ledger is <code>PLAN.md</code>; it keeps the human rationale. The
+      binding rule card is <code>CONTEXT.md</code>; it is what every fresh hand obeys.
+      When a decision moves, edit both.
       Detail: <a href="/docs/junji/guide">junji guide</a>.
     </p>
 
     <div class="two" data-reveal-group>
       <article class="doc panel plan dither-surface dither-card reveal reveal--scale" data-slot="panel" style="--i:0">
         <h3>PLAN.md</h3>
-        <p class="who mono">the why · a human reads it</p>
+        <p class="who mono">strategy ledger · the why · a human reads it</p>
         <ul>{plan.map((li) => <li set:html={li} />)}</ul>
       </article>
       <article class="doc panel context dither-surface dither-card reveal reveal--scale" data-slot="panel" style="--i:1">
         <h3>CONTEXT.md</h3>
-        <p class="who mono">the contract · a fresh window obeys it</p>
+        <p class="who mono">binding rule card · a fresh hand obeys it</p>
         <ul>{context.map((li) => <li set:html={li} />)}</ul>
       </article>
     </div>
 
     <p class="rule mono">
-      <b>CONTEXT wins for execution, PLAN wins for rationale.</b> When a decision moves,
-      edit both together.
+      <b>The binding card wins for execution; the ledger wins for rationale.</b>
+      Technically: CONTEXT wins for execution, PLAN wins for rationale.
     </p>
   </div>
 </section>

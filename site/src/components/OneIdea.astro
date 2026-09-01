@@ -4,14 +4,12 @@ const phases = ["00", "01", "02"];
 
 <section id="idea" aria-labelledby="idea-h">
   <div class="wrap reveal">
-    <p class="kicker">the folder</p>
-    <h2 class="sec-h" id="idea-h">Windows are disposable. The folder is forever.</h2>
+    <p class="kicker">the persistent tableau</p>
+    <h2 class="sec-h" id="idea-h">The hand disappears. The table keeps the position.</h2>
     <p class="sec-p">
-      A session can die. The next one rebuilds by reading <code>.koi/run/</code>.
-      Compact, summarize, and chat-handoff are already done because the next window
-      reads the folder. A new agent, a new day, or a crash picks up the same position.
-      Verb by verb:
-      <a href="/docs/junji/guide">the written guide</a>.
+      The context window is a temporary hand. The working folder at
+      <code>.koi/run/</code> is the tableau left face-up on disk. A new agent, a new
+      day, or a crash reads the same position; no chat summary has to reconstruct it.
     </p>
 
     <div class="loop-stage" data-loop aria-hidden="true">
@@ -19,7 +17,7 @@ const phases = ["00", "01", "02"];
         <div class="win-card" data-win>
           <div class="win-bar">
             <span class="lights"><i /><i /><i /></span>
-            <span class="mono win-title" data-win-title>window · phase 02</span>
+            <span class="mono win-title" data-win-title>temporary hand · phase 02</span>
             <span class="win-pill mono ok" data-win-pill>✓ verified on disk</span>
           </div>
           <div class="win-body">
@@ -28,7 +26,7 @@ const phases = ["00", "01", "02"];
             <span class="skl fill" data-skl></span>
           </div>
         </div>
-        <p class="tag mono">context window — the cache</p>
+        <p class="tag mono">temporary hand — context window</p>
       </div>
 
       <div class="lane">
@@ -39,7 +37,7 @@ const phases = ["00", "01", "02"];
 
       <div class="disks">
         <div class="disk panel dither-surface dither-card" data-slot="panel" data-run>
-          <p class="lbl mono">.koi/run/ — working memory</p>
+          <p class="lbl mono">tableau — .koi/run/ working folder</p>
           <ul class="files">
             <li class="mono">PLAN</li>
             <li class="mono">CONTEXT</li>
@@ -55,10 +53,10 @@ const phases = ["00", "01", "02"];
               ))
             }
           </ul>
-          <p class="compact mono" data-compact>↺ backlog compacted — the next window rebuilds from disk</p>
+          <p class="compact mono" data-compact>↺ sequence row compacted · turn marker advanced</p>
         </div>
         <div class="disk disk--home panel dither-surface dither-card" data-slot="panel" data-home>
-          <p class="lbl mono">.koi/ — durable project home</p>
+          <p class="lbl mono">house rules — .koi/ project home</p>
           <ul class="files">
             <li class="mono">sensors/</li>
             <li class="mono">sandbox.yml</li>
@@ -67,14 +65,14 @@ const phases = ["00", "01", "02"];
             git log · <b data-commit-n>3</b> phase commits — survives everything
           </p>
         </div>
-        <p class="tag mono">the folder — the memory</p>
+        <p class="tag mono">the tableau — durable memory on disk</p>
       </div>
     </div>
 
     <p class="visually-hidden">
-      Each phase runs inside a disposable context window. When the window is dropped, the .koi
-      folder keeps the phase file, the backlog check, and the commit. Compact, summarize, and
-      chat-handoff are already done. A new agent, a new day, or a crash rebuilds from disk.
+      Each phase runs from a temporary hand—the disposable context window. When that
+      hand is dropped, the tableau in .koi/run keeps the phase file, the BACKLOG sequence
+      row, and the sealed commit. A new agent, a new day, or a crash rebuilds from disk.
     </p>
   </div>
 </section>
