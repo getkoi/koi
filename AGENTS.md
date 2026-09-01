@@ -28,6 +28,8 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
+  - `crates/komori/` — the `komori` binary (watch unresolved review threads), the **komori** glossary
+    ([`CONTEXT.md`](crates/komori/CONTEXT.md)), and komori context ADRs (`crates/komori/docs/adr/`).
 - [`skills/junji/`](skills/junji/) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
   disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
   (autonomous-driver), human guide (MDX under `site/src/content/docs/junji/guide.mdx`). Method ADRs under

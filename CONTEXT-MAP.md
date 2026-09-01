@@ -16,6 +16,9 @@ ubiquitous language; this map ties them together.
   unattended: it reads the working folder, runs phases through a coding agent (Plan → Build → Seal,
   then optional recovery), and verifies each against an objective gate. Turn prompts live in
   [`crates/yokai/prompts/`](./crates/yokai/prompts/).
+- [komori](./crates/komori/CONTEXT.md) — local supervisor that watches unresolved GitHub review
+  threads on one PR and drives one fresh **tori** turn per unseen thread. Not the driver and not a
+  method.
 - **tori** (shared kernel; glossary role: **Connector**) — [`crates/tori/`](./crates/tori/), the
   agent-facing ACP port yokai uses. Its vocabulary (Connector, Turn, Session, ACP adapter, Agent,
   Model, Effort, Progress event) is defined in the **Driver** glossary and shared from there. It is
@@ -45,6 +48,8 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 - **Driver → Recovery**: on a classified contract miss, yokai may run repair or Diagnose (then Fix
   or a granted Build); yokai still re-checks the contract and owns Build re-entry.
 - **Driver ↔ tori**: yokai reaches coding agents through the `tori` port, one **turn** at a time.
+- **komori ↔ tori**: komori reaches agents through tori, one **turn** at a time; it is not the
+  driver and not a method.
 - **Site → Method + Driver**: the site markets **koi** (product) and publishes written guides under
   `/docs` (markdown remains the source of truth); glossaries index at `/docs/reference/glossaries`.
   It consumes the product/brand language and **dotto** for chrome. It does not own method or driver
@@ -72,5 +77,7 @@ decisions under the context they belong to:
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs: the Build loop and
   recovery, the `koi` setup / fail-fast `yokai` split, repo-owned sandbox images, and related
   driver behavior.
+- [`crates/komori/docs/adr/`](./crates/komori/docs/adr/) — **komori** context ADRs: crate boundary
+  and later supervisor decisions.
 - [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/) — **dotto** (site design system): open-box
   slots, hours, extraction boundary.

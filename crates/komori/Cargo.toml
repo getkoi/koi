@@ -1,0 +1,19 @@
+[package]
+name = "komori"
+version = "0.1.0"
+edition = "2021"
+description = "Local supervisor that watches unresolved GitHub review threads and drives one tori turn per unseen thread."
+license = "MIT"
+
+[lib]
+name = "komori"
+path = "src/lib.rs"
+
+[[bin]]
+name = "komori"
+path = "src/main.rs"
+
+[dependencies]
+tori = { path = "../tori" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }

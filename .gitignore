@@ -3,7 +3,13 @@
 
 # Node
 node_modules/
+dist/
 *.log
+
+# Test / coverage caches
+coverage/
+*.lcov
+.nyc_output/
 
 # Local agent config
 .claude/settings.json

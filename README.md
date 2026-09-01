@@ -102,6 +102,7 @@ Sensor recipes and wiring: [docs/sensors](https://koi.deno.dev/docs/sensors) ·
 - `crates/koi/`: setup CLI (`init`, `doctor`)
 - `crates/yokai/`: driver binary (Build loop + recovery), glossary, ADRs
 - `crates/tori/`: ACP connector port
+- `crates/komori/`: watch-loop supervisor (one turn per thread), glossary, ADRs
 - `site/`: marketing site + docs MDX (product brand **koi**)
 - `docs/adr/`: system-wide ADRs (`.koi/` convention)
 

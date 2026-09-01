@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh — build and install the `koi` and `yokai` CLIs globally.
+# install.sh — build and install the `koi`, `yokai`, and `komori` CLIs globally.
 #
 # Uses `cargo install`, which compiles a release build and drops the binaries in
 # cargo's bin dir (~/.cargo/bin, normally already on your PATH). Re-run any time
@@ -25,6 +25,8 @@ echo "▸ installing koi from ${here} (release build) …"
 cargo install --path "$here/crates/koi" --force
 echo "▸ installing yokai from ${here} (release build) …"
 cargo install --path "$here/crates/yokai" --force
+echo "▸ installing komori from ${here} (release build) …"
+cargo install --path "$here/crates/komori" --force
 
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
 
@@ -49,9 +51,11 @@ fi
 missing=()
 command -v koi >/dev/null 2>&1 || missing+=(koi)
 command -v yokai >/dev/null 2>&1 || missing+=(yokai)
+command -v komori >/dev/null 2>&1 || missing+=(komori)
 if [ ${#missing[@]} -eq 0 ]; then
   echo "✓ installed: $(command -v koi)"
   echo "✓ installed: $(command -v yokai)"
+  echo "✓ installed: $(command -v komori)"
 else
   cat >&2 <<EOF
 ⚠ binaries were installed to ${bindir}, but that directory isn't on your PATH
@@ -83,5 +87,6 @@ EOF
 #   cargo build --release
 #   sudo install -m 0755 target/release/koi /usr/local/bin/koi
 #   sudo install -m 0755 target/release/yokai /usr/local/bin/yokai
+#   sudo install -m 0755 target/release/komori /usr/local/bin/komori
 #
-# Remove later:  cargo uninstall koi && cargo uninstall yokai
+# Remove later:  cargo uninstall koi && cargo uninstall yokai && cargo uninstall komori
