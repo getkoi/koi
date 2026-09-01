@@ -22,6 +22,10 @@ pub struct Cli {
     #[arg(long)]
     pub headless: bool,
 
+    /// Approve before dispatch and before publish (push + reply as one stop).
+    #[arg(long)]
+    pub guarded: bool,
+
     /// Host check after a turn, before publish. Wrapped as `bash -lc`.
     #[arg(long)]
     pub check: Option<String>,
@@ -145,6 +149,7 @@ mod tests {
         assert_eq!(cli.model, None);
         assert_eq!(cli.effort, None);
         assert!(!cli.headless);
+        assert!(!cli.guarded);
         assert_eq!(cli.check, None);
         assert_eq!(cli.max_cost, None);
         assert_eq!(cli.max_attempts, None);
@@ -183,6 +188,14 @@ mod tests {
         assert_eq!(cli.pr_number(), Some(142));
         assert_eq!(cli.positional_pr, None);
         assert_eq!(cli.pr, Some(142));
+    }
+
+    #[test]
+    fn clap_parses_guarded_and_headless() {
+        let cli = Cli::try_parse_from(["komori", "142", "--guarded", "--headless"]).unwrap();
+        assert_eq!(cli.pr_number(), Some(142));
+        assert!(cli.guarded);
+        assert!(cli.headless);
     }
 
     #[test]

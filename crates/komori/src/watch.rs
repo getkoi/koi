@@ -1,12 +1,13 @@
 //! Watch loop: poll unresolved threads, one turn per step, then host verify + publish.
 
+use crate::approval::{Approver, Decision, StdinApprover, Stop};
 use crate::checkout::{origin_remote, parse_origin_url, preflight, Halted, Remote};
 use crate::cli::Cli;
 use crate::dispatch::{
     assemble_prompt, eligible_for_dispatch, extract_reply, require_adapter, turn_request,
     Eligibility, Inherit, PromptVars,
 };
-use crate::host::{self, Gh, Proceed, PublishSpec};
+use crate::host::{self, Gh, Proceed, PublishSpec, Verify};
 use crate::inbox::{
     classify, parse_review_threads, ClassifiedThread, CommentVersion, ReviewThread, ThreadState,
 };
@@ -41,6 +42,7 @@ pub struct Overlay {
     pub max_cost: Option<f64>,
     pub max_attempts: Option<u32>,
     pub headless: bool,
+    pub guarded: bool,
     pub permission: Option<PermissionMode>,
 }
 
@@ -77,6 +79,8 @@ pub struct StepInput<'a> {
     pub check: Option<&'a [String]>,
     pub max_cost: Option<f64>,
     pub max_attempts: Option<u32>,
+    pub guarded: bool,
+    pub approver: Option<&'a dyn Approver>,
 }
 
 /// Result of one poll + at most one thread. Not an exit.
@@ -127,6 +131,7 @@ pub enum SupervisorEvent {
         id: String,
     },
     Halted(String),
+    Awaiting(Stop),
 }
 
 /// Overlay: flag if present, else yaml, else default. Missing yaml is fine.
@@ -162,6 +167,7 @@ pub fn overlay(cli: &Cli, invoking: &Path) -> Result<Overlay> {
         max_cost: cli.max_cost.or(yaml.max_cost),
         max_attempts: cli.max_attempts.or(yaml.max_attempts),
         headless: cli.headless,
+        guarded: cli.guarded,
         permission: cli.permission.map(Into::into),
     })
 }
@@ -404,6 +410,19 @@ fn park(
     rec
 }
 
+fn halt_reason(err: &anyhow::Error) -> String {
+    err.downcast_ref::<Halted>()
+        .map(|h| h.reason.clone())
+        .unwrap_or_else(|| err.to_string())
+}
+
+fn ask(input: &StepInput<'_>, stop: &Stop) -> Result<Decision> {
+    let Some(approver) = input.approver else {
+        return Err(halted("no TTY for guarded approval"));
+    };
+    approver.decide(stop)
+}
+
 async fn emit(tx: &Sender<SupervisorEvent>, ev: SupervisorEvent) {
     let _ = tx.send(ev).await;
 }
@@ -486,6 +505,12 @@ pub fn format_event(ev: &SupervisorEvent) -> Option<String> {
         SupervisorEvent::Parked { id, reason } => Some(format!("parked {id} — {reason}")),
         SupervisorEvent::Replied { id } => Some(format!("replied {id}")),
         SupervisorEvent::Halted(r) => Some(format!("halt — {r}")),
+        SupervisorEvent::Awaiting(Stop::Dispatch { id, .. }) => {
+            Some(format!("guarded  dispatch  {id}"))
+        }
+        SupervisorEvent::Awaiting(Stop::Publish { id, .. }) => {
+            Some(format!("guarded  publish  {id}"))
+        }
     }
 }
 
@@ -597,6 +622,35 @@ pub async fn step_once(
     )
     .await;
 
+    if input.guarded {
+        let stop = Stop::Dispatch {
+            id: id.clone(),
+            path: path.clone(),
+        };
+        emit(&events, SupervisorEvent::Awaiting(stop.clone())).await;
+        match ask(input, &stop) {
+            Ok(Decision::Deny) => {
+                park(&mut watch, &id, &version, existing);
+                persist::save(input.watch_path, &watch)?;
+                emit(
+                    &events,
+                    SupervisorEvent::Parked {
+                        id,
+                        reason: "denied dispatch".into(),
+                    },
+                )
+                .await;
+                return Ok(StepOutcome::Progressed);
+            }
+            Ok(Decision::Approve) => {}
+            Err(err) => {
+                let reason = halt_reason(&err);
+                emit(&events, SupervisorEvent::Halted(reason.clone())).await;
+                return Err(halted(reason));
+            }
+        }
+    }
+
     let mut rec = existing;
     rec.attempt += 1;
     rec.state = ThreadState::Working;
@@ -684,7 +738,7 @@ pub async fn step_once(
                 thread_id: &id,
                 gh: input.gh,
             };
-            match host::verify_then_publish(input.work, &mut rec, input.check, &body, &spec) {
+            match verify_then_maybe_publish(input, &mut rec, &body, &spec, &events, &id).await {
                 Ok(Proceed::Parked { reason }) => {
                     watch.threads.insert(id.clone(), rec);
                     persist::save(input.watch_path, &watch)?;
@@ -702,14 +756,75 @@ pub async fn step_once(
                 Err(err) => {
                     watch.threads.insert(id, rec);
                     persist::save(input.watch_path, &watch)?;
-                    let reason = err
-                        .downcast_ref::<Halted>()
-                        .map(|h| h.reason.clone())
-                        .unwrap_or_else(|| err.to_string());
+                    let reason = halt_reason(&err);
                     emit(&events, SupervisorEvent::Halted(reason.clone())).await;
                     Err(halted(reason))
                 }
             }
+        }
+    }
+}
+
+/// Same record writes as [`host::verify_then_publish`], with an optional publish stop
+/// between Ready and push+reply.
+async fn verify_then_maybe_publish(
+    input: &StepInput<'_>,
+    rec: &mut ThreadRecord,
+    body: &str,
+    spec: &PublishSpec<'_>,
+    events: &Sender<SupervisorEvent>,
+    id: &str,
+) -> Result<Proceed> {
+    let Some(baseline) = rec.baseline_oid.clone() else {
+        rec.state = ThreadState::Halted;
+        return Err(halted("missing baseline_oid"));
+    };
+    match host::verify(input.work, &baseline, input.check) {
+        Ok(Verify::Park { reason }) => {
+            rec.state = ThreadState::Parked;
+            Ok(Proceed::Parked { reason })
+        }
+        Ok(Verify::Ready { produced_commit }) => {
+            if input.guarded {
+                let stop = Stop::Publish {
+                    id: id.to_string(),
+                    produced_commit: produced_commit.clone(),
+                    body: body.to_string(),
+                };
+                emit(events, SupervisorEvent::Awaiting(stop.clone())).await;
+                match ask(input, &stop) {
+                    Ok(Decision::Deny) => {
+                        rec.state = ThreadState::Parked;
+                        return Ok(Proceed::Parked {
+                            reason: "denied publish".into(),
+                        });
+                    }
+                    Ok(Decision::Approve) => {}
+                    Err(err) => {
+                        rec.state = ThreadState::Halted;
+                        return Err(halted(halt_reason(&err)));
+                    }
+                }
+            }
+            match host::publish(input.work, &produced_commit, body, spec) {
+                Ok(published) => {
+                    rec.state = ThreadState::Replied;
+                    rec.produced_commit = Some(produced_commit.clone());
+                    rec.reply_id = Some(published.reply_id.clone());
+                    Ok(Proceed::Replied {
+                        produced_commit,
+                        reply_id: published.reply_id,
+                    })
+                }
+                Err(err) => {
+                    rec.state = ThreadState::Halted;
+                    Err(err)
+                }
+            }
+        }
+        Err(err) => {
+            rec.state = ThreadState::Halted;
+            Err(err)
         }
     }
 }
@@ -749,6 +864,12 @@ pub async fn run_watch(
         &prepared.remote.repo,
         overlay.pr,
     );
+    let stdin_approver = StdinApprover;
+    let approver: Option<&dyn Approver> = if overlay.guarded {
+        Some(&stdin_approver)
+    } else {
+        None
+    };
     let mut spent_cost = 0.0;
     let input = StepInput {
         work: &prepared.path,
@@ -764,6 +885,8 @@ pub async fn run_watch(
         check: check.as_deref(),
         max_cost: overlay.max_cost,
         max_attempts: overlay.max_attempts,
+        guarded: overlay.guarded,
+        approver,
     };
     loop {
         match step_once(connector.as_ref(), &input, &mut spent_cost, events.clone()).await? {
@@ -984,6 +1107,40 @@ esac
         }
     }
 
+    struct ScriptedApprover {
+        queued: Mutex<Vec<Decision>>,
+        stops: Mutex<Vec<Stop>>,
+    }
+
+    impl ScriptedApprover {
+        fn new(decisions: &[Decision]) -> Self {
+            Self {
+                queued: Mutex::new(decisions.to_vec()),
+                stops: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn stops(&self) -> Vec<Stop> {
+            self.stops.lock().unwrap().clone()
+        }
+
+        fn decide_count(&self) -> usize {
+            self.stops.lock().unwrap().len()
+        }
+    }
+
+    impl Approver for ScriptedApprover {
+        fn decide(&self, stop: &Stop) -> Result<Decision> {
+            self.stops.lock().unwrap().push(stop.clone());
+            let mut queued = self.queued.lock().unwrap();
+            assert!(
+                !queued.is_empty(),
+                "unexpected decide for {stop:?} with no scripted decision"
+            );
+            Ok(queued.remove(0))
+        }
+    }
+
     fn event_tx() -> Sender<SupervisorEvent> {
         let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
         tokio::spawn(async move { while rx.recv().await.is_some() {} });
@@ -1128,6 +1285,8 @@ esac
                 check,
                 max_cost,
                 max_attempts,
+                guarded: false,
+                approver: None,
             }
         }
 
@@ -1159,6 +1318,7 @@ esac
         assert_eq!(got.max_cost, Some(3.5));
         assert_eq!(got.max_attempts, Some(4));
         assert!(got.permission.is_none());
+        assert!(!got.guarded);
     }
 
     #[test]
@@ -1170,6 +1330,16 @@ esac
         let got = overlay(&cli, dir.path()).unwrap();
         assert_eq!(got.check.as_deref(), Some("true"));
         assert_eq!(got.poll, 60);
+    }
+
+    #[test]
+    fn yaml_guarded_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("komori.yml"), "guarded: true\npoll: 9\n").unwrap();
+        let cli = Cli::try_parse_from(["komori", "142"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert!(!got.guarded);
+        assert_eq!(got.poll, 9);
     }
 
     #[test]
@@ -1333,6 +1503,25 @@ esac
         assert!(!watching.contains("done"));
         assert!(!watching.contains("complete"));
         assert!(!watching.contains("merge-ready"));
+        let dispatch = format_event(&SupervisorEvent::Awaiting(Stop::Dispatch {
+            id: "PRRT_1".into(),
+            path: None,
+        }))
+        .unwrap();
+        assert_eq!(dispatch, "guarded  dispatch  PRRT_1");
+        assert!(!dispatch.contains("done"));
+        assert!(!dispatch.contains("yoru"));
+        let publish = format_event(&SupervisorEvent::Awaiting(Stop::Publish {
+            id: "PRRT_1".into(),
+            produced_commit: "abc".into(),
+            body: "draft".into(),
+        }))
+        .unwrap();
+        assert_eq!(publish, "guarded  publish  PRRT_1");
+        assert!(!publish.contains("done"));
+        assert!(!publish.contains("yoru"));
+        assert!(!publish.contains("complete"));
+        assert!(!publish.contains("merge-ready"));
     }
 
     #[test]
@@ -1580,5 +1769,190 @@ esac
         assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
         assert_eq!(fx.origin_sha(), fx.baseline);
         assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+    }
+
+    fn guarded<'a>(
+        fx: &'a Fixture,
+        gh: &'a Gh,
+        inherit: &'a Inherit,
+        allow_bot: &'a [String],
+        check: Option<&'a [String]>,
+        approver: &'a dyn Approver,
+    ) -> StepInput<'a> {
+        let mut input = fx.input(gh, inherit, allow_bot, check, None, None);
+        input.guarded = true;
+        input.approver = Some(approver);
+        input
+    }
+
+    #[test]
+    fn clap_flag_sets_overlay_guarded() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli::try_parse_from(["komori", "142", "--guarded"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert!(got.guarded);
+        let bare = overlay(&Cli::try_parse_from(["komori", "142"]).unwrap(), dir.path()).unwrap();
+        assert!(!bare.guarded);
+    }
+
+    #[tokio::test]
+    async fn guarded_deny_publish_skips_push_and_reply() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let approver = ScriptedApprover::new(&[Decision::Approve, Decision::Deny]);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let input = guarded(&fx, &gh, &inherit, &none, check.as_deref(), &approver);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+        let stops = approver.stops();
+        assert!(
+            matches!(stops.get(1), Some(Stop::Publish { id, .. }) if id == THREAD),
+            "{stops:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn guarded_deny_dispatch_does_not_run_turn_and_second_step_is_quiet() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let approver = ScriptedApprover::new(&[Decision::Deny]);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = guarded(&fx, &gh, &inherit, &none, None, &approver);
+        let mut spent = 0.0;
+        let first = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(first, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 0);
+        let rec = &fx.loaded().threads[THREAD];
+        assert_eq!(rec.state, ThreadState::Parked);
+        assert_eq!(rec.attempt, 0);
+        assert!(
+            matches!(approver.stops().as_slice(), [Stop::Dispatch { id, .. }] if id == THREAD),
+            "{:?}",
+            approver.stops()
+        );
+
+        let second = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert!(matches!(second, StepOutcome::Quiet { .. }), "{second:?}");
+        assert_eq!(fake.calls(), 0);
+        assert_eq!(approver.decide_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn guarded_approve_both_replies_and_pushes() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let approver = ScriptedApprover::new(&[Decision::Approve, Decision::Approve]);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let input = guarded(&fx, &gh, &inherit, &none, check.as_deref(), &approver);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        let rec = &fx.loaded().threads[THREAD];
+        assert_eq!(rec.state, ThreadState::Replied);
+        assert_eq!(fx.origin_sha(), sha(fx.work.path()));
+        assert!(fx.gh_log().contains("addPullRequestReviewThreadReply"));
+        let stops = approver.stops();
+        assert!(
+            matches!(
+                stops.as_slice(),
+                [Stop::Dispatch { id: d, .. }, Stop::Publish { id: p, .. }]
+                    if d == THREAD && p == THREAD
+            ),
+            "{stops:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn autonomous_does_not_call_approver() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let approver = ScriptedApprover::new(&[]);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let mut input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        input.approver = Some(&approver);
+        assert!(!input.guarded);
+        let mut spent = 0.0;
+        let first = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(first, StepOutcome::Progressed);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
+        assert_eq!(approver.decide_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn guarded_red_check_parks_with_no_publish_stop() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let approver = ScriptedApprover::new(&[Decision::Approve]);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("false"), fx.work.path()).unwrap();
+        let input = guarded(&fx, &gh, &inherit, &none, check.as_deref(), &approver);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+        assert!(
+            matches!(approver.stops().as_slice(), [Stop::Dispatch { .. }]),
+            "{:?}",
+            approver.stops()
+        );
+    }
+
+    #[tokio::test]
+    async fn guarded_empty_reply_parks_with_no_publish_stop() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        fake.set_reply("no fence");
+        fake.set_commit(true);
+        let approver = ScriptedApprover::new(&[Decision::Approve]);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = guarded(&fx, &gh, &inherit, &none, None, &approver);
+        let mut spent = 0.0;
+        step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+        assert!(
+            matches!(approver.stops().as_slice(), [Stop::Dispatch { .. }]),
+            "{:?}",
+            approver.stops()
+        );
     }
 }
