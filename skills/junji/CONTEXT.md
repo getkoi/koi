@@ -31,13 +31,13 @@ One agent session working on the project — deliberately disposable: it can be 
 re-reading the working folder. An autonomous driver spawns a fresh window per phase.
 _Avoid_: session (an ACP concept in the driver), run, context
 
-### The nine verbs
+### The ten verbs
 
 **Verb**:
-One of the method's nine dispatchable commands, parsed as the first argument to `/junji`. The pipeline is
+One of the method's ten dispatchable commands, parsed as the first argument to `/junji`. The pipeline is
 `begin → (research*|design*) → plan → refine → next … → (iterate → next …)* → consolidate`, with
-`research`, `design`, and `grill` available on demand at any point (none of those three advances the
-Next-action pointer). `iterate` is on demand after every phase is `[done]`; it moves the pointer only
+`research`, `design`, `grill`, and `brief` available on demand at any point (none of those four advances
+the Next-action pointer). `iterate` is on demand after every phase is `[done]`; it moves the pointer only
 `consolidate → next`.
 _Avoid_: command, subcommand, action
 
@@ -79,6 +79,12 @@ An extra standalone grilling pass, on demand, to sharpen a soft plan or fuzzy te
 used inside `plan`, `design`, and `iterate`. Reads `DESIGN.md` when present.
 _Avoid_: review, interrogate, critique
 
+**brief**:
+An on-demand verb that returns a chat-only product briefing synthesized from `[done]` Outcomes and
+CONTEXT — a regenerable projection, never stored, never moving Next action. Distinct from **Chat
+contract** and from **Outcome**.
+_Avoid_: recap, status, handoff, summary, chat contract
+
 **refine**:
 The verb that decomposes `PLAN.md` into the ordered phase list, and on later runs reshapes a *live* list
 (split / merge / reorder / re-size). Markdown only — it writes no code. When every phase is `[done]`, it does
@@ -112,7 +118,7 @@ _Avoid_: finalize, archive, cleanup
 **Source doc**:
 The input to `plan` — the RFC / ADR / PRD / rough idea the user points at, which `plan` turns into
 `PLAN.md`.
-_Avoid_: brief, requirements, ticket
+_Avoid_: requirements, ticket
 
 **PLAN.md**:
 The **explanation** document: problem, chosen approach, reasoning, key decisions *with rationale*, success
@@ -177,7 +183,8 @@ _Avoid_: worklog (old name), todo-list, log
 **Next action** (pointer):
 The line at the top of `BACKLOG.md` naming the verb a fresh or headless window runs next — the on-disk
 source of truth for "what's next". Advances `begin → plan → refine → next … → consolidate` (`research`,
-`design`, and `grill` never move it; `iterate` never occupies it and moves it only `consolidate → next`).
+`design`, `grill`, and `brief` never move it; `iterate` never occupies it and moves it only
+`consolidate → next`).
 _Avoid_: cursor, current step, status
 
 **Research note** (`.koi/run/researches/NN-<slug>.md`):
@@ -222,7 +229,8 @@ _Avoid_: non-goals, exclusions, out-of-scope (say "Explicitly out")
 
 **Outcome**:
 The paragraph `next` appends to a phase plan on completion — what shipped, key findings, gate result —
-self-contained so the next window needs nothing else.
+self-contained so the next window needs nothing else. The **brief** verb synthesizes these into chat; it
+does not replace this paragraph.
 _Avoid_: result, summary, conclusion
 
 **Gated phase (`[gated]`)**:
@@ -284,13 +292,15 @@ _Avoid_: spec (overloaded — see below), output, artifact
 **Chat contract**:
 How a junji window chats with a human — lead with position + next action, number steps, show the win, no
 preamble. SSOT `references/chat.md`; always-on summary in `SKILL.md › Chat`; `next` windows follow
-`METHOD.md › Report`. Not a verb.
+`METHOD.md › Report`. Not a verb. The **brief** verb still obeys this contract, with an extra three-block
+product shape.
 _Avoid_: talk contract, tone guide, ADHD mode, style prompt
 
 **Document type**:
 The fixed purpose of a working-folder file: **explanation** (PLAN), **reference** (CONTEXT, BACKLOG,
 DESIGN, notes), **how-to** (METHOD, phase plan). Consolidate follows the host outline. SSOT
 `references/docs.md`. Junji does not generate tutorials. Types are method-fixed, not chosen per project.
+The **brief** verb writes no file and is not a document type.
 _Avoid_: template kind, genre, outline-approval
 
 **Grilling**:
@@ -308,7 +318,7 @@ _Avoid_: review, Q&A, interrogation, one-question-at-a-time, design (the verb)
 **Autonomous driver**:
 A thin external supervisor that loops `next` unattended — spawning a fresh window per phase and verifying
 the on-disk contract — only after a human has run `begin → plan → refine` (and, later, `iterate` if they
-want more work). Carries no work-intelligence; it never grills or iterates. The yokai driver is one
+want more work). Carries no work-intelligence; it never grills, iterates, or briefs. The yokai driver is one
 implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)). A phase tagged
 `[swarm]` *may* fan out only when that driver also has `swarm.enabled` in `config.yml`; **next** in an
 interactive window stays one serial phase. Swarm is not a verb.
@@ -345,6 +355,8 @@ _Avoid_: runner, orchestrator, bot
 - **"swarm"** — the `[swarm]` **strategy** tag on a phase heading, plus yokai's Build fan-out when
   that tag and `swarm.enabled` both hold. Not a junji verb. **next** does not fan out via host
   subagents. Do not call the selector **triage**.
+- **"brief"** — the optional **`brief` verb** (chat-only product briefing) vs leftover informal "a brief"
+  for a **source doc**. Use the verb name; never call a source doc a brief.
 
 ## Example dialogue
 
@@ -362,3 +374,6 @@ Never weaken a sensor to pass; fix the root cause or halt.
 **Expert:** `/junji iterate` with the request. It grills (including how to slice), writes the phase
 contracts, commits that markdown, and sets Next action to `/junji next`. Then `next` or yokai. `refine`
 will not add work once the list is all `[done]`.
+**Dev:** Three phases are `[done]` and I need to show someone what they can use.
+**Expert:** `/junji brief`. It reads Outcomes and CONTEXT and returns a short product briefing in chat —
+what works, how to run/check, what to watch. It writes nothing and does not move Next action.

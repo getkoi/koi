@@ -14,8 +14,8 @@ conversation. (TUI/ACP reattach of an interrupted mid-turn is ACP `session/resum
 
 **Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran
 `begin` → `plan` → `refine` (and later `/junji iterate` if they wanted more work after the backlog emptied),
-so `.koi/run/` exists with a populated phase list. The driver only loops `next` — it never plans, grills, or
-iterates. When no `[todo]` remain it surfaces consolidate (destructive); the human may `/junji iterate` instead.
+so `.koi/run/` exists with a populated phase list. The driver only loops `next` — it never plans, grills,
+iterates, or briefs. When no `[todo]` remain it surfaces consolidate (destructive); the human may `/junji iterate` instead.
 
 ## The loop
 
