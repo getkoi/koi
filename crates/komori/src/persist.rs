@@ -111,6 +111,19 @@ pub fn save(path: &Path, watch: &WatchFile) -> Result<()> {
     Ok(())
 }
 
+/// Flip every `parked` record to `unseen`. Keeps `seen_comment_id` /
+/// `seen_updated_at`. Does not touch `halted` / `replied` / `working`.
+pub fn retry_parked(watch: &mut WatchFile) -> usize {
+    let mut n = 0;
+    for rec in watch.threads.values_mut() {
+        if rec.state == ThreadState::Parked {
+            rec.state = ThreadState::Unseen;
+            n += 1;
+        }
+    }
+    n
+}
+
 pub fn load(path: &Path) -> Result<WatchFile> {
     let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
@@ -252,5 +265,50 @@ mod tests {
             common.canonicalize().unwrap(),
             expected.canonicalize().unwrap()
         );
+    }
+
+    fn rec(state: ThreadState, comment_id: &str, updated_at: &str) -> ThreadRecord {
+        ThreadRecord {
+            state,
+            seen_comment_id: comment_id.into(),
+            seen_updated_at: updated_at.into(),
+            baseline_oid: None,
+            attempt: 1,
+            produced_commit: None,
+            reply_id: None,
+        }
+    }
+
+    #[test]
+    fn retry_parked_flips_parked_only_and_keeps_seen_version() {
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", 51);
+        watch
+            .threads
+            .insert("p1".into(), rec(ThreadState::Parked, "c1", "t1"));
+        watch
+            .threads
+            .insert("p2".into(), rec(ThreadState::Parked, "c2", "t2"));
+        watch
+            .threads
+            .insert("p3".into(), rec(ThreadState::Parked, "c3", "t3"));
+        watch
+            .threads
+            .insert("h1".into(), rec(ThreadState::Halted, "c4", "t4"));
+        watch
+            .threads
+            .insert("r1".into(), rec(ThreadState::Replied, "c5", "t5"));
+        watch
+            .threads
+            .insert("w1".into(), rec(ThreadState::Working, "c6", "t6"));
+        assert_eq!(retry_parked(&mut watch), 3);
+        assert_eq!(watch.threads["p1"].state, ThreadState::Unseen);
+        assert_eq!(watch.threads["p1"].seen_comment_id, "c1");
+        assert_eq!(watch.threads["p1"].seen_updated_at, "t1");
+        assert_eq!(watch.threads["p2"].state, ThreadState::Unseen);
+        assert_eq!(watch.threads["p3"].state, ThreadState::Unseen);
+        assert_eq!(watch.threads["h1"].state, ThreadState::Halted);
+        assert_eq!(watch.threads["r1"].state, ThreadState::Replied);
+        assert_eq!(watch.threads["w1"].state, ThreadState::Working);
+        assert_eq!(retry_parked(&mut watch), 0);
     }
 }

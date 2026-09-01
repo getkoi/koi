@@ -65,6 +65,20 @@ pub struct Cli {
     /// Effort/reasoning level (opaque). Overrides `--inherit-koi`.
     #[arg(long)]
     pub effort: Option<String>,
+
+    /// Cockpit palette: terminal (default) / yoru / yoi / asa / hiru. Launch-only.
+    #[arg(long, value_enum)]
+    pub theme: Option<ThemeArg>,
+}
+
+/// Clap names for the cockpit palette. Not a `komori.yml` key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ThemeArg {
+    Terminal,
+    Yoru,
+    Yoi,
+    Asa,
+    Hiru,
 }
 
 /// Clap names for [`PermissionMode`].
@@ -155,7 +169,15 @@ mod tests {
         assert_eq!(cli.max_attempts, None);
         assert_eq!(cli.poll, None);
         assert_eq!(cli.permission, None);
+        assert_eq!(cli.theme, None);
         assert_eq!(cli.pr_number(), None);
+    }
+
+    #[test]
+    fn clap_parses_theme_yoru() {
+        let cli = Cli::try_parse_from(["komori", "142", "--theme", "yoru"]).unwrap();
+        assert_eq!(cli.pr_number(), Some(142));
+        assert_eq!(cli.theme, Some(ThemeArg::Yoru));
     }
 
     #[test]

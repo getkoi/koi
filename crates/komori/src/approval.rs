@@ -3,6 +3,7 @@
 use crate::checkout::Halted;
 use anyhow::{anyhow, Result};
 use std::io::{self, BufRead, IsTerminal, Write};
+use std::sync::Mutex;
 
 fn halted(reason: impl Into<String>) -> anyhow::Error {
     anyhow!(Halted {
@@ -59,6 +60,30 @@ pub fn require_tty(is_terminal: bool) -> Result<()> {
 
 /// Production approver: TTY check, DESIGN-obedient prompt, one `read_line`.
 pub struct StdinApprover;
+
+/// Cockpit approver: `decide` blocks on [`std::sync::mpsc`] like [`StdinApprover`]
+/// blocks on `read_line`. The UI task sends [`Decision`] on `y`/`n`.
+pub struct ChannelApprover {
+    rx: Mutex<std::sync::mpsc::Receiver<Decision>>,
+}
+
+impl ChannelApprover {
+    /// UI holds the sender; Watch blocks on the receiver at a [`Stop`].
+    pub fn pair() -> (Self, std::sync::mpsc::Sender<Decision>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        (Self { rx: Mutex::new(rx) }, tx)
+    }
+}
+
+impl Approver for ChannelApprover {
+    fn decide(&self, _stop: &Stop) -> Result<Decision> {
+        self.rx
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .recv()
+            .map_err(|_| halted("cannot read guarded approval"))
+    }
+}
 
 impl Approver for StdinApprover {
     fn decide(&self, stop: &Stop) -> Result<Decision> {
@@ -194,5 +219,31 @@ mod tests {
         assert!(printed.contains("guarded  publish  PRRT_1"), "{printed}");
         assert!(printed.contains("draft reply"), "{printed}");
         assert!(!printed.contains("yoru"), "{printed}");
+    }
+
+    #[test]
+    fn channel_approver_uses_parse_line_tokens() {
+        let (approver, tx) = ChannelApprover::pair();
+        tx.send(parse_line("y")).unwrap();
+        assert_eq!(
+            approver
+                .decide(&Stop::Dispatch {
+                    id: "PRRT_1".into(),
+                    path: None,
+                })
+                .unwrap(),
+            Decision::Approve
+        );
+        tx.send(parse_line("n")).unwrap();
+        assert_eq!(
+            approver
+                .decide(&Stop::Publish {
+                    id: "PRRT_1".into(),
+                    produced_commit: "abc".into(),
+                    body: "draft".into(),
+                })
+                .unwrap(),
+            Decision::Deny
+        );
     }
 }

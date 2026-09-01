@@ -2,7 +2,7 @@
 
 use crate::approval::{Approver, Decision, StdinApprover, Stop};
 use crate::checkout::{origin_remote, parse_origin_url, preflight, Halted, Remote};
-use crate::cli::Cli;
+use crate::cli::{Cli, ThemeArg};
 use crate::dispatch::{
     assemble_prompt, eligible_for_dispatch, extract_reply, require_adapter, turn_request,
     Eligibility, Inherit, PromptVars,
@@ -16,10 +16,11 @@ use anyhow::{anyhow, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
-use tokio::sync::mpsc::Sender;
+use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tori::{AgentConnector, PermissionMode, ProgressEvent};
 
 const DEFAULT_POLL: u64 = 60;
@@ -44,6 +45,8 @@ pub struct Overlay {
     pub headless: bool,
     pub guarded: bool,
     pub permission: Option<PermissionMode>,
+    /// Launch-only cockpit palette. Never read from `komori.yml`.
+    pub theme: ThemeArg,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -86,8 +89,25 @@ pub struct StepInput<'a> {
 /// Result of one poll + at most one thread. Not an exit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepOutcome {
-    Quiet { parked: usize },
+    Quiet {
+        parked: usize,
+    },
     Progressed,
+    /// Cockpit `[q]` confirmed during `run_turn`. Leaves `working` on disk.
+    Quit,
+}
+
+/// Commands from the cockpit into the Watch. Escape hatches, not pacing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Control {
+    /// Cancel in-flight `run_turn`; persist `parked` (`aborted`).
+    Abort,
+    /// Every `parked` record → `unseen` (keep seen version). Wake Quiet sleep.
+    RetryParked,
+    /// Skip the Quiet sleep only.
+    PollNow,
+    /// Leave the Watch (process exit 0). Mid-turn leaves `working`.
+    Quit,
 }
 
 /// Header status line (WORKING / QUIET · N parked).
@@ -97,12 +117,13 @@ pub enum HeaderStatus {
     Quiet { parked: usize },
 }
 
-/// One inbox row for P7 / headless.
+/// One inbox row. `subject` is cockpit-only; headless lines stay id / path / state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxRow {
     pub id: String,
     pub path: Option<String>,
     pub state: ThreadState,
+    pub subject: String,
 }
 
 /// Komori-owned supervisor events. Not yokai's enum.
@@ -132,6 +153,8 @@ pub enum SupervisorEvent {
     },
     Halted(String),
     Awaiting(Stop),
+    /// Cockpit side-band: `run_turn` is in flight. Headless `format_event` is `None`.
+    TurnLive(bool),
 }
 
 /// Overlay: flag if present, else yaml, else default. Missing yaml is fine.
@@ -169,6 +192,7 @@ pub fn overlay(cli: &Cli, invoking: &Path) -> Result<Overlay> {
         headless: cli.headless,
         guarded: cli.guarded,
         permission: cli.permission.map(Into::into),
+        theme: cli.theme.unwrap_or(ThemeArg::Terminal),
     })
 }
 
@@ -347,6 +371,11 @@ fn parked_count(classified: &[ClassifiedThread]) -> usize {
         .count()
 }
 
+fn inbox_subject(body: &str) -> String {
+    let first = body.lines().next().unwrap_or("").trim();
+    first.chars().take(72).collect()
+}
+
 fn inbox_rows(classified: &[ClassifiedThread]) -> Vec<InboxRow> {
     classified
         .iter()
@@ -354,6 +383,7 @@ fn inbox_rows(classified: &[ClassifiedThread]) -> Vec<InboxRow> {
             id: t.id.clone(),
             path: t.path.clone(),
             state: t.state,
+            subject: inbox_subject(&t.version.body),
         })
         .collect()
 }
@@ -511,6 +541,7 @@ pub fn format_event(ev: &SupervisorEvent) -> Option<String> {
         SupervisorEvent::Awaiting(Stop::Publish { id, .. }) => {
             Some(format!("guarded  publish  {id}"))
         }
+        SupervisorEvent::TurnLive(_) => None,
     }
 }
 
@@ -547,6 +578,64 @@ pub async fn step_once(
     input: &StepInput<'_>,
     spent_cost: &mut f64,
     events: Sender<SupervisorEvent>,
+) -> Result<StepOutcome> {
+    let mut deferred = Vec::new();
+    step_once_ctrl(connector, input, spent_cost, events, None, &mut deferred).await
+}
+
+enum TurnWait {
+    Finished(Result<tori::TurnSummary>),
+    Abort,
+    Quit,
+}
+
+fn drain_stale_abort(rx: &mut UnboundedReceiver<Control>, deferred: &mut Vec<Control>) {
+    while let Ok(msg) = rx.try_recv() {
+        match msg {
+            Control::Abort => {}
+            other => deferred.push(other),
+        }
+    }
+}
+
+fn drain_stale_abort_opt(
+    control: Option<&mut UnboundedReceiver<Control>>,
+    deferred: &mut Vec<Control>,
+) {
+    if let Some(rx) = control {
+        drain_stale_abort(rx, deferred);
+    }
+}
+
+async fn wait_turn(
+    fut: impl Future<Output = Result<tori::TurnSummary>>,
+    control: Option<&mut UnboundedReceiver<Control>>,
+    deferred: &mut Vec<Control>,
+) -> TurnWait {
+    let Some(rx) = control else {
+        return TurnWait::Finished(fut.await);
+    };
+    tokio::pin!(fut);
+    loop {
+        tokio::select! {
+            result = &mut fut => return TurnWait::Finished(result),
+            msg = rx.recv() => match msg {
+                None | Some(Control::Quit) => return TurnWait::Quit,
+                Some(Control::Abort) => return TurnWait::Abort,
+                Some(other) => deferred.push(other),
+            }
+        }
+    }
+}
+
+/// Same as [`step_once`], with an optional Control receiver selected only around `run_turn`.
+pub(crate) async fn step_once_ctrl(
+    connector: &dyn AgentConnector,
+    input: &StepInput<'_>,
+    spent_cost: &mut f64,
+    events: Sender<SupervisorEvent>,
+    mut control: Option<&mut UnboundedReceiver<Control>>,
+    deferred: &mut Vec<Control>,
 ) -> Result<StepOutcome> {
     let threads = fetch_review_threads(input.gh, input.remote, input.pr)?;
     let mut watch = load_watch(input.watch_path, input.remote, input.pr)?;
@@ -659,6 +748,14 @@ pub async fn step_once(
     rec.baseline_oid = Some(head_oid(input.work)?);
     watch.threads.insert(id.clone(), rec.clone());
     persist::save(input.watch_path, &watch)?;
+    let mut live_rows = inbox_rows(&classified);
+    if let Some(row) = live_rows.iter_mut().find(|r| r.id == id) {
+        row.state = ThreadState::Working;
+    }
+    emit(&events, SupervisorEvent::Inbox(live_rows)).await;
+
+    drain_stale_abort_opt(control.as_deref_mut(), deferred);
+    emit(&events, SupervisorEvent::TurnLive(true)).await;
 
     let sha = rec.baseline_oid.clone().unwrap_or_default();
     let prompt = assemble_prompt(&PromptVars {
@@ -696,10 +793,58 @@ pub async fn step_once(
         text
     });
 
-    let turn = connector.run_turn(req, prog_tx).await;
-    let agent_text = drain.await.unwrap_or_default();
+    let turn = wait_turn(
+        connector.run_turn(req, prog_tx),
+        control.as_deref_mut(),
+        deferred,
+    )
+    .await;
+    emit(&events, SupervisorEvent::TurnLive(false)).await;
+    match turn {
+        TurnWait::Quit => {
+            drain.abort();
+            Ok(StepOutcome::Quit)
+        }
+        TurnWait::Abort => {
+            drain.abort();
+            rec.state = ThreadState::Parked;
+            watch.threads.insert(id.clone(), rec);
+            persist::save(input.watch_path, &watch)?;
+            emit(
+                &events,
+                SupervisorEvent::Parked {
+                    id,
+                    reason: "aborted".into(),
+                },
+            )
+            .await;
+            Ok(StepOutcome::Progressed)
+        }
+        TurnWait::Finished(turn) => {
+            let agent_text = drain.await.unwrap_or_default();
+            drain_stale_abort_opt(control.as_deref_mut(), deferred);
+            let out = finish_after_turn(
+                turn, agent_text, rec, &mut watch, &id, input, spent_cost, &events,
+            )
+            .await;
+            drain_stale_abort_opt(control, deferred);
+            out
+        }
+    }
+}
 
-    let mut rec = watch.threads.get(&id).cloned().unwrap_or(rec);
+#[allow(clippy::too_many_arguments)]
+async fn finish_after_turn(
+    turn: Result<tori::TurnSummary>,
+    agent_text: String,
+    rec: ThreadRecord,
+    watch: &mut WatchFile,
+    id: &str,
+    input: &StepInput<'_>,
+    spent_cost: &mut f64,
+    events: &Sender<SupervisorEvent>,
+) -> Result<StepOutcome> {
+    let mut rec = watch.threads.get(id).cloned().unwrap_or(rec);
 
     let after = match turn {
         Err(_) => AfterTurn::Park {
@@ -725,9 +870,16 @@ pub async fn step_once(
     match after {
         AfterTurn::Park { reason } => {
             rec.state = ThreadState::Parked;
-            watch.threads.insert(id.clone(), rec);
-            persist::save(input.watch_path, &watch)?;
-            emit(&events, SupervisorEvent::Parked { id, reason }).await;
+            watch.threads.insert(id.to_string(), rec);
+            persist::save(input.watch_path, watch)?;
+            emit(
+                events,
+                SupervisorEvent::Parked {
+                    id: id.to_string(),
+                    reason,
+                },
+            )
+            .await;
             Ok(StepOutcome::Progressed)
         }
         AfterTurn::Publish { body } => {
@@ -735,29 +887,36 @@ pub async fn step_once(
                 branch: input.branch,
                 remote: input.remote,
                 pr: input.pr,
-                thread_id: &id,
+                thread_id: id,
                 gh: input.gh,
             };
-            match verify_then_maybe_publish(input, &mut rec, &body, &spec, &events, &id).await {
+            match verify_then_maybe_publish(input, &mut rec, &body, &spec, events, id).await {
                 Ok(Proceed::Parked { reason }) => {
-                    watch.threads.insert(id.clone(), rec);
-                    persist::save(input.watch_path, &watch)?;
-                    emit(&events, SupervisorEvent::Parked { id, reason }).await;
+                    watch.threads.insert(id.to_string(), rec);
+                    persist::save(input.watch_path, watch)?;
+                    emit(
+                        events,
+                        SupervisorEvent::Parked {
+                            id: id.to_string(),
+                            reason,
+                        },
+                    )
+                    .await;
                     Ok(StepOutcome::Progressed)
                 }
                 Ok(Proceed::Replied { .. }) => {
-                    watch.threads.insert(id.clone(), rec);
-                    persist::save(input.watch_path, &watch)?;
-                    emit(&events, SupervisorEvent::HostFfPush).await;
-                    emit(&events, SupervisorEvent::HostReply).await;
-                    emit(&events, SupervisorEvent::Replied { id }).await;
+                    watch.threads.insert(id.to_string(), rec);
+                    persist::save(input.watch_path, watch)?;
+                    emit(events, SupervisorEvent::HostFfPush).await;
+                    emit(events, SupervisorEvent::HostReply).await;
+                    emit(events, SupervisorEvent::Replied { id: id.to_string() }).await;
                     Ok(StepOutcome::Progressed)
                 }
                 Err(err) => {
-                    watch.threads.insert(id, rec);
-                    persist::save(input.watch_path, &watch)?;
+                    watch.threads.insert(id.to_string(), rec);
+                    persist::save(input.watch_path, watch)?;
                     let reason = halt_reason(&err);
-                    emit(&events, SupervisorEvent::Halted(reason.clone())).await;
+                    emit(events, SupervisorEvent::Halted(reason.clone())).await;
                     Err(halted(reason))
                 }
             }
@@ -834,7 +993,42 @@ enum AfterTurn {
     Publish { body: String },
 }
 
+fn apply_retry_parked(watch_path: &Path, remote: &Remote, pr: u32) -> Result<()> {
+    let mut watch = load_watch(watch_path, remote, pr)?;
+    if persist::retry_parked(&mut watch) > 0 {
+        persist::save(watch_path, &watch)?;
+    }
+    Ok(())
+}
+
+fn take_deferred(
+    deferred: &mut Vec<Control>,
+    watch_path: &Path,
+    remote: &Remote,
+    pr: u32,
+    skip_sleep: &mut bool,
+) -> Result<bool> {
+    for ctrl in deferred.drain(..) {
+        match ctrl {
+            Control::Quit => return Ok(true),
+            Control::RetryParked => apply_retry_parked(watch_path, remote, pr)?,
+            Control::PollNow => *skip_sleep = true,
+            Control::Abort => {}
+        }
+    }
+    Ok(false)
+}
+
+/// Event sink and optional cockpit seams. Headless passes `control` / `extra_approver` as `None`.
+pub struct WatchIo {
+    pub events: Sender<SupervisorEvent>,
+    pub control: Option<UnboundedReceiver<Control>>,
+    pub extra_approver: Option<Box<dyn Approver>>,
+}
+
 /// Preflight, then loop `step_once` until Halted. Quiet sleeps `poll` seconds.
+/// `WatchIo.control` is `None` for headless (never recv). `extra_approver` overrides
+/// stdin when the cockpit owns the keyboard; autonomous still passes `None`.
 pub async fn run_watch(
     overlay: Overlay,
     inherit: Inherit,
@@ -842,8 +1036,13 @@ pub async fn run_watch(
     gh: Gh,
     connector: Box<dyn AgentConnector>,
     worktrees_root: &Path,
-    events: Sender<SupervisorEvent>,
+    io: WatchIo,
 ) -> Result<()> {
+    let WatchIo {
+        events,
+        mut control,
+        extra_approver,
+    } = io;
     let remote = parse_origin_url(&origin_remote(invoking)?)?;
     gh_auth_status(&gh, &remote.host)?;
     let pr_info = fetch_pull_request(&gh, &remote, overlay.pr)?;
@@ -866,7 +1065,10 @@ pub async fn run_watch(
     );
     let stdin_approver = StdinApprover;
     let approver: Option<&dyn Approver> = if overlay.guarded {
-        Some(&stdin_approver)
+        extra_approver
+            .as_deref()
+            .map(|a| a as &dyn Approver)
+            .or(Some(&stdin_approver))
     } else {
         None
     };
@@ -888,9 +1090,44 @@ pub async fn run_watch(
         guarded: overlay.guarded,
         approver,
     };
+    let mut deferred = Vec::new();
+    let mut skip_sleep = false;
     loop {
-        match step_once(connector.as_ref(), &input, &mut spent_cost, events.clone()).await? {
+        if take_deferred(
+            &mut deferred,
+            &watch_path,
+            &prepared.remote,
+            overlay.pr,
+            &mut skip_sleep,
+        )? {
+            return Ok(());
+        }
+        match step_once_ctrl(
+            connector.as_ref(),
+            &input,
+            &mut spent_cost,
+            events.clone(),
+            control.as_mut(),
+            &mut deferred,
+        )
+        .await?
+        {
+            StepOutcome::Quit => return Ok(()),
+            StepOutcome::Progressed => {}
             StepOutcome::Quiet { .. } => {
+                if take_deferred(
+                    &mut deferred,
+                    &watch_path,
+                    &prepared.remote,
+                    overlay.pr,
+                    &mut skip_sleep,
+                )? {
+                    return Ok(());
+                }
+                if skip_sleep {
+                    skip_sleep = false;
+                    continue;
+                }
                 emit(
                     &events,
                     SupervisorEvent::Poll {
@@ -898,9 +1135,26 @@ pub async fn run_watch(
                     },
                 )
                 .await;
-                tokio::time::sleep(Duration::from_secs(overlay.poll)).await;
+                match control.as_mut() {
+                    None => {
+                        tokio::time::sleep(Duration::from_secs(overlay.poll)).await;
+                    }
+                    Some(rx) => loop {
+                        tokio::select! {
+                            _ = tokio::time::sleep(Duration::from_secs(overlay.poll)) => break,
+                            msg = rx.recv() => match msg.unwrap_or(Control::Quit) {
+                                Control::Quit => return Ok(()),
+                                Control::PollNow => break,
+                                Control::RetryParked => {
+                                    apply_retry_parked(&watch_path, &prepared.remote, overlay.pr)?;
+                                    break;
+                                }
+                                Control::Abort => {}
+                            }
+                        }
+                    },
+                }
             }
-            StepOutcome::Progressed => {}
         }
     }
 }
@@ -908,14 +1162,17 @@ pub async fn run_watch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::approval::{parse_line, Approver, ChannelApprover, Decision, Stop};
     use crate::cli::Cli;
     use crate::dispatch::overlay_inherit;
-    use crate::inbox::is_quiet;
+    use crate::inbox::{is_quiet, CommentVersion, ReviewThread};
+    use crate::persist::retry_parked;
     use async_trait::async_trait;
     use clap::Parser;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
+    use tokio::sync::{mpsc::unbounded_channel, Notify};
     use tori::{ProgressEvent, TurnRequest, TurnSummary, PROGRESS_CHANNEL_CAP};
 
     const BRANCH: &str = "feat/pr";
@@ -1340,6 +1597,31 @@ esac
         let got = overlay(&cli, dir.path()).unwrap();
         assert!(!got.guarded);
         assert_eq!(got.poll, 9);
+        assert_eq!(got.theme, ThemeArg::Terminal);
+    }
+
+    #[test]
+    fn yaml_theme_is_ignored_and_flag_sets_hour() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("komori.yml"), "theme: yoru\npoll: 9\n").unwrap();
+        let cli = Cli::try_parse_from(["komori", "142"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert_eq!(got.theme, ThemeArg::Terminal);
+        assert_eq!(got.poll, 9);
+        let flagged = overlay(
+            &Cli::try_parse_from(["komori", "142", "--theme", "yoru"]).unwrap(),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(flagged.theme, ThemeArg::Yoru);
+    }
+
+    #[test]
+    fn overlay_default_theme_is_terminal() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli::try_parse_from(["komori", "142"]).unwrap();
+        let got = overlay(&cli, dir.path()).unwrap();
+        assert_eq!(got.theme, ThemeArg::Terminal);
     }
 
     #[test]
@@ -1522,6 +1804,8 @@ esac
         assert!(!publish.contains("yoru"));
         assert!(!publish.contains("complete"));
         assert!(!publish.contains("merge-ready"));
+        assert!(format_event(&SupervisorEvent::TurnLive(true)).is_none());
+        assert!(format_event(&SupervisorEvent::TurnLive(false)).is_none());
     }
 
     #[test]
@@ -1538,9 +1822,23 @@ esac
         assert!(!code.contains("bind_live_session"));
         assert!(!code.contains("auth_probe"));
         assert!(!code.contains("resolveReviewThread"));
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert!(!code.contains("PhaseStarted"));
+        assert!(!code.contains("ActStarted"));
+        assert!(!code.contains("SensorResult"));
+        assert!(!code.contains("JudgeStarted"));
+        assert!(!code.contains("GateStarted"));
+        assert!(!code.contains("process::exit"));
+        assert!(!code.contains("yokai::"));
+        assert!(!code.contains("bind_live_session"));
+        assert!(!code.contains("auth_probe"));
+        assert!(!code.contains("resolveReviewThread"));
         let dispatch = include_str!("dispatch.rs");
         let dispatch_code = dispatch.split("#[cfg(test)]").next().unwrap();
         assert!(!dispatch_code.contains("run_turn"));
+        let cargo = include_str!("../Cargo.toml");
+        assert!(!cargo.contains("yokai"));
+        assert!(!cargo.contains("tachyonfx"));
     }
 
     #[tokio::test]
@@ -1954,5 +2252,313 @@ esac
             "{:?}",
             approver.stops()
         );
+    }
+
+    fn sample_rec(state: ThreadState, comment_id: &str, updated_at: &str) -> ThreadRecord {
+        ThreadRecord {
+            state,
+            seen_comment_id: comment_id.into(),
+            seen_updated_at: updated_at.into(),
+            baseline_oid: None,
+            attempt: 1,
+            produced_commit: None,
+            reply_id: None,
+        }
+    }
+
+    #[test]
+    fn retry_parked_matching_version_stays_unseen_so_next_thread_picks_it() {
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", 51);
+        watch.threads.insert(
+            "p1".into(),
+            sample_rec(ThreadState::Parked, "c1", "2026-08-01T00:00:00Z"),
+        );
+        watch.threads.insert(
+            "p2".into(),
+            sample_rec(ThreadState::Parked, "c2", "2026-08-01T00:00:00Z"),
+        );
+        watch.threads.insert(
+            "p3".into(),
+            sample_rec(ThreadState::Parked, "c3", "2026-08-01T00:00:00Z"),
+        );
+        watch.threads.insert(
+            "h1".into(),
+            sample_rec(ThreadState::Halted, "c4", "2026-08-01T00:00:00Z"),
+        );
+        assert_eq!(retry_parked(&mut watch), 3);
+        assert_eq!(watch.threads["p1"].state, ThreadState::Unseen);
+        assert_eq!(watch.threads["h1"].state, ThreadState::Halted);
+
+        let threads = vec![ReviewThread {
+            id: "p1".into(),
+            is_resolved: false,
+            path: Some("src/lib.rs".into()),
+            line: Some(1),
+            latest: Some(CommentVersion {
+                id: "c1".into(),
+                updated_at: "2026-08-01T00:00:00Z".into(),
+                body: "please fix this".into(),
+                author_login: Some("alice".into()),
+                author_typename: Some("User".into()),
+            }),
+        }];
+        let got = classify(&threads, &watch);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].state, ThreadState::Unseen);
+        assert_eq!(next_thread(&got).unwrap().id, "p1");
+        let rows = inbox_rows(&got);
+        assert_eq!(rows[0].subject, "please fix this");
+        assert_eq!(
+            format_event(&SupervisorEvent::Inbox(rows.clone())).as_deref(),
+            Some("inbox p1 src/lib.rs unseen")
+        );
+        assert!(!format_event(&SupervisorEvent::Inbox(rows))
+            .unwrap()
+            .contains("please fix"));
+    }
+
+    struct HangConnector {
+        entered: Arc<Notify>,
+    }
+
+    #[async_trait]
+    impl AgentConnector for HangConnector {
+        async fn run_turn(
+            &self,
+            _req: TurnRequest,
+            _events: tokio::sync::mpsc::Sender<ProgressEvent>,
+        ) -> Result<TurnSummary> {
+            self.entered.notify_one();
+            std::future::pending::<()>().await;
+            unreachable!()
+        }
+
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            Box::new(Self {
+                entered: self.entered.clone(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn control_abort_parks_in_flight_turn_without_publish() {
+        let fx = Fixture::new();
+        let hang = HangConnector {
+            entered: Arc::new(Notify::new()),
+        };
+        let entered = hang.entered.clone();
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let (ctrl_tx, mut ctrl_rx) = unbounded_channel();
+        let mut deferred = Vec::new();
+        let mut spent = 0.0;
+        let step = step_once_ctrl(
+            &hang,
+            &input,
+            &mut spent,
+            event_tx(),
+            Some(&mut ctrl_rx),
+            &mut deferred,
+        );
+        tokio::pin!(step);
+        tokio::select! {
+            _ = entered.notified() => {}
+            early = &mut step => panic!("step finished before abort: {early:?}"),
+            _ = tokio::time::sleep(Duration::from_secs(5)) => panic!("run_turn never started"),
+        }
+        ctrl_tx.send(Control::Abort).unwrap();
+        let got = step.await.unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+        assert!(!fx.gh_log().contains("git push"));
+    }
+
+    fn two_unseen_threads_json() -> String {
+        r#"{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "reviewThreads": {
+          "nodes": [
+            {
+              "id": "PRRT_unseen_kw",
+              "isResolved": false,
+              "path": "src/lib.rs",
+              "line": 10,
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_kw2",
+                    "updatedAt": "2026-08-01T00:00:00Z",
+                    "body": "last node is the latest comment",
+                    "author": { "login": "bob" }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "PRRT_unseen_b",
+              "isResolved": false,
+              "path": "src/b.rs",
+              "line": 2,
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_b1",
+                    "updatedAt": "2026-08-01T00:00:00Z",
+                    "body": "second unseen",
+                    "author": { "login": "bob" }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}"#
+        .into()
+    }
+
+    #[tokio::test]
+    async fn leftover_abort_after_turn_does_not_cancel_next_run_turn() {
+        let fx = Fixture::new();
+        fx.set_threads(&two_unseen_threads_json());
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        let (ctrl_tx, mut ctrl_rx) = unbounded_channel();
+        let mut deferred = Vec::new();
+        let mut spent = 0.0;
+        let first = step_once_ctrl(
+            &fake,
+            &input,
+            &mut spent,
+            event_tx(),
+            Some(&mut ctrl_rx),
+            &mut deferred,
+        )
+        .await
+        .unwrap();
+        assert_eq!(first, StepOutcome::Progressed);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
+        ctrl_tx.send(Control::Abort).unwrap();
+
+        let hang = HangConnector {
+            entered: Arc::new(Notify::new()),
+        };
+        let entered = hang.entered.clone();
+        let step = step_once_ctrl(
+            &hang,
+            &input,
+            &mut spent,
+            event_tx(),
+            Some(&mut ctrl_rx),
+            &mut deferred,
+        );
+        tokio::pin!(step);
+        tokio::select! {
+            _ = entered.notified() => {}
+            early = &mut step => panic!("leftover Abort cancelled the next turn: {early:?}"),
+            _ = tokio::time::sleep(Duration::from_secs(5)) => panic!("run_turn never started"),
+        }
+        ctrl_tx.send(Control::Abort).unwrap();
+        let got = step.await.unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
+        assert_eq!(
+            fx.loaded().threads["PRRT_unseen_b"].state,
+            ThreadState::Parked
+        );
+    }
+
+    #[tokio::test]
+    async fn inbox_reemits_working_and_turn_live_is_silent() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
+        let mut spent = 0.0;
+        step_once(&fake, &input, &mut spent, tx).await.unwrap();
+        let mut saw_working = false;
+        let mut saw_turn_live = false;
+        while let Ok(ev) = rx.try_recv() {
+            match &ev {
+                SupervisorEvent::Inbox(rows) => {
+                    if rows
+                        .iter()
+                        .any(|r| r.id == THREAD && r.state == ThreadState::Working)
+                    {
+                        saw_working = true;
+                    }
+                }
+                SupervisorEvent::TurnLive(true) => saw_turn_live = true,
+                SupervisorEvent::TurnLive(_) => {}
+                _ => {}
+            }
+            assert!(format_event(&ev)
+                .map(|s| !s.contains("done") && !s.contains("merge-ready"))
+                .unwrap_or(true));
+        }
+        assert!(saw_working, "inbox must show working during the live turn");
+        assert!(saw_turn_live);
+    }
+
+    #[tokio::test]
+    async fn channel_approver_deny_publish_matches_p6() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let (approver, tx) = ChannelApprover::pair();
+        std::thread::spawn(move || {
+            tx.send(parse_line("y")).unwrap();
+            tx.send(parse_line("n")).unwrap();
+        });
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let input = guarded(&fx, &gh, &inherit, &none, check.as_deref(), &approver);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
+    }
+
+    #[tokio::test]
+    async fn autonomous_path_never_calls_channel_approver() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let (approver, tx) = ChannelApprover::pair();
+        drop(tx);
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let mut input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        input.approver = Some(&approver);
+        assert!(!input.guarded);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
     }
 }
