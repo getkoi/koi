@@ -2,6 +2,8 @@
 //! on one PR and drives one fresh tori turn per unseen thread.
 
 pub mod checkout;
+pub mod cli;
+pub mod dispatch;
 pub mod host;
 pub mod inbox;
 pub mod persist;
@@ -9,6 +11,11 @@ pub mod persist;
 pub use checkout::{
     add_worktree, current_branch, dedicated_worktree_dest, default_worktrees_root, dirty_paths,
     origin_remote, parse_origin_url, preflight, resolve, Halted, Prepared, Remote, Resolve,
+};
+pub use cli::Cli;
+pub use dispatch::{
+    assemble_prompt, default_inherit_path, eligible_for_dispatch, extract_reply, inherit_koi,
+    overlay_inherit, require_adapter, turn_request, Eligibility, Inherit, PromptVars,
 };
 pub use host::{publish, verify, verify_then_publish, Gh, Proceed, PublishSpec, Published, Verify};
 pub use inbox::{

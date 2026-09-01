@@ -22,6 +22,8 @@ pub struct CommentVersion {
     pub updated_at: String,
     pub body: String,
     pub author_login: Option<String>,
+    /// GraphQL `author.__typename` when present (`User`, `Bot`, …).
+    pub author_typename: Option<String>,
 }
 
 /// One GraphQL `PullRequestReviewThread`.
@@ -96,6 +98,8 @@ struct CommentNode {
 #[derive(Deserialize)]
 struct Author {
     login: Option<String>,
+    #[serde(default, rename = "__typename")]
+    typename: Option<String>,
 }
 
 /// Parse `gh api graphql` stdout. Sibling PR `comments` / `issueComments` are ignored.
@@ -117,11 +121,18 @@ pub fn parse_review_threads(json: &str) -> Result<Vec<ReviewThread>> {
                 .comments
                 .and_then(|c| c.nodes)
                 .and_then(|comments| comments.into_iter().last())
-                .map(|c| CommentVersion {
-                    id: c.id,
-                    updated_at: c.updated_at,
-                    body: c.body,
-                    author_login: c.author.and_then(|a| a.login),
+                .map(|c| {
+                    let (author_login, author_typename) = match c.author {
+                        Some(a) => (a.login, a.typename),
+                        None => (None, None),
+                    };
+                    CommentVersion {
+                        id: c.id,
+                        updated_at: c.updated_at,
+                        body: c.body,
+                        author_login,
+                        author_typename,
+                    }
                 });
             ReviewThread {
                 id: node.id,
@@ -338,5 +349,47 @@ mod tests {
         assert_eq!(json, "\"unseen\"");
         let back: ThreadState = serde_json::from_str("\"halted\"").unwrap();
         assert_eq!(back, ThreadState::Halted);
+    }
+
+    #[test]
+    fn author_typename_is_parsed_when_present_and_classify_keeps_bots() {
+        let json = r#"{
+          "data": {
+            "repository": {
+              "pullRequest": {
+                "reviewThreads": {
+                  "nodes": [{
+                    "id": "PRRT_bot",
+                    "isResolved": false,
+                    "path": "x.rs",
+                    "line": 1,
+                    "comments": {
+                      "nodes": [{
+                        "id": "PRRC_bot",
+                        "updatedAt": "2026-08-01T00:00:00Z",
+                        "body": "from a bot",
+                        "author": {
+                          "__typename": "Bot",
+                          "login": "copilot-pull-request-reviewer"
+                        }
+                      }]
+                    }
+                  }]
+                }
+              }
+            }
+          }
+        }"#;
+        let threads = parse_review_threads(json).unwrap();
+        let latest = threads[0].latest.as_ref().unwrap();
+        assert_eq!(
+            latest.author_login.as_deref(),
+            Some("copilot-pull-request-reviewer")
+        );
+        assert_eq!(latest.author_typename.as_deref(), Some("Bot"));
+        let got = classify(&threads, &empty_watch());
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].state, ThreadState::Unseen);
+        assert_eq!(got[0].id, "PRRT_bot");
     }
 }

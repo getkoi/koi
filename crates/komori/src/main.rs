@@ -2,14 +2,7 @@
 
 use anyhow::Result;
 use clap::Parser;
-
-#[derive(Parser, Debug)]
-#[command(
-    name = "komori",
-    version,
-    about = "Watch unresolved review threads and drive one turn each"
-)]
-struct Cli {}
+use komori::Cli;
 
 fn main() -> Result<()> {
     let _cli = Cli::parse();
