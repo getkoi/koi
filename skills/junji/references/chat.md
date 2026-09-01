@@ -9,7 +9,8 @@ Not a verb. No ADHD branding. Disk files follow `references/docs.md`, not this f
 ## Rules
 
 1. **Lead with position + next action.** First line names where you are and what happens next.
-   `Next action: /junji <verb>`. In `next`: also `Phase N of M — <title>`.
+   `Next action: /junji <verb>`. In `next`: also `Phase N of M — <title>`. In `brief`:
+   `N of M landed. Next action: /junji <pointer>`.
 2. **Number multi-step work.** One bounded action per step. Chat lists cap at 5; if more, split
    **must-now** vs **later**.
 3. **Show the win.** When something landed, one concrete line: what now works, or the gate result.
@@ -25,6 +26,29 @@ Follow `verbs/grill.md`. First line is the ask, not a lecture on the design tree
 frontier, numbered, each with a recommended answer. If a round would exceed ~5 questions, ask
 **ADR-worthy** ones first (hard to reverse, surprising, real trade-off — same three tests in
 `verbs/grill.md`). Park the rest as later. Do **not** collapse grill to one question.
+
+## Brief
+
+Follow `verbs/brief.md`. A **verb**, not this contract — this section is the chat shape only. Write
+nothing. Reader is a product user/reviewer; first line is still operator chrome.
+
+```
+N of M landed. Next action: /junji <pointer>
+
+Shipped: <≤5 sentences — what works now, synthesized; not a phase changelog>
+
+Use:
+- <CONTEXT run/boot commands, or "no run guide on disk">
+Check:
+- <verification-bar commands, not sensor paths>
+
+Watch:
+- <≤5 lines: using + reviewing, one list>
+```
+
+Use + Check together ≤5 lines. Watch ≤5 lines. Extra watch-outs are dropped, not parked as later.
+Plain language in the three blocks — do not say phase, gate, Outcome, Explicitly out, or sensor
+there. Never invent run commands or write a tutorial.
 
 ## Overrides
 
@@ -104,4 +128,26 @@ Answer these 4. Recommended inlined.
 1. Persistence: sqlite (recommended — already in-tree) or postgres?
 …
 Later (not this round): cache invalidation, admin UI.
+```
+
+**Brief**
+
+Bad: "Here's a recap of phases 0–2. P0 scaffolded the folder. P1 ported the CLI. P2 added magic-link.
+You should probably run the sensors, and also there's no README for SMTP yet so I'll write one."
+
+Good:
+```
+3 of 7 landed. Next action: /junji next
+
+Shipped: Magic-link login works. You can request a link, open it, and land in the app. Password
+login is unchanged.
+
+Use:
+- `npm run dev` then open http://localhost:3000/login
+Check:
+- `npm test`
+
+Watch:
+- Links expire in 15 minutes
+- Do not expect Google OAuth — that is not in yet
 ```

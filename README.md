@@ -15,7 +15,7 @@ disk**: a passing **gate** plus a real commit, never trusted from the agent's se
 
 | Piece | Role |
 |-------|------|
-| **junji** | Method skill — nine verbs; teaches an agent to run a phased effort from `.koi/run/` |
+| **junji** | Method skill — ten verbs; teaches an agent to run a phased effort from `.koi/run/` |
 | **yokai skill** | Helper skill — wire `.koi/sensors/` and related project-home setup; not a second method |
 | **koi** (CLI) | Setup — `koi setup` scaffolds the durable project home (`.koi/`: sensors, sandbox); `koi init` writes run prefs under `.koi/run/`; `koi doctor` preflights |
 | **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent (Plan → Build → Seal, optional recovery); verifies the on-disk **contract** after each |

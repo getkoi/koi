@@ -1,7 +1,7 @@
 ---
 title: junji guide
 navLabel: Guide
-description: "Walk the nine verbs — begin through consolidate, including iterate — with prerequisites, steps, and verification."
+description: "Walk the ten verbs — begin through consolidate, including iterate and brief — with prerequisites, steps, and verification."
 section: junji
 kind: how-to
 order: 20
@@ -31,11 +31,12 @@ A git-committed `.koi/run/` working folder with:
      │         ▲                   │
      │         └── grill           └── iterate* ──► next ↺
      ├── research*   (* optional, any time)
-     └── design*     (* optional; plan/iterate may activate for UI)
+     ├── design*     (* optional; plan/iterate may activate for UI)
+     └── brief*      (* optional; chat-only after some [done])
 ```
 
 `begin` gathers facts only. Optional `research` and `design` gather cited notes and a visual contract.
-`plan` and `grill` think. `refine` shapes markdown. `next` executes **one** phase. `iterate` is optional after every phase is `[done]`.
+`plan` and `grill` think. Optional `brief` reports in chat what `[done]` phases shipped. `refine` shapes markdown. `next` executes **one** phase. `iterate` is optional after every phase is `[done]`.
 
 ---
 
@@ -77,7 +78,7 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 
 **Steps:**
 
-1. `/junji design` with reference URLs/paths, a brief, and/or the project `DESIGN.md`
+1. `/junji design` with reference URLs/paths, a source doc or prompt, and/or the project `DESIGN.md`
 2. Follow `CONTEXT.md › Skills` Must rows for `design` (or a design-flavored Available skill if none). Research notes under `.koi/run/designs/NN-<slug>.md`; analyse directions; grill if visual direction or which skill is unsettled; consolidate binding `.koi/run/DESIGN.md`
 3. Updates `CONTEXT.md › Design contract` to point at the run file (inherits project design doc when present; never overwrites it)
 
@@ -117,6 +118,22 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 3. New terms → CONTEXT › Language; new decisions → PLAN (rationale) + CONTEXT (terse fact); visual decisions → `DESIGN.md` when that contract exists
 
 **Verification:** Updated PLAN/CONTEXT (and DESIGN.md if visual); **Next action unchanged**.
+
+---
+
+## `brief`: chat-only product briefing
+
+**Prerequisites:** Working folder exists; at least one phase `[done]`.
+
+**Steps:**
+
+1. `/junji brief` when you need to show a user or reviewer what works now
+2. Reads `[done]` Outcomes, CONTEXT (run/test commands), carry-forward, and `DESIGN.md` when present. Writes nothing.
+3. Chat: `N of M landed` + Next action, then Shipped / Use · Check / Watch in plain language
+
+**Verification:** **Next action unchanged**. No new files.
+
+Useful after some phases have landed. If nothing is `[done]`, it stops. Distinct from `METHOD.md` › Report (one phase) and from `consolidate` (writes the deliverable).
 
 ---
 
@@ -243,6 +260,7 @@ The driver carries no engineering smarts. The gate does QA. Wire a strong, stabl
 | What are we doing? | `/junji plan` |
 | Turn plan into tasks? | `/junji refine` |
 | Do one slice? | `/junji next` or `yokai` |
+| What shipped / how to run? | `/junji brief` |
 | Want another slice after everything is `[done]`? | `/junji iterate` |
 | Which step am I on? | `BACKLOG.md` › Next action |
 | Done? | `/junji consolidate` |

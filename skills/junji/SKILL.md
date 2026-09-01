@@ -2,14 +2,14 @@
 name: junji
 description: >-
   junji — long multi-session engineering projects (ports, migrations, large refactors, greenfield)
-  driven from an on-disk working folder (.koi/run/) with durable project home at .koi/. Nine verbs:
-  begin, research, design, plan, grill, refine, next, iterate, consolidate. Use when the user wants a
-  phased/junji project, says "do the next task", or invokes /junji (optionally with a verb).
+  driven from an on-disk working folder (.koi/run/) with durable project home at .koi/. Ten verbs:
+  begin, research, design, plan, grill, brief, refine, next, iterate, consolidate. Use when the user
+  wants a phased/junji project, says "do the next task", or invokes /junji (optionally with a verb).
 license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.10.0"
+  version: "0.11.0"
 ---
 
 # Junji execution
@@ -75,13 +75,16 @@ Two senses of "compact":
 How you speak to a human. Full contract: `references/chat.md`. `next` windows that only have
 METHOD follow its **Report** subsection.
 
-- First line: position + next action (`Next action: /junji <verb>`; in `next` also `Phase N of M — title`).
+- First line: position + next action (`Next action: /junji <verb>`; in `next` also `Phase N of M — title`;
+  in `brief` also `N of M landed`).
 - Number multi-step work. Chat lists cap at 5; more → must-now vs later.
 - When something landed, one concrete win (what works, or the gate result).
 - Tangents last. Errors are cause + fix.
 - No preamble, recap, or closing pleasantries. Time estimates only when a human is waiting — never on phases.
 - Grill: whole frontier, numbered, recommended answers. If a round would exceed ~5, ADR-worthy first.
   Full explain when asked; confirm destructive work; halt on a red gate. Do not collapse grill to one question.
+- Brief: first line `N of M landed. Next action:`; then Shipped / Use · Check / Watch in plain language.
+  Writes nothing. Full shape: `references/chat.md` › Brief.
 
 ## Documents
 
@@ -103,6 +106,7 @@ Types are fixed. Full rules: `references/docs.md`.
 | `design` | Optional visual / experiential contract → `DESIGN.md`; follows Skills for `design` | [verbs/design.md](verbs/design.md) |
 | `plan` | Reason + grill → PLAN.md, verification bar, CONTEXT | [verbs/plan.md](verbs/plan.md) |
 | `grill` | Extra grilling pass on demand (does not advance Next action) | [verbs/grill.md](verbs/grill.md) |
+| `brief` | Chat-only product briefing from `[done]` phases (does not advance Next action) | [verbs/brief.md](verbs/brief.md) |
 | `refine` | Decompose / reshape the phase list (markdown only) | [verbs/refine.md](verbs/refine.md) |
 | `next` | Run one phase end to end | [verbs/next.md](verbs/next.md) |
 | `iterate` | After all phases `[done]`, grill a delta and append already-specced phases | [verbs/iterate.md](verbs/iterate.md) |
@@ -117,9 +121,9 @@ Parse the first argument as the verb (table above).
 - No verb but the user said "do the next task" (or similar) → **`next`**.
 - No verb otherwise → read `.koi/run/BACKLOG.md › Next action` and run (or confirm) the verb it names.
   That pointer advances `begin → plan → refine → next … → (iterate → next …)* → consolidate`
-  (`research`, `design`, and `grill` never move it; `iterate` never occupies it and moves it only
+  (`research`, `design`, `grill`, and `brief` never move it; `iterate` never occupies it and moves it only
   `consolidate → next`).
-- Ambiguous → ask which verb in one line, listing the nine.
+- Ambiguous → ask which verb in one line, listing the ten.
 
 Then **read that verb's reference and follow it.**
 
@@ -132,7 +136,8 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
   `CONTEXT.md › Skills`), optional `research` gathers cited notes, optional `design` synthesizes the
   visual contract (follows Skills for `design`), `plan`/`grill` think, `refine` shapes the phase list,
   `next` executes one phase (Must skills whose *when* matches), `iterate` grills a post-execution delta
-  onto the backlog. The Next-action pointer tracks where you are.
+  onto the backlog, optional `brief` returns a chat-only product briefing (writes nothing). The
+  Next-action pointer tracks where you are.
 - One phase per `next`. Never start the following phase.
 - `.koi/run/PLAN.md`, `CONTEXT.md`, and `METHOD.md` are stable (PLAN/CONTEXT move only when a decision
   changes); churn lives in `BACKLOG.md` (compacted) and `phases/`. Never create those files at the repo root

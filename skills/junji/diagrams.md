@@ -21,8 +21,8 @@ dotted red = non-convergence.
 
 A human runs `begin → (research*|design*) → plan → refine` (markdown only; research and design optional);
 `next` runs one phase at a time — looped by a human or a thin driver — until every phase is `[done]`. Then a
-human **consolidates**, or **`iterate`s** (grill + N specs, no code) and `next` again. Everything reads
-and writes `.koi/`.
+human **consolidates**, or **`iterate`s** (grill + N specs, no code) and `next` again. Optional `brief`
+reads `.koi/run/` and reports in chat; it writes nothing. Everything else reads and writes `.koi/`.
 
 ```mermaid
 flowchart TB
@@ -32,6 +32,7 @@ flowchart TB
         design["design<br/>optional visual contract"]
         plan["plan<br/>reason · grill · define the bar"]
         grill["grill<br/>frontier rounds, any time"]
+        brief["brief<br/>chat-only product briefing"]
         refine["refine<br/>→ ordered phase list"]
         iterate["iterate<br/>optional · grill + N specs · no code"]
     end
@@ -68,13 +69,14 @@ flowchart TB
     store -.->|"rehydrated each window"| next
     store -.->|"read / write"| plan
     store -.->|"read / write"| iterate
+    store -.->|"read only"| brief
 
     classDef nTerminal fill:#C8E6D0,stroke:#9CC4A8,color:#0A0A0A;
     classDef nHalt fill:#FCEDED,stroke:#F5C2C2,color:#0A0A0A;
     classDef nPlain fill:#FFFFFF,stroke:#D6D6D6,color:#0A0A0A;
     class spec nTerminal;
     class halt nHalt;
-    class begin,research,design,plan,grill,refine,iterate,next,gate,consolidate,store nPlain;
+    class begin,research,design,plan,grill,brief,refine,iterate,next,gate,consolidate,store nPlain;
 ```
 
 ---
