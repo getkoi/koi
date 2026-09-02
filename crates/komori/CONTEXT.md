@@ -61,7 +61,7 @@ The poll loop over review threads. Never exits because the inbox is empty.
 _Avoid_: done, complete
 
 **Inbox**:
-Unresolved GitHub `reviewThreads` whose latest comment version is unseen.
+Unresolved GitHub `reviewThreads` whose latest comment version is unseen. A host-posted reply matching `reply_id` is not a reviewer version.
 _Avoid_: conversation-tab issue comments, all PR comments
 
 **Thread**:

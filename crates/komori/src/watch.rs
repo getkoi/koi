@@ -417,6 +417,7 @@ fn mark_replied(rec: &mut ThreadRecord, produced_commit: String, reply_id: Strin
     rec.reason = None;
     rec.reply_draft = None;
     rec.produced_commit = Some(produced_commit);
+    rec.seen_comment_id = reply_id.clone();
     rec.reply_id = Some(reply_id);
 }
 
@@ -425,6 +426,10 @@ fn parked_count(classified: &[ClassifiedThread]) -> usize {
         .iter()
         .filter(|t| t.state == ThreadState::Parked)
         .count()
+}
+
+fn short_id(id: &str) -> &str {
+    id.rsplit('_').next().unwrap_or(id)
 }
 
 fn inbox_subject(body: &str) -> String {
@@ -713,8 +718,43 @@ pub(crate) async fn step_once_ctrl(
     deferred: &mut Vec<Control>,
 ) -> Result<StepOutcome> {
     let threads = fetch_review_threads(input.gh, input.remote, input.pr)?;
+    crate::debug::log(format!(
+        "fetched {} reviewThreads for PR #{}",
+        threads.len(),
+        input.pr
+    ));
+    for t in &threads {
+        let latest = t
+            .latest
+            .as_ref()
+            .map(|v| {
+                format!(
+                    "comment={} author={:?} typ={:?} updated={}",
+                    v.id, v.author_login, v.author_typename, v.updated_at
+                )
+            })
+            .unwrap_or_else(|| "no comments".into());
+        crate::debug::log(format!(
+            "  thread {} resolved={} path={:?} line={:?} {latest}",
+            t.id, t.is_resolved, t.path, t.line
+        ));
+    }
     let mut watch = load_watch(input.watch_path, input.remote, input.pr)?;
+    crate::debug::log(format!(
+        "watch file {} ({} records)",
+        input.watch_path.display(),
+        watch.threads.len()
+    ));
     let mut classified = classify(&threads, &watch);
+    crate::debug::log(format!(
+        "classified {} unresolved: {}",
+        classified.len(),
+        classified
+            .iter()
+            .map(|t| format!("{}={:?}", short_id(&t.id), t.state))
+            .collect::<Vec<_>>()
+            .join(" ")
+    ));
     emit(
         &events,
         SupervisorEvent::Inbox(inbox_rows(&classified, &watch)),
@@ -724,7 +764,8 @@ pub(crate) async fn step_once_ctrl(
     let head = head_oid(input.work)?;
     let mut resume_work =
         reap_abandoned_working(&mut watch, &classified, &head, input.watch_path, &events).await?;
-    if complete_halted_replies(input, &mut watch, &threads, &events).await? {
+    let posted_halted = complete_halted_replies(input, &mut watch, &threads, &events).await?;
+    if !posted_halted.is_empty() {
         resume_work = true;
     }
     if promote_retry_pending(&mut watch, &classified, &head) {
@@ -733,6 +774,13 @@ pub(crate) async fn step_once_ctrl(
     }
     if resume_work {
         classified = classify(&threads, &watch);
+        // `mark_replied` advances `seen_*` to the host reply; this snapshot may
+        // still show the reviewer comment. Do not wake the threads we just posted.
+        for t in &mut classified {
+            if posted_halted.iter().any(|id| id == &t.id) {
+                t.state = ThreadState::Replied;
+            }
+        }
         emit(
             &events,
             SupervisorEvent::Inbox(inbox_rows(&classified, &watch)),
@@ -773,6 +821,10 @@ pub(crate) async fn step_once_ctrl(
     let path = chosen.path.clone();
     let line = chosen.line;
 
+    crate::debug::log(format!(
+        "dispatch candidate {} author={:?} typ={:?} allow_bot={:?}",
+        id, version.author_login, version.author_typename, input.allow_bot
+    ));
     if eligible_for_dispatch(&version, input.allow_bot) == Eligibility::SkipBot {
         let existing = record_for(&watch, &id, &version);
         park(&mut watch, &id, &version, existing, "bot");
@@ -871,8 +923,11 @@ pub(crate) async fn step_once_ctrl(
     rec.reason = None;
     rec.last_host_step = None;
     rec.reply_draft = None;
-    rec.produced_commit = None;
-    rec.reply_id = None;
+    // Own-reply as latest is not a new comment version; do not wipe a landed reply.
+    if rec.reply_id.as_deref() != Some(version.id.as_str()) {
+        rec.produced_commit = None;
+        rec.reply_id = None;
+    }
     rec.seen_comment_id = version.id.clone();
     rec.seen_updated_at = version.updated_at.clone();
     rec.baseline_oid = Some(head_oid(input.work)?);
@@ -994,10 +1049,32 @@ async fn finish_after_turn(
                 }
             } else {
                 match extract_reply(&agent_text) {
-                    None => AfterTurn::Park {
-                        reason: "empty reply".into(),
-                    },
-                    Some(body) => AfterTurn::Publish { body },
+                    None => {
+                        crate::debug::log(format!(
+                            "extract_reply miss id={} agent_text_len={} tail={:?}",
+                            id,
+                            agent_text.len(),
+                            agent_text
+                                .chars()
+                                .rev()
+                                .take(240)
+                                .collect::<String>()
+                                .chars()
+                                .rev()
+                                .collect::<String>()
+                        ));
+                        AfterTurn::Park {
+                            reason: "empty reply".into(),
+                        }
+                    }
+                    Some(body) => {
+                        crate::debug::log(format!(
+                            "extract_reply ok id={} draft_len={}",
+                            id,
+                            body.len()
+                        ));
+                        AfterTurn::Publish { body }
+                    }
                 }
             }
         }
@@ -1231,7 +1308,7 @@ async fn complete_halted_replies(
     watch: &mut WatchFile,
     threads: &[ReviewThread],
     events: &Sender<SupervisorEvent>,
-) -> Result<bool> {
+) -> Result<Vec<String>> {
     let head = head_oid(input.work)?;
     let mut targets: Vec<(String, String, String)> = Vec::new();
     for (id, rec) in &watch.threads {
@@ -1259,10 +1336,10 @@ async fn complete_halted_replies(
         targets.push((id.clone(), draft, commit));
     }
     if targets.is_empty() {
-        return Ok(false);
+        return Ok(Vec::new());
     }
 
-    let mut any = false;
+    let mut posted = Vec::new();
     for (id, draft, commit) in targets {
         let spec = PublishSpec {
             branch: input.branch,
@@ -1317,7 +1394,7 @@ async fn complete_halted_replies(
             Ok(published) => match published.replies.into_iter().next() {
                 Some((_, Ok(_))) => {
                     emit(events, SupervisorEvent::Replied { id: id.clone() }).await;
-                    any = true;
+                    posted.push(id);
                 }
                 Some((_, Err(reason))) => {
                     emit(events, SupervisorEvent::Halted(reason.clone())).await;
@@ -1332,7 +1409,7 @@ async fn complete_halted_replies(
             }
         }
     }
-    Ok(any)
+    Ok(posted)
 }
 
 async fn flush_if_group_done(
@@ -1618,8 +1695,21 @@ pub async fn run_watch(
         extra_approver,
     } = io;
     let remote = parse_origin_url(&origin_remote(invoking)?)?;
+    crate::debug::log(format!(
+        "run_watch remote={}/{}/{} pr={} agent={} model={:?}",
+        remote.host,
+        remote.owner,
+        remote.repo,
+        overlay.pr,
+        inherit.agent_or_default(),
+        inherit.model
+    ));
     gh_auth_status(&gh, &remote.host)?;
     let pr_info = fetch_pull_request(&gh, &remote, overlay.pr)?;
+    crate::debug::log(format!(
+        "pr #{} branch={} draft={} url={}",
+        pr_info.number, pr_info.head_ref_name, pr_info.is_draft, pr_info.url
+    ));
     let prepared = preflight(
         invoking,
         &pr_info.head_ref_name,
@@ -1637,6 +1727,11 @@ pub async fn run_watch(
         &prepared.remote.repo,
         overlay.pr,
     );
+    crate::debug::log(format!(
+        "checkout={} watch_path={}",
+        prepared.path.display(),
+        watch_path.display()
+    ));
     let stdin_approver = StdinApprover;
     let approver: Option<&dyn Approver> = if overlay.guarded {
         extra_approver
@@ -1761,6 +1856,43 @@ mod tests {
             .join("tests/fixtures")
             .join(name);
         fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
+    }
+
+    fn host_reply_as_latest_json() -> String {
+        format!(
+            r#"{{
+          "data": {{
+            "repository": {{
+              "pullRequest": {{
+                "reviewThreads": {{
+                  "nodes": [{{
+                    "id": "{THREAD}",
+                    "isResolved": false,
+                    "path": "src/lib.rs",
+                    "line": 10,
+                    "comments": {{
+                      "nodes": [
+                        {{
+                          "id": "PRRC_kw2",
+                          "updatedAt": "2026-08-01T00:00:00Z",
+                          "body": "last node is the latest comment",
+                          "author": {{ "login": "bob" }}
+                        }},
+                        {{
+                          "id": "{REPLY_ID}",
+                          "updatedAt": "2026-08-01T00:05:00Z",
+                          "body": "host will post this",
+                          "author": {{ "login": "host" }}
+                        }}
+                      ]
+                    }}
+                  }}]
+                }}
+              }}
+            }}
+          }}
+        }}"#
+        )
     }
 
     fn git(dir: &Path, args: &[&str]) {
@@ -2458,10 +2590,44 @@ esac
         assert_eq!(fx.origin_sha(), sha(fx.work.path()));
         assert!(fx.gh_log().contains("addPullRequestReviewThreadReply"));
 
+        fx.set_threads(&host_reply_as_latest_json());
         let second = step_once(&fake, &input, &mut spent, event_tx())
             .await
             .unwrap();
         assert!(matches!(second, StepOutcome::Quiet { .. }), "{second:?}");
+        assert_eq!(fake.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn host_reply_as_latest_comment_does_not_start_another_turn() {
+        let fx = Fixture::new();
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("true"), fx.work.path()).unwrap();
+        let input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        let mut spent = 0.0;
+        let first = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(first, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
+        assert_eq!(
+            fx.loaded().threads[THREAD].reply_id.as_deref(),
+            Some(REPLY_ID)
+        );
+        assert_eq!(fx.loaded().threads[THREAD].seen_comment_id, REPLY_ID);
+
+        fx.set_threads(&host_reply_as_latest_json());
+        let second = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert!(
+            matches!(second, StepOutcome::Quiet { parked: 0 }),
+            "{second:?}"
+        );
         assert_eq!(fake.calls(), 1);
     }
 

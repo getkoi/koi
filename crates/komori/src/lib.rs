@@ -4,6 +4,7 @@
 pub mod approval;
 pub mod checkout;
 pub mod cli;
+pub mod debug;
 pub mod dispatch;
 pub mod host;
 pub mod inbox;

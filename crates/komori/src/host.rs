@@ -14,6 +14,9 @@ use std::time::Duration;
 /// GraphQL `headRefOid` reads after a successful push. First read is immediate.
 const HEAD_OID_ATTEMPTS: u32 = 12;
 
+/// `gh api graphql` tries. Transient transport flakes retry; other errors do not.
+const GH_GRAPHQL_ATTEMPTS: u32 = 3;
+
 const HEAD_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid}}}";
 const REPLY_MUTATION: &str = "mutation($pullRequestReviewThreadId:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$pullRequestReviewThreadId,body:$body}){comment{id}}}";
 
@@ -224,7 +227,13 @@ pub fn verify(
     mut sink: Option<&mut dyn HostSink>,
 ) -> Result<Verify> {
     sink_step(&mut sink, "verify", None);
+    crate::debug::log(format!(
+        "verify work={} baseline={}",
+        work.display(),
+        baseline_oid
+    ));
     if !dirty_paths(work)?.is_empty() {
+        crate::debug::log("verify halt: dirty tree we did not make");
         return Err(halted("dirty tree we did not make"));
     }
     if current_branch(work)?.is_none() {
@@ -232,6 +241,12 @@ pub fn verify(
     }
 
     let produced = head(work)?;
+    crate::debug::log(format!(
+        "verify HEAD={} baseline={} moved={}",
+        produced,
+        baseline_oid,
+        produced != baseline_oid
+    ));
     if produced == baseline_oid {
         return Ok(Verify::Park {
             reason: "no commit".into(),
@@ -279,13 +294,94 @@ pub(crate) fn gh_graphql(gh: &Gh, host: &str, query: &str, variables: Value) -> 
     }))
     .map_err(|e| halted(format!("gh JSON: {e}")))?;
 
+    let mut attempt = 0;
+    loop {
+        let delay = retry_delay(attempt);
+        if !delay.is_zero() {
+            thread::sleep(delay);
+        }
+        match gh_graphql_once(gh, host, &payload) {
+            Ok(value) => return Ok(value),
+            Err(err) => {
+                attempt += 1;
+                if attempt < GH_GRAPHQL_ATTEMPTS && err.transient {
+                    crate::debug::log(format!(
+                        "gh graphql retry {attempt}/{GH_GRAPHQL_ATTEMPTS}: {}",
+                        halt_reason(&err.err)
+                    ));
+                    continue;
+                }
+                return Err(err.err);
+            }
+        }
+    }
+}
+
+struct GhAttemptErr {
+    transient: bool,
+    err: anyhow::Error,
+}
+
+fn halt_gh(reason: impl Into<String>, transient: bool) -> GhAttemptErr {
+    GhAttemptErr {
+        transient,
+        err: halted(reason.into()),
+    }
+}
+
+fn is_transient_io(err: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{
+        ConnectionAborted, ConnectionReset, Interrupted, TimedOut, UnexpectedEof,
+    };
+    matches!(
+        err.kind(),
+        TimedOut | ConnectionReset | ConnectionAborted | UnexpectedEof | Interrupted
+    ) || is_transient_gh_stderr(&err.to_string())
+}
+
+/// Tight matcher for `gh` transport flakes. Auth and GraphQL application
+/// errors stay false even when a status digit appears in a larger token.
+fn is_transient_gh_stderr(stderr: &str) -> bool {
+    let s = stderr.to_ascii_lowercase();
+    if looks_like_auth_failure(&s) {
+        return false;
+    }
+    s.contains("tls")
+        || s.contains("timeout")
+        || s.contains("timed out")
+        || s.contains("connection reset")
+        || s.contains("connection-reset")
+        || s.contains("eof")
+        || contains_http_status(&s, &["502", "503", "504"])
+}
+
+fn looks_like_auth_failure(s: &str) -> bool {
+    s.contains("gh auth") || contains_http_status(s, &["401", "403"])
+}
+
+fn contains_http_status(s: &str, codes: &[&str]) -> bool {
+    for code in codes {
+        if s.contains(&format!("http {code}"))
+            || s.contains(&format!(" {code}"))
+            || s.contains(&format!("{code}:"))
+            || s.contains(&format!("{code} "))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn gh_graphql_once(gh: &Gh, host: &str, payload: &str) -> Result<Value, GhAttemptErr> {
     let mut cmd = Command::new(&gh.program);
     cmd.args(gh_api_args(host))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let mut child = cmd.spawn().map_err(|e| halted(format!("gh failed: {e}")))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| halt_gh(format!("gh failed: {e}"), is_transient_io(&e)))?;
     let write_result = if let Some(mut stdin) = child.stdin.take() {
         stdin
             .write_all(payload.as_bytes())
@@ -295,16 +391,23 @@ pub(crate) fn gh_graphql(gh: &Gh, host: &str, query: &str, variables: Value) -> 
     };
     let out = child
         .wait_with_output()
-        .map_err(|e| halted(format!("gh failed: {e}")))?;
-    write_result?;
+        .map_err(|e| halt_gh(format!("gh failed: {e}"), is_transient_io(&e)))?;
+    if let Err(err) = write_result {
+        return Err(GhAttemptErr {
+            transient: false,
+            err,
+        });
+    }
     if !out.status.success() {
-        return Err(halted(format!(
-            "gh failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let trimmed = stderr.trim();
+        return Err(halt_gh(
+            format!("gh failed: {trimmed}"),
+            is_transient_gh_stderr(trimmed),
+        ));
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
-    serde_json::from_str(&stdout).map_err(|e| halted(format!("gh JSON: {e}")))
+    serde_json::from_str(&stdout).map_err(|e| halt_gh(format!("gh JSON: {e}"), false))
 }
 
 fn pull_request_head_oid(spec: &PublishSpec<'_>) -> Result<String> {
@@ -327,9 +430,9 @@ fn pull_request_head_oid(spec: &PublishSpec<'_>) -> Result<String> {
     Ok(oid.to_string())
 }
 
-/// Delay before GraphQL attempt `i` (0-based). Tests skip the sleep so the
-/// retry loop stays a unit test, not a timer test.
-fn head_oid_retry_delay(attempt: u32) -> Duration {
+/// Delay before attempt `i` (0-based). First attempt is immediate.
+/// Tests skip the sleep so retry loops stay unit tests, not timer tests.
+fn retry_delay(attempt: u32) -> Duration {
     if attempt == 0 || cfg!(test) {
         return Duration::ZERO;
     }
@@ -347,7 +450,7 @@ fn wait_for_remote_containment(
 ) -> Result<String> {
     let mut last_oid = String::new();
     for attempt in 0..HEAD_OID_ATTEMPTS {
-        let delay = head_oid_retry_delay(attempt);
+        let delay = retry_delay(attempt);
         if !delay.is_zero() {
             thread::sleep(delay);
         }
@@ -467,24 +570,39 @@ pub fn publish_batch(
     mut sink: Option<&mut dyn HostSink>,
 ) -> Result<BatchPublished> {
     sink_step(&mut sink, "publish", None);
+    crate::debug::log(format!(
+        "publish_batch branch={} pr={} produced={} replies={}",
+        spec.branch,
+        spec.pr,
+        produced_commit,
+        replies.len()
+    ));
     if replies.iter().any(|(_, body)| body.trim().is_empty()) {
         return Err(halted("empty reply body"));
     }
     let remote_oid = push_and_wait(work, produced_commit, spec, &mut sink)?;
+    crate::debug::log(format!("publish_batch remote_oid={remote_oid}"));
     let mut posted = Vec::with_capacity(replies.len());
     for (thread_id, body) in replies {
         sink_step(&mut sink, "reply", None);
         let mut one = *spec;
         one.thread_id = thread_id;
         match post_reply(&one, body) {
-            Ok(reply_id) => posted.push((
-                (*thread_id).to_string(),
-                Ok(Published {
-                    reply_id,
-                    remote_oid: remote_oid.clone(),
-                }),
-            )),
-            Err(err) => posted.push(((*thread_id).to_string(), Err(halt_reason(&err)))),
+            Ok(reply_id) => {
+                crate::debug::log(format!("reply ok thread={thread_id} reply_id={reply_id}"));
+                posted.push((
+                    (*thread_id).to_string(),
+                    Ok(Published {
+                        reply_id,
+                        remote_oid: remote_oid.clone(),
+                    }),
+                ));
+            }
+            Err(err) => {
+                let reason = halt_reason(&err);
+                crate::debug::log(format!("reply fail thread={thread_id} reason={reason}"));
+                posted.push(((*thread_id).to_string(), Err(reason)));
+            }
         }
     }
     Ok(BatchPublished {
@@ -1266,5 +1384,92 @@ esac
             "hostname must follow api, not precede it: {log}"
         );
         assert_eq!(rec.state, ThreadState::Replied);
+    }
+
+    fn write_counted_gh(dir: &Path, after_count: &str) -> (Gh, PathBuf) {
+        let count = dir.join("gh.count");
+        let path = dir.join("mock-gh");
+        let mut script = format!(
+            "#!/bin/sh\n\
+             count='{count}'\n\
+             n=0\n\
+             if [ -f \"$count\" ] && [ -s \"$count\" ]; then\n\
+               n=$(cat \"$count\")\n\
+             fi\n\
+             n=$((n+1))\n\
+             printf '%s' \"$n\" > \"$count\"\n\
+             cat >/dev/null\n",
+            count = count.display(),
+        );
+        script.push_str(after_count);
+        fs::write(&path, script).unwrap();
+        chmod_exec(&path);
+        (Gh { program: path }, count)
+    }
+
+    fn read_gh_count(count: &Path) -> u32 {
+        fs::read_to_string(count)
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn gh_graphql_should_return_ok_when_first_attempt_is_tls_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gh, count) = write_counted_gh(
+            dir.path(),
+            r#"if [ "$n" -eq 1 ]; then
+  echo 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout' >&2
+  exit 1
+fi
+printf '%s\n' '{"data":{"ok":true}}'
+"#,
+        );
+        let value = gh_graphql(&gh, "github.com", "query { ok }", json!({})).unwrap();
+        assert_eq!(
+            value.pointer("/data/ok").and_then(Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(read_gh_count(&count), 2);
+    }
+
+    #[test]
+    fn gh_graphql_should_halt_without_retry_when_auth_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gh, count) = write_counted_gh(
+            dir.path(),
+            "echo 'error: you are not logged into any GitHub hosts. To log in, run: gh auth login' >&2\n\
+             exit 1\n",
+        );
+        let err = gh_graphql(&gh, "github.com", "query { ok }", json!({})).unwrap_err();
+        let halted = assert_halted(err);
+        assert!(halted.reason.contains("gh failed:"), "{}", halted.reason);
+        assert!(halted.reason.contains("gh auth"), "{}", halted.reason);
+        assert_eq!(read_gh_count(&count), 1);
+    }
+
+    #[test]
+    fn transient_gh_stderr_should_match_tls_timeout_and_gateway_flakes() {
+        assert!(is_transient_gh_stderr(
+            r#"Post "https://api.github.com/graphql": net/http: TLS handshake timeout"#
+        ));
+        assert!(is_transient_gh_stderr("read: connection reset by peer"));
+        assert!(is_transient_gh_stderr("unexpected EOF"));
+        assert!(is_transient_gh_stderr("HTTP 502: Bad Gateway"));
+        assert!(is_transient_gh_stderr("HTTP 503"));
+        assert!(is_transient_gh_stderr("HTTP 504: Gateway Timeout"));
+    }
+
+    #[test]
+    fn transient_gh_stderr_should_reject_auth_and_graphql_errors() {
+        assert!(!is_transient_gh_stderr(
+            "error: you are not logged into any GitHub hosts. To log in, run: gh auth login"
+        ));
+        assert!(!is_transient_gh_stderr("HTTP 401: Bad credentials"));
+        assert!(!is_transient_gh_stderr("HTTP 403: Resource not accessible"));
+        assert!(!is_transient_gh_stderr(
+            r#"{"errors":[{"message":"Could not resolve to a PullRequest"}]}"#
+        ));
     }
 }

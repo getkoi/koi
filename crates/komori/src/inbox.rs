@@ -155,6 +155,8 @@ pub fn classify(threads: &[ReviewThread], watch: &WatchFile) -> Vec<ClassifiedTh
             let state = match watch.threads.get(&t.id) {
                 None => ThreadState::Unseen,
                 Some(rec) if rec.state == ThreadState::Halted => ThreadState::Halted,
+                // Host-posted reply as latest is not a reviewer version (ADR-0002).
+                Some(rec) if rec.reply_id.as_deref() == Some(version.id.as_str()) => rec.state,
                 Some(rec) => {
                     let same = rec.seen_comment_id == version.id
                         && rec.seen_updated_at == version.updated_at;
@@ -283,6 +285,29 @@ mod tests {
     fn wake_on_new_comment_id() {
         let threads = parse_review_threads(&fixture("graphql_new_comment.json")).unwrap();
         let watch = watch_with(UNRESOLVED, record(ThreadState::Replied, LAST_ID, LAST_AT));
+        let got = classify(&threads, &watch);
+        let t = classified(&got, UNRESOLVED);
+        assert_eq!(t.state, ThreadState::Unseen);
+        assert_eq!(t.version.id, "PRRC_kw3");
+    }
+
+    #[test]
+    fn host_reply_as_latest_keeps_replied_and_quiet_when_seen_id_is_previous_reviewer_comment() {
+        let threads = parse_review_threads(&fixture("graphql_mixed.json")).unwrap();
+        let mut rec = record(ThreadState::Replied, "PRRC_kw1", LAST_AT);
+        rec.reply_id = Some(LAST_ID.to_string());
+        let watch = watch_with(UNRESOLVED, rec);
+        let got = classify(&threads, &watch);
+        assert_eq!(classified(&got, UNRESOLVED).state, ThreadState::Replied);
+        assert!(is_quiet(&got));
+    }
+
+    #[test]
+    fn reviewer_follow_up_wakes_replied_when_latest_id_differs_from_reply_id() {
+        let threads = parse_review_threads(&fixture("graphql_new_comment.json")).unwrap();
+        let mut rec = record(ThreadState::Replied, LAST_ID, LAST_AT);
+        rec.reply_id = Some("PRRC_host_reply".to_string());
+        let watch = watch_with(UNRESOLVED, rec);
         let got = classify(&threads, &watch);
         let t = classified(&got, UNRESOLVED);
         assert_eq!(t.state, ThreadState::Unseen);

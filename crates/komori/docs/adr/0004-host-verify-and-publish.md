@@ -68,7 +68,11 @@ Reuse `checkout::Halted`. Park is a distinct result, not `Halted`.
 on stdin. `--hostname` is a `gh api` flag (not a root `gh` flag). Do not pass variables as
 `-f`/`-F` `key=value`: `gh` treats a value that starts with `@` as a filename, and thread
 replies commonly mention people. For `host != "github.com"`, pass `--hostname <host>` after
-`api`; for `github.com` omit it. Path-touch is not evidence. Persist on Replied: `state = replied`,
+`api`; for `github.com` omit it. Path-touch is not evidence. Poll and publish share this
+client. Transient transport flakes (TLS / timeout / connection-reset / EOF / HTTP 502·503·504,
+and spawn/wait I/O that looks like transport) retry three times (first attempt immediate;
+tests skip sleep). Auth, GraphQL application `errors` on a completed body, missing fields,
+and JSON parse do not retry. Exhausted budget is still Halted (`gh failed: …`). Persist on Replied: `state = replied`,
 `produced_commit`, `reply_id`, `reason` cleared, `last_host_step` as the last step that ran;
 leave `baseline_oid` / `attempt` / seen-version as the caller passed them. On Parked:
 `state = parked`, `reason` set, `last_host_step` kept (do not increment `attempt`). On Halted:
@@ -128,6 +132,8 @@ a stop we cannot recover (Halted). `gh` must be injectable so tests never hit th
 - The only GraphQL mutation in this module is `addPullRequestReviewThreadReply`. Push argv
   is `push origin HEAD:refs/heads/<branch>`. GraphQL uses `--input` JSON so a body that
   starts with `@` is posted as written. GHES argv is
-  `api --hostname <host> graphql --input -` (`--hostname` after `api`).
+  `api --hostname <host> graphql --input -` (`--hostname` after `api`). `gh_graphql` retries
+  transient transport flakes (three attempts) so one TLS timeout does not Halt the Watch.
+  Non-transient `gh` errors stay Halted on the first miss.
 - Glossary terms stay in `CONTEXT.md`. This ADR holds the verify/publish facts; do not dump
   them into the glossary.

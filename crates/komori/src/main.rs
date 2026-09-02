@@ -28,6 +28,18 @@ async fn main() -> Result<()> {
 }
 
 async fn run(cli: Cli) -> Result<()> {
+    komori::debug::init();
+    komori::debug::log(format!(
+        "start pr={:?} headless={} guarded={} agent={:?} model={:?} check={:?} poll={:?} max_attempts={:?}",
+        cli.pr_number(),
+        cli.headless,
+        cli.guarded,
+        cli.agent,
+        cli.model,
+        cli.check,
+        cli.poll,
+        cli.max_attempts
+    ));
     let invoking = std::env::current_dir()?;
     let overlay = overlay(&cli, &invoking)?;
     let inherited = if cli.inherit_koi {
