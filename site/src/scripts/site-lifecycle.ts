@@ -139,7 +139,7 @@ export function initSiteLifecycle() {
   document.addEventListener("astro:page-load", pageLoad);
   document.addEventListener("koi:rail-ready", bindThemeControls);
 
-  window.addEventListener("storage", (event) => {
+  globalThis.addEventListener("storage", (event) => {
     if (event.key !== THEME_KEY) return;
     if (isThemeHour(event.newValue)) applyTheme(event.newValue, false);
   });

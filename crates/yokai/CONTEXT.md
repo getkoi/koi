@@ -244,10 +244,11 @@ consequence. "Done" is never the loop's word.
 _Avoid_: result, outcome, done, pass/fail.
 
 **Contract**:
-The on-disk invariant the supervisor checks after a phase: the phase is marked `[done]`, a new commit exists, and
-the gate is green. Verification trusts the contract, never the agent's self-report. Seal's BACKLOG `[done]` is
-provisional until the gate is green — on gate red the supervisor un-marks the phase (ADR-0036) so a
-relaunch retries instead of skipping.
+The on-disk invariant the supervisor checks after a phase: the phase is marked `[done]`, a new
+commit exists, the gate is green, and contract-attributed paths are clean. Verification trusts the
+contract, never the agent's self-report. Seal's BACKLOG `[done]` is provisional until the gate is
+green — on gate red the supervisor un-marks the phase (ADR-0036) so a relaunch re-enters the phase
+instead of skipping.
 _Avoid_: result, assertion
 
 **Working folder**:

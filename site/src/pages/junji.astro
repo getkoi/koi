@@ -3,44 +3,44 @@ export const prerender = true;
 
 import Shell from "../layouts/Shell.astro";
 import Hero from "../components/Hero.astro";
-import OneIdea from "../components/OneIdea.astro";
-import Pipeline from "../components/Pipeline.astro";
-import Sensors from "../components/Sensors.astro";
-import MentalModel from "../components/MentalModel.astro";
-import InsideNext from "../components/InsideNext.astro";
-import Autopilot from "../components/Autopilot.astro";
+import TechnicalOverview from "../components/junji/TechnicalOverview.astro";
+import TutorialBoard from "../components/junji/TutorialBoard.astro";
+import JunjiFaq from "../components/junji/JunjiFaq.astro";
+import VerbDeck from "../components/junji/VerbDeck.astro";
+import YokaiBonus from "../components/junji/YokaiBonus.astro";
+import Footer from "../components/junji/Footer.astro";
 import Install from "../components/Install.astro";
-import Footer from "../components/Footer.astro";
+import "../styles/junji.css";
 ---
 
 <Shell
   surface="junji"
-  title="junji — ten cards, one durable table"
-  description="Play junji's ten verb cards in sequence. Context windows are temporary hands; the tableau in .koi/run/ keeps the project position on disk."
+  title="junji | Keep long agent projects on disk"
+  description="Learn the junji method through an interactive project hand or a short technical lifecycle. Save the project position on disk and run one verified phase at a time."
   ogImage="/yoru-sentinel.png"
+  stageClass="junji-page"
 >
   <Hero />
-  <Pipeline />
-  <OneIdea />
-  <Sensors />
-  <MentalModel />
-  <InsideNext />
-  <Autopilot />
+  <TechnicalOverview />
+  <TutorialBoard />
+  <JunjiFaq />
+  <VerbDeck />
+  <YokaiBonus />
   <Install />
   <Footer />
 </Shell>
 
 <script>
-  import { initOneIdeaLoop } from "../scripts/one-idea-loop";
+  import { initJunjiTutorial } from "../scripts/junji-tutorial";
   import { initVerbDeck } from "../scripts/verb-deck";
 
   document.addEventListener("koi:page-ready", () => {
-    const stopLoop = initOneIdeaLoop();
+    const stopTutorial = initJunjiTutorial();
     const stopDeck = initVerbDeck();
     document.addEventListener(
       "koi:before-swap",
       () => {
-        stopLoop();
+        stopTutorial();
         stopDeck();
       },
       { once: true },

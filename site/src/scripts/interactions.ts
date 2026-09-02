@@ -11,18 +11,20 @@ function bindCopyButtons() {
         button.dataset.copy ??
         button.closest("[data-slot='code-block'], .code-frame")?.querySelector("pre")?.textContent ??
         "";
+      const status = document.querySelector<HTMLElement>("[data-copy-status]");
+      if (status) status.textContent = "Copying command.";
       try {
         await navigator.clipboard.writeText(command);
       } catch {
+        if (status) status.textContent = "Clipboard unavailable. Select the command to copy it.";
         return;
       }
 
       const previous = button.textContent;
       button.textContent = "copied ✓";
       button.dataset.copied = "true";
-      const status = document.querySelector<HTMLElement>("[data-copy-status]");
       if (status) status.textContent = "Code copied to clipboard.";
-      window.setTimeout(() => {
+      globalThis.setTimeout(() => {
         if (!button.isConnected) return;
         button.textContent = previous;
         button.removeAttribute("data-copied");

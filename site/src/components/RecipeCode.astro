@@ -10,9 +10,11 @@ interface Props {
   root?: "sensors" | "sandboxes";
   /** Shiki language for the code block. */
   lang?: string;
+  /** User-facing destination used by the copy button label. */
+  targetPath?: string;
 }
 
-const { path, root = "sensors", lang = "bash" } = Astro.props;
+const { path, root = "sensors", lang = "bash", targetPath = path } = Astro.props;
 const recipesRoot = resolve(
   "src/data",
   root === "sandboxes" ? "sandbox-recipes" : "sensor-recipes",
@@ -33,7 +35,7 @@ const source = (await readFile(recipePath, "utf8")).trimEnd();
     data-slot="copy-button"
     data-size="sm"
     data-surface="frame"
-    aria-label={`Copy ${path}`}>copy</button>
+    aria-label={`Copy ${targetPath}`}>copy</button>
   <Code
     code={source}
     lang={lang as CodeLanguage}

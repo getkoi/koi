@@ -266,7 +266,7 @@ export const JUNJI_CARDS: readonly JunjiCard[] = [
     number: 9,
     title: "Play one full turn",
     purpose:
-      "Run one phase from load through research, implementation, verification, backlog compaction, and commit—then stop.",
+      "Run one phase through phase research, implementation, verification, backlog compaction, and commit. Then stop.",
     playCondition: "A runnable phase exists and any gated phase has explicit authorization.",
     diskEffect:
       "Writes or reuses the phase plan, changes product code, records the Outcome, compacts BACKLOG, and creates one commit.",
@@ -291,7 +291,7 @@ export const JUNJI_CARDS: readonly JunjiCard[] = [
     number: 10,
     title: "Close the table",
     purpose:
-      "Distill the completed working history into the repository’s native deliverable, then clear the volatile tableau.",
+      "Distill the completed working history into the repository's native deliverable, then clear the volatile tableau.",
     playCondition: "Every phase is done.",
     diskEffect:
       "Writes the repo-native deliverable and removes .koi/run/. Sensors and sandbox infrastructure survive in project home.",

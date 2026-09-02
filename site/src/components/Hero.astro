@@ -8,235 +8,81 @@ const sentinelMarkup = sentinelSvg
   .replace("<svg ", '<svg class="sentinel-art" aria-hidden="true" ');
 ---
 
-<section class="hero" id="top">
+<section class="junji-hero" id="top" aria-labelledby="junji-title">
   <Sakura layer="back" count={12} />
-  <div class="wrap">
+
+  <div class="junji-hero__copy">
+    <p class="junji-hero__scope reveal">junji · a method for long agent projects</p>
+    <div class="junji-hero__wordmark reveal" aria-hidden="true">junji</div>
+    <h1 class="junji-hero__thesis reveal" id="junji-title">
+      Give every agent window the <em>same project.</em>
+    </h1>
+    <p class="junji-hero__lede reveal">
+      <strong>junji stores decisions, phase order, and verification rules under
+        <code>.koi/</code>.</strong>
+      A fresh window resumes from those files. Only <code>/junji next</code>
+      writes product code, one verified phase at a time.
+    </p>
+
+    <nav class="junji-hero__routes reveal" aria-label="Choose how to learn junji">
+      <a class="junji-route junji-route--short" href="#short">
+        <span class="junji-route__number">01</span>
+        <span>
+          <small>about 60 seconds</small>
+          <strong>Read the short version</strong>
+          <i>Lifecycle, files, and proof</i>
+        </span>
+        <b aria-hidden="true">↓</b>
+      </a>
+      <a class="junji-route junji-route--game" href="#play">
+        <span class="junji-route__number">02</span>
+        <span>
+          <small>interactive project hand</small>
+          <strong>Play the card game</strong>
+          <i>Choose verbs and move the table</i>
+        </span>
+        <b aria-hidden="true">↓</b>
+      </a>
+    </nav>
+  </div>
+
+  <div class="junji-hero__console reveal" aria-label="The Sentinel guarding a prepared junji table">
+    <header>
+      <span>順次 / SENTINEL TABLE</span>
+      <p><i></i>project memory ready</p>
+    </header>
+
     <div
-      class="scene"
+      class="junji-hero__sentinel"
       role="img"
-      aria-label="The Sentinel, junji's armored guardian in pixel art, watching over a table of verb cards and the verification gate."
+      aria-label="The Sentinel, junji's armored guardian, watches the project state on disk."
     >
       <Fragment set:html={sentinelMarkup} />
-      <span class="eyes" aria-hidden="true"></span>
-      <span class="guarded-cards" aria-hidden="true">
-        <i></i><i></i><i></i>
-      </span>
+      <span class="junji-hero__eyes" aria-hidden="true"></span>
+      <span class="junji-hero__seal" aria-hidden="true">順</span>
     </div>
 
-    <p class="eyebrow dither-surface dither-alert">
-      one table · ten cards · one verified phase at a time
-    </p>
-
-    <div class="wordmark" aria-hidden="true">
-      <span class="pixel jp">junji</span>
+    <div class="junji-hero__position">
+      <span>PROJECT TABLE</span>
+      <strong>.koi/run/</strong>
+      <small>the next window reads the same position</small>
     </div>
 
-    <h1 class="thesis">Play the method. Keep the <em>table</em>.</h1>
-
-    <p class="lede">
-      <strong>junji</strong> is cooperative solitaire for long engineering work. You
-      and your agent play ten verb cards in sequence. The temporary hand—a context
-      window—can disappear; the tableau in <code>.koi/run/</code> keeps the position
-      on disk. The product is <a href="/">koi</a>.
-    </p>
-
-    <div class="cta">
-      <a data-slot="button" data-surface="notch" data-variant="accent" data-size="md" href="#verbs">Open the deck</a>
-      <a data-slot="button" data-surface="notch" data-variant="default" data-size="md" href="#install">Install the method</a>
-    </div>
+    <dl class="junji-hero__readout">
+      <div>
+        <dt>next action</dt>
+        <dd>/junji begin</dd>
+      </div>
+      <div>
+        <dt>write scope</dt>
+        <dd>one phase</dd>
+      </div>
+      <div>
+        <dt>proof</dt>
+        <dd>sensors + commit</dd>
+      </div>
+    </dl>
   </div>
+
   <Sakura layer="front" count={4} />
 </section>
-
-<style>
-  .hero {
-    position: relative;
-    overflow: hidden;
-    padding-top: clamp(24px, 4vw, 44px);
-    padding-bottom: clamp(48px, 8vw, 88px);
-    text-align: center;
-  }
-  .hero .wrap {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-
-  /* --- the sentinel, floating (no frame) --- */
-  .scene {
-    position: relative;
-    width: clamp(200px, 38vw, 300px);
-    aspect-ratio: 1;
-    margin-bottom: clamp(22px, 3vw, 30px);
-    /* soft heat pool so the guardian reads while floating */
-    background: radial-gradient(
-      circle at 50% 46%,
-      rgba(var(--accent-rgb), 0.12),
-      rgba(var(--accent-rgb), 0.04) 40%,
-      transparent 66%
-    );
-  }
-  .scene :global(.sentinel-art) {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-  }
-  /* accent bloom over the eyes — follows the active hour */
-  .eyes {
-    position: absolute;
-    top: 48.5%;
-    left: 50%;
-    width: 48%;
-    height: 16%;
-    transform: translate(-50%, -50%);
-    background: radial-gradient(
-      ellipse at center,
-      color-mix(in srgb, var(--accent-core) 72%, transparent),
-      color-mix(in srgb, var(--accent) 42%, transparent) 40%,
-      transparent 72%
-    );
-    mix-blend-mode: screen;
-    filter: blur(2.5px);
-    animation: flicker 4.2s var(--ease-out) infinite;
-    pointer-events: none;
-  }
-  :global([data-theme="hiru"]) .eyes {
-    mix-blend-mode: normal;
-    opacity: 0.9;
-  }
-
-  .guarded-cards {
-    position: absolute;
-    left: 50%;
-    bottom: 3%;
-    display: flex;
-    gap: 5px;
-    translate: -50% 0;
-  }
-
-  .guarded-cards i {
-    width: 20px;
-    height: 28px;
-    border: 1px solid var(--accent-line);
-    background:
-      linear-gradient(var(--accent) 0 0) center / 6px 6px no-repeat,
-      repeating-linear-gradient(135deg, var(--charcoal) 0 3px, var(--obsidian) 3px 6px);
-    image-rendering: pixelated;
-  }
-
-  .guarded-cards i:first-child {
-    rotate: -8deg;
-    translate: 0 2px;
-  }
-
-  .guarded-cards i:last-child {
-    rotate: 8deg;
-    translate: 0 2px;
-  }
-  @keyframes flicker {
-    0%,
-    100% {
-      opacity: 0.72;
-    }
-    43% {
-      opacity: 1;
-    }
-    47% {
-      opacity: 0.55;
-    }
-    52% {
-      opacity: 0.95;
-    }
-    70% {
-      opacity: 0.8;
-    }
-  }
-
-  /* --- type --- */
-  .eyebrow {
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    letter-spacing: 0.04em;
-    color: var(--accent);
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-line);
-    padding: 6px 14px;
-    border-radius: 999px;
-    margin: 0 0 26px;
-  }
-
-  .wordmark {
-    display: flex;
-    align-items: baseline;
-    justify-content: center;
-    gap: 0.35em;
-    margin-bottom: 18px;
-    line-height: 1;
-  }
-  .wordmark .jp {
-    font-size: clamp(3.2rem, 11vw, 6rem);
-    color: var(--bone);
-    text-shadow: 0 0 40px rgba(var(--accent-rgb), 0.18);
-  }
-  .wordmark .kanji {
-    font-size: clamp(1.6rem, 5vw, 2.6rem);
-    color: var(--accent);
-  }
-
-  .thesis {
-    font-family: var(--font-display);
-    font-weight: 400;
-    font-size: clamp(1.65rem, 3.6vw, 2.5rem);
-    line-height: 1.12;
-    letter-spacing: 0;
-    max-width: 16ch;
-    margin: 0 0 20px;
-    -webkit-font-smoothing: none;
-    font-smooth: never;
-  }
-  .thesis em {
-    font-style: normal;
-    color: var(--accent);
-  }
-
-  .lede {
-    color: var(--fog);
-    font-size: clamp(1rem, 1.6vw, 1.15rem);
-    max-width: 56ch;
-    margin: 0 0 32px;
-  }
-  .lede a {
-    color: var(--accent);
-    text-underline-offset: 3px;
-  }
-  .lede code {
-    color: var(--accent);
-  }
-
-  .cta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    justify-content: center;
-  }
-
-  .principle {
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-    line-height: 1.7;
-    color: var(--fog);
-    max-width: 52ch;
-    margin: clamp(32px, 5vw, 46px) auto 0;
-    padding-top: 24px;
-    border-top: 1px solid var(--line);
-  }
-  .principle strong {
-    color: var(--bone);
-    font-weight: 500;
-  }
-</style>

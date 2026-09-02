@@ -12,12 +12,13 @@ const relationLabels: Record<JunjiRelationKind, string> = {
 <section id="verbs" class="deck-story" aria-labelledby="verbs-h" data-verb-deck>
   <div class="wrap">
     <div class="reveal deck-story__intro">
-      <p class="kicker">the ten-card method</p>
-      <h2 class="sec-h" id="verbs-h">The table is ordered. The hand is disposable.</h2>
+      <p class="kicker">full verb deck</p>
+      <h2 class="sec-h" id="verbs-h">Every card has one job.</h2>
       <p class="sec-p">
-        Each verb is a card with a precise play condition and an effect on disk.
-        Select a chained card and the rest of the table recedes while its path is
-        traced. Card chains distinguish what junji
+        The tutorial showed the required path, but Junji is not a ten-step checklist.
+        Some cards form the project spine and others help when a condition calls for
+        them. Select a card to see when it is legal, what it changes on disk, and
+        where its relationships lead. Card chains distinguish what Junji
         <strong>activates</strong>, what a verb <strong>embeds</strong>, and what merely
         <strong>reads an earlier result</strong>.
       </p>
@@ -29,6 +30,10 @@ const relationLabels: Record<JunjiRelationKind, string> = {
     </div>
 
     <div class="deck-layout">
+      <div class="deck-layout__bar">
+        <span>FULL DECK / TEN VERBS</span>
+        <p><i></i>select a card to inspect its rule</p>
+      </div>
       <div class="deck-board panel pixel-frame dither-surface" data-slot="panel">
         <div class="deck-families" aria-label="junji verb cards">
           {
@@ -54,7 +59,6 @@ const relationLabels: Record<JunjiRelationKind, string> = {
                         tabindex={card.id === "begin" ? "0" : "-1"}
                       >
                         <span class="verb-card__meta mono">
-                          <span>{String(card.number).padStart(2, "0")}</span>
                           <span>{family.label}</span>
                         </span>
                         <span class="verb-card__art">
@@ -97,7 +101,7 @@ const relationLabels: Record<JunjiRelationKind, string> = {
               <header class="rule-card__head">
                 <div>
                   <p class="rule-card__family mono">
-                    {String(card.number).padStart(2, "0")} · {JUNJI_FAMILIES.find((family) => family.id === card.family)?.label}
+                    {JUNJI_FAMILIES.find((family) => family.id === card.family)?.label}
                   </p>
                   <h3 class="pixel">{card.command}</h3>
                   <p class="rule-card__title">{card.title}</p>
@@ -164,7 +168,7 @@ const relationLabels: Record<JunjiRelationKind, string> = {
       <div class="deck-fallback">
         {JUNJI_CARDS.map((card) => (
           <article>
-            <h3>{card.command} — {card.title}</h3>
+            <h3>{card.command}: {card.title}</h3>
             <p>{card.purpose}</p>
             <p><strong>Effect:</strong> {card.diskEffect}</p>
           </article>

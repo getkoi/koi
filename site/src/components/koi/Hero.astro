@@ -8,40 +8,69 @@ const koiMarkup = koiSvg
 ---
 
 <section class="koi-hero" id="top" aria-labelledby="koi-hero-h">
-  <div class="wrap">
+  <div class="koi-hero__copy">
+    <p class="koi-hero__scope reveal">koi · long agent projects</p>
+    <div class="koi-hero__wordmark reveal" aria-hidden="true">koi</div>
+    <h1 class="koi-hero__thesis reveal" id="koi-hero-h">
+      Your project should outlive the <em>window.</em>
+    </h1>
+    <p class="koi-hero__lede reveal">
+      <strong>koi keeps the plan, phase order, and proof inside your repository.</strong>
+      Fresh coding-agent sessions can continue the same long project without
+      trusting a summary or a confident final message.
+    </p>
+    <div class="koi-hero__cta reveal">
+      <a
+        data-slot="button"
+        data-surface="notch"
+        data-variant="accent"
+        data-size="lg"
+        href="#campaign"
+      >
+        Watch a project outlive the window
+        <span aria-hidden="true">↓</span>
+      </a>
+      <a
+        data-slot="button"
+        data-surface="notch"
+        data-variant="default"
+        data-size="lg"
+        href="#first-run"
+      >
+        Start with koi
+      </a>
+    </div>
+    <p class="koi-hero__note reveal">
+      Keep your repository. Keep your coding agent. Add only the pieces you need.
+    </p>
+  </div>
+
+  <div class="koi-hero__campaign reveal" aria-label="A production API port waiting to be divided into phases">
+    <div class="koi-hero__campaign-bar">
+      <span>CAMPAIGN POND</span>
+      <span><i></i> position saved</span>
+    </div>
     <div
       class="koi-hero__pond"
       data-koi
       role="img"
-      aria-label="Two koi circling a moonlit pond, the koi product mark. Long work lives on disk, not in a chat window."
+      aria-label="Two koi circle a moonlit route of four phase stones."
     >
       <Fragment set:html={koiMarkup} />
       <span class="koi-hero__orbit koi-hero__orbit--outer" aria-hidden="true"></span>
       <span class="koi-hero__orbit koi-hero__orbit--inner" aria-hidden="true"></span>
       <span class="koi-hero__pond-glow" aria-hidden="true"></span>
     </div>
-
-    <p class="koi-hero__scope dither-surface dither-alert reveal">
-      for long agent-driven projects
-    </p>
-
-    <div class="koi-hero__wordmark reveal" aria-hidden="true">
-      <span class="pixel">koi</span>
+    <div class="koi-hero__mission">
+      <span>MISSION</span>
+      <strong>PORT API.NODE → API.RUST</strong>
+      <small>preserve production behavior</small>
     </div>
-
-    <h1 class="koi-hero__thesis reveal" id="koi-hero-h">
-      You have work that will not fit in one <em>window</em>.
-    </h1>
-
-    <p class="koi-hero__lede reveal">
-      Ports, migrations, large refactors, greenfield builds. koi plugs into the
-      project and harness you already use. The plot lives on disk, so you can throw
-      the window away.
-    </p>
-
-    <div class="koi-hero__cta reveal">
-      <a data-slot="button" data-surface="notch" data-variant="accent" data-size="md" href="/docs/start-here">Start here</a>
-      <a data-slot="button" data-surface="notch" data-variant="default" data-size="md" href="#motivation">Why it exists</a>
-    </div>
+    <ol class="koi-hero__stones" aria-label="Four campaign phases">
+      <li><span>01</span> behavior</li>
+      <li><span>02</span> reads</li>
+      <li><span>03</span> writes</li>
+      <li><span>04</span> cutover</li>
+    </ol>
   </div>
 </section>

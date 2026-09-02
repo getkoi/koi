@@ -9,7 +9,13 @@ export interface RecipeFile {
   label: string;
 }
 
-export type RecipeStack = "rust" | "node" | "python" | "go" | "docs";
+export const RECIPE_STACKS = ["rust", "node", "python", "go", "docs"] as const;
+export type RecipeStack = (typeof RECIPE_STACKS)[number];
+
+export interface RecipeStep {
+  label: string;
+  command: string;
+}
 
 export interface Recipe {
   /** Anchor slug. */
@@ -24,6 +30,12 @@ export interface Recipe {
   summary: string;
   /** Where the recipe lands in project home, e.g. .koi/sensors/20-cargo-clippy.sh. */
   target: string;
+  /** What a passing sensor proves, or what a sandbox pair provides. */
+  outcome: string;
+  /** Conditions that must already be true before this artifact is useful. */
+  requirements: readonly string[];
+  /** Commands to run after the files land in project home. */
+  steps: readonly RecipeStep[];
   files: RecipeFile[];
 }
 
@@ -32,26 +44,43 @@ const SANDBOX_STACKS = [
     id: "rust" as const,
     label: "Rust",
     bases: {
-      docker: "Docker Sandboxes template base + rustup toolchain, clippy/fmt, cargo-llvm-cov.",
-      apple: "rust:1-bookworm base + coverage tools. Final USER stays root; 8g / 4 cpus VM sizing.",
+      docker:
+        "Docker Sandboxes template base + rustup toolchain, clippy/fmt, cargo-llvm-cov.",
+      apple:
+        "rust:1-bookworm base + coverage tools. Final USER stays root; 8g / 4 cpus VM sizing.",
     },
   },
   {
     id: "node" as const,
     label: "Node",
     bases: {
-      docker: "Docker Sandboxes template base + Node/npm. DevDependencies via npm ci at setup.",
-      apple: "node:22-bookworm base. Final USER stays root; 8g / 4 cpus VM sizing.",
+      docker:
+        "Docker Sandboxes template base + Node/npm. DevDependencies via npm ci at setup.",
+      apple:
+        "node:22-bookworm base. Final USER stays root; 8g / 4 cpus VM sizing.",
     },
   },
 ];
 
 const SANDBOX_AGENTS = [
-  { id: "opencode" as const, note: "opencode baked via npm (opencode-ai@latest)." },
-  { id: "claude" as const, note: "claude-code CLI baked via npm on the node/npx ACP adapter." },
+  {
+    id: "opencode" as const,
+    note: "opencode baked via npm (opencode-ai@latest).",
+    requirement:
+      "Authenticate opencode for the environment where the sandbox runs.",
+  },
+  {
+    id: "claude" as const,
+    note: "claude-code CLI baked via npm on the node/npx ACP adapter.",
+    requirement:
+      "Authenticate Claude Code for the environment where the sandbox runs.",
+  },
   {
     id: "cursor" as const,
-    note: "cursor-agent placeholder probe — bake it yourself; no reliable headless Linux install.",
+    note:
+      "cursor-agent placeholder probe — bake it yourself; no reliable headless Linux install.",
+    requirement:
+      "Supply cursor-agent on PATH yourself; the provided Dockerfile intentionally fails until you do.",
   },
 ];
 
@@ -68,17 +97,126 @@ function sandboxRecipes(): Recipe[] {
         title: `${stack.label} sandbox — ${launcher} · ${agent.id}`,
         summary: `${stack.bases[launcher]} ${agent.note}`,
         target: ".koi/sandbox.yml + .koi/Dockerfile.sandbox",
+        outcome:
+          `A repo-owned ${stack.label} Linux image configured for ${agent.id} on the ${launcher} sandbox backend.`,
+        requirements: [
+          launcher === "docker"
+            ? "Docker Desktop with a responding daemon, plus the sbx CLI and login."
+            : "macOS 26 on Apple silicon, with Apple Container installed and its system running.",
+          "Linux koi and yokai harness artifacts produced by ./install.sh.",
+          agent.requirement,
+        ],
+        steps: [
+          {
+            label: "build image",
+            command: `${
+              launcher === "docker" ? "docker" : "container"
+            } build -f .koi/Dockerfile.sandbox -t koi-myproj-sandbox .`,
+          },
+          { label: "probe sandbox", command: "koi doctor --probe" },
+        ],
         files: [
-          { path: `${stack.id}/${launcher}/sandbox.yml`, lang: "yaml", label: "sandbox.yml" },
+          {
+            path: `${stack.id}/${launcher}/sandbox.yml`,
+            lang: "yaml",
+            label: "sandbox.yml",
+          },
           {
             path: `${stack.id}/${launcher}/${agent.id}/Dockerfile.sandbox`,
             lang: "dockerfile",
             label: "Dockerfile.sandbox",
           },
         ],
-      })),
-    ),
+      }))
+    )
   );
+}
+
+const SENSOR_BASE_REQUIREMENTS: Record<RecipeStack, string> = {
+  rust:
+    "A Rust project with Cargo and its locked dependencies already available.",
+  node:
+    "A Node project with its locked dependencies and package manager already available.",
+  python:
+    "A Python project with its environment and locked dependencies already available.",
+  go: "A Go module with its dependencies already available.",
+  docs:
+    "A docs project with its declared toolchain and dependencies already available.",
+};
+
+function sensorRequirements(stack: RecipeStack, path: string): string[] {
+  const requirements = [SENSOR_BASE_REQUIREMENTS[stack]];
+
+  if (path.includes("cargo-fmt")) {
+    requirements.push("The rustfmt component installed.");
+  }
+  if (path.includes("cargo-clippy")) {
+    requirements.push("The clippy component installed.");
+  }
+  if (path.includes("cargo-llvm-cov")) {
+    requirements.push("cargo-llvm-cov installed on PATH.");
+  }
+  if (path.includes("cargo-audit")) {
+    requirements.push(
+      "cargo-audit installed, Cargo.lock present, and its advisory database seeded.",
+    );
+  }
+  if (path.includes("package-manager-present")) {
+    requirements.push("At least one of pnpm, bun, or npm available on PATH.");
+  }
+  if (path.includes("eslint")) {
+    requirements.push("ESLint available through the detected package manager.");
+  }
+  if (path.includes("typecheck")) {
+    requirements.push(
+      "TypeScript available through the detected package manager.",
+    );
+  }
+  if (path.endsWith("javascript/build.sh")) {
+    requirements.push("A package.json build script.");
+  }
+  if (path.endsWith("javascript/test.sh")) {
+    requirements.push("A package.json test script.");
+  }
+  if (path.includes("vitest")) {
+    requirements.push("Vitest available through the detected package manager.");
+  }
+  if (path.includes("vite-plus")) {
+    requirements.push("The vp executable available on PATH.");
+  }
+  if (path.includes("playwright")) {
+    requirements.push(
+      "Playwright and its browser binaries installed before the gate runs.",
+    );
+  }
+  if (path.includes("npm-audit")) {
+    requirements.push(
+      "npm with a lockfile and a locally seeded advisory cache.",
+    );
+  }
+  if (path.includes("pnpm-audit")) {
+    requirements.push("pnpm with an offline advisory cache.");
+  }
+  if (path.includes("ruff")) requirements.push("ruff installed on PATH.");
+  if (path.includes("mypy")) {
+    requirements.push("mypy installed and configured for the project.");
+  }
+  if (path.includes("pytest")) {
+    requirements.push("pytest installed in the project environment.");
+  }
+  if (path.includes("pytest-cov")) {
+    requirements.push("pytest-cov installed in the project environment.");
+  }
+  if (path.includes("markdown-link")) {
+    requirements.push("mlc available on PATH.");
+  }
+  if (path.includes("astro-check")) {
+    requirements.push(
+      "An Astro project with the astro check command available.",
+    );
+  }
+
+  return requirements;
 }
 
 function sensor(
@@ -97,6 +235,9 @@ function sensor(
     title,
     summary,
     target,
+    outcome: summary,
+    requirements: sensorRequirements(stack, path),
+    steps: [{ label: "smoke-run", command: `bash ${target}` }],
     files: [{ path, lang: "bash", label: filename }],
   };
 }

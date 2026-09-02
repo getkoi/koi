@@ -3,11 +3,10 @@ export const prerender = true;
 
 import Shell from "../layouts/Shell.astro";
 import Hero from "../components/koi/Hero.astro";
-import Motivation from "../components/koi/Motivation.astro";
-import Composition from "../components/koi/Composition.astro";
-import Workflows from "../components/koi/Workflows.astro";
-import Setup from "../components/koi/Setup.astro";
-import Footer from "../components/Footer.astro";
+import Campaign from "../components/koi/Campaign.astro";
+import Adoption from "../components/koi/Adoption.astro";
+import FirstRun from "../components/koi/FirstRun.astro";
+import Footer from "../components/koi/Footer.astro";
 import "../styles/koi.css";
 ---
 
@@ -21,16 +20,15 @@ import "../styles/koi.css";
 
 <Shell
   surface="koi"
-  title="koi — work that will not fit in one window"
-  description="You have work that will not fit in one window. koi plugs into the project and harness you already use and keeps the plot on disk."
+  title="koi — your project should outlive the window"
+  description="koi keeps the plan, phase order, and proof inside your repository so fresh coding-agent sessions can continue the same long project."
   ogImage="/yoru-koi.png"
   stageClass="koi-page"
 >
   <Hero />
-  <Motivation />
-  <Composition />
-  <Workflows />
-  <Setup />
+  <Campaign />
+  <Adoption />
+  <FirstRun />
   <Footer />
 </Shell>
 

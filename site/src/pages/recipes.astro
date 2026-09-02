@@ -2,140 +2,29 @@
 export const prerender = true;
 
 import Shell from "../layouts/Shell.astro";
-import RecipesBrowser from "../components/RecipesBrowser.astro";
+import Sakura from "../components/Sakura.astro";
+import Hero from "../components/recipes/Hero.astro";
+import Workbench from "../components/recipes/Workbench.astro";
+import Footer from "../components/recipes/Footer.astro";
 import "../styles/recipes.css";
 ---
 
 <Shell
   surface="recipes"
-  title="recipes — copy-paste-ready sensors and sandboxes"
-  description="Copy-paste-ready koi recipes: atomic sensor scripts for .koi/sensors/ (Rust, Node, Python, Go, docs) and sandbox.yml + Dockerfile.sandbox pairs for Rust and Node."
+  title="recipes — project-home sensors and sandbox pairs"
+  description="Find, inspect, and copy atomic sensor scripts or configure a matched sandbox.yml and Dockerfile.sandbox pair for your koi project home."
   stageClass="recipes-page"
 >
-  <div class="wrap">
-    <div class="recipes-scrim" data-recipes-scrim aria-hidden="true"></div>
-    <header class="recipes-hero">
-      <img
-        class="recipes-hero__mark"
-        data-recipes-mark
-        src="/niguiri.svg"
-        alt="The niguiri mark"
-        width="120"
-        height="120"
-        decoding="async"
-      />
-    </header>
-
-    <RecipesBrowser>
-      <div class="recipes-intro" slot="intro">
-        <p class="recipes-intro__eyebrow">koi recipes</p>
-        <h1 class="pixel">Copy. Paste. Gate.</h1>
-        <p class="recipes-intro__lede">
-          Ready-made sensor scripts and sandbox pairs. Every recipe lands in project home as-is —
-          sensors under <code>.koi/sensors/</code>, sandboxes as
-          <code>.koi/sandbox.yml</code> + <code>.koi/Dockerfile.sandbox</code>. Sensors cover Rust,
-          Node, Python, Go, and docs. Sandbox pairs are Rust and Node today.
-        </p>
-      </div>
-    </RecipesBrowser>
-
-    <footer class="recipes-foot">
-      <div class="links">
-        <a href="/docs/sensors">sensors — the bar</a>
-        <a href="/docs/sandbox/overview">sandboxing</a>
-        <a href="/docs">← docs</a>
-      </div>
-      <div>The niguiri is the recipes mark. The Sentinel is junji's.</div>
-    </footer>
+  <Sakura count={10} layer="back" />
+  <div class="recipes-wrap">
+    <Hero />
+    <Workbench />
+    <Footer />
   </div>
 </Shell>
 
 <script>
-  function initRecipesMarkFlight() {
-    const markEl = document.querySelector("[data-recipes-mark]");
-    if (!(markEl instanceof HTMLImageElement) || markEl.dataset.flightBound === "true") return;
-    const mark: HTMLImageElement = markEl;
-    mark.dataset.flightBound = "true";
+  import { initRecipesWorkbenchLifecycle } from "../scripts/recipes-workbench";
 
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (!matchMedia("(min-width: 901px)").matches) return;
-
-    const hero = mark.closest(".recipes-hero");
-    if (!hero) return;
-
-    // The site shell scrolls .site-stage__inner, not the window — read that
-    // scroller's scrollTop (window fallback) and listen in capture phase,
-    // since scroll events do not bubble out of the stage.
-    const scroller = mark.closest(".site-stage__inner");
-
-    // Hold the hero's layout space while the mark flies as a fixed element.
-    const rect = mark.getBoundingClientRect();
-    const placeholder = document.createElement("div");
-    placeholder.className = "recipes-hero__placeholder";
-    placeholder.setAttribute("aria-hidden", "true");
-    placeholder.style.width = `${rect.width}px`;
-    placeholder.style.height = `${rect.height}px`;
-    hero.insertBefore(placeholder, mark);
-    mark.classList.add("is-flying");
-
-    const DOCK_SIZE = 64;
-    const scrim = document.querySelector("[data-recipes-scrim]");
-    let progress = 0;
-    let running = false;
-
-    function cleanup() {
-      document.removeEventListener("scroll", wake, { capture: true });
-      window.removeEventListener("resize", wake);
-      running = false;
-    }
-
-    function frame() {
-      if (!mark.isConnected || !placeholder.isConnected) {
-        cleanup();
-        return;
-      }
-      const anchor = placeholder.getBoundingClientRect();
-      const scrollTop = scroller instanceof HTMLElement ? scroller.scrollTop : window.scrollY;
-      const stageRect = scroller instanceof HTMLElement ? scroller.getBoundingClientRect() : null;
-      const dockY = stageRect ? stageRect.top + 12 : 16;
-      const docTop = anchor.top + scrollTop;
-      const target = Math.min(1, Math.max(0, scrollTop / Math.max(1, docTop - dockY)));
-      progress += (target - progress) * 0.14;
-      if (Math.abs(target - progress) < 0.001) progress = target;
-
-      const main = document.querySelector(".recipes-main");
-      const dockX = main ? main.getBoundingClientRect().left : 16;
-      const scale = 1 + (DOCK_SIZE / anchor.width - 1) * progress;
-      const x = anchor.left + (dockX - anchor.left) * progress;
-      const y = anchor.top + (dockY - anchor.top) * progress;
-      mark.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
-
-      if (scrim instanceof HTMLElement && stageRect) {
-        scrim.style.top = `${stageRect.top}px`;
-        scrim.style.left = `${stageRect.left}px`;
-        scrim.style.width = `${stageRect.width}px`;
-        scrim.style.height = `${12 + DOCK_SIZE + 28}px`;
-        scrim.style.opacity = `${progress}`;
-      }
-
-      if (progress !== target) {
-        requestAnimationFrame(frame);
-      } else {
-        running = false;
-      }
-    }
-
-    function wake() {
-      if (running) return;
-      running = true;
-      requestAnimationFrame(frame);
-    }
-
-    document.addEventListener("scroll", wake, { capture: true, passive: true });
-    window.addEventListener("resize", wake);
-    wake();
-  }
-
-  document.addEventListener("astro:page-load", initRecipesMarkFlight);
-  initRecipesMarkFlight();
+  initRecipesWorkbenchLifecycle();
 </script>

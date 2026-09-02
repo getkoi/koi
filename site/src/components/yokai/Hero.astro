@@ -7,34 +7,67 @@ const kitsuneMarkup = kitsuneSvg
   .replace("<svg ", '<svg class="kitsune-art" aria-hidden="true" ');
 ---
 
-<section class="yokai-hero">
-  <div
-    class="kitsune"
-    role="img"
-    aria-label="The Kitsune, a three-quarter kitsune mask in pixel art. yokai's mark."
-  >
-    <Fragment set:html={kitsuneMarkup} />
+<section class="yokai-hero" aria-labelledby="yokai-title">
+  <div class="yokai-hero__copy">
+    <p class="eyebrow dither-surface dither-alert">deterministic supervisor · agent-powered work</p>
+    <h1 id="yokai-title">Let the run continue.<br /><em>Know why it stops.</em></h1>
+    <p class="lede">
+      <strong>yokai drives prepared engineering phases</strong> through your coding
+      agent. It starts fresh turns, checks the repository itself, and continues
+      until the contract fails or a human is needed.
+    </p>
+    <div class="cta">
+      <a
+        data-slot="button"
+        data-surface="notch"
+        data-variant="accent"
+        data-size="lg"
+        href="#guided-run"
+      >
+        Watch one phase run
+        <span aria-hidden="true">↓</span>
+      </a>
+      <a
+        data-slot="button"
+        data-surface="notch"
+        data-variant="default"
+        data-size="lg"
+        href="#system-map"
+      >
+        See the whole system
+      </a>
+    </div>
+    <p class="yokai-hero__bridge">
+      New here? <a href="/junji">junji</a> prepares the durable project memory.
+      yokai is the driver that can run it unattended.
+    </p>
   </div>
 
-  <p class="eyebrow dither-surface dither-alert">when next is too manual</p>
-  <h1>yokai</h1>
-  <p class="lede">
-    Sitting through <code>/junji next</code>, phase after phase, is the loop yokai
-    runs. It uses your agent (Claude, Cursor, OpenCode, via ACP), checks git and
-    <code>.koi/sensors/</code>, and can run <code>--guarded</code> or sandboxed. It
-    does not write product code.
-  </p>
-  <p class="principle">
-    Intelligence lives in the <b>agent</b> and the <b>folder</b>. yokai is
-    <b>thin</b>. It edits nothing of the product. It drives, verifies, and shows the
-    run.
-  </p>
-  <div class="cta">
-    <a data-slot="button" data-surface="notch" data-variant="accent" data-size="md" href="/docs/start-here/quickstart">Quickstart</a>
-    <a data-slot="button" data-surface="notch" data-variant="default" data-size="md" href="/docs/yokai">Docs</a>
+  <div class="yokai-hero__console" aria-label="yokai ready-state console">
+    <div class="yokai-hero__console-bar">
+      <span>狐 · supervisor</span>
+      <span class="yokai-hero__signal">ready</span>
+    </div>
+    <div
+      class="kitsune"
+      role="img"
+      aria-label="The Kitsune, yokai's silent driver mark."
+    >
+      <Fragment set:html={kitsuneMarkup} />
+    </div>
+    <dl class="yokai-hero__readout">
+      <div>
+        <dt>phase</dt>
+        <dd>next [todo]</dd>
+      </div>
+      <div>
+        <dt>agent</dt>
+        <dd>connected via ACP</dd>
+      </div>
+      <div>
+        <dt>gate</dt>
+        <dd>waiting for evidence</dd>
+      </div>
+    </dl>
   </div>
-  <p class="handoff">
-    <a href="/">koi</a> is the product.
-    <a href="/junji">junji</a> is how the memory is written.
-  </p>
 </section>

@@ -90,7 +90,7 @@ export function initVerbDeck(): () => void {
       animationFrame = 0;
       if (rulebook) {
         const top = Math.max(16, rulebook.getBoundingClientRect().top);
-        const viewportBottom = stage?.getBoundingClientRect().bottom ?? window.innerHeight;
+        const viewportBottom = stage?.getBoundingClientRect().bottom ?? globalThis.innerHeight;
         const room = Math.max(320, viewportBottom - top - 16);
         rulebook.style.setProperty("--rulebook-room", `${room}px`);
       }
@@ -212,8 +212,8 @@ export function initVerbDeck(): () => void {
       );
     });
 
-    window.addEventListener("resize", scheduleDraw, { signal });
-    window.addEventListener("scroll", scheduleDraw, { signal, passive: true });
+    globalThis.addEventListener("resize", scheduleDraw, { signal });
+    globalThis.addEventListener("scroll", scheduleDraw, { signal, passive: true });
     stageScroller?.addEventListener("scroll", scheduleDraw, { signal, passive: true });
     rail?.addEventListener("scroll", scheduleDraw, { signal, passive: true });
     if ("ResizeObserver" in window && relationMap) {

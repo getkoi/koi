@@ -254,7 +254,7 @@ function ExpandToggle({
         type="button"
         className="icon-rail__expand"
         aria-label={label}
-        aria-expanded={true}
+        aria-expanded
         onClick={onToggle}
       >
         <ChevronLeftIcon />
@@ -329,12 +329,12 @@ export default function IconRail({
 
   function toggle() {
     const shell = document.querySelector<HTMLElement>(".site-shell");
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const desktop = window.matchMedia("(min-width: 961px)").matches;
+    const reduce = globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const desktop = globalThis.matchMedia("(min-width: 961px)").matches;
     if (shell && !reduce && desktop) {
       shell.dataset.railMotion = "true";
       document.documentElement.dataset.railMotion = "true";
-      window.setTimeout(() => {
+      globalThis.setTimeout(() => {
         delete shell.dataset.railMotion;
         delete document.documentElement.dataset.railMotion;
       }, 200);

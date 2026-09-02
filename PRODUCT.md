@@ -33,11 +33,11 @@ independently-verifiable phases, and every phase is verified *on disk* (a passin
 commit), never trusted from the agent's self-report.
 
 The product home (`/`) answers what and why first. The hero names the job. The lede says what koi
-is (plug-in tools, plot on disk). Names come in the composition fold: the **junji** method skill
-(working folder at `.koi/run/` within `.koi/` project home) and the **yokai** driver CLI (Plan →
-Build → Seal, plus recovery). Composition also says the agent is yours, via ACP. You keep the calls
-that need a human (plan, grill, gated, sensors). The **tori** ACP port is an implementation detail
-of yokai, not a first-fold name.
+is (plug-in tools, plot on disk). Names enter only when they act in the sample campaign: the
+**junji** method skill writes the working position under `.koi/run/`, the user's coding agent
+implements a phase, and the **yokai** driver CLI runs and verifies repeated phases (Plan → Build →
+Seal, plus recovery). The user keeps the calls that need a human (plan, grill, gated, sensors).
+The **tori** ACP port is an implementation detail of yokai, not a first-fold name.
 
 ### Landing narrative
 
@@ -45,20 +45,25 @@ The three landings are one story in three chapters. The evaluator is the hero; k
 PAS / StoryBrand supply *beats* (job, wound, thesis, plan, how you enter, install). They do not
 supply SaaS furniture: no trust bars, feature cards, social proof, FAQ, urgency, or power-word CTAs.
 
-- **`/` (chapter 1).** Hero names the job (work that will not fit in one window). The lede says what
-  koi is: tools that plug into your project and harness; the plot lives on disk. A motivation fold
-  is the wound: the window fills; compact, handoff, and summarize drop the plot; the agent still
-  claims done. The thesis closes that fold: filesystem is durable memory, the window is a disposable
-  cache. Composition is the plan (junji writes the memory, yokai runs it, your agent implements via
-  ACP; use one piece or all of them). Workflows are three equal doors (junji only, junji then yokai,
-  yokai on a folder already on disk). Install is the final CTA. The setup CLI name collision and
-  tori are a footnote after install, not a chapter.
+- **`/` (chapter 1).** Hero names the promise: *your project should outlive the window*. The page
+  follows one production API port from Node to Rust through a persistent campaign pond. The goal
+  becomes `.koi/` files and four independently verified phase stones. A context window fills
+  mid-phase; a sensor later rejects one confident done claim; a fresh session reads disk, fixes the
+  mismatch, and produces the proving commit. The finished pond becomes the assembled system map.
+  Adoption has one recommended route: junji prepares, then yokai drives the user's coding agent.
+  Junji-only and an already-prepared folder remain smaller branches. Install is one complete first
+  run that ends with `koi doctor --probe` and `yokai --once`. The setup CLI name collision and tori
+  remain a footnote after install, not a chapter.
 - **`/junji` (chapter 2).** How the memory is written. The folder is the handoff: the next window
   reads `.koi/`; compact, summarize, and chat-handoff are already done. A new agent, a new day, or a
   crash picks up the same position. Does not retell compaction. Does not steal yokai's wound.
 - **`/yokai` (chapter 3).** Sitting through `/junji next`, phase after phase, is too manual. yokai
   runs that loop through your agent (ACP, bring-your-own), checks disk, optional `--guarded` and
   sandbox. Does not retell chapter 1 or junji's verbs.
+- **`/recipes` (workshop utility).** Not a fourth chapter. It is the practical shelf reached when a
+  user needs project-home artifacts: one atomic sensor at a time, or a matched `sandbox.yml` and
+  `Dockerfile.sandbox` pair. It optimizes for finding, copying, and smoke-running a known recipe;
+  sensor and sandbox concepts remain documented in the reading room.
 
 Names (junji, yokai) appear when the plan does, not in the `/` hero. ACP may appear as one clause in
 composition; tori is not a first-fold name. Do not name smaller-context models as a benefit.
