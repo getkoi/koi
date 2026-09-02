@@ -36,6 +36,9 @@ RUN npm install -g opencode-ai@latest && command -v opencode
 # RUN command -v node && command -v npm && command -v npx
 # Optional: RUN npm install -g @anthropic-ai/claude-code
 #
+# Codex ACP (bakes the adapter, which vendors Codex):
+# RUN npm install -g @agentclientprotocol/codex-acp && command -v codex-acp
+#
 # Cursor: bake `cursor-agent` onto PATH (no reliable headless Linux install).
 
 WORKDIR /workspace

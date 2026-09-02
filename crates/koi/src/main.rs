@@ -65,7 +65,7 @@ struct SetupArgs {
     /// Pre-set the sandbox OCI image tag instead of asking.
     #[arg(long)]
     image: Option<String>,
-    /// Agent(s) the Dockerfile scaffold targets (claude | cursor | opencode).
+    /// Agent(s) the Dockerfile scaffold targets (claude | cursor | opencode | codex).
     /// Repeatable for a multi-agent union bake (ADR-0038). Omit to read
     /// `.koi/run/config.yml` default + roles (else claude). Not written anywhere.
     #[arg(long)]
@@ -108,7 +108,7 @@ struct InitArgs {
     #[arg(long)]
     yes: bool,
 
-    /// Pre-set the agent (claude | cursor | opencode) instead of asking.
+    /// Pre-set the agent (claude | cursor | opencode | codex) instead of asking.
     #[arg(long)]
     agent: Option<String>,
     /// Pre-set the model (opaque id) instead of asking.
@@ -135,7 +135,7 @@ struct DoctorArgs {
     #[arg(long, default_value = ".")]
     repo: PathBuf,
 
-    /// Agent to drive (claude | cursor | opencode). Omit to use config.yml (else claude).
+    /// Agent to drive (claude | cursor | opencode | codex). Omit to use config.yml (else claude).
     #[arg(long)]
     agent: Option<String>,
 

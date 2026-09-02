@@ -59,7 +59,7 @@ run `koi setup` when the project home is not set up.
 | `--working-folder <path>` | Default: `.koi/run` |
 | `--repo <path>` | Default: `.` |
 | `--yes` | Skip wizard; write resolved values (also implied with no TTY) |
-| `--agent <name>` | `claude` \| `cursor` \| `opencode` |
+| `--agent <name>` | `claude` \| `cursor` \| `opencode` \| `codex` |
 | `--model <id>` | Opaque model id |
 | `--effort <level>` | Opaque ThoughtLevel alias (skipped if agent has none) |
 | `--permission <mode>` | `approve-all` \| `approve-reads` \| `deny-all` |
@@ -125,6 +125,9 @@ When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor 
 | `YOKAI_SANDBOX_INNER` | yokai sandbox | Set to `1` or `true` on in-VM supervisor — prevents re-launch |
 | `KOI_DATA_DIR` | yokai sandbox launcher | Override `~/.local/share/koi` (Linux harness ELFs) |
 | `ANTHROPIC_API_KEY` | claude auth hint | Optional; `doctor` warns when unset (connector may still use `claude auth login`) |
+| `CODEX_API_KEY` | codex auth hint | Optional; takes precedence over `OPENAI_API_KEY` for the Codex adapter |
+| `OPENAI_API_KEY` | codex auth hint | Fallback API key when `CODEX_API_KEY` is unset |
+| `NO_BROWSER` | Codex ACP adapter | Set to `1` to hide ChatGPT browser login in headless/sandbox environments |
 | `HOME` | sandbox launcher | Resolves data dir when `KOI_DATA_DIR` unset |
 
 Agent credentials otherwise live inside each agent (e.g. `claude auth login`, OpenCode `/connect`);
@@ -143,6 +146,7 @@ yokai ──▶ ACP connector ──▶ agent CLI ──▶ stored login
 | **claude** (default) | `claude auth login`, or `claude setup-token`, or `export ANTHROPIC_API_KEY=…` |
 | **cursor** | Cursor CLI credentials (`cursor-agent`) |
 | **opencode** | `opencode`, then `/connect` for a provider |
+| **codex** | Codex ChatGPT login, or `export CODEX_API_KEY=…` (else `OPENAI_API_KEY`). In sandbox, prefer an API key and `NO_BROWSER=1` |
 
 Check Claude anytime: `claude auth status`. Log in **before** unattended runs. Unauthenticated runs fail fast instead of hanging.
 
@@ -159,6 +163,6 @@ cargo run -p yokai --
 
 ## Agents supported today
 
-Native ACP connector drives **`claude`**, **`cursor`**, and **`opencode`** only
+Native ACP connector drives **`claude`**, **`cursor`**, **`opencode`**, and **`codex`**
 ([ADR-0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md)).
-codex/gemini and fine-grained policy files are not supported.
+gemini and fine-grained policy files are not supported.

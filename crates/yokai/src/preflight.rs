@@ -75,7 +75,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
             None => checks.push(Check::warn(
                 format!("agent ({agent})"),
                 format!(
-                    "`{agent}` is unsupported — claude, cursor, and opencode have adapter recipes (ADR-0003)"
+                    "`{agent}` is unsupported — claude, cursor, opencode, and codex have adapter recipes (ADR-0003)"
                 ),
             )),
         }
@@ -368,6 +368,7 @@ fn sandbox_agent_probe(cfg: &RunConfig) -> Vec<Check> {
     for agent in cfg.agents_in_use() {
         let probe = match agent.as_str() {
             "claude" => "command -v node && command -v npx",
+            "codex" => "command -v codex-acp",
             "cursor" => "command -v cursor-agent",
             "opencode" => "command -v opencode",
             other => {
@@ -419,18 +420,18 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
     )
 }
 
+fn env_nonempty(key: &str) -> bool {
+    std::env::var(key)
+        .map(|value| !value.is_empty())
+        .unwrap_or(false)
+}
+
 fn auth_hint_for(agent: &str) -> Check {
     match agent {
-        "claude"
-            if std::env::var("ANTHROPIC_API_KEY")
-                .map(|value| !value.is_empty())
-                .unwrap_or(false) =>
-        {
-            Check::ok(
-                "auth",
-                "ANTHROPIC_API_KEY set (the Claude adapter will use it)",
-            )
-        }
+        "claude" if env_nonempty("ANTHROPIC_API_KEY") => Check::ok(
+            "auth",
+            "ANTHROPIC_API_KEY set (the Claude adapter will use it)",
+        ),
         "claude" => Check::warn(
             "auth",
             "no ANTHROPIC_API_KEY — log in with `claude auth login`. Confirm end-to-end with `koi doctor --probe`",
@@ -438,6 +439,14 @@ fn auth_hint_for(agent: &str) -> Check {
         "opencode" => Check::warn(
             "auth",
             "configure an OpenCode provider with `opencode` then `/connect`. Confirm end-to-end with `koi doctor --probe`",
+        ),
+        "codex" if env_nonempty("CODEX_API_KEY") || env_nonempty("OPENAI_API_KEY") => Check::ok(
+            "auth",
+            "CODEX_API_KEY or OPENAI_API_KEY set (the Codex adapter will use it)",
+        ),
+        "codex" => Check::warn(
+            "auth",
+            "no CODEX_API_KEY / OPENAI_API_KEY — log in with Codex ChatGPT or set an API key. Confirm end-to-end with `koi doctor --probe`",
         ),
         agent => Check::warn(
             "auth",

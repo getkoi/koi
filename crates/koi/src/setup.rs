@@ -114,12 +114,13 @@ fn collect_scaffold_agents(cli_agents: &[String], project_home: &Path) -> Vec<St
     if out.is_empty() {
         out.push("claude".into());
     }
-    // Stable order: claude → cursor → opencode → others.
+    // Stable order: claude → cursor → opencode → codex → others.
     out.sort_by_key(|a| match a.as_str() {
         "claude" => 0,
         "cursor" => 1,
         "opencode" => 2,
-        _ => 3,
+        "codex" => 3,
+        _ => 4,
     });
     out
 }
@@ -444,6 +445,10 @@ RUN npm install -g opencode-ai@latest \\\n\
 # Optional: RUN npm install -g @anthropic-ai/claude-code\n\
 RUN command -v node && command -v npm && command -v npx\n"
             .to_string(),
+        "codex" => "# Codex ACP (tori drives `codex-acp` / npx @agentclientprotocol/codex-acp)\n\
+RUN npm install -g @agentclientprotocol/codex-acp \\\n\
+ && command -v codex-acp\n"
+            .to_string(),
         "cursor" => "# Cursor Agent must be `cursor-agent` on PATH.\n\
 # Bake your vendor binary here, or use optional .koi/sandbox-setup.sh.\n\
 RUN echo \"Install cursor-agent into this image before yokai preflight\" >&2 && false\n"
@@ -620,6 +625,14 @@ mod tests {
         assert!(df.contains("FROM node:22-bookworm"), "{df}");
         assert!(df.contains("opencode-ai@latest"), "{df}");
         assert!(df.contains("koi-landing-sandbox"), "{df}");
+    }
+
+    #[test]
+    fn render_sandbox_dockerfile_codex_bakes_adapter() {
+        let r = resolved(true, SandboxBackend::Apple, "koi-codex-sandbox", "codex");
+        let df = render_sandbox_dockerfile(&r, "koi-codex-sandbox");
+        assert!(df.contains("@agentclientprotocol/codex-acp"), "{df}");
+        assert!(df.contains("command -v codex-acp"), "{df}");
     }
 
     #[test]

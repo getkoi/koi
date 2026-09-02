@@ -90,7 +90,7 @@ _Avoid_: selected (pacing), current worker (ambiguous with the rail station), pi
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP — what a connector actually talks to. Sometimes a separate
-program the connector launches (Claude Code needs one); sometimes built into the agent itself (Cursor CLI and
+program the connector launches (Claude Code and Codex need one); sometimes built into the agent itself (Cursor CLI and
 OpenCode serve ACP natively). Whether an agent's adapter is external is what decides if that agent drags in
 its own runtime.
 _Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
