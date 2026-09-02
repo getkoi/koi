@@ -17,11 +17,13 @@ inherit when both are present. `agent` defaults to `claude` when both omit it. `
 `effort` stay unset when blank or omitted.
 
 Humans dispatch. Bots do not, unless `--allow-bot <login>` lists them (exact match,
-repeatable). Dependabot / Renovate stay out by default. A bot is `author.__typename ==
-"Bot"`, a login ending in `[bot]`, or a login equal to `dependabot` / `renovate`
-(case-insensitive, with or without `[bot]`). Allowlisted bot text stays untrusted and
-fenced. `author_login == None` without a Bot typename is treated as human. Eligibility is
-a skip-vs-go result; it does not change inbox classify.
+repeatable) or `--allow-bot '*'` / yaml `allow_bot: ['*']` admits any bot (including
+Dependabot / Renovate). No other glob — only the exact token `*`. Dependabot / Renovate
+stay out by default when `*` is absent. A bot is `author.__typename == "Bot"`, a login
+ending in `[bot]`, or a login equal to `dependabot` / `renovate` (case-insensitive, with
+or without `[bot]`). Allowlisted bot text stays untrusted and fenced. `author_login ==
+None` without a Bot typename is treated as human. Eligibility is a skip-vs-go result; it
+does not change inbox classify.
 
 The request is always new: `resume_session_id` and `live_session_path` are unset, permission
 is `ApproveAll`, `session_options` is empty. Unknown agent (not `claude` / `cursor` /

@@ -24,7 +24,10 @@ cancel that future, persist `parked` / `aborted`, no verify, no publish. `[r]` i
 `replied` / `working`; count 0 is a no-op; during Quiet sleep also wakes so the
 retry is not delayed `poll` seconds. `[p]` is `Control::PollNow` (skip Quiet
 sleep only; ignore during a turn / verify / publish). `[t]` cycles palettes
-(TUI-only, no Control, no config write). Guarded `Awaiting` binds `y`/`n` to
+(TUI-only, no Control, no config write). The footer pins those glyphs on the
+left and a mute cheat sheet on the right (`q quit  x abort  r retry  p poll  t theme`).
+`[x]` on the left still hides unless `run_turn` is live; the cheat sheet always
+names it. Guarded `Awaiting` binds `y`/`n` to
 `parse_line` via `ChannelApprover`; quit-confirm owns `y`/`n` while open.
 Headless guarded keeps `StdinApprover`. Autonomous never calls `decide`.
 
@@ -32,9 +35,11 @@ Headless guarded keeps `StdinApprover`. Autonomous never calls `decide`.
 an optional extra `Approver`. Quiet sleep is `tokio::select!` sleep vs Control.
 `step_once` selects only around `run_turn` for Abort/Quit so persist-on-abort
 still runs; do not cancel verify / publish. `[x]` is armed only by a silent
-`TurnLive(true)` around `run_turn` (not by Progress); leftover `Abort` is
-drained after the turn so verify / publish cannot cancel the next thread.
-`host.rs` stays unaware of Control
+`TurnLive(true)` around `run_turn` (not by Progress, not by host steps): leftover
+`Abort` is drained after the turn so verify / publish cannot cancel the next thread.
+Host events (`HostVerify`, `HostCheck`, `HostPublish`, `HostFfPush`, `HostOid`,
+`HostReply`, `HostLog`) emit when the step starts; `HostPublish` prints
+`host  publish (uncancellable)`. `host.rs` stays unaware of Control
 and approval. No yokai crate dependency. No splash, no rail, no backlog view.
 
 ## Context
@@ -83,7 +88,7 @@ second machine and without yokai's title card / rail / sessions body.
 
 - `crates/komori` gains `tui` (`Theme` registry with `TERMINAL` first, then the
   four hour RGB palettes), clap `--theme`, Overlay `theme` from the flag,
-  `watch::Control`, `persist::retry_parked`, `InboxRow.subject`,
+  `watch::Control`, `persist::retry_parked`, `InboxRow.subject` / `InboxRow.reason`,
   `ChannelApprover`. `ratatui = "0.30"`. tokio stays `macros` /
   `rt-multi-thread` / `sync` / `time`. `async-trait` stays a dev-dependency.
   `dispatch.rs` still does not call `run_turn`.

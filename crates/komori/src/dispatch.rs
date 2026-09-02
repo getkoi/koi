@@ -183,12 +183,15 @@ fn version_is_bot(version: &CommentVersion) -> bool {
     version.author_login.as_deref().is_some_and(login_is_bot)
 }
 
-/// Humans go. Bots go only when `--allow-bot` lists their exact login.
+/// Humans go. Bots go when `--allow-bot` includes `*` or lists their exact login.
 pub fn eligible_for_dispatch(
     version: &CommentVersion,
     allow_bot: &[impl AsRef<str>],
 ) -> Eligibility {
     if !version_is_bot(version) {
+        return Eligibility::Go;
+    }
+    if allow_bot.iter().any(|a| a.as_ref() == "*") {
         return Eligibility::Go;
     }
     let Some(login) = version.author_login.as_deref() else {
@@ -504,6 +507,60 @@ agent_timeout_secs: 12
                 &copilot
             ),
             Eligibility::Go
+        );
+    }
+
+    #[test]
+    fn allow_bot_star_admits_any_bot() {
+        let allow = ["*"];
+        assert_eq!(
+            eligible_for_dispatch(
+                &bot(Some("copilot-pull-request-reviewer"), Some("Bot"), "nits"),
+                &allow
+            ),
+            Eligibility::Go
+        );
+        assert_eq!(
+            eligible_for_dispatch(&human(Some("cursor[bot]"), "nits"), &allow),
+            Eligibility::Go
+        );
+        assert_eq!(
+            eligible_for_dispatch(&human(Some("dependabot[bot]"), "bump"), &allow),
+            Eligibility::Go
+        );
+        assert_eq!(
+            eligible_for_dispatch(&human(Some("renovate"), "bump"), &allow),
+            Eligibility::Go
+        );
+        assert_eq!(
+            eligible_for_dispatch(&bot(None, Some("Bot"), "anon bot"), &allow),
+            Eligibility::Go
+        );
+    }
+
+    #[test]
+    fn allow_bot_star_does_not_change_humans() {
+        let none: &[&str] = &[];
+        assert_eq!(
+            eligible_for_dispatch(&human(Some("alice"), "nits"), none),
+            Eligibility::Go
+        );
+        assert_eq!(
+            eligible_for_dispatch(&human(None, "anon"), none),
+            Eligibility::Go
+        );
+    }
+
+    #[test]
+    fn allow_bot_star_is_not_a_glob() {
+        let copilot = bot(Some("copilot-pull-request-reviewer"), Some("Bot"), "nits");
+        assert_eq!(
+            eligible_for_dispatch(&copilot, &["copilot*"]),
+            Eligibility::SkipBot
+        );
+        assert_eq!(
+            eligible_for_dispatch(&copilot, &["*bot"]),
+            Eligibility::SkipBot
         );
     }
 

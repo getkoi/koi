@@ -23,7 +23,10 @@ pub use dispatch::{
     assemble_prompt, default_inherit_path, eligible_for_dispatch, extract_reply, inherit_koi,
     overlay_inherit, require_adapter, turn_request, Eligibility, Inherit, PromptVars,
 };
-pub use host::{publish, verify, verify_then_publish, Gh, Proceed, PublishSpec, Published, Verify};
+pub use host::{
+    publish, publish_batch, verify, verify_then_publish, BatchPublished, Gh, HostSink, Proceed,
+    PublishSpec, Published, Verify,
+};
 pub use inbox::{
     classify, is_quiet, parse_review_threads, ClassifiedThread, CommentVersion, ReviewThread,
     ThreadState,

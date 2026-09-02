@@ -8,6 +8,11 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::Duration;
+
+/// GraphQL `headRefOid` reads after a successful push. First read is immediate.
+const HEAD_OID_ATTEMPTS: u32 = 12;
 
 const HEAD_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid}}}";
 const REPLY_MUTATION: &str = "mutation($pullRequestReviewThreadId:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$pullRequestReviewThreadId,body:$body}){comment{id}}}";
@@ -42,6 +47,14 @@ pub struct Published {
     pub remote_oid: String,
 }
 
+/// One push plus per-thread replies. Outer failure is push / containment / empty body.
+/// A reply mutation miss is `Err` for that thread only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchPublished {
+    pub remote_oid: String,
+    pub replies: Vec<(String, Result<Published, String>)>,
+}
+
 /// [`verify_then_publish`] when we did not halt. Halted is an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Proceed {
@@ -54,10 +67,38 @@ pub enum Proceed {
     },
 }
 
+/// Observer for host verify / publish. Sync; unaware of tokio Control.
+pub trait HostSink {
+    fn step(&mut self, name: &str, detail: Option<&str>);
+    fn log(&mut self, line: &str);
+}
+
 fn halted(reason: impl Into<String>) -> anyhow::Error {
     anyhow!(Halted {
         reason: reason.into(),
     })
+}
+
+fn halt_reason(err: &anyhow::Error) -> String {
+    err.downcast_ref::<Halted>()
+        .map(|h| h.reason.clone())
+        .unwrap_or_else(|| err.to_string())
+}
+
+fn sink_step(sink: &mut Option<&mut dyn HostSink>, name: &str, detail: Option<&str>) {
+    if let Some(s) = sink {
+        s.step(name, detail);
+    }
+}
+
+fn sink_log(sink: &mut Option<&mut dyn HostSink>, line: &str) {
+    if let Some(s) = sink {
+        s.log(line);
+    }
+}
+
+thread_local! {
+    static LS_REMOTE_UNAVAILABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn git_output(cwd: &Path, args: &[&str]) -> Result<Output> {
@@ -117,8 +158,72 @@ pub(crate) fn gh_api_args(host: &str) -> Vec<String> {
     args
 }
 
+fn run_command_streaming(
+    mut cmd: Command,
+    sink: &mut Option<&mut dyn HostSink>,
+) -> Result<(std::process::ExitStatus, String)> {
+    if sink.is_none() {
+        let out = cmd
+            .output()
+            .map_err(|e| halted(format!("command failed to start: {e}")))?;
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        return Ok((out.status, stderr));
+    }
+
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| halted(format!("command failed to start: {e}")))?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+
+    fn spawn_pipe(
+        stream: impl std::io::Read + Send + 'static,
+        tx: std::sync::mpsc::Sender<String>,
+    ) -> thread::JoinHandle<String> {
+        thread::spawn(move || {
+            use std::io::{BufRead, BufReader};
+            let mut collected = String::new();
+            let mut reader = BufReader::new(stream);
+            loop {
+                let mut buf = Vec::new();
+                match reader.read_until(b'\n', &mut buf) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        let line = String::from_utf8_lossy(&buf);
+                        collected.push_str(&line);
+                        let _ = tx.send(line.trim_end_matches(['\n', '\r']).to_string());
+                    }
+                    Err(_) => break,
+                }
+            }
+            collected
+        })
+    }
+
+    let t_out = stdout.map(|s| spawn_pipe(s, tx.clone()));
+    let t_err = stderr.map(|s| spawn_pipe(s, tx.clone()));
+    drop(tx);
+    while let Ok(line) = rx.recv() {
+        sink_log(sink, &line);
+    }
+    let _stdout_text = t_out.and_then(|t| t.join().ok()).unwrap_or_default();
+    let stderr_text = t_err.and_then(|t| t.join().ok()).unwrap_or_default();
+    let status = child
+        .wait()
+        .map_err(|e| halted(format!("command failed: {e}")))?;
+    Ok((status, stderr_text))
+}
+
 /// Clean tree, HEAD moved vs `baseline_oid`, optional check argv. Order is fixed.
-pub fn verify(work: &Path, baseline_oid: &str, check: Option<&[String]>) -> Result<Verify> {
+pub fn verify(
+    work: &Path,
+    baseline_oid: &str,
+    check: Option<&[String]>,
+    mut sink: Option<&mut dyn HostSink>,
+) -> Result<Verify> {
+    sink_step(&mut sink, "verify", None);
     if !dirty_paths(work)?.is_empty() {
         return Err(halted("dirty tree we did not make"));
     }
@@ -138,12 +243,11 @@ pub fn verify(work: &Path, baseline_oid: &str, check: Option<&[String]>) -> Resu
 
     if let Some(argv) = check {
         if let Some((program, args)) = argv.split_first() {
-            let out = Command::new(program)
-                .args(args)
-                .current_dir(work)
-                .output()
-                .map_err(|e| halted(format!("check failed to start: {e}")))?;
-            if !out.status.success() {
+            sink_step(&mut sink, "check", None);
+            let mut cmd = Command::new(program);
+            cmd.args(args).current_dir(work);
+            let (status, _) = run_command_streaming(cmd, &mut sink)?;
+            if !status.success() {
                 return Ok(Verify::Park {
                     reason: "red check".into(),
                 });
@@ -156,19 +260,14 @@ pub fn verify(work: &Path, baseline_oid: &str, check: Option<&[String]>) -> Resu
     })
 }
 
-fn ff_push(work: &Path, branch: &str) -> Result<()> {
+fn ff_push(work: &Path, branch: &str, sink: &mut Option<&mut dyn HostSink>) -> Result<()> {
     origin_remote(work)?;
     let args = push_command_args(branch);
-    let out = Command::new("git")
-        .args(&args)
-        .current_dir(work)
-        .output()
-        .with_context(|| format!("running git {}", args.join(" ")))?;
-    if !out.status.success() {
-        return Err(halted(format!(
-            "push failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
+    let mut cmd = Command::new("git");
+    cmd.args(&args).current_dir(work);
+    let (status, stderr) = run_command_streaming(cmd, sink)?;
+    if !status.success() {
+        return Err(halted(format!("push failed: {}", stderr.trim())));
     }
     Ok(())
 }
@@ -228,6 +327,95 @@ fn pull_request_head_oid(spec: &PublishSpec<'_>) -> Result<String> {
     Ok(oid.to_string())
 }
 
+/// Delay before GraphQL attempt `i` (0-based). Tests skip the sleep so the
+/// retry loop stays a unit test, not a timer test.
+fn head_oid_retry_delay(attempt: u32) -> Duration {
+    if attempt == 0 || cfg!(test) {
+        return Duration::ZERO;
+    }
+    let shift = (attempt - 1).min(3);
+    Duration::from_millis(250u64 << shift)
+}
+
+/// GitHub's PR `headRefOid` replica often lags the git ref we just pushed.
+/// Prefer `git ls-remote` (the actual origin SHA). GraphQL is a secondary wait
+/// if ls-remote is unavailable or does not yet contain `produced_commit`.
+fn wait_for_remote_containment(
+    work: &Path,
+    produced_commit: &str,
+    spec: &PublishSpec<'_>,
+) -> Result<String> {
+    let mut last_oid = String::new();
+    for attempt in 0..HEAD_OID_ATTEMPTS {
+        let delay = head_oid_retry_delay(attempt);
+        if !delay.is_zero() {
+            thread::sleep(delay);
+        }
+        if let Some(oid) = ls_remote_oid(work, spec.branch) {
+            last_oid.clone_from(&oid);
+            if ls_remote_contains(work, produced_commit, &oid, spec.branch)? {
+                return Ok(oid);
+            }
+        }
+        last_oid = pull_request_head_oid(spec)?;
+        if is_ancestor(work, produced_commit, &last_oid)? {
+            return Ok(last_oid);
+        }
+    }
+    Err(halted(format!(
+        "remote OID does not contain produced commit (head {last_oid}, produced {produced_commit})"
+    )))
+}
+
+fn ls_remote_oid(work: &Path, branch: &str) -> Option<String> {
+    #[cfg(test)]
+    if LS_REMOTE_UNAVAILABLE.with(std::cell::Cell::get) {
+        return None;
+    }
+    let spec = format!("refs/heads/{branch}");
+    let out = git_output(work, &["ls-remote", "origin", &spec]).ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let oid = stdout.split_whitespace().next()?.trim();
+    if oid.is_empty() {
+        return None;
+    }
+    Some(oid.to_string())
+}
+
+/// Fetch `oid` into the local object db if needed, then test ancestry.
+/// Returns `false` (not a halt) when the object cannot be loaded — GraphQL
+/// still gets a chance this attempt.
+fn ls_remote_contains(work: &Path, produced: &str, oid: &str, branch: &str) -> Result<bool> {
+    if !ensure_local_oid(work, oid, branch) {
+        return Ok(false);
+    }
+    is_ancestor(work, produced, oid)
+}
+
+fn ensure_local_oid(work: &Path, oid: &str, branch: &str) -> bool {
+    if git_output(work, &["cat-file", "-e", oid])
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    let branch_ref = format!("refs/heads/{branch}");
+    let _ = git_output(work, &["fetch", "--no-tags", "origin", oid]);
+    if git_output(work, &["cat-file", "-e", oid])
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    let _ = git_output(work, &["fetch", "origin", &branch_ref]);
+    git_output(work, &["cat-file", "-e", oid])
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
 fn post_reply(spec: &PublishSpec<'_>, body: &str) -> Result<String> {
     let value = gh_graphql(
         spec.gh,
@@ -247,26 +435,92 @@ fn post_reply(spec: &PublishSpec<'_>, body: &str) -> Result<String> {
     Ok(id.to_string())
 }
 
+/// True when `git ls-remote` already has `produced_commit` on the branch.
+pub(crate) fn origin_contains(work: &Path, produced_commit: &str, branch: &str) -> bool {
+    let Some(oid) = ls_remote_oid(work, branch) else {
+        return false;
+    };
+    ls_remote_contains(work, produced_commit, &oid, branch).unwrap_or(false)
+}
+
+fn push_and_wait(
+    work: &Path,
+    produced_commit: &str,
+    spec: &PublishSpec<'_>,
+    sink: &mut Option<&mut dyn HostSink>,
+) -> Result<String> {
+    if !origin_contains(work, produced_commit, spec.branch) {
+        sink_step(sink, "ff-push", None);
+        ff_push(work, spec.branch, sink)?;
+    }
+    sink_step(sink, "oid", Some(produced_commit));
+    wait_for_remote_containment(work, produced_commit, spec)
+}
+
+/// One ff-push (skipped when origin already contains the commit), one containment
+/// wait, then one reply per `(thread_id, body)`. Does not force-push.
+pub fn publish_batch(
+    work: &Path,
+    produced_commit: &str,
+    replies: &[(&str, &str)],
+    spec: &PublishSpec<'_>,
+    mut sink: Option<&mut dyn HostSink>,
+) -> Result<BatchPublished> {
+    sink_step(&mut sink, "publish", None);
+    if replies.iter().any(|(_, body)| body.trim().is_empty()) {
+        return Err(halted("empty reply body"));
+    }
+    let remote_oid = push_and_wait(work, produced_commit, spec, &mut sink)?;
+    let mut posted = Vec::with_capacity(replies.len());
+    for (thread_id, body) in replies {
+        sink_step(&mut sink, "reply", None);
+        let mut one = *spec;
+        one.thread_id = thread_id;
+        match post_reply(&one, body) {
+            Ok(reply_id) => posted.push((
+                (*thread_id).to_string(),
+                Ok(Published {
+                    reply_id,
+                    remote_oid: remote_oid.clone(),
+                }),
+            )),
+            Err(err) => posted.push(((*thread_id).to_string(), Err(halt_reason(&err)))),
+        }
+    }
+    Ok(BatchPublished {
+        remote_oid,
+        replies: posted,
+    })
+}
+
 /// ff-push, confirm remote OID contains `produced_commit`, then post the reply body.
 pub fn publish(
     work: &Path,
     produced_commit: &str,
     body: &str,
     spec: &PublishSpec<'_>,
+    sink: Option<&mut dyn HostSink>,
 ) -> Result<Published> {
-    if body.trim().is_empty() {
-        return Err(halted("empty reply body"));
+    let batch = publish_batch(work, produced_commit, &[(spec.thread_id, body)], spec, sink)?;
+    match batch.replies.into_iter().next() {
+        Some((_, Ok(published))) => Ok(published),
+        Some((_, Err(reason))) => Err(halted(reason)),
+        None => Err(halted("missing reply id")),
     }
-    ff_push(work, spec.branch)?;
-    let remote_oid = pull_request_head_oid(spec)?;
-    if !is_ancestor(work, produced_commit, &remote_oid)? {
-        return Err(halted("remote OID does not contain produced commit"));
+}
+
+struct LastStepSink<'a> {
+    last: &'a mut Option<String>,
+}
+
+impl HostSink for LastStepSink<'_> {
+    fn step(&mut self, name: &str, _detail: Option<&str>) {
+        if name != "publish" {
+            *self.last = Some(name.to_string());
+        }
     }
-    let reply_id = post_reply(spec, body)?;
-    Ok(Published {
-        reply_id,
-        remote_oid,
-    })
+
+    fn log(&mut self, _line: &str) {}
 }
 
 /// Run [`verify`] then [`publish`] and write Replied / Parked / Halted onto `record`.
@@ -280,33 +534,54 @@ pub fn verify_then_publish(
 ) -> Result<Proceed> {
     let Some(baseline) = record.baseline_oid.clone() else {
         record.state = ThreadState::Halted;
+        record.reason = Some("missing baseline_oid".into());
         return Err(halted("missing baseline_oid"));
     };
 
-    match verify(work, &baseline, check) {
-        Ok(Verify::Park { reason }) => {
-            record.state = ThreadState::Parked;
-            Ok(Proceed::Parked { reason })
-        }
-        Ok(Verify::Ready { produced_commit }) => {
-            match publish(work, &produced_commit, body, spec) {
-                Ok(published) => {
-                    record.state = ThreadState::Replied;
-                    record.produced_commit = Some(produced_commit.clone());
-                    record.reply_id = Some(published.reply_id.clone());
-                    Ok(Proceed::Replied {
+    let mut last_step = None;
+    let outcome = {
+        let mut step_sink = LastStepSink {
+            last: &mut last_step,
+        };
+        match verify(work, &baseline, check, Some(&mut step_sink)) {
+            Ok(Verify::Park { reason }) => Ok(Proceed::Parked { reason }),
+            Ok(Verify::Ready { produced_commit }) => {
+                match publish(work, &produced_commit, body, spec, Some(&mut step_sink)) {
+                    Ok(published) => Ok(Proceed::Replied {
                         produced_commit,
                         reply_id: published.reply_id,
-                    })
-                }
-                Err(err) => {
-                    record.state = ThreadState::Halted;
-                    Err(err)
+                    }),
+                    Err(err) => Err(err),
                 }
             }
+            Err(err) => Err(err),
+        }
+    };
+    record.last_host_step = last_step;
+
+    match outcome {
+        Ok(Proceed::Parked { reason }) => {
+            record.state = ThreadState::Parked;
+            record.reason = Some(reason.clone());
+            Ok(Proceed::Parked { reason })
+        }
+        Ok(Proceed::Replied {
+            produced_commit,
+            reply_id,
+        }) => {
+            record.state = ThreadState::Replied;
+            record.reason = None;
+            record.reply_draft = None;
+            record.produced_commit = Some(produced_commit.clone());
+            record.reply_id = Some(reply_id.clone());
+            Ok(Proceed::Replied {
+                produced_commit,
+                reply_id,
+            })
         }
         Err(err) => {
             record.state = ThreadState::Halted;
+            record.reason = Some(halt_reason(&err));
             Err(err)
         }
     }
@@ -392,7 +667,19 @@ case "$input $* " in
     cat "$reply_json"
     ;;
   *headRefOid*)
-    cat "$head_json"
+    count_file="${{head_json}}.count"
+    n=0
+    if [ -f "$count_file" ]; then
+      n=$(cat "$count_file")
+    fi
+    n=$((n+1))
+    printf '%s' "$n" > "$count_file"
+    sequenced="${{head_json}}.$n"
+    if [ -f "$sequenced" ]; then
+      cat "$sequenced"
+    else
+      cat "$head_json"
+    fi
     ;;
   *)
     echo '{{"errors":[{{"message":"unexpected gh mock query"}}]}}' >&2
@@ -485,11 +772,30 @@ esac
             }
         }
 
+        fn head_oid_json(oid: &str) -> String {
+            format!(r#"{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{oid}"}}}}}}}}"#)
+        }
+
         fn set_head_oid(&self, oid: &str) {
-            let json = format!(
-                r#"{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{oid}"}}}}}}}}"#
-            );
-            fs::write(self.gh_home.path().join("head.json"), json).unwrap();
+            fs::write(
+                self.gh_home.path().join("head.json"),
+                Self::head_oid_json(oid),
+            )
+            .unwrap();
+        }
+
+        /// First GraphQL `headRefOid` read returns `first`; later reads return `then`.
+        fn set_head_oid_then(&self, first: &str, then: &str) {
+            fs::write(
+                self.gh_home.path().join("head.json.1"),
+                Self::head_oid_json(first),
+            )
+            .unwrap();
+            self.set_head_oid(then);
+        }
+
+        fn head_oid_query_count(&self) -> usize {
+            self.gh_log().matches("headRefOid").count()
         }
 
         fn gh_log(&self) -> String {
@@ -519,6 +825,9 @@ esac
                 attempt: ATTEMPT,
                 produced_commit: None,
                 reply_id: None,
+                reply_draft: None,
+                reason: None,
+                last_host_step: None,
             }
         }
     }
@@ -556,6 +865,42 @@ esac
         git(&clone, &["commit", "--allow-empty", "-m", "diverge"]);
         let refspec = format!("HEAD:refs/heads/{BRANCH}");
         git(&clone, &["push", "origin", &refspec]);
+    }
+
+    struct LsRemoteUnavailable;
+    impl Drop for LsRemoteUnavailable {
+        fn drop(&mut self) {
+            LS_REMOTE_UNAVAILABLE.with(|c| c.set(false));
+        }
+    }
+
+    fn ls_remote_unavailable() -> LsRemoteUnavailable {
+        LS_REMOTE_UNAVAILABLE.with(|c| c.set(true));
+        LsRemoteUnavailable
+    }
+
+    struct VecSink {
+        steps: Vec<String>,
+        logs: Vec<String>,
+    }
+
+    impl VecSink {
+        fn new() -> Self {
+            Self {
+                steps: Vec::new(),
+                logs: Vec::new(),
+            }
+        }
+    }
+
+    impl HostSink for VecSink {
+        fn step(&mut self, name: &str, _detail: Option<&str>) {
+            self.steps.push(name.to_string());
+        }
+
+        fn log(&mut self, line: &str) {
+            self.logs.push(line.to_string());
+        }
     }
 
     #[test]
@@ -626,6 +971,8 @@ esac
         assert_eq!(rec.state, ThreadState::Replied);
         assert_eq!(rec.produced_commit.as_deref(), Some(produced.as_str()));
         assert_eq!(rec.reply_id.as_deref(), Some(REPLY_ID));
+        assert_eq!(rec.reason, None);
+        assert_eq!(rec.last_host_step.as_deref(), Some("reply"));
         assert_eq!(rec.baseline_oid.as_deref(), Some(fx.baseline.as_str()));
         assert_eq!(rec.attempt, ATTEMPT);
         assert_eq!(rec.seen_comment_id, "PRRC_a");
@@ -677,6 +1024,8 @@ esac
             halted.reason
         );
         assert_eq!(rec.state, ThreadState::Halted);
+        assert_eq!(rec.reason.as_deref(), Some("dirty tree we did not make"));
+        assert_eq!(rec.last_host_step.as_deref(), Some("verify"));
         assert_eq!(rec.produced_commit, None);
         assert_eq!(rec.reply_id, None);
         assert_eq!(rec.attempt, ATTEMPT);
@@ -694,6 +1043,8 @@ esac
         let got = verify_then_publish(fx.work.path(), &mut rec, None, BODY, &spec).unwrap();
         assert!(matches!(got, Proceed::Parked { .. }));
         assert_eq!(rec.state, ThreadState::Parked);
+        assert_eq!(rec.reason.as_deref(), Some("no commit"));
+        assert_eq!(rec.last_host_step.as_deref(), Some("verify"));
         assert_eq!(rec.attempt, ATTEMPT);
         assert_eq!(rec.produced_commit, None);
         assert_eq!(fx.origin_sha(), fx.baseline);
@@ -716,6 +1067,8 @@ esac
             }
         );
         assert_eq!(rec.state, ThreadState::Parked);
+        assert_eq!(rec.reason.as_deref(), Some("red check"));
+        assert_eq!(rec.last_host_step.as_deref(), Some("check"));
         assert_eq!(rec.attempt, ATTEMPT);
         assert_eq!(fx.origin_sha(), fx.baseline);
         assert_no_reply_mutation(&fx.gh_log());
@@ -734,7 +1087,7 @@ esac
         git(dir.path(), &["commit", "-m", "init"]);
         let baseline = sha(dir.path());
         git(dir.path(), &["commit", "--allow-empty", "-m", "work"]);
-        let got = verify(dir.path(), &baseline, None).unwrap();
+        let got = verify(dir.path(), &baseline, None, None).unwrap();
         assert!(matches!(got, Verify::Ready { .. }));
     }
 
@@ -743,7 +1096,7 @@ esac
         let fx = Fixture::new();
         git(fx.work.path(), &["commit", "--allow-empty", "-m", "work"]);
         git(fx.work.path(), &["checkout", "--detach"]);
-        let err = verify(fx.work.path(), &fx.baseline, None).unwrap_err();
+        let err = verify(fx.work.path(), &fx.baseline, None, None).unwrap_err();
         assert_halted(err);
     }
 
@@ -761,9 +1114,39 @@ esac
         assert_halted(err);
         assert_eq!(rec.state, ThreadState::Halted);
         assert_eq!(rec.reply_id, None);
+        assert_eq!(rec.last_host_step.as_deref(), Some("ff-push"));
         assert_no_reply_mutation(&fx.gh_log());
         assert!(!fx.gh_log().contains("headRefOid"));
         assert_ne!(fx.origin_sha(), sha(fx.work.path()));
+    }
+
+    #[test]
+    fn stale_graphql_ls_remote_contains_produced_replies() {
+        let fx = Fixture::new();
+        git(fx.work.path(), &["commit", "--allow-empty", "-m", "work"]);
+        let produced = sha(fx.work.path());
+        fx.set_head_oid(&fx.baseline);
+
+        let mut rec = fx.record();
+        let gh = fx.gh();
+        let spec = fx.spec(&gh);
+        let got = verify_then_publish(fx.work.path(), &mut rec, None, BODY, &spec).unwrap();
+
+        assert_eq!(
+            got,
+            Proceed::Replied {
+                produced_commit: produced.clone(),
+                reply_id: REPLY_ID.into(),
+            }
+        );
+        assert_eq!(rec.state, ThreadState::Replied);
+        assert_eq!(rec.reason, None);
+        assert_eq!(rec.last_host_step.as_deref(), Some("reply"));
+        assert_eq!(fx.origin_sha(), produced);
+        assert_eq!(fx.head_oid_query_count(), 0);
+        let log = fx.gh_log();
+        assert!(log.contains("addPullRequestReviewThreadReply"), "{log}");
+        assert!(!log.contains("headRefOid"), "{log}");
     }
 
     #[test]
@@ -773,22 +1156,69 @@ esac
         let produced = sha(fx.work.path());
         fx.set_head_oid(&fx.baseline);
 
-        let mut rec = fx.record();
         let gh = fx.gh();
         let spec = fx.spec(&gh);
-        let err = verify_then_publish(fx.work.path(), &mut rec, None, BODY, &spec).unwrap_err();
+        let err = wait_for_remote_containment(fx.work.path(), &produced, &spec).unwrap_err();
         let halted = assert_halted(err);
         assert!(
             halted.reason.contains("remote OID does not contain"),
             "{}",
             halted.reason
         );
-        assert_eq!(rec.state, ThreadState::Halted);
-        assert_eq!(rec.reply_id, None);
-        assert_eq!(fx.origin_sha(), produced);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert_ne!(produced, fx.baseline);
         let log = fx.gh_log();
+        assert_eq!(fx.head_oid_query_count(), HEAD_OID_ATTEMPTS as usize);
         assert!(log.contains("headRefOid"), "{log}");
         assert_no_reply_mutation(&log);
+    }
+
+    #[test]
+    fn stale_then_current_head_oid_still_replies() {
+        let _guard = ls_remote_unavailable();
+        let fx = Fixture::new();
+        git(fx.work.path(), &["commit", "--allow-empty", "-m", "work"]);
+        let produced = sha(fx.work.path());
+        fx.set_head_oid_then(&fx.baseline, &produced);
+
+        let mut rec = fx.record();
+        let gh = fx.gh();
+        let spec = fx.spec(&gh);
+        let got = verify_then_publish(fx.work.path(), &mut rec, None, BODY, &spec).unwrap();
+
+        assert_eq!(
+            got,
+            Proceed::Replied {
+                produced_commit: produced.clone(),
+                reply_id: REPLY_ID.into(),
+            }
+        );
+        assert_eq!(rec.state, ThreadState::Replied);
+        assert_eq!(fx.origin_sha(), produced);
+        assert_eq!(fx.head_oid_query_count(), 2);
+        let log = fx.gh_log();
+        assert!(log.contains("addPullRequestReviewThreadReply"), "{log}");
+    }
+
+    #[test]
+    fn check_stdout_streams_to_sink_before_status() {
+        let fx = Fixture::new();
+        git(fx.work.path(), &["commit", "--allow-empty", "-m", "work"]);
+        let script_dir = tempfile::tempdir().unwrap();
+        let script = script_dir.path().join("echo-check.sh");
+        fs::write(&script, "#!/bin/sh\necho check-hello\nexit 0\n").unwrap();
+        chmod_exec(&script);
+        let check = [script.to_string_lossy().into_owned()];
+        let mut sink = VecSink::new();
+        let got = verify(fx.work.path(), &fx.baseline, Some(&check), Some(&mut sink)).unwrap();
+        assert!(matches!(got, Verify::Ready { .. }));
+        assert!(sink.steps.iter().any(|s| s == "verify"), "{:?}", sink.steps);
+        assert!(sink.steps.iter().any(|s| s == "check"), "{:?}", sink.steps);
+        assert!(
+            sink.logs.iter().any(|l| l.contains("check-hello")),
+            "{:?}",
+            sink.logs
+        );
     }
 
     #[test]
@@ -808,6 +1238,7 @@ esac
             halted.reason
         );
         assert_eq!(rec.state, ThreadState::Halted);
+        assert_eq!(rec.reason.as_deref(), Some("empty reply body"));
         assert_eq!(fx.origin_sha(), fx.baseline);
         assert_no_reply_mutation(&fx.gh_log());
         assert!(!fx.gh_log().contains("headRefOid"));

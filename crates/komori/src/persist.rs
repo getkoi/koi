@@ -19,6 +19,7 @@ pub struct WatchFile {
 }
 
 /// One thread's persisted fields. `produced_commit` / `reply_id` filled after a host reply.
+/// `reason` / `last_host_step` are nullable so watch JSON from before those fields still loads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadRecord {
     pub state: ThreadState,
@@ -28,6 +29,17 @@ pub struct ThreadRecord {
     pub attempt: u32,
     pub produced_commit: Option<String>,
     pub reply_id: Option<String>,
+    /// Fenced ` ```reply ` draft from the turn. Written as soon as extract succeeds.
+    /// Cleared on `replied`. Left on parked / halted / working so resume can publish.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_draft: Option<String>,
+    /// Park / halt cause (`no commit`, `red check`, `dirty tree we did not make`, …).
+    /// Cleared on `replied` / `working`. `[r]` leaves it until the next dispatch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Last host step that ran (`verify`, `check`, `ff-push`, `oid`, `reply`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_host_step: Option<String>,
 }
 
 impl WatchFile {
@@ -112,7 +124,9 @@ pub fn save(path: &Path, watch: &WatchFile) -> Result<()> {
 }
 
 /// Flip every `parked` record to `unseen`. Keeps `seen_comment_id` /
-/// `seen_updated_at`. Does not touch `halted` / `replied` / `working`.
+/// `seen_updated_at`. Leaves `reason` / `last_host_step` / `reply_draft`
+/// until the next dispatch (those clear when state becomes `working`).
+/// Does not touch `halted` / `replied` / `working`.
 pub fn retry_parked(watch: &mut WatchFile) -> usize {
     let mut n = 0;
     for rec in watch.threads.values_mut() {
@@ -177,6 +191,9 @@ mod tests {
                 attempt: 2,
                 produced_commit: None,
                 reply_id: None,
+                reply_draft: None,
+                reason: None,
+                last_host_step: None,
             },
         );
         watch.threads.insert(
@@ -189,6 +206,9 @@ mod tests {
                 attempt: 1,
                 produced_commit: Some("def456".into()),
                 reply_id: Some("PRRC_reply".into()),
+                reply_draft: None,
+                reason: None,
+                last_host_step: None,
             },
         );
         watch
@@ -276,6 +296,9 @@ mod tests {
             attempt: 1,
             produced_commit: None,
             reply_id: None,
+            reply_draft: None,
+            reason: None,
+            last_host_step: None,
         }
     }
 
@@ -310,5 +333,87 @@ mod tests {
         assert_eq!(watch.threads["r1"].state, ThreadState::Replied);
         assert_eq!(watch.threads["w1"].state, ThreadState::Working);
         assert_eq!(retry_parked(&mut watch), 0);
+    }
+
+    #[test]
+    fn retry_parked_leaves_reason_until_next_dispatch() {
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", 51);
+        let mut parked = rec(ThreadState::Parked, "c1", "t1");
+        parked.reason = Some("no commit".into());
+        parked.last_host_step = Some("verify".into());
+        watch.threads.insert("p1".into(), parked);
+        assert_eq!(retry_parked(&mut watch), 1);
+        assert_eq!(watch.threads["p1"].state, ThreadState::Unseen);
+        assert_eq!(watch.threads["p1"].reason.as_deref(), Some("no commit"));
+        assert_eq!(
+            watch.threads["p1"].last_host_step.as_deref(),
+            Some("verify")
+        );
+    }
+
+    #[test]
+    fn load_old_watch_json_without_reason_or_last_host_step() {
+        let json = r#"{
+            "host": "github.com",
+            "owner": "getkoi",
+            "repo": "koi",
+            "pr": 51,
+            "threads": {
+                "PRRT_a": {
+                    "state": "parked",
+                    "seen_comment_id": "PRRC_a",
+                    "seen_updated_at": "2026-08-01T00:00:00Z",
+                    "baseline_oid": null,
+                    "attempt": 1,
+                    "produced_commit": null,
+                    "reply_id": null
+                }
+            }
+        }"#;
+        let watch: WatchFile = serde_json::from_str(json).unwrap();
+        let rec = &watch.threads["PRRT_a"];
+        assert_eq!(rec.state, ThreadState::Parked);
+        assert_eq!(rec.reason, None);
+        assert_eq!(rec.last_host_step, None);
+        assert_eq!(rec.reply_draft, None);
+    }
+
+    #[test]
+    fn parked_reason_roundtrips_and_omits_null_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = watch_path(dir.path(), "github.com", "getkoi", "koi", 51);
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", 51);
+        let mut parked = rec(ThreadState::Parked, "c1", "t1");
+        parked.reason = Some("red check".into());
+        parked.last_host_step = Some("check".into());
+        watch.threads.insert("p1".into(), parked);
+        save(&path, &watch).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"reason\": \"red check\""), "{text}");
+        assert!(text.contains("\"last_host_step\": \"check\""), "{text}");
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.threads["p1"].reason.as_deref(), Some("red check"));
+        assert_eq!(
+            loaded.threads["p1"].last_host_step.as_deref(),
+            Some("check")
+        );
+    }
+
+    #[test]
+    fn reply_draft_roundtrips_and_old_json_defaults_to_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = watch_path(dir.path(), "github.com", "getkoi", "koi", 51);
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", 51);
+        let mut working = rec(ThreadState::Working, "c1", "t1");
+        working.reply_draft = Some("draft body".into());
+        watch.threads.insert("w1".into(), working);
+        save(&path, &watch).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"reply_draft\": \"draft body\""), "{text}");
+        let loaded = load(&path).unwrap();
+        assert_eq!(
+            loaded.threads["w1"].reply_draft.as_deref(),
+            Some("draft body")
+        );
     }
 }

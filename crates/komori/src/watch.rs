@@ -1,4 +1,5 @@
-//! Watch loop: poll unresolved threads, one turn per step, then host verify + publish.
+//! Watch loop: poll unresolved threads, at most one turn per step, then a group
+//! host check and one ff-push with a reply on each pending thread.
 
 use crate::approval::{Approver, Decision, StdinApprover, Stop};
 use crate::checkout::{origin_remote, parse_origin_url, preflight, Halted, Remote};
@@ -7,7 +8,7 @@ use crate::dispatch::{
     assemble_prompt, eligible_for_dispatch, extract_reply, require_adapter, turn_request,
     Eligibility, Inherit, PromptVars,
 };
-use crate::host::{self, Gh, Proceed, PublishSpec, Verify};
+use crate::host::{self, Gh, HostSink, PublishSpec, Verify};
 use crate::inbox::{
     classify, parse_review_threads, ClassifiedThread, CommentVersion, ReviewThread, ThreadState,
 };
@@ -20,7 +21,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
-use tokio::sync::mpsc::{Sender, UnboundedReceiver};
+use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver, UnboundedSender};
 use tori::{AgentConnector, PermissionMode, ProgressEvent};
 
 const DEFAULT_POLL: u64 = 60;
@@ -118,12 +119,14 @@ pub enum HeaderStatus {
 }
 
 /// One inbox row. `subject` is cockpit-only; headless lines stay id / path / state.
+/// `reason` is the persisted park/halt cause, shown mute after subject in the TUI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxRow {
     pub id: String,
     pub path: Option<String>,
     pub state: ThreadState,
     pub subject: String,
+    pub reason: Option<String>,
 }
 
 /// Komori-owned supervisor events. Not yokai's enum.
@@ -141,8 +144,15 @@ pub enum SupervisorEvent {
     Poll {
         seconds: u64,
     },
+    HostVerify,
+    HostCheck,
+    HostPublish,
     HostFfPush,
+    HostOid {
+        detail: String,
+    },
     HostReply,
+    HostLog(String),
     Progress(ProgressEvent),
     Parked {
         id: String,
@@ -358,10 +368,56 @@ fn head_oid(work: &Path) -> Result<String> {
 }
 
 fn next_thread(classified: &[ClassifiedThread]) -> Option<&ClassifiedThread> {
-    classified
-        .iter()
-        .find(|t| t.state == ThreadState::Unseen)
-        .or_else(|| classified.iter().find(|t| t.state == ThreadState::Working))
+    classified.iter().find(|t| t.state == ThreadState::Unseen)
+}
+
+fn has_draft(rec: &ThreadRecord) -> bool {
+    rec.reply_draft
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+}
+
+fn is_pending(rec: &ThreadRecord, head: &str) -> bool {
+    rec.state == ThreadState::Working
+        && has_draft(rec)
+        && rec.reply_id.is_none()
+        && rec.baseline_oid.as_deref().is_some_and(|b| b != head)
+}
+
+fn is_abandoned_working(rec: &ThreadRecord, head: &str) -> bool {
+    rec.state == ThreadState::Working
+        && (!has_draft(rec) || rec.baseline_oid.as_deref() == Some(head))
+}
+
+fn unseen_remain(classified: &[ClassifiedThread]) -> bool {
+    classified.iter().any(|t| t.state == ThreadState::Unseen)
+}
+
+fn pending_in_order(classified: &[ClassifiedThread], watch: &WatchFile, head: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for t in classified {
+        if watch
+            .threads
+            .get(&t.id)
+            .is_some_and(|r| is_pending(r, head))
+        {
+            ids.push(t.id.clone());
+        }
+    }
+    for (id, rec) in &watch.threads {
+        if is_pending(rec, head) && !ids.iter().any(|existing| existing == id) {
+            ids.push(id.clone());
+        }
+    }
+    ids
+}
+
+fn mark_replied(rec: &mut ThreadRecord, produced_commit: String, reply_id: String) {
+    rec.state = ThreadState::Replied;
+    rec.reason = None;
+    rec.reply_draft = None;
+    rec.produced_commit = Some(produced_commit);
+    rec.reply_id = Some(reply_id);
 }
 
 fn parked_count(classified: &[ClassifiedThread]) -> usize {
@@ -376,14 +432,23 @@ fn inbox_subject(body: &str) -> String {
     first.chars().take(72).collect()
 }
 
-fn inbox_rows(classified: &[ClassifiedThread]) -> Vec<InboxRow> {
+fn inbox_rows(classified: &[ClassifiedThread], watch: &WatchFile) -> Vec<InboxRow> {
     classified
         .iter()
-        .map(|t| InboxRow {
-            id: t.id.clone(),
-            path: t.path.clone(),
-            state: t.state,
-            subject: inbox_subject(&t.version.body),
+        .map(|t| {
+            let reason = match t.state {
+                ThreadState::Parked | ThreadState::Halted => {
+                    watch.threads.get(&t.id).and_then(|r| r.reason.clone())
+                }
+                _ => None,
+            };
+            InboxRow {
+                id: t.id.clone(),
+                path: t.path.clone(),
+                state: t.state,
+                subject: inbox_subject(&t.version.body),
+                reason,
+            }
         })
         .collect()
 }
@@ -423,6 +488,9 @@ fn record_for(watch: &WatchFile, id: &str, version: &CommentVersion) -> ThreadRe
             attempt: 0,
             produced_commit: None,
             reply_id: None,
+            reply_draft: None,
+            reason: None,
+            last_host_step: None,
         })
 }
 
@@ -431,9 +499,11 @@ fn park(
     id: &str,
     version: &CommentVersion,
     existing: ThreadRecord,
+    reason: &str,
 ) -> ThreadRecord {
     let mut rec = existing;
     rec.state = ThreadState::Parked;
+    rec.reason = Some(reason.to_string());
     rec.seen_comment_id = version.id.clone();
     rec.seen_updated_at = version.updated_at.clone();
     watch.threads.insert(id.to_string(), rec.clone());
@@ -529,8 +599,13 @@ pub fn format_event(ev: &SupervisorEvent) -> Option<String> {
         }
         SupervisorEvent::Watching => Some("watching".into()),
         SupervisorEvent::Poll { seconds } => Some(format!("next poll in {seconds}s")),
+        SupervisorEvent::HostVerify => Some("host  verify".into()),
+        SupervisorEvent::HostCheck => Some("host  check".into()),
+        SupervisorEvent::HostPublish => Some("host  publish (uncancellable)".into()),
         SupervisorEvent::HostFfPush => Some("host  ff-push".into()),
+        SupervisorEvent::HostOid { detail } => Some(format!("host  oid {detail}")),
         SupervisorEvent::HostReply => Some("host  reply".into()),
+        SupervisorEvent::HostLog(line) => Some(line.clone()),
         SupervisorEvent::Progress(p) => format_progress(p),
         SupervisorEvent::Parked { id, reason } => Some(format!("parked {id} — {reason}")),
         SupervisorEvent::Replied { id } => Some(format!("replied {id}")),
@@ -639,8 +714,48 @@ pub(crate) async fn step_once_ctrl(
 ) -> Result<StepOutcome> {
     let threads = fetch_review_threads(input.gh, input.remote, input.pr)?;
     let mut watch = load_watch(input.watch_path, input.remote, input.pr)?;
-    let classified = classify(&threads, &watch);
-    emit(&events, SupervisorEvent::Inbox(inbox_rows(&classified))).await;
+    let mut classified = classify(&threads, &watch);
+    emit(
+        &events,
+        SupervisorEvent::Inbox(inbox_rows(&classified, &watch)),
+    )
+    .await;
+
+    let head = head_oid(input.work)?;
+    let mut resume_work =
+        reap_abandoned_working(&mut watch, &classified, &head, input.watch_path, &events).await?;
+    if complete_halted_replies(input, &mut watch, &threads, &events).await? {
+        resume_work = true;
+    }
+    if promote_retry_pending(&mut watch, &classified, &head) {
+        persist::save(input.watch_path, &watch)?;
+        resume_work = true;
+    }
+    if resume_work {
+        classified = classify(&threads, &watch);
+        emit(
+            &events,
+            SupervisorEvent::Inbox(inbox_rows(&classified, &watch)),
+        )
+        .await;
+    }
+
+    if !unseen_remain(&classified) {
+        if !pending_in_order(&classified, &watch, &head).is_empty() {
+            return flush_pending(input, &mut watch, &threads, &events).await;
+        }
+        if resume_work {
+            return Ok(StepOutcome::Progressed);
+        }
+        let parked = parked_count(&classified);
+        emit(
+            &events,
+            header_event(input, *spent_cost, HeaderStatus::Quiet { parked }),
+        )
+        .await;
+        emit(&events, SupervisorEvent::Watching).await;
+        return Ok(StepOutcome::Quiet { parked });
+    }
 
     let Some(chosen) = next_thread(&classified) else {
         let parked = parked_count(&classified);
@@ -660,7 +775,7 @@ pub(crate) async fn step_once_ctrl(
 
     if eligible_for_dispatch(&version, input.allow_bot) == Eligibility::SkipBot {
         let existing = record_for(&watch, &id, &version);
-        park(&mut watch, &id, &version, existing);
+        park(&mut watch, &id, &version, existing, "bot");
         persist::save(input.watch_path, &watch)?;
         emit(
             &events,
@@ -675,13 +790,16 @@ pub(crate) async fn step_once_ctrl(
             },
         )
         .await;
+        if let Some(out) = flush_if_group_done(input, &mut watch, &threads, &events).await? {
+            return Ok(out);
+        }
         return Ok(StepOutcome::Progressed);
     }
 
     let existing = record_for(&watch, &id, &version);
     if let Some(n) = input.max_attempts {
         if existing.attempt >= n {
-            park(&mut watch, &id, &version, existing);
+            park(&mut watch, &id, &version, existing, "attempt cap");
             persist::save(input.watch_path, &watch)?;
             emit(
                 &events,
@@ -696,6 +814,9 @@ pub(crate) async fn step_once_ctrl(
                 },
             )
             .await;
+            if let Some(out) = flush_if_group_done(input, &mut watch, &threads, &events).await? {
+                return Ok(out);
+            }
             return Ok(StepOutcome::Progressed);
         }
     }
@@ -719,7 +840,7 @@ pub(crate) async fn step_once_ctrl(
         emit(&events, SupervisorEvent::Awaiting(stop.clone())).await;
         match ask(input, &stop) {
             Ok(Decision::Deny) => {
-                park(&mut watch, &id, &version, existing);
+                park(&mut watch, &id, &version, existing, "denied dispatch");
                 persist::save(input.watch_path, &watch)?;
                 emit(
                     &events,
@@ -729,6 +850,10 @@ pub(crate) async fn step_once_ctrl(
                     },
                 )
                 .await;
+                if let Some(out) = flush_if_group_done(input, &mut watch, &threads, &events).await?
+                {
+                    return Ok(out);
+                }
                 return Ok(StepOutcome::Progressed);
             }
             Ok(Decision::Approve) => {}
@@ -743,14 +868,20 @@ pub(crate) async fn step_once_ctrl(
     let mut rec = existing;
     rec.attempt += 1;
     rec.state = ThreadState::Working;
+    rec.reason = None;
+    rec.last_host_step = None;
+    rec.reply_draft = None;
+    rec.produced_commit = None;
+    rec.reply_id = None;
     rec.seen_comment_id = version.id.clone();
     rec.seen_updated_at = version.updated_at.clone();
     rec.baseline_oid = Some(head_oid(input.work)?);
     watch.threads.insert(id.clone(), rec.clone());
     persist::save(input.watch_path, &watch)?;
-    let mut live_rows = inbox_rows(&classified);
+    let mut live_rows = inbox_rows(&classified, &watch);
     if let Some(row) = live_rows.iter_mut().find(|r| r.id == id) {
         row.state = ThreadState::Working;
+        row.reason = None;
     }
     emit(&events, SupervisorEvent::Inbox(live_rows)).await;
 
@@ -808,6 +939,7 @@ pub(crate) async fn step_once_ctrl(
         TurnWait::Abort => {
             drain.abort();
             rec.state = ThreadState::Parked;
+            rec.reason = Some("aborted".into());
             watch.threads.insert(id.clone(), rec);
             persist::save(input.watch_path, &watch)?;
             emit(
@@ -818,13 +950,16 @@ pub(crate) async fn step_once_ctrl(
                 },
             )
             .await;
+            if let Some(out) = flush_if_group_done(input, &mut watch, &threads, &events).await? {
+                return Ok(out);
+            }
             Ok(StepOutcome::Progressed)
         }
         TurnWait::Finished(turn) => {
             let agent_text = drain.await.unwrap_or_default();
             drain_stale_abort_opt(control.as_deref_mut(), deferred);
             let out = finish_after_turn(
-                turn, agent_text, rec, &mut watch, &id, input, spent_cost, &events,
+                turn, agent_text, rec, &mut watch, &id, input, spent_cost, &events, &threads,
             )
             .await;
             drain_stale_abort_opt(control, deferred);
@@ -843,6 +978,7 @@ async fn finish_after_turn(
     input: &StepInput<'_>,
     spent_cost: &mut f64,
     events: &Sender<SupervisorEvent>,
+    threads: &[ReviewThread],
 ) -> Result<StepOutcome> {
     let mut rec = watch.threads.get(id).cloned().unwrap_or(rec);
 
@@ -870,6 +1006,7 @@ async fn finish_after_turn(
     match after {
         AfterTurn::Park { reason } => {
             rec.state = ThreadState::Parked;
+            rec.reason = Some(reason.clone());
             watch.threads.insert(id.to_string(), rec);
             persist::save(input.watch_path, watch)?;
             emit(
@@ -880,112 +1017,549 @@ async fn finish_after_turn(
                 },
             )
             .await;
+            if let Some(out) = flush_if_group_done(input, watch, threads, events).await? {
+                return Ok(out);
+            }
             Ok(StepOutcome::Progressed)
         }
         AfterTurn::Publish { body } => {
+            rec.reply_draft = Some(body);
+            watch.threads.insert(id.to_string(), rec.clone());
+            persist::save(input.watch_path, watch)?;
+            persist_pending_after_tree_verify(input, watch, threads, events, id).await
+        }
+    }
+}
+
+async fn persist_pending_after_tree_verify(
+    input: &StepInput<'_>,
+    watch: &mut WatchFile,
+    threads: &[ReviewThread],
+    events: &Sender<SupervisorEvent>,
+    id: &str,
+) -> Result<StepOutcome> {
+    let mut rec = match watch.threads.get(id).cloned() {
+        Some(rec) => rec,
+        None => {
+            return Err(halted("missing thread record"));
+        }
+    };
+    let Some(baseline) = rec.baseline_oid.clone() else {
+        rec.state = ThreadState::Halted;
+        rec.reason = Some("missing baseline_oid".into());
+        watch.threads.insert(id.to_string(), rec);
+        persist::save(input.watch_path, watch)?;
+        return Err(halted("missing baseline_oid"));
+    };
+
+    let (host_tx, fwd) = start_host_fwd(events);
+    let mut last_step = None;
+    let outcome = {
+        let mut sink = EventSink {
+            tx: host_tx,
+            last: &mut last_step,
+        };
+        host::verify(input.work, &baseline, None, Some(&mut sink))
+    };
+    rec.last_host_step = last_step;
+    let _ = fwd.await;
+
+    match outcome {
+        Ok(Verify::Park { reason }) => {
+            rec.state = ThreadState::Parked;
+            rec.reason = Some(reason.clone());
+            watch.threads.insert(id.to_string(), rec);
+            persist::save(input.watch_path, watch)?;
+            emit(
+                events,
+                SupervisorEvent::Parked {
+                    id: id.to_string(),
+                    reason,
+                },
+            )
+            .await;
+            if let Some(out) = flush_if_group_done(input, watch, threads, events).await? {
+                return Ok(out);
+            }
+            Ok(StepOutcome::Progressed)
+        }
+        Ok(Verify::Ready { produced_commit }) => {
+            rec.state = ThreadState::Working;
+            rec.produced_commit = Some(produced_commit);
+            rec.last_host_step = Some("verify".into());
+            watch.threads.insert(id.to_string(), rec);
+            persist::save(input.watch_path, watch)?;
+            if let Some(out) = flush_if_group_done(input, watch, threads, events).await? {
+                return Ok(out);
+            }
+            Ok(StepOutcome::Progressed)
+        }
+        Err(err) => {
+            rec.state = ThreadState::Halted;
+            rec.reason = Some(halt_reason(&err));
+            watch.threads.insert(id.to_string(), rec);
+            persist::save(input.watch_path, watch)?;
+            let reason = halt_reason(&err);
+            emit(events, SupervisorEvent::Halted(reason.clone())).await;
+            Err(halted(reason))
+        }
+    }
+}
+
+struct EventSink<'a> {
+    tx: UnboundedSender<SupervisorEvent>,
+    last: &'a mut Option<String>,
+}
+
+impl HostSink for EventSink<'_> {
+    fn step(&mut self, name: &str, detail: Option<&str>) {
+        if name != "publish" {
+            *self.last = Some(name.to_string());
+        }
+        let ev = match name {
+            "verify" => SupervisorEvent::HostVerify,
+            "check" => SupervisorEvent::HostCheck,
+            "publish" => SupervisorEvent::HostPublish,
+            "ff-push" => SupervisorEvent::HostFfPush,
+            "oid" => SupervisorEvent::HostOid {
+                detail: detail.unwrap_or("").to_string(),
+            },
+            "reply" => SupervisorEvent::HostReply,
+            _ => return,
+        };
+        let _ = self.tx.send(ev);
+    }
+
+    fn log(&mut self, line: &str) {
+        let _ = self.tx.send(SupervisorEvent::HostLog(line.to_string()));
+    }
+}
+
+fn start_host_fwd(
+    events: &Sender<SupervisorEvent>,
+) -> (
+    UnboundedSender<SupervisorEvent>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (host_tx, mut host_rx) = unbounded_channel();
+    let events_fwd = events.clone();
+    let fwd = tokio::spawn(async move {
+        while let Some(ev) = host_rx.recv().await {
+            emit(&events_fwd, ev).await;
+        }
+    });
+    (host_tx, fwd)
+}
+
+async fn reap_abandoned_working(
+    watch: &mut WatchFile,
+    classified: &[ClassifiedThread],
+    head: &str,
+    watch_path: &Path,
+    events: &Sender<SupervisorEvent>,
+) -> Result<bool> {
+    let ids: Vec<String> = watch
+        .threads
+        .iter()
+        .filter(|(id, rec)| {
+            classified.iter().any(|t| t.id == **id) && is_abandoned_working(rec, head)
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    for id in &ids {
+        let Some(mut rec) = watch.threads.get(id).cloned() else {
+            continue;
+        };
+        let reason = if rec.baseline_oid.as_deref() == Some(head) {
+            "no commit"
+        } else {
+            "empty reply"
+        };
+        rec.state = ThreadState::Parked;
+        rec.reason = Some(reason.into());
+        if let Some(t) = classified.iter().find(|t| t.id == *id) {
+            rec.seen_comment_id = t.version.id.clone();
+            rec.seen_updated_at = t.version.updated_at.clone();
+        }
+        watch.threads.insert(id.clone(), rec);
+        emit(
+            events,
+            SupervisorEvent::Parked {
+                id: id.clone(),
+                reason: reason.into(),
+            },
+        )
+        .await;
+    }
+    persist::save(watch_path, watch)?;
+    Ok(true)
+}
+
+fn promote_retry_pending(
+    watch: &mut WatchFile,
+    classified: &[ClassifiedThread],
+    head: &str,
+) -> bool {
+    let mut any = false;
+    for t in classified {
+        if t.state != ThreadState::Unseen {
+            continue;
+        }
+        let Some(rec) = watch.threads.get_mut(&t.id) else {
+            continue;
+        };
+        if rec.seen_comment_id != t.version.id || rec.seen_updated_at != t.version.updated_at {
+            continue;
+        }
+        if rec.reply_id.is_some() || !has_draft(rec) {
+            continue;
+        }
+        if rec.baseline_oid.as_deref() == Some(head) {
+            continue;
+        }
+        rec.state = ThreadState::Working;
+        any = true;
+    }
+    any
+}
+
+async fn complete_halted_replies(
+    input: &StepInput<'_>,
+    watch: &mut WatchFile,
+    threads: &[ReviewThread],
+    events: &Sender<SupervisorEvent>,
+) -> Result<bool> {
+    let head = head_oid(input.work)?;
+    let mut targets: Vec<(String, String, String)> = Vec::new();
+    for (id, rec) in &watch.threads {
+        if rec.state != ThreadState::Halted || rec.reply_id.is_some() || !has_draft(rec) {
+            continue;
+        }
+        if !threads.iter().any(|t| t.id == *id && !t.is_resolved) {
+            continue;
+        }
+        let commit = rec.produced_commit.clone().or_else(|| {
+            rec.baseline_oid
+                .as_deref()
+                .filter(|b| *b != head)
+                .map(|_| head.clone())
+        });
+        let Some(commit) = commit else {
+            continue;
+        };
+        if !host::origin_contains(input.work, &commit, input.branch) {
+            continue;
+        }
+        let Some(draft) = rec.reply_draft.clone() else {
+            continue;
+        };
+        targets.push((id.clone(), draft, commit));
+    }
+    if targets.is_empty() {
+        return Ok(false);
+    }
+
+    let mut any = false;
+    for (id, draft, commit) in targets {
+        let spec = PublishSpec {
+            branch: input.branch,
+            remote: input.remote,
+            pr: input.pr,
+            thread_id: &id,
+            gh: input.gh,
+        };
+        let (host_tx, fwd) = start_host_fwd(events);
+        let mut last_step = None;
+        let batch = {
+            let mut sink = EventSink {
+                tx: host_tx,
+                last: &mut last_step,
+            };
+            host::publish_batch(
+                input.work,
+                &commit,
+                &[(&id, draft.as_str())],
+                &spec,
+                Some(&mut sink),
+            )
+        };
+        let _ = fwd.await;
+        {
+            let Some(rec) = watch.threads.get_mut(&id) else {
+                continue;
+            };
+            rec.last_host_step = last_step;
+            match &batch {
+                Ok(published) => match published.replies.first() {
+                    Some((_, Ok(one))) => {
+                        mark_replied(rec, commit.clone(), one.reply_id.clone());
+                    }
+                    Some((_, Err(reason))) => {
+                        rec.state = ThreadState::Halted;
+                        rec.reason = Some(reason.clone());
+                    }
+                    None => {
+                        rec.state = ThreadState::Halted;
+                        rec.reason = Some("missing reply id".into());
+                    }
+                },
+                Err(err) => {
+                    rec.state = ThreadState::Halted;
+                    rec.reason = Some(halt_reason(err));
+                }
+            }
+        }
+        persist::save(input.watch_path, watch)?;
+        match batch {
+            Ok(published) => match published.replies.into_iter().next() {
+                Some((_, Ok(_))) => {
+                    emit(events, SupervisorEvent::Replied { id: id.clone() }).await;
+                    any = true;
+                }
+                Some((_, Err(reason))) => {
+                    emit(events, SupervisorEvent::Halted(reason.clone())).await;
+                    return Err(halted(reason));
+                }
+                None => return Err(halted("missing reply id")),
+            },
+            Err(err) => {
+                let reason = halt_reason(&err);
+                emit(events, SupervisorEvent::Halted(reason.clone())).await;
+                return Err(halted(reason));
+            }
+        }
+    }
+    Ok(any)
+}
+
+async fn flush_if_group_done(
+    input: &StepInput<'_>,
+    watch: &mut WatchFile,
+    threads: &[ReviewThread],
+    events: &Sender<SupervisorEvent>,
+) -> Result<Option<StepOutcome>> {
+    let classified = classify(threads, watch);
+    let head = head_oid(input.work)?;
+    if unseen_remain(&classified) {
+        return Ok(None);
+    }
+    if pending_in_order(&classified, watch, &head).is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(flush_pending(input, watch, threads, events).await?))
+}
+
+async fn flush_pending(
+    input: &StepInput<'_>,
+    watch: &mut WatchFile,
+    threads: &[ReviewThread],
+    events: &Sender<SupervisorEvent>,
+) -> Result<StepOutcome> {
+    let classified = classify(threads, watch);
+    let head = head_oid(input.work)?;
+    let ids = pending_in_order(&classified, watch, &head);
+    if ids.is_empty() {
+        return Ok(StepOutcome::Progressed);
+    }
+
+    let first_id = ids[0].clone();
+    let first_baseline = watch
+        .threads
+        .get(&first_id)
+        .and_then(|r| r.baseline_oid.clone())
+        .ok_or_else(|| halted("missing baseline_oid"))?;
+    let first_body = watch
+        .threads
+        .get(&first_id)
+        .and_then(|r| r.reply_draft.clone())
+        .unwrap_or_default();
+
+    let (host_tx, fwd) = start_host_fwd(events);
+    let mut last_step = None;
+    let verified = {
+        let mut sink = EventSink {
+            tx: host_tx.clone(),
+            last: &mut last_step,
+        };
+        host::verify(input.work, &first_baseline, input.check, Some(&mut sink))
+    };
+
+    match verified {
+        Ok(Verify::Park { reason }) => {
+            drop(host_tx);
+            let _ = fwd.await;
+            park_all_pending(watch, &ids, &reason, last_step, input.watch_path)?;
+            for id in &ids {
+                emit(
+                    events,
+                    SupervisorEvent::Parked {
+                        id: id.clone(),
+                        reason: reason.clone(),
+                    },
+                )
+                .await;
+            }
+            Ok(StepOutcome::Progressed)
+        }
+        Err(err) => {
+            drop(host_tx);
+            let _ = fwd.await;
+            let reason = halt_reason(&err);
+            halt_all_pending(watch, &ids, &reason, last_step, input.watch_path)?;
+            emit(events, SupervisorEvent::Halted(reason.clone())).await;
+            Err(halted(reason))
+        }
+        Ok(Verify::Ready { produced_commit }) => {
+            if input.guarded {
+                let stop = Stop::Publish {
+                    id: first_id.clone(),
+                    produced_commit: produced_commit.clone(),
+                    body: first_body,
+                };
+                emit(events, SupervisorEvent::Awaiting(stop.clone())).await;
+                match ask(input, &stop) {
+                    Ok(Decision::Deny) => {
+                        drop(host_tx);
+                        let _ = fwd.await;
+                        park_all_pending(
+                            watch,
+                            &ids,
+                            "denied publish",
+                            last_step,
+                            input.watch_path,
+                        )?;
+                        for id in &ids {
+                            emit(
+                                events,
+                                SupervisorEvent::Parked {
+                                    id: id.clone(),
+                                    reason: "denied publish".into(),
+                                },
+                            )
+                            .await;
+                        }
+                        return Ok(StepOutcome::Progressed);
+                    }
+                    Ok(Decision::Approve) => {}
+                    Err(err) => {
+                        drop(host_tx);
+                        let _ = fwd.await;
+                        let reason = halt_reason(&err);
+                        halt_all_pending(watch, &ids, &reason, last_step, input.watch_path)?;
+                        emit(events, SupervisorEvent::Halted(reason.clone())).await;
+                        return Err(halted(reason));
+                    }
+                }
+            }
+
+            let pairs: Vec<(String, String)> = ids
+                .iter()
+                .filter_map(|id| {
+                    let rec = watch.threads.get(id)?;
+                    Some((id.clone(), rec.reply_draft.clone()?))
+                })
+                .collect();
+            let refs: Vec<(&str, &str)> = pairs
+                .iter()
+                .map(|(id, body)| (id.as_str(), body.as_str()))
+                .collect();
             let spec = PublishSpec {
                 branch: input.branch,
                 remote: input.remote,
                 pr: input.pr,
-                thread_id: id,
+                thread_id: first_id.as_str(),
                 gh: input.gh,
             };
-            match verify_then_maybe_publish(input, &mut rec, &body, &spec, events, id).await {
-                Ok(Proceed::Parked { reason }) => {
-                    watch.threads.insert(id.to_string(), rec);
-                    persist::save(input.watch_path, watch)?;
-                    emit(
-                        events,
-                        SupervisorEvent::Parked {
-                            id: id.to_string(),
-                            reason,
-                        },
-                    )
-                    .await;
-                    Ok(StepOutcome::Progressed)
-                }
-                Ok(Proceed::Replied { .. }) => {
-                    watch.threads.insert(id.to_string(), rec);
-                    persist::save(input.watch_path, watch)?;
-                    emit(events, SupervisorEvent::HostFfPush).await;
-                    emit(events, SupervisorEvent::HostReply).await;
-                    emit(events, SupervisorEvent::Replied { id: id.to_string() }).await;
-                    Ok(StepOutcome::Progressed)
-                }
+            let batch = {
+                let mut sink = EventSink {
+                    tx: host_tx,
+                    last: &mut last_step,
+                };
+                host::publish_batch(input.work, &produced_commit, &refs, &spec, Some(&mut sink))
+            };
+            let _ = fwd.await;
+
+            match batch {
                 Err(err) => {
-                    watch.threads.insert(id.to_string(), rec);
-                    persist::save(input.watch_path, watch)?;
                     let reason = halt_reason(&err);
+                    halt_all_pending(watch, &ids, &reason, last_step, input.watch_path)?;
                     emit(events, SupervisorEvent::Halted(reason.clone())).await;
                     Err(halted(reason))
+                }
+                Ok(published) => {
+                    let mut halt_msg = None;
+                    for (thread_id, result) in published.replies {
+                        let Some(rec) = watch.threads.get_mut(&thread_id) else {
+                            continue;
+                        };
+                        rec.last_host_step = last_step.clone();
+                        match result {
+                            Ok(one) => {
+                                mark_replied(rec, produced_commit.clone(), one.reply_id);
+                                emit(
+                                    events,
+                                    SupervisorEvent::Replied {
+                                        id: thread_id.clone(),
+                                    },
+                                )
+                                .await;
+                            }
+                            Err(reason) => {
+                                rec.state = ThreadState::Halted;
+                                rec.reason = Some(reason.clone());
+                                if halt_msg.is_none() {
+                                    halt_msg = Some(reason);
+                                }
+                            }
+                        }
+                    }
+                    persist::save(input.watch_path, watch)?;
+                    if let Some(reason) = halt_msg {
+                        emit(events, SupervisorEvent::Halted(reason.clone())).await;
+                        return Err(halted(reason));
+                    }
+                    Ok(StepOutcome::Progressed)
                 }
             }
         }
     }
 }
 
-/// Same record writes as [`host::verify_then_publish`], with an optional publish stop
-/// between Ready and push+reply.
-async fn verify_then_maybe_publish(
-    input: &StepInput<'_>,
-    rec: &mut ThreadRecord,
-    body: &str,
-    spec: &PublishSpec<'_>,
-    events: &Sender<SupervisorEvent>,
-    id: &str,
-) -> Result<Proceed> {
-    let Some(baseline) = rec.baseline_oid.clone() else {
-        rec.state = ThreadState::Halted;
-        return Err(halted("missing baseline_oid"));
-    };
-    match host::verify(input.work, &baseline, input.check) {
-        Ok(Verify::Park { reason }) => {
+fn park_all_pending(
+    watch: &mut WatchFile,
+    ids: &[String],
+    reason: &str,
+    last_step: Option<String>,
+    watch_path: &Path,
+) -> Result<()> {
+    for id in ids {
+        if let Some(rec) = watch.threads.get_mut(id) {
             rec.state = ThreadState::Parked;
-            Ok(Proceed::Parked { reason })
-        }
-        Ok(Verify::Ready { produced_commit }) => {
-            if input.guarded {
-                let stop = Stop::Publish {
-                    id: id.to_string(),
-                    produced_commit: produced_commit.clone(),
-                    body: body.to_string(),
-                };
-                emit(events, SupervisorEvent::Awaiting(stop.clone())).await;
-                match ask(input, &stop) {
-                    Ok(Decision::Deny) => {
-                        rec.state = ThreadState::Parked;
-                        return Ok(Proceed::Parked {
-                            reason: "denied publish".into(),
-                        });
-                    }
-                    Ok(Decision::Approve) => {}
-                    Err(err) => {
-                        rec.state = ThreadState::Halted;
-                        return Err(halted(halt_reason(&err)));
-                    }
-                }
-            }
-            match host::publish(input.work, &produced_commit, body, spec) {
-                Ok(published) => {
-                    rec.state = ThreadState::Replied;
-                    rec.produced_commit = Some(produced_commit.clone());
-                    rec.reply_id = Some(published.reply_id.clone());
-                    Ok(Proceed::Replied {
-                        produced_commit,
-                        reply_id: published.reply_id,
-                    })
-                }
-                Err(err) => {
-                    rec.state = ThreadState::Halted;
-                    Err(err)
-                }
-            }
-        }
-        Err(err) => {
-            rec.state = ThreadState::Halted;
-            Err(err)
+            rec.reason = Some(reason.to_string());
+            rec.last_host_step = last_step.clone();
         }
     }
+    persist::save(watch_path, watch)
+}
+
+fn halt_all_pending(
+    watch: &mut WatchFile,
+    ids: &[String],
+    reason: &str,
+    last_step: Option<String>,
+    watch_path: &Path,
+) -> Result<()> {
+    for id in ids {
+        if let Some(rec) = watch.threads.get_mut(id) {
+            rec.state = ThreadState::Halted;
+            rec.reason = Some(reason.to_string());
+            rec.last_host_step = last_step.clone();
+        }
+    }
+    persist::save(watch_path, watch)
 }
 
 enum AfterTurn {
@@ -1770,12 +2344,35 @@ esac
         let working = format_header("claude", None, 0.0, 1, &HeaderStatus::Working);
         assert!(working.contains("WORKING"), "{working}");
         assert_eq!(
+            format_event(&SupervisorEvent::HostVerify).as_deref(),
+            Some("host  verify")
+        );
+        assert_eq!(
+            format_event(&SupervisorEvent::HostCheck).as_deref(),
+            Some("host  check")
+        );
+        assert_eq!(
+            format_event(&SupervisorEvent::HostPublish).as_deref(),
+            Some("host  publish (uncancellable)")
+        );
+        assert_eq!(
             format_event(&SupervisorEvent::HostFfPush).as_deref(),
             Some("host  ff-push")
         );
         assert_eq!(
+            format_event(&SupervisorEvent::HostOid {
+                detail: "abc123".into()
+            })
+            .as_deref(),
+            Some("host  oid abc123")
+        );
+        assert_eq!(
             format_event(&SupervisorEvent::HostReply).as_deref(),
             Some("host  reply")
+        );
+        assert_eq!(
+            format_event(&SupervisorEvent::HostLog("remote: counting".into())).as_deref(),
+            Some("remote: counting")
         );
         assert_eq!(
             format_event(&SupervisorEvent::Watching).as_deref(),
@@ -1884,6 +2481,10 @@ esac
         assert_eq!(got, StepOutcome::Progressed);
         assert_eq!(fake.calls(), 1);
         assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+        assert_eq!(
+            fx.loaded().threads[THREAD].reason.as_deref(),
+            Some("red check")
+        );
         assert_eq!(fx.origin_sha(), fx.baseline);
         assert!(!fx.gh_log().contains("addPullRequestReviewThreadReply"));
     }
@@ -1928,6 +2529,9 @@ esac
                 attempt: 1,
                 produced_commit: None,
                 reply_id: None,
+                reply_draft: None,
+                reason: Some("no commit".into()),
+                last_host_step: Some("verify".into()),
             },
         );
         persist::save(&fx.watch_path, &watch).unwrap();
@@ -1999,6 +2603,7 @@ esac
         assert_eq!(fake.calls(), 0);
         let rec = &fx.loaded().threads["PRRT_bot"];
         assert_eq!(rec.state, ThreadState::Parked);
+        assert_eq!(rec.reason.as_deref(), Some("bot"));
         assert_eq!(rec.attempt, 0);
     }
 
@@ -2263,6 +2868,9 @@ esac
             attempt: 1,
             produced_commit: None,
             reply_id: None,
+            reply_draft: None,
+            reason: None,
+            last_host_step: None,
         }
     }
 
@@ -2306,7 +2914,7 @@ esac
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].state, ThreadState::Unseen);
         assert_eq!(next_thread(&got).unwrap().id, "p1");
-        let rows = inbox_rows(&got);
+        let rows = inbox_rows(&got, &watch);
         assert_eq!(rows[0].subject, "please fix this");
         assert_eq!(
             format_event(&SupervisorEvent::Inbox(rows.clone())).as_deref(),
@@ -2449,7 +3057,8 @@ esac
         .await
         .unwrap();
         assert_eq!(first, StepOutcome::Progressed);
-        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Working);
+        assert!(fx.loaded().threads[THREAD].reply_draft.is_some());
         ctrl_tx.send(Control::Abort).unwrap();
 
         let hang = HangConnector {
@@ -2559,6 +3168,284 @@ esac
             .await
             .unwrap();
         assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
+    }
+
+    fn reply_mutations(log: &str) -> usize {
+        log.matches("addPullRequestReviewThreadReply").count()
+    }
+
+    fn leftover_rec(
+        fx: &Fixture,
+        state: ThreadState,
+        draft: Option<&str>,
+        produced: Option<&str>,
+    ) -> ThreadRecord {
+        ThreadRecord {
+            state,
+            seen_comment_id: "PRRC_kw2".into(),
+            seen_updated_at: "2026-08-01T00:00:00Z".into(),
+            baseline_oid: Some(fx.baseline.clone()),
+            attempt: 1,
+            produced_commit: produced.map(str::to_string),
+            reply_id: None,
+            reply_draft: draft.map(str::to_string),
+            reason: None,
+            last_host_step: Some("verify".into()),
+        }
+    }
+
+    fn write_head_oid(fx: &Fixture, oid: &str) {
+        fs::write(
+            fx.head_json(),
+            format!(r#"{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{oid}"}}}}}}}}"#),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn two_unseen_commit_and_draft_one_push_two_replies_check_once() {
+        let fx = Fixture::new();
+        fx.set_threads(&two_unseen_threads_json());
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let check = resolve_check(Some("printf x >> .check-ran"), fx.work.path()).unwrap();
+        let input = fx.input(&gh, &inherit, &none, check.as_deref(), None, None);
+        let mut spent = 0.0;
+
+        let first = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(first, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 1);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert_eq!(reply_mutations(&fx.gh_log()), 0);
+        let rec = &fx.loaded().threads[THREAD];
+        assert_eq!(rec.state, ThreadState::Working);
+        assert!(rec.reply_draft.is_some());
+        assert!(!fx.work.path().join(".check-ran").exists());
+
+        let second = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(second, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 2);
+        assert_eq!(fx.origin_sha(), sha(fx.work.path()));
+        assert_eq!(reply_mutations(&fx.gh_log()), 2);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
+        assert_eq!(
+            fx.loaded().threads["PRRT_unseen_b"].state,
+            ThreadState::Replied
+        );
+        assert_eq!(fx.loaded().threads[THREAD].reply_draft, None);
+        let ran = fs::read_to_string(fx.work.path().join(".check-ran")).unwrap();
+        assert_eq!(ran, "x");
+    }
+
+    #[tokio::test]
+    async fn second_thread_no_commit_still_flushes_first_pending() {
+        let fx = Fixture::new();
+        fx.set_threads(&two_unseen_threads_json());
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+
+        step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Working);
+        fake.set_commit(false);
+
+        let second = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(second, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 2);
+        assert_eq!(fx.origin_sha(), sha(fx.work.path()));
+        assert_eq!(reply_mutations(&fx.gh_log()), 1);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
+        let parked = &fx.loaded().threads["PRRT_unseen_b"];
+        assert_eq!(parked.state, ThreadState::Parked);
+        assert_eq!(parked.reason.as_deref(), Some("no commit"));
+    }
+
+    #[tokio::test]
+    async fn leftover_working_draft_and_head_moved_flushes_without_turn() {
+        let fx = Fixture::new();
+        git(
+            fx.work.path(),
+            &["commit", "--allow-empty", "-m", "leftover"],
+        );
+        let produced = sha(fx.work.path());
+        write_head_oid(&fx, &produced);
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", PR);
+        watch.threads.insert(
+            THREAD.into(),
+            leftover_rec(&fx, ThreadState::Working, Some("resume draft"), None),
+        );
+        persist::save(&fx.watch_path, &watch).unwrap();
+
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 0);
+        assert_eq!(fx.origin_sha(), produced);
+        assert_eq!(reply_mutations(&fx.gh_log()), 1);
+        let rec = &fx.loaded().threads[THREAD];
+        assert_eq!(rec.state, ThreadState::Replied);
+        assert_eq!(rec.reply_draft, None);
+        assert!(fx.gh_log().contains("resume draft"), "{}", fx.gh_log());
+    }
+
+    #[tokio::test]
+    async fn leftover_working_no_draft_at_baseline_parks_without_turn() {
+        let fx = Fixture::new();
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", PR);
+        watch.threads.insert(
+            THREAD.into(),
+            leftover_rec(&fx, ThreadState::Working, None, None),
+        );
+        persist::save(&fx.watch_path, &watch).unwrap();
+
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 0);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert_eq!(reply_mutations(&fx.gh_log()), 0);
+        let rec = &fx.loaded().threads[THREAD];
+        assert_eq!(rec.state, ThreadState::Parked);
+        assert_eq!(rec.reason.as_deref(), Some("no commit"));
+    }
+
+    #[tokio::test]
+    async fn halted_commit_on_origin_with_draft_replies_without_turn() {
+        let fx = Fixture::new();
+        git(fx.work.path(), &["commit", "--allow-empty", "-m", "landed"]);
+        let produced = sha(fx.work.path());
+        git(
+            fx.work.path(),
+            &["push", "origin", &format!("HEAD:refs/heads/{BRANCH}")],
+        );
+        write_head_oid(&fx, &produced);
+        let mut rec = leftover_rec(
+            &fx,
+            ThreadState::Halted,
+            Some("halt resume draft"),
+            Some(&produced),
+        );
+        rec.reason = Some("remote OID does not contain produced commit".into());
+        rec.last_host_step = Some("oid".into());
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", PR);
+        watch.threads.insert(THREAD.into(), rec);
+        persist::save(&fx.watch_path, &watch).unwrap();
+
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+        let origin_before = fx.origin_sha();
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 0);
+        assert_eq!(fx.origin_sha(), origin_before);
+        assert_eq!(fx.origin_sha(), produced);
+        assert_eq!(reply_mutations(&fx.gh_log()), 1);
+        let rec = &fx.loaded().threads[THREAD];
+        assert_eq!(rec.state, ThreadState::Replied);
+        assert_eq!(rec.reply_id.as_deref(), Some(REPLY_ID));
+        assert_eq!(rec.reply_draft, None);
+        assert!(fx.gh_log().contains("halt resume draft"), "{}", fx.gh_log());
+    }
+
+    #[tokio::test]
+    async fn parked_red_check_with_draft_does_not_flush_on_quiet() {
+        let fx = Fixture::new();
+        git(fx.work.path(), &["commit", "--allow-empty", "-m", "parked"]);
+        let produced = sha(fx.work.path());
+        let mut rec = leftover_rec(
+            &fx,
+            ThreadState::Parked,
+            Some("parked draft"),
+            Some(&produced),
+        );
+        rec.reason = Some("red check".into());
+        rec.last_host_step = Some("check".into());
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", PR);
+        watch.threads.insert(THREAD.into(), rec);
+        persist::save(&fx.watch_path, &watch).unwrap();
+
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Quiet { parked: 1 });
+        assert_eq!(fake.calls(), 0);
+        assert_eq!(fx.origin_sha(), fx.baseline);
+        assert_eq!(reply_mutations(&fx.gh_log()), 0);
+        assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Parked);
+    }
+
+    #[tokio::test]
+    async fn retry_parked_red_check_with_draft_flushes_without_turn() {
+        let fx = Fixture::new();
+        git(fx.work.path(), &["commit", "--allow-empty", "-m", "retry"]);
+        let produced = sha(fx.work.path());
+        write_head_oid(&fx, &produced);
+        let mut rec = leftover_rec(
+            &fx,
+            ThreadState::Parked,
+            Some("retry draft"),
+            Some(&produced),
+        );
+        rec.reason = Some("red check".into());
+        rec.last_host_step = Some("check".into());
+        let mut watch = WatchFile::new("github.com", "getkoi", "koi", PR);
+        watch.threads.insert(THREAD.into(), rec);
+        persist::retry_parked(&mut watch);
+        persist::save(&fx.watch_path, &watch).unwrap();
+
+        let fake = FakeConnector::new(fx.work.path().to_path_buf(), fx.head_json());
+        let gh = fx.gh();
+        let inherit = Fixture::inherit();
+        let none: [String; 0] = [];
+        let input = fx.input(&gh, &inherit, &none, None, None, None);
+        let mut spent = 0.0;
+        let got = step_once(&fake, &input, &mut spent, event_tx())
+            .await
+            .unwrap();
+        assert_eq!(got, StepOutcome::Progressed);
+        assert_eq!(fake.calls(), 0);
+        assert_eq!(fx.origin_sha(), produced);
+        assert_eq!(reply_mutations(&fx.gh_log()), 1);
         assert_eq!(fx.loaded().threads[THREAD].state, ThreadState::Replied);
     }
 }

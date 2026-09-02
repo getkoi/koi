@@ -213,6 +213,9 @@ mod tests {
             attempt: 0,
             produced_commit: None,
             reply_id: None,
+            reply_draft: None,
+            reason: None,
+            last_host_step: None,
         }
     }
 

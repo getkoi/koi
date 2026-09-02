@@ -50,7 +50,7 @@ pub struct Cli {
     #[arg(long)]
     pub inherit_koi: bool,
 
-    /// Dispatch this bot login. Repeatable. Exact match.
+    /// Dispatch this bot login. Repeatable. Exact match; `*` admits any bot.
     #[arg(long = "allow-bot")]
     pub allow_bot: Vec<String>,
 

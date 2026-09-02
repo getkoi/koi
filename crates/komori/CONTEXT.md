@@ -22,18 +22,21 @@ threads on one PR and drives one fresh **tori** turn per unseen thread. Source:
 - **Inbox:** GraphQL `reviewThreads` where `isResolved == false` and the latest comment version is unseen.
   Conversation-tab issue comments are out of v1. `isResolved == true` drops the thread; komori never sets
   that bit.
-- **Work unit:** One unresolved thread → one fresh turn. Sequential. One repo, one PR, one worktree (or
-  the invoking checkout when it already holds the branch).
+- **Work unit:** Sequential turns over unresolved threads. One host check and one ff-push for
+  the group; reply on each thread that landed in that commit. Still one repo, one PR, one
+  worktree (or the invoking checkout when it already holds the branch). Not parallel turns.
 - **Done:** There is no internal done. A thread is `replied`, `parked`, or `halted`. Reviewer resolve is
   external. Never auto-resolve.
 - **Reply:** The turn drafts the text. The host posts it after verify (and after publish approval when
   `--guarded`). Prompt forbids `gh` / resolve / review mutations. Comment body is fenced data.
 - **Push:** Fast-forward only. Verify the remote PR head OID contains our commit before replying. No
-  force-push. No reply on a local-only commit.
-- **Bots:** Humans plus `--allow-bot`. Dependabot / Renovate stay out by default. Allowlisted bot text is
-  still untrusted data.
+  force-push. No reply on a local-only commit. Containment still precedes every reply.
+- **Bots:** Humans plus `--allow-bot`. Exact login by default (Dependabot / Renovate stay out).
+  `--allow-bot '*'` (yaml `allow_bot: ['*']`) admits any bot, including Dependabot / Renovate.
+  Allowlisted bot text is still untrusted data.
 - **Persist:** `$(git rev-parse --git-common-dir)/komori/<host>/<owner>/<repo>/<pr>.json` plus a lock.
-  Not committed.
+  Not committed. Watch records may hold `reply_draft`, `reason`, and `last_host_step` so the host
+  can finish publish after a restart.
 - **Config:** Flags first. Optional repo-root `komori.yml` (poll, check, allowlist, caps). `.koi` only via
   `--inherit-koi`.
 - **Cost:** `--max-cost`, `--max-attempts` per thread; cooldown after park.

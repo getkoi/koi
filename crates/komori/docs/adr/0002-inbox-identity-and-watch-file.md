@@ -26,7 +26,13 @@ deletes it. A second acquire fails (Halted: lock held). Do not steal a live lock
 
 Watch JSON is snake_case: top-level `host`, `owner`, `repo`, `pr`, and a map of thread id to
 `state`, `seen_comment_id`, `seen_updated_at`, `baseline_oid`, `attempt`, `produced_commit`,
-`reply_id`. OID / commit / reply fields may be null.
+`reply_id`, `reply_draft`, `reason`, `last_host_step`. OID / commit / reply / `reply_draft` /
+`reason` / `last_host_step` may be null (`serde` default so older watch files still load).
+`reply_draft` is written as soon as the turn's fenced reply extracts, before verify / check /
+push, and cleared on `replied`. Parked / halted / working keep the draft so the host can
+finish publish without a new turn. `reason` is written when state becomes `parked` or
+`halted` and cleared on `replied` / `working`. `[r]` (`retry_parked`) leaves `reason`,
+`last_host_step`, and `reply_draft` until the next dispatch. `halted` does not wake.
 
 ## Context
 

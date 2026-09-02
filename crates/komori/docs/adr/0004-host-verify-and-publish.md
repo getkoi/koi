@@ -4,9 +4,32 @@ Status: accepted
 
 ## Decision
 
-After a turn, the **host** verifies the work tree, then publishes: ff-push, confirm the remote
-PR head OID contains `produced_commit`, then post a thread reply. The agent never talks to
-GitHub. Reply text is an argument. Never auto-close a review thread. Never force-push.
+After a turn, the **host** verifies the work tree. Sequential turns over the inbox share **one**
+host check and **one** ff-push for the group; the host then posts a thread reply for each pending
+draft whose commit landed in that push. The agent never talks to GitHub. Reply text is an
+argument (persisted as `reply_draft` as soon as it extracts). Never auto-close a review thread.
+Never force-push.
+
+Per-thread tree verify (dirty / detached / no-commit / baseline-not-ancestor) runs after each
+turn that produced a draft, with `check: None`. A ready thread is **pending** (`working`,
+`produced_commit`, `reply_draft`, `last_host_step=verify`). If another unseen eligible thread
+remains, the Watch continues the group without pushing. When no unseen remains, **flush**:
+
+1. Optional check argv once on current HEAD (`input.check`). Red check parks **all pending**
+   (`red check`; keep drafts and commits). Do not push. Do not start new turns.
+2. Guarded: one `Stop::Publish` covers the batch (one push + all replies). Deny parks all
+   pending (`denied publish`).
+3. One ff-push. One containment wait (ls-remote first, then GraphQL). Then
+   `addPullRequestReviewThreadReply` once per pending thread with that thread's draft. Do not
+   call `publish` in a loop.
+4. Mark each successful reply `replied` (clear `reason` + `reply_draft`). A reply mutation miss
+   mid-batch halts that thread; already-replied stay replied.
+
+Resume (no new ACP turn): leftover `working` with draft and HEAD moved vs baseline is pending
+and flushes when unseen is empty. `halted` with `reply_draft`, no `reply_id`, and
+`produced_commit` already on origin is **reply only** (skip a second push). Parked `red check`
+does not auto-flush on Quiet; `[r]` that leaves draft+commit may resume flush instead of a
+new turn. Host still will not commit/amend/rebase for the agent.
 
 Verify order is fixed; any earlier miss skips the rest:
 
@@ -17,14 +40,21 @@ Verify order is fixed; any earlier miss skips the rest:
 3. Optional check argv (`Option<&[String]>`, cwd = work path). `None` or empty skips. Non-zero
    exit is Parked (red check). Do not scan `.koi/sensors/` here. Do not push or reply on Parked.
 
-Publish (one unit; Halted returns before the reply):
+Publish (one unit per group; Halted returns before remaining replies):
 
 4. `git push origin HEAD:refs/heads/<branch>` with no `--force`, `-f`, or `--force-with-lease`.
-   Missing `origin` or non-zero push is Halted. Never reply on a local-only commit.
-5. Re-read `repository.pullRequest.headRefOid` via injected `gh` GraphQL (`owner` / `name` /
-   `number` from `checkout::Remote` + PR). The remote OID **contains** our commit:
-   `git merge-base --is-ancestor <produced_commit> <remote_oid>` (self counts). Fail or OID
-   absent from the local object db is Halted. Do not reply.
+   Missing `origin` or non-zero push is Halted. Never reply on a local-only commit. Check and
+   `git push` stdio stream to the supervisor as they arrive when a `HostSink` is present
+   (piped stdout/stderr, two reader threads). Never inherit stdio.
+5. Containment: the remote PR head **contains** our commit
+   (`git merge-base --is-ancestor <produced_commit> <remote_oid>`, self counts). After a
+   successful ff-push, check `git ls-remote origin refs/heads/<branch>` first (the actual
+   origin SHA). Fetch that OID into the local object db if needed so merge-base can see it.
+   If ls-remote is unavailable or does not contain the commit, poll GraphQL
+   `repository.pullRequest.headRefOid` (first read immediate; backoff up to ~18s, 12
+   attempts). Halt only if neither ls-remote nor GraphQL shows containment after that
+   budget, if a read fails, or if a GraphQL OID is absent from the local object db. Do
+   not reply. Do not force-push.
 6. GraphQL `addPullRequestReviewThreadReply` with `pullRequestReviewThreadId` + `body`. Parse
    `data.addPullRequestReviewThreadReply.comment.id` into `reply_id`. Empty body is Halted
    (before push, so a silent ff is not left without a reply). That reply is the **replied**
@@ -39,9 +69,10 @@ on stdin. `--hostname` is a `gh api` flag (not a root `gh` flag). Do not pass va
 `-f`/`-F` `key=value`: `gh` treats a value that starts with `@` as a filename, and thread
 replies commonly mention people. For `host != "github.com"`, pass `--hostname <host>` after
 `api`; for `github.com` omit it. Path-touch is not evidence. Persist on Replied: `state = replied`,
-`produced_commit`, `reply_id`; leave `baseline_oid` / `attempt` / seen-version as the caller
-passed them. On Parked: `state = parked` (do not increment `attempt`). On Halted:
-`state = halted`. Caller `persist::save`s; this slice mutates the record.
+`produced_commit`, `reply_id`, `reason` cleared, `last_host_step` as the last step that ran;
+leave `baseline_oid` / `attempt` / seen-version as the caller passed them. On Parked:
+`state = parked`, `reason` set, `last_host_step` kept (do not increment `attempt`). On Halted:
+`state = halted`, `reason` set, `last_host_step` kept. Caller `persist::save`s; this slice mutates the record.
 
 ## Context
 
@@ -57,7 +88,13 @@ a stop we cannot recover (Halted). `gh` must be injectable so tests never hit th
 - **ff-push only.** A non-ff push means the PR head moved. Halt rather than overwrite.
 - **Remote OID contains `produced_commit` before reply.** The PR head on GitHub must include
   our commit (ancestor-or-self). The reverse (our commit contains the remote OID) is the
-  wrong test.
+  wrong test. GraphQL `headRefOid` often lags the git ref we just pushed: a stale OID is
+  the previous PR head, which we already have locally, so ancestry returns false and
+  would halt after a successful ff-push. `git ls-remote` reads the origin SHA first;
+  GraphQL poll is secondary. Halt only when neither shows containment.
+- **Host steps are observable.** Verify, check, ff-push, OID wait, and reply emit before
+  the work, not after. Check and push logs stream. Publish is uncancellable (`[x]` does
+  not abort it).
 - **Never auto-close.** Replied means a host reply after a verified remote commit. The
   reviewer owns close.
 - **Red check parks.** The tree is clean and HEAD moved; the named command failed. Visible,
@@ -81,9 +118,9 @@ a stop we cannot recover (Halted). `gh` must be injectable so tests never hit th
 
 ## Consequences
 
-- `crates/komori` gains a `host` module: `verify`, `publish`, `verify_then_publish`, `Gh`
-  program injection. Re-exported from `lib.rs`. `src/main.rs` stays name/version/about only.
-  No live `gh`. No tokio. No new crates. `tempfile` stays a dev-dependency. `tori` stays
+- `crates/komori` gains a `host` module: `verify`, `publish`, `publish_batch`, `verify_then_publish`, `Gh`
+  program injection, `HostSink`. Re-exported from `lib.rs`. `src/main.rs` stays name/version/about only.
+  No live `gh`. No tokio in `host.rs`. No new crates. `tempfile` stays a dev-dependency. `tori` stays
   unused here.
 - Tests use temp git repos plus a local bare `origin` (file path; dummy HTTPS origin cannot
   receive a push) and a mock `gh` script that logs argv and prints fixture JSON. `cargo test

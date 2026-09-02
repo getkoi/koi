@@ -14,9 +14,12 @@ cap / cost ceiling (those still short-circuit with no ask):
 1. **Dispatch stop** — before `attempt += 1`, before `state = working`, before `run_turn`.
    Approve continues the existing turn path. Deny persists `parked` for that comment
    version (`denied dispatch`); `attempt` is unchanged; no turn; `StepOutcome::Progressed`.
-2. **Publish stop** — after `host::verify` returns Ready, before `host::publish`. One
-   approval covers ff-push **and** thread reply. Deny persists `parked` (`denied publish`);
-   no push, no reply; local HEAD is not reset. Approve then `publish` then Replied as today.
+2. **Publish stop** — after the group check returns Ready, before the one host push + replies.
+   One approval covers ff-push **and** every pending thread reply in the batch. Deny persists
+   `parked` (`denied publish`) on all pending; no push, no replies; local HEAD is not reset.
+   Approve then one push then replies then Replied as ADR-0004. `Stop::Publish { id,
+   produced_commit, body }` names HEAD and the first pending id/body; the approval still
+   covers the whole group.
 
 Verify is not wrapped. Red check / no-commit still Park from verify with no publish ask.
 Empty reply / turn error still park before verify.
@@ -48,9 +51,9 @@ starts and before GitHub writes, without a cockpit and without wrapping the chec
 
 ## Why
 
-- **Two stops, one publish unit.** Dispatch is the spend. Publish is ff-push plus reply
-  together (ADR-0004). Asking once after Ready keeps the host write atomic from the
-  human's view.
+- **Two stops, one publish unit.** Dispatch is the spend. Publish is one ff-push plus every
+  pending reply together (ADR-0004). Asking once after the group check keeps the host write
+  atomic from the human's view.
 - **Fail closed on a missing TTY.** Auto-approve in a pipe would push without a reader.
   Silent deny would mass-park every unseen thread. Halted stops the Watch.
 - **Deny parks.** `run_watch` does not sleep on `Progressed`. Leaving the thread unseen

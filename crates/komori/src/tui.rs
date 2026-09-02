@@ -1,7 +1,9 @@
 //! Watch cockpit: a [`SupervisorEvent`] view over [`crate::watch::run_watch`].
 //!
 //! Layout: header · context gauge · inbox · stream · footer. Default palette is
-//! `terminal`. Hours via `--theme` / `[t]`. Keys `[q]` `[x]` `[r]` `[p]` `[t]`.
+//! `terminal`. Hours via `--theme` / `[t]`. Keys `[q]` `[x]` `[r]` `[p]` `[t]`;
+//! the footer names them on the right (`q quit` · `x abort` · `r retry` ·
+//! `p poll` · `t theme`).
 
 use crate::approval::{parse_line, ChannelApprover, Decision, Stop};
 use crate::cli::ThemeArg;
@@ -22,7 +24,7 @@ use tori::{NativeAcpConnector, ProgressEvent, PROGRESS_CHANNEL_CAP};
 
 use ratatui::{
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
-    layout::{Constraint, Direction, Layout, Margin, Rect},
+    layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Clear, LineGauge, Paragraph},
@@ -34,6 +36,8 @@ const LOG_BYTE_BUDGET: usize = 256 * 1024;
 const CUR_BYTE_CAP: usize = 64 * 1024;
 const CTX_WARN: f64 = 0.70;
 const CTX_ALERT: f64 = 0.85;
+/// Right-side key cheat sheet. All ASCII; width is [`FOOTER_LEGEND`].len().
+const FOOTER_LEGEND: &str = "q quit  x abort  r retry  p poll  t theme ";
 
 #[derive(Clone, Copy)]
 struct Theme {
@@ -461,29 +465,59 @@ impl UiState {
                 self.last_poll = Some(seconds);
                 self.dirty = true;
             }
+            SupervisorEvent::HostVerify => {
+                self.flush_both();
+                self.turn_live = false;
+                self.push(Entry::Host("host  verify".into()));
+            }
+            SupervisorEvent::HostCheck => {
+                self.flush_both();
+                self.turn_live = false;
+                self.push(Entry::Host("host  check".into()));
+            }
+            SupervisorEvent::HostPublish => {
+                self.flush_both();
+                self.turn_live = false;
+                self.push(Entry::Host("host  publish (uncancellable)".into()));
+            }
             SupervisorEvent::HostFfPush => {
                 self.flush_both();
                 self.turn_live = false;
                 self.push(Entry::Host("host  ff-push".into()));
+            }
+            SupervisorEvent::HostOid { detail } => {
+                self.flush_both();
+                self.turn_live = false;
+                self.push(Entry::Host(format!("host  oid {detail}")));
             }
             SupervisorEvent::HostReply => {
                 self.flush_both();
                 self.turn_live = false;
                 self.push(Entry::Host("host  reply".into()));
             }
+            SupervisorEvent::HostLog(line) => {
+                self.flush_both();
+                self.turn_live = false;
+                self.push(Entry::Host(line));
+            }
             SupervisorEvent::Progress(p) => self.apply_progress(p),
             SupervisorEvent::Parked { id, reason } => {
                 self.flush_both();
                 self.turn_live = false;
                 self.awaiting = None;
-                patch_inbox(&mut self.inbox, &id, ThreadState::Parked);
+                patch_inbox(
+                    &mut self.inbox,
+                    &id,
+                    ThreadState::Parked,
+                    Some(reason.clone()),
+                );
                 self.push(Entry::Status(format!("parked {id} — {reason}")));
             }
             SupervisorEvent::Replied { id } => {
                 self.flush_both();
                 self.turn_live = false;
                 self.awaiting = None;
-                patch_inbox(&mut self.inbox, &id, ThreadState::Replied);
+                patch_inbox(&mut self.inbox, &id, ThreadState::Replied, None);
                 self.push(Entry::Status(format!("replied {id}")));
             }
             SupervisorEvent::Halted(r) => {
@@ -747,9 +781,13 @@ fn entry_line(th: &Theme, e: &Entry) -> Line<'static> {
     }
 }
 
-fn patch_inbox(rows: &mut [InboxRow], id: &str, state: ThreadState) {
+fn patch_inbox(rows: &mut [InboxRow], id: &str, state: ThreadState, reason: Option<String>) {
     if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
         row.state = state;
+        row.reason = match state {
+            ThreadState::Parked | ThreadState::Halted => reason,
+            _ => None,
+        };
     }
 }
 
@@ -834,11 +872,17 @@ fn ui(f: &mut Frame, s: &mut UiState) {
             let glyph = inbox_glyph(row.state);
             let path = row.path.as_deref().unwrap_or("(none)");
             let c = inbox_color(&th, row.state);
-            Line::from(vec![
+            let mut spans = vec![
                 Span::styled(format!("{glyph} "), bold(c)),
                 Span::styled(format!("{path} "), fg(th.agent)),
                 Span::styled(row.subject.clone(), fg(th.mute)),
-            ])
+            ];
+            if matches!(row.state, ThreadState::Parked | ThreadState::Halted) {
+                if let Some(reason) = &row.reason {
+                    spans.push(Span::styled(format!(" {reason}"), fg(th.mute)));
+                }
+            }
+            Line::from(spans)
         })
         .collect();
     f.render_widget(
@@ -890,10 +934,25 @@ fn ui(f: &mut Frame, s: &mut UiState) {
     if s.awaiting.is_some() {
         fspans.push(Span::styled("y approve · n deny ", bold(th.parked)));
     }
-    f.render_widget(
-        Paragraph::new(Line::from(fspans)).block(Block::bordered().border_style(fg(th.border))),
-        footer_a,
-    );
+
+    let footer_block = Block::bordered().border_style(fg(th.border));
+    let inner = footer_block.inner(footer_a);
+    f.render_widget(footer_block, footer_a);
+    let legend_w = FOOTER_LEGEND.len() as u16;
+    if inner.width > legend_w {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Min(0), Constraint::Length(legend_w)])
+            .split(inner);
+        f.render_widget(Paragraph::new(Line::from(fspans)), cols[0]);
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(FOOTER_LEGEND, fg(th.mute))))
+                .alignment(Alignment::Right),
+            cols[1],
+        );
+    } else {
+        f.render_widget(Paragraph::new(Line::from(fspans)), inner);
+    }
 
     if s.quit_confirm {
         let area = centered(f.area(), 40, 5);
@@ -1065,6 +1124,7 @@ mod tests {
             path: Some(path.into()),
             state,
             subject: subject.into(),
+            reason: None,
         }
     }
 
@@ -1143,6 +1203,21 @@ mod tests {
     }
 
     #[test]
+    fn parked_inbox_row_shows_reason_after_subject() {
+        let mut s = UiState::new(ThemeArg::Terminal, false);
+        s.apply_event(SupervisorEvent::Inbox(vec![InboxRow {
+            id: "PRRT_a".into(),
+            path: Some("src/a.rs".into()),
+            state: ThreadState::Parked,
+            subject: "please look".into(),
+            reason: Some("no commit".into()),
+        }]));
+        let text = draw(&mut s, 100, 24);
+        assert!(text.contains("please look"), "{text}");
+        assert!(text.contains("no commit"), "{text}");
+    }
+
+    #[test]
     fn host_lines_and_usage_is_side_band() {
         let mut s = UiState::new(ThemeArg::Terminal, false);
         s.apply_event(SupervisorEvent::HostFfPush);
@@ -1207,6 +1282,11 @@ mod tests {
         assert!(text.contains("[r]"), "{text}");
         assert!(text.contains("[p]"), "{text}");
         assert!(text.contains("[t]"), "{text}");
+        assert!(text.contains("q quit"), "{text}");
+        assert!(text.contains("x abort"), "{text}");
+        assert!(text.contains("r retry"), "{text}");
+        assert!(text.contains("p poll"), "{text}");
+        assert!(text.contains("t theme"), "{text}");
 
         s.apply_event(SupervisorEvent::Header {
             agent: "claude".into(),
@@ -1220,6 +1300,7 @@ mod tests {
         assert!(text.contains("[q]"), "{text}");
         assert!(!text.contains("[x]"), "{text}");
         assert!(text.contains("[r]"), "{text}");
+        assert!(text.contains("x abort"), "{text}");
         handle_key(&mut s, KeyCode::Char('x'), &ctrl_tx, None);
         assert!(rx.try_recv().is_err());
     }

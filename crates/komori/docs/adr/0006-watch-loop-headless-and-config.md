@@ -5,9 +5,14 @@ Status: accepted
 ## Decision
 
 The **Watch** never exits because the inbox is quiet. One `step_once` is one poll plus at
-most one thread (Unseen, else stale Working). The caller sleeps `poll` seconds only after
-Quiet. Parked may be `> 0` while Quiet; the printer says `QUIET` or `QUIET · N parked`,
-never `done` / `complete` / `merge-ready`.
+most one ACP turn (Unseen only). Pending `working` (draft + HEAD moved vs baseline) is not a
+new turn: it is skipped by `next_thread` and only flushed. Abandoned leftover `working` (no
+draft, or HEAD equals baseline) is reaped at the start of `step_once` (park `empty reply` /
+`no commit`) before dispatch. The caller sleeps `poll` seconds only after Quiet. When Quiet
+would otherwise apply and pending working remain, flush the group in that `step_once` (one
+check, one ff-push, replies). Parked `red check` does not auto-flush on Quiet. Parked may be
+`> 0` while Quiet; the printer says `QUIET` or `QUIET · N parked`, never `done` / `complete` /
+`merge-ready`.
 
 Config overlay is flags first, then `{invoking}/komori.yml` (repo root of `current_dir`, not
 `.koi/`, not under the git dir), then defaults. Keys: `poll` (u64 seconds), `check` (string),
