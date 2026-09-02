@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// The PATH tool an agent's ACP adapter needs to launch — its name, how to probe
 /// its version, and what to say if it's missing. `None` ⇒ the agent has no
-/// adapter recipe yet (unsupported; only claude, cursor, and opencode do —
+/// adapter recipe yet (unsupported; only claude, cursor, opencode, and codex do —
 /// ADR-0003).
 pub struct AdapterTool {
     pub program: &'static str,
@@ -16,15 +16,20 @@ pub struct AdapterTool {
     pub install_hint: &'static str,
 }
 
-/// claude → Node (runs `@agentclientprotocol/claude-agent-acp`); cursor →
-/// `cursor-agent`; opencode → `opencode` (both serve ACP natively, no Node).
-/// Mirrors the recipes in [`crate::native_acp`]'s `agent_command`.
+/// claude / codex → Node (npm ACP adapters); cursor → `cursor-agent`; opencode →
+/// `opencode` (both serve ACP natively, no Node). Mirrors the recipes in
+/// [`crate::native_acp`]'s `agent_command`.
 pub fn adapter_tool(agent: &str) -> Option<AdapterTool> {
     match agent {
         "claude" => Some(AdapterTool {
             program: "node",
             version_args: &["--version"],
             install_hint: "not found — install Node.js 18+ (the Claude ACP adapter runs on it)",
+        }),
+        "codex" => Some(AdapterTool {
+            program: "node",
+            version_args: &["--version"],
+            install_hint: "not found — install Node.js 18+ (the Codex ACP adapter runs on it)",
         }),
         "cursor" => Some(AdapterTool {
             program: "cursor-agent",
@@ -111,6 +116,16 @@ mod tests {
         assert_eq!(
             (tool.program, tool.version_args),
             ("opencode", &["--version"][..])
+        );
+    }
+
+    #[test]
+    fn adapter_tool_returns_node_for_codex() {
+        let tool = adapter_tool("codex").expect("Codex has a Node ACP recipe");
+
+        assert_eq!(
+            (tool.program, tool.version_args),
+            ("node", &["--version"][..])
         );
     }
 }

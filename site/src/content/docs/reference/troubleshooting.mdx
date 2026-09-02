@@ -15,11 +15,11 @@ First install: [Quickstart](/docs/start-here/quickstart). Overview: [Sandboxing]
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `spawning claude adapter…` / `cursor-agent…` / OpenCode ACP… | agent or Node not on PATH | install agent; Node for Claude only; re-run doctor |
+| `spawning claude adapter…` / `cursor-agent…` / OpenCode ACP… / `codex-acp` | agent or Node not on PATH | install agent; Node for Claude and Codex; re-run doctor |
 | halts immediately, agent error | agent not configured | log agent in; OpenCode: `/connect`; `koi doctor --probe` |
 | `doctor` working folder ✗ | no `.koi/run/` or wrong directory | repo root; `koi init` then `/junji begin` |
 | `not a git repo` | cwd not inside git | `git init` + commit |
-| unsupported agent in config | not claude/cursor/opencode | `koi init --agent …` |
+| unsupported agent in config | not claude/cursor/opencode/codex | `koi init --agent …` |
 
 ## Gate and contract
 

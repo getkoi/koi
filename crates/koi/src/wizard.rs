@@ -20,7 +20,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::process::{Command as StdCommand, Stdio};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use yokai::config::{PermissionChoice, RoleOverride, RolesFileConfig, SandboxBackend};
 
@@ -33,8 +34,86 @@ const CANVAS: Color = Color::Rgb(0x1a, 0x1b, 0x26);
 
 const TYPE_YOUR_OWN: &str = "Type your own…";
 
+/// Shown when `list_models` cannot reach the selected agent (missing binary,
+/// spawn fail, auth fail, timeout). Keep fallback rows so init can still write.
+const AGENT_NOT_FOUND: &str = "the agent was not found, install and log-in first.";
+
+/// Cap for an in-flight model fetch. If ACP/`npx` hangs past this, the Model
+/// step must still leave Loading (Claude and Codex share the Node adapter path).
+const MODEL_FETCH_DEADLINE: Duration = Duration::from_secs(12);
+
+/// Animate the loading row without blocking input. Frames cycle every 300ms.
+fn loading_models_label(started: Option<Instant>, now: Instant) -> String {
+    let ms = started
+        .map(|s| now.saturating_duration_since(s).as_millis())
+        .unwrap_or(0);
+    let dots = match (ms / 300) % 4 {
+        0 => "",
+        1 => ".",
+        2 => "..",
+        _ => "...",
+    };
+    format!("loading models{dots}")
+}
+
+fn is_loading_models_row(label: &str) -> bool {
+    label.starts_with("loading models")
+}
+
+/// Agents the init wizard offers. Keep in lockstep with `agent_command` in tori
+/// (claude, cursor, opencode, codex — ADR-0003).
+const WIZARD_AGENTS: &[&str] = &["claude", "cursor", "opencode", "codex"];
+
 fn is_type_your_own(label: &str) -> bool {
     label.starts_with("Type your own")
+}
+
+fn shows_model_fetch_error(step: StepId) -> bool {
+    matches!(step, StepId::Model | StepId::RoleModel(_))
+}
+
+fn empty_model_menu_message(agent: &str) -> String {
+    format!("{agent} exposes no model menu over ACP — pick Custom… or leave agent default")
+}
+
+/// Map a failed model fetch to TUI copy. `Ok(())` is an empty ACP menu (agent
+/// answered); `Err` is any harness/auth/timeout failure.
+fn model_fetch_failure(agent: &str, result: Result<(), &str>) -> String {
+    match result {
+        Ok(()) => empty_model_menu_message(agent),
+        Err(_) => AGENT_NOT_FOUND.to_string(),
+    }
+}
+
+fn which_bin(name: &str) -> Option<PathBuf> {
+    let Ok(output) = StdCommand::new("which")
+        .arg(name)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return None;
+    };
+    if !output.status.success() {
+        return None;
+    }
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if path.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(path))
+    }
+}
+
+/// True when the agent's launch tool is known and missing from PATH — skip the
+/// ACP wait.
+fn agent_adapter_unavailable(agent: &str) -> bool {
+    tori::preflight::adapter_tool(agent).is_some_and(|t| which_bin(t.program).is_none())
+}
+
+fn fetch_deadline_expired(started: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(started) >= MODEL_FETCH_DEADLINE
 }
 
 /// Apply an Effort-step choice: bare values → `effort` (ThoughtLevel); `key=value` →
@@ -192,6 +271,8 @@ struct Wizard {
     model_rx: mpsc::UnboundedReceiver<ModelMsg>,
     /// In-flight ACP model/session-options fetch — aborted on exit so init cannot hang.
     fetch_task: Option<tokio::task::JoinHandle<()>>,
+    /// When the current Loading fetch started; `None` when not Loading.
+    fetch_started: Option<Instant>,
     status: Option<String>,
     /// Last known list viewport height (rows) — used for PageUp/PageDown.
     list_viewport_rows: u16,
@@ -254,8 +335,7 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
         option_idx: 0,
         body_scroll: 0,
         mode: BodyMode::Select,
-        // Setup has no Model step — park the fetch state so cursor sync
-        // (which skips while `Loading`) works from the first frame.
+        // Setup has no Model step; park fetch so the first paint is a no-op.
         model_fetch: match flow {
             WizardFlow::Init => ModelFetch::Loading,
             WizardFlow::Setup => ModelFetch::Failed("not used".into()),
@@ -266,6 +346,7 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
         model_tx,
         model_rx,
         fetch_task: None,
+        fetch_started: None,
         status: None,
         list_viewport_rows: 8,
         list_state: ListState::default(),
@@ -390,18 +471,42 @@ impl Wizard {
         }
         self.model_gen += 1;
         let gen = self.model_gen;
-        self.model_fetch = ModelFetch::Loading;
         self.model_fetch_agent = agent.clone();
         self.session_options_menu.clear();
+        if agent_adapter_unavailable(&agent) {
+            self.fetch_started = None;
+            self.model_fetch = ModelFetch::Failed(AGENT_NOT_FOUND.to_string());
+            if shows_model_fetch_error(self.current_step()) {
+                self.option_idx = 0;
+            }
+            return;
+        }
+        self.model_fetch = ModelFetch::Loading;
+        self.fetch_started = Some(Instant::now());
         let repo = self.repo.clone();
         let tx = self.model_tx.clone();
         self.fetch_task = Some(tokio::spawn(async move {
-            let result = tori::list_models(&agent, &repo)
-                .await
-                .map_err(|e| e.to_string());
-            let session_options = tori::list_session_options(&agent, &repo)
-                .await
-                .map_err(|e| e.to_string());
+            let timed = tokio::time::timeout(MODEL_FETCH_DEADLINE, async {
+                let result = tori::list_models(&agent, &repo)
+                    .await
+                    .map_err(|e| e.to_string());
+                let session_options = if result.is_ok() {
+                    tori::list_session_options(&agent, &repo)
+                        .await
+                        .map_err(|e| e.to_string())
+                } else {
+                    Err("skipped".into())
+                };
+                (result, session_options)
+            })
+            .await;
+            let (result, session_options) = match timed {
+                Ok(pair) => pair,
+                Err(_) => (
+                    Err("listing models timed out".into()),
+                    Err("skipped".into()),
+                ),
+            };
             let _ = tx.send(ModelMsg {
                 gen,
                 result,
@@ -410,9 +515,36 @@ impl Wizard {
         }));
     }
 
+    fn expire_stale_model_fetch(&mut self) {
+        if !matches!(self.model_fetch, ModelFetch::Loading) {
+            return;
+        }
+        let Some(started) = self.fetch_started else {
+            return;
+        };
+        if !fetch_deadline_expired(started, Instant::now()) {
+            return;
+        }
+        self.fail_model_fetch_unavailable();
+    }
+
+    /// Leave Loading without waiting on a hung adapter child.
+    fn fail_model_fetch_unavailable(&mut self) {
+        self.model_gen = self.model_gen.saturating_add(1);
+        if let Some(handle) = self.fetch_task.take() {
+            handle.abort();
+        }
+        self.fetch_started = None;
+        self.model_fetch = ModelFetch::Failed(AGENT_NOT_FOUND.to_string());
+        if shows_model_fetch_error(self.current_step()) {
+            self.option_idx = 0;
+        }
+    }
+
     /// Abort any in-flight ACP model fetch and wait briefly for ChildGuard drop/kill.
     async fn abort_model_fetch(&mut self) {
         self.model_gen = self.model_gen.saturating_add(1);
+        self.fetch_started = None;
         if let Some(handle) = self.fetch_task.take() {
             handle.abort();
             let _ = tokio::time::timeout(Duration::from_millis(500), handle).await;
@@ -443,6 +575,8 @@ impl Wizard {
         if msg.gen != self.model_gen {
             return;
         }
+        self.fetch_started = None;
+        self.fetch_task = None;
         match msg.session_options {
             Ok(menu) => self.session_options_menu = menu.options,
             Err(_) => self.session_options_menu.clear(),
@@ -456,21 +590,16 @@ impl Wizard {
                 }
             }
             Ok(_) => {
-                self.model_fetch = ModelFetch::Failed(format!(
-                    "{} exposes no model menu over ACP — pick Custom… or leave agent default",
-                    self.draft.agent
-                ));
-                if self.current_step() == StepId::Model {
+                self.model_fetch =
+                    ModelFetch::Failed(model_fetch_failure(&self.draft.agent, Ok(())));
+                if shows_model_fetch_error(self.current_step()) {
                     self.option_idx = 0;
                 }
             }
-            Err(e) => {
-                let why = e.lines().next().unwrap_or("unavailable");
-                self.model_fetch = ModelFetch::Failed(format!(
-                    "couldn't list {}'s models ({why}) — Custom… or agent default",
-                    self.draft.agent
-                ));
-                if self.current_step() == StepId::Model {
+            Err(_) => {
+                self.model_fetch =
+                    ModelFetch::Failed(model_fetch_failure(&self.draft.agent, Err("unavailable")));
+                if shows_model_fetch_error(self.current_step()) {
                     self.option_idx = 0;
                 }
             }
@@ -479,18 +608,38 @@ impl Wizard {
 
     fn options_for(&self, step: StepId) -> Vec<OptionRow> {
         match step {
-            StepId::Agent => ["claude", "cursor", "opencode"]
-                .into_iter()
+            StepId::Agent => WIZARD_AGENTS
+                .iter()
+                .copied()
                 .map(|a| OptionRow {
                     label: a.to_string(),
                     detail: None,
                 })
                 .collect(),
             StepId::Model => match &self.model_fetch {
-                ModelFetch::Loading => vec![OptionRow {
-                    label: "loading models…".into(),
-                    detail: Some("opens a session; no turn is spent".into()),
-                }],
+                ModelFetch::Loading => {
+                    let mut rows = vec![
+                        OptionRow {
+                            label: loading_models_label(self.fetch_started, Instant::now()),
+                            detail: Some("tabs stay live · pick default below to continue".into()),
+                        },
+                        OptionRow {
+                            label: "(agent default)".into(),
+                            detail: Some("skip the wait; leave model unset".into()),
+                        },
+                    ];
+                    if let Some(ref m) = self.draft.model {
+                        rows.push(OptionRow {
+                            label: m.clone(),
+                            detail: Some("current".into()),
+                        });
+                    }
+                    rows.push(OptionRow {
+                        label: TYPE_YOUR_OWN.into(),
+                        detail: Some("opaque model id".into()),
+                    });
+                    rows
+                }
                 ModelFetch::Ready(choices) => {
                     let mut rows: Vec<OptionRow> = choices
                         .iter()
@@ -743,9 +892,9 @@ impl Wizard {
                     label: "Inherit".into(),
                     detail: Some(format!("use run default ({})", self.draft.agent)),
                 }];
-                for a in ["claude", "cursor", "opencode"] {
+                for a in WIZARD_AGENTS {
                     rows.push(OptionRow {
-                        label: a.into(),
+                        label: (*a).to_string(),
                         detail: None,
                     });
                 }
@@ -755,10 +904,20 @@ impl Wizard {
             StepId::RoleModel(slot) => {
                 let want = self.role_override(slot).and_then(|o| o.model.as_deref());
                 match &self.model_fetch {
-                    ModelFetch::Loading => vec![OptionRow {
-                        label: "loading models…".into(),
-                        detail: Some(format!("for {}", self.effective_role_agent(slot))),
-                    }],
+                    ModelFetch::Loading => vec![
+                        OptionRow {
+                            label: "Inherit".into(),
+                            detail: Some("omit model for this role · available now".into()),
+                        },
+                        OptionRow {
+                            label: loading_models_label(self.fetch_started, Instant::now()),
+                            detail: Some(format!("for {}", self.effective_role_agent(slot))),
+                        },
+                        OptionRow {
+                            label: TYPE_YOUR_OWN.into(),
+                            detail: Some("opaque model id".into()),
+                        },
+                    ],
                     ModelFetch::Ready(choices) => {
                         let mut rows = vec![OptionRow {
                             label: "Inherit".into(),
@@ -853,7 +1012,15 @@ impl Wizard {
                 .position(|o| o.label == self.draft.agent)
                 .unwrap_or(0),
             StepId::Model => match &self.model_fetch {
-                ModelFetch::Loading => 0,
+                // Land on "(agent default)" (or the current id) so Enter
+                // continues while the fetch is still in flight.
+                ModelFetch::Loading => {
+                    if self.draft.model.is_some() {
+                        2
+                    } else {
+                        1
+                    }
+                }
                 ModelFetch::Ready(choices) => {
                     if let Some(ref m) = self.draft.model {
                         if let Some(i) = choices
@@ -953,7 +1120,7 @@ impl Wizard {
             StepId::RoleAgent(slot) => {
                 match self.role_override(slot).and_then(|o| o.agent.as_deref()) {
                     None => 0,
-                    Some(a) => ["claude", "cursor", "opencode"]
+                    Some(a) => WIZARD_AGENTS
                         .iter()
                         .position(|&x| x == a)
                         .map(|i| i + 1)
@@ -1007,7 +1174,7 @@ impl Wizard {
         if let StepId::RoleModel(slot) | StepId::RoleEffort(slot) = step {
             self.ensure_role_model_fetch(slot);
         }
-        if step != StepId::Confirm && !matches!(self.model_fetch, ModelFetch::Loading) {
+        if step != StepId::Confirm {
             self.option_idx = self.selected_option_idx(step);
         }
         self.clamp_option_idx();
@@ -1129,7 +1296,7 @@ impl Wizard {
             return ApplyResult::Stay;
         }
 
-        if matches!(step, StepId::Model) && matches!(self.model_fetch, ModelFetch::Loading) {
+        if is_loading_models_row(&row.label) {
             return ApplyResult::Stay;
         }
 
@@ -1153,14 +1320,13 @@ impl Wizard {
                         self.draft.model = Some(row.label.clone());
                     }
                 }
-                ModelFetch::Failed(_) => {
+                ModelFetch::Failed(_) | ModelFetch::Loading => {
                     if row.label == "(agent default)" {
                         self.draft.model = None;
                     } else if !is_type_your_own(&row.label) {
                         self.draft.model = Some(row.label.clone());
                     }
                 }
-                ModelFetch::Loading => {}
             },
             StepId::Effort => {
                 if row.label == "(agent default)" {
@@ -1266,9 +1432,6 @@ impl Wizard {
                 }
             }
             StepId::RoleModel(slot) => {
-                if matches!(self.model_fetch, ModelFetch::Loading) {
-                    return ApplyResult::Stay;
-                }
                 if row.label == "Inherit" {
                     if let Some(o) = self.role_override_mut(slot).as_mut() {
                         o.model = None;
@@ -1549,83 +1712,88 @@ impl Wizard {
             while let Ok(msg) = self.model_rx.try_recv() {
                 self.apply_model_msg(msg);
             }
+            self.expire_stale_model_fetch();
 
             terminal.draw(|f| self.draw(f))?;
 
-            if !event::poll(Duration::from_millis(50))? {
+            // Non-blocking poll, then yield: a blocking poll starves the ACP
+            // fetch (no `.await` on this task) and a child that inherited this
+            // TTY can hold stdin so poll never returns.
+            if event::poll(Duration::ZERO)? {
+                match event::read()? {
+                    Event::Key(key) => {
+                        if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+                            continue;
+                        }
+
+                        let editing = matches!(self.mode, BodyMode::TextEdit { .. });
+                        if editing {
+                            match key.code {
+                                KeyCode::Esc => {
+                                    self.mode = BodyMode::Select;
+                                    self.status = None;
+                                }
+                                KeyCode::Enter if self.commit_text_edit() => {
+                                    self.move_step(1);
+                                }
+                                KeyCode::Backspace | KeyCode::Delete => {
+                                    if let BodyMode::TextEdit { buffer, .. } = &mut self.mode {
+                                        buffer.pop();
+                                    }
+                                }
+                                KeyCode::Char(c)
+                                    if !key.modifiers.contains(KeyModifiers::CONTROL)
+                                        && !key.modifiers.contains(KeyModifiers::ALT)
+                                        && !key.modifiers.contains(KeyModifiers::SUPER) =>
+                                {
+                                    if let BodyMode::TextEdit { buffer, .. } = &mut self.mode {
+                                        buffer.push(c);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        } else {
+                            match key.code {
+                                KeyCode::Esc => return Ok(None),
+                                KeyCode::Left => self.move_step(-1),
+                                KeyCode::Right | KeyCode::Tab => self.move_step(1),
+                                KeyCode::BackTab => self.move_step(-1),
+                                KeyCode::Up => self.move_option(-1),
+                                KeyCode::Down => self.move_option(1),
+                                KeyCode::PageUp => self.move_option(-self.page_delta()),
+                                KeyCode::PageDown => self.move_option(self.page_delta()),
+                                KeyCode::Home => {
+                                    if self.current_step() == StepId::Confirm {
+                                        self.body_scroll = 0;
+                                    } else {
+                                        self.option_idx = 0;
+                                    }
+                                }
+                                KeyCode::End if self.current_step() != StepId::Confirm => {
+                                    let n = self.options_for(self.current_step()).len();
+                                    if n > 0 {
+                                        self.option_idx = n - 1;
+                                    }
+                                }
+                                KeyCode::Enter => match self.apply_selection() {
+                                    ApplyResult::Stay => {}
+                                    ApplyResult::Advance => self.move_step(1),
+                                    ApplyResult::Done => return Ok(Some(self.draft.clone())),
+                                },
+                                _ => {}
+                            }
+                        }
+                    }
+                    Event::Mouse(mouse) => {
+                        if let Some(resolved) = self.handle_mouse(mouse) {
+                            return Ok(Some(resolved));
+                        }
+                    }
+                    _ => {}
+                }
                 continue;
             }
-            match event::read()? {
-                Event::Key(key) => {
-                    if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
-                        continue;
-                    }
-
-                    let editing = matches!(self.mode, BodyMode::TextEdit { .. });
-                    if editing {
-                        match key.code {
-                            KeyCode::Esc => {
-                                self.mode = BodyMode::Select;
-                                self.status = None;
-                            }
-                            KeyCode::Enter if self.commit_text_edit() => {
-                                self.move_step(1);
-                            }
-                            KeyCode::Backspace | KeyCode::Delete => {
-                                if let BodyMode::TextEdit { buffer, .. } = &mut self.mode {
-                                    buffer.pop();
-                                }
-                            }
-                            KeyCode::Char(c)
-                                if !key.modifiers.contains(KeyModifiers::CONTROL)
-                                    && !key.modifiers.contains(KeyModifiers::ALT)
-                                    && !key.modifiers.contains(KeyModifiers::SUPER) =>
-                            {
-                                if let BodyMode::TextEdit { buffer, .. } = &mut self.mode {
-                                    buffer.push(c);
-                                }
-                            }
-                            _ => {}
-                        }
-                    } else {
-                        match key.code {
-                            KeyCode::Esc => return Ok(None),
-                            KeyCode::Left => self.move_step(-1),
-                            KeyCode::Right | KeyCode::Tab => self.move_step(1),
-                            KeyCode::BackTab => self.move_step(-1),
-                            KeyCode::Up => self.move_option(-1),
-                            KeyCode::Down => self.move_option(1),
-                            KeyCode::PageUp => self.move_option(-self.page_delta()),
-                            KeyCode::PageDown => self.move_option(self.page_delta()),
-                            KeyCode::Home => {
-                                if self.current_step() == StepId::Confirm {
-                                    self.body_scroll = 0;
-                                } else {
-                                    self.option_idx = 0;
-                                }
-                            }
-                            KeyCode::End if self.current_step() != StepId::Confirm => {
-                                let n = self.options_for(self.current_step()).len();
-                                if n > 0 {
-                                    self.option_idx = n - 1;
-                                }
-                            }
-                            KeyCode::Enter => match self.apply_selection() {
-                                ApplyResult::Stay => {}
-                                ApplyResult::Advance => self.move_step(1),
-                                ApplyResult::Done => return Ok(Some(self.draft.clone())),
-                            },
-                            _ => {}
-                        }
-                    }
-                }
-                Event::Mouse(mouse) => {
-                    if let Some(resolved) = self.handle_mouse(mouse) {
-                        return Ok(Some(resolved));
-                    }
-                }
-                _ => {}
-            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 
@@ -1881,7 +2049,7 @@ impl Wizard {
             Line::from(""),
         ];
         if let ModelFetch::Failed(msg) = &self.model_fetch {
-            if step == StepId::Model {
+            if shows_model_fetch_error(step) {
                 lines.push(Line::from(Span::styled(
                     msg.clone(),
                     Style::default().fg(Color::Rgb(0xf9, 0xe2, 0xaf)),
@@ -2059,6 +2227,10 @@ impl Wizard {
             " type to edit  ·  enter keep  ·  esc / click away cancel"
         } else if self.current_step() == StepId::Confirm {
             " ←→ / click tabs  ·  ↑↓ / wheel scroll  ·  enter / click write  ·  esc dismiss"
+        } else if matches!(self.model_fetch, ModelFetch::Loading)
+            && shows_model_fetch_error(self.current_step())
+        {
+            " loading models  ·  ←→ tabs stay live  ·  enter default to continue  ·  esc dismiss"
         } else {
             " click / ↑↓ select  ·  click again next  ·  wheel scroll  ·  esc dismiss"
         };
@@ -2114,4 +2286,85 @@ enum ApplyResult {
     /// Selection applied — move to the next step.
     Advance,
     Done,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_fetch_err_uses_not_found_copy() {
+        assert_eq!(
+            model_fetch_failure("cursor", Err("spawning cursor-agent: no such file")),
+            AGENT_NOT_FOUND
+        );
+        assert_eq!(
+            model_fetch_failure("codex", Err("listing models for `codex` timed out")),
+            AGENT_NOT_FOUND
+        );
+    }
+
+    #[test]
+    fn empty_acp_menu_copy_stays_distinct() {
+        let msg = model_fetch_failure("claude", Ok(()));
+        assert!(msg.contains("exposes no model menu"), "{msg}");
+        assert_ne!(msg, AGENT_NOT_FOUND);
+    }
+
+    #[test]
+    fn which_bin_misses_unknown_program() {
+        assert!(which_bin("koi-definitely-not-a-real-adapter-bin").is_none());
+    }
+
+    #[test]
+    fn agent_adapter_unavailable_when_launch_tool_missing() {
+        assert!(
+            agent_adapter_unavailable("cursor") == which_bin("cursor-agent").is_none(),
+            "cursor unavailable should track cursor-agent on PATH"
+        );
+        assert!(
+            agent_adapter_unavailable("opencode") == which_bin("opencode").is_none(),
+            "opencode unavailable should track opencode on PATH"
+        );
+        assert!(!agent_adapter_unavailable("gemini"));
+    }
+
+    #[test]
+    fn model_fetch_error_banner_on_model_and_role_model() {
+        assert!(shows_model_fetch_error(StepId::Model));
+        assert!(shows_model_fetch_error(StepId::RoleModel(RoleSlot::Coder)));
+        assert!(!shows_model_fetch_error(StepId::Agent));
+        assert!(!shows_model_fetch_error(StepId::Effort));
+    }
+
+    #[test]
+    fn fetch_deadline_expires_at_twelve_seconds() {
+        let t = Instant::now();
+        assert!(!fetch_deadline_expired(t, t + Duration::from_secs(11)));
+        assert!(fetch_deadline_expired(t, t + Duration::from_secs(12)));
+        assert_eq!(
+            model_fetch_failure("claude", Err("timed out")),
+            AGENT_NOT_FOUND
+        );
+    }
+
+    #[test]
+    fn loading_models_label_cycles_ascii_dots() {
+        let t = Instant::now();
+        assert_eq!(loading_models_label(Some(t), t), "loading models");
+        assert_eq!(
+            loading_models_label(Some(t), t + Duration::from_millis(300)),
+            "loading models."
+        );
+        assert_eq!(
+            loading_models_label(Some(t), t + Duration::from_millis(600)),
+            "loading models.."
+        );
+        assert_eq!(
+            loading_models_label(Some(t), t + Duration::from_millis(900)),
+            "loading models..."
+        );
+        assert!(is_loading_models_row("loading models.."));
+        assert!(!is_loading_models_row("(agent default)"));
+    }
 }

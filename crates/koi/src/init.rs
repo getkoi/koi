@@ -295,7 +295,7 @@ fn render_config_yml(r: &Resolved) -> String {
 # launch flags, never persisted.
 # Durable project-home files (../sandbox.yml, ../sensors/) are written by `koi setup`.
 
-agent: {agent}              # claude | cursor | opencode
+agent: {agent}              # claude | cursor | opencode | codex
 {model}
 {effort}
 {session_options}
@@ -596,6 +596,22 @@ mod tests {
 
         let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
         assert!(cfg.contains("agent: opencode"));
+
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[tokio::test]
+    async fn init_persists_codex_agent_choice() {
+        let (repo, run_dir) = run_layout("codex");
+
+        let mut options = opts(run_dir.clone());
+        options.repo = repo.clone();
+        options.agent = Some("codex".to_string());
+
+        super::run(options).await.unwrap();
+
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        assert!(cfg.contains("agent: codex"));
 
         let _ = std::fs::remove_dir_all(&repo);
     }

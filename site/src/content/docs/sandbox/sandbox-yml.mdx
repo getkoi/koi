@@ -99,6 +99,7 @@ The launcher copies host Linux `yokai` / `koi` into that directory and `chmod +x
 |-------|-----------------|
 | **opencode** | `npm install -g opencode-ai@latest` + `command -v opencode` |
 | **claude** | Ensure `node`, `npm`, `npx` on PATH; optional `claude-code` install commented |
+| **codex** | `npm install -g @agentclientprotocol/codex-acp` + `command -v codex-acp` |
 | **cursor** | Scaffold fails build until you bake `cursor-agent` (no reliable headless Linux install) |
 
 Inner preflight / `koi doctor --probe` runs `command -v` probes in-VM for every distinct agent referenced by the default or any role. Missing any one fails closed.

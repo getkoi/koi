@@ -6,11 +6,11 @@
 //! notifications to our agent-agnostic [`ProgressEvent`], and answers
 //! `session/request_permission` from the run's [`PermissionMode`].
 //!
-//! Adapter recipes: Claude through the Node `@agentclientprotocol/claude-agent-acp`
-//! adapter (prefer a PATH-installed `claude-agent-acp` binary; else `npx --no-install`
-//! when the package is cached, else `npx -y`), Cursor and OpenCode through their
-//! own native ACP servers (`cursor-agent acp` and `opencode acp`, respectively;
-//! no Node). Codex/gemini need their adapter recipe added here (ADR-0003).
+//! Adapter recipes: Claude and Codex through Node npm adapters (prefer a
+//! PATH-installed binary; else `npx -y` — `@agentclientprotocol/claude-agent-acp`
+//! / `@agentclientprotocol/codex-acp`). Cursor and OpenCode through their own
+//! native ACP servers (`cursor-agent acp` and `opencode acp`, respectively;
+//! no Node). Gemini needs its adapter recipe added here (ADR-0003).
 //!
 //! Known gaps:
 //! - **No `--max-turns` backstop**: ACP has no turn cap; runaway protection is
@@ -45,11 +45,13 @@ use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command as StdCommand;
+use std::process::{Command as StdCommand, Stdio};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+#[cfg(test)]
+use std::time::Instant;
 use tokio::sync::mpsc::Sender;
 
 /// `_meta` map alias (ACP's `Meta = serde_json::Map<String, Value>`) — kept local so
@@ -321,8 +323,10 @@ impl AgentConnector for NativeAcpConnector {
 /// installed and logged in, exactly like a run; it errors otherwise so the caller can
 /// fall back to a free-text model entry. A short timeout keeps a stuck adapter from
 /// hanging the wizard.
+const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(12);
+
 pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
-    let cmd = agent_command(agent)?;
+    let cmd = resolve_agent_command(agent).await?;
     // session/new requires an absolute cwd.
     let cwd = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
     let menu = Arc::new(Mutex::new(ModelMenu::default()));
@@ -362,7 +366,7 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
             Ok::<(), agent_client_protocol::Error>(())
         });
 
-    tokio::time::timeout(Duration::from_secs(45), connect)
+    tokio::time::timeout(LIST_MODELS_TIMEOUT, connect)
         .await
         .map_err(|_| anyhow!("listing models for `{agent}` timed out"))?
         .map_err(|e| anyhow!("listing models for `{agent}`: {e}"))?;
@@ -375,7 +379,7 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
 /// prompt is sent**. Powers the `koi init` session-options step (ThoughtLevel,
 /// Mode, reasoning/fast, …). Same install/auth requirements as [`list_models`].
 pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOptionsMenu> {
-    let cmd = agent_command(agent)?;
+    let cmd = resolve_agent_command(agent).await?;
     let cwd = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
     let menu = Arc::new(Mutex::new(SessionOptionsMenu::default()));
     let m = menu.clone();
@@ -414,7 +418,7 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
             Ok::<(), agent_client_protocol::Error>(())
         });
 
-    tokio::time::timeout(Duration::from_secs(45), connect)
+    tokio::time::timeout(LIST_MODELS_TIMEOUT, connect)
         .await
         .map_err(|_| anyhow!("listing session options for `{agent}` timed out"))?
         .map_err(|e| anyhow!("listing session options for `{agent}`: {e}"))?;
@@ -424,11 +428,19 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
 }
 
 /// Resolve an agent name to its ACP adapter launch recipe. Scoped to Claude,
-/// Cursor, and OpenCode (ADR-0003); everything else is unsupported until its
-/// recipe is added.
+/// Cursor, OpenCode, and Codex (ADR-0003); everything else is unsupported until
+/// its recipe is added.
+async fn resolve_agent_command(agent: &str) -> Result<AcpAgent> {
+    let name = agent.to_string();
+    tokio::task::spawn_blocking(move || agent_command(&name))
+        .await
+        .map_err(|e| anyhow!("resolving `{agent}`: {e}"))?
+}
+
 fn agent_command(agent: &str) -> Result<AcpAgent> {
     match agent {
-        "claude" => claude_agent_command(),
+        "claude" => npx_acp_adapter("claude-agent-acp", "@agentclientprotocol/claude-agent-acp"),
+        "codex" => npx_acp_adapter("codex-acp", "@agentclientprotocol/codex-acp"),
         // Native ACP server — no adapter, no Node.
         "cursor" => AcpAgent::from_str("cursor-agent acp")
             .map_err(|e| anyhow!("spawning cursor-agent: {e}")),
@@ -437,33 +449,31 @@ fn agent_command(agent: &str) -> Result<AcpAgent> {
         "opencode" => AcpAgent::from_str("opencode acp")
             .map_err(|e| anyhow!("spawning OpenCode ACP server: {e}")),
         other => bail!(
-            "only `claude`, `cursor`, and `opencode` are supported (got `{other}`); \
-             codex/gemini need their adapter recipe added here (ADR-0003)"
+            "only `claude`, `cursor`, `opencode`, and `codex` are supported \
+             (got `{other}`); gemini needs its adapter recipe added here (ADR-0003)"
         ),
     }
 }
 
-/// Prefer a PATH-installed `claude-agent-acp`, then cached `npx --no-install`,
-/// then cold `npx -y` (ADR-0001 package). Avoids paying a full npx resolve on
-/// every turn when the binary or cache is already present.
-fn claude_agent_command() -> Result<AcpAgent> {
-    const PKG: &str = "@agentclientprotocol/claude-agent-acp";
-    if which_bin("claude-agent-acp").is_some() {
-        return AcpAgent::from_str("claude-agent-acp")
-            .map_err(|e| anyhow!("spawning claude-agent-acp: {e}"));
+/// Prefer a PATH-installed adapter binary, else `npx -y`. Do not probe with
+/// `npx --no-install --help`: that spawn inherits the TTY by default and can
+/// freeze a TUI (or stall two seconds) before the ACP session even opens.
+/// Shared by Claude and Codex (both Node npm adapters).
+fn npx_acp_adapter(bin: &str, pkg: &str) -> Result<AcpAgent> {
+    if which_bin(bin).is_some() {
+        return AcpAgent::from_str(bin).map_err(|e| anyhow!("spawning {bin}: {e}"));
     }
-    // `npx --no-install` exits non-zero when the package isn't cached — probe
-    // quietly and fall back to `-y` only when needed.
-    if npx_package_cached(PKG) {
-        return AcpAgent::from_str(&format!("npx --no-install {PKG}"))
-            .map_err(|e| anyhow!("spawning claude adapter: {e}"));
-    }
-    AcpAgent::from_str(&format!("npx -y {PKG}"))
-        .map_err(|e| anyhow!("spawning claude adapter: {e}"))
+    AcpAgent::from_str(&format!("npx -y {pkg}")).map_err(|e| anyhow!("spawning {bin}: {e}"))
 }
 
 fn which_bin(name: &str) -> Option<PathBuf> {
-    let Ok(output) = StdCommand::new("which").arg(name).output() else {
+    let Ok(output) = StdCommand::new("which")
+        .arg(name)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+    else {
         return None;
     };
     if !output.status.success() {
@@ -477,14 +487,46 @@ fn which_bin(name: &str) -> Option<PathBuf> {
     }
 }
 
+#[cfg(test)]
+const NPX_CACHE_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Used by tests to prove the probe times out instead of hanging. Launch no
+/// longer calls this (see [`npx_acp_adapter`]).
+#[cfg(test)]
 fn npx_package_cached(pkg: &str) -> bool {
-    StdCommand::new("npx")
+    let mut child = match StdCommand::new("npx")
         .args(["--no-install", pkg, "--help"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    wait_child_with_timeout(&mut child, NPX_CACHE_PROBE_TIMEOUT).is_some_and(|s| s.success())
+}
+
+/// Wait up to `timeout` for `child` to exit. Kills it on timeout and returns
+/// `None` so callers treat the probe as a miss.
+#[cfg(test)]
+fn wait_child_with_timeout(
+    child: &mut std::process::Child,
+    timeout: Duration,
+) -> Option<std::process::ExitStatus> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => return None,
+        }
+    }
 }
 
 fn format_duration(d: Duration) -> String {
@@ -1209,6 +1251,37 @@ mod tests {
     }
 
     #[test]
+    fn agent_command_accepts_codex() {
+        assert!(agent_command("codex").is_ok());
+    }
+
+    #[test]
+    fn agent_command_rejects_gemini() {
+        let err = agent_command("gemini").unwrap_err().to_string();
+        assert!(err.contains("gemini"), "{err}");
+        assert!(err.contains("codex"), "{err}");
+    }
+
+    #[test]
+    fn wait_child_with_timeout_kills_slow_process() {
+        let mut child = StdCommand::new("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep");
+        assert!(wait_child_with_timeout(&mut child, Duration::from_millis(250)).is_none());
+    }
+
+    #[test]
+    fn npx_package_cached_missing_package_is_false() {
+        assert!(!npx_package_cached(
+            "@koi/this-package-does-not-exist-9f3a2c"
+        ));
+    }
+
+    #[test]
     fn maps_agent_text() {
         let (_a, evs) = drain(upd(
             r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"READY"}}"#,
@@ -1509,6 +1582,13 @@ mod tests {
     #[ignore = "live: spawns a real agent (auth + network + spend)"]
     async fn live_claude_smoke() {
         let s = live_smoke("claude", None).await;
+        assert!(!s.is_error);
+    }
+
+    #[tokio::test]
+    #[ignore = "live: spawns a real agent (auth + network + spend)"]
+    async fn live_codex_smoke() {
+        let s = live_smoke("codex", None).await;
         assert!(!s.is_error);
     }
 
