@@ -8,18 +8,39 @@ interface Props {
   title?: string;
   description?: string;
   ogImage?: string;
+  ogType?: "website" | "article";
+  publishedTime?: string;
+  articleAuthor?: string;
   robots?: string;
   surface: Surface;
   /** Extra class on the stage scroll container */
   stageClass?: string;
 }
 
-const { title, description, ogImage, robots, surface, stageClass } = Astro.props;
+const {
+  title,
+  description,
+  ogImage,
+  ogType,
+  publishedTime,
+  articleAuthor,
+  robots,
+  surface,
+  stageClass,
+} = Astro.props;
 
 const surfaceIndex = SURFACE_ORDER.indexOf(surface);
 ---
 
-<Base title={title} description={description} ogImage={ogImage} robots={robots}>
+<Base
+  title={title}
+  description={description}
+  ogImage={ogImage}
+  ogType={ogType}
+  publishedTime={publishedTime}
+  articleAuthor={articleAuthor}
+  robots={robots}
+>
   <div
     class="site-shell isolate grid min-h-dvh grid-cols-[72px_minmax(0,1fr)] gap-[var(--rail-gap)] p-[var(--rail-gap)] max-docs:grid-cols-1 max-docs:gap-0 max-docs:pb-[calc(var(--dock-h)+var(--rail-gap)+8px)]"
     data-surface={surface}

@@ -64,14 +64,20 @@ supply SaaS furniture: no trust bars, feature cards, social proof, FAQ, urgency,
   user needs project-home artifacts: one atomic sensor at a time, or a matched `sandbox.yml` and
   `Dockerfile.sandbox` pair. It optimizes for finding, copying, and smoke-running a known recipe;
   sensor and sandbox concepts remain documented in the reading room.
+- **`/blog` (field notes).** Editorial working patterns that sit beside the reading room rather than
+  extending the product narrative. Posts may introduce useful metaphors, but they must preserve the
+  method and driver contracts, link back to canonical documentation, and distinguish editorial
+  vocabulary from runtime terms.
 
 Names (junji, yokai) appear when the plan does, not in the `/` hero. ACP may appear as one clause in
 composition; tori is not a first-fold name. Do not name smaller-context models as a benefit.
 
 This surface is the **koi product home** (`/`), the **junji method landing** (`/junji`), the short
-yokai brand page at `/yokai`, and the `/docs` reading room. All live in `site/` under one icon-rail
-shell and the four pastel hours (yoru / yoi / asa / hiru). Technical explainers are authored as MDX
-under [`site/src/content/docs/`](site/src/content/docs/), the sole source for user-facing docs prose.
+yokai brand page at `/yokai`, the `/docs` reading room, and `/blog` field notes. All live in `site/`
+under one icon-rail shell and the four pastel hours (yoru / yoi / asa / hiru). Technical explainers
+are authored as MDX under [`site/src/content/docs/`](site/src/content/docs/), the sole source for
+user-facing docs prose. Editorial posts live under
+[`site/src/content/blog/`](site/src/content/blog/).
 Success is a skeptical evaluator leaving convinced koi is rigorous enough to bet a real project on,
 and reaching for `npx skills add getkoi/koi` or `./install.sh`. Not sign-ups, not a mailing list:
 earned technical trust, and the install.

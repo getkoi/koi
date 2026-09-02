@@ -1,0 +1,44 @@
+---
+import Footer from "../components/Footer.astro";
+import Shell from "./Shell.astro";
+import "../styles/blog.css";
+
+interface Props {
+  title: string;
+  description: string;
+  ogImage?: string;
+  ogType?: "website" | "article";
+  publishedTime?: string;
+  articleAuthor?: string;
+}
+
+const {
+  title,
+  description,
+  ogImage,
+  ogType,
+  publishedTime,
+  articleAuthor,
+} = Astro.props;
+---
+
+<Shell
+  surface="docs"
+  title={title}
+  description={description}
+  ogImage={ogImage}
+  ogType={ogType}
+  publishedTime={publishedTime}
+  articleAuthor={articleAuthor}
+  stageClass="blog-page"
+>
+  <div class="blog-atmosphere" aria-hidden="true">
+    <span></span>
+    <span></span>
+    <span></span>
+  </div>
+  <div class="blog-shell">
+    <slot />
+  </div>
+  <Footer />
+</Shell>

@@ -1,0 +1,75 @@
+---
+export const prerender = true;
+
+import { getCollection } from "astro:content";
+import Blog from "../../layouts/Blog.astro";
+import {
+  blogHref,
+  formatBlogDate,
+  getBlogAuthor,
+} from "../../data/blog";
+
+const posts = (await getCollection("blog", ({ data }) => !data.draft))
+  .sort((a, b) => b.data.publishedAt.getTime() - a.data.publishedAt.getTime());
+---
+
+<Blog
+  title="Field notes | koi"
+  description="Working patterns for planning, driving, and caring for long engineering efforts with koi."
+>
+  <header class="blog-index__hero">
+    <p class="blog-kicker">blog / field notes</p>
+    <h1>Field notes</h1>
+    <p>
+      Practical ways to run long engineering work with junji, yokai, and the
+      project state they share on disk.
+    </p>
+  </header>
+
+  <section class="blog-index__posts" aria-labelledby="field-notes-heading">
+    <h2 class="sr-only" id="field-notes-heading">Published field notes</h2>
+    {
+      posts.map((post, index) => {
+        const author = getBlogAuthor(post.data.author);
+        return (
+          <article class="blog-card" data-featured={index === 0 ? "true" : undefined}>
+            <a
+              class="blog-card__art"
+              href={blogHref(post.id)}
+              aria-label={`Read ${post.data.title}`}
+            >
+              <img
+                src={post.data.coverImage}
+                alt=""
+                width="768"
+                height="512"
+                loading={index === 0 ? "eager" : "lazy"}
+                decoding="async"
+              />
+              <span class="blog-card__wash" />
+            </a>
+            <div class="blog-card__body">
+              <div class="blog-card__meta">
+                <time datetime={post.data.publishedAt.toISOString()}>
+                  {formatBlogDate(post.data.publishedAt)}
+                </time>
+                <span aria-hidden="true">·</span>
+                <span>@{author.handle}</span>
+              </div>
+              <h2>
+                <a href={blogHref(post.id)}>{post.data.title}</a>
+              </h2>
+              <p>{post.data.description}</p>
+              <ul class="blog-card__tags" aria-label="Topics">
+                {post.data.tags.map((tag) => <li>{tag}</li>)}
+              </ul>
+              <a class="blog-card__read" href={blogHref(post.id)}>
+                Read the field note <span aria-hidden="true">→</span>
+              </a>
+            </div>
+          </article>
+        );
+      })
+    }
+  </section>
+</Blog>

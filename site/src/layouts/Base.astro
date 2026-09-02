@@ -8,6 +8,9 @@ interface Props {
   description?: string;
   /** Open Graph image path (defaults to the koi social card). */
   ogImage?: string;
+  ogType?: "website" | "article";
+  publishedTime?: string;
+  articleAuthor?: string;
   robots?: string;
 }
 
@@ -15,6 +18,9 @@ const {
   title = "koi — drive long projects across disposable context windows",
   description = "koi is a small set of tools that plug into the project and harness you already use. The filesystem is durable memory; the context window is a disposable cache.",
   ogImage = "/yoru-koi.png",
+  ogType = "website",
+  publishedTime,
+  articleAuthor,
   robots,
 } = Astro.props;
 
@@ -72,12 +78,16 @@ const faviconSvg =
     <title>{title}</title>
     <link rel="canonical" href={canonicalUrl} />
 
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalUrl} />
     <meta property="og:image" content={absoluteOgImage} />
+    {publishedTime && <meta property="article:published_time" content={publishedTime} />}
+    {articleAuthor && <meta property="article:author" content={articleAuthor} />}
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={absoluteOgImage} />
 
     <link rel="icon" href={faviconSvg} />

@@ -1,12 +1,17 @@
 import type { APIRoute } from "astro";
 import { getCollection } from "astro:content";
 import { DOC_SECTIONS, docHref, docsBySection } from "../docs/registry";
+import { blogHref } from "../data/blog";
 import { GH_REPO, SITE_ORIGIN } from "../lib/site";
 
 export const prerender = true;
 
 export const GET: APIRoute = async () => {
   const all = await getCollection("docs");
+  const posts = (await getCollection("blog", ({ data }) => !data.draft))
+    .sort((a, b) =>
+      b.data.publishedAt.getTime() - a.data.publishedAt.getTime()
+    );
 
   const linkLine = (title: string, path: string, note: string) =>
     `- [${title}](${SITE_ORIGIN}${path}): ${note}`;
@@ -41,6 +46,17 @@ export const GET: APIRoute = async () => {
       "Copy-paste sensor scripts and sandbox image pairs.",
     ),
     "",
+    "## Field notes",
+    "",
+    linkLine(
+      "Field notes index",
+      "/blog",
+      "Practical working patterns for long engineering efforts with koi.",
+    ),
+    ...posts.map((post) =>
+      linkLine(post.data.title, blogHref(post.id), post.data.description)
+    ),
+    "",
     ...DOC_SECTIONS.flatMap((section) => {
       const entries = docsBySection(all, section.id);
       if (!entries.length) return [];
@@ -48,7 +64,7 @@ export const GET: APIRoute = async () => {
         `## ${section.label}`,
         "",
         ...entries.map((entry) =>
-          linkLine(entry.data.title, docHref(entry.id), entry.data.description),
+          linkLine(entry.data.title, docHref(entry.id), entry.data.description)
         ),
         "",
       ];
