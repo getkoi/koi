@@ -1,4 +1,4 @@
-# Dummy file
+# Komori probe
 
 This file exists so komori can be exercised against a real pull request.
 
