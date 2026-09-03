@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh — build and install the `koi` and `yokai` CLIs globally.
+# install.sh — build and install the `koi`, `yokai`, and `shinju`/`sj` CLIs globally.
 #
 # Uses `cargo install`, which compiles a release build and drops the binaries in
 # cargo's bin dir (~/.cargo/bin, normally already on your PATH). Re-run any time
@@ -25,6 +25,8 @@ echo "▸ installing koi from ${here} (release build) …"
 cargo install --path "$here/crates/koi" --force
 echo "▸ installing yokai from ${here} (release build) …"
 cargo install --path "$here/crates/yokai" --force
+echo "▸ installing shinju from ${here} (release build) …"
+cargo install --path "$here/crates/shinju" --force
 
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
 
@@ -49,9 +51,13 @@ fi
 missing=()
 command -v koi >/dev/null 2>&1 || missing+=(koi)
 command -v yokai >/dev/null 2>&1 || missing+=(yokai)
+command -v shinju >/dev/null 2>&1 || missing+=(shinju)
+command -v sj >/dev/null 2>&1 || missing+=(sj)
 if [ ${#missing[@]} -eq 0 ]; then
   echo "✓ installed: $(command -v koi)"
   echo "✓ installed: $(command -v yokai)"
+  echo "✓ installed: $(command -v shinju)"
+  echo "✓ installed: $(command -v sj)"
 else
   cat >&2 <<EOF
 ⚠ binaries were installed to ${bindir}, but that directory isn't on your PATH
@@ -64,7 +70,8 @@ fi
 # 4. Runtime dependencies — not needed to build, but needed to run a real phase.
 # The Claude ACP adapter runs on Node (fetched via npx on first use); Cursor needs none.
 command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude ACP adapter (Cursor needs none)"
-command -v git >/dev/null 2>&1 || echo "⚠ git not found — needed at runtime for yokai"
+command -v git >/dev/null 2>&1 || echo "⚠ git not found — needed at runtime for yokai and shinju"
+command -v gh >/dev/null 2>&1 || echo "⚠ gh not found — needed for \`sj add owner/repo\` (GitHub CLI)"
 
 cat <<EOF
 
@@ -74,6 +81,8 @@ Next — from your repo root (where .koi/ lives):
   /junji begin           # scaffold working files under .koi/run/ (in Claude Code)
   koi doctor --probe   # verify tools + login
   yokai                  # drive the project (gated phases allowed)
+  sj                     # browse Git caches and worktrees (home: ~/shinju)
+  eval "\$(sj hook)"     # add to ~/.zshrc so \`sj switch\` cds
 EOF
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -83,5 +92,7 @@ EOF
 #   cargo build --release
 #   sudo install -m 0755 target/release/koi /usr/local/bin/koi
 #   sudo install -m 0755 target/release/yokai /usr/local/bin/yokai
+#   sudo install -m 0755 target/release/shinju /usr/local/bin/shinju
+#   sudo install -m 0755 target/release/sj /usr/local/bin/sj
 #
-# Remove later:  cargo uninstall koi && cargo uninstall yokai
+# Remove later:  cargo uninstall koi && cargo uninstall yokai && cargo uninstall shinju

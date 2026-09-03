@@ -20,6 +20,7 @@ disk**: a passing **gate** plus a real commit, never trusted from the agent's se
 | **koi** (CLI) | Setup — `koi setup` scaffolds the durable project home (`.koi/`: sensors, sandbox); `koi init` writes run prefs under `.koi/run/`; `koi doctor` preflights |
 | **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent (Plan → Build → Seal, optional recovery); verifies the on-disk **contract** after each |
 | **tori** | Shared ACP connector port used by yokai |
+| **shinju** | Cache and worktree manager (`shinju` / `sj`) — `~/shinju` home of bare Git caches and linked worktrees |
 
 Human docs live in the [reading room](https://koi.deno.dev/docs/start-here) (MDX under
 `site/src/content/docs/`). Driver mechanics, sandbox, and config detail are there, not
@@ -102,8 +103,9 @@ Sensor recipes and wiring: [docs/sensors](https://koi.deno.dev/docs/sensors) ·
 - `crates/koi/`: setup CLI (`init`, `doctor`)
 - `crates/yokai/`: driver binary (Build loop + recovery), glossary, ADRs
 - `crates/tori/`: ACP connector port
+- `crates/shinju/`: cache and worktree manager (`shinju` / `sj`)
 - `site/`: marketing site + docs MDX (product brand **koi**)
-- `docs/adr/`: system-wide ADRs (`.koi/` convention)
+- `docs/adr/`: system-wide ADRs (`.koi/` convention; shinju home is not `.koi/`)
 
 Terminology entry point: [`CONTEXT-MAP.md`](./CONTEXT-MAP.md).
 
@@ -116,6 +118,6 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
-`./install.sh` release-builds `koi` and `yokai` into `~/.cargo/bin`.
+`./install.sh` release-builds `koi`, `yokai`, and `shinju`/`sj` into `~/.cargo/bin`.
 
 Site (Astro, Deno Deploy): `cd site && deno task dev` / `deno task build`.

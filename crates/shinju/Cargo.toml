@@ -1,0 +1,22 @@
+[package]
+name = "shinju"
+version = "0.1.0"
+edition = "2021"
+description = "Cache and worktree manager: ~/shinju home of bare Git caches and linked worktrees."
+license = "MIT"
+default-run = "shinju"
+
+[lib]
+name = "shinju"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ratatui = "0.30"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+anyhow = "1"
+tempfile = "3"

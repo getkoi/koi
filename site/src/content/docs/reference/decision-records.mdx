@@ -1,7 +1,7 @@
 ---
 title: Decision records
 navLabel: ADRs
-description: "Architecture decision records indexed by context — framework, method, and driver."
+description: "Architecture decision records indexed by context — framework, method, driver, and shinju."
 section: reference
 kind: reference
 order: 50
@@ -13,13 +13,14 @@ Layout follows [CONTEXT-MAP.md § Decision records](https://github.com/getkoi/ko
 
 ## System-wide (framework)
 
-Shared skill + driver on-disk convention under `.koi/`.
+Shared skill + driver on-disk convention under `.koi/`, and the shinju home beside it.
 
 | ADR | Title |
 |-----|-------|
 | [0004](https://github.com/getkoi/koi/blob/main/docs/adr/0004-project-home-and-run-working-folder.md) | Project home vs run working folder under `.koi/` |
 | [0005](https://github.com/getkoi/koi/blob/main/docs/adr/0005-atomic-sensors-folder.md) | Atomic sensors folder is the verification bar |
 | [0006](https://github.com/getkoi/koi/blob/main/docs/adr/0006-method-and-backlog-filenames.md) | METHOD.md and BACKLOG.md (was HOW-WE-WORK.md / WORKLOG.md) |
+| [0007](https://github.com/getkoi/koi/blob/main/docs/adr/0007-shinju-home-is-not-project-home.md) | Shinju home is not a junji project home |
 
 Directory: [`docs/adr/`](https://github.com/getkoi/koi/tree/main/docs/adr).
 
@@ -87,6 +88,17 @@ Supervisor, TUI, sandbox, setup split, Build loop, recovery.
 | [0048](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0048-swarm-every-iteration.md) | Swarm fan-out is per Build iteration, not first-pass only |
 
 Directory: [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main/crates/yokai/docs/adr).
+
+## Shinju
+
+Cache and worktree home.
+
+| ADR | Title |
+|-----|-------|
+| [0001](https://github.com/getkoi/koi/blob/main/crates/shinju/docs/adr/0001-bare-cache-home.md) | Bare cache home under ~/shinju |
+| [0002](https://github.com/getkoi/koi/blob/main/crates/shinju/docs/adr/0002-gh-for-owner-repo-clone.md) | gh clones owner/repo caches |
+
+Directory: [`crates/shinju/docs/adr/`](https://github.com/getkoi/koi/tree/main/crates/shinju/docs/adr).
 
 ## Numbering note
 

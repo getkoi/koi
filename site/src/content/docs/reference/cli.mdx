@@ -1,13 +1,13 @@
 ---
 title: CLI reference
 navLabel: CLI
-description: "koi and yokai commands, flags, and environment variables."
+description: "koi, yokai, and shinju commands, flags, and environment variables."
 section: reference
 kind: reference
 order: 30
 ---
 
-Derived from the Rust CLIs in `crates/koi` and `crates/yokai`.
+Derived from the Rust CLIs in `crates/koi`, `crates/yokai`, and `crates/shinju`.
 Practical walkthrough: [Quickstart](/docs/start-here/quickstart). On-disk settings: [configuration](/docs/reference/configuration).
 
 Shared defaults unless overridden:
@@ -117,10 +117,56 @@ When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor 
 | `x` | Abort in-flight phase |
 | `q` / `Esc` | Open quit confirmation; `y` confirms and kills the in-flight agent, `n` cancels. In Deliverable patch focus, `Esc` returns to the tree |
 
+## `shinju` / `sj`
+
+Cache and worktree manager. Home is `~/shinju` (`repos/<owner>/<repo>.git` bare caches, `trees/<owner>/<repo>/<task>/` worktrees). Override with `SHINJU_HOME`. Same binary under both names. `<repo>` is GitHub-style `owner/repo` (like `gh`), or a unique basename.
+
+```bash
+sj
+sj list [--json] [--fetch]
+sj add <url-or-path-or-owner/repo> [--name <name>]
+sj new <owner/repo> <task>
+sj koi <repo> <task>
+sj clean [--dry-run] [--yes]
+sj delete <owner/repo> <task> [--yes] [--force]
+sj switch [--json]
+sj hook
+```
+
+| Command | Behavior |
+|---------|----------|
+| `sj` (TTY) | Two-pane browse TUI (caches · worktrees · size · status). Local-first; `[f]` fetches. Enter prints the highlighted worktree path (hook cds) |
+| `sj` (no TTY) | Same JSON as `list --json` |
+| `sj add` | `owner/repo` runs `gh repo clone … -- --bare`. Local paths and URLs use `git clone --bare`. Name defaults to `owner/repo` from the URL (basename for a local path) |
+| `sj new` | Fetch that cache, then `git worktree add` at `trees/<repo>/<task>/`. Repo is `owner/repo` (or a unique basename). Task is directory and branch |
+| `sj koi` | Run `koi setup --yes` / `koi init --yes` in the worktree when `.koi/` / `.koi/run/` are missing |
+| `sj clean` | Fetch; delete worktrees that are clean, pushed, merged into the default branch, and ≥14 days old. Confirms unless `--yes` |
+| `sj delete` | Remove one worktree and its local branch. Confirms unless `--yes`. Dirty trees need `--force`. Does not touch remotes or the cache |
+| `sj switch` | Picker on `/dev/tty`; prints the worktree path on stdout. `--json` lists newest-mtime first. With `eval "$(sj hook)"`, cds in the current shell |
+| `sj hook` | Prints bash/zsh functions for `sj` and `shinju` so bare `sj` (Enter) and `switch` cds. Add `eval "$(sj hook)"` to `.zshrc`. Piped `sj` is not wrapped |
+
+`eval "$(sj hook)"` in `.zshrc` makes bare `sj` (Enter on a worktree) and `sj switch` cd in the current shell. The UI still draws on `/dev/tty`; only the path goes to stdout. Cancel (`q`) prints nothing and stays put. Piped `sj` still dumps JSON.
+
+### Browse TUI keys
+
+| Key | Action |
+|-----|--------|
+| `↑` `↓` / `j` `k` | Move in the active pane (opens on worktrees) |
+| `←` `→` | Focus caches / worktrees |
+| `Tab` | Swap cache / worktree pane |
+| `Enter` | Switch to the highlighted worktree (path on stdout; hook cds) |
+| `f` | Fetch remotes and refresh |
+| `q` / `Esc` | Quit (no path) |
+
+Mouse: click a cache or worktree to select it. Click does not switch (that is Enter, or `sj switch`).
+
 ## Environment variables
 
 | Variable | Used by | Purpose |
 |----------|---------|---------|
+| `SHINJU_HOME` | `shinju` / `sj` | Override the home directory (default `$HOME/shinju`) |
+| `SHINJU_GH` | `sj add owner/repo` | Override the `gh` binary (default `gh`) |
+| `SHINJU_KOI` | `sj koi` | Override the `koi` binary (default `koi`) |
 | `YOKAI_THEME` | `yokai --theme` | Cockpit theme: `terminal` (default), `yoru`, `yoi`, `asa`, `hiru` |
 | `YOKAI_SANDBOX_INNER` | yokai sandbox | Set to `1` or `true` on in-VM supervisor — prevents re-launch |
 | `KOI_DATA_DIR` | yokai sandbox launcher | Override `~/.local/share/koi` (Linux harness ELFs) |
@@ -159,6 +205,8 @@ cargo run -p koi -- setup --yes
 cargo run -p koi -- init --yes
 cargo run -p koi -- doctor --probe
 cargo run -p yokai --
+cargo run -p shinju -- list --json
+cargo run -p shinju --bin sj -- list --json
 ```
 
 ## Agents supported today
