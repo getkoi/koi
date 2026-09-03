@@ -4,6 +4,7 @@ use crate::git::{git, git_dir, git_dir_ok};
 use crate::home::Home;
 use crate::name::{inferred_name, normalize_cache_name, uses_gh_clone};
 use anyhow::{bail, Context, Result};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -49,30 +50,28 @@ pub fn resolve_name(home: &Home, spec: &str) -> Result<String> {
     if names.iter().any(|n| n == &spec) {
         return Ok(spec);
     }
-    let repo_part = spec
-        .rsplit('/')
-        .next()
-        .map(str::to_string)
-        .unwrap_or_else(|| spec.clone());
     // Old layout stored GitHub clones as the basename (`repos/koi.git`).
-    if spec.contains('/') && names.iter().any(|n| n == &repo_part) {
-        return Ok(repo_part);
+    if spec.contains('/') {
+        if let Some(repo_part) = spec.rsplit('/').next() {
+            if names.iter().any(|n| n == repo_part) {
+                return Ok(repo_part.to_string());
+            }
+        }
     }
     if !spec.contains('/') {
-        let matches: Vec<&String> = names
+        let mut matches = names
             .iter()
-            .filter(|n| n.rsplit('/').next() == Some(spec.as_str()))
-            .collect();
-        match matches.as_slice() {
-            [one] => return Ok((*one).clone()),
-            [] => {}
-            many => {
-                let listed = many
-                    .iter()
-                    .map(|s| s.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                bail!("ambiguous cache '{spec}': {listed}. Use owner/repo.");
+            .filter(|n| n.rsplit('/').next() == Some(spec.as_str()));
+        match (matches.next(), matches.next()) {
+            (Some(one), None) => return Ok(one.clone()),
+            (None, _) => {}
+            (Some(first), Some(second)) => {
+                let mut listed = vec![first.as_str(), second.as_str()];
+                listed.extend(matches.map(String::as_str));
+                bail!(
+                    "ambiguous cache '{spec}': {}. Use owner/repo.",
+                    listed.join(", ")
+                );
             }
         }
     }
@@ -99,7 +98,12 @@ pub fn add(home: &Home, source: &str, name: Option<&str>) -> Result<PathBuf> {
         crate::gh::clone_bare(&nwo, &dest)?;
     } else {
         git(
-            ["clone", "--bare", source.trim(), &dest.to_string_lossy()],
+            [
+                OsString::from("clone"),
+                OsString::from("--bare"),
+                OsString::from(source.trim()),
+                dest.as_os_str().to_owned(),
+            ],
             None,
         )
         .with_context(|| format!("cloning {source} into {}", dest.display()))?;
@@ -124,6 +128,7 @@ pub fn configure_fetch(cache: &Path) -> Result<()> {
 
 pub fn fetch(cache: &Path) -> Result<()> {
     git_dir(cache, ["fetch", "--prune", "origin"]).context("git fetch origin")?;
+    // origin/HEAD is missing on some fresh bare clones; default_branch falls back to main/master.
     let _ = git_dir(cache, ["remote", "set-head", "origin", "--auto"]);
     Ok(())
 }

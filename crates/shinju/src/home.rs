@@ -82,6 +82,11 @@ mod tests {
             home.cache_dir("getkoi/koi"),
             Path::new("/tmp/sj/repos/getkoi/koi.git")
         );
+    }
+
+    #[test]
+    fn worktree_dir_should_nest_owner_repo_and_task() {
+        let home = Home::new(PathBuf::from("/tmp/sj"));
         assert_eq!(
             home.worktree_dir("getkoi/koi", "prd"),
             Path::new("/tmp/sj/trees/getkoi/koi/prd")

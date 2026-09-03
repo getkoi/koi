@@ -1,7 +1,7 @@
 //! Sync `git` subprocess helpers.
 
 use anyhow::{bail, Context, Result};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -40,16 +40,22 @@ where
     cmd.output().context("running git")
 }
 
+fn with_git_dir<I, S>(git_dir: &Path, args: I) -> Vec<OsString>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut argv = vec![OsString::from("--git-dir"), git_dir.as_os_str().to_owned()];
+    argv.extend(args.into_iter().map(|a| a.as_ref().to_owned()));
+    argv
+}
+
 pub fn git_dir<I, S>(git_dir: &Path, args: I) -> Result<String>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut argv = vec!["--git-dir".to_string(), git_dir.display().to_string()];
-    for a in args {
-        argv.push(a.as_ref().to_string_lossy().into_owned());
-    }
-    git(&argv, None)
+    git(with_git_dir(git_dir, args), None)
 }
 
 pub fn git_dir_ok<I, S>(git_dir: &Path, args: I) -> bool
@@ -57,11 +63,7 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut argv = vec!["--git-dir".to_string(), git_dir.display().to_string()];
-    for a in args {
-        argv.push(a.as_ref().to_string_lossy().into_owned());
-    }
-    git_ok(&argv, None)
+    git_ok(with_git_dir(git_dir, args), None)
 }
 
 pub fn stdout_trim(out: &Output) -> String {

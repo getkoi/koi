@@ -1,7 +1,7 @@
 //! Worktree status chips: dirty / unpushed / merged / open.
 
 use crate::cache;
-use crate::git::{git, git_dir, git_ok};
+use crate::git::{git, git_dir, git_dir_ok};
 use anyhow::Result;
 use serde::Serialize;
 use std::path::Path;
@@ -41,6 +41,7 @@ pub fn chip(cache: &Path, worktree: &Path, head: &str) -> Result<StatusChip> {
 }
 
 pub fn is_dirty(worktree: &Path) -> bool {
+    // Failed `git status` is treated as dirty so clean/delete never assume a tree is clean.
     git(["status", "--porcelain"], Some(worktree))
         .map(|s| !s.is_empty())
         .unwrap_or(true)
@@ -74,21 +75,11 @@ pub fn is_pushed(cache: &Path, head: &str) -> Result<bool> {
             "refs/heads",
         ],
     )?;
-    Ok(!heads.is_empty() && is_merged(cache, head).unwrap_or(false))
+    Ok(!heads.is_empty() && is_merged(cache, head)?)
 }
 
 fn git_dir_is_ancestor(cache: &Path, maybe_ancestor: &str, tip: &str) -> bool {
-    git_ok(
-        [
-            "--git-dir",
-            &cache.display().to_string(),
-            "merge-base",
-            "--is-ancestor",
-            maybe_ancestor,
-            tip,
-        ],
-        None,
-    )
+    git_dir_ok(cache, ["merge-base", "--is-ancestor", maybe_ancestor, tip])
 }
 
 pub fn commit_time_secs(worktree: &Path) -> Result<u64> {

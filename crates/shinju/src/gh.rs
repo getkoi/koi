@@ -9,16 +9,16 @@ pub fn bin() -> String {
 }
 
 /// `gh repo clone <nwo> <dest> -- --bare`
-pub fn clone_argv<'a>(nwo: &'a str, dest: &'a str) -> Vec<&'a str> {
-    vec!["repo", "clone", nwo, dest, "--", "--bare"]
+pub fn clone_argv<'a>(nwo: &'a str, dest: &'a str) -> [&'a str; 6] {
+    ["repo", "clone", nwo, dest, "--", "--bare"]
 }
 
 pub fn clone_bare(nwo: &str, dest: &Path) -> Result<()> {
     let bin = bin();
-    let dest_s = dest.to_string_lossy();
-    let args = clone_argv(nwo, dest_s.as_ref());
     let out = Command::new(&bin)
-        .args(&args)
+        .args(["repo", "clone", nwo])
+        .arg(dest)
+        .args(["--", "--bare"])
         .stdin(Stdio::null())
         .output()
         .with_context(|| {

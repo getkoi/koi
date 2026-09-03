@@ -4,6 +4,7 @@ use crate::home::Home;
 use crate::status;
 use crate::worktree;
 use anyhow::{bail, Context, Result};
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
 
@@ -34,40 +35,43 @@ pub fn attach(home: &Home, repo: &str, task: &str) -> Result<KoiNeeded> {
             Ok(KoiNeeded::None)
         }
         KoiNeeded::SetupThenInit => {
+            let project_home = wt.join(".koi");
+            let working = project_home.join("run");
             run_koi(
                 &wt,
-                &[
-                    "setup",
-                    "--yes",
-                    "--repo",
-                    &wt.to_string_lossy(),
-                    "--project-home",
-                    &wt.join(".koi").to_string_lossy(),
+                "setup",
+                [
+                    OsStr::new("--yes"),
+                    OsStr::new("--repo"),
+                    wt.as_os_str(),
+                    OsStr::new("--project-home"),
+                    project_home.as_os_str(),
                 ],
             )?;
             run_koi(
                 &wt,
-                &[
-                    "init",
-                    "--yes",
-                    "--repo",
-                    &wt.to_string_lossy(),
-                    "--working-folder",
-                    &wt.join(".koi").join("run").to_string_lossy(),
+                "init",
+                [
+                    OsStr::new("--yes"),
+                    OsStr::new("--repo"),
+                    wt.as_os_str(),
+                    OsStr::new("--working-folder"),
+                    working.as_os_str(),
                 ],
             )?;
             Ok(KoiNeeded::SetupThenInit)
         }
         KoiNeeded::InitOnly => {
+            let working = wt.join(".koi").join("run");
             run_koi(
                 &wt,
-                &[
-                    "init",
-                    "--yes",
-                    "--repo",
-                    &wt.to_string_lossy(),
-                    "--working-folder",
-                    &wt.join(".koi").join("run").to_string_lossy(),
+                "init",
+                [
+                    OsStr::new("--yes"),
+                    OsStr::new("--repo"),
+                    wt.as_os_str(),
+                    OsStr::new("--working-folder"),
+                    working.as_os_str(),
                 ],
             )?;
             Ok(KoiNeeded::InitOnly)
@@ -75,9 +79,14 @@ pub fn attach(home: &Home, repo: &str, task: &str) -> Result<KoiNeeded> {
     }
 }
 
-fn run_koi(worktree: &Path, args: &[&str]) -> Result<()> {
+fn run_koi(
+    worktree: &Path,
+    verb: &str,
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+) -> Result<()> {
     let bin = std::env::var("SHINJU_KOI").unwrap_or_else(|_| "koi".to_string());
     let out = Command::new(&bin)
+        .arg(verb)
         .args(args)
         .current_dir(worktree)
         .output()
@@ -85,7 +94,7 @@ fn run_koi(worktree: &Path, args: &[&str]) -> Result<()> {
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         let stdout = String::from_utf8_lossy(&out.stdout);
-        bail!("{bin} {} failed: {}{}", args[0], err.trim(), stdout.trim());
+        bail!("{bin} {verb} failed: {}{}", err.trim(), stdout.trim());
     }
     Ok(())
 }

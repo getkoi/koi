@@ -29,10 +29,10 @@ pub fn validate_cache_name(s: &str) -> Result<()> {
     if s.contains('\\') || s.contains('\0') {
         bail!("cache name must not contain '\\'");
     }
-    let parts: Vec<&str> = s.split('/').collect();
-    match parts.as_slice() {
-        [one] => validate_slug(one, "cache name"),
-        [owner, repo] => {
+    let mut parts = s.split('/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(one), None, None) => validate_slug(one, "cache name"),
+        (Some(owner), Some(repo), None) => {
             validate_slug(owner, "owner")?;
             validate_slug(repo, "repo")?;
             Ok(())
@@ -97,16 +97,21 @@ fn ssh_repo_path(s: &str) -> Option<&str> {
 
 fn owner_repo_from_path(path: &str) -> Result<String> {
     let path = normalize_trim(path);
-    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    match parts.as_slice() {
-        [.., owner, repo] if parts.len() >= 2 => {
+    let mut last = None;
+    let mut second = None;
+    for part in path.split('/').filter(|p| !p.is_empty()) {
+        second = last;
+        last = Some(part);
+    }
+    match (second, last) {
+        (Some(owner), Some(repo)) => {
             validate_slug(owner, "owner")?;
             validate_slug(repo, "repo")?;
             Ok(format!("{owner}/{repo}"))
         }
-        [one] => {
+        (None, Some(one)) => {
             validate_slug(one, "cache name")?;
-            Ok((*one).to_string())
+            Ok(one.to_string())
         }
         _ => bail!("could not infer owner/repo from {path}"),
     }
@@ -151,7 +156,15 @@ mod tests {
     #[test]
     fn uses_gh_clone_should_be_true_for_owner_repo_shorthand() {
         assert!(uses_gh_clone("getkoi/koi"));
+    }
+
+    #[test]
+    fn uses_gh_clone_should_be_false_for_https_url() {
         assert!(!uses_gh_clone("https://github.com/getkoi/koi.git"));
+    }
+
+    #[test]
+    fn uses_gh_clone_should_be_false_for_ssh_url() {
         assert!(!uses_gh_clone("git@github.com:getkoi/koi.git"));
     }
 
@@ -162,7 +175,7 @@ mod tests {
 
     #[test]
     fn validate_cache_name_should_allow_owner_repo() {
-        validate_cache_name("getkoi/koi").unwrap();
+        assert!(validate_cache_name("getkoi/koi").is_ok());
     }
 
     #[test]

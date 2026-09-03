@@ -3,12 +3,13 @@
 use crate::home::Home;
 use crate::list::{self, CacheInfo, Inventory, WorktreeInfo};
 use crate::size::format_bytes;
+use crate::tty::{self, ACCENT, BONE, MUTED};
 use anyhow::{anyhow, bail, Result};
 use ratatui::crossterm::event::{
     self, Event, KeyCode, KeyEventKind, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 use ratatui::{Frame, Terminal};
@@ -16,10 +17,6 @@ use std::fs::OpenOptions;
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::time::Duration;
-
-const ACCENT: Color = Color::Rgb(0xcb, 0xa6, 0xf7);
-const BONE: Color = Color::Rgb(0xc0, 0xca, 0xf5);
-const MUTED: Color = Color::Rgb(0x56, 0x5f, 0x89);
 
 enum Pane {
     Caches,
@@ -128,7 +125,7 @@ impl State {
         };
         if contains(self.left) {
             self.pane = Pane::Caches;
-            if let Some(i) = row_index(self.left, row, self.inv.caches.len()) {
+            if let Some(i) = tty::row_index(self.left, row, self.inv.caches.len()) {
                 self.caches.select(Some(i));
                 self.clamp_tree_sel();
             }
@@ -138,23 +135,10 @@ impl State {
                 .selected_cache()
                 .map(|c| c.worktrees.len())
                 .unwrap_or(0);
-            if let Some(i) = row_index(self.right, row, n) {
+            if let Some(i) = tty::row_index(self.right, row, n) {
                 self.trees.select(Some(i));
             }
         }
-    }
-}
-
-fn row_index(area: Rect, row: u16, len: usize) -> Option<usize> {
-    if len == 0 || row <= area.y {
-        return None;
-    }
-    let inner_y = row.saturating_sub(area.y.saturating_add(1));
-    let i = inner_y as usize;
-    if i < len {
-        Some(i)
-    } else {
-        None
     }
 }
 
@@ -293,12 +277,7 @@ fn draw(f: &mut Frame, state: &mut State) {
     };
     let caches = List::new(cache_items)
         .block(left_block)
-        .highlight_style(
-            Style::default()
-                .fg(BONE)
-                .bg(Color::Rgb(0x41, 0x48, 0x68))
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(tty::list_highlight())
         .highlight_symbol("› ");
     f.render_stateful_widget(caches, body[0], &mut state.caches);
 
@@ -328,12 +307,7 @@ fn draw(f: &mut Frame, state: &mut State) {
     };
     let trees = List::new(tree_items)
         .block(right_block)
-        .highlight_style(
-            Style::default()
-                .fg(BONE)
-                .bg(Color::Rgb(0x41, 0x48, 0x68))
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(tty::list_highlight())
         .highlight_symbol("› ");
     f.render_stateful_widget(trees, body[1], &mut state.trees);
 

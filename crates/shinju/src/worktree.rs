@@ -5,6 +5,7 @@ use crate::git::{git, git_dir, git_dir_ok, git_ok};
 use crate::home::Home;
 use crate::name::validate_slug;
 use anyhow::{bail, Context, Result};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,7 +28,6 @@ pub fn create(home: &Home, repo: &str, task: &str) -> Result<PathBuf> {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
     let start = start_point(&cache_path, task)?;
-    let dest_s = dest.to_string_lossy().into_owned();
     if git_dir_ok(
         &cache_path,
         [
@@ -37,12 +37,27 @@ pub fn create(home: &Home, repo: &str, task: &str) -> Result<PathBuf> {
             &format!("refs/heads/{task}"),
         ],
     ) {
-        git_dir(&cache_path, ["worktree", "add", &dest_s, task])
-            .with_context(|| format!("git worktree add {dest_s}"))?;
+        git_dir(
+            &cache_path,
+            [
+                OsString::from("worktree"),
+                OsString::from("add"),
+                dest.as_os_str().to_owned(),
+                OsString::from(task),
+            ],
+        )
+        .with_context(|| format!("git worktree add {}", dest.display()))?;
     } else {
         git_dir(
             &cache_path,
-            ["worktree", "add", "-b", task, &dest_s, &start],
+            [
+                OsString::from("worktree"),
+                OsString::from("add"),
+                OsString::from("-b"),
+                OsString::from(task),
+                dest.as_os_str().to_owned(),
+                OsString::from(start),
+            ],
         )
         .with_context(|| format!("git worktree add -b {task}"))?;
     }
@@ -70,15 +85,12 @@ fn start_point(cache: &Path, task: &str) -> Result<String> {
 }
 
 fn branch_has_worktree(cache: &Path, task: &str) -> Result<bool> {
-    for wt in git_worktrees(cache)? {
-        if wt.branch.as_deref() == Some(task) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(git_worktrees(cache)?
+        .iter()
+        .any(|wt| wt.branch.as_deref() == Some(task)))
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct GitWorktree {
     path: PathBuf,
     branch: Option<String>,
@@ -148,8 +160,7 @@ pub fn list_for_cache(home: &Home, repo: &str) -> Result<Vec<ListedWorktree>> {
             }
             let key = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             let branch = by_path
-                .get(&key)
-                .cloned()
+                .remove(&key)
                 .flatten()
                 .unwrap_or_else(|| task.clone());
             listed.push(ListedWorktree {
@@ -203,16 +214,17 @@ pub struct RemoveOpts {
 pub fn remove(home: &Home, repo: &str, task: &str, opts: RemoveOpts) -> Result<()> {
     let cache_path = home.cache_dir(repo);
     let dest = home.worktree_dir(repo, task);
-    let dest_s = dest.to_string_lossy().into_owned();
-    let mut args = vec!["worktree", "remove"];
+    let mut args = vec![OsString::from("worktree"), OsString::from("remove")];
     if opts.force_worktree {
-        args.push("--force");
+        args.push(OsString::from("--force"));
     }
-    args.push(dest_s.as_str());
+    args.push(dest.as_os_str().to_owned());
     git_dir(&cache_path, args)
         .with_context(|| format!("git worktree remove {}", dest.display()))?;
     let branch_flag = if opts.force_branch { "-D" } else { "-d" };
-    let _ = git_dir(&cache_path, ["branch", branch_flag, task]);
+    if let Err(e) = git_dir(&cache_path, ["branch", branch_flag, task]) {
+        eprintln!("warning: local branch {task} not deleted: {e:#}");
+    }
     Ok(())
 }
 

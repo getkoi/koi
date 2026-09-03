@@ -4,7 +4,7 @@ use crate::cache;
 use crate::home::Home;
 use crate::size::{dir_size, format_bytes};
 use crate::status::{self, StatusChip};
-use crate::worktree::{self, ListedWorktree};
+use crate::worktree;
 use anyhow::Result;
 use serde::Serialize;
 use std::io::Write;
@@ -34,21 +34,6 @@ pub struct WorktreeInfo {
     pub status: StatusChip,
     pub koi: bool,
     pub mtime_secs: u64,
-}
-
-impl From<ListedWorktree> for WorktreeInfo {
-    fn from(wt: ListedWorktree) -> Self {
-        WorktreeInfo {
-            repo: wt.repo,
-            task: wt.task,
-            path: wt.path,
-            branch: wt.branch,
-            size_bytes: 0,
-            status: StatusChip::Open,
-            koi: false,
-            mtime_secs: wt.mtime_secs,
-        }
-    }
 }
 
 pub fn collect(home: &Home, fetch: bool) -> Result<Inventory> {
