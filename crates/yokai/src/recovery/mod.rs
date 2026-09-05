@@ -30,6 +30,8 @@ pub struct RunRequest {
     pub prompt: String,
     pub permission: PermissionMode,
     pub live_session_path: Option<std::path::PathBuf>,
+    pub walk: Option<crate::tiers::WalkCtx>,
+    pub role: crate::config::RoleKind,
 }
 
 /// Run one recovery turn: forward progress and capture agent text for parsing.
@@ -52,24 +54,24 @@ pub async fn run(
             text
         })
     };
-    let summary = connector
-        .run_turn(
-            TurnRequest {
-                repo: req.repo,
-                agent: req.agent,
-                model: req.model,
-                effort: req.effort,
-                session_options: req.session_options,
-                timeout: req.timeout,
-                prompt: req.prompt,
-                permission: req.permission,
-                live_session_path: None,
-                resume_session_id: None,
-            }
-            .bind_live_session(req.live_session_path.as_deref()),
-            ptx,
-        )
-        .await?;
+    let turn = TurnRequest {
+        repo: req.repo,
+        agent: req.agent,
+        model: req.model,
+        effort: req.effort,
+        session_options: req.session_options,
+        timeout: req.timeout,
+        prompt: req.prompt,
+        permission: req.permission,
+        live_session_path: None,
+        resume_session_id: None,
+    }
+    .bind_live_session(req.live_session_path.as_deref());
+    let summary = if let Some(ctx) = req.walk.as_ref() {
+        crate::tiers::run_turn(connector, ctx, req.role, turn, ptx).await?
+    } else {
+        connector.run_turn(turn, ptx).await?
+    };
     let text = collector.await.unwrap_or_default();
     Ok((summary, text))
 }

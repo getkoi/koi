@@ -25,9 +25,11 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
    `DESIGN.md` → follow **`verbs/design.md`** (or instruct `/junji design …`) before locking surface
    decisions. Pure backend / library / non-UI work: skip entirely.
 2. **Reason.** Form a position on the request *before* grilling: what changes, what stays out, a candidate
-   slice list (count, boundaries, `depends_on`, `[gated]`, `[plain]` / `[swarm]`).
+   slice list (count, boundaries, `depends_on`, `[gated]`, `[plain]` / `[swarm]`, `[low]` / `[medium]` /
+   `[high]` / `[ultra]`).
 3. **Grill.** Follow **`verbs/grill.md`**. The frontier includes the slice list (how many phases, each
-   phase's in/out, `depends_on`, `[gated]`, and **strategy** `[plain]` vs `[swarm]`). Do **not** write phase
+   phase's in/out, `depends_on`, `[gated]`, **strategy** `[plain]` vs `[swarm]`, and **tier**
+   `[low]` / `[medium]` / `[high]` / `[ultra]`). Do **not** write phase
    files or BACKLOG headings until the frontier is empty and the user confirms shared understanding.
 4. **Crystallize.** Already happening during the grill. New terms → `CONTEXT.md › Language`. New locks →
    CONTEXT (fact) + `PLAN.md › Key decisions` (rationale). Do not rewrite PLAN's problem/approach unless
@@ -43,20 +45,23 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
    - A split would produce more than one work item. If it would collapse to one, `[plain]`.
    Compacted `[done]` headings on the existing list are **not** a template — they may lack a strategy
    tag. A phase with no choice is not written.
-6. **Write the backlog.** Continue `P{max+1}` (yokai only parses `P<digits>`). For each settled phase:
-   - Append a BACKLOG heading that **includes the strategy tag**:
-     `### [plain] [todo] PN - title` or `### [swarm] [todo] PN - title`
-     (`[gated]` first when gated: `### [gated] [plain] [todo] PN - title`).
+6. **Select tier.** For every phase, pick exactly one of `[low]`, `[medium]`, `[high]`, or `[ultra]`
+   (same rubric as `verbs/refine.md` step 5). Default **medium**. Compacted `[done]` headings are not a
+   template — they may lack a tier tag. Write the tag; do not copy a missing one.
+7. **Write the backlog.** Continue `P{max+1}` (yokai only parses `P<digits>`). For each settled phase:
+   - Append a BACKLOG heading that **includes strategy and tier**:
+     `### [plain] [medium] [todo] PN - title` or `### [swarm] [low] [todo] PN - title`
+     (`[gated]` first when gated: `### [gated] [plain] [high] [todo] PN - title`).
      Then one-line goal, source files, `depends_on` where it isn't obvious.
    - Write `.koi/run/phases/phase-NN-<slug>.md` from `templates/phase-plan.template.md` — full how-to
      contract (**Explicitly out**, numbered Approach). Pad NN to match siblings (usually two digits;
-     yokai match is padding-robust). Never write under repo-root `phases/`. Do not mirror strategy on
-     the phase-plan `Status:` line.
-   After writing, re-read the **new** headings. If any omit both `[plain]` and `[swarm]`, add the tag
-   before commit. Write **no product code**.
-7. **Commit.** Conventional commit of the working-folder artifacts (PLAN / CONTEXT / BACKLOG / new phase
+     yokai match is padding-robust). Never write under repo-root `phases/`. Do not mirror strategy or
+     tier on the phase-plan `Status:` line.
+   After writing, re-read the **new** headings. If any omit both `[plain]` and `[swarm]`, or omit a
+   tier tag, add the missing tag before commit. Write **no product code**.
+8. **Commit.** Conventional commit of the working-folder artifacts (PLAN / CONTEXT / BACKLOG / new phase
    files, DESIGN if touched). Honor Standing overrides (e.g. commit locally, never push). No product tree.
-8. **Advance the pointer & stop.** Set `.koi/run/BACKLOG.md › Next action` to `/junji next`. First line:
+9. **Advance the pointer & stop.** Set `.koi/run/BACKLOG.md › Next action` to `/junji next`. First line:
    `Next action: /junji next`. Win line: `Strategy selected.` Then the numbered new phase list, **each
-   line showing its strategy tag** (chat cap 5; the full list is in BACKLOG):
-   `1. [plain] P12 - …` / `2. [swarm] P13 - …`
+   line showing strategy and tier** (chat cap 5; the full list is in BACKLOG):
+   `1. [plain] [medium] P12 - …` / `2. [swarm] [low] P13 - …`

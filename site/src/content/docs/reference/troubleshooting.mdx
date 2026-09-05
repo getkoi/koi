@@ -20,6 +20,8 @@ First install: [Quickstart](/docs/start-here/quickstart). Overview: [Sandboxing]
 | `doctor` working folder ✗ | no `.koi/run/` or wrong directory | repo root; `koi init` then `/junji begin` |
 | `not a git repo` | cwd not inside git | `git init` + commit |
 | unsupported agent in config | not claude/cursor/opencode/codex | `koi init --agent …` |
+| `config.yml has no tiers: block` | pre-tier config | re-run `koi init` (no legacy synthesize) |
+| `tiers.medium must list at least one candidate` | empty band | add a candidate or re-run `koi init` |
 
 ## Gate and contract
 
@@ -49,7 +51,7 @@ First install: [Quickstart](/docs/start-here/quickstart). Overview: [Sandboxing]
 | status `waiting on agent…`, Cursor gauge idle | Cursor streams no live usage | normal; watch stream/tool lines |
 | `HALT: agent turn … timed out` / stream `agent turn timed out` | turn exceeded `agent_timeout_secs` (default 30m) | raise timeout or fix hung agent; orphaned adapters should be reaped |
 | yokai ~100%+ CPU while waiting | older build kept 30 FPS pulse | upgrade; quiet waits drop to ~5 FPS and clear pulse |
-| `effort … exposes no … selection` | stale Claude `effort:` on Cursor | omit `effort`; set Cursor knobs under `session_options` via `koi init` |
+| `effort … exposes no … selection` | stale Claude `effort:` on a Cursor candidate | omit `effort` on that candidate; set Cursor knobs via `speed` or run-global `session_options` |
 
 ## Sandbox: backend and build
 

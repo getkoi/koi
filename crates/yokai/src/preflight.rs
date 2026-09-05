@@ -123,27 +123,35 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         ));
     }
 
-    // Driver config (optional). Present + parseable ⇒ ok; absent ⇒ a soft note
-    // (defaults apply); unparseable ⇒ fail, since a real run would error on it.
+    // Driver config. Four non-empty bands required (ADR-0049).
     let cfg_path = crate::config::project_config_path(&cfg.working_folder);
     if cfg_path.is_file() {
         match crate::config::load_project(&cfg.working_folder) {
-            Ok(_) => checks.push(Check::ok(
-                "config",
-                format!("{} (agent={})", cfg_path.display(), cfg.agent),
-            )),
+            Ok(proj) => match crate::config::validate_tiers(proj.tiers.as_ref()) {
+                Ok(()) => checks.push(Check::ok(
+                    "config",
+                    format!(
+                        "{} (agents={})",
+                        cfg_path.display(),
+                        cfg.agents_in_use().join(",")
+                    ),
+                )),
+                Err(e) => checks.push(Check::fail(
+                    "config",
+                    format!("{}: {e}", cfg_path.display()),
+                )),
+            },
             Err(e) => checks.push(Check::fail(
                 "config",
                 format!("{} unparseable: {e}", cfg_path.display()),
             )),
         }
     } else {
-        checks.push(Check::warn(
+        checks.push(Check::fail(
             "config",
             format!(
-                "{} not found — `koi init` writes it; built-in defaults apply (agent={})",
-                cfg_path.display(),
-                cfg.agent
+                "{} not found — `koi init` writes tiers; yokai Halts without a tiers: block",
+                cfg_path.display()
             ),
         ));
     }

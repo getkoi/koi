@@ -25,17 +25,18 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 
 | Field | Values | Default when omitted |
 |-------|--------|----------------------|
-| `agent` | `claude` \| `cursor` \| `opencode` \| `codex` | `claude` |
-| `model` | opaque id (e.g. `opus`) | agent default |
-| `effort` | ThoughtLevel alias (e.g. `high`) | agent default; skipped if agent has no ThoughtLevel |
-| `session_options` | map of ACP category/id/name → value | empty |
+| `tiers` | four ordered candidate lists (`low` / `medium` / `high` / `ultra`) | **required** — missing or empty band → Halt; re-run `koi init` |
+| `tiers.retry_after_secs` | seconds | `3600` (cooldown after a skip) |
+| `session_options` | map of ACP category/id/name → value | empty (run-global; a candidate's `speed` overlays `fast` for that turn) |
 | `agent_timeout_secs` | wall-clock seconds per agent turn | `1800` (30m) |
 | `sensor_timeout_secs` | wall-clock seconds per sensor script | `900` (15m) |
 | `permission` | `approve-all` \| `approve-reads` \| `deny-all` | `approve-all` |
 | `recovery` | `true` \| `false` | `true` (repair + Diagnose cycle + saves) |
 | `build` | block (below) | omitted `max_iters` = unlimited; `judge: true`; `guides: []` |
-| `roles` | per-role `agent` / `model` / `effort` (below) | inherit top-level defaults |
+| `roles` | per-slot `tier` lift (below) | omit a slot → phase tag (plan/coder/judge/seal) or **ultra** (repair/fix/triage) |
 | `swarm` | block (below) | omitted = off (kill-switch; per-phase `[swarm]` still required) |
+
+Top-level `agent` / `model` / `effort` still deserialize on old files, then Halt if `tiers:` is absent (no legacy synthesize).
 
 **Not in this file:** sandbox (`../sandbox.yml`), launch-only flags, theme, cost/token ceilings.
 
@@ -43,33 +44,38 @@ Example:
 
 ```yaml
 # .koi/run/config.yml
-agent: cursor
-model: claude-sonnet-4-6[thinking=true,context=200k]
-# effort: high              # ThoughtLevel — omit on Cursor if unsupported
+tiers:
+  # retry_after_secs: 3600
+  low:
+    - agent: claude
+      model: haiku
+  medium:
+    - agent: claude
+      model: sonnet
+    - agent: cursor
+      model: composer
+      speed: "true"
+  high:
+    - agent: claude
+      model: opus
+      effort: high
+  ultra:
+    - agent: claude
+      model: opus
+      effort: max
 session_options:
   # Mode: agent             # whatever list_session_options advertises
-  # fast: "true"
+  # fast: "true"            # run-global; a candidate `speed` overlays this for that turn
 # agent_timeout_secs: 1800
 # sensor_timeout_secs: 900
 permission: approve-all
 recovery: true              # false = halt immediately on a miss
-# Optional multi-agent / multi-model profiles (ADR-0038):
+# Optional per-role band lifts (ADR-0049, amends 0038):
 # roles:
-#   plan:
-#     agent: claude
-#     model: fable
-#   coder:
-#     agent: cursor
-#     model: grok-4.5
 #   judge:
-#     agent: cursor
-#     model: gpt-sol
-#     effort: xhigh
-#   seal:
-#     agent: opencode
-#     model: deepseek-v4-flash
+#     tier: high
 #   triage:
-#     model: opus            # agent inherits default
+#     tier: ultra           # omitted repair/fix/triage already default to ultra
 build:
   # max_iters: 3            # omit = unlimited
   judge: true
@@ -80,23 +86,30 @@ build:
 #   max_workers: 8          # item cap and concurrency
 ```
 
-### `roles:` (ADR-0038)
+A **candidate** is `(agent, model, effort, speed)`. Model, effort, and speed may be omitted (that agent's defaults). Speed is an opaque per-candidate session option, not a koi enum. List order is preference: yokai walks at **turn open**; a skip (`unreachable` / `limited` / `unstable`) records a ledger skip row and tries the next. The next turn starts at the preferred again after `retry_after_secs`. All candidates skipped → Halt. Missing effort/speed is a notice, not a skip.
 
-First-class turn profiles for `plan`, `coder`, `judge`, `seal`, and `triage`. Each may set `agent`, `model`, and/or `effort`. Omit a role (or a field) to inherit.
+`koi init` requires at least one candidate on every band. Four ordered multi-selects (Low / Medium / High / Ultra); switch Agent inside a step to mix providers. `koi init --yes` stamps `--agent` / `--model` / `--effort` onto all four bands (one candidate each).
+
+`yokai --agent` / `--model` / `--effort` **pin** this launch and skip the walk.
+
+### `roles:` (ADR-0049, amends 0038)
+
+Optional `tier` lift per slot. Drop role-level `agent` / `model` / `effort`.
+
+| Slot | Omit ⇒ |
+|------|--------|
+| `plan`, `coder`, `judge`, `seal` | the phase's BACKLOG tier tag |
+| `repair`, `fix`, `triage` | **ultra** |
+
+Swarm adds no slot: split walks plan's band; workers and merge walk coder's; judge fan-out walks judge's.
 
 | Rule | Behavior |
 |------|----------|
-| Same agent as top-level | omitted `model` / `effort` inherit the top-level values |
-| Different agent | omitted `model` / `effort` use that agent's defaults — do **not** carry the previous agent's values |
+| `roles.<slot>.tier` | must be `low` \| `medium` \| `high` \| `ultra` |
 | Unknown role key | hard error (`deny_unknown_fields`) |
-| Repair | always uses top-level defaults (no dedicated slot) |
-| Permission / timeouts / `session_options` | run-global in v1 |
+| Permission / timeouts / `session_options` | run-global |
 
-`koi init` keeps a simple one-agent path; **Advanced: per-role overrides** is opt-in. CLI `--agent` / `--model` / `--effort` override the defaults only; file `roles:` still apply on top. The cockpit header and session log show the **active** agent · model for the live turn.
-
-Legacy: `build.judge_model` folds into `roles.judge.model`; `recovery.model` folds into `roles.triage.model`. Prefer `roles:` when both are set.
-
-Unknown keys are rejected (`deny_unknown_fields`).
+`koi init` **Advanced: per-role tier lifts** is opt-in. The cockpit shows the active Agent · Model; a notice when the chosen candidate is not first in the list.
 
 ### `swarm:` (ADR-0045, ADR-0047, ADR-0048)
 
@@ -119,10 +132,10 @@ Plan → Build → Seal tuning for every phase. Written by `koi init`; overridab
 |-------|----------------------|
 | `max_iters` | omitted = unlimited (`0` still means zero iterations) |
 | `judge` | `true` (advisory review each Build iteration) |
-| `judge_model` | **deprecated** — prefer `roles.judge.model`; still read for back-compat |
+| `judge_model` | **deprecated** — judge walks `roles.judge.tier` (else the phase tag); still parsed for old files |
 | `guides` | `[]` — extra feedforward files for the coder |
 
-**Not configurable here:** the gate (authoritative sensors) and the judge's advisory-only role are junji's contract ([ADR-0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md), superseded by [ADR-0039](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0039-yokai-owns-build-and-recovery.md)). Agent/model for plan/coder/judge/seal live under `roles:` ([ADR-0038](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0038-multi-agent-role-profiles.md)).
+**Not configurable here:** the gate (authoritative sensors) and the judge's advisory-only role are junji's contract ([ADR-0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md), superseded by [ADR-0039](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0039-yokai-owns-build-and-recovery.md)). Which candidate runs a turn comes from `tiers:` plus optional `roles.*.tier` ([ADR-0049](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0049-model-tiers.md)).
 
 If `.koi/run/tengu.yml` is still present, `koi doctor` / yokai preflight **warn**. Move those keys into `build:` and delete the file. yokai does not read it.
 
@@ -133,7 +146,7 @@ Example:
 build:
   # max_iters: 3            # omit = unlimited
   judge: true
-#   judge_model: sonnet       # deprecated — use roles.judge.model
+#   judge_model: sonnet       # deprecated — use roles.judge.tier
 #   guides:
 #     - docs/style.md
 ```
@@ -188,7 +201,7 @@ Auto-created files under `.koi/run/`. Removed with `consolidate` unless copied e
 
 | File | Writer | Purpose |
 |------|--------|---------|
-| `ledger.jsonl` | yokai | Per-phase audit: outcome, cost, tokens, gate, commit |
+| `ledger.jsonl` | yokai | Two row kinds: **phase** (cost/gate/commit) and **skip** (cooldown clock). Totals ignore skips. |
 | `sessions.jsonl` | yokai | Per-turn session records (Plan, Build iterations, Seal) |
 | `RECOVERY.md` | yokai | Index of recovery saves when recovery fires |
 | `saves/` | yokai | Episode documents (`0001.md` …) |

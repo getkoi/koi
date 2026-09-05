@@ -68,7 +68,7 @@ Per-run escape: `yokai --host`. That flag is not stored in this file.
 
 ## Dockerfile.sandbox
 
-When `koi setup` enables sandbox, it write-if-absent scaffolds `.koi/Dockerfile.sandbox` for your chosen agent(s) (repeatable `--agent`, plus agents from `.koi/run/config.yml` default + `roles.*`) and backend. Single-agent scaffolds remain the default; a multi-agent config produces a **union bake**. Setup does not auto-build the image, overwrite a hand-maintained file, or scaffold `sandbox-setup.sh`.
+When `koi setup` enables sandbox, it write-if-absent scaffolds `.koi/Dockerfile.sandbox` for your chosen agent(s) (repeatable `--agent`, plus every `agent` on every `tiers:` candidate) and backend. Single-agent scaffolds remain the default; a multi-agent config produces a **union bake**. Setup does not auto-build the image, overwrite a hand-maintained file, or scaffold `sandbox-setup.sh`.
 
 Suggested local tag: `koi-<repo-basename>-sandbox` (must match `image:`).
 
@@ -102,9 +102,10 @@ The launcher copies host Linux `yokai` / `koi` into that directory and `chmod +x
 | **codex** | `npm install -g @agentclientprotocol/codex-acp` + `command -v codex-acp` |
 | **cursor** | Scaffold fails build until you bake `cursor-agent` (no reliable headless Linux install) |
 
-Inner preflight / `koi doctor --probe` runs `command -v` probes in-VM for every distinct agent referenced by the default or any role. Missing any one fails closed.
+Inner preflight / `koi doctor --probe` runs `command -v` probes in-VM for every distinct agent on
+every candidate. Missing any one fails closed.
 
-When `config.yml` uses `roles:` with different agents (or you pass repeated `koi setup --agent …`), the scaffold emits every matching install block.
+When `config.yml` `tiers:` lists more than one Agent (or you pass repeated `koi setup --agent …`), the scaffold emits every matching install block.
 
 ### Minimal shape
 

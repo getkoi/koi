@@ -491,7 +491,8 @@ impl Supervisor {
             .run_recovery_turn(
                 recovery::repair_prompt(phase_id, dirty),
                 PermissionMode::ApproveAll,
-                /* diagnose */ false,
+                crate::config::RoleKind::Repair,
+                phase_id,
                 tx,
             )
             .await?;
@@ -499,7 +500,7 @@ impl Supervisor {
             &self.cfg.sessions_path(),
             tx,
             phase_id,
-            &self.cfg.agent,
+            summary.agent.as_deref().unwrap_or(&self.cfg.agent),
             None,
             None,
             Some("repair"),
@@ -592,13 +593,22 @@ impl Supervisor {
                 &recent,
             );
             let (summary, text) = self
-                .run_recovery_turn(prompt, PermissionMode::ApproveReads, true, tx)
+                .run_recovery_turn(
+                    prompt,
+                    PermissionMode::ApproveReads,
+                    crate::config::RoleKind::Triage,
+                    &phase_id,
+                    tx,
+                )
                 .await?;
             sessions::record(
                 &self.cfg.sessions_path(),
                 tx,
                 &phase_id,
-                &self.cfg.role(crate::config::RoleKind::Triage).agent,
+                summary.agent.as_deref().unwrap_or(
+                    self.cfg
+                        .display_agent(crate::config::RoleKind::Triage, self.phase_tier(&phase_id)),
+                ),
                 None,
                 None,
                 Some("diagnose"),
@@ -720,7 +730,8 @@ impl Supervisor {
             .run_recovery_turn(
                 recovery::fix_prompt(phase_id, diagnosis),
                 PermissionMode::ApproveAll,
-                false,
+                crate::config::RoleKind::Fix,
+                phase_id,
                 tx,
             )
             .await?;
@@ -728,7 +739,7 @@ impl Supervisor {
             &self.cfg.sessions_path(),
             tx,
             phase_id,
-            &self.cfg.agent,
+            summary.agent.as_deref().unwrap_or(&self.cfg.agent),
             None,
             None,
             Some("fix"),
@@ -913,14 +924,14 @@ impl Supervisor {
         })
     }
 
-    /// Run one recovery turn: forward progress and capture agent text.
-    /// Repair and Fix use run defaults; Diagnose uses `roles.triage` (ADR-0038).
+    /// Run one recovery turn: walk the slot's band at session open (ADR-0049).
     /// Repair/Fix run `ApproveAll`; Diagnose runs `ApproveReads`.
     async fn run_recovery_turn(
         &self,
         prompt: String,
         permission: PermissionMode,
-        triage: bool,
+        role: crate::config::RoleKind,
+        phase_id: &str,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<(TurnSummary, String)> {
         let (ptx, mut prx) = progress_channel();
@@ -937,30 +948,32 @@ impl Supervisor {
                 }
             })
         };
-        let (agent, model, effort) = if triage {
-            let r = self.cfg.role(crate::config::RoleKind::Triage);
-            (r.agent.clone(), r.model.clone(), r.effort.clone())
-        } else {
-            (
-                self.cfg.agent.clone(),
-                self.cfg.model.clone(),
-                self.cfg.effort.clone(),
-            )
-        };
+        let phase_tier = self.phase_tier(phase_id);
         let req = recovery::RunRequest {
             repo: self.cfg.repo.clone(),
-            agent,
-            model,
-            effort,
+            agent: self.cfg.display_agent(role, phase_tier).to_string(),
+            model: None,
+            effort: None,
             session_options: self.cfg.session_options.clone(),
             timeout: self.cfg.agent_timeout,
             prompt,
             permission,
             live_session_path: Some(self.cfg.live_session_path()),
+            walk: Some(crate::tiers::WalkCtx::from_run(
+                &self.cfg, phase_id, phase_tier,
+            )),
+            role,
         };
         let (summary, text) = recovery::run(req, self.connector.as_ref(), ptx).await?;
         let _ = fwd.await;
         Ok((summary, text))
+    }
+
+    fn phase_tier(&self, phase_id: &str) -> crate::domain::ModelTier {
+        crate::backlog::parse(&self.cfg.backlog_path())
+            .ok()
+            .and_then(|ph| ph.into_iter().find(|p| p.id == phase_id).map(|p| p.tier))
+            .unwrap_or_default()
     }
 
     /// Dirty paths minus driver audit logs (ADR-0009 / ADR-0010).
@@ -1036,7 +1049,10 @@ impl Supervisor {
             &self.cfg.ledger_path(),
             &RunRecord {
                 phase: facts.phase_id.clone(),
-                agent: self.cfg.agent.clone(),
+                agent: summary
+                    .agent
+                    .clone()
+                    .unwrap_or_else(|| self.cfg.agent.clone()),
                 model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
                 tokens: summary.tokens,
@@ -1052,6 +1068,7 @@ impl Supervisor {
                     outcome: outcome.to_string(),
                 }),
                 ended_at_unix: ledger::now_unix(),
+                ..Default::default()
             },
         )
     }
@@ -1075,7 +1092,10 @@ impl Supervisor {
             &self.cfg.ledger_path(),
             &RunRecord {
                 phase: phase_id.to_string(),
-                agent: self.cfg.agent.clone(),
+                agent: summary
+                    .agent
+                    .clone()
+                    .unwrap_or_else(|| self.cfg.agent.clone()),
                 model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
                 tokens: summary.tokens,
@@ -1088,6 +1108,7 @@ impl Supervisor {
                 head_after,
                 recovery: None,
                 ended_at_unix: ledger::now_unix(),
+                ..Default::default()
             },
         )
     }
@@ -1382,27 +1403,10 @@ mod tests {
     }
 
     fn cfg_with_working_folder(working_folder: PathBuf) -> RunConfig {
-        RunConfig {
-            repo: PathBuf::from("."),
-            working_folder,
-            agent: "claude".into(),
-            model: None,
-            effort: None,
-            session_options: Default::default(),
-            agent_timeout: None,
-            sensor_timeout: None,
-            allow_gated: false,
-            run_once: false,
-            permission: PermissionMode::default(),
-            build: default_build(),
-            swarm: crate::config::SwarmConfig::default(),
-            recovery: true,
-            roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
-            max_cost: None,
-            max_tokens: None,
-            theme: None,
-            sandbox: crate::config::SandboxConfig::default(),
-        }
+        let mut cfg = RunConfig::for_tests("claude");
+        cfg.working_folder = working_folder;
+        cfg.build = default_build();
+        cfg
     }
 
     #[test]
@@ -1637,6 +1641,7 @@ mod tests {
             }
             Ok(TurnSummary {
                 is_error: self.error_all.load(Ordering::SeqCst),
+                session_id: Some("fake".into()),
                 ..TurnSummary::default()
             })
         }
@@ -1695,27 +1700,11 @@ mod tests {
     }
 
     fn cfg_in_repo(repo: &Path) -> RunConfig {
-        RunConfig {
-            repo: repo.to_path_buf(),
-            working_folder: repo.join(".koi"),
-            agent: "claude".into(),
-            model: None,
-            effort: None,
-            session_options: Default::default(),
-            agent_timeout: None,
-            sensor_timeout: None,
-            allow_gated: false,
-            run_once: false,
-            permission: PermissionMode::default(),
-            build: default_build(),
-            swarm: crate::config::SwarmConfig::default(),
-            recovery: true,
-            roles: crate::config::RoleProfiles::from_defaults("claude", None, None),
-            max_cost: None,
-            max_tokens: None,
-            theme: None,
-            sandbox: crate::config::SandboxConfig::default(),
-        }
+        let mut cfg = RunConfig::for_tests("claude");
+        cfg.repo = repo.to_path_buf();
+        cfg.working_folder = repo.join(".koi");
+        cfg.build = default_build();
+        cfg
     }
 
     #[tokio::test]
@@ -2203,18 +2192,12 @@ mod tests {
         RunRecord {
             phase: "P0".into(),
             agent: "claude".into(),
-            model: None,
-            session_id: None,
             tokens,
-            context_size: None,
             cost_usd: cost,
             gate_passed: true,
             advanced: true,
             commit_made: true,
-            head_before: None,
-            head_after: None,
-            recovery: None,
-            ended_at_unix: 0,
+            ..Default::default()
         }
     }
 

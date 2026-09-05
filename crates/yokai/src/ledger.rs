@@ -47,6 +47,9 @@ pub fn totals(ledger_path: &Path) -> (f64, u64) {
         let Ok(rec) = serde_json::from_str::<RunRecord>(line) else {
             continue;
         };
+        if rec.kind != crate::domain::LedgerKind::Phase {
+            continue;
+        }
         if let Some(c) = rec.cost_usd {
             cost += c;
         }
@@ -84,6 +87,7 @@ mod tests {
             head_after: Some("b".to_string()),
             recovery: None,
             ended_at_unix: 1,
+            ..Default::default()
         }
     }
 
@@ -167,6 +171,28 @@ mod tests {
             "an absent marker must be skipped: {line}"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn totals_ignore_skip_rows() {
+        use crate::domain::{LedgerKind, SkipReason};
+
+        let dir = std::env::temp_dir().join(format!("junji-ledger-skip-test-{}", now_unix()));
+        let path = dir.join("ledger.jsonl");
+        append(&path, &rec("P0", Some(100))).unwrap();
+        let mut skip = rec("P0", Some(999));
+        skip.kind = LedgerKind::Skip;
+        skip.skip_reason = Some(SkipReason::Unreachable);
+        skip.commit_made = false;
+        skip.cost_usd = Some(9.99);
+        append(&path, &skip).unwrap();
+        let (cost, tokens) = totals(&path);
+        assert!(
+            (cost - 0.01).abs() < 1e-9,
+            "skip cost must not count: {cost}"
+        );
+        assert_eq!(tokens, 100, "skip tokens must not count");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

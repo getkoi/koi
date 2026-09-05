@@ -105,7 +105,7 @@ impl DeliverableState {
     pub fn proving_runs(ledger: &[RunRecord]) -> Vec<RunRecord> {
         ledger
             .iter()
-            .filter(|r| r.commit_made && r.head_after.is_some())
+            .filter(|r| r.kind.is_phase() && r.commit_made && r.head_after.is_some())
             .cloned()
             .collect()
     }

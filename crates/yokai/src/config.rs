@@ -30,8 +30,7 @@ pub fn project_home_of(working_folder: &Path) -> PathBuf {
     }
 }
 
-/// Which turn role a profile applies to (ADR-0038). Repair inherits run defaults
-/// and is not a first-class slot; sensors are non-agent.
+/// Which turn role a profile applies to (ADR-0038 / ADR-0049). Sensors are non-agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoleKind {
     Plan,
@@ -39,6 +38,8 @@ pub enum RoleKind {
     Judge,
     Seal,
     Triage,
+    Repair,
+    Fix,
 }
 
 impl RoleKind {
@@ -49,67 +50,22 @@ impl RoleKind {
             Self::Judge => "judge",
             Self::Seal => "seal",
             Self::Triage => "triage",
-        }
-    }
-}
-
-/// Fully resolved agent/model/effort for one role after inheritance (ADR-0038).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedRole {
-    pub agent: String,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-}
-
-/// Per-role profiles for plan / coder / judge / seal / triage (ADR-0038).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RoleProfiles {
-    pub plan: ResolvedRole,
-    pub coder: ResolvedRole,
-    pub judge: ResolvedRole,
-    pub seal: ResolvedRole,
-    pub triage: ResolvedRole,
-}
-
-impl RoleProfiles {
-    /// All five roles copy the same agent/model/effort (test and single-agent defaults).
-    pub fn from_defaults(
-        agent: impl Into<String>,
-        model: Option<String>,
-        effort: Option<String>,
-    ) -> Self {
-        let role = ResolvedRole {
-            agent: agent.into(),
-            model,
-            effort,
-        };
-        Self {
-            plan: role.clone(),
-            coder: role.clone(),
-            judge: role.clone(),
-            seal: role.clone(),
-            triage: role,
+            Self::Repair => "repair",
+            Self::Fix => "fix",
         }
     }
 
-    pub fn get(&self, kind: RoleKind) -> &ResolvedRole {
-        match kind {
-            RoleKind::Plan => &self.plan,
-            RoleKind::Coder => &self.coder,
-            RoleKind::Judge => &self.judge,
-            RoleKind::Seal => &self.seal,
-            RoleKind::Triage => &self.triage,
-        }
+    /// Repair, Fix, and Diagnose (triage) omit to ultra; the others omit to the phase tag.
+    pub fn omits_to_ultra(self) -> bool {
+        matches!(self, Self::Triage | Self::Repair | Self::Fix)
     }
 }
 
-/// Optional per-role overrides in `config.yml` `roles:` (ADR-0038).
+/// Optional per-role tier lift in `config.yml` `roles:` (ADR-0049).
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoleOverride {
-    pub agent: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
+    pub tier: Option<crate::domain::ModelTier>,
 }
 
 /// The `roles:` block — unknown role keys fail parse via `deny_unknown_fields`.
@@ -121,6 +77,96 @@ pub struct RolesFileConfig {
     pub judge: Option<RoleOverride>,
     pub seal: Option<RoleOverride>,
     pub triage: Option<RoleOverride>,
+    pub repair: Option<RoleOverride>,
+    pub fix: Option<RoleOverride>,
+}
+
+/// Resolved per-slot tier lifts. `None` means use [`RoleKind::omits_to_ultra`] / the phase tag.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct RoleTiers {
+    pub plan: Option<crate::domain::ModelTier>,
+    pub coder: Option<crate::domain::ModelTier>,
+    pub judge: Option<crate::domain::ModelTier>,
+    pub seal: Option<crate::domain::ModelTier>,
+    pub triage: Option<crate::domain::ModelTier>,
+    pub repair: Option<crate::domain::ModelTier>,
+    pub fix: Option<crate::domain::ModelTier>,
+}
+
+impl RoleTiers {
+    pub fn get(&self, kind: RoleKind) -> Option<crate::domain::ModelTier> {
+        match kind {
+            RoleKind::Plan => self.plan,
+            RoleKind::Coder => self.coder,
+            RoleKind::Judge => self.judge,
+            RoleKind::Seal => self.seal,
+            RoleKind::Triage => self.triage,
+            RoleKind::Repair => self.repair,
+            RoleKind::Fix => self.fix,
+        }
+    }
+}
+
+/// Four ordered candidate lists plus retry-after (ADR-0049).
+#[derive(Debug, Clone)]
+pub struct TiersConfig {
+    pub retry_after_secs: u64,
+    pub low: Vec<crate::domain::Candidate>,
+    pub medium: Vec<crate::domain::Candidate>,
+    pub high: Vec<crate::domain::Candidate>,
+    pub ultra: Vec<crate::domain::Candidate>,
+}
+
+impl TiersConfig {
+    pub const DEFAULT_RETRY_AFTER_SECS: u64 = 3600;
+
+    /// One identical candidate on every band — test fixtures and `--yes` stamp.
+    pub fn uniform(
+        agent: impl Into<String>,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Self {
+        let c = crate::domain::Candidate {
+            agent: agent.into(),
+            model,
+            effort,
+            speed: None,
+        };
+        Self {
+            retry_after_secs: Self::DEFAULT_RETRY_AFTER_SECS,
+            low: vec![c.clone()],
+            medium: vec![c.clone()],
+            high: vec![c.clone()],
+            ultra: vec![c],
+        }
+    }
+
+    pub fn list(&self, tier: crate::domain::ModelTier) -> &[crate::domain::Candidate] {
+        match tier {
+            crate::domain::ModelTier::Low => &self.low,
+            crate::domain::ModelTier::Medium => &self.medium,
+            crate::domain::ModelTier::High => &self.high,
+            crate::domain::ModelTier::Ultra => &self.ultra,
+        }
+    }
+
+    pub fn all_candidates(&self) -> impl Iterator<Item = &crate::domain::Candidate> {
+        self.low
+            .iter()
+            .chain(self.medium.iter())
+            .chain(self.high.iter())
+            .chain(self.ultra.iter())
+    }
+}
+
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TiersFileConfig {
+    pub retry_after_secs: Option<u64>,
+    pub low: Option<Vec<crate::domain::Candidate>>,
+    pub medium: Option<Vec<crate::domain::Candidate>>,
+    pub high: Option<Vec<crate::domain::Candidate>>,
+    pub ultra: Option<Vec<crate::domain::Candidate>>,
 }
 
 #[derive(Debug, Clone)]
@@ -129,16 +175,17 @@ pub struct RunConfig {
     pub repo: PathBuf,
     /// Junji working folder. Default: [`.koi/run`](DEFAULT_WORKING_FOLDER).
     pub working_folder: PathBuf,
-    /// Default agent (`claude` | `cursor` | `opencode` | `codex`) — inheritance root for roles.
+    /// Default agent for display / pin (`claude` | `cursor` | `opencode` | `codex`).
+    /// Inheritance root is [`Self::tiers`], not this field.
     pub agent: String,
-    /// Desired model id, passed opaquely to the agent (`--model`). `None` ⇒ the
-    /// agent's default. The driver never enumerates or interprets this string.
+    /// Pin model when CLI `--model` is set; otherwise unused for the walk.
     pub model: Option<String>,
-    /// Desired effort/reasoning level, passed opaquely to the agent. `None` ⇒ the
-    /// agent's default. Alias for ACP `ThoughtLevel` (merged into
-    /// [`Self::session_options`]); skipped with a notice when the agent has no
-    /// ThoughtLevel selector (Cursor).
+    /// Pin effort when CLI `--effort` is set; otherwise unused for the walk.
     pub effort: Option<String>,
+    /// When set, this launch skips the candidate walk (CLI `--agent`/`--model`/`--effort`).
+    pub pin: Option<crate::domain::Candidate>,
+    /// Ordered candidate lists per capability band (ADR-0049).
+    pub tiers: TiersConfig,
     /// Opaque ACP session-config overrides keyed by category / id / name
     /// (e.g. `Mode`, `reasoning`, `fast`).
     pub session_options: std::collections::BTreeMap<String, String>,
@@ -161,9 +208,9 @@ pub struct RunConfig {
     /// Recovery on/off (ADR-0044). Default on: repair plus diagnose → fix → re-enter.
     /// Off is fail-fast Halt on a contract/Build miss.
     pub recovery: bool,
-    /// Resolved per-role agent/model/effort (ADR-0038). Plan/coder/judge/seal/triage
-    /// turns use these; repair uses the top-level defaults.
-    pub roles: RoleProfiles,
+    /// Per-slot tier lifts (ADR-0049). Plan/coder/judge/seal omit to the phase tag;
+    /// repair/fix/triage omit to ultra.
+    pub roles: RoleTiers,
     /// Run-wide cost ceiling in US dollars (`--max-cost`); `None` ⇒ unbounded (the
     /// account balance is the only bound). A per-run launch choice, never config
     /// (ADR-0010) — checked pre-turn against the ledger's summed `cost_usd`. The
@@ -421,13 +468,39 @@ impl RunConfig {
         self.working_folder.join("FEEDBACK.md")
     }
 
-    /// Resolved profile for a turn role (ADR-0038).
-    pub fn role(&self, kind: RoleKind) -> &ResolvedRole {
-        self.roles.get(kind)
+    /// Capability band this turn kind walks (ADR-0049).
+    pub fn resolved_tier(
+        &self,
+        kind: RoleKind,
+        phase: crate::domain::ModelTier,
+    ) -> crate::domain::ModelTier {
+        self.roles.get(kind).unwrap_or(if kind.omits_to_ultra() {
+            crate::domain::ModelTier::Ultra
+        } else {
+            phase
+        })
     }
 
-    /// Distinct agents referenced by the default or any role — for doctor / sandbox
-    /// union bake (ADR-0038). Stable order: default first, then role order.
+    /// Preferred (first) candidate for a turn kind, honoring pin.
+    pub fn preferred_candidate(
+        &self,
+        kind: RoleKind,
+        phase: crate::domain::ModelTier,
+    ) -> Option<&crate::domain::Candidate> {
+        if let Some(p) = &self.pin {
+            return Some(p);
+        }
+        self.tiers.list(self.resolved_tier(kind, phase)).first()
+    }
+
+    /// Agent string for display / session recording before a walk picks a fallback.
+    pub fn display_agent(&self, kind: RoleKind, phase: crate::domain::ModelTier) -> &str {
+        self.preferred_candidate(kind, phase)
+            .map(|c| c.agent.as_str())
+            .unwrap_or(self.agent.as_str())
+    }
+
+    /// Distinct agents across every candidate (and pin) — doctor / sandbox union.
     pub fn agents_in_use(&self) -> Vec<String> {
         let mut out = Vec::new();
         let push = |out: &mut Vec<String>, a: &str| {
@@ -435,84 +508,129 @@ impl RunConfig {
                 out.push(a.to_string());
             }
         };
-        push(&mut out, &self.agent);
-        for kind in [
-            RoleKind::Plan,
-            RoleKind::Coder,
-            RoleKind::Judge,
-            RoleKind::Seal,
-            RoleKind::Triage,
-        ] {
-            push(&mut out, &self.role(kind).agent);
+        if let Some(p) = &self.pin {
+            push(&mut out, &p.agent);
+        }
+        for c in self.tiers.all_candidates() {
+            push(&mut out, &c.agent);
+        }
+        if out.is_empty() {
+            push(&mut out, &self.agent);
         }
         out
     }
-}
 
-/// Resolve one role override against the top-level inheritance root (ADR-0038).
-///
-/// Same-agent: omitted model/effort inherit from the root. Cross-agent: omitted
-/// model/effort become `None` (agent defaults) — do not carry the previous agent's
-/// values. `legacy_model` folds `judge_model` / `recovery.model` when the role omits
-/// `model`.
-fn resolve_role(
-    root_agent: &str,
-    root_model: &Option<String>,
-    root_effort: &Option<String>,
-    ov: Option<&RoleOverride>,
-    legacy_model: Option<&str>,
-) -> ResolvedRole {
-    let agent = ov
-        .and_then(|o| o.agent.as_deref())
-        .unwrap_or(root_agent)
-        .to_string();
-    let same_agent = agent == root_agent;
-    let model = ov
-        .and_then(|o| o.model.clone())
-        .or_else(|| legacy_model.map(str::to_string))
-        .or_else(|| if same_agent { root_model.clone() } else { None });
-    let effort = ov.and_then(|o| o.effort.clone()).or_else(|| {
-        if same_agent {
-            root_effort.clone()
-        } else {
-            None
+    /// Fixture used by unit tests that construct a `RunConfig` by hand.
+    pub fn for_tests(agent: &str) -> Self {
+        Self {
+            repo: PathBuf::from("."),
+            working_folder: PathBuf::from(DEFAULT_WORKING_FOLDER),
+            agent: agent.into(),
+            model: None,
+            effort: None,
+            pin: None,
+            tiers: TiersConfig::uniform(agent, None, None),
+            session_options: Default::default(),
+            agent_timeout: None,
+            sensor_timeout: None,
+            allow_gated: false,
+            run_once: false,
+            permission: PermissionMode::default(),
+            build: BuildConfig {
+                max_iters: Some(1),
+                judge: false,
+                judge_model: None,
+                guides: vec![],
+            },
+            swarm: SwarmConfig::default(),
+            recovery: true,
+            roles: RoleTiers::default(),
+            max_cost: None,
+            max_tokens: None,
+            theme: None,
+            sandbox: SandboxConfig::default(),
         }
-    });
-    ResolvedRole {
-        agent,
-        model,
-        effort,
     }
 }
 
-fn resolve_roles(
-    root_agent: &str,
-    root_model: &Option<String>,
-    root_effort: &Option<String>,
-    file: Option<&RolesFileConfig>,
-    judge_model_legacy: Option<&str>,
-    triage_model_legacy: Option<&str>,
-) -> RoleProfiles {
+fn resolve_role_tiers(file: Option<&RolesFileConfig>) -> RoleTiers {
     let empty = RolesFileConfig::default();
     let f = file.unwrap_or(&empty);
-    RoleProfiles {
-        plan: resolve_role(root_agent, root_model, root_effort, f.plan.as_ref(), None),
-        coder: resolve_role(root_agent, root_model, root_effort, f.coder.as_ref(), None),
-        judge: resolve_role(
-            root_agent,
-            root_model,
-            root_effort,
-            f.judge.as_ref(),
-            judge_model_legacy,
-        ),
-        seal: resolve_role(root_agent, root_model, root_effort, f.seal.as_ref(), None),
-        triage: resolve_role(
-            root_agent,
-            root_model,
-            root_effort,
-            f.triage.as_ref(),
-            triage_model_legacy,
-        ),
+    RoleTiers {
+        plan: f.plan.as_ref().and_then(|o| o.tier),
+        coder: f.coder.as_ref().and_then(|o| o.tier),
+        judge: f.judge.as_ref().and_then(|o| o.tier),
+        seal: f.seal.as_ref().and_then(|o| o.tier),
+        triage: f.triage.as_ref().and_then(|o| o.tier),
+        repair: f.repair.as_ref().and_then(|o| o.tier),
+        fix: f.fix.as_ref().and_then(|o| o.tier),
+    }
+}
+
+pub fn validate_tiers(file: Option<&TiersFileConfig>) -> Result<()> {
+    require_tiers(file).map(|_| ())
+}
+
+fn require_tiers(file: Option<&TiersFileConfig>) -> Result<TiersConfig> {
+    let Some(t) = file else {
+        anyhow::bail!("config.yml has no tiers: block — re-run `koi init`");
+    };
+    let band = |name: &str,
+                list: &Option<Vec<crate::domain::Candidate>>|
+     -> Result<Vec<crate::domain::Candidate>> {
+        let Some(v) = list else {
+            anyhow::bail!(
+                "config.yml tiers.{name} must list at least one candidate — re-run `koi init`"
+            );
+        };
+        if v.is_empty() || v.iter().any(|c| c.agent.trim().is_empty()) {
+            anyhow::bail!(
+                "config.yml tiers.{name} must list at least one candidate — re-run `koi init`"
+            );
+        }
+        Ok(v.clone())
+    };
+    Ok(TiersConfig {
+        retry_after_secs: t
+            .retry_after_secs
+            .unwrap_or(TiersConfig::DEFAULT_RETRY_AFTER_SECS),
+        low: band("low", &t.low)?,
+        medium: band("medium", &t.medium)?,
+        high: band("high", &t.high)?,
+        ultra: band("ultra", &t.ultra)?,
+    })
+}
+
+fn compose_pin(cli: &Overrides, tiers: &TiersConfig) -> crate::domain::Candidate {
+    let haystack: Vec<&crate::domain::Candidate> = tiers.all_candidates().collect();
+    let matched = haystack.iter().copied().find(|c| {
+        cli.agent.as_deref().is_none_or(|a| a == c.agent)
+            && cli
+                .model
+                .as_deref()
+                .is_none_or(|m| c.model.as_deref() == Some(m))
+            && cli
+                .effort
+                .as_deref()
+                .is_none_or(|e| c.effort.as_deref() == Some(e))
+    });
+    if let Some(c) = matched {
+        crate::domain::Candidate {
+            agent: cli.agent.clone().unwrap_or_else(|| c.agent.clone()),
+            model: cli.model.clone().or_else(|| c.model.clone()),
+            effort: cli.effort.clone().or_else(|| c.effort.clone()),
+            speed: c.speed.clone(),
+        }
+    } else {
+        crate::domain::Candidate {
+            agent: cli
+                .agent
+                .clone()
+                .unwrap_or_else(|| tiers.medium[0].agent.clone()),
+            model: cli.model.clone(),
+            effort: cli.effort.clone(),
+            speed: None,
+        }
     }
 }
 
@@ -555,8 +673,10 @@ pub struct ProjectConfig {
     pub recovery: Option<RecoveryFileConfig>,
     /// Build loop knobs (`max_iters`, `judge`, `guides`).
     pub build: Option<BuildFileConfig>,
-    /// Per-role agent/model/effort overrides (ADR-0038).
+    /// Per-role tier lifts (ADR-0049).
     pub roles: Option<RolesFileConfig>,
+    /// Ordered candidate lists per capability band (ADR-0049). Required at resolve.
+    pub tiers: Option<TiersFileConfig>,
     /// Optional inside-phase fan-out (ADR-0045).
     pub swarm: Option<SwarmFileConfig>,
 }
@@ -714,7 +834,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         enabled: swarm_file.enabled.unwrap_or(false),
         max_workers: swarm_file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
     };
-    let triage_model_legacy = recovery_file
+    let _ = recovery_file
         .as_ref()
         .and_then(|r| r.legacy_model.as_deref());
     let sf = load_sandbox(&home)?;
@@ -730,23 +850,27 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         cpus: sf.cpus,
     };
     sandbox.validate()?;
-    let agent = cli.agent.or(proj.agent).unwrap_or_else(|| "claude".into());
-    let model = cli.model.or(proj.model);
-    let effort = cli.effort.or(proj.effort);
-    let roles = resolve_roles(
-        &agent,
-        &model,
-        &effort,
-        proj.roles.as_ref(),
-        build.judge_model.as_deref(),
-        triage_model_legacy,
-    );
+    let tiers = require_tiers(proj.tiers.as_ref())?;
+    let pin = if cli.agent.is_some() || cli.model.is_some() || cli.effort.is_some() {
+        Some(compose_pin(&cli, &tiers))
+    } else {
+        None
+    };
+    let agent = pin
+        .as_ref()
+        .map(|c| c.agent.clone())
+        .unwrap_or_else(|| tiers.medium[0].agent.clone());
+    let model = pin.as_ref().and_then(|c| c.model.clone());
+    let effort = pin.as_ref().and_then(|c| c.effort.clone());
+    let roles = resolve_role_tiers(proj.roles.as_ref());
     Ok(RunConfig {
         repo: cli.repo,
         working_folder: cli.working_folder,
         agent,
         model,
         effort,
+        pin,
+        tiers,
         session_options: proj.session_options.unwrap_or_default(),
         agent_timeout: proj.agent_timeout_secs.map(std::time::Duration::from_secs),
         sensor_timeout: proj.sensor_timeout_secs.map(std::time::Duration::from_secs),
@@ -791,9 +915,35 @@ mod tests {
         }
     }
 
+    const MIN_TIERS: &str = "\
+tiers:
+  low:
+    - agent: claude
+  medium:
+    - agent: claude
+  high:
+    - agent: claude
+  ultra:
+    - agent: claude
+";
+
+    fn write_cfg(dir: &std::path::Path, extra: &str) {
+        std::fs::write(dir.join("config.yml"), format!("{MIN_TIERS}{extra}")).unwrap();
+    }
+
     #[test]
-    fn resolve_always_loads_build_without_config() {
+    fn resolve_halts_without_tiers() {
         let dir = tempfile::tempdir().unwrap();
+        let err = resolve(overrides_in(dir.path().to_path_buf())).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("tiers"), "{msg}");
+        assert!(msg.contains("koi init"), "{msg}");
+    }
+
+    #[test]
+    fn resolve_always_loads_build_with_tiers() {
+        let dir = tempfile::tempdir().unwrap();
+        write_cfg(dir.path(), "");
 
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
 
@@ -802,6 +952,12 @@ mod tests {
         assert!(cfg.recovery);
         assert!(!cfg.swarm.enabled);
         assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
+        assert_eq!(cfg.tiers.medium[0].agent, "claude");
+        assert_eq!(
+            cfg.tiers.retry_after_secs,
+            TiersConfig::DEFAULT_RETRY_AFTER_SECS
+        );
+        assert!(cfg.pin.is_none());
     }
 
     #[test]
@@ -838,8 +994,9 @@ mod tests {
     }
 
     #[test]
-    fn resolve_defaults_recovery_on_when_no_config() {
+    fn resolve_defaults_recovery_on_when_tiers_only() {
         let dir = tempfile::tempdir().unwrap();
+        write_cfg(dir.path(), "");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(cfg.recovery);
     }
@@ -847,7 +1004,7 @@ mod tests {
     #[test]
     fn resolve_reads_recovery_false() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("config.yml"), "recovery: false\n").unwrap();
+        write_cfg(dir.path(), "recovery: false\n");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(!cfg.recovery);
     }
@@ -855,24 +1012,23 @@ mod tests {
     #[test]
     fn resolve_reads_a_legacy_recovery_block() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("config.yml"),
+        write_cfg(
+            dir.path(),
             "recovery:\n  triage: true\n  max_grants: 3\n  model: opus\n",
-        )
-        .unwrap();
+        );
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(cfg.recovery);
         assert_eq!(
-            cfg.role(RoleKind::Triage).model.as_deref(),
-            Some("opus"),
-            "legacy recovery.model folds into roles.triage"
+            cfg.resolved_tier(RoleKind::Triage, crate::domain::ModelTier::Medium),
+            crate::domain::ModelTier::Ultra,
+            "omitted triage lift is ultra, not legacy recovery.model"
         );
     }
 
     #[test]
     fn resolve_omitted_max_iters_is_unbounded() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("config.yml"), "build:\n  judge: true\n").unwrap();
+        write_cfg(dir.path(), "build:\n  judge: true\n");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert_eq!(cfg.build.max_iters, None);
     }
@@ -880,7 +1036,7 @@ mod tests {
     #[test]
     fn resolve_max_iters_zero_is_kept() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("config.yml"), "build:\n  max_iters: 0\n").unwrap();
+        write_cfg(dir.path(), "build:\n  max_iters: 0\n");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert_eq!(cfg.build.max_iters, Some(0));
     }
@@ -900,6 +1056,7 @@ mod tests {
         let home = dir.path();
         let run = home.join("run");
         std::fs::create_dir_all(&run).unwrap();
+        write_cfg(&run, "");
         std::fs::write(
             home.join("sandbox.yml"),
             "enabled: true\nbackend: apple\nimage: ubuntu:24.04\n",
@@ -918,6 +1075,7 @@ mod tests {
         let home = dir.path();
         let run = home.join("run");
         std::fs::create_dir_all(&run).unwrap();
+        write_cfg(&run, "");
         std::fs::write(home.join("sandbox.yml"), "enabled: true\nbackend: docker\n").unwrap();
         assert!(resolve(overrides_in(run)).is_err());
     }
@@ -928,6 +1086,7 @@ mod tests {
         let home = dir.path();
         let run = home.join("run");
         std::fs::create_dir_all(&run).unwrap();
+        write_cfg(&run, "");
         std::fs::write(
             home.join("sandbox.yml"),
             "enabled: true\nbackend: apple\nimage: node:22\nmemory: 16g\ncpus: 6\n",
@@ -944,6 +1103,7 @@ mod tests {
         let home = dir.path();
         let run = home.join("run");
         std::fs::create_dir_all(&run).unwrap();
+        write_cfg(&run, "");
         std::fs::write(
             home.join("sandbox.yml"),
             "enabled: true\nbackend: apple\nimage: node:22\nmemory: lots\n",
@@ -972,6 +1132,7 @@ mod tests {
     #[test]
     fn sandbox_defaults_disabled_when_absent() {
         let dir = tempfile::tempdir().unwrap();
+        write_cfg(dir.path(), "");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(!cfg.sandbox.enabled);
         assert_eq!(cfg.sandbox.backend, SandboxBackend::Docker);
@@ -995,106 +1156,89 @@ mod tests {
     }
 
     #[test]
-    fn roles_same_agent_inherits_model_and_effort() {
+    fn role_tier_lift_and_ultra_defaults() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("config.yml"),
-            "agent: claude\nmodel: opus\neffort: high\nroles:\n  plan:\n    model: fable\n",
-        )
-        .unwrap();
+        write_cfg(
+            dir.path(),
+            "roles:\n  judge:\n    tier: high\n  repair:\n    tier: medium\n",
+        );
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert_eq!(cfg.role(RoleKind::Plan).agent, "claude");
-        assert_eq!(cfg.role(RoleKind::Plan).model.as_deref(), Some("fable"));
-        assert_eq!(cfg.role(RoleKind::Plan).effort.as_deref(), Some("high"));
-        // Unmentioned roles fully inherit.
-        assert_eq!(cfg.role(RoleKind::Coder).model.as_deref(), Some("opus"));
-        assert_eq!(cfg.role(RoleKind::Coder).effort.as_deref(), Some("high"));
-    }
-
-    #[test]
-    fn roles_cross_agent_does_not_inherit_model_or_effort() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("config.yml"),
-            "agent: claude\nmodel: opus\neffort: high\nroles:\n  coder:\n    agent: cursor\n",
-        )
-        .unwrap();
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert_eq!(cfg.role(RoleKind::Coder).agent, "cursor");
-        assert_eq!(cfg.role(RoleKind::Coder).model, None);
-        assert_eq!(cfg.role(RoleKind::Coder).effort, None);
-        // Default role still inherits.
-        assert_eq!(cfg.role(RoleKind::Plan).model.as_deref(), Some("opus"));
+        let phase = crate::domain::ModelTier::Low;
+        assert_eq!(
+            cfg.resolved_tier(RoleKind::Coder, phase),
+            crate::domain::ModelTier::Low
+        );
+        assert_eq!(
+            cfg.resolved_tier(RoleKind::Judge, phase),
+            crate::domain::ModelTier::High
+        );
+        assert_eq!(
+            cfg.resolved_tier(RoleKind::Triage, phase),
+            crate::domain::ModelTier::Ultra
+        );
+        assert_eq!(
+            cfg.resolved_tier(RoleKind::Repair, phase),
+            crate::domain::ModelTier::Medium
+        );
+        assert_eq!(
+            cfg.resolved_tier(RoleKind::Fix, phase),
+            crate::domain::ModelTier::Ultra
+        );
     }
 
     #[test]
     fn roles_unknown_key_is_rejected() {
-        let parsed = serde_yaml::from_str::<ProjectConfig>("roles:\n  repair:\n    model: x\n");
+        let parsed = serde_yaml::from_str::<ProjectConfig>("roles:\n  bogus:\n    tier: high\n");
         assert!(parsed.is_err(), "unknown role keys must hard-fail");
     }
 
     #[test]
-    fn roles_legacy_judge_model_and_recovery_model() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("config.yml"),
-            "agent: claude\nmodel: opus\nrecovery:\n  model: triage-opus\nbuild:\n  judge_model: sonnet\n",
-        )
-        .unwrap();
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert_eq!(cfg.role(RoleKind::Judge).model.as_deref(), Some("sonnet"));
+    fn roles_repair_accepts_tier_not_model() {
+        let parsed = serde_yaml::from_str::<ProjectConfig>("roles:\n  repair:\n    model: x\n");
+        assert!(parsed.is_err(), "role overlays are tier-only");
+        let ok: ProjectConfig =
+            serde_yaml::from_str("roles:\n  repair:\n    tier: medium\n").unwrap();
         assert_eq!(
-            cfg.role(RoleKind::Triage).model.as_deref(),
-            Some("triage-opus")
+            ok.roles.unwrap().repair.unwrap().tier,
+            Some(crate::domain::ModelTier::Medium)
         );
     }
 
     #[test]
-    fn roles_file_overrides_legacy_judge_and_recovery_model() {
+    fn pin_flags_skip_walk_and_compose_from_list() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("config.yml"),
-            "agent: claude\nmodel: opus\nrecovery:\n  model: legacy-triage\nroles:\n  judge:\n    model: role-judge\n  triage:\n    model: role-triage\nbuild:\n  judge_model: legacy-judge\n",
-        )
-        .unwrap();
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert_eq!(
-            cfg.role(RoleKind::Judge).model.as_deref(),
-            Some("role-judge")
-        );
-        assert_eq!(
-            cfg.role(RoleKind::Triage).model.as_deref(),
-            Some("role-triage")
-        );
-    }
-
-    #[test]
-    fn roles_cli_defaults_plus_roles_on_top() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("config.yml"),
-            "agent: claude\nmodel: opus\nroles:\n  seal:\n    agent: opencode\n    model: flash\n",
+            "tiers:\n  low:\n    - agent: claude\n      model: haiku\n  medium:\n    - agent: claude\n      model: sonnet\n      effort: high\n  high:\n    - agent: claude\n      model: opus\n  ultra:\n    - agent: claude\n      model: opus\n",
         )
         .unwrap();
         let mut o = overrides_in(dir.path().to_path_buf());
-        o.agent = Some("cursor".into());
-        o.model = Some("grok".into());
+        o.model = Some("sonnet".into());
         let cfg = resolve(o).unwrap();
-        assert_eq!(cfg.agent, "cursor");
-        assert_eq!(cfg.model.as_deref(), Some("grok"));
-        // Seal keeps its own agent+model; plan inherits CLI defaults (same agent as root).
-        assert_eq!(cfg.role(RoleKind::Seal).agent, "opencode");
-        assert_eq!(cfg.role(RoleKind::Seal).model.as_deref(), Some("flash"));
-        assert_eq!(cfg.role(RoleKind::Plan).agent, "cursor");
-        assert_eq!(cfg.role(RoleKind::Plan).model.as_deref(), Some("grok"));
+        let pin = cfg.pin.expect("CLI model pins");
+        assert_eq!(pin.agent, "claude");
+        assert_eq!(pin.model.as_deref(), Some("sonnet"));
+        assert_eq!(pin.effort.as_deref(), Some("high"));
     }
 
     #[test]
-    fn agents_in_use_lists_distinct_agents() {
+    fn empty_tier_list_halts() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("config.yml"),
-            "agent: claude\nroles:\n  coder:\n    agent: cursor\n  seal:\n    agent: opencode\n  judge:\n    agent: cursor\n",
+            "tiers:\n  low:\n    - agent: claude\n  medium: []\n  high:\n    - agent: claude\n  ultra:\n    - agent: claude\n",
+        )
+        .unwrap();
+        let err = resolve(overrides_in(dir.path().to_path_buf())).unwrap_err();
+        assert!(err.to_string().contains("medium"), "{err}");
+    }
+
+    #[test]
+    fn agents_in_use_lists_distinct_candidate_agents() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.yml"),
+            "tiers:\n  low:\n    - agent: claude\n  medium:\n    - agent: claude\n    - agent: cursor\n  high:\n    - agent: opencode\n  ultra:\n    - agent: claude\n",
         )
         .unwrap();
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
@@ -1104,6 +1248,7 @@ mod tests {
     #[test]
     fn swarm_omitted_is_off_with_default_cap() {
         let dir = tempfile::tempdir().unwrap();
+        write_cfg(dir.path(), "");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(!cfg.swarm.enabled);
         assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
@@ -1112,7 +1257,7 @@ mod tests {
     #[test]
     fn swarm_enabled_defaults_max_workers() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("config.yml"), "swarm:\n  enabled: true\n").unwrap();
+        write_cfg(dir.path(), "swarm:\n  enabled: true\n");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert!(cfg.swarm.enabled);
         assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
@@ -1121,11 +1266,7 @@ mod tests {
     #[test]
     fn swarm_max_workers_from_file() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("config.yml"),
-            "swarm:\n  enabled: true\n  max_workers: 3\n",
-        )
-        .unwrap();
+        write_cfg(dir.path(), "swarm:\n  enabled: true\n  max_workers: 3\n");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert_eq!(cfg.swarm.max_workers, 3);
     }

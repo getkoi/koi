@@ -22,16 +22,19 @@ pub mod recovery;
 pub mod sandbox;
 pub mod sessions;
 pub mod supervisor;
+pub mod tiers;
 pub mod tui;
 pub mod vcs;
 
 pub use config::{
     leftover_tengu_yml, load_project, load_sandbox, parse_memory_bytes, project_config_path,
-    project_home_of, resolve, sandbox_config_path, BuildConfig, Overrides, PermissionChoice,
-    ProjectConfig, RecoveryFileConfig, ResolvedRole, RoleKind, RoleOverride, RoleProfiles,
+    project_home_of, resolve, sandbox_config_path, validate_tiers, BuildConfig, Overrides,
+    PermissionChoice, ProjectConfig, RecoveryFileConfig, RoleKind, RoleOverride, RoleTiers,
     RolesFileConfig, RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, SwarmConfig,
-    ThemeHour, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_MAX_WORKERS, DEFAULT_PROJECT_HOME,
-    DEFAULT_WORKING_FOLDER, SANDBOX_DOCKERFILE_NAME, SETUP_SCRIPT_NAME,
+    ThemeHour, TiersConfig, TiersFileConfig, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY,
+    DEFAULT_MAX_WORKERS, DEFAULT_PROJECT_HOME, DEFAULT_WORKING_FOLDER, SANDBOX_DOCKERFILE_NAME,
+    SETUP_SCRIPT_NAME,
 };
+pub use domain::{Candidate, LedgerKind, ModelTier, SkipReason};
 pub use preflight::{Check, Level};
 pub use supervisor::{Outcome, Supervisor, SupervisorEvent};

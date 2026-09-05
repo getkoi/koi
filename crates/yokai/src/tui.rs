@@ -1070,6 +1070,17 @@ impl UiState {
         }
     }
 
+    fn phase_tier(&self) -> crate::domain::ModelTier {
+        self.cur_phase
+            .as_ref()
+            .and_then(|id| self.phases.iter().find(|p| p.id == *id).map(|p| p.tier))
+            .unwrap_or_default()
+    }
+
+    fn role_agent(&self, kind: RoleKind) -> String {
+        self.cfg.display_agent(kind, self.phase_tier()).to_string()
+    }
+
     fn refresh_phases(&mut self) {
         if let Ok(p) = backlog::parse(&self.cfg.backlog_path()) {
             self.phases = p;
@@ -2025,11 +2036,11 @@ impl UiState {
                 self.note_progress();
                 match act {
                     Act::Plan => {
-                        self.active_agent = Some(self.cfg.role(RoleKind::Plan).agent.clone());
+                        self.active_agent = Some(self.role_agent(RoleKind::Plan));
                         self.rail_advance(PhaseRailStation::Plan);
                     }
                     Act::Build => {
-                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                        self.active_agent = Some(self.role_agent(RoleKind::Coder));
                         // Plan is done; IterationStarted lights coder, or waits
                         // for SplitStarted when this phase fans out.
                         if self.rail_current == Some(PhaseRailStation::Plan) {
@@ -2040,7 +2051,7 @@ impl UiState {
                         }
                     }
                     Act::Seal => {
-                        self.active_agent = Some(self.cfg.role(RoleKind::Seal).agent.clone());
+                        self.active_agent = Some(self.role_agent(RoleKind::Seal));
                         self.rail_advance(PhaseRailStation::Seal);
                     }
                 }
@@ -2048,7 +2059,7 @@ impl UiState {
             }
             SupervisorEvent::IterationStarted { n, max } => {
                 self.cur_iter = Some((n, max));
-                self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                self.active_agent = Some(self.role_agent(RoleKind::Coder));
                 // After the implement turn, sensors run next — mark wait before results arrive.
                 self.set_wait(WaitKind::Sensors);
                 self.note_progress();
@@ -2062,7 +2073,7 @@ impl UiState {
             SupervisorEvent::SplitStarted { kind } => {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
-                self.active_agent = Some(self.cfg.role(RoleKind::Plan).agent.clone());
+                self.active_agent = Some(self.role_agent(RoleKind::Plan));
                 match kind {
                     SwarmKind::Implement => self.rail_advance(PhaseRailStation::Split),
                     SwarmKind::Judge => self.rail_advance(PhaseRailStation::JudgeSplit),
@@ -2073,11 +2084,11 @@ impl UiState {
                 self.note_progress();
                 match kind {
                     SwarmKind::Implement => {
-                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                        self.active_agent = Some(self.role_agent(RoleKind::Coder));
                         self.rail_advance(PhaseRailStation::Workers);
                     }
                     SwarmKind::Judge => {
-                        self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                        self.active_agent = Some(self.role_agent(RoleKind::Judge));
                         self.rail_advance(PhaseRailStation::JudgeWorkers);
                     }
                 }
@@ -2091,11 +2102,11 @@ impl UiState {
                 self.note_progress();
                 match kind {
                     SwarmKind::Implement => {
-                        self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                        self.active_agent = Some(self.role_agent(RoleKind::Coder));
                         self.rail_advance(PhaseRailStation::Merge);
                     }
                     SwarmKind::Judge => {
-                        self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                        self.active_agent = Some(self.role_agent(RoleKind::Judge));
                         self.rail_advance(PhaseRailStation::JudgeMerge);
                     }
                 }
@@ -2103,7 +2114,7 @@ impl UiState {
             SupervisorEvent::CoderStarted => {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
-                self.active_agent = Some(self.cfg.role(RoleKind::Coder).agent.clone());
+                self.active_agent = Some(self.role_agent(RoleKind::Coder));
                 self.rail_advance(PhaseRailStation::Coder);
             }
             SupervisorEvent::SensorResult { name, passed } => {
@@ -2127,7 +2138,7 @@ impl UiState {
             SupervisorEvent::JudgeStarted => {
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
-                self.active_agent = Some(self.cfg.role(RoleKind::Judge).agent.clone());
+                self.active_agent = Some(self.role_agent(RoleKind::Judge));
                 if self.swarm_rail()
                     && self.rail_get(PhaseRailStation::JudgeSplit) != PhaseRailMark::Upcoming
                 {
@@ -2307,9 +2318,10 @@ impl UiState {
                 self.refresh_phases();
                 self.rail_mute();
                 self.active_agent = Some(match mode {
-                    RecoveryMode::Repair | RecoveryMode::Fix => self.cfg.agent.clone(),
+                    RecoveryMode::Repair => self.role_agent(RoleKind::Repair),
+                    RecoveryMode::Fix => self.role_agent(RoleKind::Fix),
                     RecoveryMode::Diagnose | RecoveryMode::Triage => {
-                        self.cfg.role(RoleKind::Triage).agent.clone()
+                        self.role_agent(RoleKind::Triage)
                     }
                 });
                 self.push(Entry::Driver(format!(
@@ -2793,6 +2805,8 @@ fn status_label(p: &Phase) -> String {
         s.push_str("[gated] ");
     }
     s.push_str(p.strategy.tag());
+    s.push(' ');
+    s.push_str(p.tier.tag());
     s.push(' ');
     s.push_str(p.status.tag());
     s
@@ -3394,7 +3408,12 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     );
 
     // Recent runs (ledger), newest last, scrolled to the bottom.
-    let runs: Vec<Line> = s.ledger.iter().map(|r| ledger_line(th, r)).collect();
+    let runs: Vec<Line> = s
+        .ledger
+        .iter()
+        .filter(|r| r.kind.is_phase())
+        .map(|r| ledger_line(th, r))
+        .collect();
     let runs_h = left[1].height.saturating_sub(2);
     let runs_scroll = (runs.len() as u16).saturating_sub(runs_h);
     f.render_widget(
@@ -4638,32 +4657,7 @@ mod tests {
     }
 
     fn cfg_for(agent: &str) -> RunConfig {
-        RunConfig {
-            repo: std::path::PathBuf::from("."),
-            working_folder: std::path::PathBuf::from(".koi"),
-            agent: agent.into(),
-            model: None,
-            effort: None,
-            session_options: Default::default(),
-            agent_timeout: None,
-            sensor_timeout: None,
-            allow_gated: false,
-            run_once: false,
-            permission: tori::PermissionMode::default(),
-            build: crate::config::BuildConfig {
-                max_iters: Some(1),
-                judge: false,
-                judge_model: None,
-                guides: vec![],
-            },
-            swarm: crate::config::SwarmConfig::default(),
-            recovery: true,
-            roles: crate::config::RoleProfiles::from_defaults(agent, None, None),
-            max_cost: None,
-            max_tokens: None,
-            theme: None,
-            sandbox: crate::config::SandboxConfig::default(),
-        }
+        RunConfig::for_tests(agent)
     }
 
     fn cfg_swarm() -> RunConfig {
@@ -4680,6 +4674,7 @@ mod tests {
             status: PhaseStatus::Building,
             gated: false,
             strategy: BuildStrategy::Swarm,
+            ..Default::default()
         }];
         s.rail_reset();
     }
@@ -4945,6 +4940,7 @@ mod tests {
                 head_after: None,
                 recovery: None,
                 ended_at_unix: 0,
+                ..Default::default()
             },
             RunRecord {
                 phase: "P2".into(),
@@ -4961,6 +4957,7 @@ mod tests {
                 head_after: Some("bbb".into()),
                 recovery: None,
                 ended_at_unix: 1,
+                ..Default::default()
             },
         ];
         let proving = DeliverableState::proving_runs(&rows);
@@ -5046,6 +5043,7 @@ mod tests {
             head_after: None,
             recovery: None,
             ended_at_unix,
+            ..Default::default()
         }
     }
 
@@ -5098,6 +5096,7 @@ mod tests {
                 status: PhaseStatus::Done,
                 gated: false,
                 strategy: BuildStrategy::Plain,
+                ..Default::default()
             }];
             // The phase's rollup outcome/age come from the ledger row.
             s.ledger = vec![ledger_record(
@@ -5189,6 +5188,7 @@ mod tests {
                 status: PhaseStatus::Building,
                 gated: false,
                 strategy: BuildStrategy::Plain,
+                ..Default::default()
             }];
             s.running = Some("P2".into());
             s.cur_act = Some(Act::Build);
@@ -5550,6 +5550,7 @@ mod tests {
                 status: PhaseStatus::Done,
                 gated: false,
                 strategy: BuildStrategy::Plain,
+                ..Default::default()
             }];
             s.ledger = vec![ledger_record(
                 "P1",
@@ -5590,6 +5591,7 @@ mod tests {
                 status: PhaseStatus::Done,
                 gated: false,
                 strategy: BuildStrategy::Plain,
+                ..Default::default()
             }];
             s.sessions = vec![sess_model(
                 "P2",
@@ -6301,6 +6303,7 @@ mod tests {
             status: PhaseStatus::Building,
             gated: false,
             strategy: BuildStrategy::Plain,
+            ..Default::default()
         }];
         s.rail_reset();
         s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
@@ -6344,6 +6347,7 @@ mod tests {
                 status: PhaseStatus::Building,
                 gated: false,
                 strategy: BuildStrategy::Plain,
+                ..Default::default()
             }];
             s.sessions = vec![
                 sess("P0", Some(Act::Build), Some(1), Some("split"), None, None),
@@ -6596,6 +6600,7 @@ mod tests {
                 status: PhaseStatus::Building,
                 gated: false,
                 strategy: BuildStrategy::Plain,
+                ..Default::default()
             }];
             s.apply_event(SupervisorEvent::WorkersStarted {
                 kind: SwarmKind::Implement,

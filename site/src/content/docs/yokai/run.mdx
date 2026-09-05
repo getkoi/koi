@@ -19,7 +19,8 @@ Run the supervisor from your repo root (where `.koi/` lives). Settings layer: **
 ## Outcome
 
 Phases execute unattended until a halt condition or completion. Each verified phase appends one
-line to `.koi/run/ledger.jsonl`.
+**phase** row to `.koi/run/ledger.jsonl`. Session-open skips append a second row kind; cost totals
+ignore those.
 
 ## Launch
 
@@ -33,14 +34,20 @@ yokai --host           # local supervisor even when sandbox.enabled
 
 Defaults: `--working-folder .koi/run`, `--repo .`.
 
-### Agent, model, effort
+### Agent, model, effort (pin)
 
 ```bash
 yokai --agent claude --model opus --effort high
 ```
 
-Omit flags to use `.koi/run/config.yml`. Unknown model or effort ⇒ halt **pre-turn** with the
-agent's offered list. Model is shown live in TUI header and ledger.
+These flags **pin** this launch: yokai composes one candidate and does not walk `tiers:`. Omit them
+to walk the phase's band (role lift, else ultra for repair/fix/triage, else the BACKLOG tag). Unknown
+model or effort ⇒ notice (ADR-0033), not a skip. Session-open failure (`unreachable` / `limited` /
+`unstable`) records a skip row and tries the next candidate for that same turn. Mid-turn death stays
+interrupt / reattach. All candidates skipped → Halt.
+
+The cockpit shows the active Agent · Model, plus a notice when the chosen candidate is not first in
+the list.
 
 ### Permissions
 
@@ -134,16 +141,19 @@ After rebuilding the image or changing agent, **recreate** the named sandbox.
 
 ## Run ledger
 
-One JSON line per phase in `.koi/run/ledger.jsonl`:
+Two JSON line kinds in `.koi/run/ledger.jsonl`. **Phase** rows stay one-per-phase (cost, gate, commit).
+**Skip** rows are the cooldown clock (`kind: skip`, candidate tuple, `unreachable` / `limited` /
+`unstable`, `ended_at_unix`). `jq` totals and the TUI run list ignore skips.
 
 ```bash
-jq -r '"\(.phase)  gate=\(.gate_passed)  commit=\(.commit_made)  $\(.cost_usd // 0)"' \
+jq -r 'select(.kind != "skip") | "\(.phase)  gate=\(.gate_passed)  commit=\(.commit_made)  $\(.cost_usd // 0)"' \
   .koi/run/ledger.jsonl
-jq -s 'map(.cost_usd // 0) | add' .koi/run/ledger.jsonl
+jq -s 'map(select(.kind != "skip") | .cost_usd // 0) | add' .koi/run/ledger.jsonl
 ```
 
-Fields include: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`, `gate_passed`,
-`advanced`, `commit_made`, `head_before`, `head_after`, `ended_at_unix`.
+Phase fields include: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`, `gate_passed`,
+`advanced`, `commit_made`, `head_before`, `head_after`, `ended_at_unix`. Old lines without `kind`
+parse as phase rows.
 
 Per-turn detail: `.koi/run/sessions.jsonl` (see [TUI](/docs/yokai/tui)).
 
@@ -163,6 +173,8 @@ Per-turn detail: `.koi/run/sessions.jsonl` (see [TUI](/docs/yokai/tui)).
 | every phase gate red | fix `.koi/sensors/*.sh`; run each by hand |
 | halt at [gated] | expected with `--guarded`; relaunch bare `yokai` |
 | `cost ceiling reached` | raise or omit `--max-cost` / `--max-tokens` |
+| missing `tiers:` / empty band | re-run `koi init` |
+| every candidate skipped | wait `retry_after_secs` (default 3600) or fix auth/quota |
 | sandbox agent not found | build `.koi/Dockerfile.sandbox`; recreate VM |
 
 More: [Troubleshooting](/docs/reference/troubleshooting).

@@ -148,9 +148,11 @@ Useful after some phases have landed. If nothing is `[done]`, it stops. Distinct
 3. Irreversible steps → prefix `[gated]`.
 4. Select strategy: `[plain]` or `[swarm]` on every heading (default `[plain]`; `[swarm]` only when the
    phase is one bar whose work is the same step across many independently mergeable items).
-5. Writes phase list to `BACKLOG.md` only. No code, no `phases/` plans yet.
+5. Select tier: `[low]` `[medium]` `[high]` `[ultra]` after strategy (default **medium**; low only if
+   mechanical; ultra only if it is the hardest unsplittable work in the plan).
+6. Writes phase list to `BACKLOG.md` only. No code, no `phases/` plans yet.
 
-**Verification:** Ordered list; every heading has `[plain]` or `[swarm]`; `Next action: /junji next`. Chat: `Strategy selected.` plus each phase with its tag.
+**Verification:** Ordered list; every heading has strategy and tier; `Next action: /junji next`. Chat: `Strategy selected.` plus each phase with both tags.
 
 Once every phase is `[done]`, `refine` does not add work — use `iterate`.
 
@@ -160,7 +162,7 @@ Once every phase is `[done]`, `refine` does not add work — use `iterate`.
 
 **Prerequisites:** Phase list in `BACKLOG.md`; gate scripts present.
 
-Backlog headings: `### [plain] [todo] P0 - Title`, then `[planning]` / `[building]` / `[sealing]` / `[done]`. Optional `[gated]` prefix. `[swarm]` instead of `[plain]` when yokai should fan out.
+Backlog headings: `### [plain] [medium] [todo] P0 - Title`, then `[planning]` / `[building]` / `[sealing]` / `[done]`. Optional `[gated]` prefix. `[swarm]` instead of `[plain]` when yokai should fan out. `[low]` / `[high]` / `[ultra]` instead of `[medium]` when the refine rubric says so. Interactive `next` keeps those tags and does not switch Agent/Model.
 
 **Steps (same every run):**
 
@@ -195,11 +197,11 @@ Invoke: `/junji next` or "do the next task". The **yokai driver** splits this in
 **Steps:**
 
 1. `/junji iterate` with the request. Missing request → the skill asks in one line and stops.
-2. Reason, then **grill** until the frontier is empty — including how many phases, boundaries, `depends_on`, `[gated]`, and `[plain]` / `[swarm]`.
-3. **Select strategy** for each new phase (default `[plain]`; `[swarm]` only when the refine rubric holds). Write BACKLOG headings continuing `P{n+1}` **with that tag** (`### [plain] [todo] PN - …`) **and** a full `phases/phase-NN-<slug>.md` for each. No product code.
-4. Commit those working-folder artifacts (honor standing overrides). `Next action: /junji next`. Chat: `Strategy selected.` plus each new phase with its tag.
+2. Reason, then **grill** until the frontier is empty — including how many phases, boundaries, `depends_on`, `[gated]`, `[plain]` / `[swarm]`, and `[low]` / `[medium]` / `[high]` / `[ultra]`.
+3. **Select strategy and tier** for each new phase (defaults `[plain]` `[medium]`; same rubrics as refine). Write BACKLOG headings continuing `P{n+1}` **with both tags** (`### [plain] [medium] [todo] PN - …`) **and** a full `phases/phase-NN-<slug>.md` for each. No product code.
+4. Commit those working-folder artifacts (honor standing overrides). `Next action: /junji next`. Chat: `Strategy selected.` plus each new phase with both tags.
 
-**Verification:** New `[todo]` phases each tagged `[plain]` or `[swarm]`, matching phase files; pointer is `/junji next`. Then `next` or `yokai` (yokai skips Plan because the files exist).
+**Verification:** New `[todo]` phases each tagged `[plain]` or `[swarm]` and a tier, matching phase files; pointer is `/junji next`. Then `next` or `yokai` (yokai skips Plan because the files exist).
 
 **Failure:**
 

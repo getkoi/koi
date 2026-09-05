@@ -87,8 +87,8 @@ _Avoid_: recap, status, handoff, summary, chat contract
 
 **refine**:
 The verb that decomposes `PLAN.md` into the ordered phase list, and on later runs reshapes a *live* list
-(split / merge / reorder / re-size). Markdown only — it writes no code. When every phase is `[done]`, it does
-not add work — that is **iterate**.
+(split / merge / reorder / re-size). Markdown only — it writes no code. Writes a **strategy** tag and a
+**tier** tag on every heading. When every phase is `[done]`, it does not add work — that is **iterate**.
 _Avoid_: decompose (only its first mode), breakdown, iterate
 
 **next**:
@@ -240,16 +240,23 @@ _Avoid_: blocked, locked, paused
 
 **Status tag**:
 The bracket token on a BACKLOG heading: `[todo]` `[planning]` `[building]` `[sealing]` `[done]`. Optional
-`[gated]` prefix. Distinct from **strategy**, from yokai Build **iteration**, and from the TUI rail's
+`[gated]` prefix. Distinct from **strategy**, from **tier**, from yokai Build **iteration**, and from the TUI rail's
 **stations**.
 _Avoid_: pending, in progress
 
 **Strategy**:
 The BACKLOG heading tag that names how yokai should Build this phase: `[plain]` or `[swarm]`, after
-optional `[gated]` and before the status tag. `refine` and `iterate` always write one. Default `[plain]`.
+optional `[gated]` and before the **tier** tag. `refine` and `iterate` always write one. Default `[plain]`.
 `[swarm]` means yokai may partition-and-merge each Build iteration when `swarm.enabled` is on.
 Interactive `next` stays serial. Missing tag is `[plain]`.
-_Avoid_: task, triage, mode, workflow
+_Avoid_: task, triage, mode, workflow, tier
+
+**Tier**:
+The BACKLOG heading tag that names how demanding the phase is: `[low]`, `[medium]`, `[high]`, or
+`[ultra]`, after strategy and before status. `refine` and `iterate` always write one. Default
+`[medium]`. Names the capability band, not which Agent or Model to run — yokai walks that band's
+candidate list. Interactive `next` keeps the tag and does not switch the human's Agent or Model.
+_Avoid_: model, task, role profile, strategy, harness
 
 ### Correctness and decisions
 
@@ -355,6 +362,9 @@ _Avoid_: runner, orchestrator, bot
 - **"swarm"** — the `[swarm]` **strategy** tag on a phase heading, plus yokai's Build fan-out when
   that tag and `swarm.enabled` both hold. Not a junji verb. **next** does not fan out via host
   subagents. Do not call the selector **triage**.
+- **"tier"** — the `[low]` / `[medium]` / `[high]` / `[ultra]` heading tag. Not a Model, not a
+  **strategy**, not a role profile. Interactive **next** does not switch Agent/Model; yokai walks
+  the tagged band.
 - **"brief"** — the optional **`brief` verb** (chat-only product briefing) vs leftover informal "a brief"
   for a **source doc**. Use the verb name; never call a source doc a brief.
 
@@ -363,7 +373,8 @@ _Avoid_: runner, orchestrator, bot
 **Dev:** I ran `plan` and it wrote sensors under `.koi/sensors/`. Can I start coding the first phase?
 **Expert:** Not yet — `plan` sets the approach and the bar, but the phase list doesn't exist until you run
 `refine`. `refine` decomposes `PLAN.md` into ordered, independently-verifiable phases and tags each
-`[plain]` or `[swarm]`; then `next` runs the first one.
+with a strategy (`[plain]` or `[swarm]`) and a tier (`[low]` `[medium]` `[high]` `[ultra]`); then `next`
+runs the first one.
 **Dev:** And where does a fresh window look to know what to do?
 **Expert:** `CONTEXT.md` and `BACKLOG.md` — never `PLAN.md`. PLAN is the human rationale; CONTEXT is the
 execution contract a window obeys, and BACKLOG's Next-action pointer says which verb comes next.

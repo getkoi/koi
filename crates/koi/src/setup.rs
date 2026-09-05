@@ -20,8 +20,8 @@ use anyhow::{bail, Context, Result};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use yokai::config::{
-    self, load_sandbox, sandbox_config_path, PermissionChoice, SandboxBackend,
-    SANDBOX_DOCKERFILE_NAME, SETUP_SCRIPT_NAME,
+    self, load_sandbox, sandbox_config_path, SandboxBackend, SANDBOX_DOCKERFILE_NAME,
+    SETUP_SCRIPT_NAME,
 };
 use yokai::sensors::SENSORS_DIR_NAME;
 
@@ -38,8 +38,8 @@ pub struct SetupOptions {
     pub sandbox: Option<bool>,
     pub backend: Option<SandboxBackend>,
     pub image: Option<String>,
-    /// Agents the Dockerfile scaffold targets (repeatable). Unioned with agents from
-    /// `.koi/run/config.yml` roles when present. Not written anywhere.
+    /// Agents the Dockerfile scaffold targets (repeatable). Unioned with every
+    /// `tiers:` candidate agent when present. Not written anywhere.
     pub agents: Vec<String>,
 }
 
@@ -75,8 +75,8 @@ struct Wrote {
     gitignore: bool,
 }
 
-/// Collect distinct agents for the Dockerfile scaffold (ADR-0038): CLI `--agent`
-/// values, then config.yml default + `roles.*.agent`, else `claude`.
+/// Collect distinct agents for the Dockerfile scaffold (ADR-0049): CLI `--agent`
+/// values, then every `agent` on every `tiers:` candidate, else `claude`.
 fn collect_scaffold_agents(cli_agents: &[String], project_home: &Path) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let push = |out: &mut Vec<String>, a: &str| {
@@ -92,24 +92,23 @@ fn collect_scaffold_agents(cli_agents: &[String], project_home: &Path) -> Vec<St
         push(&mut out, a);
     }
     let proj = config::load_project(&project_home.join("run")).unwrap_or_default();
-    if let Some(a) = &proj.agent {
-        push(&mut out, a);
-    }
-    if let Some(roles) = &proj.roles {
-        for ov in [
-            roles.plan.as_ref(),
-            roles.coder.as_ref(),
-            roles.judge.as_ref(),
-            roles.seal.as_ref(),
-            roles.triage.as_ref(),
+    if let Some(tiers) = &proj.tiers {
+        for list in [
+            tiers.low.as_ref(),
+            tiers.medium.as_ref(),
+            tiers.high.as_ref(),
+            tiers.ultra.as_ref(),
         ]
         .into_iter()
         .flatten()
         {
-            if let Some(a) = &ov.agent {
-                push(&mut out, a);
+            for c in list {
+                push(&mut out, &c.agent);
             }
         }
+    }
+    if let Some(a) = &proj.agent {
+        push(&mut out, a);
     }
     if out.is_empty() {
         out.push("claude".into());
@@ -137,24 +136,11 @@ pub async fn run(opts: SetupOptions) -> Result<()> {
         .first()
         .cloned()
         .unwrap_or_else(|| "claude".into());
-    let defaults = Resolved {
-        agent,
-        model: None,
-        effort: None,
-        session_options: Default::default(),
-        permission: PermissionChoice::ApproveAll,
-        max_iters: None,
-        build_judge: true,
-        recovery: true,
-        sandbox_enabled: opts.sandbox.or(sandbox_file.enabled).unwrap_or(false),
-        sandbox_backend: opts.backend.or(sandbox_file.backend).unwrap_or_default(),
-        sandbox_image: opts.image.or(sandbox_file.image).unwrap_or_default(),
-        role_overrides_enabled: false,
-        roles: Default::default(),
-        swarm_enabled: false,
-        swarm_max_workers: yokai::config::DEFAULT_MAX_WORKERS,
-        scaffold_agents,
-    };
+    let mut defaults = Resolved::for_tests(&agent);
+    defaults.sandbox_enabled = opts.sandbox.or(sandbox_file.enabled).unwrap_or(false);
+    defaults.sandbox_backend = opts.backend.or(sandbox_file.backend).unwrap_or_default();
+    defaults.sandbox_image = opts.image.or(sandbox_file.image).unwrap_or_default();
+    defaults.scaffold_agents = scaffold_agents;
 
     let interactive =
         !opts.yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
@@ -544,24 +530,12 @@ mod tests {
     }
 
     fn resolved(enabled: bool, backend: SandboxBackend, image: &str, agent: &str) -> Resolved {
-        Resolved {
-            agent: agent.into(),
-            model: None,
-            effort: None,
-            session_options: Default::default(),
-            permission: PermissionChoice::ApproveAll,
-            max_iters: None,
-            build_judge: true,
-            recovery: true,
-            sandbox_enabled: enabled,
-            sandbox_backend: backend,
-            sandbox_image: image.into(),
-            role_overrides_enabled: false,
-            roles: Default::default(),
-            swarm_enabled: false,
-            swarm_max_workers: yokai::config::DEFAULT_MAX_WORKERS,
-            scaffold_agents: vec![agent.into()],
-        }
+        let mut r = Resolved::for_tests(agent);
+        r.sandbox_enabled = enabled;
+        r.sandbox_backend = backend;
+        r.sandbox_image = image.into();
+        r.scaffold_agents = vec![agent.into()];
+        r
     }
 
     #[test]

@@ -10,7 +10,6 @@ use tokio::sync::mpsc::Sender;
 use tori::{AgentConnector, PermissionMode, TurnRequest, TurnSummary};
 
 use super::run_turn_collecting_text;
-use super::run_turn_forwarding;
 use super::{add_cost, add_tokens};
 
 /// Running Build-loop cost/token totals (shared by split, workers, merge).
@@ -120,8 +119,14 @@ pub async fn judge_with_report(
         .await;
     let scratches = scratch_list(&req.feedback_dir, SwarmKind::Judge, &items);
     let prompt = prompts::judge_merge(&req.spec, &scratches, &feedback_abs(req));
-    let (text, summary) =
-        run_turn_collecting_text(connector, judge_merge_request(req, prompt), events).await?;
+    let (text, summary) = run_turn_collecting_text(
+        connector,
+        judge_merge_request(req, prompt),
+        events,
+        crate::config::RoleKind::Judge,
+        req.walk.as_ref(),
+    )
+    .await?;
     record_turn(
         events,
         pass.iter,
@@ -396,7 +401,14 @@ async fn sequential_turn(
             turn.effort = j.effort.clone().or_else(|| req.effort.clone());
         }
     }
-    run_turn_forwarding(connector, turn, events, None).await
+    let role = if turn.prompt.contains("SWARM-MERGE-IMPLEMENT") {
+        crate::config::RoleKind::Coder
+    } else if turn.prompt.contains("SWARM-MERGE-JUDGE") {
+        crate::config::RoleKind::Judge
+    } else {
+        crate::config::RoleKind::Plan
+    };
+    super::run_turn_forwarding(connector, turn, events, None, role, req.walk.as_ref()).await
 }
 
 async fn run_workers(
@@ -419,9 +431,21 @@ async fn run_workers(
         };
         let item_id = item.id.clone();
         let item_title = item.title.clone();
+        let walk = req.walk.clone();
         set.spawn(async move {
-            let summary =
-                run_turn_forwarding(c.as_ref(), turn, &events, Some(item_id.clone())).await;
+            let role_kind = match kind {
+                SwarmKind::Implement => crate::config::RoleKind::Coder,
+                SwarmKind::Judge => crate::config::RoleKind::Judge,
+            };
+            let summary = super::run_turn_forwarding(
+                c.as_ref(),
+                turn,
+                &events,
+                Some(item_id.clone()),
+                role_kind,
+                walk.as_ref(),
+            )
+            .await;
             (item_id, item_title, role, summary)
         });
     }

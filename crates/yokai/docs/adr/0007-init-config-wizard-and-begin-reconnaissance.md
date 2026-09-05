@@ -1,7 +1,9 @@
 # 0007 — `koi init` is a config wizard; `begin` gains reconnaissance; per-project config in `.koi/run/`
 
 Status: accepted — adds the driver's per-project config surface; depends on
-[0006](0006-tengu-self-correction-harness.md) for the tengu tuning surface
+[0006](0006-tengu-self-correction-harness.md) for the tengu tuning surface.
+Amended by [0049](0049-model-tiers.md): `tiers:` candidate lists replace
+top-level `agent` / `model` / `effort` as the inheritance root.
 
 ## Decision
 

@@ -3,6 +3,8 @@
 Status: accepted — extends run config in
 [0007](0007-init-config-wizard-and-begin-reconnaissance.md); glossary **Role profile** in
 [`CONTEXT.md`](../../CONTEXT.md). Closes [getkoi/koi#31](https://github.com/getkoi/koi/issues/31).
+Amended by [0049](0049-model-tiers.md): roles become optional `tier` lifts, not
+per-role agent/model/effort.
 
 ## Decision
 

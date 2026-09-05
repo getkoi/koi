@@ -145,6 +145,7 @@ impl AgentConnector for NativeAcpConnector {
         let n_skip = skip_stream.clone();
         let persist_agent = agent_name.clone();
         let persist_path = live_session_path.clone();
+        let ran_agent = agent_name.clone();
 
         // Drive the ACP client to completion: the connection (and the adapter
         // child) is dropped when this future resolves or is cancelled, so an
@@ -276,6 +277,11 @@ impl AgentConnector for NativeAcpConnector {
                     context_size: a.context_size,
                     cost_usd: a.cost_usd,
                     is_error: true,
+                    error: Some(format!(
+                        "agent turn timed out after {}",
+                        format_duration(budget)
+                    )),
+                    agent: Some(ran_agent.clone()),
                 });
             }
         };
@@ -289,10 +295,13 @@ impl AgentConnector for NativeAcpConnector {
                 context_size: a.context_size,
                 cost_usd: a.cost_usd,
                 is_error: false,
+                error: None,
+                agent: Some(ran_agent),
             }
         };
         if let Err(e) = result {
             summary.is_error = true;
+            summary.error = Some(e.to_string());
             emitter.emit(ProgressEvent::Notice(format!("error: {e}")));
             // Surface the tail of the adapter's stderr — the usual place the real
             // cause hides (auth, a crashed agent process, a bad adapter version).
