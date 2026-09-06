@@ -30,6 +30,12 @@ and the TUI run list ignore skip rows.
 
 `yokai --agent` / `--model` / `--effort` pin this launch and skip the walk.
 `koi init --yes` stamps that one candidate onto all four bands.
+Interactive `koi init` restamps Low from the Agent step when that band is
+untouched, then copies each previous list into the next untouched band
+(Low→Medium→High→Ultra) on Agent change and on every step move. Operator
+edits (membership, order, effort/speed, custom model) freeze that band.
+Reconfigure with four non-empty `tiers:` lists starts every band frozen so
+Agent does not flatten a real config.
 Interactive `/junji next` does not switch Agent/Model.
 
 ## Why

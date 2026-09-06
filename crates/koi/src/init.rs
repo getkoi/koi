@@ -71,6 +71,9 @@ pub(crate) struct Resolved {
     pub(crate) swarm_max_workers: u32,
     /// Agents to bake into the Dockerfile scaffold (union; setup only). Empty ⇒ use [`Self::agent`].
     pub(crate) scaffold_agents: Vec<String>,
+    /// Four non-empty `tiers:` lists were loaded from `config.yml` (reconfigure).
+    /// The wizard starts those bands dirty so Agent restamp / cascade will not flatten them.
+    pub(crate) tiers_from_file: bool,
 }
 
 pub(crate) fn stamp_candidate(
@@ -173,8 +176,41 @@ impl Resolved {
             swarm_enabled: false,
             swarm_max_workers: DEFAULT_MAX_WORKERS,
             scaffold_agents: Vec::new(),
+            tiers_from_file: false,
         }
     }
+}
+
+pub(crate) fn band_dirty_index(tier: ModelTier) -> usize {
+    match tier {
+        ModelTier::Low => 0,
+        ModelTier::Medium => 1,
+        ModelTier::High => 2,
+        ModelTier::Ultra => 3,
+    }
+}
+
+/// Copy each previous list into the next non-dirty band (Low→Medium→High→Ultra).
+/// Skips a target that is dirty or whose previous list is empty.
+pub(crate) fn cascade_bands(draft: &mut Resolved, dirty: &[bool; 4]) {
+    if !dirty[1] && !draft.low.is_empty() {
+        draft.medium = draft.low.clone();
+    }
+    if !dirty[2] && !draft.medium.is_empty() {
+        draft.high = draft.medium.clone();
+    }
+    if !dirty[3] && !draft.high.is_empty() {
+        draft.ultra = draft.high.clone();
+    }
+}
+
+/// Fresh-init wizard: restamp non-dirty Low from the Agent step, then cascade.
+pub(crate) fn restamp_and_cascade(draft: &mut Resolved, dirty: &[bool; 4]) {
+    if !dirty[0] {
+        let stamp = stamp_candidate(draft.agent.as_str(), None, draft.effort.clone());
+        draft.low = vec![stamp];
+    }
+    cascade_bands(draft, dirty);
 }
 
 /// One row in the model picker — displays as the agent's label (with its context window),
@@ -283,21 +319,24 @@ pub async fn run(opts: InitOptions) -> Result<()> {
     let model = opts.model.or(proj.model);
     let effort = opts.effort.or(proj.effort);
     let stamp = stamp_candidate(&agent, model.clone(), effort.clone());
-    let [low, medium, high, ultra] = match &proj.tiers {
+    let (tiers_from_file, [low, medium, high, ultra]) = match &proj.tiers {
         Some(t)
             if t.low.as_ref().is_some_and(|v| !v.is_empty())
                 && t.medium.as_ref().is_some_and(|v| !v.is_empty())
                 && t.high.as_ref().is_some_and(|v| !v.is_empty())
                 && t.ultra.as_ref().is_some_and(|v| !v.is_empty()) =>
         {
-            [
-                t.low.clone().unwrap_or_default(),
-                t.medium.clone().unwrap_or_default(),
-                t.high.clone().unwrap_or_default(),
-                t.ultra.clone().unwrap_or_default(),
-            ]
+            (
+                true,
+                [
+                    t.low.clone().unwrap_or_default(),
+                    t.medium.clone().unwrap_or_default(),
+                    t.high.clone().unwrap_or_default(),
+                    t.ultra.clone().unwrap_or_default(),
+                ],
+            )
         }
-        _ => uniform_bands(stamp),
+        _ => (false, uniform_bands(stamp)),
     };
     let defaults = Resolved {
         agent,
@@ -325,6 +364,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         swarm_enabled: swarm.enabled.unwrap_or(false),
         swarm_max_workers: swarm.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
         scaffold_agents: Vec::new(),
+        tiers_from_file,
     };
 
     let interactive =
@@ -953,6 +993,69 @@ mod tests {
         assert!(yml.contains("  judge:"), "{yml}");
         assert!(yml.contains("    tier: high"), "{yml}");
         assert!(!yml.contains("    agent:"), "{yml}");
+    }
+
+    #[test]
+    fn restamp_and_cascade_stamps_all_bands_from_new_agent_when_none_dirty() {
+        let mut draft = Resolved::for_tests("claude");
+        draft.agent = "opencode".into();
+        restamp_and_cascade(&mut draft, &[false; 4]);
+        let want = vec![stamp_candidate("opencode", None, None)];
+        assert_eq!(draft.low, want);
+        assert_eq!(draft.medium, want);
+        assert_eq!(draft.high, want);
+        assert_eq!(draft.ultra, want);
+    }
+
+    #[test]
+    fn restamp_and_cascade_keeps_dirty_medium_and_copies_it_onto_clean_later_bands() {
+        let mut draft = Resolved::for_tests("claude");
+        let medium = vec![stamp_candidate("cursor", Some("composer".into()), None)];
+        draft.medium = medium.clone();
+        draft.agent = "opencode".into();
+        restamp_and_cascade(&mut draft, &[false, true, false, false]);
+        assert_eq!(draft.low, vec![stamp_candidate("opencode", None, None)]);
+        assert_eq!(draft.medium, medium);
+        assert_eq!(draft.high, medium);
+        assert_eq!(draft.ultra, medium);
+    }
+
+    #[test]
+    fn restamp_and_cascade_leaves_file_loaded_bands_when_all_dirty() {
+        let mut draft = Resolved::for_tests("claude");
+        draft.tiers_from_file = true;
+        draft.low = vec![stamp_candidate("claude", Some("haiku".into()), None)];
+        draft.medium = vec![stamp_candidate("cursor", None, None)];
+        draft.high = vec![stamp_candidate("opencode", Some("gpt".into()), None)];
+        draft.ultra = vec![stamp_candidate("codex", None, None)];
+        let before = [
+            draft.low.clone(),
+            draft.medium.clone(),
+            draft.high.clone(),
+            draft.ultra.clone(),
+        ];
+        draft.agent = "opencode".into();
+        restamp_and_cascade(&mut draft, &[true; 4]);
+        assert_eq!(draft.low, before[0]);
+        assert_eq!(draft.medium, before[1]);
+        assert_eq!(draft.high, before[2]);
+        assert_eq!(draft.ultra, before[3]);
+    }
+
+    #[test]
+    fn cascade_bands_copies_full_previous_list_without_restamping_low() {
+        let mut draft = Resolved::for_tests("claude");
+        draft.low = vec![
+            stamp_candidate("claude", Some("haiku".into()), None),
+            stamp_candidate("cursor", Some("composer".into()), Some("high".into())),
+        ];
+        draft.agent = "opencode".into();
+        cascade_bands(&mut draft, &[false; 4]);
+        assert_eq!(draft.low.len(), 2);
+        assert_eq!(draft.low[0].model.as_deref(), Some("haiku"));
+        assert_eq!(draft.medium, draft.low);
+        assert_eq!(draft.high, draft.low);
+        assert_eq!(draft.ultra, draft.low);
     }
 
     #[tokio::test]

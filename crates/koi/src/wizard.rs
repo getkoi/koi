@@ -7,8 +7,8 @@
 //! the durable project home (sandbox steps) and never spawns a model fetch.
 
 use crate::init::{
-    build_model_choices, format_candidate, move_candidate, perm_kebab, roles_any_set, toggle_model,
-    ModelChoice, Resolved,
+    band_dirty_index, build_model_choices, cascade_bands, format_candidate, move_candidate,
+    perm_kebab, restamp_and_cascade, roles_any_set, toggle_model, ModelChoice, Resolved,
 };
 use crate::setup::{is_agentless_stock_image, sandbox_build_command, suggested_sandbox_image_tag};
 use anyhow::Result;
@@ -269,6 +269,8 @@ struct Wizard {
     hits: HitMap,
     /// What a Band-step text edit is writing (model id / effort / speed).
     band_edit: Option<BandEdit>,
+    /// Per-band operator edits (Low..Ultra). Cascade skips dirty bands.
+    band_dirty: [bool; 4],
 }
 
 #[derive(Default, Clone)]
@@ -315,6 +317,11 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
 
     let (model_tx, model_rx) = mpsc::unbounded_channel();
     let model_fetch_agent = draft.agent.clone();
+    let band_dirty = if draft.tiers_from_file {
+        [true; 4]
+    } else {
+        [false; 4]
+    };
     let mut w = Wizard {
         flow,
         draft,
@@ -341,6 +348,7 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
         list_state: ListState::default(),
         hits: HitMap::default(),
         band_edit: None,
+        band_dirty,
     };
     w.rebuild_steps(None);
     if flow == WizardFlow::Init {
@@ -539,6 +547,22 @@ impl Wizard {
         }
     }
 
+    fn mark_band_dirty(&mut self, tier: yokai::ModelTier) {
+        self.band_dirty[band_dirty_index(tier)] = true;
+    }
+
+    fn restamp_and_cascade_if_init(&mut self) {
+        if self.flow == WizardFlow::Init {
+            restamp_and_cascade(&mut self.draft, &self.band_dirty);
+        }
+    }
+
+    fn cascade_if_init(&mut self) {
+        if self.flow == WizardFlow::Init {
+            cascade_bands(&mut self.draft, &self.band_dirty);
+        }
+    }
+
     fn prune_empty_role(&mut self, slot: RoleSlot) {
         let empty = self.role_override(slot).is_none_or(|o| o.tier.is_none());
         if empty {
@@ -576,6 +600,7 @@ impl Wizard {
                 let list = self.draft.band_mut(tier);
                 if i < list.len() {
                     list.remove(i);
+                    self.mark_band_dirty(tier);
                 }
             }
             return true;
@@ -591,12 +616,14 @@ impl Wizard {
             let agent = self.draft.agent.clone();
             let effort = self.draft.effort.clone();
             toggle_model(self.draft.band_mut(tier), &agent, model, effort);
+            self.mark_band_dirty(tier);
             return true;
         }
         if label == "(agent default)" {
             let agent = self.draft.agent.clone();
             let effort = self.draft.effort.clone();
             toggle_model(self.draft.band_mut(tier), &agent, None, effort);
+            self.mark_band_dirty(tier);
             return true;
         }
         true
@@ -637,6 +664,7 @@ impl Wizard {
                 if let Some(label) = label.as_deref() {
                     if let Some(i) = selected_band_index(label) {
                         move_candidate(self.draft.band_mut(tier), i, -1);
+                        self.mark_band_dirty(tier);
                         self.sync_option_cursor_to_draft();
                     }
                 }
@@ -646,6 +674,7 @@ impl Wizard {
                 if let Some(label) = label.as_deref() {
                     if let Some(i) = selected_band_index(label) {
                         move_candidate(self.draft.band_mut(tier), i, 1);
+                        self.mark_band_dirty(tier);
                         self.sync_option_cursor_to_draft();
                     }
                 }
@@ -1208,6 +1237,7 @@ impl Wizard {
                 if self.draft.agent != prev {
                     self.draft.model = None;
                     self.start_model_fetch();
+                    self.restamp_and_cascade_if_init();
                 }
             }
             StepId::Band(tier) => {
@@ -1323,11 +1353,13 @@ impl Wizard {
                     if let Some(c) = self.draft.band_mut(tier).get_mut(i) {
                         c.effort = if raw.is_empty() { None } else { Some(raw) };
                     }
+                    self.mark_band_dirty(tier);
                 }
                 Some(BandEdit::Speed(i)) => {
                     if let Some(c) = self.draft.band_mut(tier).get_mut(i) {
                         c.speed = if raw.is_empty() { None } else { Some(raw) };
                     }
+                    self.mark_band_dirty(tier);
                 }
                 _ => {
                     if raw.is_empty() {
@@ -1337,6 +1369,7 @@ impl Wizard {
                     let agent = self.draft.agent.clone();
                     let effort = self.draft.effort.clone();
                     toggle_model(self.draft.band_mut(tier), &agent, Some(raw), effort);
+                    self.mark_band_dirty(tier);
                 }
             },
             StepId::Image => {
@@ -1407,6 +1440,7 @@ impl Wizard {
         self.mode = BodyMode::Select;
         self.status = None;
         self.body_scroll = 0;
+        self.cascade_if_init();
         self.sync_option_cursor_to_draft();
     }
 
@@ -1466,6 +1500,7 @@ impl Wizard {
         self.mode = BodyMode::Select;
         self.status = None;
         self.body_scroll = 0;
+        self.cascade_if_init();
         self.sync_option_cursor_to_draft();
     }
 
