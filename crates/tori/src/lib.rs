@@ -133,6 +133,10 @@ pub struct TurnSummary {
     pub context_size: Option<u64>,
     pub cost_usd: Option<f64>,
     pub is_error: bool,
+    /// Set when the turn failed; used to classify a session-open skip.
+    pub error: Option<String>,
+    /// Agent the connector actually ran (filled after a candidate walk).
+    pub agent: Option<String>,
 }
 
 /// One model the agent offers, distilled from its ACP `Model` config option for the

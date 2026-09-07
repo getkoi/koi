@@ -76,6 +76,8 @@ pub struct LoopRequest {
     pub sessions_path: Option<PathBuf>,
     /// When `Some`, each Build iteration may fan out (ADR-0045, ADR-0048).
     pub swarm: Option<SwarmLoop>,
+    /// Candidate walk at session open (ADR-0049). `None` in unit tests that pin agent on the request.
+    pub walk: Option<crate::tiers::WalkCtx>,
 }
 
 /// Which turn within a Build iteration produced a summary — the coder (who edits)
@@ -265,7 +267,15 @@ pub async fn run(
                 resume_session_id: None,
             }
             .bind_live_session(req.live_session_path.as_deref());
-            let coder_summary = run_turn_forwarding(connector, coder, &events, None).await?;
+            let coder_summary = run_turn_forwarding(
+                connector,
+                coder,
+                &events,
+                None,
+                crate::config::RoleKind::Coder,
+                req.walk.as_ref(),
+            )
+            .await?;
             add_cost(&mut cost_usd, coder_summary.cost_usd);
             add_tokens(&mut tokens, coder_summary.tokens);
             let _ = events
@@ -423,6 +433,8 @@ pub(crate) async fn run_turn_forwarding(
     turn: TurnRequest,
     events: &Sender<LoopEvent>,
     worker: Option<String>,
+    role: crate::config::RoleKind,
+    walk: Option<&crate::tiers::WalkCtx>,
 ) -> Result<TurnSummary> {
     let (ptx, mut prx) = progress_channel();
     let fwd = {
@@ -438,7 +450,11 @@ pub(crate) async fn run_turn_forwarding(
             }
         })
     };
-    let summary = connector.run_turn(turn, ptx).await?;
+    let summary = if let Some(ctx) = walk {
+        crate::tiers::run_turn(connector, ctx, role, turn, ptx).await?
+    } else {
+        connector.run_turn(turn, ptx).await?
+    };
     let _ = fwd.await;
     Ok(summary)
 }
@@ -448,6 +464,8 @@ pub(crate) async fn run_turn_collecting_text(
     connector: &dyn AgentConnector,
     turn: TurnRequest,
     events: &Sender<LoopEvent>,
+    role: crate::config::RoleKind,
+    walk: Option<&crate::tiers::WalkCtx>,
 ) -> Result<(String, TurnSummary)> {
     let (ptx, mut prx) = progress_channel();
     let collector = {
@@ -468,7 +486,11 @@ pub(crate) async fn run_turn_collecting_text(
             text
         })
     };
-    let summary = connector.run_turn(turn, ptx).await?;
+    let summary = if let Some(ctx) = walk {
+        crate::tiers::run_turn(connector, ctx, role, turn, ptx).await?
+    } else {
+        connector.run_turn(turn, ptx).await?
+    };
     let text = collector.await.unwrap_or_default();
     Ok((text, summary))
 }
@@ -513,7 +535,11 @@ async fn run_judge(
             text
         })
     };
-    let summary = connector.run_turn(turn, ptx).await?;
+    let summary = if let Some(ctx) = req.walk.as_ref() {
+        crate::tiers::run_turn(connector, ctx, crate::config::RoleKind::Judge, turn, ptx).await?
+    } else {
+        connector.run_turn(turn, ptx).await?
+    };
     let text = collector.await.unwrap_or_default();
 
     let report = judge::parse_findings(&text);
@@ -752,6 +778,7 @@ mod tests {
             live_session_path: None,
             sessions_path: None,
             swarm: None,
+            walk: None,
         }
     }
 

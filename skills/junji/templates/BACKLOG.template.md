@@ -8,9 +8,10 @@ See `.koi/run/CONTEXT.md` (facts / bar), `.koi/run/PLAN.md` (why), and `.koi/run
 "do the next task" protocol).
 
 Status tags (exactly one per heading): `[todo]` `[planning]` `[building]` `[sealing]` `[done]`.
-Exactly one strategy tag after optional `[gated]` and before status: `[plain]` or `[swarm]` (`refine`
-and `iterate` always name it). Optional `[gated]` prefix for a phase that must not auto-run (destructive,
-irreversible, or needs a human decision).
+Heading order: optional `[gated]`, then strategy `[plain]` or `[swarm]`, then tier
+`[low]` `[medium]` `[high]` `[ultra]`, then status. `refine` and `iterate` always name strategy and
+tier. Missing tier is `[medium]`. Optional `[gated]` prefix for a phase that must not auto-run
+(destructive, irreversible, or needs a human decision).
 
 ## Carry-forward decisions
 

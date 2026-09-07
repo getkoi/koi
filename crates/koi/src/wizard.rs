@@ -6,7 +6,10 @@
 //! The `Init` flow configures the volatile run prefs; the `Setup` flow scaffolds
 //! the durable project home (sandbox steps) and never spawns a model fetch.
 
-use crate::init::{build_model_choices, perm_kebab, roles_any_set, ModelChoice, Resolved};
+use crate::init::{
+    band_dirty_index, build_model_choices, cascade_bands, format_candidate, move_candidate,
+    perm_kebab, restamp_and_cascade, roles_any_set, toggle_model, ModelChoice, Resolved,
+};
 use crate::setup::{is_agentless_stock_image, sandbox_build_command, suggested_sandbox_image_tag};
 use anyhow::Result;
 use ratatui::crossterm::event::{
@@ -68,8 +71,14 @@ fn is_type_your_own(label: &str) -> bool {
     label.starts_with("Type your own")
 }
 
+fn selected_band_index(label: &str) -> Option<usize> {
+    let rest = label.strip_prefix("[x] ")?;
+    let (num, _) = rest.split_once(". ")?;
+    num.parse::<usize>().ok().map(|n| n.saturating_sub(1))
+}
+
 fn shows_model_fetch_error(step: StepId) -> bool {
-    matches!(step, StepId::Model | StepId::RoleModel(_))
+    matches!(step, StepId::Band(_))
 }
 
 fn empty_model_menu_message(agent: &str) -> String {
@@ -116,23 +125,6 @@ fn fetch_deadline_expired(started: Instant, now: Instant) -> bool {
     now.saturating_duration_since(started) >= MODEL_FETCH_DEADLINE
 }
 
-/// Apply an Effort-step choice: bare values → `effort` (ThoughtLevel); `key=value` →
-/// `session_options` (and ThoughtLevel keys also set `effort` for back-compat).
-fn apply_session_option_choice(draft: &mut Resolved, choice: &str) {
-    if let Some((k, v)) = choice.split_once('=') {
-        let k = k.trim();
-        let v = v.trim();
-        if k.eq_ignore_ascii_case("ThoughtLevel") || k.eq_ignore_ascii_case("effort") {
-            draft.effort = Some(v.to_string());
-            draft.session_options.remove("ThoughtLevel");
-        } else {
-            draft.session_options.insert(k.to_string(), v.to_string());
-        }
-    } else {
-        draft.effort = Some(choice.to_string());
-    }
-}
-
 /// Which command the strip is driving — decides the step list, banner, and
 /// whether a model fetch is spawned (never for `Setup`).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,36 +140,32 @@ enum RoleSlot {
     Judge,
     Seal,
     Triage,
+    Repair,
+    Fix,
 }
 
 impl RoleSlot {
-    fn all() -> [Self; 5] {
+    fn all() -> [Self; 7] {
         [
             Self::Plan,
             Self::Coder,
             Self::Judge,
             Self::Seal,
             Self::Triage,
+            Self::Repair,
+            Self::Fix,
         ]
     }
 
-    #[allow(dead_code)]
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Plan => "plan",
-            Self::Coder => "coder",
-            Self::Judge => "judge",
-            Self::Seal => "seal",
-            Self::Triage => "triage",
-        }
+    fn omits_to_ultra(self) -> bool {
+        matches!(self, Self::Triage | Self::Repair | Self::Fix)
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StepId {
     Agent,
-    Model,
-    Effort,
+    Band(yokai::ModelTier),
     Permission,
     Sandbox,
     Backend,
@@ -188,9 +176,7 @@ enum StepId {
     Swarm,
     SwarmWorkers,
     RoleOverrides,
-    RoleAgent(RoleSlot),
-    RoleModel(RoleSlot),
-    RoleEffort(RoleSlot),
+    RoleTier(RoleSlot),
     Confirm,
 }
 
@@ -198,8 +184,10 @@ impl StepId {
     fn title(self) -> &'static str {
         match self {
             Self::Agent => "Agent",
-            Self::Model => "Model",
-            Self::Effort => "Effort",
+            Self::Band(yokai::ModelTier::Low) => "Low",
+            Self::Band(yokai::ModelTier::Medium) => "Medium",
+            Self::Band(yokai::ModelTier::High) => "High",
+            Self::Band(yokai::ModelTier::Ultra) => "Ultra",
             Self::Permission => "Permission",
             Self::Sandbox => "Sandbox",
             Self::Backend => "Backend",
@@ -210,21 +198,13 @@ impl StepId {
             Self::Swarm => "Swarm",
             Self::SwarmWorkers => "Swarm workers",
             Self::RoleOverrides => "Role overrides",
-            Self::RoleAgent(RoleSlot::Plan) => "Plan agent",
-            Self::RoleAgent(RoleSlot::Coder) => "Coder agent",
-            Self::RoleAgent(RoleSlot::Judge) => "Judge agent",
-            Self::RoleAgent(RoleSlot::Seal) => "Seal agent",
-            Self::RoleAgent(RoleSlot::Triage) => "Triage agent",
-            Self::RoleModel(RoleSlot::Plan) => "Plan model",
-            Self::RoleModel(RoleSlot::Coder) => "Coder model",
-            Self::RoleModel(RoleSlot::Judge) => "Judge model",
-            Self::RoleModel(RoleSlot::Seal) => "Seal model",
-            Self::RoleModel(RoleSlot::Triage) => "Triage model",
-            Self::RoleEffort(RoleSlot::Plan) => "Plan effort",
-            Self::RoleEffort(RoleSlot::Coder) => "Coder effort",
-            Self::RoleEffort(RoleSlot::Judge) => "Judge effort",
-            Self::RoleEffort(RoleSlot::Seal) => "Seal effort",
-            Self::RoleEffort(RoleSlot::Triage) => "Triage effort",
+            Self::RoleTier(RoleSlot::Plan) => "Plan tier",
+            Self::RoleTier(RoleSlot::Coder) => "Coder tier",
+            Self::RoleTier(RoleSlot::Judge) => "Judge tier",
+            Self::RoleTier(RoleSlot::Seal) => "Seal tier",
+            Self::RoleTier(RoleSlot::Triage) => "Triage tier",
+            Self::RoleTier(RoleSlot::Repair) => "Repair tier",
+            Self::RoleTier(RoleSlot::Fix) => "Fix tier",
             Self::Confirm => "Confirm",
         }
     }
@@ -249,6 +229,13 @@ enum BodyMode {
         buffer: String,
         for_step: StepId,
     },
+}
+
+#[derive(Clone, Copy)]
+enum BandEdit {
+    Custom,
+    Effort(usize),
+    Speed(usize),
 }
 
 struct Wizard {
@@ -280,6 +267,10 @@ struct Wizard {
     list_state: ListState,
     /// Hit targets from the last draw — mouse routing.
     hits: HitMap,
+    /// What a Band-step text edit is writing (model id / effort / speed).
+    band_edit: Option<BandEdit>,
+    /// Per-band operator edits (Low..Ultra). Cascade skips dirty bands.
+    band_dirty: [bool; 4],
 }
 
 #[derive(Default, Clone)]
@@ -326,6 +317,11 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
 
     let (model_tx, model_rx) = mpsc::unbounded_channel();
     let model_fetch_agent = draft.agent.clone();
+    let band_dirty = if draft.tiers_from_file {
+        [true; 4]
+    } else {
+        [false; 4]
+    };
     let mut w = Wizard {
         flow,
         draft,
@@ -351,6 +347,8 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
         list_viewport_rows: 8,
         list_state: ListState::default(),
         hits: HitMap::default(),
+        band_edit: None,
+        band_dirty,
     };
     w.rebuild_steps(None);
     if flow == WizardFlow::Init {
@@ -375,8 +373,10 @@ impl Wizard {
             WizardFlow::Init => {
                 let mut s = vec![
                     StepId::Agent,
-                    StepId::Model,
-                    StepId::Effort,
+                    StepId::Band(yokai::ModelTier::Low),
+                    StepId::Band(yokai::ModelTier::Medium),
+                    StepId::Band(yokai::ModelTier::High),
+                    StepId::Band(yokai::ModelTier::Ultra),
                     StepId::Permission,
                     StepId::BuildIters,
                     StepId::BuildJudge,
@@ -389,9 +389,7 @@ impl Wizard {
                 s.push(StepId::RoleOverrides);
                 if self.draft.role_overrides_enabled {
                     for slot in RoleSlot::all() {
-                        s.push(StepId::RoleAgent(slot));
-                        s.push(StepId::RoleModel(slot));
-                        s.push(StepId::RoleEffort(slot));
+                        s.push(StepId::RoleTier(slot));
                     }
                 }
                 s
@@ -426,6 +424,8 @@ impl Wizard {
             RoleSlot::Judge => self.draft.roles.judge.as_ref(),
             RoleSlot::Seal => self.draft.roles.seal.as_ref(),
             RoleSlot::Triage => self.draft.roles.triage.as_ref(),
+            RoleSlot::Repair => self.draft.roles.repair.as_ref(),
+            RoleSlot::Fix => self.draft.roles.fix.as_ref(),
         }
     }
 
@@ -436,18 +436,14 @@ impl Wizard {
             RoleSlot::Judge => &mut self.draft.roles.judge,
             RoleSlot::Seal => &mut self.draft.roles.seal,
             RoleSlot::Triage => &mut self.draft.roles.triage,
+            RoleSlot::Repair => &mut self.draft.roles.repair,
+            RoleSlot::Fix => &mut self.draft.roles.fix,
         }
     }
 
     fn ensure_role_override(&mut self, slot: RoleSlot) -> &mut RoleOverride {
         self.role_override_mut(slot)
             .get_or_insert_with(RoleOverride::default)
-    }
-
-    fn effective_role_agent(&self, slot: RoleSlot) -> &str {
-        self.role_override(slot)
-            .and_then(|o| o.agent.as_deref())
-            .unwrap_or(self.draft.agent.as_str())
     }
 
     fn start_model_fetch(&mut self) {
@@ -551,23 +547,176 @@ impl Wizard {
         }
     }
 
-    fn ensure_role_model_fetch(&mut self, slot: RoleSlot) {
-        let agent = self.effective_role_agent(slot).to_string();
-        if self.model_fetch_agent != agent || matches!(self.model_fetch, ModelFetch::Failed(_)) {
-            self.start_model_fetch_for(agent);
-        } else if matches!(self.model_fetch, ModelFetch::Loading) {
-            // in flight
-        } else if !matches!(self.model_fetch, ModelFetch::Ready(_)) {
-            self.start_model_fetch_for(agent);
+    fn mark_band_dirty(&mut self, tier: yokai::ModelTier) {
+        self.band_dirty[band_dirty_index(tier)] = true;
+    }
+
+    fn restamp_and_cascade_if_init(&mut self) {
+        if self.flow == WizardFlow::Init {
+            restamp_and_cascade(&mut self.draft, &self.band_dirty);
+        }
+    }
+
+    fn cascade_if_init(&mut self) {
+        if self.flow == WizardFlow::Init {
+            cascade_bands(&mut self.draft, &self.band_dirty);
         }
     }
 
     fn prune_empty_role(&mut self, slot: RoleSlot) {
-        let empty = self
-            .role_override(slot)
-            .is_none_or(|o| o.agent.is_none() && o.model.is_none() && o.effort.is_none());
+        let empty = self.role_override(slot).is_none_or(|o| o.tier.is_none());
         if empty {
             *self.role_override_mut(slot) = None;
+        }
+    }
+
+    /// Band-step action. Returns true when the wizard should Stay on this step.
+    /// Space toggles membership; Enter only switches the browse agent or starts
+    /// a custom-model edit — otherwise the caller Advances if the band is non-empty.
+    fn apply_band_row(&mut self, tier: yokai::ModelTier, label: &str, space: bool) -> bool {
+        if let Some(agent) = label.strip_prefix("browse: ") {
+            if agent != self.draft.agent {
+                self.draft.agent = agent.to_string();
+                self.start_model_fetch();
+            }
+            return true;
+        }
+        if is_loading_models_row(label) {
+            return true;
+        }
+        if is_type_your_own(label) {
+            self.band_edit = Some(BandEdit::Custom);
+            self.mode = BodyMode::TextEdit {
+                buffer: String::new(),
+                for_step: StepId::Band(tier),
+            };
+            return true;
+        }
+        if !space {
+            return false;
+        }
+        if selected_band_index(label).is_some() {
+            if let Some(i) = selected_band_index(label) {
+                let list = self.draft.band_mut(tier);
+                if i < list.len() {
+                    list.remove(i);
+                    self.mark_band_dirty(tier);
+                }
+            }
+            return true;
+        }
+        if let Some(offer) = label.strip_prefix("[ ] ") {
+            let model = match &self.model_fetch {
+                ModelFetch::Ready(choices) => choices
+                    .iter()
+                    .find(|c| c.label == offer)
+                    .and_then(|c| c.id.clone()),
+                _ => None,
+            };
+            let agent = self.draft.agent.clone();
+            let effort = self.draft.effort.clone();
+            toggle_model(self.draft.band_mut(tier), &agent, model, effort);
+            self.mark_band_dirty(tier);
+            return true;
+        }
+        if label == "(agent default)" {
+            let agent = self.draft.agent.clone();
+            let effort = self.draft.effort.clone();
+            toggle_model(self.draft.band_mut(tier), &agent, None, effort);
+            self.mark_band_dirty(tier);
+            return true;
+        }
+        true
+    }
+
+    fn cycle_browse_agent(&mut self, delta: isize) {
+        let i = WIZARD_AGENTS
+            .iter()
+            .position(|a| *a == self.draft.agent.as_str())
+            .unwrap_or(0);
+        let n = WIZARD_AGENTS.len() as isize;
+        let j = (i as isize + delta).rem_euclid(n) as usize;
+        let next = WIZARD_AGENTS[j];
+        if next != self.draft.agent.as_str() {
+            self.draft.agent = next.to_string();
+            self.start_model_fetch();
+        }
+    }
+
+    /// Band-step hotkeys. Returns true when the key was consumed.
+    fn handle_band_hotkey(&mut self, c: char) -> bool {
+        let StepId::Band(tier) = self.current_step() else {
+            return false;
+        };
+        let label = self
+            .options_for(StepId::Band(tier))
+            .get(self.option_idx)
+            .map(|r| r.label.clone());
+        match c {
+            ' ' => {
+                if let Some(label) = label {
+                    self.apply_band_row(tier, &label, true);
+                    self.sync_option_cursor_to_draft();
+                }
+                true
+            }
+            '<' | ',' => {
+                if let Some(label) = label.as_deref() {
+                    if let Some(i) = selected_band_index(label) {
+                        move_candidate(self.draft.band_mut(tier), i, -1);
+                        self.mark_band_dirty(tier);
+                        self.sync_option_cursor_to_draft();
+                    }
+                }
+                true
+            }
+            '>' | '.' => {
+                if let Some(label) = label.as_deref() {
+                    if let Some(i) = selected_band_index(label) {
+                        move_candidate(self.draft.band_mut(tier), i, 1);
+                        self.mark_band_dirty(tier);
+                        self.sync_option_cursor_to_draft();
+                    }
+                }
+                true
+            }
+            'e' | 's' => {
+                if let Some(label) = label.as_deref() {
+                    if let Some(i) = selected_band_index(label) {
+                        let buffer = self
+                            .draft
+                            .band(tier)
+                            .get(i)
+                            .and_then(|cand| {
+                                if c == 'e' {
+                                    cand.effort.clone()
+                                } else {
+                                    cand.speed.clone()
+                                }
+                            })
+                            .unwrap_or_default();
+                        self.band_edit = Some(if c == 'e' {
+                            BandEdit::Effort(i)
+                        } else {
+                            BandEdit::Speed(i)
+                        });
+                        self.mode = BodyMode::TextEdit {
+                            buffer,
+                            for_step: StepId::Band(tier),
+                        };
+                    }
+                }
+                true
+            }
+            '[' => {
+                self.cycle_browse_agent(-1);
+                true
+            }
+            ']' => {
+                self.cycle_browse_agent(1);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -585,8 +734,12 @@ impl Wizard {
             Ok(menu) if !menu.models.is_empty() => {
                 let (choices, start) = build_model_choices(&menu, self.draft.model.as_deref());
                 self.model_fetch = ModelFetch::Ready(choices);
-                if self.current_step() == StepId::Model {
-                    self.option_idx = start;
+                if matches!(self.current_step(), StepId::Band(_)) {
+                    self.option_idx = start.min(
+                        self.options_for(self.current_step())
+                            .len()
+                            .saturating_sub(1),
+                    );
                 }
             }
             Ok(_) => {
@@ -606,6 +759,61 @@ impl Wizard {
         }
     }
 
+    fn band_option_rows(&self, tier: yokai::ModelTier) -> Vec<OptionRow> {
+        let mut rows = Vec::new();
+        for a in WIZARD_AGENTS {
+            let current = *a == self.draft.agent.as_str();
+            rows.push(OptionRow {
+                label: format!("browse: {a}"),
+                detail: Some(if current {
+                    "model menu source (current)".into()
+                } else {
+                    "switch to mix providers on this band".into()
+                }),
+            });
+        }
+        let selected = self.draft.band(tier);
+        for (i, c) in selected.iter().enumerate() {
+            rows.push(OptionRow {
+                label: format!("[x] {}. {}", i + 1, format_candidate(c)),
+                detail: Some("Space drops · < > reorders · e/s sets effort/speed".into()),
+            });
+        }
+        match &self.model_fetch {
+            ModelFetch::Loading => {
+                rows.push(OptionRow {
+                    label: loading_models_label(self.fetch_started, Instant::now()),
+                    detail: Some("tabs stay live".into()),
+                });
+            }
+            ModelFetch::Ready(choices) => {
+                for c in choices {
+                    let already = selected
+                        .iter()
+                        .any(|s| s.agent == self.draft.agent && s.model == c.id);
+                    if already {
+                        continue;
+                    }
+                    rows.push(OptionRow {
+                        label: format!("[ ] {}", c.label),
+                        detail: Some("Space adds as next preference".into()),
+                    });
+                }
+            }
+            ModelFetch::Failed(_) => {
+                rows.push(OptionRow {
+                    label: "(agent default)".into(),
+                    detail: Some("Space adds this agent with its default model".into()),
+                });
+            }
+        }
+        rows.push(OptionRow {
+            label: TYPE_YOUR_OWN.into(),
+            detail: Some("opaque model id for the browse agent".into()),
+        });
+        rows
+    }
+
     fn options_for(&self, step: StepId) -> Vec<OptionRow> {
         match step {
             StepId::Agent => WIZARD_AGENTS
@@ -616,127 +824,7 @@ impl Wizard {
                     detail: None,
                 })
                 .collect(),
-            StepId::Model => match &self.model_fetch {
-                ModelFetch::Loading => {
-                    let mut rows = vec![
-                        OptionRow {
-                            label: loading_models_label(self.fetch_started, Instant::now()),
-                            detail: Some("tabs stay live · pick default below to continue".into()),
-                        },
-                        OptionRow {
-                            label: "(agent default)".into(),
-                            detail: Some("skip the wait; leave model unset".into()),
-                        },
-                    ];
-                    if let Some(ref m) = self.draft.model {
-                        rows.push(OptionRow {
-                            label: m.clone(),
-                            detail: Some("current".into()),
-                        });
-                    }
-                    rows.push(OptionRow {
-                        label: TYPE_YOUR_OWN.into(),
-                        detail: Some("opaque model id".into()),
-                    });
-                    rows
-                }
-                ModelFetch::Ready(choices) => {
-                    let mut rows: Vec<OptionRow> = choices
-                        .iter()
-                        .map(|c| OptionRow {
-                            label: c.label.clone(),
-                            detail: None,
-                        })
-                        .collect();
-                    // Keep a typed-in id visible when it isn't on the agent menu.
-                    if let Some(ref m) = self.draft.model {
-                        let on_menu = choices.iter().any(|c| c.id.as_deref() == Some(m.as_str()));
-                        if !on_menu {
-                            rows.push(OptionRow {
-                                label: m.clone(),
-                                detail: Some("custom".into()),
-                            });
-                        }
-                    }
-                    rows.push(OptionRow {
-                        label: TYPE_YOUR_OWN.into(),
-                        detail: Some("opaque model id".into()),
-                    });
-                    rows
-                }
-                ModelFetch::Failed(_) => {
-                    let mut rows = vec![OptionRow {
-                        label: "(agent default)".into(),
-                        detail: Some("leave model unset".into()),
-                    }];
-                    if let Some(ref m) = self.draft.model {
-                        rows.push(OptionRow {
-                            label: m.clone(),
-                            detail: Some("current".into()),
-                        });
-                    }
-                    rows.push(OptionRow {
-                        label: TYPE_YOUR_OWN.into(),
-                        detail: Some("opaque model id".into()),
-                    });
-                    rows
-                }
-            },
-            StepId::Effort => {
-                let mut rows = vec![OptionRow {
-                    label: "(agent default)".into(),
-                    detail: Some("leave session options unset".into()),
-                }];
-                // Prefer ThoughtLevel values when the agent offers them; otherwise
-                // surface other discovered selects/booleans (Cursor reasoning/fast).
-                let thought = self.session_options_menu.iter().find(|o| {
-                    o.category
-                        .as_deref()
-                        .is_some_and(|c| c.eq_ignore_ascii_case("ThoughtLevel"))
-                        || o.name.to_ascii_lowercase().contains("thought")
-                        || o.name.to_ascii_lowercase().contains("effort")
-                });
-                if let Some(opt) = thought {
-                    for v in &opt.values {
-                        rows.push(OptionRow {
-                            label: v.clone(),
-                            detail: Some(format!("ThoughtLevel · {}", opt.name)),
-                        });
-                    }
-                } else {
-                    for opt in &self.session_options_menu {
-                        let key = opt.category.clone().unwrap_or_else(|| opt.id.clone());
-                        for v in &opt.values {
-                            rows.push(OptionRow {
-                                label: format!("{key}={v}"),
-                                detail: Some(opt.name.clone()),
-                            });
-                        }
-                    }
-                }
-                if let Some(ref e) = self.draft.effort {
-                    if !rows.iter().any(|r| r.label == *e) {
-                        rows.push(OptionRow {
-                            label: e.clone(),
-                            detail: Some("current effort".into()),
-                        });
-                    }
-                }
-                for (k, v) in &self.draft.session_options {
-                    let label = format!("{k}={v}");
-                    if !rows.iter().any(|r| r.label == label) {
-                        rows.push(OptionRow {
-                            label,
-                            detail: Some("current session option".into()),
-                        });
-                    }
-                }
-                rows.push(OptionRow {
-                    label: TYPE_YOUR_OWN.into(),
-                    detail: Some("ThoughtLevel value, or key=value (e.g. fast=true)".into()),
-                });
-                rows
-            }
+            StepId::Band(tier) => self.band_option_rows(tier),
             StepId::Permission => vec![
                 OptionRow {
                     label: "approve-all".into(),
@@ -880,125 +968,43 @@ impl Wizard {
             StepId::RoleOverrides => vec![
                 OptionRow {
                     label: "No".into(),
-                    detail: Some("one agent + model for every turn (default)".into()),
+                    detail: Some(
+                        "phase tag (plan/coder/judge/seal) or ultra (repair/fix/triage)".into(),
+                    ),
                 },
                 OptionRow {
                     label: "Yes".into(),
-                    detail: Some("advanced: per-role agent / model / effort".into()),
+                    detail: Some("lift a slot onto a different band".into()),
                 },
             ],
-            StepId::RoleAgent(slot) => {
-                let mut rows = vec![OptionRow {
-                    label: "Inherit".into(),
-                    detail: Some(format!("use run default ({})", self.draft.agent)),
-                }];
-                for a in WIZARD_AGENTS {
-                    rows.push(OptionRow {
-                        label: (*a).to_string(),
+            StepId::RoleTier(slot) => {
+                let inherit = if slot.omits_to_ultra() {
+                    "ultra (default)"
+                } else {
+                    "phase tag"
+                };
+                vec![
+                    OptionRow {
+                        label: "Inherit".into(),
+                        detail: Some(inherit.into()),
+                    },
+                    OptionRow {
+                        label: "low".into(),
                         detail: None,
-                    });
-                }
-                let _ = slot;
-                rows
-            }
-            StepId::RoleModel(slot) => {
-                let want = self.role_override(slot).and_then(|o| o.model.as_deref());
-                match &self.model_fetch {
-                    ModelFetch::Loading => vec![
-                        OptionRow {
-                            label: "Inherit".into(),
-                            detail: Some("omit model for this role · available now".into()),
-                        },
-                        OptionRow {
-                            label: loading_models_label(self.fetch_started, Instant::now()),
-                            detail: Some(format!("for {}", self.effective_role_agent(slot))),
-                        },
-                        OptionRow {
-                            label: TYPE_YOUR_OWN.into(),
-                            detail: Some("opaque model id".into()),
-                        },
-                    ],
-                    ModelFetch::Ready(choices) => {
-                        let mut rows = vec![OptionRow {
-                            label: "Inherit".into(),
-                            detail: Some("omit model for this role".into()),
-                        }];
-                        for c in choices {
-                            if c.id.is_none() {
-                                continue; // skip top-level "(agent default)" — Inherit covers omit
-                            }
-                            rows.push(OptionRow {
-                                label: c.label.clone(),
-                                detail: None,
-                            });
-                        }
-                        if let Some(m) = want {
-                            let on_menu = choices.iter().any(|c| c.id.as_deref() == Some(m));
-                            if !on_menu {
-                                rows.push(OptionRow {
-                                    label: m.to_string(),
-                                    detail: Some("custom".into()),
-                                });
-                            }
-                        }
-                        rows.push(OptionRow {
-                            label: TYPE_YOUR_OWN.into(),
-                            detail: Some("opaque model id".into()),
-                        });
-                        rows
-                    }
-                    ModelFetch::Failed(_) => {
-                        let mut rows = vec![OptionRow {
-                            label: "Inherit".into(),
-                            detail: Some("omit model for this role".into()),
-                        }];
-                        if let Some(m) = want {
-                            rows.push(OptionRow {
-                                label: m.to_string(),
-                                detail: Some("current".into()),
-                            });
-                        }
-                        rows.push(OptionRow {
-                            label: TYPE_YOUR_OWN.into(),
-                            detail: Some("opaque model id".into()),
-                        });
-                        rows
-                    }
-                }
-            }
-            StepId::RoleEffort(slot) => {
-                let mut rows = vec![OptionRow {
-                    label: "Inherit".into(),
-                    detail: Some("omit effort for this role".into()),
-                }];
-                let thought = self.session_options_menu.iter().find(|o| {
-                    o.category
-                        .as_deref()
-                        .is_some_and(|c| c.eq_ignore_ascii_case("ThoughtLevel"))
-                        || o.name.to_ascii_lowercase().contains("thought")
-                        || o.name.to_ascii_lowercase().contains("effort")
-                });
-                if let Some(opt) = thought {
-                    for v in &opt.values {
-                        rows.push(OptionRow {
-                            label: v.clone(),
-                            detail: Some(format!("ThoughtLevel · {}", opt.name)),
-                        });
-                    }
-                }
-                if let Some(e) = self.role_override(slot).and_then(|o| o.effort.as_deref()) {
-                    if !rows.iter().any(|r| r.label == e) {
-                        rows.push(OptionRow {
-                            label: e.to_string(),
-                            detail: Some("current".into()),
-                        });
-                    }
-                }
-                rows.push(OptionRow {
-                    label: TYPE_YOUR_OWN.into(),
-                    detail: Some("ThoughtLevel value".into()),
-                });
-                rows
+                    },
+                    OptionRow {
+                        label: "medium".into(),
+                        detail: None,
+                    },
+                    OptionRow {
+                        label: "high".into(),
+                        detail: None,
+                    },
+                    OptionRow {
+                        label: "ultra".into(),
+                        detail: None,
+                    },
+                ]
             }
             StepId::Confirm => Vec::new(),
         }
@@ -1011,43 +1017,11 @@ impl Wizard {
                 .iter()
                 .position(|o| o.label == self.draft.agent)
                 .unwrap_or(0),
-            StepId::Model => match &self.model_fetch {
-                // Land on "(agent default)" (or the current id) so Enter
-                // continues while the fetch is still in flight.
-                ModelFetch::Loading => {
-                    if self.draft.model.is_some() {
-                        2
-                    } else {
-                        1
-                    }
-                }
-                ModelFetch::Ready(choices) => {
-                    if let Some(ref m) = self.draft.model {
-                        if let Some(i) = choices
-                            .iter()
-                            .position(|c| c.id.as_deref() == Some(m.as_str()))
-                        {
-                            return i;
-                        }
-                        // Orphan custom sits right after the menu entries.
-                        return choices.len();
-                    }
-                    0
-                }
-                ModelFetch::Failed(_) => {
-                    if self.draft.model.is_none() {
-                        0
-                    } else {
-                        1
-                    }
-                }
-            },
-            StepId::Effort => {
-                if self.draft.effort.is_none() {
-                    0
-                } else {
-                    1
-                }
+            StepId::Band(_) => {
+                let n_browse = WIZARD_AGENTS.len();
+                opts.iter()
+                    .position(|o| o.label.starts_with("[x] "))
+                    .unwrap_or(n_browse)
             }
             StepId::Permission => match self.draft.permission {
                 PermissionChoice::ApproveAll => 0,
@@ -1117,42 +1091,13 @@ impl Wizard {
                     0
                 }
             }
-            StepId::RoleAgent(slot) => {
-                match self.role_override(slot).and_then(|o| o.agent.as_deref()) {
-                    None => 0,
-                    Some(a) => WIZARD_AGENTS
-                        .iter()
-                        .position(|&x| x == a)
-                        .map(|i| i + 1)
-                        .unwrap_or(0),
-                }
-            }
-            StepId::RoleModel(slot) => {
-                let want = self.role_override(slot).and_then(|o| o.model.as_deref());
-                match (&self.model_fetch, want) {
-                    (_, None) => 0,
-                    (ModelFetch::Ready(choices), Some(m)) => {
-                        let mut idx = 1usize; // after Inherit
-                        for c in choices {
-                            if c.id.is_none() {
-                                continue;
-                            }
-                            if c.id.as_deref() == Some(m) {
-                                return idx;
-                            }
-                            idx += 1;
-                        }
-                        0
-                    }
-                    _ => 0,
-                }
-            }
-            StepId::RoleEffort(slot) => {
-                match self.role_override(slot).and_then(|o| o.effort.as_deref()) {
-                    None => 0,
-                    Some(_) => 1,
-                }
-            }
+            StepId::RoleTier(slot) => match self.role_override(slot).and_then(|o| o.tier) {
+                None => 0,
+                Some(yokai::ModelTier::Low) => 1,
+                Some(yokai::ModelTier::Medium) => 2,
+                Some(yokai::ModelTier::High) => 3,
+                Some(yokai::ModelTier::Ultra) => 4,
+            },
             StepId::Confirm => 0,
         }
     }
@@ -1171,8 +1116,8 @@ impl Wizard {
 
     fn sync_option_cursor_to_draft(&mut self) {
         let step = self.current_step();
-        if let StepId::RoleModel(slot) | StepId::RoleEffort(slot) = step {
-            self.ensure_role_model_fetch(slot);
+        if matches!(step, StepId::Band(_)) {
+            self.start_model_fetch();
         }
         if step != StepId::Confirm {
             self.option_idx = self.selected_option_idx(step);
@@ -1186,13 +1131,21 @@ impl Wizard {
                 "Agent — which coding tool should the driver drive?",
                 "it does the actual work; configure authentication before running",
             ),
-            StepId::Model => (
-                "Model — pick from what the agent offers",
-                "context window shown when available; (agent default) leaves it unset",
+            StepId::Band(yokai::ModelTier::Low) => (
+                "Low band — ordered fallbacks for mechanical work",
+                "Space toggles · first [x] is preferred · [ ] / ] switch the browse agent",
             ),
-            StepId::Effort => (
-                "Session options",
-                "ThoughtLevel / reasoning / fast — discovered from the agent over ACP",
+            StepId::Band(yokai::ModelTier::Medium) => (
+                "Medium band — ordinary implementation (the default tag)",
+                "Space toggles · mix providers by switching the browse agent",
+            ),
+            StepId::Band(yokai::ModelTier::High) => (
+                "High band — sustained hard engineering",
+                "Space toggles · list order is preference",
+            ),
+            StepId::Band(yokai::ModelTier::Ultra) => (
+                "Ultra band — rare, hours-long, unsplittable work",
+                "Need at least one candidate on every band",
             ),
             StepId::Permission => (
                 "Permission — how much may the agent do unattended?",
@@ -1231,38 +1184,12 @@ impl Wizard {
                 "cap is both the item list and concurrency; over the cap is a Build miss",
             ),
             StepId::RoleOverrides => (
-                "Advanced: per-role agent / model / effort overrides?",
-                "default path stays one agent · one model; Yes walks plan/coder/judge/seal/triage",
+                "Advanced: per-role tier lifts?",
+                "omit a slot to use the phase tag (or ultra for repair/fix/triage)",
             ),
-            StepId::RoleAgent(slot) => (
-                match slot {
-                    RoleSlot::Plan => "Plan role — which agent?",
-                    RoleSlot::Coder => "Coder role — which agent?",
-                    RoleSlot::Judge => "Judge role — which agent?",
-                    RoleSlot::Seal => "Seal role — which agent?",
-                    RoleSlot::Triage => "Triage role — which agent?",
-                },
-                "Inherit keeps the run default; a different agent does not carry the previous model",
-            ),
-            StepId::RoleModel(slot) => (
-                match slot {
-                    RoleSlot::Plan => "Plan role — which model?",
-                    RoleSlot::Coder => "Coder role — which model?",
-                    RoleSlot::Judge => "Judge role — which model?",
-                    RoleSlot::Seal => "Seal role — which model?",
-                    RoleSlot::Triage => "Triage role — which model?",
-                },
-                "Inherit omits the field; menu is fetched for this role's agent",
-            ),
-            StepId::RoleEffort(slot) => (
-                match slot {
-                    RoleSlot::Plan => "Plan role — effort / ThoughtLevel?",
-                    RoleSlot::Coder => "Coder role — effort / ThoughtLevel?",
-                    RoleSlot::Judge => "Judge role — effort / ThoughtLevel?",
-                    RoleSlot::Seal => "Seal role — effort / ThoughtLevel?",
-                    RoleSlot::Triage => "Triage role — effort / ThoughtLevel?",
-                },
-                "Inherit omits the field; skipped when the agent has no ThoughtLevel",
+            StepId::RoleTier(_) => (
+                "This slot — which band?",
+                "Inherit leaves the default; a name pins the slot to that list",
             ),
             StepId::Confirm => (
                 "Review",
@@ -1287,6 +1214,9 @@ impl Wizard {
         };
 
         if is_type_your_own(&row.label) {
+            if matches!(step, StepId::Band(_)) {
+                self.band_edit = Some(BandEdit::Custom);
+            }
             // Start empty so it's obvious we're editing; prior value stays in the draft until commit.
             self.mode = BodyMode::TextEdit {
                 buffer: String::new(),
@@ -1307,33 +1237,16 @@ impl Wizard {
                 if self.draft.agent != prev {
                     self.draft.model = None;
                     self.start_model_fetch();
+                    self.restamp_and_cascade_if_init();
                 }
             }
-            StepId::Model => match &self.model_fetch {
-                ModelFetch::Ready(choices) => {
-                    if let Some(c) = choices.get(self.option_idx) {
-                        self.draft.model = c.id.clone();
-                    } else if row.label == "(agent default)" {
-                        self.draft.model = None;
-                    } else if !is_type_your_own(&row.label) {
-                        // Orphan / custom id row (not on the agent menu).
-                        self.draft.model = Some(row.label.clone());
-                    }
+            StepId::Band(tier) => {
+                if self.apply_band_row(tier, &row.label, false) {
+                    return ApplyResult::Stay;
                 }
-                ModelFetch::Failed(_) | ModelFetch::Loading => {
-                    if row.label == "(agent default)" {
-                        self.draft.model = None;
-                    } else if !is_type_your_own(&row.label) {
-                        self.draft.model = Some(row.label.clone());
-                    }
-                }
-            },
-            StepId::Effort => {
-                if row.label == "(agent default)" {
-                    self.draft.effort = None;
-                    self.draft.session_options.clear();
-                } else if !is_type_your_own(&row.label) {
-                    apply_session_option_choice(&mut self.draft, &row.label);
+                if self.draft.band(tier).is_empty() {
+                    self.status = Some("pick at least one candidate (Space to toggle)".into());
+                    return ApplyResult::Stay;
                 }
             }
             StepId::Permission => {
@@ -1412,56 +1325,14 @@ impl Wizard {
                     self.rebuild_steps(Some(StepId::RoleOverrides));
                 }
             }
-            StepId::RoleAgent(slot) => {
+            StepId::RoleTier(slot) => {
                 if row.label == "Inherit" {
                     if let Some(o) = self.role_override_mut(slot).as_mut() {
-                        o.agent = None;
+                        o.tier = None;
                     }
                     self.prune_empty_role(slot);
-                } else {
-                    let prev = self.effective_role_agent(slot).to_string();
-                    let agent = row.label.clone();
-                    let o = self.ensure_role_override(slot);
-                    o.agent = Some(agent.clone());
-                    if agent != prev {
-                        // Cross-agent: clear model/effort so they do not carry over.
-                        o.model = None;
-                        o.effort = None;
-                        self.start_model_fetch_for(agent);
-                    }
-                }
-            }
-            StepId::RoleModel(slot) => {
-                if row.label == "Inherit" {
-                    if let Some(o) = self.role_override_mut(slot).as_mut() {
-                        o.model = None;
-                    }
-                    self.prune_empty_role(slot);
-                } else if let ModelFetch::Ready(choices) = &self.model_fetch {
-                    let with_id: Vec<Option<String>> = choices
-                        .iter()
-                        .filter(|c| c.id.is_some())
-                        .map(|c| c.id.clone())
-                        .collect();
-                    if self.option_idx >= 1 {
-                        if let Some(Some(id)) = with_id.get(self.option_idx - 1) {
-                            self.ensure_role_override(slot).model = Some(id.clone());
-                        } else if !is_type_your_own(&row.label) {
-                            self.ensure_role_override(slot).model = Some(row.label.clone());
-                        }
-                    }
-                } else if !is_type_your_own(&row.label) {
-                    self.ensure_role_override(slot).model = Some(row.label.clone());
-                }
-            }
-            StepId::RoleEffort(slot) => {
-                if row.label == "Inherit" {
-                    if let Some(o) = self.role_override_mut(slot).as_mut() {
-                        o.effort = None;
-                    }
-                    self.prune_empty_role(slot);
-                } else if !is_type_your_own(&row.label) {
-                    self.ensure_role_override(slot).effort = Some(row.label.clone());
+                } else if let Some(t) = yokai::ModelTier::from_name(&row.label) {
+                    self.ensure_role_override(slot).tier = Some(t);
                 }
             }
             StepId::Confirm => {}
@@ -1477,17 +1348,30 @@ impl Wizard {
         let raw = buffer.trim().to_string();
         let for_step = *for_step;
         match for_step {
-            StepId::Model => {
-                self.draft.model = if raw.is_empty() { None } else { Some(raw) };
-            }
-            StepId::Effort => {
-                if raw.is_empty() {
-                    self.draft.effort = None;
-                    self.draft.session_options.clear();
-                } else {
-                    apply_session_option_choice(&mut self.draft, &raw);
+            StepId::Band(tier) => match self.band_edit.take() {
+                Some(BandEdit::Effort(i)) => {
+                    if let Some(c) = self.draft.band_mut(tier).get_mut(i) {
+                        c.effort = if raw.is_empty() { None } else { Some(raw) };
+                    }
+                    self.mark_band_dirty(tier);
                 }
-            }
+                Some(BandEdit::Speed(i)) => {
+                    if let Some(c) = self.draft.band_mut(tier).get_mut(i) {
+                        c.speed = if raw.is_empty() { None } else { Some(raw) };
+                    }
+                    self.mark_band_dirty(tier);
+                }
+                _ => {
+                    if raw.is_empty() {
+                        self.status = Some("model id cannot be empty".into());
+                        return false;
+                    }
+                    let agent = self.draft.agent.clone();
+                    let effort = self.draft.effort.clone();
+                    toggle_model(self.draft.band_mut(tier), &agent, Some(raw), effort);
+                    self.mark_band_dirty(tier);
+                }
+            },
             StepId::Image => {
                 if raw.is_empty() {
                     self.status = Some("sandbox image cannot be empty".into());
@@ -1523,26 +1407,6 @@ impl Wizard {
                     return false;
                 }
             },
-            StepId::RoleModel(slot) => {
-                if raw.is_empty() {
-                    if let Some(o) = self.role_override_mut(slot).as_mut() {
-                        o.model = None;
-                    }
-                    self.prune_empty_role(slot);
-                } else {
-                    self.ensure_role_override(slot).model = Some(raw);
-                }
-            }
-            StepId::RoleEffort(slot) => {
-                if raw.is_empty() {
-                    if let Some(o) = self.role_override_mut(slot).as_mut() {
-                        o.effort = None;
-                    }
-                    self.prune_empty_role(slot);
-                } else {
-                    self.ensure_role_override(slot).effort = Some(raw);
-                }
-            }
             _ => {}
         }
         self.mode = BodyMode::Select;
@@ -1552,6 +1416,16 @@ impl Wizard {
     fn validate_draft(&self) -> Result<(), String> {
         if self.draft.sandbox_enabled && self.draft.sandbox_image.trim().is_empty() {
             return Err("sandbox enabled requires an OCI image".into());
+        }
+        for (name, list) in [
+            ("low", &self.draft.low),
+            ("medium", &self.draft.medium),
+            ("high", &self.draft.high),
+            ("ultra", &self.draft.ultra),
+        ] {
+            if list.is_empty() {
+                return Err(format!("{name} band needs at least one candidate"));
+            }
         }
         Ok(())
     }
@@ -1566,6 +1440,7 @@ impl Wizard {
         self.mode = BodyMode::Select;
         self.status = None;
         self.body_scroll = 0;
+        self.cascade_if_init();
         self.sync_option_cursor_to_draft();
     }
 
@@ -1625,6 +1500,7 @@ impl Wizard {
         self.mode = BodyMode::Select;
         self.status = None;
         self.body_scroll = 0;
+        self.cascade_if_init();
         self.sync_option_cursor_to_draft();
     }
 
@@ -1656,6 +1532,7 @@ impl Wizard {
                 if matches!(self.mode, BodyMode::TextEdit { .. }) {
                     if !rect_contains(self.hits.body, col, row) {
                         self.mode = BodyMode::Select;
+                        self.band_edit = None;
                         self.status = None;
                     }
                     return None;
@@ -1731,10 +1608,15 @@ impl Wizard {
                             match key.code {
                                 KeyCode::Esc => {
                                     self.mode = BodyMode::Select;
+                                    self.band_edit = None;
                                     self.status = None;
                                 }
                                 KeyCode::Enter if self.commit_text_edit() => {
-                                    self.move_step(1);
+                                    // Band edits stay on the band so the operator can keep
+                                    // toggling; other custom-text steps advance.
+                                    if !matches!(self.current_step(), StepId::Band(_)) {
+                                        self.move_step(1);
+                                    }
                                 }
                                 KeyCode::Backspace | KeyCode::Delete => {
                                     if let BodyMode::TextEdit { buffer, .. } = &mut self.mode {
@@ -1780,6 +1662,7 @@ impl Wizard {
                                     ApplyResult::Advance => self.move_step(1),
                                     ApplyResult::Done => return Ok(Some(self.draft.clone())),
                                 },
+                                KeyCode::Char(c) if self.handle_band_hotkey(c) => {}
                                 _ => {}
                             }
                         }
@@ -1974,12 +1857,15 @@ impl Wizard {
 
         if let BodyMode::TextEdit { buffer, for_step } = &self.mode {
             let hint = match for_step {
-                StepId::Effort | StepId::Model => {
-                    "type a value · blank = agent default · Enter keep · Esc cancel"
-                }
-                StepId::RoleModel(_) | StepId::RoleEffort(_) => {
-                    "type a value · blank = Inherit · Enter keep · Esc cancel"
-                }
+                StepId::Band(_) => match self.band_edit {
+                    Some(BandEdit::Effort(_)) => {
+                        "effort overlay · blank = agent default · Enter keep · Esc cancel"
+                    }
+                    Some(BandEdit::Speed(_)) => {
+                        "speed overlay · blank = omit · Enter keep · Esc cancel"
+                    }
+                    _ => "opaque model id for the browse agent · Enter keep · Esc cancel",
+                },
                 StepId::BuildIters | StepId::SwarmWorkers => {
                     "type a positive integer · Enter keep · Esc cancel"
                 }
@@ -1987,16 +1873,11 @@ impl Wizard {
                 _ => "type a value · Enter keep · Esc cancel",
             };
             let placeholder = match for_step {
-                StepId::Model => self.draft.model.as_deref().unwrap_or("(agent default)"),
-                StepId::Effort => self.draft.effort.as_deref().unwrap_or("(agent default)"),
-                StepId::RoleModel(slot) => self
-                    .role_override(*slot)
-                    .and_then(|o| o.model.as_deref())
-                    .unwrap_or("Inherit"),
-                StepId::RoleEffort(slot) => self
-                    .role_override(*slot)
-                    .and_then(|o| o.effort.as_deref())
-                    .unwrap_or("Inherit"),
+                StepId::Band(_) => match self.band_edit {
+                    Some(BandEdit::Effort(_)) => "high",
+                    Some(BandEdit::Speed(_)) => "true",
+                    _ => "model-id",
+                },
                 StepId::Image => {
                     if self.draft.sandbox_image.is_empty() {
                         "koi-<repo>-sandbox"
@@ -2152,16 +2033,27 @@ impl Wizard {
         ];
         match self.flow {
             WizardFlow::Init => {
-                let model = r.model.clone().unwrap_or_else(|| "(agent default)".into());
-                let effort = r.effort.clone().unwrap_or_else(|| "(agent default)".into());
                 let iters = r
                     .max_iters
                     .map(|n| n.to_string())
                     .unwrap_or_else(|| "∞".into());
                 let build = format!("max_iters={iters}, judge={}", r.build_judge);
-                lines.push(review_line("agent", &r.agent));
-                lines.push(review_line("model", &model));
-                lines.push(review_line("effort", &effort));
+                for (name, list) in [
+                    ("low", r.low.as_slice()),
+                    ("medium", r.medium.as_slice()),
+                    ("high", r.high.as_slice()),
+                    ("ultra", r.ultra.as_slice()),
+                ] {
+                    let summary = if list.is_empty() {
+                        "(empty)".into()
+                    } else {
+                        list.iter()
+                            .map(format_candidate)
+                            .collect::<Vec<_>>()
+                            .join(" → ")
+                    };
+                    lines.push(review_line(name, &summary));
+                }
                 lines.push(review_line("permission", perm_kebab(r.permission)));
                 lines.push(review_line("build", &build));
                 lines.push(review_line(
@@ -2225,6 +2117,8 @@ impl Wizard {
     fn draw_footer(&self, f: &mut Frame<'_>, area: Rect) {
         let text = if matches!(self.mode, BodyMode::TextEdit { .. }) {
             " type to edit  ·  enter keep  ·  esc / click away cancel"
+        } else if matches!(self.current_step(), StepId::Band(_)) {
+            " space toggle  ·  < > order  ·  e/s effort/speed  ·  [ ] browse agent  ·  enter next  ·  esc dismiss"
         } else if self.current_step() == StepId::Confirm {
             " ←→ / click tabs  ·  ↑↓ / wheel scroll  ·  enter / click write  ·  esc dismiss"
         } else if matches!(self.model_fetch, ModelFetch::Loading)
@@ -2256,21 +2150,11 @@ fn format_roles_summary(roles: &RolesFileConfig) -> String {
         ("judge", roles.judge.as_ref()),
         ("seal", roles.seal.as_ref()),
         ("triage", roles.triage.as_ref()),
+        ("repair", roles.repair.as_ref()),
+        ("fix", roles.fix.as_ref()),
     ] {
-        if let Some(o) = ov {
-            let mut bits = Vec::new();
-            if let Some(a) = &o.agent {
-                bits.push(a.as_str());
-            }
-            if let Some(m) = &o.model {
-                bits.push(m.as_str());
-            }
-            if let Some(e) = &o.effort {
-                bits.push(e.as_str());
-            }
-            if !bits.is_empty() {
-                parts.push(format!("{name}={}", bits.join("/")));
-            }
+        if let Some(t) = ov.and_then(|o| o.tier) {
+            parts.push(format!("{name}={}", t.as_str()));
         }
     }
     if parts.is_empty() {
@@ -2330,11 +2214,23 @@ mod tests {
     }
 
     #[test]
-    fn model_fetch_error_banner_on_model_and_role_model() {
-        assert!(shows_model_fetch_error(StepId::Model));
-        assert!(shows_model_fetch_error(StepId::RoleModel(RoleSlot::Coder)));
+    fn model_fetch_error_banner_on_band_steps() {
+        assert!(shows_model_fetch_error(StepId::Band(yokai::ModelTier::Low)));
+        assert!(shows_model_fetch_error(StepId::Band(
+            yokai::ModelTier::Medium
+        )));
         assert!(!shows_model_fetch_error(StepId::Agent));
-        assert!(!shows_model_fetch_error(StepId::Effort));
+        assert!(!shows_model_fetch_error(StepId::Permission));
+    }
+
+    #[test]
+    fn selected_band_index_parses_checked_rows() {
+        assert_eq!(
+            selected_band_index("[x] 2. claude / opus effort=high"),
+            Some(1)
+        );
+        assert_eq!(selected_band_index("[ ] opus"), None);
+        assert_eq!(selected_band_index("browse: claude"), None);
     }
 
     #[test]

@@ -124,7 +124,7 @@ pub(crate) async fn run(
                 &cfg.sessions_path(),
                 tx,
                 &phase.id,
-                &cfg.role(RoleKind::Plan).agent,
+                &turn_agent(cfg, RoleKind::Plan, phase, &summary),
                 Some(Act::Plan),
                 None,
                 None,
@@ -197,7 +197,7 @@ async fn seal_only(
         &cfg.sessions_path(),
         tx,
         &phase.id,
-        &cfg.role(RoleKind::Seal).agent,
+        &turn_agent(cfg, RoleKind::Seal, phase, &seal_summary),
         Some(Act::Seal),
         None,
         None,
@@ -312,6 +312,8 @@ async fn build_and_seal(
                 context_size: carried.context_size,
                 cost_usd: sum_f64(carried.cost_usd, verdict.cost_usd),
                 is_error: carried.is_error,
+                error: None,
+                agent: None,
             },
         });
     }
@@ -339,7 +341,7 @@ async fn build_and_seal(
         &cfg.sessions_path(),
         tx,
         &phase.id,
-        &cfg.role(RoleKind::Seal).agent,
+        &turn_agent(cfg, RoleKind::Seal, phase, &seal_summary),
         Some(Act::Seal),
         None,
         None,
@@ -360,6 +362,8 @@ async fn build_and_seal(
                 seal_summary.cost_usd,
             ),
             is_error: carried.is_error || seal_summary.is_error,
+            error: None,
+            agent: seal_summary.agent.clone(),
         },
         build_gate: build_gate.map(|gate| BuildGateCache {
             gate,
@@ -384,7 +388,7 @@ async fn plan(
         &phase.id,
         &file,
     );
-    agent_turn(connector, cfg, RoleKind::Plan, prompt, tx).await
+    agent_turn(connector, cfg, phase, RoleKind::Plan, prompt, tx).await
 }
 
 /// Act 3: compact the backlog + the phase Outcome, then make the one commit.
@@ -396,7 +400,7 @@ async fn seal(
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.method_path());
     let prompt = crate::build::seal(&phase.id, &hww.display().to_string());
-    agent_turn(connector, cfg, RoleKind::Seal, prompt, tx).await
+    agent_turn(connector, cfg, phase, RoleKind::Seal, prompt, tx).await
 }
 
 /// Act 2: converge the implementation — gate authoritative, judge
@@ -439,16 +443,13 @@ async fn build(
     // Caller-supplied guides (triage injects its diagnosis as an inline steer).
     guides.extend(extra_guides.iter().cloned());
     // The judge stays advisory-only — its authority is junji's contract, not config;
-    // config.yml `build.judge` toggles whether it runs; roles.judge (ADR-0038) supplies agent/model/effort.
-    let judge_role = cfg.role(RoleKind::Judge);
+    // config.yml `build.judge` toggles whether it runs; roles.judge (ADR-0049) lifts the band.
     let judge = acfg.judge.then(|| crate::build::Judge {
-        agent: Some(judge_role.agent.clone()),
-        model: judge_role.model.clone(),
-        effort: judge_role.effort.clone(),
+        agent: Some(cfg.display_agent(RoleKind::Judge, phase.tier).to_string()),
+        model: None,
+        effort: None,
     });
 
-    let coder = cfg.role(RoleKind::Coder);
-    let plan_role = cfg.role(RoleKind::Plan);
     let (spent_cost, spent_tokens) = crate::ledger::totals(&cfg.ledger_path());
     if phase.strategy == BuildStrategy::Swarm && !cfg.swarm.enabled {
         let _ = tx
@@ -463,21 +464,22 @@ async fn build(
     }
     let swarm = swarm_active(cfg, phase).then(|| crate::build::SwarmLoop {
         max_workers: cfg.swarm.max_workers,
-        split_agent: plan_role.agent.clone(),
-        split_model: plan_role.model.clone(),
-        split_effort: plan_role.effort.clone(),
+        split_agent: cfg.display_agent(RoleKind::Plan, phase.tier).to_string(),
+        split_model: None,
+        split_effort: None,
         max_cost: cfg.max_cost,
         max_tokens: cfg.max_tokens,
         spent_cost,
         spent_tokens,
     });
+    let walk = crate::tiers::WalkCtx::from_run(cfg, &phase.id, phase.tier);
     let req = crate::build::LoopRequest {
         repo: cfg.repo.clone(),
         // FEEDBACK.md goes in the working folder, not loose at the repo root.
         feedback_dir: cfg.working_folder.clone(),
-        agent: coder.agent.clone(),
-        model: coder.model.clone(),
-        effort: coder.effort.clone(),
+        agent: cfg.display_agent(RoleKind::Coder, phase.tier).to_string(),
+        model: None,
+        effort: None,
         session_options: cfg.session_options.clone(),
         turn_timeout: cfg.agent_timeout,
         sensor_timeout: cfg.sensor_timeout,
@@ -492,6 +494,7 @@ async fn build(
         live_session_path: Some(cfg.live_session_path()),
         sessions_path: Some(cfg.sessions_path()),
         swarm,
+        walk: Some(walk),
     };
 
     // Forward Build loop events to the supervisor's stream. Each loop concept
@@ -505,9 +508,9 @@ async fn build(
         let tx = tx.clone();
         let sessions_path = cfg.sessions_path();
         let phase_id = phase.id.clone();
-        let coder_agent = coder.agent.clone();
-        let judge_agent = judge_role.agent.clone();
-        let plan_agent = plan_role.agent.clone();
+        let coder_agent = cfg.display_agent(RoleKind::Coder, phase.tier).to_string();
+        let judge_agent = cfg.display_agent(RoleKind::Judge, phase.tier).to_string();
+        let plan_agent = cfg.display_agent(RoleKind::Plan, phase.tier).to_string();
         tokio::spawn(async move {
             while let Some(ev) = lrx.recv().await {
                 match ev {
@@ -518,22 +521,22 @@ async fn build(
                         work_item,
                         work_title,
                     } => {
-                        let agent = match role {
+                        let agent = summary.agent.clone().unwrap_or_else(|| match role {
                             crate::build::TurnRole::Coder
                             | crate::build::TurnRole::Worker
-                            | crate::build::TurnRole::Merge => coder_agent.as_str(),
+                            | crate::build::TurnRole::Merge => coder_agent.clone(),
                             crate::build::TurnRole::Judge
                             | crate::build::TurnRole::JudgeWorker
-                            | crate::build::TurnRole::JudgeMerge => judge_agent.as_str(),
+                            | crate::build::TurnRole::JudgeMerge => judge_agent.clone(),
                             crate::build::TurnRole::Split | crate::build::TurnRole::JudgeSplit => {
-                                plan_agent.as_str()
+                                plan_agent.clone()
                             }
-                        };
+                        });
                         sessions::record(
                             &sessions_path,
                             &tx,
                             &phase_id,
-                            agent,
+                            &agent,
                             Some(Act::Build),
                             Some(iter),
                             Some(role.as_str()),
@@ -593,10 +596,19 @@ async fn build(
     Ok(verdict)
 }
 
-/// Run one agent turn for a role profile, forwarding progress to the supervisor.
+/// Agent string for a recorded session: walk result, else the preferred candidate.
+fn turn_agent(cfg: &RunConfig, role: RoleKind, phase: &Phase, summary: &TurnSummary) -> String {
+    summary
+        .agent
+        .clone()
+        .unwrap_or_else(|| cfg.display_agent(role, phase.tier).to_string())
+}
+
+/// Run one agent turn, walking the role's band at session open (ADR-0049).
 async fn agent_turn(
     connector: &dyn AgentConnector,
     cfg: &RunConfig,
+    phase: &Phase,
     role: RoleKind,
     prompt: String,
     tx: &Sender<SupervisorEvent>,
@@ -615,12 +627,11 @@ async fn agent_turn(
             }
         })
     };
-    let profile = cfg.role(role);
     let req = TurnRequest {
         repo: cfg.repo.clone(),
-        agent: profile.agent.clone(),
-        model: profile.model.clone(),
-        effort: profile.effort.clone(),
+        agent: cfg.display_agent(role, phase.tier).to_string(),
+        model: None,
+        effort: None,
         session_options: cfg.session_options.clone(),
         timeout: cfg.agent_timeout,
         prompt,
@@ -629,7 +640,8 @@ async fn agent_turn(
         resume_session_id: None,
     }
     .bind_live_session(Some(&cfg.live_session_path()));
-    let summary = connector.run_turn(req, ptx).await?;
+    let ctx = crate::tiers::WalkCtx::from_run(cfg, &phase.id, phase.tier);
+    let summary = crate::tiers::run_turn(connector, &ctx, role, req, ptx).await?;
     let _ = fwd.await;
     Ok(summary)
 }
@@ -830,11 +842,11 @@ fn sum_f64(a: Option<f64>, b: Option<f64>) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{BuildConfig, RoleProfiles, RunConfig};
+    use crate::config::{BuildConfig, RunConfig};
     use crate::domain::{BuildStrategy, Phase, PhaseStatus};
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use tori::{PermissionMode, ProgressEvent, PROGRESS_CHANNEL_CAP};
+    use tori::{ProgressEvent, PROGRESS_CHANNEL_CAP};
 
     fn phase_p0() -> Phase {
         Phase {
@@ -843,36 +855,21 @@ mod tests {
             status: PhaseStatus::Todo,
             gated: false,
             strategy: BuildStrategy::Plain,
+            tier: crate::domain::ModelTier::Medium,
         }
     }
 
     fn cfg_with_wf(repo: &Path, wf: PathBuf) -> RunConfig {
-        RunConfig {
-            repo: repo.to_path_buf(),
-            working_folder: wf,
-            agent: "claude".into(),
-            model: None,
-            effort: None,
-            session_options: Default::default(),
-            agent_timeout: None,
-            sensor_timeout: None,
-            allow_gated: false,
-            run_once: false,
-            permission: PermissionMode::default(),
-            build: BuildConfig {
-                max_iters: Some(1),
-                judge: false,
-                judge_model: None,
-                guides: vec![],
-            },
-            swarm: crate::config::SwarmConfig::default(),
-            recovery: true,
-            roles: RoleProfiles::from_defaults("claude", None, None),
-            max_cost: None,
-            max_tokens: None,
-            theme: None,
-            sandbox: crate::config::SandboxConfig::default(),
-        }
+        let mut cfg = RunConfig::for_tests("claude");
+        cfg.repo = repo.to_path_buf();
+        cfg.working_folder = wf;
+        cfg.build = BuildConfig {
+            max_iters: Some(1),
+            judge: false,
+            judge_model: None,
+            guides: vec![],
+        };
+        cfg
     }
 
     fn event_tx() -> Sender<SupervisorEvent> {
@@ -1077,6 +1074,7 @@ mod tests {
         let cfg = cfg_with_wf(dir.path(), dir.path().join(".koi"));
         let connector = FakeConnector::with_summaries(vec![TurnSummary {
             is_error: true,
+            session_id: Some("plan-err".into()),
             ..TurnSummary::default()
         }]);
         let tx = event_tx();
@@ -1105,6 +1103,7 @@ mod tests {
                 })),
                 TurnSummary {
                     is_error: true,
+                    session_id: Some("plan-late".into()),
                     ..TurnSummary::default()
                 },
             ),

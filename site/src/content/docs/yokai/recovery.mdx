@@ -23,7 +23,8 @@ recovery: true    # default when omitted
 
 Legacy nested maps (`repair` / `triage` / `max_grants`) still parse: all-off → `false`; any other mapping → `true`. New writes are the boolean.
 
-Diagnose uses `roles.triage`. Repair and Fix use the run defaults.
+Diagnose (triage), Repair, and Fix omit ⇒ **ultra**. Lift with `roles.triage.tier` / `roles.repair.tier` /
+`roles.fix.tier` if you want a cheaper band.
 
 ## Cycle
 

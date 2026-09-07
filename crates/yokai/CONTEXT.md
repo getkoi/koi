@@ -97,22 +97,24 @@ _Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
 
 **Agent**:
 The external coding tool that does the actual work in a phase — Claude Code, Codex, Cursor, Gemini, OpenCode.
-_Avoid_: model, harness, LLM, assistant, bot
+_Avoid_: model, harness, LLM, assistant, bot, candidate
 
 **Model**:
 The specific LLM an Agent runs for a phase — e.g. opus or sonnet inside Claude Code, or one of
 Cursor's models. A separate axis from the Agent: one Agent can run different Models. The driver
 treats a model as an opaque, agent-supplied identifier — it never enumerates or interprets them.
-_Avoid_: agent, harness, LLM
+A **candidate** pairs a Model with an Agent, Effort, and speed; a **tier** is the band, not a Model.
+_Avoid_: agent, harness, LLM, tier, candidate
 
 **Role profile**:
-The resolved `agent` / `model` / `effort` for one turn kind — plan, coder, judge, seal, or
-triage — from top-level defaults plus optional `roles:` overrides in `config.yml` (ADR-0038).
-Repair inherits the run defaults (no dedicated slot). Swarm adds no slots: split uses **plan**;
-implement worker and merge use **coder**; judge workers and judge merge use **judge**. Same-agent
-omissions inherit; cross-agent omissions use that agent's defaults. The cockpit shows the **active**
-profile for the live turn.
-_Avoid_: permission mode (run-global), session options map (run-global in v1)
+The resolved **tier** lift for one turn kind — plan, coder, judge, seal, triage, repair, or
+fix — from `roles:<slot>.tier` in `config.yml` (ADR-0038, ADR-0049). Plan / coder / judge / seal:
+omit ⇒ the phase **tier**. Repair / Fix / Diagnose (triage): omit ⇒ **ultra**. Swarm adds no slots:
+split uses **plan**; implement worker and merge use **coder**; judge workers and judge merge use
+**judge**. The cockpit shows the **active** candidate for the live turn.
+_Avoid_: permission mode (run-global), session options map (run-global in v1), agent/model/effort
+override (retired; the candidate list is the inheritance root)
+
 
 **Effort**:
 The Claude-shaped alias for ACP `ThoughtLevel` — still accepted as `effort:` /
@@ -273,13 +275,13 @@ Green iff every discovered sensor passed. Not a single on-disk script.
 _Avoid_: gated phase, sensor (one script)
 
 **Config file**:
-The driver's per-run settings inside the working folder: `config.yml` (agent, model, effort,
-session options, timeouts, permission, **recovery** as a boolean, optional **role profiles**,
+The driver's per-run settings inside the working folder: `config.yml` (**tiers** candidate lists,
+optional **role** tier lifts, session options, timeouts, permission, **recovery** as a boolean,
 **build** knobs: max_iters, judge, guides, and optional **swarm** as a kill-switch).
 Written by `koi init`, read by `yokai`/`koi doctor`. Driver-owned: the skill never reads them, and
 `consolidate` removes them with the rest of `run/`. Per-run choices (`--once`, `--headless`, `--guarded`,
 `--host`) stay launch flags. There is no `--swarm` flag. `swarm.enabled` does not fan out a `[plain]`
-phase.
+phase. `--agent` / `--model` / `--effort` pin this launch and skip the candidate walk.
 _Avoid_: settings, rc-file, preferences, sandbox config (that is `sandbox.yml`), tengu.yml
 
 **Sandbox config**:
@@ -346,11 +348,30 @@ Bare `yokai` pre-authorizes gated phases; `yokai --guarded` restores the halt. D
 _Avoid_: blocked, locked, paused
 
 **Run ledger**:
-The append-only audit record the driver writes, one line per phase run (phase id, agent, model, session id,
-tokens, cost, gate result) — so a human can audit an unattended run afterward. Its per-turn counterpart is
-the **session log** (`sessions.jsonl`, one line per turn/session — ADR-0009); the ledger stays one line per
-phase.
+The append-only audit record the driver writes. **Phase** rows are one line per phase run (phase id,
+agent, model, session id, tokens, cost, gate result). **Skip** rows are one line per turn-open miss
+(candidate, reason, time, turn kind) — the cooldown clock for retrying a preferred candidate
+(ADR-0049). Cost totals and the TUI run list ignore skip rows. Its per-turn counterpart is
+the **session log** (`sessions.jsonl`, one line per turn/session — ADR-0009).
 _Avoid_: log, history, session log (its finer-grained per-turn sibling, not the ledger)
+
+**Tier**:
+A per-phase capability band — `low`, `medium`, `high`, or `ultra` — written as a BACKLOG heading tag
+after strategy and before status. Names how demanding the phase is. Missing tag is `medium`. Yokai
+walks that band's **candidate** list at turn open. Interactive `/junji next` does not switch Agent
+or Model.
+_Avoid_: model, candidate, role profile, strategy, task
+
+**Candidate**:
+One ordered binding of Agent, Model, Effort, and speed in a tier's list. First is preferred. Model,
+effort, and speed may be omitted (that agent's defaults). Speed is an opaque session option.
+_Avoid_: harness (say Agent), fallback (the walk behavior), model (too narrow), tier
+
+**Skip**:
+A recorded turn-open miss for a candidate — **unreachable**, **limited**, or **unstable** — after which
+that candidate is not retried until retry-after elapses. Missing effort/speed is a notice, not a
+skip. A red gate or not-converged is the work failing, not a skip.
+_Avoid_: halt, fallback, failure (work failure is the gate)
 
 **Progress event**:
 A single normalized update streamed from a connector during a turn — the agent's message text, its reasoning
@@ -429,10 +450,11 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   approval. A gated phase must *also* pass the gate; the checks are unrelated. Never write "gate" to mean
   "gated phase" or a single sensor file.
 - **"Driver"** — the application, not a connector. The driver *contains* connectors. A connector is never a driver.
-- **"Agent" vs "Model" vs "Act"** — the **agent** is the tool that does the work (Claude Code,
-  Cursor, OpenCode); the **model** is the LLM that tool runs (opus, sonnet). One agent can run
-  different models. **Acts** (Plan/Build/Seal) decide how many Turns to use and what feedback
-  structure surrounds them. Switching one never implies switching the others.
+- **"Agent" vs "Model" vs "Candidate" vs "Tier"** — the **agent** is the tool that does the work
+  (Claude Code, Cursor, OpenCode); the **model** is the LLM that tool runs (opus, sonnet). A
+  **candidate** is one ordered (agent, model, effort, speed) binding in a tier list. A **tier** is
+  the phase's capability band. One agent can run different models. Switching one never implies
+  switching the others. Never say harness for the coding tool.
 - **"Step"** — not a domain term, though it's natural to reach for ("which step is it on?"). The named
   sub-units of a phase are **acts** (Plan/Build/Seal) and, inside the Build act, **iterations**. The
   cockpit **phase rail** shows flattened *stations* (plan/coder/sensors/judge/seal/gate) for live

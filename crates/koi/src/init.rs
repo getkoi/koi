@@ -23,6 +23,7 @@ use yokai::config::{
     SandboxBackend, DEFAULT_MAX_WORKERS,
 };
 use yokai::sensors::SENSORS_DIR_NAME;
+use yokai::{Candidate, ModelTier};
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
 /// `None` fields fall back to the existing config, then to built-in defaults.
@@ -41,9 +42,14 @@ pub struct InitOptions {
 /// The fully-resolved settings the wizard confirms and writes.
 #[derive(Debug, Clone)]
 pub(crate) struct Resolved {
+    /// Browse / `--yes` stamp source — not the inheritance root (that's [`Self::low`]…[`Self::ultra`]).
     pub(crate) agent: String,
     pub(crate) model: Option<String>,
     pub(crate) effort: Option<String>,
+    pub(crate) low: Vec<Candidate>,
+    pub(crate) medium: Vec<Candidate>,
+    pub(crate) high: Vec<Candidate>,
+    pub(crate) ultra: Vec<Candidate>,
     /// Opaque ACP session-config overrides (Cursor reasoning/fast, Mode, …).
     pub(crate) session_options: std::collections::BTreeMap<String, String>,
     pub(crate) permission: PermissionChoice,
@@ -55,9 +61,9 @@ pub(crate) struct Resolved {
     pub(crate) sandbox_backend: SandboxBackend,
     /// Repo-owned OCI image — required when [`Self::sandbox_enabled`].
     pub(crate) sandbox_image: String,
-    /// When true, the wizard walked per-role overrides (ADR-0038).
+    /// When true, the wizard walked per-role overrides (ADR-0038 / ADR-0049).
     pub(crate) role_overrides_enabled: bool,
-    /// Per-role agent/model/effort overrides; only written when enabled and non-empty.
+    /// Per-role tier lifts; only written when enabled and non-empty.
     pub(crate) roles: RolesFileConfig,
     /// Inside-phase fan-out (ADR-0045 / ADR-0047). Off when omitted from the file.
     pub(crate) swarm_enabled: bool,
@@ -65,6 +71,146 @@ pub(crate) struct Resolved {
     pub(crate) swarm_max_workers: u32,
     /// Agents to bake into the Dockerfile scaffold (union; setup only). Empty ⇒ use [`Self::agent`].
     pub(crate) scaffold_agents: Vec<String>,
+    /// Four non-empty `tiers:` lists were loaded from `config.yml` (reconfigure).
+    /// The wizard starts those bands dirty so Agent restamp / cascade will not flatten them.
+    pub(crate) tiers_from_file: bool,
+}
+
+pub(crate) fn stamp_candidate(
+    agent: impl Into<String>,
+    model: Option<String>,
+    effort: Option<String>,
+) -> Candidate {
+    Candidate {
+        agent: agent.into(),
+        model,
+        effort,
+        speed: None,
+    }
+}
+
+pub(crate) fn uniform_bands(c: Candidate) -> [Vec<Candidate>; 4] {
+    [vec![c.clone()], vec![c.clone()], vec![c.clone()], vec![c]]
+}
+
+/// Space-toggle membership. Same (agent, model) is one row; effort/speed stay if already selected.
+pub(crate) fn toggle_model(
+    list: &mut Vec<Candidate>,
+    agent: &str,
+    model: Option<String>,
+    effort: Option<String>,
+) {
+    if let Some(i) = list
+        .iter()
+        .position(|c| c.agent == agent && c.model == model)
+    {
+        list.remove(i);
+    } else {
+        list.push(stamp_candidate(agent, model, effort));
+    }
+}
+
+/// Reorder a selected candidate. `delta` is typically -1 / +1.
+pub(crate) fn move_candidate(list: &mut [Candidate], idx: usize, delta: isize) {
+    if list.is_empty() {
+        return;
+    }
+    let n = list.len() as isize;
+    let j = (idx as isize + delta).clamp(0, n - 1) as usize;
+    if j != idx {
+        list.swap(idx, j);
+    }
+}
+
+pub(crate) fn format_candidate(c: &Candidate) -> String {
+    let model = c.model.as_deref().unwrap_or("(default)");
+    let mut s = format!("{} / {model}", c.agent);
+    if let Some(e) = &c.effort {
+        s.push_str(&format!(" effort={e}"));
+    }
+    if let Some(sp) = &c.speed {
+        s.push_str(&format!(" speed={sp}"));
+    }
+    s
+}
+
+impl Resolved {
+    pub(crate) fn band(&self, tier: ModelTier) -> &[Candidate] {
+        match tier {
+            ModelTier::Low => &self.low,
+            ModelTier::Medium => &self.medium,
+            ModelTier::High => &self.high,
+            ModelTier::Ultra => &self.ultra,
+        }
+    }
+
+    pub(crate) fn band_mut(&mut self, tier: ModelTier) -> &mut Vec<Candidate> {
+        match tier {
+            ModelTier::Low => &mut self.low,
+            ModelTier::Medium => &mut self.medium,
+            ModelTier::High => &mut self.high,
+            ModelTier::Ultra => &mut self.ultra,
+        }
+    }
+
+    pub(crate) fn for_tests(agent: &str) -> Self {
+        let [low, medium, high, ultra] = uniform_bands(stamp_candidate(agent, None, None));
+        Self {
+            agent: agent.into(),
+            model: None,
+            effort: None,
+            low,
+            medium,
+            high,
+            ultra,
+            session_options: Default::default(),
+            permission: PermissionChoice::ApproveAll,
+            max_iters: None,
+            build_judge: true,
+            recovery: true,
+            sandbox_enabled: false,
+            sandbox_backend: SandboxBackend::default(),
+            sandbox_image: String::new(),
+            role_overrides_enabled: false,
+            roles: RolesFileConfig::default(),
+            swarm_enabled: false,
+            swarm_max_workers: DEFAULT_MAX_WORKERS,
+            scaffold_agents: Vec::new(),
+            tiers_from_file: false,
+        }
+    }
+}
+
+pub(crate) fn band_dirty_index(tier: ModelTier) -> usize {
+    match tier {
+        ModelTier::Low => 0,
+        ModelTier::Medium => 1,
+        ModelTier::High => 2,
+        ModelTier::Ultra => 3,
+    }
+}
+
+/// Copy each previous list into the next non-dirty band (Low→Medium→High→Ultra).
+/// Skips a target that is dirty or whose previous list is empty.
+pub(crate) fn cascade_bands(draft: &mut Resolved, dirty: &[bool; 4]) {
+    if !dirty[1] && !draft.low.is_empty() {
+        draft.medium = draft.low.clone();
+    }
+    if !dirty[2] && !draft.medium.is_empty() {
+        draft.high = draft.medium.clone();
+    }
+    if !dirty[3] && !draft.high.is_empty() {
+        draft.ultra = draft.high.clone();
+    }
+}
+
+/// Fresh-init wizard: restamp non-dirty Low from the Agent step, then cascade.
+pub(crate) fn restamp_and_cascade(draft: &mut Resolved, dirty: &[bool; 4]) {
+    if !dirty[0] {
+        let stamp = stamp_candidate(draft.agent.as_str(), None, draft.effort.clone());
+        draft.low = vec![stamp];
+    }
+    cascade_bands(draft, dirty);
 }
 
 /// One row in the model picker — displays as the agent's label (with its context window),
@@ -169,10 +315,37 @@ pub async fn run(opts: InitOptions) -> Result<()> {
     let roles = proj.roles.unwrap_or_default();
     let role_overrides_enabled = roles_any_set(&roles);
     let swarm = proj.swarm.unwrap_or_default();
+    let agent = opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into());
+    let model = opts.model.or(proj.model);
+    let effort = opts.effort.or(proj.effort);
+    let stamp = stamp_candidate(&agent, model.clone(), effort.clone());
+    let (tiers_from_file, [low, medium, high, ultra]) = match &proj.tiers {
+        Some(t)
+            if t.low.as_ref().is_some_and(|v| !v.is_empty())
+                && t.medium.as_ref().is_some_and(|v| !v.is_empty())
+                && t.high.as_ref().is_some_and(|v| !v.is_empty())
+                && t.ultra.as_ref().is_some_and(|v| !v.is_empty()) =>
+        {
+            (
+                true,
+                [
+                    t.low.clone().unwrap_or_default(),
+                    t.medium.clone().unwrap_or_default(),
+                    t.high.clone().unwrap_or_default(),
+                    t.ultra.clone().unwrap_or_default(),
+                ],
+            )
+        }
+        _ => (false, uniform_bands(stamp)),
+    };
     let defaults = Resolved {
-        agent: opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into()),
-        model: opts.model.or(proj.model),
-        effort: opts.effort.or(proj.effort),
+        agent,
+        model,
+        effort,
+        low,
+        medium,
+        high,
+        ultra,
         session_options: proj.session_options.unwrap_or_default(),
         permission: opts
             .permission
@@ -191,6 +364,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         swarm_enabled: swarm.enabled.unwrap_or(false),
         swarm_max_workers: swarm.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
         scaffold_agents: Vec::new(),
+        tiers_from_file,
     };
 
     let interactive =
@@ -248,16 +422,6 @@ fn write_config(working_folder: &Path, r: &Resolved) -> Result<()> {
 }
 
 fn render_config_yml(r: &Resolved) -> String {
-    // Optional fields render as a live key when set, else a commented hint so the
-    // reader sees the knob exists.
-    let model = match &r.model {
-        Some(m) => format!("model: {m}"),
-        None => "# model:                # opaque id, e.g. opus — blank ⇒ agent default".into(),
-    };
-    let effort = match &r.effort {
-        Some(e) => format!("effort: {e}"),
-        None => "# effort:               # ThoughtLevel alias — blank ⇒ agent default".into(),
-    };
     let session_options = if r.session_options.is_empty() {
         "# session_options:      # opaque ACP knobs, e.g. Mode / reasoning / fast\n\
          #   Mode: agent\n\
@@ -295,9 +459,7 @@ fn render_config_yml(r: &Resolved) -> String {
 # launch flags, never persisted.
 # Durable project-home files (../sandbox.yml, ../sensors/) are written by `koi setup`.
 
-agent: {agent}              # claude | cursor | opencode | codex
-{model}
-{effort}
+{tiers}
 {session_options}
 {timeouts}
 permission: {perm}          # approve-all | approve-reads | deny-all
@@ -310,9 +472,7 @@ build:
 recovery: {recovery}          # repair + diagnose → fix → re-enter; false = halt immediately
 {swarm}
 ",
-        agent = r.agent,
-        model = model,
-        effort = effort,
+        tiers = render_tiers_yml(r),
         session_options = session_options,
         timeouts = timeouts,
         perm = perm_kebab(r.permission),
@@ -321,6 +481,41 @@ recovery: {recovery}          # repair + diagnose → fix → re-enter; false = 
         judge = r.build_judge,
         recovery = r.recovery,
         swarm = swarm,
+    )
+}
+
+fn render_candidate_yml(c: &Candidate) -> String {
+    let mut lines = vec![format!("    - agent: {}", c.agent)];
+    if let Some(m) = &c.model {
+        lines.push(format!("      model: {m}"));
+    }
+    if let Some(e) = &c.effort {
+        lines.push(format!("      effort: {e}"));
+    }
+    if let Some(s) = &c.speed {
+        lines.push(format!("      speed: {s:?}"));
+    }
+    lines.join("\n")
+}
+
+fn render_band_yml(name: &str, list: &[Candidate]) -> String {
+    let mut s = format!("  {name}:\n");
+    for c in list {
+        s.push_str(&render_candidate_yml(c));
+        s.push('\n');
+    }
+    s
+}
+
+fn render_tiers_yml(r: &Resolved) -> String {
+    format!(
+        "tiers:\n\
+         # retry_after_secs: 3600   # cooldown after a skip (unreachable / limited / unstable)\n\
+         {}{}{}{}",
+        render_band_yml("low", &r.low),
+        render_band_yml("medium", &r.medium),
+        render_band_yml("high", &r.high),
+        render_band_yml("ultra", &r.ultra),
     )
 }
 
@@ -337,7 +532,7 @@ fn render_swarm_yml(r: &Resolved) -> String {
 }
 
 fn role_override_is_set(o: &RoleOverride) -> bool {
-    o.agent.is_some() || o.model.is_some() || o.effort.is_some()
+    o.tier.is_some()
 }
 
 pub(crate) fn roles_any_set(r: &RolesFileConfig) -> bool {
@@ -347,6 +542,8 @@ pub(crate) fn roles_any_set(r: &RolesFileConfig) -> bool {
         r.judge.as_ref(),
         r.seal.as_ref(),
         r.triage.as_ref(),
+        r.repair.as_ref(),
+        r.fix.as_ref(),
     ]
     .into_iter()
     .flatten()
@@ -354,20 +551,8 @@ pub(crate) fn roles_any_set(r: &RolesFileConfig) -> bool {
 }
 
 fn render_role_override(name: &str, o: &RoleOverride) -> Option<String> {
-    if !role_override_is_set(o) {
-        return None;
-    }
-    let mut lines = vec![format!("  {name}:")];
-    if let Some(a) = &o.agent {
-        lines.push(format!("    agent: {a}"));
-    }
-    if let Some(m) = &o.model {
-        lines.push(format!("    model: {m}"));
-    }
-    if let Some(e) = &o.effort {
-        lines.push(format!("    effort: {e}"));
-    }
-    Some(lines.join("\n"))
+    let tier = o.tier?;
+    Some(format!("  {name}:\n    tier: {}", tier.as_str()))
 }
 
 fn render_roles_yml(roles: &RolesFileConfig) -> String {
@@ -378,6 +563,8 @@ fn render_roles_yml(roles: &RolesFileConfig) -> String {
         ("judge", roles.judge.as_ref()),
         ("seal", roles.seal.as_ref()),
         ("triage", roles.triage.as_ref()),
+        ("repair", roles.repair.as_ref()),
+        ("fix", roles.fix.as_ref()),
     ] {
         if let Some(o) = ov {
             if let Some(block) = render_role_override(name, o) {
@@ -389,8 +576,8 @@ fn render_roles_yml(roles: &RolesFileConfig) -> String {
         return String::new();
     }
     format!(
-        "# Per-role agent/model/effort (ADR-0038). Omit a role to inherit top-level defaults.\n\
-         # Cross-agent: omit model/effort ⇒ that agent's defaults (do not carry the previous agent's).\n\
+        "# Per-role tier lifts (ADR-0049). Omit a slot to use the phase tag\n\
+         # (plan/coder/judge/seal) or ultra (repair/fix/triage).\n\
 roles:\n\
 {}\n",
         parts.join("\n")
@@ -480,27 +667,18 @@ mod tests {
 
     #[test]
     fn render_config_has_no_sandbox_block() {
-        let r = Resolved {
-            agent: "claude".into(),
-            model: None,
-            effort: None,
-            session_options: Default::default(),
-            permission: PermissionChoice::ApproveAll,
-            max_iters: None,
-            build_judge: true,
-            recovery: true,
-            sandbox_enabled: true,
-            sandbox_backend: SandboxBackend::Docker,
-            sandbox_image: "node:22".into(),
-            role_overrides_enabled: false,
-            roles: RolesFileConfig::default(),
-            swarm_enabled: false,
-            swarm_max_workers: DEFAULT_MAX_WORKERS,
-            scaffold_agents: Vec::new(),
-        };
+        let mut r = Resolved::for_tests("claude");
+        r.sandbox_enabled = true;
+        r.sandbox_backend = SandboxBackend::Docker;
+        r.sandbox_image = "node:22".into();
         let yml = render_config_yml(&r);
         assert!(!yml.contains("sandbox:"), "{yml}");
         assert!(yml.contains(".koi/run/config.yml"), "{yml}");
+        assert!(yml.contains("tiers:"), "{yml}");
+        assert!(yml.contains("  low:"), "{yml}");
+        assert!(yml.contains("  medium:"), "{yml}");
+        assert!(yml.contains("  high:"), "{yml}");
+        assert!(yml.contains("  ultra:"), "{yml}");
     }
 
     #[tokio::test]
@@ -512,6 +690,7 @@ mod tests {
         super::run(o).await.unwrap();
 
         let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        assert!(cfg.contains("tiers:"));
         assert!(cfg.contains("agent: claude"));
         assert!(
             !cfg.contains("sandbox:"),
@@ -641,24 +820,7 @@ mod tests {
     }
 
     fn resolved_for_render() -> Resolved {
-        Resolved {
-            agent: "claude".into(),
-            model: None,
-            effort: None,
-            session_options: Default::default(),
-            permission: PermissionChoice::ApproveAll,
-            max_iters: None,
-            build_judge: true,
-            recovery: true,
-            sandbox_enabled: false,
-            sandbox_backend: SandboxBackend::default(),
-            sandbox_image: String::new(),
-            role_overrides_enabled: false,
-            roles: RolesFileConfig::default(),
-            swarm_enabled: false,
-            swarm_max_workers: DEFAULT_MAX_WORKERS,
-            scaffold_agents: Vec::new(),
-        }
+        Resolved::for_tests("claude")
     }
 
     #[test]
@@ -779,6 +941,137 @@ mod tests {
             "a reconfigure re-run must not duplicate the block: {gi}"
         );
 
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn toggle_model_appends_then_removes() {
+        let mut list = Vec::new();
+        toggle_model(&mut list, "claude", Some("haiku".into()), None);
+        toggle_model(&mut list, "cursor", Some("composer".into()), None);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].agent, "claude");
+        assert_eq!(list[1].agent, "cursor");
+        toggle_model(&mut list, "claude", Some("haiku".into()), None);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].agent, "cursor");
+    }
+
+    #[test]
+    fn move_candidate_reorders_preference() {
+        let mut list = vec![
+            stamp_candidate("a", None, None),
+            stamp_candidate("b", None, None),
+            stamp_candidate("c", None, None),
+        ];
+        move_candidate(&mut list, 2, -1);
+        assert_eq!(list[1].agent, "c");
+        assert_eq!(list[2].agent, "b");
+        move_candidate(&mut list, 0, -1);
+        assert_eq!(list[0].agent, "a");
+    }
+
+    #[test]
+    fn format_candidate_shows_defaults_and_overlays() {
+        let mut c = stamp_candidate("claude", Some("opus".into()), Some("high".into()));
+        c.speed = Some("true".into());
+        let s = format_candidate(&c);
+        assert!(s.contains("claude / opus"), "{s}");
+        assert!(s.contains("effort=high"), "{s}");
+        assert!(s.contains("speed=true"), "{s}");
+    }
+
+    #[test]
+    fn render_roles_writes_tier_lifts() {
+        let mut r = Resolved::for_tests("claude");
+        r.role_overrides_enabled = true;
+        r.roles.judge = Some(RoleOverride {
+            tier: Some(ModelTier::High),
+        });
+        let yml = render_config_yml(&r);
+        assert!(yml.contains("roles:"), "{yml}");
+        assert!(yml.contains("  judge:"), "{yml}");
+        assert!(yml.contains("    tier: high"), "{yml}");
+        assert!(!yml.contains("    agent:"), "{yml}");
+    }
+
+    #[test]
+    fn restamp_and_cascade_stamps_all_bands_from_new_agent_when_none_dirty() {
+        let mut draft = Resolved::for_tests("claude");
+        draft.agent = "opencode".into();
+        restamp_and_cascade(&mut draft, &[false; 4]);
+        let want = vec![stamp_candidate("opencode", None, None)];
+        assert_eq!(draft.low, want);
+        assert_eq!(draft.medium, want);
+        assert_eq!(draft.high, want);
+        assert_eq!(draft.ultra, want);
+    }
+
+    #[test]
+    fn restamp_and_cascade_keeps_dirty_medium_and_copies_it_onto_clean_later_bands() {
+        let mut draft = Resolved::for_tests("claude");
+        let medium = vec![stamp_candidate("cursor", Some("composer".into()), None)];
+        draft.medium = medium.clone();
+        draft.agent = "opencode".into();
+        restamp_and_cascade(&mut draft, &[false, true, false, false]);
+        assert_eq!(draft.low, vec![stamp_candidate("opencode", None, None)]);
+        assert_eq!(draft.medium, medium);
+        assert_eq!(draft.high, medium);
+        assert_eq!(draft.ultra, medium);
+    }
+
+    #[test]
+    fn restamp_and_cascade_leaves_file_loaded_bands_when_all_dirty() {
+        let mut draft = Resolved::for_tests("claude");
+        draft.tiers_from_file = true;
+        draft.low = vec![stamp_candidate("claude", Some("haiku".into()), None)];
+        draft.medium = vec![stamp_candidate("cursor", None, None)];
+        draft.high = vec![stamp_candidate("opencode", Some("gpt".into()), None)];
+        draft.ultra = vec![stamp_candidate("codex", None, None)];
+        let before = [
+            draft.low.clone(),
+            draft.medium.clone(),
+            draft.high.clone(),
+            draft.ultra.clone(),
+        ];
+        draft.agent = "opencode".into();
+        restamp_and_cascade(&mut draft, &[true; 4]);
+        assert_eq!(draft.low, before[0]);
+        assert_eq!(draft.medium, before[1]);
+        assert_eq!(draft.high, before[2]);
+        assert_eq!(draft.ultra, before[3]);
+    }
+
+    #[test]
+    fn cascade_bands_copies_full_previous_list_without_restamping_low() {
+        let mut draft = Resolved::for_tests("claude");
+        draft.low = vec![
+            stamp_candidate("claude", Some("haiku".into()), None),
+            stamp_candidate("cursor", Some("composer".into()), Some("high".into())),
+        ];
+        draft.agent = "opencode".into();
+        cascade_bands(&mut draft, &[false; 4]);
+        assert_eq!(draft.low.len(), 2);
+        assert_eq!(draft.low[0].model.as_deref(), Some("haiku"));
+        assert_eq!(draft.medium, draft.low);
+        assert_eq!(draft.high, draft.low);
+        assert_eq!(draft.ultra, draft.low);
+    }
+
+    #[tokio::test]
+    async fn yes_stamps_one_candidate_on_every_band() {
+        let (repo, run_dir) = run_layout("yes-stamp");
+        let mut o = opts(run_dir.clone());
+        o.repo = repo.clone();
+        o.agent = Some("cursor".into());
+        o.model = Some("composer".into());
+        o.effort = Some("high".into());
+        super::run(o).await.unwrap();
+        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        let n = cfg.matches("agent: cursor").count();
+        assert_eq!(n, 4, "one candidate per band: {cfg}");
+        assert_eq!(cfg.matches("model: composer").count(), 4, "{cfg}");
+        assert_eq!(cfg.matches("effort: high").count(), 4, "{cfg}");
         let _ = std::fs::remove_dir_all(&repo);
     }
 }

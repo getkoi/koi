@@ -103,9 +103,9 @@ build:
   # max_iters: 3      # omit = unlimited
   judge: true
   guides: []          # extra feedforward references
-roles:
-  judge:
-    model: sonnet     # optional agent / effort too
+# roles:
+#   judge:
+#     tier: high      # omit ⇒ phase tag
 ```
 
 CLI: `yokai --max-iters 3`.
@@ -129,8 +129,8 @@ judge later-splits still review the current diff by aspect. If the phase is
 
 One work item skips the fan-out. `max_workers` (default 8) caps both the item list and concurrency. Over
 the cap, unreadable `items.json`, or any worker error is `not-converged` (no partial merge). Cost and
-token ceilings still Halt. There is no `--swarm` flag and no extra role slots: split uses the plan
-profile; implement workers and merge use coder; judge workers and judge merge use judge. `koi init`
+token ceilings still Halt. There is no `--swarm` flag and no extra role slots: split walks the plan
+band; implement workers and merge walk coder; judge workers and judge merge walk judge. `koi init`
 asks on/off (allow fan-out on `[swarm]` phases) and the worker cap.
 
 ```yaml

@@ -35,6 +35,7 @@ fn parse_heading(line: &str) -> Option<Phase> {
         (false, rest)
     };
     let (strategy, rest) = take_strategy_tag(rest);
+    let (tier, rest) = take_tier_tag(rest.trim_start());
     let (status, rest) = take_status_tag(rest.trim_start())?;
     let rest = rest.trim_start();
     let (id, rest) = take_phase_id(rest)?;
@@ -50,6 +51,7 @@ fn parse_heading(line: &str) -> Option<Phase> {
         status,
         gated,
         strategy,
+        tier,
     })
 }
 
@@ -64,6 +66,20 @@ fn take_strategy_tag(s: &str) -> (BuildStrategy, &str) {
     match BuildStrategy::from_tag(&tag) {
         Some(strategy) => (strategy, &rest[close + 1..]),
         None => (BuildStrategy::Plain, s),
+    }
+}
+
+fn take_tier_tag(s: &str) -> (crate::domain::ModelTier, &str) {
+    let Some(rest) = s.strip_prefix('[') else {
+        return (crate::domain::ModelTier::Medium, s);
+    };
+    let Some(close) = rest.find(']') else {
+        return (crate::domain::ModelTier::Medium, s);
+    };
+    let tag = format!("[{}]", &rest[..close]);
+    match crate::domain::ModelTier::from_tag(&tag) {
+        Some(tier) => (tier, &rest[close + 1..]),
+        None => (crate::domain::ModelTier::Medium, s),
     }
 }
 
@@ -133,8 +149,14 @@ pub fn set_status(path: &Path, id: &str, status: PhaseStatus) -> Result<bool> {
                 } else {
                     strip_done_date(&phase.title).to_string()
                 };
-                let heading =
-                    format_heading(phase.gated, phase.strategy, status, &phase.id, &title);
+                let heading = format_heading(
+                    phase.gated,
+                    phase.strategy,
+                    phase.tier,
+                    status,
+                    &phase.id,
+                    &title,
+                );
                 let indent_len = line.len() - line.trim_start().len();
                 out.push_str(&line[..indent_len]);
                 out.push_str(&heading);
@@ -155,18 +177,25 @@ pub fn set_status(path: &Path, id: &str, status: PhaseStatus) -> Result<bool> {
 fn format_heading(
     gated: bool,
     strategy: BuildStrategy,
+    tier: crate::domain::ModelTier,
     status: PhaseStatus,
     id: &str,
     title: &str,
 ) -> String {
     if gated {
         format!(
-            "### [gated] {} {} {id} - {title}",
+            "### [gated] {} {} {} {id} - {title}",
             strategy.tag(),
+            tier.tag(),
             status.tag()
         )
     } else {
-        format!("### {} {} {id} - {title}", strategy.tag(), status.tag())
+        format!(
+            "### {} {} {} {id} - {title}",
+            strategy.tag(),
+            tier.tag(),
+            status.tag()
+        )
     }
 }
 
@@ -228,6 +257,7 @@ GATED: human only.
         assert_eq!(phases[0].status, PhaseStatus::Todo);
         assert!(!phases[0].gated);
         assert_eq!(phases[0].strategy, BuildStrategy::Plain);
+        assert_eq!(phases[0].tier, crate::domain::ModelTier::Medium);
 
         assert_eq!(phases[1].id, "P1");
         assert_eq!(phases[1].status, PhaseStatus::Building);
@@ -293,7 +323,7 @@ GATED: human only.
         assert!(unmark_done(&path, "P5").unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            text.contains("### [plain] [todo] P5 - Generate-path clone churn\n"),
+            text.contains("### [plain] [medium] [todo] P5 - Generate-path clone churn\n"),
             "{text}"
         );
         assert!(!text.contains("[done]"));
@@ -311,7 +341,7 @@ GATED: human only.
         assert!(unmark_done(&path, "P9").unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            text.starts_with("### [gated] [plain] [todo] P9 - Delete old"),
+            text.starts_with("### [gated] [plain] [medium] [todo] P9 - Delete old"),
             "{text}"
         );
     }
@@ -331,7 +361,7 @@ GATED: human only.
         std::fs::write(&path, "### [todo] P0 - Port CLI\n").unwrap();
         assert!(set_status(&path, "P0", PhaseStatus::Planning).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text, "### [plain] [planning] P0 - Port CLI\n");
+        assert_eq!(text, "### [plain] [medium] [planning] P0 - Port CLI\n");
     }
 
     #[test]
@@ -341,7 +371,10 @@ GATED: human only.
         std::fs::write(&path, "### [gated] [todo] P9 - Delete old\n").unwrap();
         assert!(set_status(&path, "P9", PhaseStatus::Sealing).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text, "### [gated] [plain] [sealing] P9 - Delete old\n");
+        assert_eq!(
+            text,
+            "### [gated] [plain] [medium] [sealing] P9 - Delete old\n"
+        );
     }
 
     #[test]
@@ -375,7 +408,30 @@ GATED: human only.
         std::fs::write(&path, "### [swarm] [todo] P3 - Migrate\n").unwrap();
         assert!(set_status(&path, "P3", PhaseStatus::Building).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text, "### [swarm] [building] P3 - Migrate\n");
+        assert_eq!(text, "### [swarm] [medium] [building] P3 - Migrate\n");
+    }
+
+    #[test]
+    fn parses_gated_swarm_high_heading() {
+        let phases = parse_str("### [gated] [swarm] [high] [todo] P2 - Rewrite adapters\n");
+        assert!(phases[0].gated);
+        assert_eq!(phases[0].strategy, BuildStrategy::Swarm);
+        assert_eq!(phases[0].tier, crate::domain::ModelTier::High);
+        assert_eq!(phases[0].status, PhaseStatus::Todo);
+        assert_eq!(phases[0].id, "P2");
+    }
+
+    #[test]
+    fn missing_tier_defaults_to_medium() {
+        let phases = parse_str("### [swarm] [todo] P1 - migrate handlers\n");
+        assert_eq!(phases[0].tier, crate::domain::ModelTier::Medium);
+        assert_eq!(phases[0].strategy, BuildStrategy::Swarm);
+    }
+
+    #[test]
+    fn unknown_bracket_is_not_a_heading() {
+        let phases = parse_str("### [weird] [todo] P0 - nope\n");
+        assert!(phases.is_empty());
     }
 
     #[test]
