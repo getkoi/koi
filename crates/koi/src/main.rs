@@ -191,6 +191,7 @@ async fn main() -> Result<()> {
         }
         Command::Doctor(a) => {
             let cfg = config::resolve(config::Overrides {
+                token_savings: false,
                 repo: a.repo,
                 working_folder: a.working_folder,
                 agent: a.agent,

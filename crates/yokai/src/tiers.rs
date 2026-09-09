@@ -12,6 +12,7 @@ use tori::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
 /// Inputs the walk needs besides the prompt/permission/live-session on the request.
 #[derive(Clone, Debug)]
 pub struct WalkCtx {
+    pub token_savings: bool,
     pub phase_id: String,
     pub phase_tier: ModelTier,
     pub ledger_path: PathBuf,
@@ -25,6 +26,7 @@ pub struct WalkCtx {
 impl WalkCtx {
     pub fn from_run(cfg: &RunConfig, phase_id: &str, phase_tier: ModelTier) -> Self {
         Self {
+            token_savings: cfg.token_savings,
             phase_id: phase_id.to_string(),
             phase_tier,
             ledger_path: cfg.ledger_path(),
@@ -72,6 +74,19 @@ pub fn classify_skip(msg: &str) -> SkipReason {
 
 /// Run one turn, walking the resolved band at session open.
 pub async fn run_turn(
+    connector: &dyn AgentConnector,
+    ctx: &WalkCtx,
+    role: RoleKind,
+    req: TurnRequest,
+    events: Sender<ProgressEvent>,
+) -> Result<TurnSummary> {
+    if ctx.token_savings {
+        return crate::session_reuse::run_turn(connector, ctx, role, req, events).await;
+    }
+    run_fresh_turn(connector, ctx, role, req, events).await
+}
+
+pub(crate) async fn run_fresh_turn(
     connector: &dyn AgentConnector,
     ctx: &WalkCtx,
     role: RoleKind,
@@ -146,6 +161,9 @@ pub async fn run_turn(
                     .await;
             }
             Err(e) => {
+                if e.is::<crate::session_reuse::PersistenceError>() {
+                    return Err(e);
+                }
                 let msg = e.to_string();
                 let reason = classify_skip(&msg);
                 record_skip(ctx, role, cand, reason)?;
@@ -310,6 +328,7 @@ mod tests {
         let mut tiers = crate::config::TiersConfig::uniform("claude", None, None);
         tiers.medium = vec![Candidate::new("down"), Candidate::new("claude")];
         WalkCtx {
+            token_savings: false,
             phase_id: "P0".into(),
             phase_tier: ModelTier::Medium,
             ledger_path: dir.join("ledger.jsonl"),
@@ -342,6 +361,7 @@ mod tests {
             permission: tori::PermissionMode::ApproveAll,
             live_session_path: None,
             resume_session_id: None,
+            continuation_prompt: None,
         };
         let summary = run_turn(&conn, &ctx, crate::config::RoleKind::Coder, req, tx)
             .await
@@ -403,6 +423,7 @@ mod tests {
             permission: tori::PermissionMode::ApproveAll,
             live_session_path: None,
             resume_session_id: None,
+            continuation_prompt: None,
         };
         let summary = run_turn(&conn, &ctx, crate::config::RoleKind::Coder, req, tx)
             .await

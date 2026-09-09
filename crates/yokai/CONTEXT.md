@@ -36,19 +36,21 @@ _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserve
 
 **Turn**:
 One prompt→stop exchange with an agent — the connector's unit of work (`TurnRequest` → `TurnSummary`). A
-junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005). A finished
-turn opens its own **session**; an interrupted turn may reattach (below).
+junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005).
+Multiple turns can share a session in token savings mode.
 _Avoid_: phase (junji's unit, above a turn), request, run.
 
 **Session**:
-The ACP session a turn runs in — identified by a `session_id`. A **finished** turn is **1:1** with a
-fresh session (`session/new`); completed conversations are never resumed (ADR-0009). An **interrupted**
-turn may reattach that in-flight session (`session/resume`, else `session/load`, else `session/new`)
-via the **live session** file (ADR-0041). A phase still fans out into many sessions — one per finished
-act and per Build iteration (coder + judge). The **session log** (`sessions.jsonl`) and the TUI's
-sessions view key off finished turns; the run ledger stays per-phase. The cockpit **agent stream** is
-separate — live, bounded, not the session log (ADR-0025).
+The ACP conversation that hosts turns, identified by a `session_id`. Completed turns
+normally use fresh sessions; token savings reuses conversations within a phase (ADR-0050),
+and interrupted turns may reattach in either mode.
 _Avoid_: turn (the unit of work the session hosts), run, STOPPED (run chrome, not an ACP session)
+
+**Token savings**:
+An opt-in mode that shares one conversation for planning, implementation, sealing and repair,
+and one for reviews and diagnosis within each phase (ADR-0051); replacements are allowed when continuation fails.
+Review is required, and swarms and agent delegation are prohibited.
+_Avoid_: cheap model, two-session cap, swarm strategy
 
 **Live session**:
 Crash-safe handle for the ACP session that was in flight when a turn was interrupted. Sequential
@@ -56,6 +58,7 @@ turns (plan, split, merge, coder, judge, seal) write `.koi/run/live-session.json
 writes `{scratch}/live-session.json` so each concurrent worker can reattach on pickup. Written the
 moment the session exists; cleared only when that turn finishes without error. Not the session log.
 Ignored (and cleared) when its `agent` does not match the next turn.
+Token savings retains separate phase-scoped handles after successful turns as well.
 _Avoid_: session log, sessions.jsonl, Claude CLI `--resume`
 
 **Stopped** (run chrome):
@@ -165,10 +168,10 @@ authoritative sensor is red.
 _Avoid_: pipeline, workflow, orchestrator, tengu.
 
 **Iteration**:
-One pass of the loop: a single fresh coder **turn** followed by sensors, then (only when those
+One pass of the loop: a single coder **turn** followed by sensors, then (only when those
 authoritative sensors are green) an optional judge turn. Sits *below* a phase (one phase contains
-one loop). Each coder/judge turn is a fresh agent process that rehydrates from the working tree +
-`FEEDBACK.md` + the spec. When the live phase fans out, each iteration may replace that coder (and that
+one loop). Coder/judge turns use the working tree, `FEEDBACK.md`, and the spec; token savings
+also retains their conversation context. When the live phase fans out, each iteration may replace that coder (and that
 judge) with split → workers → merge.
 _Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are `[done]`)
 
@@ -352,7 +355,7 @@ The append-only audit record the driver writes. **Phase** rows are one line per 
 agent, model, session id, tokens, cost, gate result). **Skip** rows are one line per turn-open miss
 (candidate, reason, time, turn kind) — the cooldown clock for retrying a preferred candidate
 (ADR-0049). Cost totals and the TUI run list ignore skip rows. Its per-turn counterpart is
-the **session log** (`sessions.jsonl`, one line per turn/session — ADR-0009).
+the **session log** (`sessions.jsonl`, one line per turn — ADR-0009, ADR-0050).
 _Avoid_: log, history, session log (its finer-grained per-turn sibling, not the ledger)
 
 **Tier**:
@@ -467,8 +470,8 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   A Build **iteration** is one coder→sensors→judge pass inside that act. A rail **station** is TUI
   chrome (plan/coder/sensors/judge/seal/gate), not a backlog tag.
 - **"Turn" vs "Session"** — distinct concepts. A **turn** is the unit of *work* (one prompt→stop exchange);
-  a **session** is the ACP *container* it runs in (its `session_id`). A finished turn is 1:1 with a fresh
-  session; an interrupted turn may reattach (ADR-0041). A phase still fans out into many sessions — exactly
+  a **session** is the ACP *container* it runs in (its `session_id`). Finished turns normally use fresh
+  sessions; token savings reuses them (ADR-0050). An interrupted turn may reattach (ADR-0041). A phase can fan out into many sessions — exactly
   what the `[w]` sessions view shows, grouped under their phase (ADR-0009), including swarm worker turns.
   Say "turn" for the work, "session" for the ACP identity the view and logs record. **STOPPED** is TUI run
   chrome, not a session. Never "session swarm". The `[w]` key cycles three body views: Cockpit → Sessions

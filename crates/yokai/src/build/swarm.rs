@@ -359,6 +359,7 @@ fn judge_merge_request(req: &LoopRequest, prompt: String) -> TurnRequest {
         permission: PermissionMode::ApproveReads,
         live_session_path: None,
         resume_session_id: None,
+        continuation_prompt: None,
     }
     .bind_live_session(req.live_session_path.as_deref())
 }
@@ -383,6 +384,7 @@ async fn sequential_turn(
         permission,
         live_session_path: None,
         resume_session_id: None,
+        continuation_prompt: None,
     };
     if live {
         turn = turn.bind_live_session(req.live_session_path.as_deref());
@@ -518,6 +520,7 @@ fn worker_turn(req: &LoopRequest, item: &WorkItem, kind: SwarmKind) -> TurnReque
         permission,
         live_session_path: None,
         resume_session_id: None,
+        continuation_prompt: None,
     }
     .bind_live_session(Some(&live))
 }

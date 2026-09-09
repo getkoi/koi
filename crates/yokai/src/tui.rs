@@ -594,6 +594,9 @@ struct UiState {
     /// Every recorded session (turn) — seeded from `sessions.jsonl`, appended live on
     /// `SessionRecorded`. The sessions view groups these under their phase (ADR-0009).
     sessions: Vec<SessionRecord>,
+    session_contexts: std::collections::HashMap<(String, String), (Option<u64>, Option<u64>)>,
+    /// None is the sequential turn; Some is a swarm work-item ID.
+    live_sessions: std::collections::HashMap<Option<String>, (String, String)>,
     log: VecDeque<LogItem>,
     /// Sum of [`Entry::retained_bytes`] in `log` — kept in sync by [`Self::push`] /
     /// [`Self::clear_agent_stream`] for O(1) byte-budget eviction (ADR-0025).
@@ -639,6 +642,7 @@ struct UiState {
     // ── live attribution context (drives the pane title) ──
     cur_phase: Option<String>,
     cur_act: Option<Act>,
+    cur_recovery: Option<RecoveryMode>,
     cur_iter: Option<(u32, Option<u32>)>,
     // ── splash-only effects (Kitsune intro) ──
     anims: Vec<Anim>,
@@ -797,6 +801,8 @@ impl UiState {
             phases: Vec::new(),
             ledger: Vec::new(),
             sessions: Vec::new(),
+            session_contexts: Default::default(),
+            live_sessions: Default::default(),
             log: VecDeque::new(),
             log_bytes: 0,
             stream_budget_notified: false,
@@ -820,6 +826,7 @@ impl UiState {
             swarm: None,
             cur_phase: None,
             cur_act: None,
+            cur_recovery: None,
             cur_iter: None,
             // Intro: full-frame coalesce over the Kitsune splash / first paint.
             anims: vec![Anim {
@@ -863,7 +870,7 @@ impl UiState {
     }
 
     fn swarm_rail(&self) -> bool {
-        if !self.cfg.swarm.enabled {
+        if self.cfg.token_savings || !self.cfg.swarm.enabled {
             return false;
         }
         let Some(id) = self.cur_phase.as_deref() else {
@@ -1107,9 +1114,111 @@ impl UiState {
     }
 
     fn push_session(&mut self, rec: SessionRecord) {
+        if let Some(id) = &rec.session_id {
+            self.cache_context(
+                (rec.agent.clone(), id.clone()),
+                rec.tokens,
+                rec.context_size,
+            );
+        }
         self.sessions.push(rec);
         while self.sessions.len() > SESSION_CAP {
             self.sessions.remove(0);
+        }
+        self.session_contexts.retain(|key, _| {
+            self.live_sessions.values().any(|live| live == key)
+                || self
+                    .sessions
+                    .iter()
+                    .any(|r| r.agent == key.0 && r.session_id.as_ref() == Some(&key.1))
+        });
+    }
+
+    fn cache_context(&mut self, key: (String, String), used: Option<u64>, size: Option<u64>) {
+        let previous = self.session_reading(&key.0, &key.1);
+        let entry = self.session_contexts.entry(key).or_insert(previous);
+        if used.is_some() {
+            entry.0 = used;
+        }
+        if size.is_some() {
+            entry.1 = size;
+        }
+    }
+
+    fn session_reading(&self, agent: &str, id: &str) -> (Option<u64>, Option<u64>) {
+        if let Some(reading) = self
+            .session_contexts
+            .get(&(agent.to_string(), id.to_string()))
+        {
+            return *reading;
+        }
+        let mut reading = (None, None);
+        for rec in self
+            .sessions
+            .iter()
+            .rev()
+            .filter(|r| r.agent == agent && r.session_id.as_deref() == Some(id))
+        {
+            reading.0 = reading.0.or(rec.tokens);
+            reading.1 = reading.1.or(rec.context_size);
+            if reading.0.is_some() && reading.1.is_some() {
+                break;
+            }
+        }
+        reading
+    }
+
+    fn record_reading(&self, rec: &SessionRecord) -> (Option<u64>, Option<u64>) {
+        rec.session_id
+            .as_deref()
+            .map(|id| self.session_reading(&rec.agent, id))
+            .unwrap_or((rec.tokens, rec.context_size))
+    }
+
+    fn session_column(&self, agent: &str, id: Option<&str>, model: Option<&str>) -> String {
+        let short = id
+            .map(|id| {
+                short_session_id(
+                    id,
+                    self.sessions
+                        .iter()
+                        .filter_map(|r| r.session_id.as_deref())
+                        .chain(self.live_sessions.values().map(|(_, id)| id.as_str())),
+                )
+            })
+            .unwrap_or_else(|| "—".into());
+        format!("{short:<13} {}", agent_model_label(agent, model))
+    }
+
+    fn open_session(&mut self, worker: Option<String>, agent: String, id: String, resumed: bool) {
+        let reading = if resumed {
+            self.session_reading(&agent, &id)
+        } else {
+            (None, None)
+        };
+        self.session_contexts
+            .insert((agent.clone(), id.clone()), reading);
+        self.live_sessions
+            .insert(worker.clone(), (agent.clone(), id));
+        if let Some(worker) = worker {
+            if let Some(row) = self
+                .swarm
+                .as_mut()
+                .and_then(|r| r.rows.iter_mut().find(|r| r.id == worker))
+            {
+                row.ctx_seen = reading.0.is_some();
+                row.ctx_used = reading.0.unwrap_or(0);
+                row.ctx_size = reading.1.unwrap_or(0);
+                row.ctx_declared = reading.1.unwrap_or(0);
+            }
+        } else {
+            self.active_agent = Some(agent);
+            self.ctx_used = reading.0.unwrap_or(0);
+            self.ctx_size = reading.1.unwrap_or(0);
+            self.ctx_declared = reading.1.unwrap_or(0);
+            self.ctx_seen = reading.0.is_some();
+            self.ctx_model = None;
+            self.sync_ctx_shown();
         }
     }
 
@@ -1998,6 +2107,7 @@ impl UiState {
                 self.push(Entry::Driver(m));
             }
             SupervisorEvent::PhaseStarted { id, title } => {
+                self.live_sessions.clear();
                 self.running = Some(id.clone());
                 self.drive = DriveUi::Live;
                 self.status = format!("running {id}");
@@ -2029,6 +2139,8 @@ impl UiState {
                 self.push(Entry::Phase { id, title });
             }
             SupervisorEvent::ActStarted { act } => {
+                self.cur_recovery = None;
+                self.live_sessions.clear();
                 self.refresh_phases();
                 self.cur_act = Some(act);
                 self.cur_iter = None;
@@ -2112,6 +2224,7 @@ impl UiState {
                 }
             }
             SupervisorEvent::CoderStarted => {
+                self.live_sessions.clear();
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
                 self.active_agent = Some(self.role_agent(RoleKind::Coder));
@@ -2136,6 +2249,7 @@ impl UiState {
                 self.push(Entry::Sensor { name, passed })
             }
             SupervisorEvent::JudgeStarted => {
+                self.live_sessions.clear();
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
                 self.active_agent = Some(self.role_agent(RoleKind::Judge));
@@ -2207,6 +2321,13 @@ impl UiState {
                 }
                 self.stream_worker = worker.clone();
                 match p {
+                    ProgressEvent::SessionOpened {
+                        agent,
+                        session_id,
+                        resumed,
+                    } => {
+                        self.open_session(worker.clone(), agent, session_id, resumed);
+                    }
                     ProgressEvent::AgentText(t) => {
                         if let Some(id) = worker.as_deref() {
                             self.accumulate_worker(id, &t);
@@ -2241,7 +2362,9 @@ impl UiState {
                     ProgressEvent::Model(m) => {
                         if let Some(id) = worker.as_deref() {
                             self.store_row_model(id, &m);
-                        } else if self.ctx_model.as_deref() != Some(m.as_str()) {
+                        } else if !self.live_sessions.contains_key(&None)
+                            && self.ctx_model.as_deref() != Some(m.as_str())
+                        {
                             // A model switch (e.g. opus coder → sonnet judge) starts a
                             // fresh context window: reset the gauge so the change reads.
                             self.ctx_used = 0;
@@ -2252,11 +2375,15 @@ impl UiState {
                             self.ctx_model = Some(m.clone());
                         }
                         if worker.is_none() {
+                            self.ctx_model = Some(m.clone());
                             self.model = Some(m.clone());
                         }
                         self.push(Entry::Model(m));
                     }
                     ProgressEvent::Usage { used, size } => {
+                        if let Some(key) = self.live_sessions.get(&worker).cloned() {
+                            self.cache_context(key, Some(used), Some(size));
+                        }
                         if let Some(id) = worker.as_deref() {
                             self.store_row_usage(id, used, size);
                         } else {
@@ -2267,6 +2394,9 @@ impl UiState {
                         }
                     }
                     ProgressEvent::ContextWindow { size } => {
+                        if let Some(key) = self.live_sessions.get(&worker).cloned() {
+                            self.cache_context(key, None, Some(size));
+                        }
                         if let Some(id) = worker.as_deref() {
                             self.store_row_window(id, size);
                         } else {
@@ -2278,6 +2408,14 @@ impl UiState {
                             self.set_row_last_line(id, &n);
                         }
                         self.push(Entry::Notice(n));
+                    }
+                    ProgressEvent::TurnRestarted => {
+                        self.live_sessions.remove(&worker);
+                        self.ctx_used = 0;
+                        self.ctx_seen = false;
+                        self.push(Entry::Notice(
+                            "replacing session; discarding partial output".into(),
+                        ));
                     }
                     ProgressEvent::Raw(r) => {
                         let r: String = r.chars().take(200).collect();
@@ -2313,6 +2451,8 @@ impl UiState {
                 });
             }
             SupervisorEvent::Recovering { phase, mode } => {
+                self.cur_recovery = Some(mode);
+                self.live_sessions.clear();
                 // Defined in P2, emitted in P3/P5. Minimal render for now — a driver
                 // line; the attributed last-look rendering is P3's "surface it" work.
                 self.refresh_phases();
@@ -3817,10 +3957,31 @@ fn agent_model_label(agent: &str, model: Option<&str>) -> String {
     }
 }
 
+/// Keep the provider ID's distinctive suffix, extending it when suffixes collide.
+fn short_session_id<'a>(id: &str, known: impl Iterator<Item = &'a str>) -> String {
+    let others: Vec<_> = known.filter(|other| *other != id).collect();
+    let chars: Vec<_> = id.chars().collect();
+    for n in 8..chars.len() {
+        let suffix: String = chars[chars.len() - n..].iter().collect();
+        if others.iter().all(|other| !other.ends_with(&suffix)) {
+            return format!("…{suffix}");
+        }
+    }
+    id.to_string()
+}
+
 /// Label for the live in-flight turn, from the current act/iteration. The coder vs
 /// judge split within a Build iteration only resolves when each turn completes (a
 /// recorded row), so the running row reads at iteration granularity.
 fn live_turn_label(s: &UiState) -> String {
+    if let Some(mode) = s.cur_recovery {
+        let label = match mode {
+            RecoveryMode::Repair => "Repair",
+            RecoveryMode::Fix => "Fix",
+            RecoveryMode::Diagnose | RecoveryMode::Triage => "Diagnose",
+        };
+        return format!("{label} (running)");
+    }
     match s.cur_act {
         Some(Act::Plan) => "Plan (running)".to_string(),
         Some(Act::Seal) => "Seal (running)".to_string(),
@@ -4142,13 +4303,14 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 .unwrap_or(now);
             fmt_age(now.saturating_sub(ended))
         };
-        let cost: f64 = recs.iter().filter_map(|r| r.cost_usd).sum();
+        let (recorded_sessions, cost) = crate::sessions::unique_totals(recs.iter().copied());
 
         // A single recorded turn and not running ⇒ collapse to one row so it
         // doesn't render a redundant header + lone child.
         if recs.len() == 1 && !is_running {
             let r = recs[0];
-            let am = agent_model_label(&r.agent, r.model.as_deref());
+            let am = s.session_column(&r.agent, r.session_id.as_deref(), r.model.as_deref());
+            let (used, size) = s.record_reading(r);
             let tl = r.turn_label();
             let label = if tl.is_empty() {
                 format!("{} · {am}", phase_label(id))
@@ -4156,15 +4318,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 format!("{} · {am} · {tl}", phase_label(id))
             };
             lines.push(session_line(
-                th,
-                mark,
-                mc,
-                &when,
-                &label,
-                r.tokens,
-                r.context_size,
-                BAR_W,
-                is_running,
+                th, mark, mc, &when, &label, used, size, BAR_W, is_running,
             ));
             continue;
         }
@@ -4180,7 +4334,26 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 })
                 .count()
         });
-        let n_sessions = recs.len() + live_workers.unwrap_or_else(|| usize::from(is_running));
+        // A running turn may be a continuation of a recorded session; count only
+        // known identities, plus distinct swarm workers not yet recorded.
+        let live_new: HashSet<_> = if is_running {
+            s.live_sessions
+                .values()
+                .filter(|(agent, sid)| {
+                    !recs
+                        .iter()
+                        .any(|r| &r.agent == agent && r.session_id.as_ref() == Some(sid))
+                })
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let pending = if is_running && s.live_sessions.is_empty() {
+            live_workers.unwrap_or_else(|| usize::from(!s.cfg.token_savings))
+        } else {
+            0
+        };
+        let n_sessions = recorded_sessions + live_new.len() + pending;
         lines.push(phase_header_line(
             th,
             mark,
@@ -4192,7 +4365,8 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             is_running,
         ));
         for r in &recs {
-            let am = agent_model_label(&r.agent, r.model.as_deref());
+            let am = s.session_column(&r.agent, r.session_id.as_deref(), r.model.as_deref());
+            let (used, size) = s.record_reading(r);
             let tl = r.turn_label();
             let label = if tl.is_empty() {
                 "turn".to_string()
@@ -4205,15 +4379,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 ("·", th.done)
             };
             lines.push(turn_line(
-                th,
-                tmark,
-                tmc,
-                &label,
-                &am,
-                r.tokens,
-                r.context_size,
-                BAR_W,
-                false,
+                th, tmark, tmc, &label, &am, used, size, BAR_W, false,
             ));
         }
         if let Some(roster) = &s.swarm {
@@ -4235,7 +4401,12 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                     RosterStatus::Aborted => ("—", th.mute),
                     RosterStatus::Done => ("·", th.done),
                 };
-                let am = agent_model_label(agent, row.ctx_model.as_deref().or(s.model.as_deref()));
+                let identity = s.live_sessions.get(&Some(row.id.clone()));
+                let am = s.session_column(
+                    identity.map(|k| k.0.as_str()).unwrap_or(agent),
+                    identity.map(|k| k.1.as_str()),
+                    row.ctx_model.as_deref().or(s.model.as_deref()),
+                );
                 let used = row.ctx_seen.then_some(row.ctx_used);
                 let size = if row.ctx_size > 0 {
                     Some(row.ctx_size)
@@ -4264,7 +4435,12 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             }
         } else if is_running {
             let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
-            let am = agent_model_label(agent, s.ctx_model.as_deref().or(s.model.as_deref()));
+            let identity = s.live_sessions.get(&None);
+            let am = s.session_column(
+                agent,
+                identity.map(|k| k.1.as_str()),
+                s.ctx_model.as_deref().or(s.model.as_deref()),
+            );
             let used = s.ctx_seen.then_some(s.ctx_used);
             let size = (s.effective_size() > 0).then(|| s.effective_size());
             lines.push(turn_line(
@@ -5074,7 +5250,7 @@ mod tests {
             role: role.map(str::to_string),
             agent: "claude".to_string(),
             model: Some(model.to_string()),
-            session_id: Some("s".to_string()),
+            session_id: Some(format!("{phase}-{act:?}-{iter:?}-{role:?}-{model}")),
             tokens,
             context_size,
             cost_usd: Some(0.01),
@@ -5082,6 +5258,60 @@ mod tests {
             work_item: None,
             work_title: None,
             ended_at_unix: 1,
+        }
+    }
+
+    #[test]
+    fn reused_session_projects_latest_occupancy_without_rewriting_history() {
+        let mut s = UiState::new(test_cfg());
+        let mut plan = sess("P0", Some(Act::Plan), None, None, Some(100), Some(1000));
+        plan.session_id = Some("ses_coder_12345678".into());
+        s.push_session(plan.clone());
+        s.open_session(None, "claude".into(), "ses_coder_12345678".into(), true);
+        assert_eq!(s.ctx_used, 100);
+        s.apply_event(SupervisorEvent::Progress {
+            worker: None,
+            event: ProgressEvent::Usage {
+                used: 600,
+                size: 1000,
+            },
+        });
+        assert_eq!(s.record_reading(&plan), (Some(600), Some(1000)));
+        assert_eq!(s.sessions[0].tokens, Some(100));
+        s.open_session(None, "claude".into(), "ses_judge_abcdefgh".into(), false);
+        assert!(!s.ctx_seen);
+        s.open_session(None, "claude".into(), "ses_coder_12345678".into(), true);
+        assert_eq!(s.ctx_used, 600);
+        s.apply_event(SupervisorEvent::Progress {
+            worker: None,
+            event: ProgressEvent::Usage {
+                used: 200,
+                size: 1000,
+            },
+        });
+        assert_eq!(s.record_reading(&plan), (Some(200), Some(1000)));
+        assert!(s
+            .session_column("claude", plan.session_id.as_deref(), None)
+            .contains("…12345678"));
+    }
+
+    #[test]
+    fn session_id_suffixes_expand_on_collision_and_recovery_labels_are_explicit() {
+        let a = "ses_a12345678";
+        let b = "ses_b12345678";
+        assert_ne!(
+            short_session_id(a, [a, b].into_iter()),
+            short_session_id(b, [a, b].into_iter())
+        );
+        for (role, label) in [
+            ("repair", "Repair"),
+            ("diagnose", "Diagnose"),
+            ("fix", "Fix"),
+        ] {
+            assert_eq!(
+                sess("P0", None, None, Some(role), None, None).turn_label(),
+                label
+            );
         }
     }
 

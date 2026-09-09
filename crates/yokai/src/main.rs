@@ -53,6 +53,10 @@ struct Cli {
     #[arg(long)]
     once: bool,
 
+    /// Reuse planning/implementation/seal and review sessions; disable swarms.
+    #[arg(long)]
+    token_savings: bool,
+
     /// Run-wide cost ceiling in US dollars: halt before a phase's turn once the
     /// run has spent this much (summed from the ledger, agent-reported). Omit for
     /// unbounded. The preferred meter; pairs with --max-tokens as the fallback.
@@ -134,6 +138,7 @@ async fn main() -> Result<()> {
     let a = Cli::parse();
     let headless = a.headless || !std::io::stdout().is_terminal();
     let cfg = config::resolve(config::Overrides {
+        token_savings: a.token_savings,
         repo: a.repo.clone(),
         working_folder: a.working_folder.clone(),
         agent: a.agent.clone(),
@@ -275,6 +280,14 @@ fn print_event(ev: SupervisorEvent) {
 fn format_progress(worker: Option<&str>, p: &ProgressEvent) -> String {
     let pfx = worker.map(|id| format!("[{id}] ")).unwrap_or_default();
     match p {
+        ProgressEvent::SessionOpened {
+            agent,
+            session_id,
+            resumed,
+        } => format!(
+            "{pfx}  ◆ {agent} session {session_id} ({})\n",
+            if *resumed { "resumed" } else { "new" }
+        ),
         ProgressEvent::AgentText(t) => format!("{pfx}{t}"),
         ProgressEvent::Thought(t) => format!("{pfx}{t}"),
         ProgressEvent::ToolCall { name, .. } => format!("{pfx}  ⚙ {name}\n"),
@@ -284,12 +297,25 @@ fn format_progress(worker: Option<&str>, p: &ProgressEvent) -> String {
         ProgressEvent::ContextWindow { size } => format!("{pfx}  ▒ context window {size} tok\n"),
         ProgressEvent::Notice(n) => format!("{pfx}  … {n}\n"),
         ProgressEvent::Raw(r) => format!("{pfx}  ? {r}\n"),
+        ProgressEvent::TurnRestarted => {
+            format!("{pfx}  ↻ replacing session; discarding partial output\n")
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_savings_cli_is_opt_in() {
+        assert!(!Cli::try_parse_from(["yokai"]).unwrap().token_savings);
+        assert!(
+            Cli::try_parse_from(["yokai", "--token-savings"])
+                .unwrap()
+                .token_savings
+        );
+    }
 
     #[test]
     fn format_progress_prefixes_worker_id() {

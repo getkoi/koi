@@ -79,6 +79,9 @@ pub(crate) async fn run(
     acfg: &BuildConfig,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
+    if cfg.token_savings {
+        let _ = tx.send(SupervisorEvent::Log("token savings: two reusable sessions per phase; review required; swarms disabled and agent delegation prohibited".into())).await;
+    }
     match phase.status {
         PhaseStatus::Done => anyhow::bail!("phase {} is already [done]", phase.id),
         PhaseStatus::Sealing => {
@@ -304,13 +307,14 @@ async fn build_and_seal(
             // Carried (Plan, or nothing for a re-run) + every Build turn spent real
             // cost; carry it up for the ledger.
             summary: TurnSummary {
+                usage_delta: None,
                 session_id: None,
                 model: cfg.model.clone(),
-                tokens: sum_u64(carried.tokens, verdict.tokens),
+                tokens: sum_u64(carried.accounted_tokens(), verdict.tokens),
                 // The window size is a property of the model, not additive — carry the
                 // carried reading (every act runs the same coder model).
                 context_size: carried.context_size,
-                cost_usd: sum_f64(carried.cost_usd, verdict.cost_usd),
+                cost_usd: sum_f64(carried.accounted_cost(), verdict.cost_usd),
                 is_error: carried.is_error,
                 error: None,
                 agent: None,
@@ -352,14 +356,18 @@ async fn build_and_seal(
     // The phase's ledger row is the whole flow: carried + every Build turn + Seal.
     Ok(ActsOutcome::Sealed {
         summary: TurnSummary {
+            usage_delta: None,
             session_id: seal_summary.session_id.clone(),
             model: seal_summary.model.clone().or_else(|| cfg.model.clone()),
-            tokens: sum_u64(sum_u64(carried.tokens, verdict.tokens), seal_summary.tokens),
+            tokens: sum_u64(
+                sum_u64(carried.accounted_tokens(), verdict.tokens),
+                seal_summary.accounted_tokens(),
+            ),
             // The model's window size, not a sum — take any act's reading (same model).
             context_size: seal_summary.context_size.or(carried.context_size),
             cost_usd: sum_f64(
-                sum_f64(carried.cost_usd, verdict.cost_usd),
-                seal_summary.cost_usd,
+                sum_f64(carried.accounted_cost(), verdict.cost_usd),
+                seal_summary.accounted_cost(),
             ),
             is_error: carried.is_error || seal_summary.is_error,
             error: None,
@@ -444,7 +452,7 @@ async fn build(
     guides.extend(extra_guides.iter().cloned());
     // The judge stays advisory-only — its authority is junji's contract, not config;
     // config.yml `build.judge` toggles whether it runs; roles.judge (ADR-0049) lifts the band.
-    let judge = acfg.judge.then(|| crate::build::Judge {
+    let judge = (cfg.token_savings || acfg.judge).then(|| crate::build::Judge {
         agent: Some(cfg.display_agent(RoleKind::Judge, phase.tier).to_string()),
         model: None,
         effort: None,
@@ -638,6 +646,7 @@ async fn agent_turn(
         permission: PermissionMode::ApproveAll,
         live_session_path: None,
         resume_session_id: None,
+        continuation_prompt: None,
     }
     .bind_live_session(Some(&cfg.live_session_path()));
     let ctx = crate::tiers::WalkCtx::from_run(cfg, &phase.id, phase.tier);
@@ -820,7 +829,7 @@ pub(crate) fn seal_only_touched_working_folder(
 /// First-pass fan-out only when the run allows swarm and this phase asked for it
 /// (ADR-0047).
 fn swarm_active(cfg: &RunConfig, phase: &Phase) -> bool {
-    cfg.swarm.enabled && phase.strategy == BuildStrategy::Swarm
+    !cfg.token_savings && cfg.swarm.enabled && phase.strategy == BuildStrategy::Swarm
 }
 
 /// Sum two optional totals; `None` + `None` stays `None` so "nothing reported" is
@@ -1065,6 +1074,133 @@ mod tests {
         assert!(
             sessions.iter().all(|s| s.act != Some(Act::Plan)),
             "Plan session must not be recorded when skipped: {sessions:?}"
+        );
+    }
+
+    #[derive(Default)]
+    struct ReusingConnector {
+        calls: std::sync::Mutex<Vec<TurnRequest>>,
+        reviews: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl AgentConnector for ReusingConnector {
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            events: Sender<ProgressEvent>,
+        ) -> Result<TurnSummary> {
+            let (id, count) = {
+                let mut calls = self.calls.lock().unwrap();
+                let id = req
+                    .resume_session_id
+                    .clone()
+                    .unwrap_or_else(|| format!("session-{}", calls.len()));
+                let count = calls
+                    .iter()
+                    .filter(|c| c.live_session_path == req.live_session_path)
+                    .count()
+                    + 1;
+                calls.push(req.clone());
+                (id, count)
+            };
+            if req.prompt.contains("PLANNING steps only") {
+                std::fs::write(
+                    req.repo.join(".koi/phases/phase-00-test.md"),
+                    "# Phase 00\nImplement the marker.\n",
+                )?;
+            } else if req.prompt.contains("code reviewer") {
+                assert!(matches!(req.permission, tori::PermissionMode::ApproveReads));
+                let first = self.reviews.fetch_add(1, Ordering::SeqCst) == 0;
+                let response = if first {
+                    r#"[{"severity":"blocking","file":null,"line":null,"message":"Correct the marker"}]"#
+                } else {
+                    "[]"
+                };
+                let _ = events.send(ProgressEvent::AgentText(response.into())).await;
+            } else if req.prompt.contains("Make the necessary code changes now") {
+                assert!(matches!(req.permission, tori::PermissionMode::ApproveAll));
+                std::fs::write(req.repo.join("marker"), count.to_string())?;
+            }
+            Ok(TurnSummary {
+                session_id: Some(id),
+                tokens: Some(count as u64 * 100),
+                cost_usd: Some(count as f64),
+                ..Default::default()
+            })
+        }
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            panic!("token savings must never fan out")
+        }
+    }
+
+    #[tokio::test]
+    async fn token_savings_full_phase_reuses_plan_and_review_despite_swarm_and_judge_settings() {
+        let dir = setup_run_repo(false);
+        let mut cfg = cfg_with_wf(dir.path(), dir.path().join(".koi"));
+        cfg.token_savings = true;
+        cfg.swarm.enabled = true;
+        cfg.build.max_iters = Some(2);
+        cfg.build.judge = false;
+        let mut phase = phase_p0();
+        phase.strategy = BuildStrategy::Swarm;
+        let connector = ReusingConnector::default();
+        let outcome = run(&cfg, &connector, &phase, &cfg.build, &event_tx())
+            .await
+            .unwrap();
+        assert!(matches!(outcome, ActsOutcome::Sealed { .. }));
+        assert_eq!(outcome.summary().tokens, Some(600));
+        assert_eq!(outcome.summary().cost_usd, Some(6.0));
+        let records = crate::sessions::read(&cfg.sessions_path());
+        let ids: Vec<_> = records
+            .iter()
+            .map(|r| r.session_id.as_deref().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "session-0",
+                "session-0",
+                "session-2",
+                "session-0",
+                "session-2",
+                "session-0"
+            ]
+        );
+        assert_eq!(crate::sessions::unique_totals(&records), (2, 6.0));
+        // A restart from [sealing] must reattach coder, ignoring legacy seal state.
+        let coder_path = connector
+            .calls
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .live_session_path
+            .clone()
+            .unwrap();
+        let legacy_dir = coder_path.parent().unwrap().parent().unwrap().join("seal");
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        let legacy_path = legacy_dir.join("live-session.json");
+        std::fs::write(&legacy_path, "legacy seal state must remain untouched").unwrap();
+        phase.status = PhaseStatus::Sealing;
+        let resumed = run(&cfg, &connector, &phase, &cfg.build, &event_tx())
+            .await
+            .unwrap();
+        assert_eq!(resumed.summary().accounted_cost(), Some(1.0));
+        assert_eq!(
+            std::fs::read_to_string(&legacy_path).unwrap(),
+            "legacy seal state must remain untouched"
+        );
+        assert_eq!(
+            connector
+                .calls
+                .lock()
+                .unwrap()
+                .last()
+                .unwrap()
+                .resume_session_id
+                .as_deref(),
+            Some("session-0")
         );
     }
 

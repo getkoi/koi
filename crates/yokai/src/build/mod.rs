@@ -254,19 +254,29 @@ pub async fn run(
             // Coder turn — a fresh agent that rehydrates from the tree + spec +
             // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
             let prompt = prompts::coder(&req.spec, &feedback_abs, &req.guides);
-            let coder = TurnRequest {
-                repo: req.repo.clone(),
-                agent: req.agent.clone(),
-                model: req.model.clone(),
-                effort: req.effort.clone(),
-                session_options: req.session_options.clone(),
-                timeout: req.turn_timeout,
-                prompt,
-                permission: PermissionMode::ApproveAll,
-                live_session_path: None,
-                resume_session_id: None,
-            }
-            .bind_live_session(req.live_session_path.as_deref());
+            let coder =
+                TurnRequest {
+                    repo: req.repo.clone(),
+                    agent: req.agent.clone(),
+                    model: req.model.clone(),
+                    effort: req.effort.clone(),
+                    session_options: req.session_options.clone(),
+                    timeout: req.turn_timeout,
+                    prompt,
+                    permission: PermissionMode::ApproveAll,
+                    live_session_path: None,
+                    resume_session_id: None,
+                    continuation_prompt: req.walk.as_ref().filter(|ctx| ctx.token_savings).map(
+                        |ctx| {
+                            prompts::coder(
+                                &crate::session_reuse::spec_reference(ctx),
+                                &feedback_abs,
+                                &req.guides,
+                            )
+                        },
+                    ),
+                }
+                .bind_live_session(req.live_session_path.as_deref());
             let coder_summary = run_turn_forwarding(
                 connector,
                 coder,
@@ -276,8 +286,8 @@ pub async fn run(
                 req.walk.as_ref(),
             )
             .await?;
-            add_cost(&mut cost_usd, coder_summary.cost_usd);
-            add_tokens(&mut tokens, coder_summary.tokens);
+            add_cost(&mut cost_usd, coder_summary.accounted_cost());
+            add_tokens(&mut tokens, coder_summary.accounted_tokens());
             let _ = events
                 .send(LoopEvent::TurnCompleted {
                     iter: n,
@@ -331,8 +341,8 @@ pub async fn run(
                                 let _ = events.send(LoopEvent::JudgeStarted).await;
                                 let (report, judge_summary) =
                                     run_judge(connector, j, &req, &events).await?;
-                                add_cost(&mut cost_usd, judge_summary.cost_usd);
-                                add_tokens(&mut tokens, judge_summary.tokens);
+                                add_cost(&mut cost_usd, judge_summary.accounted_cost());
+                                add_tokens(&mut tokens, judge_summary.accounted_tokens());
                                 let _ = events
                                     .send(LoopEvent::TurnCompleted {
                                         iter: n,
@@ -361,8 +371,8 @@ pub async fn run(
                         let _ = events.send(LoopEvent::JudgeStarted).await;
                         let (report, judge_summary) =
                             run_judge(connector, j, &req, &events).await?;
-                        add_cost(&mut cost_usd, judge_summary.cost_usd);
-                        add_tokens(&mut tokens, judge_summary.tokens);
+                        add_cost(&mut cost_usd, judge_summary.accounted_cost());
+                        add_tokens(&mut tokens, judge_summary.accounted_tokens());
                         let _ = events
                             .send(LoopEvent::TurnCompleted {
                                 iter: n,
@@ -473,6 +483,9 @@ pub(crate) async fn run_turn_collecting_text(
         tokio::spawn(async move {
             let mut text = String::new();
             while let Some(ev) = prx.recv().await {
+                if matches!(ev, ProgressEvent::TurnRestarted) {
+                    text.clear();
+                }
                 if let ProgressEvent::AgentText(t) = &ev {
                     text.push_str(t);
                 }
@@ -514,6 +527,11 @@ async fn run_judge(
         permission: PermissionMode::ApproveReads,
         live_session_path: None,
         resume_session_id: None,
+        continuation_prompt: req
+            .walk
+            .as_ref()
+            .filter(|ctx| ctx.token_savings)
+            .map(|ctx| prompts::judge(&crate::session_reuse::spec_reference(ctx))),
     }
     .bind_live_session(req.live_session_path.as_deref());
     let (ptx, mut prx) = progress_channel();

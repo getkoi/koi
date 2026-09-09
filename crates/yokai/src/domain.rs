@@ -355,15 +355,14 @@ impl Default for RunRecord {
 }
 
 /// One line in the **session log** — the per-turn counterpart to `RunRecord`. Each
-/// finished turn is its own ACP session (`session/new`; completed conversations are
-/// not resumed). A phase spawns one of these per act and per Build iteration
+/// finished turn retains its provider session identity; token savings can reuse
+/// that identity across turns. A phase records one per act and per Build iteration
 /// (coder + judge). An interrupted turn may reattach before this record is written
 /// (ADR-0041).
 /// Where `RunRecord` rolls a whole phase into one audit line, `SessionRecord`
-/// keeps every turn — so the sessions view can show *every session spawned*, each
-/// with a coherent context bar (a fresh session = a fresh window, so
-/// `tokens`/`context_size` pair honestly, unlike a phase row that sums tokens
-/// across sessions). See `CONTEXT.md` › Session.
+/// keeps every turn and its original occupancy snapshot. The sessions view projects
+/// the latest reading across rows sharing an identity (ADR-0051), without summing
+/// context snapshots. See `CONTEXT.md` › Session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionRecord {
     pub phase: String,
@@ -408,7 +407,13 @@ impl SessionRecord {
     /// `Build · iter 1 · worker · auth-routes`, `Seal`.
     pub fn turn_label(&self) -> String {
         match self.act {
-            None => String::new(),
+            None => match self.role.as_deref() {
+                Some("repair") => "Repair".into(),
+                Some("diagnose" | "triage") => "Diagnose".into(),
+                Some("fix") => "Fix".into(),
+                Some(role) => role.to_string(),
+                None => String::new(),
+            },
             Some(Act::Plan) => "Plan".to_string(),
             Some(Act::Seal) => "Seal".to_string(),
             Some(Act::Build) => {

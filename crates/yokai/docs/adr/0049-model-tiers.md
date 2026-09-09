@@ -1,5 +1,8 @@
 # 0049 — Model tiers
 
+Amended by [0050](0050-token-savings.md): token savings pins the selected candidate
+per reusable conversation and maps Plan/Fix to coder, Diagnose to judge, and Repair to seal.
+
 Status: accepted — amends [0007](0007-init-config-wizard-and-begin-reconnaissance.md),
 [0038](0038-multi-agent-role-profiles.md), [0040](0040-worklog-act-status.md),
 [0047](0047-per-phase-build-strategy.md). Method pairing: junji ADR-0009.

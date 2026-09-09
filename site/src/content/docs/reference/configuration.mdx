@@ -31,6 +31,7 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 | `agent_timeout_secs` | wall-clock seconds per agent turn | `1800` (30m) |
 | `sensor_timeout_secs` | wall-clock seconds per sensor script | `900` (15m) |
 | `permission` | `approve-all` \| `approve-reads` \| `deny-all` | `approve-all` |
+| `token_savings` | `true` \| `false` | `false`; reuse two conversations per phase, require review, disable swarms |
 | `recovery` | `true` \| `false` | `true` (repair + Diagnose cycle + saves) |
 | `build` | block (below) | omitted `max_iters` = unlimited; `judge: true`; `guides: []` |
 | `roles` | per-slot `tier` lift (below) | omit a slot → phase tag (plan/coder/judge/seal) or **ultra** (repair/fix/triage) |
@@ -38,12 +39,36 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 
 Top-level `agent` / `model` / `effort` still deserialize on old files, then Halt if `tiers:` is absent (no legacy synthesize).
 
+### Token savings
+
+Enable `token_savings: true`, select it in `koi init`, or pass `yokai --token-savings`
+for one launch. Each phase shares one session for planning, implementation and sealing,
+and one for repeated reviews. Corrections return to the implementation
+session. Existing phase plans still skip Plan.
+
+The coder profile selects the planning/implementation/sealing session; judge selects
+the review session. Recovery diagnosis reuses judge; Fix and bookkeeping Repair reuse
+coder. Separate plan, seal and recovery profiles are ignored in this mode;
+`recovery: false` still disables recovery. Each conversation keeps its selected
+candidate until unavailable or overridden by an explicit launch pin.
+
+Review is required even with `build.judge: false`. Swarms are disabled even with
+`swarm.enabled: true` and `[swarm]` tags. Every role is instructed to avoid subagents
+and delegation; current ACP adapters have no dedicated delegation switch.
+
+Continuation prompts reuse conversation context and reference the current phase spec
+and feedback. Replacement sessions receive full context. Three sessions is the normal
+count, not a cap: failed reattachment or explicit context exhaustion can require a
+replacement. Adapter compaction remains available. The mode reduces repeated context
+loading; it does not guarantee a particular token or price reduction.
+
 **Not in this file:** sandbox (`../sandbox.yml`), launch-only flags, theme, cost/token ceilings.
 
 Example:
 
 ```yaml
 # .koi/run/config.yml
+token_savings: false        # opt in to two reusable conversations per phase
 tiers:
   # retry_after_secs: 3600
   low:
@@ -203,6 +228,7 @@ Auto-created files under `.koi/run/`. Removed with `consolidate` unless copied e
 |------|--------|---------|
 | `ledger.jsonl` | yokai | Two row kinds: **phase** (cost/gate/commit) and **skip** (cooldown clock). Totals ignore skips. |
 | `sessions.jsonl` | yokai | Per-turn session records (Plan, Build iterations, Seal) |
+| `session-reuse/` | yokai | Phase-scoped candidate, retained session handle, and usage checkpoints for token savings |
 | `RECOVERY.md` | yokai | Index of recovery saves when recovery fires |
 | `saves/` | yokai | Episode documents (`0001.md` …) |
 | `FEEDBACK.md` | yokai | Build self-correction thread; lives in **working folder** |

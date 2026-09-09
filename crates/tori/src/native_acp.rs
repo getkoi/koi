@@ -109,7 +109,9 @@ impl AgentConnector for NativeAcpConnector {
             permission,
             live_session_path,
             resume_session_id,
+            continuation_prompt,
         } = req;
+        let retain_session = continuation_prompt.is_some();
         let posture = match permission {
             PermissionMode::ApproveAll => Posture::ApproveAll,
             PermissionMode::ApproveReads => Posture::ApproveReads,
@@ -134,6 +136,7 @@ impl AgentConnector for NativeAcpConnector {
         // session/new requires an absolute cwd.
         let cwd = std::fs::canonicalize(&repo).unwrap_or(repo);
 
+        let lifecycle = events.clone();
         let emitter = ProgressEmitter::new(events);
         let acc = Arc::new(Mutex::new(Acc::default()));
         let n_events = emitter.clone();
@@ -185,7 +188,7 @@ impl AgentConnector for NativeAcpConnector {
                     .send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
                     .await?;
-                let (sid, mut current_options) = open_session(
+                let (sid, mut current_options, resumed) = open_session(
                     &conn,
                     cwd,
                     &init.agent_capabilities,
@@ -194,15 +197,44 @@ impl AgentConnector for NativeAcpConnector {
                     &c_events,
                 )
                 .await?;
-                c_acc.lock().unwrap().session_id = Some(sid.to_string());
+                {
+                    let mut a = c_acc.lock().unwrap();
+                    a.session_id = Some(sid.to_string());
+                    if !resumed {
+                        // A failed load may have replayed usage from the old session.
+                        a.tokens = None;
+                        a.cost_usd = None;
+                    }
+                }
                 if let Some(path) = persist_path.as_ref() {
-                    let _ = live_session::write_atomic(
+                    let saved = live_session::write_atomic(
                         path,
                         &live_session::LiveSession {
                             session_id: sid.to_string(),
                             agent: persist_agent.clone(),
                         },
                     );
+                    if retain_session {
+                        saved.map_err(|e| {
+                            agent_client_protocol::Error::new(-32603, e.to_string())
+                        })?;
+                    }
+                }
+
+                // Identity is lifecycle state: never drop it under stream backpressure.
+                let _ = lifecycle
+                    .send(ProgressEvent::SessionOpened {
+                        agent: persist_agent.clone(),
+                        session_id: sid.to_string(),
+                        resumed,
+                    })
+                    .await;
+                let replay_usage = {
+                    let a = c_acc.lock().unwrap();
+                    a.tokens.zip(a.context_size)
+                };
+                if let Some((used, size)) = replay_usage {
+                    let _ = lifecycle.send(ProgressEvent::Usage { used, size }).await;
                 }
 
                 // Report the running model, and honor model + session options
@@ -242,6 +274,7 @@ impl AgentConnector for NativeAcpConnector {
                 )
                 .await?;
 
+                let prompt = session_prompt(prompt, continuation_prompt, resumed);
                 let prompt_response = conn
                     .send_request(PromptRequest::new(
                         sid.clone(),
@@ -271,6 +304,7 @@ impl AgentConnector for NativeAcpConnector {
                 emitter.flush();
                 let a = acc.lock().unwrap();
                 return Ok(TurnSummary {
+                    usage_delta: None,
                     session_id: a.session_id.clone(),
                     model: a.model.clone(),
                     tokens: a.tokens,
@@ -289,6 +323,7 @@ impl AgentConnector for NativeAcpConnector {
         let mut summary = {
             let a = acc.lock().unwrap();
             TurnSummary {
+                usage_delta: None,
                 session_id: a.session_id.clone(),
                 model: a.model.clone(),
                 tokens: a.tokens,
@@ -313,7 +348,7 @@ impl AgentConnector for NativeAcpConnector {
                 emitter.emit(ProgressEvent::Raw(format!("stderr: {line}")));
             }
         }
-        if let Some(path) = live_session_path.as_ref() {
+        if let Some(path) = live_session_path.as_ref().filter(|_| !retain_session) {
             live_session::clear_if_finished(path, summary.is_error);
         }
         emitter.emit(ProgressEvent::Notice("agent adapter session closed".into()));
@@ -974,7 +1009,15 @@ fn report_model(
     }
 }
 
-/// Open a session: reattach when we have an id and the agent can, else `session/new`.
+fn session_prompt(full: String, continuation: Option<String>, resumed: bool) -> String {
+    if resumed {
+        continuation.unwrap_or(full)
+    } else {
+        full
+    }
+}
+
+/// Open a session, reporting whether reattachment actually succeeded.
 async fn open_session(
     conn: &ConnectionTo<Agent>,
     cwd: PathBuf,
@@ -982,7 +1025,7 @@ async fn open_session(
     resume_id: Option<&str>,
     skip_stream: &AtomicBool,
     events: &ProgressEmitter,
-) -> Result<(SessionId, Vec<SessionConfigOption>), agent_client_protocol::Error> {
+) -> Result<(SessionId, Vec<SessionConfigOption>, bool), agent_client_protocol::Error> {
     let can_resume = caps.session_capabilities.resume.is_some();
     let can_load = caps.load_session;
     let kind = live_session::reattach_kind(resume_id, can_resume, can_load);
@@ -997,7 +1040,7 @@ async fn open_session(
                 {
                     Ok(resp) => {
                         events.emit(ProgressEvent::Notice(format!("resumed ACP session {id}")));
-                        return Ok((sid, resp.config_options.unwrap_or_default()));
+                        return Ok((sid, resp.config_options.unwrap_or_default(), true));
                     }
                     Err(e) => {
                         events.emit(ProgressEvent::Notice(format!(
@@ -1016,7 +1059,7 @@ async fn open_session(
                 match loaded {
                     Ok(resp) => {
                         events.emit(ProgressEvent::Notice(format!("loaded ACP session {id}")));
-                        return Ok((sid, resp.config_options.unwrap_or_default()));
+                        return Ok((sid, resp.config_options.unwrap_or_default(), true));
                     }
                     Err(e) => {
                         events.emit(ProgressEvent::Notice(format!(
@@ -1039,6 +1082,7 @@ async fn open_session(
     Ok((
         session.session_id,
         session.config_options.unwrap_or_default(),
+        false,
     ))
 }
 
@@ -1566,6 +1610,19 @@ mod tests {
     }
 
     // ---- Live smoke tests ----
+    #[test]
+    fn replacement_sessions_always_receive_full_context() {
+        assert_eq!(
+            session_prompt("full spec".into(), Some("continue".into()), false),
+            "full spec"
+        );
+        assert_eq!(
+            session_prompt("full spec".into(), Some("continue".into()), true),
+            "continue"
+        );
+        assert_eq!(session_prompt("full spec".into(), None, true), "full spec");
+    }
+
     // Ignored by default: each spawns a real agent adapter, so it needs the
     // agent installed + logged in, network, and a fraction of a cent. Run one to
     // capture real `session/update` lines for the assertions above:
@@ -1646,6 +1703,7 @@ mod tests {
             permission: PermissionMode::DenyAll,
             live_session_path: None,
             resume_session_id: None,
+            continuation_prompt: None,
         };
 
         let conn = NativeAcpConnector;
