@@ -1,7 +1,7 @@
 ---
 title: Agent skills
 navLabel: Skills
-description: "junji method skill vs yokai helper skill — install, invoke, and what each writes on disk."
+description: "The junji method and the independent yokai and Orihon helper skills."
 section: junji
 kind: reference
 order: 30
@@ -9,23 +9,24 @@ order: 30
 
 ## Install
 
-Both skills ship from the koi repo, installed with one command:
+All three skills ship from the koi repo, installed with one command:
 
 ```bash
 npx skills add getkoi/koi
 ```
 
-Both are project-agnostic: project state lives under `.koi/`, never inside the skill markdown.
+They are project-agnostic: project state lives under `.koi/`, never inside the skill markdown.
 
-| | **junji** | **yokai** (skill) |
-|---|-----------|-------------------|
-| Role | The **method** | **Project-home helper** — sensors + sandbox recipe |
-| Invoked as | `/junji <verb>` | On demand — "wire my sensors", sandbox Dockerfile |
-| Runs phases | Yes — via `next` | **Never** |
-| Writes | `.koi/run/` scaffolding + method files | `.koi/sensors/*.sh`, mirrors bar to CONTEXT |
-| Reads driver config | **No** — never touches `config.yml`, ledger, `FEEDBACK.md` | No |
+| | **junji** | **yokai** (skill) | **orihon** |
+|---|-----------|-------------------|------------|
+| Role | The **method** | Project-home helper — sensors + sandbox recipe | Local rich-artifact helper |
+| Invoked as | `/junji <verb>` | On demand — sensors or sandbox | `/orihon <archetype>` |
+| Runs phases | Yes — via `next` | **Never** | **Never** |
+| Writes | `.koi/run/` method files | `.koi/sensors/*.sh`, CONTEXT bar | `.koi/orihon/artifacts/drafts/` |
+| Automatic use | Method dispatch | Never | Never — explicit only |
 
-The yokai CLI (driver) is a separate Rust binary, not this skill. See [yokai](/docs/yokai). Verb walkthrough: [Guide](/docs/junji/guide).
+The yokai and Orihon CLIs are separate Rust binaries from their helper skills. See
+[yokai](/docs/yokai), [Orihon](/docs/orihon), and the junji [Guide](/docs/junji/guide).
 
 ## junji skill
 
@@ -70,7 +71,7 @@ Authors `.koi/Dockerfile.sandbox` to match launcher constraints:
 
 After image changes, recreate the named sandbox before `yokai`. Details: [sandbox.yml and image](/docs/sandbox/sandbox-yml), [ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md).
 
-## What neither skill does
+## What the helper skills do not do
 
 | Concern | Owner |
 |---------|--------|
@@ -79,6 +80,7 @@ After image changes, recreate the named sandbox before `yokai`. Details: [sandbo
 | Recovery turns | **yokai** — [Recovery](/docs/yokai/recovery) |
 | `config.yml`, ledger | **koi init** + driver — [Quickstart](/docs/start-here/quickstart) · [CLI](/docs/reference/cli) |
 | `sandbox.yml`, sensors folder scaffold | **koi setup** — [Quickstart](/docs/start-here/quickstart) |
+| Local artifact service and feedback log | **orihon** CLI — [Orihon](/docs/orihon) |
 
 ## File ownership summary
 
@@ -88,6 +90,7 @@ After image changes, recreate the named sandbox before `yokai`. Details: [sandbo
   sensors/*.sh              junji plan (once) · yokai skill · human
   sandbox.yml               koi setup
   Dockerfile.sandbox        koi setup (scaffold) · yokai skill · human
+  orihon/artifacts/drafts/  orihon CLI + explicit orihon skill
   run/
     config.yml              koi init (driver-owned; includes build:)
     PLAN, CONTEXT, …        junji verbs

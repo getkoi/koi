@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh — build and install the `koi` and `yokai` CLIs globally.
+# install.sh — build and install the `koi`, `yokai`, and `orihon` CLIs globally.
 #
 # Uses `cargo install`, which compiles a release build and drops the binaries in
 # cargo's bin dir (~/.cargo/bin, normally already on your PATH). Re-run any time
@@ -19,12 +19,22 @@ if ! command -v cargo >/dev/null 2>&1; then
   echo "✗ cargo not found — install Rust first: https://rustup.rs" >&2
   exit 1
 fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "✗ node not found — Orihon source builds require Node.js >=20.19" >&2
+  exit 1
+fi
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "✗ pnpm not found — Orihon source builds require pnpm (packageManager is pinned in reader/package.json)" >&2
+  exit 1
+fi
 
 # 2. Build + install. --force makes re-runs upgrade rather than error out.
 echo "▸ installing koi from ${here} (release build) …"
 cargo install --path "$here/crates/koi" --force
 echo "▸ installing yokai from ${here} (release build) …"
 cargo install --path "$here/crates/yokai" --force
+echo "▸ installing orihon from ${here} (release build with embedded reader) …"
+cargo install --path "$here/crates/orihon" --force --locked
 
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
 
@@ -49,9 +59,11 @@ fi
 missing=()
 command -v koi >/dev/null 2>&1 || missing+=(koi)
 command -v yokai >/dev/null 2>&1 || missing+=(yokai)
+command -v orihon >/dev/null 2>&1 || missing+=(orihon)
 if [ ${#missing[@]} -eq 0 ]; then
   echo "✓ installed: $(command -v koi)"
   echo "✓ installed: $(command -v yokai)"
+  echo "✓ installed: $(command -v orihon)"
 else
   cat >&2 <<EOF
 ⚠ binaries were installed to ${bindir}, but that directory isn't on your PATH
@@ -61,7 +73,7 @@ else
 EOF
 fi
 
-# 4. Runtime dependencies — not needed to build, but needed to run a real phase.
+# 4. Runtime dependencies. Orihon's released binary needs neither Node nor pnpm.
 # The Claude ACP adapter runs on Node (fetched via npx on first use); Cursor needs none.
 command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude ACP adapter (Cursor needs none)"
 command -v git >/dev/null 2>&1 || echo "⚠ git not found — needed at runtime for yokai"
@@ -74,6 +86,8 @@ Next — from your repo root (where .koi/ lives):
   /junji begin           # scaffold working files under .koi/run/ (in Claude Code)
   koi doctor --probe   # verify tools + login
   yokai                  # drive the project (gated phases allowed)
+  orihon init           # optional local rich-artifact workspace
+  /orihon proposal      # explicitly author and open a review artifact
 EOF
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -83,5 +97,6 @@ EOF
 #   cargo build --release
 #   sudo install -m 0755 target/release/koi /usr/local/bin/koi
 #   sudo install -m 0755 target/release/yokai /usr/local/bin/yokai
+#   sudo install -m 0755 target/release/orihon /usr/local/bin/orihon
 #
-# Remove later:  cargo uninstall koi && cargo uninstall yokai
+# Remove later:  cargo uninstall koi && cargo uninstall yokai && cargo uninstall orihon

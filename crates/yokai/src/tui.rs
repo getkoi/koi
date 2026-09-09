@@ -4377,15 +4377,11 @@ fn handle_input(
                         state.dirty = true;
                     }
                 }
-                KeyCode::Char('x') => {
-                    if state.drive == DriveUi::Live {
-                        let _ = ctrl_tx.send(Control::Abort);
-                    }
+                KeyCode::Char('x') if state.drive == DriveUi::Live => {
+                    let _ = ctrl_tx.send(Control::Abort);
                 }
-                KeyCode::Char('r') => {
-                    if state.drive == DriveUi::Stopped {
-                        let _ = ctrl_tx.send(Control::Resume);
-                    }
+                KeyCode::Char('r') if state.drive == DriveUi::Stopped => {
+                    let _ = ctrl_tx.send(Control::Resume);
                 }
                 KeyCode::Char('w') => {
                     state.cycle_view();

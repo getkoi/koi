@@ -2,6 +2,7 @@
   "name": "getkoi-koi",
   "skills": [
     "./skills/junji",
-    "./skills/yokai"
+    "./skills/yokai",
+    "./skills/orihon"
   ]
 }

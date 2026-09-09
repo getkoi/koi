@@ -1,0 +1,81 @@
+---
+title: Review local artifacts with Orihon
+navLabel: Orihon
+description: "Constrained MDX, a calm local reader, and submitted feedback that stays with the artifact."
+section: orihon
+kind: hub
+order: 10
+---
+
+Orihon is koi's local reading and review surface for agent-authored documents. Use it
+when a decision, plan, investigation, or code walkthrough needs more room than chat.
+Orihon is independent: it is not a junji verb and yokai does not invoke it.
+
+An artifact is an ordinary directory:
+
+```text
+artifact.json
+artifact.mdx
+feedback.jsonl
+assets/
+```
+
+The source uses prose and a closed semantic component catalog. Orihon rejects imports,
+expressions, raw HTML, inline styles, remote embeds, and unknown components. The browser
+parses that source to a static tree; it never evaluates author JavaScript.
+
+## First artifact
+
+Install the CLI and skills from a koi checkout:
+
+```bash
+./install.sh
+```
+
+Source builds require Node.js 20.19 or newer and pnpm. The installed binary embeds the
+reader and needs neither at runtime.
+
+Then, from the project you are reviewing:
+
+```bash
+orihon init
+orihon ignore
+```
+
+`ignore` shows the exact `.gitignore` addition and waits for confirmation. Invoke the
+helper explicitly in your coding agent:
+
+```text
+/orihon proposal
+```
+
+The helper creates a draft, writes constrained MDX, runs `orihon check` until it passes,
+and opens a loopback-only reader.
+
+## Review loop
+
+Comments and structured answers stay in browser memory until **Send batch**. One send
+appends one complete JSONL event:
+
+```bash
+orihon feedback <id> --format jsonl
+orihon feedback <id> --since <seq> --wait 15s
+orihon watch <id> --since <seq>
+```
+
+Valid source saves reload in place. If a save is invalid, the reader shows diagnostics
+and keeps the last valid revision. Historical comment targets are never rewritten:
+Orihon resolves them against current component IDs and quotes, or marks them stale.
+
+## Keep or stop
+
+Drafts live under `.koi/orihon/artifacts/drafts/`. Preserve the complete bundle only at
+a destination you choose:
+
+```bash
+orihon promote <id> --destination docs/reviews
+orihon stop <id>
+```
+
+Promotion moves source, assets, identity, and review history together. It never
+overwrites an existing path.

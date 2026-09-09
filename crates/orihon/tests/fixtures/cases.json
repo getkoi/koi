@@ -1,0 +1,138 @@
+{
+  "format": "orihon.fixtures/v1",
+  "cases": [
+    {
+      "name": "minimal-proposal",
+      "file": "valid/minimal-proposal.mdx",
+      "archetype": "proposal",
+      "valid": true,
+      "rules": []
+    },
+    {
+      "name": "commonmark-reference-links",
+      "file": "valid/reference-links.mdx",
+      "archetype": "proposal",
+      "valid": true,
+      "rules": []
+    },
+    {
+      "name": "expression-is-forbidden",
+      "file": "invalid/expression.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/no-expression"]
+    },
+    {
+      "name": "esm-is-forbidden",
+      "file": "invalid/esm.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/no-esm"]
+    },
+    {
+      "name": "raw-html-is-forbidden",
+      "file": "invalid/raw-html.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/no-html"]
+    },
+    {
+      "name": "unknown-component-is-forbidden",
+      "file": "invalid/unknown-component.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/known-component"]
+    },
+    {
+      "name": "spread-prop-is-forbidden",
+      "file": "invalid/spread-prop.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/literal-prop", "orihon/required-prop"]
+    },
+    {
+      "name": "fragment-is-forbidden",
+      "file": "invalid/fragment.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/no-fragment"]
+    },
+    {
+      "name": "dynamic-prop-is-forbidden",
+      "file": "invalid/dynamic-prop.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/literal-prop"]
+    },
+    {
+      "name": "unknown-prop-is-forbidden",
+      "file": "invalid/unknown-prop.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/known-prop"]
+    },
+    {
+      "name": "missing-prop-is-forbidden",
+      "file": "invalid/missing-prop.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/required-prop"]
+    },
+    {
+      "name": "invalid-enum-is-forbidden",
+      "file": "invalid/invalid-enum.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/prop-value"]
+    },
+    {
+      "name": "style-props-are-forbidden",
+      "file": "invalid/style-prop.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/no-style"]
+    },
+    {
+      "name": "duplicate-id-is-forbidden",
+      "file": "invalid/duplicate-id.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/unique-id"]
+    },
+    {
+      "name": "asset-traversal-is-forbidden",
+      "file": "invalid/asset-traversal.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/local-asset"]
+    },
+    {
+      "name": "remote-image-is-forbidden",
+      "file": "invalid/remote-image.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/local-asset"]
+    },
+    {
+      "name": "executable-link-is-forbidden",
+      "file": "invalid/javascript-link.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/safe-link"]
+    },
+    {
+      "name": "invalid-slot-is-forbidden",
+      "file": "invalid/invalid-slot.mdx",
+      "archetype": "proposal",
+      "valid": false,
+      "rules": ["orihon/valid-slot"]
+    },
+    {
+      "name": "archetype-requirements-are-enforced",
+      "file": "invalid/archetype.mdx",
+      "archetype": "plan-review",
+      "valid": false,
+      "rules": ["orihon/archetype"]
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+[package]
+name = "orihon"
+version = "0.1.0"
+edition = "2021"
+description = "Local-first rich artifact authoring and review for koi."
+license = "MIT"
+
+[lib]
+name = "orihon"
+path = "src/lib.rs"
+
+[[bin]]
+name = "orihon"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.104"
+axum = "0.8.9"
+chrono = { version = "0.4.45", features = ["serde"] }
+clap = { version = "4.6.6", features = ["derive"] }
+directories = "6.0.0"
+eventsource-stream = "0.2.3"
+futures-util = "0.3.34"
+hex = "0.4.3"
+humantime = "2.4.0"
+markdown = { version = "1.0.0", features = ["serde"] }
+mime_guess = "2.0.5"
+notify = "8.2.0"
+open = "5.4.3"
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls", "stream"] }
+rust-embed = "8.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+sha2 = "0.11.0"
+thiserror = "2.0.20"
+tokio = { version = "1.53.1", features = ["full"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+uuid = { version = "1.26.0", features = ["serde", "v7"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tower = { version = "0.5.3", features = ["util"] }

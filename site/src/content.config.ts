@@ -12,6 +12,7 @@ const docs = defineCollection({
       "start",
       "junji",
       "yokai",
+      "orihon",
       "sensors",
       "sandbox",
       "reference",

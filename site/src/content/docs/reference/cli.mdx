@@ -1,13 +1,13 @@
 ---
 title: CLI reference
 navLabel: CLI
-description: "koi and yokai commands, flags, and environment variables."
+description: "koi, yokai, and orihon commands, flags, and environment variables."
 section: reference
 kind: reference
 order: 30
 ---
 
-Derived from the Rust CLIs in `crates/koi` and `crates/yokai`.
+Derived from the Rust CLIs in `crates/koi`, `crates/yokai`, and `crates/orihon`.
 Practical walkthrough: [Quickstart](/docs/start-here/quickstart). On-disk settings: [configuration](/docs/reference/configuration).
 
 Shared defaults unless overridden:
@@ -108,6 +108,33 @@ Exit codes: `0` success; `2` halt (headless); preflight failure via `anyhow` (no
 When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor in the VM (sets
 `YOKAI_SANDBOX_INNER=1` on the inner process).
 
+## `orihon`
+
+Independent local rich-artifact CLI. It does not run junji phases or participate in the
+yokai driver.
+
+```bash
+orihon init
+orihon ignore [--yes]
+orihon new <id> --archetype <name> [--title <title>] [--durable --destination <path>]
+orihon check <path> [--format human|json]
+orihon open <id> [--no-browser]
+orihon stop <id>
+orihon feedback <id> [--since <seq>] [--wait <duration>] [--format jsonl]
+orihon watch <id> [--since <seq>]
+orihon catalog [--format markdown|json]
+orihon import <id> <file>
+orihon promote <id> [--destination <path>]
+```
+
+All commands accept global `--repo <path>` (default `.`). Drafts live below
+`.koi/orihon/artifacts/drafts/`. `ORIHON_RUNTIME_DIR` overrides the per-user descriptor
+directory for tests and controlled environments; ordinary users should leave it unset.
+
+`open` binds loopback only and reuses a process only when both PID and random instance
+ID match its health response. `feedback --wait` is bounded; `watch` resumes submitted
+batches from the sequence cursor.
+
 ### TUI keys (non-headless)
 
 | Key | Action |
@@ -159,6 +186,7 @@ cargo run -p koi -- setup --yes
 cargo run -p koi -- init --yes
 cargo run -p koi -- doctor --probe
 cargo run -p yokai --
+cargo run -p orihon -- init
 ```
 
 ## Agents supported today

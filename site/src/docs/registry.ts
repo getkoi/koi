@@ -4,6 +4,7 @@ export type DocSection =
   | "start"
   | "junji"
   | "yokai"
+  | "orihon"
   | "sensors"
   | "sandbox"
   | "reference";
@@ -35,6 +36,7 @@ export const DOC_SECTIONS: ReadonlyArray<{
   { id: "start", label: "Start Here", description: "What koi is, then a first green run." },
   { id: "junji", label: "Learn junji", description: "Plan and execute durable, phased work." },
   { id: "yokai", label: "Drive with yokai", description: "Run, observe, and recover the driver." },
+  { id: "orihon", label: "Review with Orihon", description: "Author and review rich local artifacts." },
   { id: "sensors", label: "Sensor Catalog", description: "The verification bar — copy recipes, then wire them." },
   { id: "sandbox", label: "Sandboxing", description: "Run the agent and gate inside a repo-owned VM." },
   { id: "reference", label: "Reference", description: "Look up commands, configuration, language, and decisions." },

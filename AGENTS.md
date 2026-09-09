@@ -20,6 +20,8 @@ disposable context windows. It ships as method + runtimes:
   agent (Plan → Build → Seal, optional recovery) and verifies each on disk, never trusting the agent's
   self-report.
 - **tori**: the shared ACP connector port used by yokai.
+- **orihon**: an independent local-first rich artifact CLI and explicit helper skill; constrained
+  MDX reader/review, not a junji verb or yokai feature.
 
 ## Where things live
 
@@ -28,6 +30,7 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
+ - `crates/orihon/` — the `orihon` binary/library and embedded pnpm/Vite React reader.
 - [`skills/junji/`](skills/junji/) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
   disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
   (autonomous-driver), human guide (MDX under `site/src/content/docs/junji/guide.mdx`). Method ADRs under
@@ -50,13 +53,16 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
+Orihon's reader is a pnpm/Vite package under `crates/orihon/reader/`. Source builds require
+Node.js >=20.19 and pnpm; released binaries embed the built reader.
+
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
 
 The landing page in [`site/`](site/) is a separate Astro 7 project for **Deno Deploy**
 (`@deno/astro-adapter`; routes prerendered): `cd site && deno install` (or `npm install`), then
 `deno task dev` / `deno task build` / `deno task preview`. Docs prose lives in
-[`site/src/content/docs/`](site/src/content/docs/) (MDX + Sätteri; six-section reading room:
-start · junji · yokai · sensors · sandbox · reference). LLM feeds:
+[`site/src/content/docs/`](site/src/content/docs/) (MDX + Sätteri; seven-section reading room:
+start · junji · yokai · orihon · sensors · sandbox · reference). LLM feeds:
 `/llms.txt` and `/llms-full.txt`.
 
 ## Design context
@@ -80,7 +86,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 - **Skills.** **junji** is the only exported *method* skill (ten verbs via progressive disclosure under
   `verbs/`). **yokai** is a thin *driver/project-home helper* skill (wire sensors, etc.) — not a second
-  method. Keep `skills/junji/`, `skills/yokai/`, the `skills` array in
+ method. **orihon** is an explicit artifact helper, also not a method. Keep `skills/junji/`,
+ `skills/yokai/`, `skills/orihon/`, the `skills` array in
   [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), and the README in sync. Run
   `bash scripts/link-skills.sh` to symlink them into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a

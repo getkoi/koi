@@ -2,7 +2,8 @@
 
 **koi** is a multi-context repository. The product ships the **junji** method (exported skill) plus
 runtime components that can drive it: **koi** (setup CLI), **yokai** (the fail-fast driver), a shared
-**tori** crate (the ACP connector port), and a marketing **site**. Each context below keeps its own
+**tori** crate (the ACP connector port), independent **orihon** artifact review, and a marketing
+**site**. Each context below keeps its own
 ubiquitous language; this map ties them together.
 
 > Start here for terminology, then open the glossary for the context you're working in.
@@ -20,6 +21,9 @@ ubiquitous language; this map ties them together.
   agent-facing ACP port yokai uses. Its vocabulary (Connector, Turn, Session, ACP adapter, Agent,
   Model, Effort, Progress event) is defined in the **Driver** glossary and shared from there. It is
   not duplicated into a separate file.
+- [Artifact review (orihon)](./crates/orihon/CONTEXT.md) — the independent constrained-MDX
+  artifact CLI, embedded reader, submitted feedback log, and source-anchor vocabulary. It is not a
+  junji verb or yokai feature.
 - **Site** (supporting) — [`site/`](./site/), the Astro marketing page for **koi** plus
   the `/docs` reading room (MDX under `site/src/content/docs/`; glossaries index at
   `/docs/reference/glossaries`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
@@ -45,10 +49,12 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 - **Driver → Recovery**: on a classified contract miss, yokai may run repair or Diagnose (then Fix
   or a granted Build); yokai still re-checks the contract and owns Build re-entry.
 - **Driver ↔ tori**: yokai reaches coding agents through the `tori` port, one **turn** at a time.
-- **Site → Method + Driver**: the site markets **koi** (product) and publishes written guides under
-  `/docs` (markdown remains the source of truth); glossaries index at `/docs/reference/glossaries`.
-  It consumes the product/brand language and **dotto** for chrome. It does not own method or driver
-  glossaries.
+- **Site → Method + Driver + Orihon**: the site markets **koi** (product) and publishes written
+  guides under `/docs` (markdown remains the source of truth), including Orihon at `/docs/orihon`;
+  glossaries index at `/docs/reference/glossaries`. It consumes the product/brand language and
+  **dotto** for chrome. It does not own method, driver, or Orihon glossaries.
+- **Orihon ↛ Method / Driver**: Orihon is independently invoked. junji and yokai never auto-create
+  or open artifacts.
 
 ### Shared vocabulary across contexts
 
@@ -72,5 +78,7 @@ decisions under the context they belong to:
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs: the Build loop and
   recovery, the `koi` setup / fail-fast `yokai` split, repo-owned sandbox images, and related
   driver behavior.
+- [`crates/orihon/docs/adr/`](./crates/orihon/docs/adr/) — **Orihon** context ADRs: safe constrained
+  MDX, local review, parser, and runtime lifecycle.
 - [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/) — **dotto** (site design system): open-box
   slots, hours, extraction boundary.

@@ -20,6 +20,7 @@ disk**: a passing **gate** plus a real commit, never trusted from the agent's se
 | **koi** (CLI) | Setup — `koi setup` scaffolds the durable project home (`.koi/`: sensors, sandbox); `koi init` writes run prefs under `.koi/run/`; `koi doctor` preflights |
 | **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent (Plan → Build → Seal, optional recovery); verifies the on-disk **contract** after each |
 | **tori** | Shared ACP connector port used by yokai |
+| **orihon** | Independent local-first rich artifact CLI + explicit helper skill — constrained MDX, human review, durable JSONL feedback |
 
 Human docs live in the [reading room](https://koi.deno.dev/docs/start-here) (MDX under
 `site/src/content/docs/`). Driver mechanics, sandbox, and config detail are there, not
@@ -31,6 +32,7 @@ in this README.
 .koi/                         project home — survives consolidate
   sensors/*.sh                  atomic checks; aggregate exit 0 ⇒ gate green
   sandbox.yml                   optional isolation (durable)
+  orihon/artifacts/drafts/      optional local rich-artifact workspace
   run/                          working folder — consolidate removes only this
     config.yml                  driver prefs (agent, model, recovery, …)
     CONTEXT.md · PLAN.md · METHOD.md · BACKLOG.md · phases/
@@ -54,6 +56,11 @@ then loop `next` until every phase is `[done]`, optionally `/junji iterate` (the
 Seal per phase, contract check, optional recovery. Same gate, same commits.
 Setup and run:
 [docs/yokai](https://koi.deno.dev/docs/yokai).
+
+**Explicit Orihon**: when a dense decision, review, or explanation needs a calmer reading surface,
+invoke `/orihon <archetype>`. The independent `orihon` CLI validates constrained MDX, opens a
+loopback-only reader, and records deliberately submitted feedback beside the artifact. It is not a
+junji verb or yokai feature. Guide: [docs/orihon](https://koi.deno.dev/docs/orihon).
 
 ## Quick start
 
@@ -95,13 +102,15 @@ Sensor recipes and wiring: [docs/sensors](https://koi.deno.dev/docs/sensors) ·
 | Recovery | https://koi.deno.dev/docs/yokai/recovery |
 | Sensors | https://koi.deno.dev/docs/sensors |
 | Sandbox | https://koi.deno.dev/docs/sandbox/overview |
+| Orihon artifacts | https://koi.deno.dev/docs/orihon |
 
 ## Repo layout
 
-- `skills/junji/`: junji method skill (+ `skills/yokai/` helper)
+- `skills/junji/`: junji method skill (`skills/yokai/` and `skills/orihon/` are helpers)
 - `crates/koi/`: setup CLI (`init`, `doctor`)
 - `crates/yokai/`: driver binary (Build loop + recovery), glossary, ADRs
 - `crates/tori/`: ACP connector port
+- `crates/orihon/`: local artifact CLI/library + embedded React reader
 - `site/`: marketing site + docs MDX (product brand **koi**)
 - `docs/adr/`: system-wide ADRs (`.koi/` convention)
 
@@ -116,6 +125,11 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
-`./install.sh` release-builds `koi` and `yokai` into `~/.cargo/bin`.
+`./install.sh` release-builds `koi`, `yokai`, and `orihon` into `~/.cargo/bin`.
+Orihon source builds require Node.js >=20.19 and the pinned pnpm package manager; the installed
+binary embeds its reader and needs neither at runtime.
 
 Site (Astro, Deno Deploy): `cd site && deno task dev` / `deno task build`.
+
+Orihon reader: `cd crates/orihon/reader && pnpm test && pnpm run typecheck &&
+pnpm run test:e2e`. Playwright baselines cover the complete catalog in all four Koi hours.

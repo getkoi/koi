@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+
+import { catalog } from "../catalog/catalog";
+import { parseArtifact } from "../mdx/parse";
+import type { CommentTarget } from "./types";
+import { reanchor } from "./reanchor";
+
+const source = `<ArtifactHeader title="Anchors" kind="freeform" readerGoal="Review anchor behavior." />
+
+<Summary>Anchor comments without rewriting history.</Summary>
+
+<Section id="current" title="Current location">
+The recovery path needs a failure case.
+</Section>`;
+const document = parseArtifact(source, "artifact.mdx", "freeform", catalog).root;
+if (!document) throw new Error("fixture must parse");
+
+describe("comment re-anchoring", () => {
+  it("resolves an exact quote inside the original semantic component", () => {
+    const target = commentTarget("current", "recovery path");
+
+    const anchor = reanchor(target, document);
+
+    expect(anchor.status).toBe("resolved");
+    if (anchor.status !== "resolved") throw new Error("anchor must resolve");
+    expect(anchor.via).toBe("component_quote");
+    expect(target.revision).toBe("sha256:original");
+  });
+
+  it("resolves a moved unique quote in the document", () => {
+    const anchor = reanchor(
+      commentTarget("removed-component", "recovery path"),
+      document,
+    );
+
+    expect(anchor.status).toBe("resolved");
+    if (anchor.status !== "resolved") throw new Error("anchor must resolve");
+    expect(anchor.via).toBe("document_quote");
+    expect(anchor.component_id).toBe("current");
+  });
+
+  it("marks an unresolved historical target as stale", () => {
+    const anchor = reanchor(
+      commentTarget("removed-component", "text that no longer exists"),
+      document,
+    );
+
+    expect(anchor).toEqual({ status: "stale" });
+  });
+});
+
+const commentTarget = (component_id: string, exact: string): CommentTarget => ({
+  component_id,
+  revision: "sha256:original",
+  text_quote: { exact, prefix: "", suffix: "" },
+});

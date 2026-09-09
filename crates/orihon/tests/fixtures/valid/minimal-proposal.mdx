@@ -1,0 +1,13 @@
+<ArtifactHeader title="Review state" kind="proposal" />
+
+<Summary>
+Store review feedback as append-only JSONL.
+</Summary>
+
+<Decision id="review-storage" question="Where should review state live?" status="open">
+The bundle should remain reconstructable from the filesystem.
+</Decision>
+
+<Question id="storage-choice" prompt="Use JSONL?" why="It keeps batches inspectable.">
+  <Choice id="storage-jsonl" value="jsonl">Use JSONL</Choice>
+</Question>
