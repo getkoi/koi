@@ -39,6 +39,28 @@ pub fn read(sessions_path: &Path) -> Vec<SessionRecord> {
         .collect()
 }
 
+/// Session totals are cumulative; repeated turn records must not multiply them.
+pub fn unique_totals<'a>(records: impl IntoIterator<Item = &'a SessionRecord>) -> (usize, f64) {
+    let mut sessions = std::collections::HashMap::new();
+    let mut unknown_count = 0;
+    let mut unknown_cost = 0.0;
+    for r in records {
+        if let Some(id) = &r.session_id {
+            let cost = sessions.entry((&r.phase, &r.agent, id)).or_insert(0.0);
+            if let Some(total) = r.cost_usd {
+                *cost = total;
+            }
+        } else {
+            unknown_count += 1;
+            unknown_cost += r.cost_usd.unwrap_or(0.0);
+        }
+    }
+    (
+        sessions.len() + unknown_count,
+        sessions.values().sum::<f64>() + unknown_cost,
+    )
+}
+
 /// Work-item ids that already have a successful session for `role` (`worker` /
 /// `judge-worker`). Used to skip finished workers on swarm pickup (ADR-0045).
 pub fn successful_work_items(
@@ -164,6 +186,17 @@ mod tests {
     #[test]
     fn missing_log_is_empty() {
         assert!(read(Path::new("/no/such/sessions.jsonl")).is_empty());
+    }
+
+    #[test]
+    fn unique_totals_count_conversations_and_latest_cumulative_cost() {
+        let first = rec("P0", Some(Act::Plan), None, None);
+        let mut second = rec("P0", Some(Act::Build), Some(1), Some("coder"));
+        second.cost_usd = Some(0.03);
+        let mut judge = rec("P0", Some(Act::Build), Some(1), Some("judge"));
+        judge.session_id = Some("s2".into());
+        let records = [first, second, judge];
+        assert_eq!(unique_totals(&records), (2, 0.04));
     }
 
     #[test]

@@ -43,6 +43,15 @@ pub enum RoleKind {
 }
 
 impl RoleKind {
+    /// Profile and conversation shared by this role in token savings mode.
+    pub fn session_role(self) -> Self {
+        match self {
+            Self::Plan | Self::Coder | Self::Fix => Self::Coder,
+            Self::Judge | Self::Triage => Self::Judge,
+            Self::Seal | Self::Repair => Self::Seal,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Plan => "plan",
@@ -171,6 +180,8 @@ pub struct TiersFileConfig {
 
 #[derive(Debug, Clone)]
 pub struct RunConfig {
+    /// Reuse implementation, review, and seal conversations within each phase.
+    pub token_savings: bool,
     /// Git repo the agent works in (cwd for the connector). Default: current dir.
     pub repo: PathBuf,
     /// Junji working folder. Default: [`.koi/run`](DEFAULT_WORKING_FOLDER).
@@ -474,6 +485,11 @@ impl RunConfig {
         kind: RoleKind,
         phase: crate::domain::ModelTier,
     ) -> crate::domain::ModelTier {
+        let kind = if self.token_savings {
+            kind.session_role()
+        } else {
+            kind
+        };
         self.roles.get(kind).unwrap_or(if kind.omits_to_ultra() {
             crate::domain::ModelTier::Ultra
         } else {
@@ -523,6 +539,7 @@ impl RunConfig {
     /// Fixture used by unit tests that construct a `RunConfig` by hand.
     pub fn for_tests(agent: &str) -> Self {
         Self {
+            token_savings: false,
             repo: PathBuf::from("."),
             working_folder: PathBuf::from(DEFAULT_WORKING_FOLDER),
             agent: agent.into(),
@@ -659,6 +676,7 @@ impl From<PermissionChoice> for PermissionMode {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
+    pub token_savings: Option<bool>,
     pub agent: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -798,6 +816,7 @@ pub fn load_sandbox(project_home: &Path) -> Result<SandboxFileConfig> {
 /// precedence: flag > file > default). Per-run choices (`allow_gated`, `run_once`)
 /// live here only — never in the committed file.
 pub struct Overrides {
+    pub token_savings: bool,
     pub repo: PathBuf,
     pub working_folder: PathBuf,
     pub agent: Option<String>,
@@ -819,11 +838,12 @@ pub struct Overrides {
 /// `sandbox.yml` over built-in defaults.
 pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let proj = load_project(&cli.working_folder)?;
+    let token_savings = cli.token_savings || proj.token_savings.unwrap_or(false);
     let home = project_home_of(&cli.working_folder);
     let bf = proj.build.unwrap_or_default();
     let build = BuildConfig {
         max_iters: cli.max_iters.or(bf.max_iters),
-        judge: bf.judge.unwrap_or(true),
+        judge: token_savings || bf.judge.unwrap_or(true),
         judge_model: bf.judge_model,
         guides: bf.guides.unwrap_or_default(),
     };
@@ -831,7 +851,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let recovery = recovery_file.as_ref().map(|r| r.enabled).unwrap_or(true);
     let swarm_file = proj.swarm.unwrap_or_default();
     let swarm = SwarmConfig {
-        enabled: swarm_file.enabled.unwrap_or(false),
+        enabled: !token_savings && swarm_file.enabled.unwrap_or(false),
         max_workers: swarm_file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
     };
     let _ = recovery_file
@@ -864,6 +884,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let effort = pin.as_ref().and_then(|c| c.effort.clone());
     let roles = resolve_role_tiers(proj.roles.as_ref());
     Ok(RunConfig {
+        token_savings,
         repo: cli.repo,
         working_folder: cli.working_folder,
         agent,
@@ -900,6 +921,7 @@ mod tests {
 
     fn overrides_in(working_folder: PathBuf) -> Overrides {
         Overrides {
+            token_savings: false,
             repo: PathBuf::from("."),
             working_folder,
             agent: None,
@@ -958,6 +980,25 @@ tiers:
             TiersConfig::DEFAULT_RETRY_AFTER_SECS
         );
         assert!(cfg.pin.is_none());
+        assert!(!cfg.token_savings);
+    }
+
+    #[test]
+    fn token_savings_requires_review_and_overrides_swarm() {
+        let dir = tempfile::tempdir().unwrap();
+        write_cfg(dir.path(), "token_savings: true\nbuild:\n  judge: false\nswarm:\n  enabled: true\nrecovery: false\n");
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert!(cfg.token_savings && cfg.build.judge && !cfg.swarm.enabled);
+        assert!(!cfg.recovery, "recovery enablement remains configurable");
+    }
+
+    #[test]
+    fn token_savings_cli_enables_mode_over_false_config() {
+        let dir = tempfile::tempdir().unwrap();
+        write_cfg(dir.path(), "token_savings: false\n");
+        let mut cli = overrides_in(dir.path().to_path_buf());
+        cli.token_savings = true;
+        assert!(resolve(cli).unwrap().token_savings);
     }
 
     #[test]

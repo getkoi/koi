@@ -42,6 +42,7 @@ pub struct InitOptions {
 /// The fully-resolved settings the wizard confirms and writes.
 #[derive(Debug, Clone)]
 pub(crate) struct Resolved {
+    pub(crate) token_savings: bool,
     /// Browse / `--yes` stamp source — not the inheritance root (that's [`Self::low`]…[`Self::ultra`]).
     pub(crate) agent: String,
     pub(crate) model: Option<String>,
@@ -156,6 +157,7 @@ impl Resolved {
     pub(crate) fn for_tests(agent: &str) -> Self {
         let [low, medium, high, ultra] = uniform_bands(stamp_candidate(agent, None, None));
         Self {
+            token_savings: false,
             agent: agent.into(),
             model: None,
             effort: None,
@@ -339,6 +341,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         _ => (false, uniform_bands(stamp)),
     };
     let defaults = Resolved {
+        token_savings: proj.token_savings.unwrap_or(false),
         agent,
         model,
         effort,
@@ -463,6 +466,7 @@ fn render_config_yml(r: &Resolved) -> String {
 {session_options}
 {timeouts}
 permission: {perm}          # approve-all | approve-reads | deny-all
+token_savings: {token_savings} # reuse three sessions per phase; review required, no swarms
 {roles}
 build:
 {iters}
@@ -478,7 +482,8 @@ recovery: {recovery}          # repair + diagnose → fix → re-enter; false = 
         perm = perm_kebab(r.permission),
         roles = roles,
         iters = iters,
-        judge = r.build_judge,
+        token_savings = r.token_savings,
+        judge = r.token_savings || r.build_judge,
         recovery = r.recovery,
         swarm = swarm,
     )
@@ -520,7 +525,7 @@ fn render_tiers_yml(r: &Resolved) -> String {
 }
 
 fn render_swarm_yml(r: &Resolved) -> String {
-    if r.swarm_enabled {
+    if r.swarm_enabled && !r.token_savings {
         let n = r.swarm_max_workers.max(1);
         format!("swarm:\n  enabled: true\n  max_workers: {n}         # item cap and concurrency\n")
     } else {
@@ -679,6 +684,21 @@ mod tests {
         assert!(yml.contains("  medium:"), "{yml}");
         assert!(yml.contains("  high:"), "{yml}");
         assert!(yml.contains("  ultra:"), "{yml}");
+    }
+
+    #[tokio::test]
+    async fn token_savings_round_trips_and_constrains_rendered_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Resolved::for_tests("claude");
+        r.token_savings = true;
+        r.build_judge = false;
+        r.swarm_enabled = true;
+        std::fs::write(dir.path().join("config.yml"), render_config_yml(&r)).unwrap();
+        run(opts(dir.path().to_path_buf())).await.unwrap();
+        let cfg = config::load_project(dir.path()).unwrap();
+        assert_eq!(cfg.token_savings, Some(true));
+        assert_eq!(cfg.build.unwrap().judge, Some(true));
+        assert!(!cfg.swarm.unwrap_or_default().enabled.unwrap_or(false));
     }
 
     #[tokio::test]

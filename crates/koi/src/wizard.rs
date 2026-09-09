@@ -171,6 +171,7 @@ enum StepId {
     Backend,
     Image,
     BuildIters,
+    TokenSavings,
     BuildJudge,
     Recovery,
     Swarm,
@@ -193,6 +194,7 @@ impl StepId {
             Self::Backend => "Backend",
             Self::Image => "Image",
             Self::BuildIters => "Build iters",
+            Self::TokenSavings => "Token savings",
             Self::BuildJudge => "Build judge",
             Self::Recovery => "Recovery",
             Self::Swarm => "Swarm",
@@ -379,11 +381,14 @@ impl Wizard {
                     StepId::Band(yokai::ModelTier::Ultra),
                     StepId::Permission,
                     StepId::BuildIters,
-                    StepId::BuildJudge,
+                    StepId::TokenSavings,
                     StepId::Recovery,
-                    StepId::Swarm,
                 ];
-                if self.draft.swarm_enabled {
+                if !self.draft.token_savings {
+                    s.push(StepId::BuildJudge);
+                    s.push(StepId::Swarm);
+                }
+                if self.draft.swarm_enabled && !self.draft.token_savings {
                     s.push(StepId::SwarmWorkers);
                 }
                 s.push(StepId::RoleOverrides);
@@ -905,6 +910,19 @@ impl Wizard {
                 });
                 rows
             }
+            StepId::TokenSavings => vec![
+                OptionRow {
+                    label: "No".into(),
+                    detail: Some("fresh session for every turn (default)".into()),
+                },
+                OptionRow {
+                    label: "Yes".into(),
+                    detail: Some(
+                        "reuse three sessions per phase; review required, no swarms or delegation"
+                            .into(),
+                    ),
+                },
+            ],
             StepId::BuildJudge => vec![
                 OptionRow {
                     label: "Yes".into(),
@@ -1057,6 +1075,7 @@ impl Wizard {
                         .unwrap_or(0),
                 }
             }
+            StepId::TokenSavings => usize::from(self.draft.token_savings),
             StepId::BuildJudge => {
                 if self.draft.build_judge {
                     0
@@ -1166,6 +1185,10 @@ impl Wizard {
             StepId::BuildIters => (
                 "Build: how many coder iterations before the loop stops?",
                 "∞ is unlimited; a number caps the Budget. 0 is not unlimited.",
+            ),
+            StepId::TokenSavings => (
+                "Token savings — reuse context within each phase?",
+                "planning + implementation, review, seal; replacements allowed when needed",
             ),
             StepId::BuildJudge => (
                 "Build: run the advisory review judge each iteration?",
@@ -1291,6 +1314,10 @@ impl Wizard {
                 } else if let Ok(n) = row.label.parse::<u32>() {
                     self.draft.max_iters = Some(n.max(1));
                 }
+            }
+            StepId::TokenSavings => {
+                self.draft.token_savings = row.label == "Yes";
+                self.rebuild_steps(Some(StepId::TokenSavings));
             }
             StepId::BuildJudge => {
                 self.draft.build_judge = row.label == "Yes";
@@ -2037,7 +2064,10 @@ impl Wizard {
                     .max_iters
                     .map(|n| n.to_string())
                     .unwrap_or_else(|| "∞".into());
-                let build = format!("max_iters={iters}, judge={}", r.build_judge);
+                let build = format!(
+                    "max_iters={iters}, judge={}",
+                    r.token_savings || r.build_judge
+                );
                 for (name, list) in [
                     ("low", r.low.as_slice()),
                     ("medium", r.medium.as_slice()),
@@ -2055,12 +2085,20 @@ impl Wizard {
                     lines.push(review_line(name, &summary));
                 }
                 lines.push(review_line("permission", perm_kebab(r.permission)));
+                lines.push(review_line(
+                    "token savings",
+                    if r.token_savings {
+                        "on — three reusable sessions; no delegation"
+                    } else {
+                        "off"
+                    },
+                ));
                 lines.push(review_line("build", &build));
                 lines.push(review_line(
                     "recovery",
                     if r.recovery { "on" } else { "off" },
                 ));
-                let swarm = if r.swarm_enabled {
+                let swarm = if r.swarm_enabled && !r.token_savings {
                     format!("on, max_workers={}", r.swarm_max_workers)
                 } else {
                     "off".into()

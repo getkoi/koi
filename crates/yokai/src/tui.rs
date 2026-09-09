@@ -863,7 +863,7 @@ impl UiState {
     }
 
     fn swarm_rail(&self) -> bool {
-        if !self.cfg.swarm.enabled {
+        if self.cfg.token_savings || !self.cfg.swarm.enabled {
             return false;
         }
         let Some(id) = self.cur_phase.as_deref() else {
@@ -2278,6 +2278,13 @@ impl UiState {
                             self.set_row_last_line(id, &n);
                         }
                         self.push(Entry::Notice(n));
+                    }
+                    ProgressEvent::TurnRestarted => {
+                        self.ctx_used = 0;
+                        self.ctx_seen = false;
+                        self.push(Entry::Notice(
+                            "replacing session; discarding partial output".into(),
+                        ));
                     }
                     ProgressEvent::Raw(r) => {
                         let r: String = r.chars().take(200).collect();
@@ -4142,7 +4149,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 .unwrap_or(now);
             fmt_age(now.saturating_sub(ended))
         };
-        let cost: f64 = recs.iter().filter_map(|r| r.cost_usd).sum();
+        let (recorded_sessions, cost) = crate::sessions::unique_totals(recs.iter().copied());
 
         // A single recorded turn and not running ⇒ collapse to one row so it
         // doesn't render a redundant header + lone child.
@@ -4180,7 +4187,10 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 })
                 .count()
         });
-        let n_sessions = recs.len() + live_workers.unwrap_or_else(|| usize::from(is_running));
+        // A running turn may be a continuation of a recorded session; count only
+        // known identities, plus distinct swarm workers not yet recorded.
+        let n_sessions = recorded_sessions
+            + live_workers.unwrap_or_else(|| usize::from(is_running && !s.cfg.token_savings));
         lines.push(phase_header_line(
             th,
             mark,
@@ -5074,7 +5084,7 @@ mod tests {
             role: role.map(str::to_string),
             agent: "claude".to_string(),
             model: Some(model.to_string()),
-            session_id: Some("s".to_string()),
+            session_id: Some(format!("{phase}-{act:?}-{iter:?}-{role:?}-{model}")),
             tokens,
             context_size,
             cost_usd: Some(0.01),

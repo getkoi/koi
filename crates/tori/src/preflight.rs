@@ -80,6 +80,7 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
         permission: PermissionMode::ApproveAll,
         live_session_path: None,
         resume_session_id: None,
+        continuation_prompt: None,
     };
     let result = connector.run_turn(req, tx).await;
     let _ = drain.await;

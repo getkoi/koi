@@ -46,6 +46,9 @@ pub async fn run(
         tokio::spawn(async move {
             let mut text = String::new();
             while let Some(ev) = prx.recv().await {
+                if matches!(ev, ProgressEvent::TurnRestarted) {
+                    text.clear();
+                }
                 if let ProgressEvent::AgentText(t) = &ev {
                     text.push_str(t);
                 }
@@ -65,6 +68,7 @@ pub async fn run(
         permission: req.permission,
         live_session_path: None,
         resume_session_id: None,
+        continuation_prompt: None,
     }
     .bind_live_session(req.live_session_path.as_deref());
     let summary = if let Some(ctx) = req.walk.as_ref() {

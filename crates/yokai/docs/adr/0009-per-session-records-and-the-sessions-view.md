@@ -1,5 +1,8 @@
 # 0009 — Per-session run records; the sessions view shows every turn
 
+Amended by [0050](0050-token-savings.md): opt-in token savings reuses completed
+conversations within each phase; records remain per turn and counts use distinct sessions.
+
 Status: accepted — builds on [0008](0008-attributed-tui-stream-and-effects.md) (the `[w]` sessions view) and
 [0004](0004-autonomous-by-default.md) (the read-only cockpit); adds the glossary term **Session** to
 [`CONTEXT.md`](../../CONTEXT.md). Amended by [0041](0041-tui-resume-after-abort.md): never resume

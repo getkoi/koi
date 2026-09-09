@@ -22,6 +22,8 @@ pub const DEFAULT_SENSOR_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// output at the connector boundary so callers never see ACP specifics).
 #[derive(Debug, Clone)]
 pub enum ProgressEvent {
+    /// A failed attempt is being replaced; discard its partial structured output.
+    TurnRestarted,
     AgentText(String),
     /// The agent's streaming reasoning ("thinking") — distinct from its message
     /// text. Same streaming shape as `AgentText`: raw chunks a consumer coalesces
@@ -78,6 +80,9 @@ pub enum PermissionMode {
 /// What a caller hands a connector to run one turn.
 #[derive(Debug, Clone)]
 pub struct TurnRequest {
+    /// Retain the session after success and use this prompt only after reattachment.
+    /// `prompt` always remains the complete prompt for new/replacement sessions.
+    pub continuation_prompt: Option<String>,
     pub repo: PathBuf,
     pub agent: String,
     /// Desired model id, set on the agent's `Model` config option. `None` ⇒ leave
@@ -99,7 +104,7 @@ pub struct TurnRequest {
     pub permission: PermissionMode,
     /// Working-folder path for the in-flight ACP session handle (ADR-0041).
     /// The connector writes the id as soon as the session exists and clears it
-    /// only when this turn finishes without error.
+    /// when this turn finishes without error, unless `continuation_prompt` is set.
     pub live_session_path: Option<PathBuf>,
     /// Session to reattach (`session/resume`, else `session/load`). `None` ⇒
     /// `session/new`. The caller reads this from [`live_session`] when the stored
@@ -122,6 +127,8 @@ impl TurnRequest {
 /// What a connector reports after a turn — for the caller's ledger/UI only.
 #[derive(Debug, Clone, Default)]
 pub struct TurnSummary {
+    /// Incremental accounting for a reused conversation; occupancy stays in `tokens`.
+    pub usage_delta: Option<UsageDelta>,
     pub session_id: Option<String>,
     /// The model actually running, read from the session's `Model` config option.
     pub model: Option<String>,
@@ -137,6 +144,25 @@ pub struct TurnSummary {
     pub error: Option<String>,
     /// Agent the connector actually ran (filled after a candidate walk).
     pub agent: Option<String>,
+}
+
+/// Per-turn deltas of session totals. Token occupancy is only a fallback estimate.
+#[derive(Debug, Clone, Default)]
+pub struct UsageDelta {
+    pub tokens: Option<u64>,
+    pub cost_usd: Option<f64>,
+}
+
+impl TurnSummary {
+    pub fn accounted_tokens(&self) -> Option<u64> {
+        self.usage_delta.as_ref().map_or(self.tokens, |u| u.tokens)
+    }
+
+    pub fn accounted_cost(&self) -> Option<f64> {
+        self.usage_delta
+            .as_ref()
+            .map_or(self.cost_usd, |u| u.cost_usd)
+    }
 }
 
 /// One model the agent offers, distilled from its ACP `Model` config option for the
@@ -235,6 +261,7 @@ mod tests {
             permission: PermissionMode::ApproveAll,
             live_session_path: None,
             resume_session_id: None,
+            continuation_prompt: None,
         }
     }
 

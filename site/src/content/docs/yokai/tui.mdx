@@ -26,6 +26,10 @@ cannot load fonts.
 **Agent stream** is ephemeral and bounded per phase. Durable per-turn history is
 `sessions.jsonl` and the **Sessions** view.
 
+In token savings mode, multiple turn rows can share a session. Phase headers count
+distinct recorded sessions and use each session's latest reported cost. Turn rows
+retain their historical context readings; the live gauge shows the current turn.
+
 ### Context gauge
 
 Updates live when the agent emits ACP `usage_update` (Claude does). Otherwise it shows the declared

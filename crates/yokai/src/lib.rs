@@ -20,6 +20,7 @@ pub mod mascot;
 pub mod preflight;
 pub mod recovery;
 pub mod sandbox;
+mod session_reuse;
 pub mod sessions;
 pub mod supervisor;
 pub mod tiers;

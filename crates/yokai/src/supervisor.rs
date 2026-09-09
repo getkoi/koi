@@ -387,8 +387,8 @@ impl Supervisor {
                 gate_passed: gate_outcome.passed,
                 advanced,
                 commit_made,
-                cost_usd: summary.cost_usd,
-                tokens: summary.tokens,
+                cost_usd: summary.accounted_cost(),
+                tokens: summary.accounted_tokens(),
             })
             .await;
 
@@ -1055,9 +1055,9 @@ impl Supervisor {
                     .unwrap_or_else(|| self.cfg.agent.clone()),
                 model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
-                tokens: summary.tokens,
+                tokens: summary.accounted_tokens(),
                 context_size: summary.context_size,
-                cost_usd: summary.cost_usd,
+                cost_usd: summary.accounted_cost(),
                 gate_passed: facts.gate.passed,
                 advanced: facts.advanced,
                 commit_made: facts.commit_made,
@@ -1098,9 +1098,9 @@ impl Supervisor {
                     .unwrap_or_else(|| self.cfg.agent.clone()),
                 model: summary.model.clone(),
                 session_id: summary.session_id.clone(),
-                tokens: summary.tokens,
+                tokens: summary.accounted_tokens(),
                 context_size: summary.context_size,
-                cost_usd: summary.cost_usd,
+                cost_usd: summary.accounted_cost(),
                 gate_passed,
                 advanced,
                 commit_made,
@@ -1366,6 +1366,9 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
         .and_then(|rest| rest.strip_prefix('/'))
     {
         Some(name) => {
+            if name == "session-reuse" || name.starts_with("session-reuse/") {
+                return true;
+            }
             if let Some(rest) = name.strip_prefix("saves/") {
                 return !rest.is_empty() && !rest.contains('/');
             }
@@ -2487,6 +2490,7 @@ mod tests {
                 permission: PermissionMode::ApproveAll,
                 live_session_path: None,
                 resume_session_id: Some("sess-1".into()),
+                continuation_prompt: None,
             },
             tx,
         )
