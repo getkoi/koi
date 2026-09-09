@@ -143,8 +143,13 @@ there is no separate driver login.
 
 There is no driver login. yokai drives an **agent**; credentials live in the agent's store.
 
-```
-yokai ──▶ ACP connector ──▶ agent CLI ──▶ stored login
+```mermaid
+flowchart LR
+  accTitle: Agent login ownership
+  accDescr: Yokai reaches the agent CLI through the ACP connector. The agent CLI uses its stored login; yokai has no separate credential store.
+  yokai[yokai] --> acp["ACP connector"]
+  acp --> agent["Agent CLI"]
+  agent --> login["Agent's stored login"]
 ```
 
 | Agent | Typical login |

@@ -68,17 +68,21 @@ Never weaken a sensor to make the gate pass. Flag irreversible steps with `[gate
 
 ## How the pieces fit
 
-```
-you ──► junji verbs (plan, refine, next, …)     human or agent in the seat
-          │
-          ▼
-     .koi/run/  +  .koi/sensors/            durable memory + gate
-          │
-          ▼
-     yokai ──► Plan → Build → Seal                 per phase
-          │         repair | Diagnose | Fix            recovery (default on)
-          ▼
-     contract check on disk                       [done] + commit + green gate + clean tree
+```mermaid
+flowchart TD
+  accTitle: How koi's pieces fit
+  accDescr: A human or agent uses junji to prepare shared project files and sensors. Junji Next can execute a phase directly, or yokai can drive phases unattended. Both rely on the on-disk contract rather than an agent's self-report.
+  user["You — human or agent"] --> junji["junji verbs — plan, refine, next"]
+  junji --> files[".koi/run/ — shared plans and state"]
+  junji --> sensors[".koi/sensors/ — durable verification scripts"]
+  files --> direct["junji next — one phase"]
+  files --> driver["yokai — unattended driver"]
+  driver --> acts["Plan → Build → Seal"]
+  direct --> check["On-disk contract: done, commit, green gate, clean tree"]
+  acts --> check
+  sensors --> check
+  check -->|Miss with recovery enabled| recovery["yokai recovery — Repair / Diagnose / Fix"]
+  recovery -->|Re-verify| check
 ```
 
 junji is the method. It plans one phase and can execute it through `next` in a single agent session. yokai loops phases unattended and checks the contract after each one. You can stop at junji, or add yokai later. Both read the same `.koi/run/` files.

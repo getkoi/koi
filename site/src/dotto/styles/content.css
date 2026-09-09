@@ -381,6 +381,13 @@
     margin: 0 auto;
   }
 
+  /* Wide sequence diagrams keep readable labels and scroll inside the frame. */
+  [data-slot="mermaid"][data-mermaid-kind="sequence"] svg {
+    width: auto;
+    max-width: none;
+    min-width: 100%;
+  }
+
   [data-slot="mermaid"] .nodeLabel,
   [data-slot="mermaid"] .edgeLabel,
   [data-slot="mermaid"] text {
@@ -393,5 +400,97 @@
     color: var(--amber);
     font-family: var(--font-mono);
     font-size: 0.82rem;
+  }
+
+  [data-slot="mermaid"] .diagram-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+  }
+
+  [data-slot="mermaid"] .diagram-toolbar button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--steel);
+    border-radius: 2px;
+    background: var(--charcoal);
+    color: var(--bone);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  [data-slot="mermaid"] .diagram-toolbar button:hover {
+    border-color: var(--accent);
+  }
+
+  [data-slot="mermaid"] .diagram-toolbar output {
+    min-width: 5ch;
+    text-align: center;
+  }
+
+  [data-slot="mermaid"] .diagram-viewport {
+    height: clamp(280px, 60vh, 640px);
+    overflow: scroll;
+    scrollbar-gutter: stable;
+    scrollbar-color: var(--fog) var(--obsidian);
+    border: 1px solid var(--steel);
+    cursor: grab;
+    touch-action: pan-x pan-y;
+  }
+
+  [data-slot="mermaid"] .diagram-viewport.is-panning {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  [data-slot="mermaid"] .diagram-viewport:focus-visible,
+  [data-slot="mermaid"] .diagram-toolbar button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  [data-slot="mermaid"] .diagram-viewport > .mermaid {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  [data-slot="mermaid"] .diagram-viewport svg {
+    /* Dimensions come from the zoom control, not responsive SVG defaults. */
+    min-width: 0;
+    max-width: none !important;
+    margin: 0 auto;
+  }
+
+  [data-slot="mermaid"] .diagram-hint {
+    margin: 10px 0 0;
+    color: var(--fog);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+  }
+
+  dialog.diagram-dialog[data-slot="mermaid"] {
+    position: fixed;
+    inset: 0;
+    width: calc(100vw - 32px);
+    max-width: none;
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 16px;
+    border: 2px solid var(--steel);
+    background: var(--obsidian);
+    color: var(--bone);
+  }
+
+  dialog.diagram-dialog::backdrop {
+    background: color-mix(in srgb, var(--void) 85%, transparent);
+  }
+
+  dialog.diagram-dialog .diagram-viewport {
+    height: max(180px, calc(100dvh - 210px));
   }
 }

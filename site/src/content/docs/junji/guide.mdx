@@ -26,13 +26,25 @@ A git-committed `.koi/run/` working folder with:
 
 ## The verb pipeline
 
-```
-  begin ──► plan ──► refine ──► next ↺ ──► consolidate
-     │         ▲                   │
-     │         └── grill           └── iterate* ──► next ↺
-     ├── research*   (* optional, any time)
-     ├── design*     (* optional; plan/iterate may activate for UI)
-     └── brief*      (* optional; chat-only after some [done])
+```mermaid
+flowchart TD
+  accTitle: Junji verb pipeline
+  accDescr: Begin leads to Plan, Refine and repeated Next calls. Grill sharpens Plan. After all phases are done, consolidate or use Iterate to add more phases. Research and Design are optional; Brief reports completed work.
+  begin[begin] --> plan[plan]
+  plan --> refine[refine]
+  plan -->|Stress-test| grill[grill]
+  grill --> plan
+  refine --> next["next — one phase"]
+  next --> done{"Every phase done?"}
+  done -->|No| next
+  done -->|Yes| choice{"More work?"}
+  choice -->|No| consolidate[consolidate]
+  choice -->|Yes| iterate[iterate]
+  iterate --> next
+  begin -.-> research["research — optional, any time"]
+  begin -.-> design["design — optional UI contract"]
+  design -.-> plan
+  next -.-> brief["brief — optional report after some phases are done"]
 ```
 
 `begin` gathers facts only. Optional `research` and `design` gather cited notes and a visual contract.
@@ -244,10 +256,18 @@ When a decision moves, update both: rationale in PLAN, binding fact in CONTEXT.
 
 When sensors and phases are reliable, **yokai** loops without a human:
 
-```
-spawn agent → one phase → contract on disk?
-  `[done]` + commit + green gate + clean tree → next `[todo]` or done
-  else → [recovery](/docs/yokai/recovery) (default on) or Halt if `recovery: false`
+```mermaid
+flowchart TD
+  accTitle: Unattended phase execution
+  accDescr: Yokai drives one phase and checks the on-disk contract. A passing contract advances to another runnable phase or finishes. A failed contract enters recovery by default or halts if recovery is disabled.
+  drive["Drive agent through one phase"] --> contract{"Done marker, commit, green gate and clean tree?"}
+  contract -->|Yes| more{"Another runnable phase?"}
+  more -->|Yes| drive
+  more -->|No| finish[Finished]
+  contract -->|No| enabled{"Recovery enabled?"}
+  enabled -->|Yes| recovery["Repair or Diagnose / Fix"]
+  recovery -->|Re-verify| contract
+  enabled -->|No| halt[Halt]
 ```
 
 The driver carries no engineering smarts. The gate does QA. Wire a strong, stable verification bar in `plan`. That is the decision with the most leverage.

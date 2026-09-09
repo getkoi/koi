@@ -21,22 +21,20 @@ One **iteration** is an agent turn (implement or correct) plus a **sensing** pas
 By default each turn starts fresh from the tree, spec, and `FEEDBACK.md`.
 With [token savings](/docs/reference/configuration#token-savings), planning, coding and sealing
 share a session, corrections return to it, and repeated reviews share a separate session.
+See the [context-window diagrams](/docs/reference/configuration#context-windows-with-and-without-token-savings)
+for the session lifecycle in both modes.
 
-```
-            ┌──────────────────────────────────┐
-            ▼                                  │
-   ┌─ implement ──┐   coder turn · edits tree   │
-   └──────┬───────┘                             │
-          ▼                                     │
-    ┌─ sense ──────────────────────────────┐    │
-    │  sensors (exit 0?)                    │    │
-    │  + judge (read-only review)           │    │
-    └──────┬───────────────────────────────┘    │
-          │                                     │
-     converged? ── no ──► append to FEEDBACK.md ┘
-          │ yes
-          ▼
-      verdict
+```mermaid
+flowchart TD
+  accTitle: Build correction loop
+  accDescr: A coder implements or corrects the tree, then sensors and optional read-only review assess it. Convergence returns a verdict; otherwise feedback feeds another iteration while budget remains.
+  code["Implement or correct — edit tree"] --> sense["Sense — sensors and enabled read-only review"]
+  sense --> converged{"Converged?"}
+  converged -->|Yes| pass["Return converged verdict"]
+  converged -->|No| feedback["Append findings to FEEDBACK.md"]
+  feedback --> budget{"Iteration budget remains?"}
+  budget -->|Yes| code
+  budget -->|No| fail["Return not-converged verdict"]
 ```
 
 **Budget:** `max_iters` (omit in `config.yml` for unlimited; `--max-iters` still a positive cap). Exhaustion without convergence means `not-converged`. `0` still means zero iterations.
@@ -62,9 +60,13 @@ The judge runs read-only. Yokai is the sole writer of `FEEDBACK.md`. Unparseable
 
 ## Guides and feedback
 
-```
-feedforward ──►  [ guides │ spec │ FEEDBACK.md ]  ◄── feedback
-                 one coder turn
+```mermaid
+flowchart LR
+  accTitle: Inputs to a coder turn
+  accDescr: Guides and the phase spec provide feedforward context. Findings from earlier iterations enter FEEDBACK.md. Both feed the next coder turn.
+  guides["Guides and phase spec"] -->|Feedforward| coder["Coder turn"]
+  findings["Earlier failures and review findings"] --> feedback["FEEDBACK.md"]
+  feedback -->|Feedback| coder
 ```
 
 - **Guide**. Caller-supplied, static: file reference (`CONTEXT.md`) or inline imperative. Injected **before** the coder acts. Distinct from **Skills** (in-repo `SKILL.md` mapped by role in CONTEXT). The coder prompt also points at Skills for **`coder`**.
@@ -83,18 +85,18 @@ Reports per-sensor states, judge findings, iterations used. The loop commits not
 
 yokai maps junji `next` to three **acts**:
 
-```
-┌── Plan ───┐   ┌─────── Build loop ────────────────┐   ┌── Seal ───┐
-│ write     │──►│ spec = phase plan                  │──►│ compact   │
-│ phase-NN  │   │ guides = CONTEXT + METHOD     │   │ backlog   │
-│ stop      │   │ sensors = .koi/sensors/*.sh        │   │ 1 commit  │
-└───────────┘   │           + judge (advisory)       │   └───────────┘
-                └────────────────┬───────────────────┘
-                                 │ not-converged
-                                 ▼
-                          recovery (Diagnose) by default
-                          FEEDBACK.md for human / Diagnose
-                          (`recovery: false` Halts before Seal)
+```mermaid
+flowchart TD
+  accTitle: Plan, Build and Seal with recovery
+  accDescr: Plan writes the phase spec. Build implements and senses against that spec and the guides. Convergence leads to Seal, then the on-disk contract check. Non-convergence leads to Diagnose by default or Halt when recovery is disabled.
+  plan["Plan — write phase spec, then stop"] --> build["Build — implement and sense"]
+  inputs["Phase spec, CONTEXT and METHOD guides, sensors and enabled judge"] -.-> build
+  build --> verdict{"Converged?"}
+  verdict -->|Yes| seal["Seal — compact, update backlog, commit"]
+  seal --> check["Verify on-disk contract"]
+  verdict -->|No| recovery{"Recovery enabled?"}
+  recovery -->|Yes| diagnose["Diagnose — read FEEDBACK.md"]
+  recovery -->|No| halt["Halt before Seal"]
 ```
 
 On convergence, yokai deletes `FEEDBACK.md` before Seal so it is not committed. `verdict.converged` is an **input** to the contract, not a substitute for `[done]` + commit + gate + clean tree.

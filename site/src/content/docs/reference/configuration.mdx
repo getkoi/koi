@@ -57,10 +57,91 @@ Review is required even with `build.judge: false`. Swarms are disabled even with
 and delegation; current ACP adapters have no dedicated delegation switch.
 
 Continuation prompts reuse conversation context and reference the current phase spec
-and feedback. Replacement sessions receive full context. Three sessions is the normal
+and feedback. Replacement sessions receive full context. Two sessions is the normal
 count, not a cap: failed reattachment or explicit context exhaustion can require a
 replacement. Adapter compaction remains available. The mode reduces repeated context
 loading; it does not guarantee a particular token or price reduction.
+
+#### Context windows with and without token savings
+
+A session owns a context window; a turn is one task inside that conversation.
+The diagrams show one phase with a review-requested correction, followed by a
+passing review. Letters stand for session IDs, not models. Sensors run between
+coding and review but do not open agent sessions.
+
+Without token savings (`token_savings: false`), each completed turn uses a
+separate session/window. This example opens six sessions, each loading the
+required on-disk context.
+
+```mermaid
+sequenceDiagram
+  accTitle: Without token savings — six separate context windows
+  accDescr: Yokai opens a new session for each turn: A plans, B codes, C reviews, D corrects, E reviews again, and F seals. Each session loads its required on-disk context.
+  participant Y as yokai
+  participant A as A — Plan
+  participant B as B — Code
+  participant C as C — Review
+  participant D as D — Correct
+  participant E as E — Review
+  participant F as F — Seal
+  Y->>A: New window — plan
+  A-->>Y: Phase plan on disk
+  Y->>B: New window — implement
+  B-->>Y: Tree updated
+  Y->>C: New window — review
+  C-->>Y: Changes needed
+  Y->>D: New window — correct from feedback
+  D-->>Y: Tree updated
+  Y->>E: New window — review again
+  E-->>Y: Passes
+  Y->>F: New window — seal
+  F-->>Y: Bookkeeping complete
+```
+
+With token savings (`token_savings: true`), turns return to two sessions.
+A retains planning and coding context through Seal; B retains review context
+across repeated reviews. Each agent lifeline below represents one shared context window;
+time runs from top to bottom, with yokai dispatching every turn.
+
+```mermaid
+sequenceDiagram
+  accTitle: With token savings — two reusable context windows
+  accDescr: Yokai opens coder session A for Plan, then resumes A for Code. Judge session B reviews. Corrections resume A, review resumes B, and Seal resumes A. Each session retains its own context.
+  participant Y as yokai
+  participant A as A — coder window
+  participant B as B — judge window
+  Y->>A: New window — plan
+  A-->>Y: Phase plan on disk
+  Y->>A: Resume A — implement
+  A-->>Y: Tree updated
+  Y->>B: New window — review
+  B-->>Y: Changes needed
+  Y->>A: Resume A — correct from feedback
+  A-->>Y: Tree updated
+  Y->>B: Resume B — review again
+  B-->>Y: Passes
+  Y->>A: Resume A — seal
+  A-->>Y: Bookkeeping complete
+  Note over A: Planning and coding context retained
+  Note over B: Review context retained
+```
+
+Further corrections repeat the same pattern. In token savings, recovery Fix and
+Repair also return to A; Diagnose returns to B. Without it, each recovery turn
+starts a fresh session. Normal mode can skip review or use configured swarms;
+token savings requires review and prohibits swarms and delegation. An existing
+phase plan skips the Plan turn in either mode.
+
+These windows are separate: reviewing does not append the judge's conversation
+to the coder's window. The driver passes findings through feedback. Within each
+session, prompts, replies and tool results consume context; compaction can reduce
+occupancy. The [TUI bars](/docs/yokai/tui#context-gauge) show the latest known
+occupancy for that session, not the sum of its turn snapshots or lifetime token
+spend. All rows with the same session ID therefore share the latest reading.
+
+A new phase starts new sessions. Failed reattachment or explicit context
+exhaustion can replace a session, so two is not a hard cap. Interrupted turns
+may reattach even without token savings.
 
 **Not in this file:** sandbox (`../sandbox.yml`), launch-only flags, theme, cost/token ceilings.
 
