@@ -13,7 +13,7 @@ Open-box contract for v1. CSS targets these attributes. Hours remap on `html[dat
 
 `md` / `lg` interactive hits are 44px. `sm` is 36px. Ash is never copy. Jade/amber/blood only on Badge, Alert, Progress.
 
-Links that look like buttons: `<a data-slot="button" …>` — do not wrap `<a>` in Base UI Button.
+Style links with `<a data-slot="button" …>`. Do not wrap an anchor in Base UI Button.
 
 ## Parts
 
@@ -48,7 +48,7 @@ Links that look like buttons: `<a data-slot="button" …>` — do not wrap `<a>`
 
 ## A11y
 
-- Body: bone or fog on void/obsidian. Fog on charcoal fails AA on asa — mermaid labels and default badges use bone.
+- Body: bone or fog on void/obsidian. Fog on charcoal fails AA on asa: mermaid labels and default badges use bone.
 - Interactive chrome (buttons, chips, fields, badges, panels, code frames) shares the same 2px `--btn-line` and single-step pixel corner. Hairline `--line` / `--line-2` stay atmospheric.
 - Do not `filter: drop-shadow` text-bearing or translucent chrome: it ghosts the label. Copy sits on an opaque charcoal plate, never transparent over code or mermaid.
 - Links as buttons (`<a data-slot="button">`) keep `--btn-fg`; `a { color: inherit }` lives in `@layer base` so it cannot override slot color on landings.

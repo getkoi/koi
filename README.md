@@ -4,12 +4,9 @@
 
 # koi
 
-**koi** is the project: a framework for driving long, multi-session engineering projects across
-disposable context windows.
+Use koi to carry a large engineering project across coding-agent sessions. It keeps the plan and progress in your repository, breaks the work into phases, and verifies each phase with scripts and a commit.
 
-**Thesis:** the filesystem is durable memory; the context window is a disposable cache. A big effort
-becomes an ordered list of small, independently-verifiable **phases**. Each phase is verified **on
-disk**: a passing **gate** plus a real commit, never trusted from the agent's self-report.
+Start with the [first-run guide](https://koi.deno.dev/docs/start-here/quickstart). It takes you from installation to one verified phase.
 
 ## What ships
 
@@ -57,16 +54,32 @@ Setup and run:
 
 ## Quick start
 
+Install the skill in your coding agent:
+
 ```bash
-./install.sh
-koi setup                # once per repo → .koi/ (sensors/, sandbox.yml)
-koi init                 # per effort   → .koi/run/config.yml
-# in your coding agent:
+npx skills add getkoi/koi
+```
+
+Run `./install.sh` from a clone of this repository. Then, in the project you want to work on:
+
+```bash
+koi setup --yes --sandbox off
+koi init
+```
+
+Prepare the work in your coding agent:
+
+```text
 /junji begin
 /junji plan
 /junji refine
+```
+
+Return to your project terminal:
+
+```bash
 koi doctor --probe
-yokai                      # defaults: working folder ./.koi/run, repo .
+yokai --once
 ```
 
 Full walkthrough: [docs/start-here/quickstart](https://koi.deno.dev/docs/start-here/quickstart).

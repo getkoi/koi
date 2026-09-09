@@ -7,9 +7,15 @@ kind: hub
 order: 10
 ---
 
-yokai is the fail-fast driver. It is a Rust supervisor that reads the junji working folder (`.koi/run/`), runs phases one at a time through a coding agent, verifies each against an objective gate, and shows the run in a terminal UI. It does not plan work. That is [junji](/docs/junji). Turn prompts for Plan, Build, Seal, and recovery live with the driver. See [Build](/docs/yokai/build).
+Yokai runs your prepared phases through a coding agent and verifies the results on disk. [Junji](/docs/junji) prepares the project plan and backlog. Yokai writes each phase’s implementation plan, runs it, and shows progress in a terminal UI. The driver owns the prompts for Plan, Build, Seal, and recovery. See [Build](/docs/yokai/build).
 
 koi is the setup CLI (`setup`, `init`, `doctor`). yokai is the runner. First green run: [Quickstart](/docs/start-here/quickstart). Layout and terms: [Start here](/docs/start-here).
+
+## Choose your next step
+
+Start with the [quickstart](/docs/start-here/quickstart) to verify one phase. Then use [Run](/docs/yokai/run) to continue the effort.
+
+Read [Sessions](/docs/yokai/sessions) to understand fresh context, token savings, and interrupted turns. Read [Swarms](/docs/yokai/swarms) to enable parallel workers.
 
 ## What it does
 

@@ -1,7 +1,7 @@
 ---
 title: Configuration
 navLabel: Configuration
-description: "On-disk layout: project home (.koi/) vs working folder (.koi/run/), config files, and runtime artifacts."
+description: "Look up driver settings, sandbox configuration, and files saved during a run."
 section: reference
 kind: reference
 order: 20
@@ -40,6 +40,8 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 Top-level `agent` / `model` / `effort` still deserialize on old files, then Halt if `tiers:` is absent (no legacy synthesize).
 
 ### Token savings
+
+Read [Sessions](/docs/yokai/sessions) for the lifecycle and interruption scenarios. Use the settings below to configure that behavior.
 
 Enable `token_savings: true`, select it in `koi init`, or pass `yokai --token-savings`
 for one launch. Each phase shares one session for planning, implementation and sealing,

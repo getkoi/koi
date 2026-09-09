@@ -1,6 +1,6 @@
 # Verb: `next` — run one phase end to end
 
-The core per-phase protocol. **One phase per execution — never start the next one.** A human types "do the
+The core per-phase protocol. **One phase per execution: never start the next one.** A human types "do the
 next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, and recovery:
 `references/autonomous-driver.md`.
 
@@ -14,18 +14,18 @@ matching steps below.
 
 1. **Load state.** Read `.koi/run/CONTEXT.md` (including **Skills**), `.koi/run/BACKLOG.md` (status + Carry-forward), and
    `.koi/run/METHOD.md`. If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it),
-   **read it** — binding for any human-facing output in this phase. Pick `first_runnable`.
-   **If it is `[gated]`, stop and ask the human — do not proceed** (unless this run pre-authorized gated
-   phases — e.g. bare `yokai` states so in the prompt; `yokai --guarded` restores the halt).
+   **read it**: binding for any human-facing output in this phase. Pick `first_runnable`.
+   **If it is `[gated]`, stop and ask the human: do not proceed** (unless this run pre-authorized gated
+   phases: e.g. bare `yokai` states so in the prompt; `yokai --guarded` restores the halt).
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice.
    Bar: faithful to current behavior **and** idiomatic, clean, lint-passing. (Distinct from the optional
-   `research` verb — that writes cited notes under `.koi/run/researches/` for plan/grill.)
+   `research` verb: that writes cited notes under `.koi/run/researches/` for plan/grill.)
 3. **Write the phase plan.** If status is `[building]` or `[sealing]`, or exactly one matching
    `.koi/run/phases/phase-NN-*.md` already exists (NN = this phase's numeric id; `iterate` writes these;
-   yokai skips Plan when they exist), **reuse it** — do not rewrite. Otherwise set the heading to
+   yokai skips Plan when they exist), **reuse it**: do not rewrite. Otherwise set the heading to
    `[planning]` (keep `[gated]`, `[plain]` / `[swarm]`, and `[low]` / `[medium]` / `[high]` / `[ultra]`
    if present) and create the file from `templates/phase-plan.template.md`.
-   Fill "Goal & scope" with an explicit **Explicitly out** list — that list stops scope creep.
+   Fill "Goal & scope" with an explicit **Explicitly out** list: that list stops scope creep.
    **Approach** is a numbered recipe, one bounded action per step. If the phase touches a human-facing
    surface and `DESIGN.md` exists, cite it under constraints / approach. If Skills Must lists **plan**,
    follow those `SKILL.md` files while writing the phase plan. Never write under repo-root
@@ -35,20 +35,20 @@ matching steps below.
    `.koi/run/CONTEXT.md › Standing overrides`), scoped strictly to this phase. When shipping
    human-facing UI, obey `.koi/run/DESIGN.md` with the same weight as Locked decisions. Follow
    **Skills** Must rows for `next` whose *when* matches this phase (read those `SKILL.md` files and the
-   files they say to load). Do not load Available. Resist adjacent improvements — record them as
+   files they say to load). Do not load Available. Resist adjacent improvements: record them as
    follow-ups in the phase plan.
-5. **Verify.** Run the full gate — every `.koi/sensors/*.sh` in filename order (runnable form of
+5. **Verify.** Run the full gate: every `.koi/sensors/*.sh` in filename order (runnable form of
    `.koi/run/CONTEXT.md › Verification bar`; keep the two in sync). Every command exits 0.
-   **Never weaken a gate to pass** — fix the root cause or halt. Build non-convergence stays
+   **Never weaken a gate to pass**: fix the root cause or halt. Build non-convergence stays
    `[building]` (leave `FEEDBACK.md` if a driver wrote one).
-6. **Compact the backlog.** Set `[sealing]`, then mark the phase `[done]` with a 1–2 line summary
+6. **Compact the backlog.** Set `[sealing]`, then mark the phase `[done]` with a 1-2 line summary
    (keep `[gated]`, `[plain]` / `[swarm]`, and the tier tag).
    Move any decision or discovered fact later phases depend on into **"Carry-forward decisions"**.
    Trim the finished phase; keep the next one detailed. Add an **Outcome** section to the phase plan.
    Update `Next action` (`/junji next` while `[todo]` or in-flight phases remain, else
    `/junji consolidate`). When pointing at consolidate, the Report also names
    `/junji iterate <request>` as the way to add more work. _If a driver is running unattended, make
-   carry-forward and Outcome fatter and self-contained — they are the only memory the next window inherits._
+   carry-forward and Outcome fatter and self-contained: they are the only memory the next window inherits._
 7. **Commit.** Conventional commit, honoring Standing overrides (e.g. "commit locally, never push").
    Open/update the phase PR if that's the project's flow. Before staging: put regenerable noise (deps,
    build outs, test/tool caches) in `.gitignore` and do not commit it as part of the phase deliverable.

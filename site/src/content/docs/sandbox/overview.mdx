@@ -1,13 +1,20 @@
 ---
 title: Sandboxing
 navLabel: Overview
-description: "Run yokai and the agent inside a repo-owned Linux VM — thin launcher, inner supervisor, backends."
+description: "Run your coding agent and verification scripts in a project-owned Linux VM."
 section: sandbox
 kind: hub
 order: 10
 ---
 
-When `enabled: true` is set in durable `.koi/sandbox.yml`, bare `yokai` on the host becomes a **thin launcher** ([ADR-0024](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md), [ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md)): it makes sure a **named Linux VM** exists from your declared OCI `image:`, copies Linux `yokai` / `koi` harness binaries into it, optionally runs `.koi/sandbox-setup.sh` once, then **execs the inner supervisor** with `YOKAI_SANDBOX_INNER=1` so the in-VM binary does not re-launch.
+Run Yokai in a Linux VM when your project needs a reproducible environment. Enable the sandbox in `.koi/sandbox.yml` and declare the image to use. Yokai creates or reuses the named VM, copies the Linux harness binaries, runs the optional setup hook once, and starts the supervisor inside it.
+
+<details>
+<summary>How the launcher starts the supervisor</summary>
+
+The host uses the declared OCI `image:` and copies Linux `yokai` and `koi` binaries into the VM. It runs `.koi/sandbox-setup.sh` once when present. The inner supervisor receives `YOKAI_SANDBOX_INNER=1` so it does not launch another sandbox. See [ADR-0024](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md) and [ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md).
+
+</details>
 
 The repository owns the OCI image (coding agent + gate tools baked in via `.koi/Dockerfile.sandbox`). koi does not ship a framework image catalog. Copy-ready `sandbox.yml` + `Dockerfile.sandbox` pairs live at [/recipes](/recipes#sandboxes).
 

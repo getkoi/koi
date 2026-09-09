@@ -4,16 +4,16 @@ Two modes, one verb. Re-plan without touching code.
 
 Chat like `references/chat.md`. Write the phase list in BACKLOG as **reference** per `references/docs.md`.
 
-**First run — decompose.** No phase list yet. Turn `.koi/run/PLAN.md` into the ordered phase list in
+**First run: decompose.** No phase list yet. Turn `.koi/run/PLAN.md` into the ordered phase list in
 `.koi/run/BACKLOG.md`:
 
 1. Read `.koi/run/PLAN.md` and `.koi/run/CONTEXT.md`.
-2. Break the work into phases — one phase = one coherent, **independently-verifiable** unit. Order so each
+2. Break the work into phases: one phase = one coherent, **independently-verifiable** unit. Order so each
    phase depends only on earlier ones; note `depends_on` where it isn't obvious.
 3. Flag any irreversible/terminal phase `[gated]`.
 4. **Select strategy.** Write exactly one of `[plain]` or `[swarm]` on every heading, after optional
    `[gated]` and before the **tier** tag. Default `[plain]`. Pick `[swarm]` only when **all** of these hold:
-   - The phase is still one verification bar — do not use swarm instead of splitting into phases.
+   - The phase is still one verification bar: do not use swarm instead of splitting into phases.
    - The work is the same kind of step across many independently mergeable items (N files, N handlers,
      a mechanical migration). Analogous to [Claude Code workflows](https://code.claude.com/docs/en/workflows)
      when a task is larger than one agent can hold, or the same step must run across many items.
@@ -26,13 +26,13 @@ Chat like `references/chat.md`. Write the phase list in BACKLOG as **reference**
 5. **Select tier.** Write exactly one of `[low]`, `[medium]`, `[high]`, or `[ultra]` after strategy and
    before status. Default **medium**. Do not tag ultra unless the phase is the hardest work in the plan
    and cannot be split. Do not tag low unless it is mechanical.
-   - **[low]** — mechanical or file-heavy, little design: scaffolds, boilerplate, rename/move, copy a
+   - **[low]**: mechanical or file-heavy, little design: scaffolds, boilerplate, rename/move, copy a
      known pattern, fill an obvious template. Short, local.
-   - **[medium]** — ordinary implementation: one feature or module, tests, a normal bugfix, scripts,
+   - **[medium]**: ordinary implementation: one feature or module, tests, a normal bugfix, scripts,
      typical tool use. When unsure, stay here.
-   - **[high]** — sustained hard engineering in one phase: large refactor, cross-module invariants, long
+   - **[high]**: sustained hard engineering in one phase: large refactor, cross-module invariants, long
      Build, vision-heavy or computer-use work. Step up from medium only when that bar is clearly met.
-   - **[ultra]** — rare. Hours of autonomous work that must finish as one phase: deep research carried
+   - **[ultra]**: rare. Hours of autonomous work that must finish as one phase: deep research carried
      to a finished artifact, or the single hardest design/implementation slice. Prefer splitting over
      tagging ultra.
    The tag names how demanding the phase is, not which Agent or Model to run. Interactive `next` keeps
@@ -63,7 +63,7 @@ Compacted `[done]` line `next` leaves behind:
 One-line summary. Gate green. → `.koi/run/phases/phase-00-entrypoint.md`.
 ```
 
-**Later runs — reshape.** A phase list exists, at least one phase is not `[done]`, and the list is the wrong
+**Later runs: reshape.** A phase list exists, at least one phase is not `[done]`, and the list is the wrong
 shape (too big, too small, mis-ordered, or a goal reframe changed things):
 
 - Split phases that bundle unrelated work; merge phases too small to verify alone; reorder so each phase

@@ -29,8 +29,7 @@ koi doctor [OPTIONS]
 
 Owns the durable **project home** `.koi/`. Run once per repo
 ([ADR-0032](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0032-koi-setup-owns-project-home.md)).
-It creates `.koi/sensors/` with a README pointer. Sensors are never executable here; authoring stays
-with the yokai skill / `/junji plan`. It writes `.koi/sandbox.yml` (enabled / backend / image),
+It creates `.koi/sensors/` with a README pointer, but no sensor scripts. Use the yokai skill or `/junji plan` to write them. It writes `.koi/sandbox.yml` (enabled / backend / image),
 scaffolds `.koi/Dockerfile.sandbox` write-if-absent when sandbox is enabled, and ensures the managed
 `.gitignore` block. The TTY wizard runs Sandbox → Backend → Image → Confirm.
 
@@ -54,10 +53,7 @@ optional `swarm:`) and a `CONTEXT.md` stub (if absent). Run once per effort. It 
 `/junji begin` for that. It still ensures the `.gitignore` block as a safety net, and prints a hint to
 run `koi setup` when the project home is not set up.
 
-The TTY wizard walks Agent (browse/fetch source) → Low / Medium / High / Ultra bands (ordered
-multi-select; Space toggles; switch Agent mid-step to mix providers) → Permission / Build / Recovery /
-Swarm → optional role **tier** lifts. Later bands start from the previous band until you edit them.
-Every band needs at least one candidate.
+Choose an agent, then select candidates for each capability band: Low, Medium, High, and Ultra. Press Space to toggle a candidate. You can switch agents within a band to mix providers. Each band starts with the previous band's choices and must contain at least one candidate. Then configure permissions, Build, recovery, swarms, and optional role tiers.
 
 | Flag | Description |
 |------|-------------|

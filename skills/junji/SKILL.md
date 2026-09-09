@@ -21,7 +21,7 @@ on one idea:
 
 Every decision, plan, learned fact, and the current position live in versioned markdown under
 `.koi/run/`. A window can be thrown away and rebuilt by re-reading that folder. An autonomous driver
-can spawn a fresh process per phase — see `references/autonomous-driver.md`.
+can spawn a fresh process per phase: see `references/autonomous-driver.md`.
 
 ## Project home and working folder
 
@@ -43,16 +43,16 @@ can spawn a fresh process per phase — see `references/autonomous-driver.md`.
     ledger.jsonl sessions.jsonl …   # driver audit (auto-created)
 ```
 
-`.koi/` is **git-committed** project home — one junji project per repo. Skill markdown and driver run
+`.koi/` is **git-committed** project home: one junji project per repo. Skill markdown and driver run
 prefs live under `.koi/run/`; sensors and sandbox config survive at `.koi/` root. `consolidate` writes the
 deliverable to the repo's native spec home and removes **only** `.koi/run/`.
 
 **Paths are always repo-root-relative.** Never create `phases/`, `PLAN.md`, `CONTEXT.md`, `BACKLOG.md`, or
 `METHOD.md` at the repo root or at `.koi/` root. Correct: `.koi/run/phases/phase-00-….md`.
 
-The optional `yokai` CLI keeps **driver-owned** files under `.koi/run/` — `config.yml`,
-`ledger.jsonl`, and when recovery fires `RECOVERY.md`, `saves/`, `FEEDBACK.md`. The skill never reads or writes
-those. `.koi/sensors/*.sh` are **skill-authored** — `plan` scaffolds them once when the folder has
+The optional `yokai` CLI keeps **driver-owned** files under `.koi/run/`: `config.yml`,
+`ledger.jsonl`, Build feedback in `FEEDBACK.md`, and recovery records in `RECOVERY.md` and `saves/`. The skill never reads or writes
+those. `.koi/sensors/*.sh` are **skill-authored**: `plan` scaffolds them once when the folder has
 no `*.sh`; if scripts exist, `plan` mirrors them into `.koi/run/CONTEXT.md › Verification bar`
 (no silent overwrite).
 
@@ -69,7 +69,7 @@ and `swarm.enabled` are both on. Interactive `next` keeps the tags and does not 
 
 Two senses of "compact":
 - **Context compaction** (`/compact`): keep ONE long human session alive. A fresh window per phase makes it unnecessary.
-- **Backlog compaction**: trim `.koi/run/BACKLOG.md` so finished phases collapse to one line — done by `next` every phase. **Always do this.**
+- **Backlog compaction**: trim `.koi/run/BACKLOG.md` so finished phases collapse to one line: done by `next` every phase. **Always do this.**
 
 ## Chat
 
@@ -81,7 +81,7 @@ METHOD follow its **Report** subsection.
 - Number multi-step work. Chat lists cap at 5; more → must-now vs later.
 - When something landed, one concrete win (what works, or the gate result).
 - Tangents last. Errors are cause + fix.
-- No preamble, recap, or closing pleasantries. Time estimates only when a human is waiting — never on phases.
+- No preamble, recap, or closing pleasantries. Time estimates only when a human is waiting: never on phases.
 - Grill: whole frontier, numbered, recommended answers. If a round would exceed ~5, ADR-worthy first.
   Full explain when asked; confirm destructive work; halt on a red gate. Do not collapse grill to one question.
 - Brief: first line `N of M landed. Next action:`; then Shipped / Use · Check / Watch in plain language.
@@ -143,11 +143,11 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
 - `.koi/run/PLAN.md`, `CONTEXT.md`, and `METHOD.md` are stable (PLAN/CONTEXT move only when a decision
   changes); churn lives in `BACKLOG.md` (compacted) and `phases/`. Never create those files at the repo root
   or `.koi/` root.
-- The verification gate is sacred — never weakened to pass.
+- The verification gate is sacred: never weakened to pass.
 - Encode candor as data (`[gated]` flags; `[plain]` / `[swarm]` strategy; `[low]` / `[medium]` /
   `[high]` / `[ultra]` tier; honest gate reporting). An unattended loop amplifies whatever you encode.
 - Honor standing overrides in `.koi/run/CONTEXT.md` verbatim (branch, push policy, scope boundaries).
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
 - Honor `CONTEXT.md › Skills` Must rows for the current role (*when* matching). Do not load Available
-  on `next` / coder / judge / seal. In-repo `SKILL.md` only — never user-global plugins.
+  on `next` / coder / judge / seal. In-repo `SKILL.md` only: never user-global plugins.
 - Chat like `references/chat.md`. Write working-folder files per `references/docs.md`.

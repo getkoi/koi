@@ -1,17 +1,17 @@
 # Verb: `iterate` — grill a post-execution delta onto the backlog
 
-After every phase is `[done]`, add more work without consolidating. **Markdown only — write no product code.**
+After every phase is `[done]`, add more work without consolidating. **Markdown only: write no product code.**
 One call may append N independently-verifiable phases; the grilling *is* the plan (the exploration writes
 the phase how-to contracts). Execution is `/junji next` or yokai.
 
 Chat like `references/chat.md`. Write phase plans as **how-to contracts** and BACKLOG as **reference**
 per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
 
-**Guard.** Stop unless all of these hold — name the miss and the verb to run instead:
+**Guard.** Stop unless all of these hold: name the miss and the verb to run instead:
 
 - `.koi/run/PLAN.md` exists (else `/junji plan`).
 - `.koi/run/BACKLOG.md` has **at least one** phase heading (else `/junji refine`).
-- **Every** phase is `[done]` — no `[todo]`, no in-flight tag (`[planning]` / `[building]` / `[sealing]`)
+- **Every** phase is `[done]`: no `[todo]`, no in-flight tag (`[planning]` / `[building]` / `[sealing]`)
   (else `/junji next` / yokai). Serial: illegal while any phase is not done.
 - The user named a request. Missing → ask what to iterate, one line, stop.
 
@@ -37,23 +37,23 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
    (keep `CONTEXT.md › Verification bar` in lockstep). Visual locks → `.koi/run/DESIGN.md`.
 5. **Select strategy.** For every phase you are about to write, pick exactly one of `[plain]` or `[swarm]`.
    Default `[plain]`. Pick `[swarm]` only when **all** of these hold (same rubric as `verbs/refine.md`
-   step 4 — apply it here; do not skip this step):
-   - The phase is still one verification bar — do not use swarm instead of splitting into phases.
+   step 4: apply it here; do not skip this step):
+   - The phase is still one verification bar: do not use swarm instead of splitting into phases.
    - The work is the same kind of step across many independently mergeable items (N files, N handlers,
      a mechanical migration).
    - Workers would not contend on the same files or on a shared API-shape decision.
    - A split would produce more than one work item. If it would collapse to one, `[plain]`.
-   Compacted `[done]` headings on the existing list are **not** a template — they may lack a strategy
+   Compacted `[done]` headings on the existing list are **not** a template: they may lack a strategy
    tag. A phase with no choice is not written.
 6. **Select tier.** For every phase, pick exactly one of `[low]`, `[medium]`, `[high]`, or `[ultra]`
    (same rubric as `verbs/refine.md` step 5). Default **medium**. Compacted `[done]` headings are not a
-   template — they may lack a tier tag. Write the tag; do not copy a missing one.
+   template: they may lack a tier tag. Write the tag; do not copy a missing one.
 7. **Write the backlog.** Continue `P{max+1}` (yokai only parses `P<digits>`). For each settled phase:
    - Append a BACKLOG heading that **includes strategy and tier**:
      `### [plain] [medium] [todo] PN - title` or `### [swarm] [low] [todo] PN - title`
      (`[gated]` first when gated: `### [gated] [plain] [high] [todo] PN - title`).
      Then one-line goal, source files, `depends_on` where it isn't obvious.
-   - Write `.koi/run/phases/phase-NN-<slug>.md` from `templates/phase-plan.template.md` — full how-to
+   - Write `.koi/run/phases/phase-NN-<slug>.md` from `templates/phase-plan.template.md`: full how-to
      contract (**Explicitly out**, numbered Approach). Pad NN to match siblings (usually two digits;
      yokai match is padding-robust). Never write under repo-root `phases/`. Do not mirror strategy or
      tier on the phase-plan `Status:` line.

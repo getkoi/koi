@@ -1,7 +1,7 @@
 ---
 title: Run yokai
 navLabel: Run
-description: Launch the driver, override config, sandboxes, permissions, and budgets.
+description: "Start or continue a run, choose limits, and check the result."
 section: yokai
 kind: how-to
 order: 30
@@ -33,6 +33,18 @@ yokai --host           # local supervisor even when sandbox.enabled
 ```
 
 Defaults: `--working-folder .koi/run`, `--repo .`.
+
+## Continue a run or choose a session mode
+
+Relaunch `yokai` from the same repo to continue interrupted work. Yokai reads the phase state and saved session records. See [Sessions](/docs/yokai/sessions) for what resumes after an interruption.
+
+To reuse context within each phase, enable `token_savings: true` in `config.yml`
+or launch with `yokai --token-savings`. Planning, implementation and Seal share a
+session; reviews share another. Review is required and swarms are disabled.
+See [token savings configuration](/docs/reference/configuration#token-savings) for
+recovery, replacement sessions, and delegation restrictions.
+
+For parallel workers, follow [Swarms](/docs/yokai/swarms).
 
 ### Agent, model, effort (pin)
 
@@ -156,12 +168,6 @@ Phase fields include: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_u
 parse as phase rows.
 
 Per-turn detail: `.koi/run/sessions.jsonl` (see [TUI](/docs/yokai/tui)).
-
-To reuse context within each phase, enable `token_savings: true` in `config.yml`
-or launch with `yokai --token-savings`. Planning, implementation and Seal share a
-session; reviews share another. Review is required and swarms are disabled.
-See [token savings configuration](/docs/reference/configuration#token-savings) for
-recovery, replacement sessions, and delegation restrictions.
 
 `/junji consolidate` removes `.koi/run/`. Copy the ledger first if you want it outside git.
 

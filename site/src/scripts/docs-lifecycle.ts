@@ -1,3 +1,5 @@
+import { revealDisclosureTarget } from "./docs-disclosures";
+
 let observer: IntersectionObserver | null = null;
 let initialized = false;
 let docsNavScrollTop = 0;
@@ -99,19 +101,36 @@ function initScrollspy() {
   headings.forEach((heading) => observer?.observe(heading));
 }
 
+function revealCurrentHash() {
+  const target = revealDisclosureTarget(location.hash);
+  if (target) requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
+}
+
 export function initDocsLifecycle() {
   if (initialized) return;
   initialized = true;
   document.addEventListener("koi:page-ready", () => {
     restoreDocsNavScroll();
     syncDocsNavigation();
+    revealCurrentHash();
     initScrollspy();
   });
   document.addEventListener("koi:before-swap", () => {
     rememberDocsNavScroll();
     observer?.disconnect();
   });
+  window.addEventListener("hashchange", revealCurrentHash);
+  document.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest<HTMLAnchorElement>("a[href]");
+    if (!link) return;
+    const url = new URL(link.href, location.href);
+    if (url.origin === location.origin && url.pathname === location.pathname) {
+      revealDisclosureTarget(url.hash);
+    }
+  });
   document.addEventListener("keydown", focusSearchShortcut);
+  revealCurrentHash();
   syncDocsNavigation();
   initScrollspy();
 }

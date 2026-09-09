@@ -1,9 +1,9 @@
 # koi mark — asset pipeline
 
-Product umbrella mark: two koi chasing head-to-tail in a near-circular silhouette —
+Product umbrella mark: two koi chasing head-to-tail in a near-circular silhouette,
 bone/white kohaku (fish A, top arc) and lacquer/sakura (fish B, bottom arc). Site-only
 pipeline. Twin of [`scripts/sentinel/`](../sentinel/) and [`scripts/kitsune/`](../kitsune/).
-No dependencies — just `node`.
+No dependencies: just `node`.
 
 ## Sources of truth
 
@@ -42,8 +42,8 @@ integer `shape-rendering="crispEdges"` rects.
 
 Generated `yoru-koi.svg` wraps each fish in semantic groups for CSS animation:
 
-- `class="koi koi--a"` — bone kohaku (upper arc)
-- `class="koi koi--b"` — lacquer koi (lower arc)
+- `class="koi koi--a"`: bone kohaku (upper arc)
+- `class="koi koi--b"`: lacquer koi (lower arc)
 
 ## Commands
 

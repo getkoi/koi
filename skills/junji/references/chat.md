@@ -24,12 +24,12 @@ Not a verb. No ADHD branding. Disk files follow `references/docs.md`, not this f
 
 Follow `verbs/grill.md`. First line is the ask, not a lecture on the design tree. Ask the whole
 frontier, numbered, each with a recommended answer. If a round would exceed ~5 questions, ask
-**ADR-worthy** ones first (hard to reverse, surprising, real trade-off — same three tests in
+**ADR-worthy** ones first (hard to reverse, surprising, real trade-off: same three tests in
 `verbs/grill.md`). Park the rest as later. Do **not** collapse grill to one question.
 
 ## Brief
 
-Follow `verbs/brief.md`. A **verb**, not this contract — this section is the chat shape only. Write
+Follow `verbs/brief.md`. A **verb**, not this contract: this section is the chat shape only. Write
 nothing. Reader is a product user/reviewer; first line is still operator chrome.
 
 ```
@@ -47,18 +47,18 @@ Watch:
 ```
 
 Use + Check together ≤5 lines. Watch ≤5 lines. Extra watch-outs are dropped, not parked as later.
-Plain language in the three blocks — do not say phase, gate, Outcome, Explicitly out, or sensor
+Plain language in the three blocks: do not say phase, gate, Outcome, Explicitly out, or sensor
 there. Never invent run commands or write a tutorial.
 
 ## Overrides
 
 Yield in these cases only:
 
-- The human asked to explain — write the full explanation. Still no preamble or closer.
-- Destructive work (gated phase, `consolidate`) — confirm, then act.
-- Gate is red — halt. Name the failing sensor and the cause. Do not iterate hoping it greens.
-- The harness requires a tool announcement or a specific prompt shape — the harness wins.
-- A rule would delete the answer (e.g. "what are my options") — ranked options with a recommendation
+- The human asked to explain: write the full explanation. Still no preamble or closer.
+- Destructive work (gated phase, `consolidate`): confirm, then act.
+- Gate is red: halt. Name the failing sensor and the cause. Do not iterate hoping it greens.
+- The harness requires a tool announcement or a specific prompt shape: the harness wins.
+- A rule would delete the answer (e.g. "what are my options"): ranked options with a recommendation
   first; the shape stays.
 
 Do not apply "one clarifying question" to grill.
@@ -132,7 +132,7 @@ Later (not this round): cache invalidation, admin UI.
 
 **Brief**
 
-Bad: "Here's a recap of phases 0–2. P0 scaffolded the folder. P1 ported the CLI. P2 added magic-link.
+Bad: "Here's a recap of phases 0-2. P0 scaffolded the folder. P1 ported the CLI. P2 added magic-link.
 You should probably run the sensors, and also there's no README for SMTP yet so I'll write one."
 
 Good:

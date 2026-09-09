@@ -5,9 +5,9 @@ Mermaid renderings of three views of junji: the method **as built**, a
 self-correction loop. (An interactive HTML version can be generated separately
 with the `richview` skill.)
 
-**Node colour legend** — pink = new · butter = reshaped · white = unchanged ·
+**Node colour legend**: pink = new · butter = reshaped · white = unchanged ·
 mint = terminal · blush = halt.
-**Edge legend (diagram 3)** — gray = control flow · solid amber = feedback
+**Edge legend (diagram 3)**: gray = control flow · solid amber = feedback
 (measured error → next lap) · dotted green = feedforward (injected ahead) ·
 dotted red = non-convergence.
 
@@ -20,7 +20,7 @@ dotted red = non-convergence.
 ## 1. Junji today
 
 A human runs `begin → (research*|design*) → plan → refine` (markdown only; research and design optional);
-`next` runs one phase at a time — looped by a human or a thin driver — until every phase is `[done]`. Then a
+A human or thin driver repeats `next`, one phase at a time, until every phase is `[done]`. Then a
 human **consolidates**, or **`iterate`s** (grill + N specs, no code) and `next` again. Optional `brief`
 reads `.koi/run/` and reports in chat; it writes nothing. Everything else reads and writes `.koi/`.
 
@@ -87,7 +87,7 @@ The finite project loop becomes one turn of a perpetual loop: a scheduled scan
 files findings into an inbox; promoted findings enter the unchanged planning
 core; phases fan out across parallel worktrees; each is verified by the gate
 **and** an independent checker; a human acks a comprehension digest; connectors
-ship it — and everything, completions and escalations alike, returns to the
+ship it: and everything, completions and escalations alike, returns to the
 inbox. The objective gate stays the sole arbiter.
 
 ```mermaid

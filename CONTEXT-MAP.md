@@ -9,21 +9,21 @@ ubiquitous language; this map ties them together.
 
 ## Contexts
 
-- [Method (junji)](./skills/junji/CONTEXT.md) — the project-agnostic skill: the ten verbs, the `.koi/`
+- [Method (junji)](./skills/junji/CONTEXT.md): the project-agnostic skill: the ten verbs, the `.koi/`
   project home and `.koi/run/` working folder, and phases as the agent runs them. Everything
   project-specific lives under `.koi/`, never in the skill.
-- [Driver (yokai)](./crates/yokai/CONTEXT.md) — the Rust supervisor that runs a junji project
+- [Driver (yokai)](./crates/yokai/CONTEXT.md): the Rust supervisor that runs a junji project
   unattended: it reads the working folder, runs phases through a coding agent (Plan → Build → Seal,
   then optional recovery), and verifies each against an objective gate. Turn prompts live in
   [`crates/yokai/prompts/`](./crates/yokai/prompts/).
-- **tori** (shared kernel; glossary role: **Connector**) — [`crates/tori/`](./crates/tori/), the
+- **tori** (shared kernel; glossary role: **Connector**): [`crates/tori/`](./crates/tori/), the
   agent-facing ACP port yokai uses. Its vocabulary (Connector, Turn, Session, ACP adapter, Agent,
   Model, Effort, Progress event) is defined in the **Driver** glossary and shared from there. It is
   not duplicated into a separate file.
-- **Site** (supporting) — [`site/`](./site/), the Astro marketing page for **koi** plus
+- **Site** (supporting): [`site/`](./site/), the Astro marketing page for **koi** plus
   the `/docs` reading room (MDX under `site/src/content/docs/`; glossaries index at
   `/docs/reference/glossaries`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
-  The pixel design system is **[dotto](./site/src/dotto/CONTEXT.md)** — hours, tokens, and open-box
+  The pixel design system is **[dotto](./site/src/dotto/CONTEXT.md)**: hours, tokens, and open-box
   components specified in [`DESIGN.md`](./DESIGN.md) and implemented under
   [`site/src/dotto/`](./site/src/dotto/).
 
@@ -65,12 +65,12 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 ADRs follow the domain-modeling layout: **system-wide** decisions at the repo root, **context-specific**
 decisions under the context they belong to:
 
-- [`docs/adr/`](./docs/adr/) — **system-wide** ADRs: the shared skill + driver on-disk convention
+- [`docs/adr/`](./docs/adr/): **system-wide** ADRs: the shared skill + driver on-disk convention
   (project home vs working folder under `.koi/`).
-- [`skills/junji/docs/adr/`](./skills/junji/docs/adr/) — **Method (junji)** ADRs (skill packaging /
+- [`skills/junji/docs/adr/`](./skills/junji/docs/adr/): **Method (junji)** ADRs (skill packaging /
   progressive disclosure).
-- [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/) — **Driver** context ADRs: the Build loop and
+- [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/): **Driver** context ADRs: the Build loop and
   recovery, the `koi` setup / fail-fast `yokai` split, repo-owned sandbox images, and related
   driver behavior.
-- [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/) — **dotto** (site design system): open-box
+- [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/): **dotto** (site design system): open-box
   slots, hours, extraction boundary.

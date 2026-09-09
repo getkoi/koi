@@ -30,7 +30,9 @@ Point `image` at an OCI image you built from `.koi/Dockerfile.sandbox`. It must 
 
 When `name` is omitted, non-alphanumeric characters in the directory name become `-`. Example: repo `my_proj` → `yokai-my-proj`.
 
-Apple Container’s CLI defaults to 1 GiB, which is too tight. Yokai defaults to **8g / 4 cpus** at create time. Limits are fixed at `container run`. Changing these keys does not resize an existing VM; [recreate](/docs/sandbox/launch#recreate-both-backends). The launcher warns on an undersized VM but does not auto-delete (in-VM auth would be lost). Valid `memory` examples: `8g`, `8192m`, `4gb`.
+Yokai creates Apple VMs with `8g` of memory and 4 CPUs by default. Apple Container's own default is 1 GiB. Editing these settings does not resize an existing VM; [recreate it](/docs/sandbox/launch#recreate-both-backends) to apply the changes. Yokai warns about undersized VMs but leaves them intact to preserve their login state.
+
+Valid `memory` examples: `8g`, `8192m`, `4gb`.
 
 ### Examples
 
@@ -68,7 +70,9 @@ Per-run escape: `yokai --host`. That flag is not stored in this file.
 
 ## Dockerfile.sandbox
 
-When `koi setup` enables sandbox, it write-if-absent scaffolds `.koi/Dockerfile.sandbox` for your chosen agent(s) (repeatable `--agent`, plus every `agent` on every `tiers:` candidate) and backend. Single-agent scaffolds remain the default; a multi-agent config produces a **union bake**. Setup does not auto-build the image, overwrite a hand-maintained file, or scaffold `sandbox-setup.sh`.
+When sandboxing is enabled, `koi setup` creates `.koi/Dockerfile.sandbox` if it is missing. The recipe matches the backend and includes agents named by repeated `--agent` flags and the candidates in `tiers:`. A configuration with several agents includes an install block for each.
+
+Setup preserves existing Dockerfiles. It does not build the image or create `sandbox-setup.sh`.
 
 Suggested local tag: `koi-<repo-basename>-sandbox` (must match `image:`).
 

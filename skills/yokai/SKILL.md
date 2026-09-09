@@ -27,19 +27,19 @@ the yokai launcher.
 - The **gate** is the aggregate: every `*.sh`, sorted by filename, fail-fast.
 - Missing/empty folder ⇒ yokai halts before any turn.
 - `koi setup` scaffolds the folder (+ README pointer) and the sandbox recipe
-  write-if-absent — it never writes a `*.sh`; **this skill authors the real sensors**.
+  write-if-absent: it never writes a `*.sh`; **this skill authors the real sensors**.
 
 Examples and sketches live in the site docs (cheatsheet / guide), not in this skill.
 
 ## When invoked (sensors)
 
 1. **Survey the repo** for the real bar: package manager, test/lint/typecheck/fmt,
-   coverage — whatever this stack actually uses. Do not invent a bespoke growing
+   coverage: whatever this stack actually uses. Do not invent a bespoke growing
    assertion script.
 2. **Propose atomic scripts** (filename = concern). Prefer order via `NN-` prefixes when
-   install must precede test (e.g. `10-deps.sh` before `40-test.sh`).
+   dependency checks must precede tests (e.g. `10-deps.sh` before `40-test.sh`). Sensors check dependencies; setup installs them.
 3. **Write** under `.koi/sensors/` only after the user agrees (or when they asked you to
-   wire it). Never overwrite existing `*.sh` without an explicit ask — edit in place or add
+   wire it). Never overwrite existing `*.sh` without an explicit ask: edit in place or add
    siblings.
 4. **Mirror** the scripts into `.koi/run/CONTEXT.md › Verification bar` when that file
    exists (keep lockstep).
@@ -50,7 +50,7 @@ Examples and sketches live in the site docs (cheatsheet / guide), not in this sk
 
 Language- and framework-agnostic. The repo owns the OCI image (ADR-0027/0028): bake the
 **coding agent CLI** and whatever tools the gate needs into the image. Optional
-`.koi/sandbox-setup.sh` is a once-per-sandbox escape hatch only — not the primary
+`.koi/sandbox-setup.sh` is a once-per-sandbox escape hatch only: not the primary
 install path.
 
 ### Match the launcher, not the base-image habit
@@ -75,7 +75,7 @@ Rules:
   install. Prefer leaving Apple images as root, or only switch user if you also make
   the harness install dir writable by that user (and keep `yokai` on PATH).
 - **Bake the toolchain the sensors need** (compiler, runtime, package manager, linters)
-  the same way you bake the agent — stack-specific `RUN` lines; the USER/install-dir
+  the same way you bake the agent: stack-specific `RUN` lines; the USER/install-dir
   rules above stay the same for Rust, Node, Go, Python, etc.
 - **After rebuilding or changing the image tag**, recreate the named sandbox
   (`container rm` / `sbx rm`, then re-run `yokai`). An existing VM keeps the old
@@ -94,8 +94,8 @@ Site walkthroughs: Apple sandbox / Docker sbx / USAGE → Sandboxes.
 
 ## Rules
 
-- Atomic sensors only — never one monolithic multi-concern script.
+- Atomic sensors only: never one monolithic multi-concern script.
   _Avoid_: `gate.sh`.
 - Do not invent junji verbs, edit `config.yml` unless the user asked for that
-  separately, or claim the phase is done — only the gate does.
+  separately, or claim the phase is done: only the gate does.
 - Point at site docs for copyable sketches (language-specific sensor examples live there).

@@ -86,8 +86,8 @@ earned technical trust, and the install.
 
 **Three words: esoteric · exacting · hand-crafted.**
 
-koi is a rigorous instrument dressed in a deliberately mythic, crafted skin — now on eye-comfortable
-pastel hours. The product name is **koi**; the sequential method it exports is **junji** (順次 —
+koi is a rigorous instrument dressed in a deliberately mythic, crafted skin: now on eye-comfortable
+pastel hours. The product name is **koi**; the sequential method it exports is **junji** (順次,
 *in sequence, one after another*); its driver CLI is *yokai*; its copy is
 aphoristic and terse (*"Windows are disposable. The folder is forever."*). The mythic cast splits
 by surface: the circling **koi** are the **koi** product mark on `/`; **The Sentinel** (armored
@@ -97,21 +97,18 @@ docs use a closed pixel book. The koi
 represent the product umbrella without turning koi into another character in the cast.
 Nothing is hyped; everything is stated plainly and precisely, then proven.
 
-**Signature aesthetic — the defining creative choice: a beautiful Japanese pixel-art game world.**
-The landing page is art-directed like a lovingly-made pixel-art Japanese game — atmospheric, composed,
-alive, clearly placed by hand rather than generated — on koi's four pastel hours (yoru / yoi / asa /
+**Signature aesthetic: a Japanese pixel-art game world.**
+The landing page is art-directed like a lovingly-made pixel-art Japanese game: atmospheric, composed,
+alive, clearly placed by hand rather than generated: on koi's four pastel hours (yoru / yoi / asa /
 hiru) mixed from sakura, lacquer, and iron seeds. This is not retro-8-bit kitsch or a
 gimmick; it is the *craft* register of pixel art, used as the vehicle for a serious developer tool.
 The medium is the argument: a surface this meticulously built implies a tool built with the same
 discipline. The specific pixel-art sub-lane, palette, and type are pinned in DESIGN.md; strategically,
 it must stay legible, purposeful, comfortable, and unmistakably crafted.
 
-**Voice & tone:** lowercase `koi` for the product; lowercase `junji` for the method; declarative,
-aphoristic one-liners; monospace used as genuine technical texture (legitimate here — this *is* a
-dev tool — never as costume); confident without hype; the occasional mythic/Japanese motif carried by
-type and imagery, never by cliché.
+**Voice & tone:** Use lowercase `koi` for the product and `junji` for the method. Write brief, declarative lines. Use monospace for technical content. Keep the voice confident without hype. Carry Japanese and mythic motifs through type and imagery rather than clichés.
 
-**Emotional goal:** quiet awe resolving into trust — *"this was built by someone who cares about
+**Emotional goal:** quiet awe resolving into trust: *"this was built by someone who cares about
 correctness as much as I do."* Intrigue first (the world pulls you in), conviction second (the
 mechanics prove themselves).
 
@@ -119,13 +116,13 @@ mechanics prove themselves).
 
 Explicitly NOT:
 
-- **Generic SaaS template** — gradient hero, three identical feature cards, big hero-metric numbers,
+- **Generic SaaS template**: gradient hero, three identical feature cards, big hero-metric numbers,
   tiny tracked eyebrow above every section.
-- **AI-generated slop** — the instantly-"which AI made this?" look; safe, average, templated.
-- **Enterprise-corporate** — stock photos of people, buzzwords, logo/"trusted by" walls, blue-and-gray
+- **AI-generated slop**: the instantly-"which AI made this?" look; safe, average, templated.
+- **Enterprise-corporate**: stock photos of people, buzzwords, logo/"trusted by" walls, blue-and-gray
   neutrality.
-- **Cutesy startup** — emoji-heavy, rounded blobs, mascots, playful-for-its-own-sake.
-- **Over-animated / flashy marketing** — motion for its own sake; scroll-jacking; every section on the
+- **Cutesy startup**: emoji-heavy, rounded blobs, mascots, playful-for-its-own-sake.
+- **Over-animated / flashy marketing**: motion for its own sake; scroll-jacking; every section on the
   same fade-in reflex.
 
 And within the pixel-art direction specifically: never lazy/kitsch 8-bit clip-art, never a pixel
@@ -133,18 +130,16 @@ filter slapped over stock UI, never illegible pixel type in body copy.
 
 ## Design Principles
 
-1. **Show the rigor, don't assert it.** koi's core claim is *"verify on disk — never trust the
+1. **Show the rigor, don't assert it.** koi's core claim is *"verify on disk: never trust the
    self-report."* The page must practice that: demonstrate the real mechanics (the `.koi/` folder
    filling, a gate going green, one commit per phase) instead of headlining the word "trustworthy."
    Proof over adjectives.
 2. **Craft is the proof.** For a skeptical engineer, a meticulously hand-built, distinctive surface is
    itself evidence the tool is meticulous. The beauty and hand-placed care of the pixel-art world
    argues the same discipline the junji method applies to a phase. The medium carries the message.
-3. **Esoteric atmosphere, single-read clarity.** The kanji / mythology / pixel-art texture creates
-   intrigue and memorability, but the one idea — *filesystem is durable memory, the window is a
-   disposable cache* — must land on first read. Mystery in the mood; clarity in the message.
+3. **Esoteric atmosphere, single-read clarity.** The kanji, mythology, and pixel art can create intrigue. The central idea must be clear on first read: the filesystem stores durable memory, while the context window is a disposable cache.
 4. **One idea per fold, deliberate pacing.** Mirror the tool: junji runs one phase to completion, then
-   stops. The page reveals one concept per screen in a long, composed scroll — never a feature dump.
+   stops. The page reveals one concept per screen in a long, composed scroll: never a feature dump.
 5. **Earn every element.** Nothing on the page that isn't doing work, echoing *"only `next` writes
    code; everything before it is cheap, redoable markdown."* No decorative filler, no slop, no element
    that can't justify its place.
@@ -153,7 +148,7 @@ filter slapped over stock UI, never illegible pixel type in body copy.
 
 **Target: WCAG 2.1 AA.**
 
-- Body text ≥ 4.5:1 contrast; large/bold text ≥ 3:1 — enforced even over textured/pixel backgrounds.
+- Body text must meet 4.5:1 contrast; large or bold text must meet 3:1. Enforce these thresholds over textured and pixel backgrounds too.
   Keep body copy in a legible typeface; reserve any pixel/display face for headings and accents, and
   only where it stays readable.
 - Full keyboard navigation with visible focus states; correct semantic structure and landmarks; alt

@@ -2,7 +2,7 @@
 
 How junji writes working-folder markdown. Types are **fixed by the method**, not chosen per
 project. Grilling settles content; this file settles shape. No outline-approval step. Junji does
-not generate tutorials. The `brief` verb is not a document type — it writes no file.
+not generate tutorials. The `brief` verb is not a document type: it writes no file.
 
 Always-on table lives in `SKILL.md › Documents`. Templates carry a one-line purpose; this file is
 the writing SSOT.
@@ -26,7 +26,7 @@ the writing SSOT.
    argue. How-to does not narrate history.
 2. **Simple and checkable.** Short paragraphs or bullets. A later reader should be able to obey or
    reject a sentence without inferring.
-3. **PLAN vs CONTEXT.** Rationale lives in PLAN. CONTEXT locked decisions are **fact-only** — the
+3. **PLAN vs CONTEXT.** Rationale lives in PLAN. CONTEXT locked decisions are **fact-only**: the
    decision, not why. CONTEXT wins for execution; PLAN wins for the why.
 4. **Notes are claims.** Research and design notes: what the source says, with a citation. No
    "so we should…".
@@ -124,7 +124,7 @@ When you do the next task, keep in mind the philosophy of disposable windows and
 faithful to the spirit of the plan.
 ```
 
-Good: the numbered 1–7 protocol already in the template — load, research, write the phase plan,
+Good: the numbered 1-7 protocol already in the template: load, research, write the phase plan,
 implement, verify, compact, commit. One action per step.
 
 **Phase plan (how-to contract)**

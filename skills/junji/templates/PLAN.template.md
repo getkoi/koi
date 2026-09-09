@@ -1,6 +1,6 @@
 # <project> — plan
 
-**Explanation — why this approach.** Written for a human. Binding execution facts live in `CONTEXT.md`
+**Explanation: why this approach.** Written for a human. Binding execution facts live in `CONTEXT.md`
 (CONTEXT wins for execution; this file wins for rationale). Not a how-to and not phase-by-phase.
 
 > The filesystem is the durable memory. The context window is a disposable cache.
@@ -8,18 +8,15 @@
 ## Problem / request
 
 <What are we being asked to do, and why does it matter? State the request in the user's terms, then the
-underlying problem it solves. One or two paragraphs — enough that a newcomer understands the point.>
+underlying problem it solves. One or two paragraphs: enough that a newcomer understands the point.>
 
 ## Chosen approach
 
-<The approach we settled on, in prose: how the work is shaped at a high level, the major moving parts and how
-they fit, how the new thing plugs in. Not phase-by-phase — that's `refine`'s job — just the strategy.>
+<Describe the major parts and how they fit into the existing system. Explain the strategy here. Leave the phase sequence to refine.>
 
 ## Reasoning & alternatives
 
-<Why this approach and not the obvious alternatives. The grilling outcome lives here: the assumptions that
-were challenged, the tradeoffs weighed, the paths rejected and why. This is the record that stops a later
-reader — or a future you — from relitigating settled ground.>
+<Explain why this approach won, which assumptions were challenged, which alternatives you rejected, and the trade-offs. Give future readers enough context to avoid reopening settled decisions.>
 
 ## Key decisions
 

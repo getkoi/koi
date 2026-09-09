@@ -1,6 +1,6 @@
 # Research — <slug>
 
-**Reference — cited findings.** Claims only; no "so we should…".
+**Reference: cited findings.** Claims only; no "so we should…".
 
 **Question:** <the factual question this note answers>
 

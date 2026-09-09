@@ -5,7 +5,7 @@ The pixel design system for the koi site: hours, tokens, and open-box components
 ## Language
 
 **dotto**:
-The pixel design system — tokens, hours, and components.
+The pixel design system: tokens, hours, and components.
 _Avoid_: koi (as a system name), UI kit, theme kit
 
 **hour**:

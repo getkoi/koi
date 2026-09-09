@@ -36,3 +36,36 @@
     animation: none;
   }
 }
+
+/* Optional detail stays in the document for search, links and machine feeds. */
+.docs-page [data-slot="prose"] details {
+  margin-block: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--steel);
+  border-radius: 2px;
+  background: var(--obsidian);
+}
+
+.docs-page [data-slot="prose"] summary {
+  color: var(--bone);
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.5;
+}
+
+.docs-page [data-slot="prose"] summary::marker {
+  color: var(--accent);
+}
+
+.docs-page [data-slot="prose"] summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+}
+
+.docs-page [data-slot="prose"] details[open] > summary {
+  margin-bottom: 1rem;
+}
+
+.docs-page [data-slot="prose"] details > :last-child {
+  margin-bottom: 0;
+}

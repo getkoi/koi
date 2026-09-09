@@ -2,7 +2,7 @@
 
 Status: see this phase's heading in `BACKLOG.md` (source of truth; do not mirror tags here).
 
-> **How-to contract** for one slice — not an essay, not a tutorial. Write it in step 3 of `next`
+> **How-to contract** for one slice: not an essay, not a tutorial. Write it in step 3 of `next`
 > (skip if the file already exists), or during `iterate` before `next`/yokai runs. Fill **Outcome** in
 > `next` step 6. When the driver runs Plan → Build → Seal, this plan is the **spec** the self-correction
 > loop converges against (Plan is skipped when this file is already on disk). **Explicitly out** is the
@@ -10,7 +10,7 @@ Status: see this phase's heading in `BACKLOG.md` (source of truth; do not mirror
 
 ## Outcome
 
-_(filled on completion — one paragraph: what shipped, the key findings, and the gate result. When this
+_(filled on completion: one paragraph: what shipped, the key findings, and the gate result. When this
 phase runs unattended, make this self-contained: the next window may read only this.)_
 
 ## Goal & scope
@@ -26,7 +26,7 @@ adjacent ideas here as follow-ups instead of doing them.>
 
 ## Approach
 
-Numbered recipe — one bounded action per step:
+Numbered recipe: one bounded action per step:
 
 1. <Read / mirror which files>
 2. <Change to make>

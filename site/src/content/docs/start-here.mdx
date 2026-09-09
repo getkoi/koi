@@ -7,7 +7,9 @@ kind: hub
 order: 10
 ---
 
-You have work that will not fit in one window. **koi** is a small set of tools that plug into the project and harness you already use. Together they run that work across disposable windows. Each piece also works alone. It is not a new harness.
+Use koi to carry a large engineering project across coding-agent sessions. It works with your existing repository and agent. Start by preparing the work with Junji, then let Yokai run and verify one phase.
+
+[Run your first phase](/docs/start-here/quickstart). You can return here for the architecture and terminology.
 
 The filesystem is durable memory. The context window is a disposable cache. A large effort becomes an ordered list of small phases. Each phase is verified on disk (a passing gate and a real commit), never from the agent's self-report.
 
@@ -51,7 +53,18 @@ Skip koi for one-off edits, spikes with no verification bar, or work with no aut
 
 The **project home** (`.koi/`) holds sensors and sandbox config. The **working folder** (`.koi/run/`) holds plans, the backlog, and driver run prefs. The junji skill owns the markdown convention. The driver owns `config.yml`, `ledger.jsonl`, and artifacts like `FEEDBACK.md`.
 
-This tree is the canonical layout. Other pages point here instead of repeating it.
+```mermaid
+flowchart LR
+  accTitle: Durable project home and removable run state
+  accDescr: The project home keeps sensors and sandbox configuration across efforts. Each effort has plans and progress in the run folder. Consolidate removes only the run folder.
+  home[".koi/ project home"] --> checks["Sensors and sandbox configuration"]
+  home --> run[".koi/run/ current effort"]
+  run --> state["Plans, backlog, driver records"]
+  run --> finish["consolidate removes run/ only"]
+  checks --> retained["Keep for the next effort"]
+```
+
+The project home survives the end of an effort. Start the next effort with the same sensors and sandbox configuration.
 
 ## Six terms
 

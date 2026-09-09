@@ -1,9 +1,6 @@
 # The Kitsune — asset pipeline
 
-yokai's mark: a three-quarter kitsune mask, drawn **once** and rendered in the TUI
-intro, the cockpit header glyph, and the `/yokai` site page. Twin of
-[`scripts/sentinel/`](../sentinel/) — same craft, separate figure. No dependencies —
-just `node`.
+Generate Yokai's TUI and site artwork from the same three-quarter kitsune mask. The scripts need Node and no additional dependencies. The [Sentinel pipeline](../sentinel/) generates Junji's samurai artwork.
 
 ## Sources of truth
 
@@ -19,12 +16,10 @@ Roles: `.` outline · `:` face shade · `=` face mid · `#` face bright ·
 
 ## Consumers
 
-- **TUI splash** — `kitsune.rs` `KitsuneMascot` `include_str!`s `kitsune.pixels`.
-- **TUI header** — `KitsuneMark` from `kitsune-mark.pixels` (one half-block row).
-- **Site** — `generate.mjs` writes `site/public/yoru-kitsune.svg` (+ PNG for og:image).
+- **TUI splash**: `kitsune.rs` `KitsuneMascot` `include_str!`s `kitsune.pixels`.
+- **TUI header**: `KitsuneMark` from `kitsune-mark.pixels` (one half-block row).
+- **Site**: `generate.mjs` writes `site/public/yoru-kitsune.svg` (+ PNG for og:image).
   The `/yokai` hero inlines the SVG.
-
-The Sentinel pipeline is unchanged — `/junji` keeps the samurai hero.
 
 ## Commands
 

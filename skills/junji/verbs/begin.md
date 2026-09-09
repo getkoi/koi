@@ -1,17 +1,15 @@
 # Verb: `begin` — scaffold the working folder + survey the repo
 
-Lay down the working folder so the planning verbs have somewhere to write, then **survey the repo** for
-*observable* facts. **`begin` makes no load-bearing decisions** — it does not read the source doc, choose
-the approach, set the verification bar, or lock any decision (that is `plan`). It gathers facts; it does
-not decide. **Idempotent**: safe whether `.koi/run/` is missing, holds an `koi init` stub, or was
-already begun.
+Create the working folder and record observable facts from the repository. Leave strategy, verification requirements, and locked decisions for `plan`. Do not read the source document during `begin`.
+
+You can run `begin` when `.koi/run/` is missing, contains a `koi init` stub, or already holds project state. Preserve existing backlogs and decisions as described below.
 
 Chat like `references/chat.md`. Write CONTEXT as **reference** per `references/docs.md`. Do not author
-METHOD.md or BACKLOG.md — copy them.
+METHOD.md or BACKLOG.md: copy them.
 
 1. **Ensure `.koi/run/`.** Create `.koi/` and `.koi/run/` if absent. A `koi init` stub (a
    `.koi/run/config.yml` plus a `.koi/run/CONTEXT.md` whose body just points back at the skill) is
-   expected — `begin` replaces the stub with the real skeleton and leaves `.koi/run/config.yml` alone
+   expected: `begin` replaces the stub with the real skeleton and leaves `.koi/run/config.yml` alone
    (driver-owned). Never touch existing `.koi/sensors/*.sh`.
 2. **Copy, do not read, do not rewrite.** From this skill's `templates/` (sibling of `verbs/`), copy
    into `.koi/run/` (never the repo root or `.koi/` root). Use a filesystem copy (`cp`). Do **not**
@@ -27,18 +25,18 @@ METHOD.md or BACKLOG.md — copy them.
      recopy it.
    - Create `.koi/run/phases/` if absent.
    (`.koi/run/PLAN.md` is written by `plan`, not here.)
-3. **Survey the repo and fill only the *observable* `.koi/run/CONTEXT.md` sections** — facts you can read
+3. **Survey the repo and fill only the *observable* `.koi/run/CONTEXT.md` sections**: facts you can read
    off the codebase without choosing a strategy. Edit CONTEXT in place. Leave every `<…>` that encodes a
    *decision* for `plan`. If this is a re-run of an already-begun CONTEXT, refresh observable sections
-   only — do not wipe locked decisions, the verification bar, standing overrides, or Design contract.
-   - **What this is** — one-line orientation (name, language, what the repo appears to do).
-   - **Language** — raw candidate terms from the code (core entities, types, recurring names), **marked as
-     guesses**. Don't canonicalize — that is grilling's job (`plan`/`grill`).
-   - **File map** — source dirs/files that exist and obvious boundaries; mark guesses.
-   - **Toolchain** — detected build / test / lint commands (raw material for `plan` — do *not* set the bar).
-   - **Deliverable spec model** — detect host convention: scan `specs/`, `docs/adr/`, `rfcs/`, note any
+   only: do not wipe locked decisions, the verification bar, standing overrides, or Design contract.
+   - **What this is**: one-line orientation (name, language, what the repo appears to do).
+   - **Language**: raw candidate terms from the code (core entities, types, recurring names), **marked as
+     guesses**. Don't canonicalize: that is grilling's job (`plan`/`grill`).
+   - **File map**: source dirs/files that exist and obvious boundaries; mark guesses.
+   - **Toolchain**: detected build / test / lint commands (raw material for `plan`: do *not* set the bar).
+   - **Deliverable spec model**: detect host convention: scan `specs/`, `docs/adr/`, `rfcs/`, note any
      authoring skill (`specification`, `rfc-writer`, `prd-writer`). Record what you **found**; `plan` pins it.
-   - **Skills (Skill scout).** Facts only — copy what the repo already says; do not invent Must rows.
+   - **Skills (Skill scout).** Facts only: copy what the repo already says; do not invent Must rows.
      1. **Catalog.** Walk `.claude/skills/`, `.cursor/skills/`, `.agents/skills/`, `skills/` for
         `SKILL.md`. Skip folders named `junji` or `yokai`. Record repo-root-relative path, YAML `name`,
         one line from `description`.

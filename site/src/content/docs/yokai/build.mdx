@@ -1,7 +1,7 @@
 ---
 title: Build loop
 navLabel: Build
-description: "Implement, sense, correct until authoritative sensors are green. Returns a verdict; never declares done."
+description: "Follow implementation, sensor checks, review, and corrections inside a phase."
 section: yokai
 kind: explanation
 order: 35
@@ -56,7 +56,7 @@ converged  iff  every AUTHORITATIVE sensor green
 | Judge blocking finding | never | yes (veto) |
 | Judge nit | never | no (informational) |
 
-The judge runs read-only. Yokai is the sole writer of `FEEDBACK.md`. Unparseable judge output is surfaced but does not veto.
+The judge runs read-only. Yokai alone writes `FEEDBACK.md`. Unparseable judge output is surfaced but does not veto.
 
 ## Guides and feedback
 
@@ -117,35 +117,9 @@ CLI: `yokai --max-iters 3`.
 
 ## Swarm (optional)
 
-Off when omitted. `swarm.enabled` is the run kill-switch: yokai fans out only when that is on **and**
-the live phase is tagged `[swarm]` (`refine` writes `[plain]` or `[swarm]` on every heading). A
-`[plain]` phase, or a legacy heading with no strategy tag, stays a single coder — no split turn.
+Use [swarms](/docs/yokai/swarms) to split work among parallel workers and merge their output. Both the run setting and a `[swarm]` phase tag must enable them. Plain phases use one coder.
 
-When both hold, **each** Build iteration may partition remaining work, run worker turns in parallel, then
-merge. Workers write under `.koi/run/swarm/` (excluded from dirty-tree).
-Yokai removes that kind's scratch after a successful merge or a one-item skip. Merge is the only
-product-tree writer. Quit or abort cancels in-flight workers but keeps `items.json`. The next
-continue **picks up** only at loop-entry resume: skip the split when that file still parses, skip workers that already have
-a successful session record, re-run the rest (each with `{scratch}/live-session.json`), then merge.
-A later in-process iteration always starts a new split. A new split still wipes leftover scratch. The same pair can fan out the judge after authoritative
-sensors are green, on that iteration. Implement later-splits around remaining work in `FEEDBACK.md`;
-judge later-splits still review the current diff by aspect. If the phase is
-`[swarm]` but swarm is off, the cockpit notes that once and runs plain.
-
-One work item skips the fan-out. `max_workers` (default 8) caps both the item list and concurrency. Over
-the cap, unreadable `items.json`, or any worker error is `not-converged` (no partial merge). Cost and
-token ceilings still Halt. There is no `--swarm` flag and no extra role slots: split walks the plan
-band; implement workers and merge walk coder; judge workers and judge merge walk judge. `koi init`
-asks on/off (allow fan-out on `[swarm]` phases) and the worker cap.
-
-```yaml
-swarm:
-  enabled: true
-  max_workers: 8    # item cap and concurrency
-```
-
-This costs more tokens in exchange for wall-clock. Nested swarm is forbidden. `/junji next` does not fan
-out.
+The swarm guide covers setup, worker limits, review, failures, and interrupted work. For fresh and reused conversations, read [Sessions](/docs/yokai/sessions).
 
 ## Vocabulary
 
@@ -168,7 +142,7 @@ out.
 1. **Thin**: yokai edits no product files itself; coder and judge are agent turns.
 2. **Gate alone says yes**: only authoritative sensors grant convergence.
 3. **Judge only subtracts**: veto or explain; never approve past a red gate.
-4. **State on disk**: every iteration is memoryless except tree + spec + `FEEDBACK.md`.
+4. **State on disk**: fresh turns normally read the tree, spec, and `FEEDBACK.md`. Token savings reuses conversations within a phase.
 
 ## Next
 

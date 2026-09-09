@@ -1,9 +1,9 @@
 # Design — <project or run title>
 
-**Reference — binding visual / experiential contract** for this run's human-facing surfaces. Tokens
+**Reference: binding visual / experiential contract** for this run's human-facing surfaces. Tokens
 and checkable rules, not an essay. `CONTEXT.md › Design contract` points here. A fresh window that
 ships UI must obey this file. If a project/root design doc exists, this file **inherits** it and
-records only this-run deltas — never a silent fork.
+records only this-run deltas: never a silent fork.
 
 **Aesthetic direction:** <one named direction — e.g. "hand-crafted pixel dusk", "clinical density",
 "quiet editorial">
@@ -36,7 +36,7 @@ records only this-run deltas — never a silent fork.
 ## Layout principles
 
 <Composition rules: hierarchy, margins, grid or anti-grid, density, what belongs in the first viewport,
-how sections stack. Universal — not framework-specific utility classes.>
+how sections stack. Universal: not framework-specific utility classes.>
 
 ## Component feel
 
@@ -46,7 +46,7 @@ density of chrome. Describe *feel*, not component library APIs.>
 ## Motion stance
 
 <What moves, what stays still, reduced-motion fallback. Prefer one orchestrated idea over scattered
-effects — or explicitly none.>
+effects: or explicitly none.>
 
 ## Do / Don't
 

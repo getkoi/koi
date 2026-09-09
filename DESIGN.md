@@ -121,8 +121,8 @@ typography:
 spacing: [4, 8, 12, 16, 24, 32, 48, 64]
 radius: [0, 2, 4, 8, 12]
 motion:
-  ambient: "6s–12s loops"
-  feedback: "120ms–180ms"
+  ambient: "6s-12s loops"
+  feedback: "120ms-180ms"
   theme: "≤200ms token swap"
 ---
 
@@ -137,11 +137,9 @@ motion:
 koi is rendered as a hand-crafted Japanese pixel-art world. Two koi circle as the product's
 continuous system; a masked iron guardian watches the method's gate; Kitsune drives.
 Every mark has a job in the system rather than serving as mascot decoration. This is the visual
-argument for the product's thesis — *never trust the self-report; verify on disk.*
+argument for the product's thesis: *never trust the self-report; verify on disk.*
 
-The same temple is seen in **four hours**. Neutrals and accents are remapped by an owned mix of
-three brand seeds — **sakura**, **lacquer**, and **iron** — plus semantic **jade** / **amber**.
-No upstream theme names; every published hex is koi's.
+Use the same visual world across **four hours**. Mix neutrals and accents from **sakura**, **lacquer**, and **iron**. Use **jade** and **amber** for semantic states. Every published hex belongs to koi; do not use upstream theme names.
 
 | Hour | Sense | Temperature |
 |------|--------|-------------|
@@ -150,7 +148,7 @@ No upstream theme names; every published hex is koi's.
 | **asa** (朝) | morning | slight sakura warmth |
 | **hiru** (昼) | day | cool iron stone; AA-deepened accents |
 
-Accent is the sakura emissive family (`--accent`, `--accent-core`, …). Soft pastel glow is welcome —
+Accent is the sakura emissive family (`--accent`, `--accent-core`, …). Soft pastel glow is welcome,
 atmosphere, eyes, CTAs, and ambient blooms may share that family. Blossom tokens (`--blossom`) carry
 petal atmosphere so interactive accent stays free. Depth comes from *light and soft glow*, not hard
 drop-shadows. Motion is ambient (eye-flicker, wind-blown cherry blossoms) with crisp interaction
@@ -169,9 +167,9 @@ kitsch, NES clip-art, or crypto-NFT gloss.
 
 **Key Characteristics:**
 - One hand-built cast, four hours: yoru / yoi / asa / hiru; sakura accent from an owned mix.
-- Soft emissive atmosphere — still no gray drop-shadow lift.
+- Soft emissive atmosphere: still no gray drop-shadow lift.
 - Pixel display type (Geist Pixel Square) + fully legible Geist sans body.
-- Mono labels lead with Geist Mono (TUI inherits the terminal face — prefer SF Mono / system mono).
+- Mono labels lead with Geist Mono (TUI inherits the terminal face: prefer SF Mono / system mono).
 - DotGothic16 remains only as the kanji / mythic-glyph fallback behind Geist Pixel Square.
 - Ambient life (eye-flicker, cherry blossoms), snappy interaction, zero scroll-jacking.
 - One idea per fold; nothing on the page that isn't doing work.
@@ -193,19 +191,19 @@ kitsch, NES clip-art, or crypto-NFT gloss.
 Hours differ by **lightness ladder** and a small **iron↔sakura temperature** shift. Roles are mixed,
 then clamped to sRGB; published hexes below are the binding artifact.
 
-1. **Hour params** — void lightness; temperature lean in degrees (`yoru` cooler / iron, `asa` warmer /
+1. **Hour params**: void lightness; temperature lean in degrees (`yoru` cooler / iron, `asa` warmer /
    sakura); `hiru` inverts surface/ink and deepens interactive colors until WCAG AA on void.
-2. **Neutrals** — iron-tinted OKLCH ramp: void → obsidian → charcoal → steel → ash → fog → bone.
+2. **Neutrals**: iron-tinted OKLCH ramp: void → obsidian → charcoal → steel → ash → fog → bone.
    Fog/bone pick up a slight lavender-blue lean from iron+sakura so ink feels mythic, not gray.
-3. **Accent / accent-core** — sakura seed × hour L/C + hue lean (`yoru` cooler, `asa` warmer). Core is
+3. **Accent / accent-core**: sakura seed × hour L/C + hue lean (`yoru` cooler, `asa` warmer). Core is
    a warmer pink sibling. On `hiru`, deepen until ≥4.5:1 (accent) on void.
-4. **Blood** — lacquer × hour L; softened on dark hours, AA crimson on `hiru`.
-5. **Jade / amber** — semantic seeds × hour L; `hiru` darkened for AA.
-6. **Blossom / blossom-soft** — sakura-warmer, higher chroma than accent — atmosphere / petals only.
-7. **Harness semantics** — plan (iron-cool blue), build (= amber), seal (= jade), tool (sky), file
+4. **Blood**: lacquer × hour L; softened on dark hours, AA crimson on `hiru`.
+5. **Jade / amber**: semantic seeds × hour L; `hiru` darkened for AA.
+6. **Blossom / blossom-soft**: sakura-warmer, higher chroma than accent: atmosphere / petals only.
+7. **Harness semantics**: plan (iron-cool blue), build (= amber), seal (= jade), tool (sky), file
    (teal), judge (cool lavender), fail (= blood), think (= ash).
 
-Do not invent ad-hoc hexes in product surfaces — extend the mix, then publish.
+Do not invent ad-hoc hexes in product surfaces: extend the mix, then publish.
 
 ## 3. Colors
 
@@ -224,7 +222,7 @@ Same token *names* remap under `[data-theme="yoru"|"yoi"|"asa"|"hiru"]`:
 | **Bone** (primary ink) | `#cbc5ec` | `#d5caf1` | `#d6c1e6` | `#3a3c4c` |
 
 **Ash** is never body copy. **Fog** must stay ≥4.5:1 on Void/Obsidian. **hiru** canvas stays cool
-iron stone — not cream/sand/parchment.
+iron stone: not cream/sand/parchment.
 
 ### Accent (sakura family — remaps every hour)
 
@@ -246,7 +244,7 @@ Theme role tokens: `--accent`, `--accent-core`, `--accent-soft`, `--accent-line`
 | asa | `#f55f62` |
 | hiru | `#ad1034` |
 
-Armor lacing and structural crimson — not emissive body text.
+Armor lacing and structural crimson: not emissive body text.
 
 ### Blossom (atmosphere)
 
@@ -255,7 +253,7 @@ Armor lacing and structural crimson — not emissive body text.
 | yoru / yoi / asa | `#ffbbf5` | `#ffd2f5` |
 | hiru | `#d88ec7` | `#dfabcd` |
 
-Petals and ambient sakura use blossom — not `--accent`.
+Petals and ambient sakura use blossom: not `--accent`.
 
 ### Semantic (mechanics only)
 
@@ -269,7 +267,7 @@ Petals and ambient sakura use blossom — not `--accent`.
 ### Named rules
 
 **The Soft Atmosphere Rule.** Sakura glow may bloom on eyes, CTAs, live chrome, and gentle ambient
-atmosphere — comfortable pastels, not a single scarce torch. Still: no gray soft drop-shadows to
+atmosphere: comfortable pastels, not a single scarce torch. Still: no gray soft drop-shadows to
 fake card lift.
 
 **The Status-Only Rule.** `jade` and `amber` are forbidden as decorative or brand colors. They appear
@@ -280,33 +278,33 @@ blood-lacquer and calm is neutral.
 background. Canvas stays cool iron stone; warmth is sakura accent, lacquer, and blossom.
 
 **The Comfort Contrast Rule.** Every hour keeps WCAG 2.1 AA for body text on canvas. Dark hours use
-soft iron voids — never harsh pure black. Mute text stays usable. **hiru** is AA-first: interactive
+soft iron voids: never harsh pure black. Mute text stays usable. **hiru** is AA-first: interactive
 and semantic colors deepen until they clear 4.5:1 on void.
 
 ## 4. Typography
 
 **Display Font:** Geist Pixel Square (Latin pixel display; self-hosted WOFF2 at
-`site/public/fonts/GeistPixel-Square.woff2` — Google Fonts currently serves only Pixel Regular via
+`site/public/fonts/GeistPixel-Square.woff2`: Google Fonts currently serves only Pixel Regular via
 the CSS API), with DotGothic16 as the fallback for Japanese kana / kanji (順次 and mythic glyphs).
 **Body / Headline Font:** Geist (Google Fonts; `ui-sans-serif, system-ui` fallback).
 **Label / Mono Font:** Geist Mono (Google Fonts; `ui-monospace, Menlo, Consolas, monospace` fallback).
-The TUI cannot load a font — document that operators should prefer SF Mono or the system monospace
+The TUI cannot load a font: document that operators should prefer SF Mono or the system monospace
 face in their terminal emulator.
 
 **Character:** A pixel display face carries the game-world identity up top; Geist carries the
 argument in the body; monospace marks the genuine technical texture. DotGothic16 is not a fourth
-voice — it is a kanji fallback only.
+voice: it is a kanji fallback only.
 
 ### Hierarchy
 
 - **Display** (Geist Pixel Square 400, `clamp(2.2rem, 6vw, 4.5rem)`, line-height 1.05): Hero
-  wordmarks and mythic accents. Pixel-native — keep letter-spacing at `normal` or positive; never
+  wordmarks and mythic accents. Pixel-native: keep letter-spacing at `normal` or positive; never
   tighten. Japanese display glyphs fall through to DotGothic16.
 - **Headline** (Geist Pixel Square 400, `clamp(1.75rem, 3.6vw, 2.6rem)`, 1.15, tracking 0): Section
   headings (`.sec-h`, docs `h2`, page titles).
-- **Title** (Geist Pixel Square 400, ~1.25–1.55rem, 1.3): Card titles, docs `h3`/`h4`, sub-section
+- **Title** (Geist Pixel Square 400, ~1.25-1.55rem, 1.3): Card titles, docs `h3`/`h4`, sub-section
   labels.
-- **Body** (Geist 400, 1.0625rem / 17px, 1.7, -0.01em): All prose. Cap measure at 65–75ch.
+- **Body** (Geist 400, 1.0625rem / 17px, 1.7, -0.01em): All prose. Cap measure at 65-75ch.
 - **Label** (Geist Mono 500, 0.8125rem, 1.5, +0.02em): Kickers, commands, file names, verb names.
 
 ### Named rules
@@ -314,7 +312,7 @@ voice — it is a kanji fallback only.
 **The Legible-Body Rule.** Pixel type is display-only. Body copy is *always* Geist at ≥16px.
 
 **The Kanji-as-Signature Rule.** Product wordmark is `koi`. 順次 and mythic glyphs are sparingly
-rendered via the display stack — Geist Pixel Square for Latin, DotGothic16 for Japanese.
+rendered via the display stack: Geist Pixel Square for Latin, DotGothic16 for Japanese.
 
 ## 5. Elevation
 
@@ -326,7 +324,7 @@ lift.
 
 - **Accent Bloom** (`--glow-accent`): Around the guardian's eyes, CTAs on hover, live elements, and
   gentle ambient atmosphere. Derives from the current hour's `--accent`.
-- **Tonal Lift** (no shadow — a one-step-lighter background): Raised surfaces separate by value and a
+- **Tonal Lift** (no shadow: a one-step-lighter background): Raised surfaces separate by value and a
   1px `steel` border.
 
 ### Named rules
@@ -338,7 +336,7 @@ Surfaces separate by tone and a 1px `steel` border. Glow is light (accent), not 
 
 **Base unit: 4px.** Scale: `4 / 8 / 12 / 16 / 24 / 32 / 48 / 64`.
 
-**Radius:** `0 | 2 | 4 | 8 | 12`. Interactive chrome (buttons, chips, fields, badges, panels) uses a **4px** single-step clip (`--notch`; 2px on `sm`) and a 2px `--btn-line` — one L-cut per corner, not a staircase cartridge. 8 / 12 stay available for the stage shell. Do not use radius on pixel sprites.
+**Radius:** `0 | 2 | 4 | 8 | 12`. Interactive chrome (buttons, chips, fields, badges, panels) uses a **4px** single-step clip (`--notch`; 2px on `sm`) and a 2px `--btn-line`: one L-cut per corner, not a staircase cartridge. 8 / 12 stay available for the stage shell. Do not use radius on pixel sprites.
 Sprites stay on an integer pixel grid and scale by integer factors with `image-rendering: pixelate`.
 
 ## 7. Motion
@@ -366,7 +364,7 @@ hours remount correctly; baked PNGs may lag one regen pass.
 
 ## 9. Components
 
-Implementation lives in [`site/src/dotto/`](site/src/dotto/). Open-box: parts stamp `data-slot`, `data-variant`, `data-size`, `data-surface`, `data-status`. CSS targets those attributes with Tailwind tokens. React wrappers add Base UI behavior (`data-open`, `data-pressed`, `data-highlighted`). Astro stamps the same slots with no island. Hours remap via `html[data-theme]`.
+Build components in [`site/src/dotto/`](site/src/dotto/). Each part exposes `data-slot`, `data-variant`, `data-size`, `data-surface`, and `data-status`. CSS styles those attributes with Tailwind tokens. React wrappers add Base UI behavior (`data-open`, `data-pressed`, `data-highlighted`). Astro uses the same slots without an island. `html[data-theme]` selects the hour.
 
 ### Axes
 
@@ -377,11 +375,11 @@ Implementation lives in [`site/src/dotto/`](site/src/dotto/). Open-box: parts st
 | **surface** | `frame` (docs default: single-step pixel corner, 2px `--btn-line`, hard offset) \| `notch` (marketing CTA: same corner + dither + offset) | Button |
 | **size** | `sm` \| `md` \| `lg` | controls; `md`/`lg` min hit 44px |
 
-Jade and amber are status-only — never a `tone="green"` on Button. Destructive is blood, for halt/delete only. Links that look like buttons are styled `<a data-slot="button">`, not Base UI Button (that component enforces button semantics).
+Jade and amber are status-only: never a `tone="green"` on Button. Destructive is blood, for halt/delete only. Links that look like buttons are styled `<a data-slot="button">`, not Base UI Button (that component enforces button semantics).
 
 Slot names are unprefixed (`button`, `combobox-popup`, …) so a later package extraction stays stable. Anatomy: [`site/src/dotto/ANATOMY.md`](site/src/dotto/ANATOMY.md).
 
-Mermaid uses `theme: "base"` and a per-hour `themeVariables` map from the same tokens (node fill charcoal, labels bone, edges steel/fog). No `handDrawn` look — it fails body-text contrast. Diagrams re-render on `koi:theme-change`. Do not bake `classDef` hexes into docs MDX.
+Mermaid uses `theme: "base"` and a per-hour `themeVariables` map from the same tokens (node fill charcoal, labels bone, edges steel/fog). No `handDrawn` look: it fails body-text contrast. Diagrams re-render on `koi:theme-change`. Do not bake `classDef` hexes into docs MDX.
 
 Product chrome that is not a primitive: pixel-scene heroes with inlined role SVG marks, four-hour cycle in the icon rail, ambient blossom + flicker. TUI chrome follows the same hours, mouse-first.
 
@@ -423,7 +421,7 @@ Gauge degrade: jade → amber → blood as context fills.
 
 ### Don't
 
-- **Don't** build a generic SaaS landing page — no gradient hero, no three identical feature cards, no
+- **Don't** build a generic SaaS landing page: no gradient hero, no three identical feature cards, no
   big hero-metric numbers, no tiny tracked uppercase eyebrow above every section.
 - **Don't** ship AI-generated slop, enterprise-corporate stock photos, or "trusted by" logo rows.
 - **Don't** use cream/sand/beige as the light body background, or harsh pure-black voids.
@@ -432,7 +430,7 @@ Gauge degrade: jade → amber → blood as context fills.
 - **Don't** set body text in a pixel/bitmap face, tighten letter-spacing on pixel glyphs, or upscale
   pixel art by non-integer factors.
 - **Don't** add soft gray drop-shadows, glassmorphism, or gradient text as decoration.
-- **Don't** name hours dark/light — say yoru / yoi / asa / hiru.
+- **Don't** name hours dark/light: say yoru / yoi / asa / hiru.
 - **Don't** paste third-party theme hexes into product surfaces.
 
 ## 12. Export appendix (tooling)

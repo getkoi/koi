@@ -2,20 +2,20 @@
 
 Synthesize a binding **visual / experiential contract** for any human-facing surface this run will ship
 (web, mobile, desktop, TUI, docs UI) into `.koi/run/DESIGN.md`. Context for `plan`, `grill`, `iterate`, and
-`next` — not a phase plan, not module API design, and not code generation.
+`next`: not a phase plan, not module API design, and not code generation.
 
 **On demand.** Optional; run zero, one, or many times. Does **not** advance `.koi/run/BACKLOG.md › Next
-action`. Prefer sub-agents when available; **inline is allowed and equivalent** — same bar, same files.
+action`. Prefer sub-agents when available; **inline is allowed and equivalent**: same bar, same files.
 
 Universal: no product-specific MCP, no framework codegen recipes in *this* verb. Atmosphere, tokens, and
 principles in `.koi/run/DESIGN.md`. If `CONTEXT.md › Skills` names an in-repo design `SKILL.md`, **read
-and follow it** inside the protocol below — that is not a vendor recipe in this file.
+and follow it** inside the protocol below: that is not a vendor recipe in this file.
 
 Chat like `references/chat.md`. Write design notes and `DESIGN.md` as **reference** per `references/docs.md`.
 
 ## Prerequisites
 
-- Requires `.koi/run/BACKLOG.md` (a real `begin`). If missing, say so and stop — point at `/junji begin`.
+- Requires `.koi/run/BACKLOG.md` (a real `begin`). If missing, say so and stop: point at `/junji begin`.
   Do **not** scaffold the working folder from this verb.
 - Does **not** require `PLAN.md`.
 
@@ -32,7 +32,7 @@ If the user passes **no** references and there is **no** project design doc → 
 reference **or** confirm a greenfield direction before spinning research sub-agents.
 
 When `plan` or `iterate` invokes this method because the work is human-facing and `.koi/run/DESIGN.md` is
-missing, treat the source doc + any named references as the inputs — no separate confirm if references are
+missing, treat the source doc + any named references as the inputs: no separate confirm if references are
 already clear.
 
 ## Protocol
@@ -56,23 +56,23 @@ already clear.
 
 3. **Ensure `.koi/run/designs/`.** Create the folder on first use. Do not create it in `begin`.
 
-4. **Research — capture references.** For each reference (and for the project design doc if present), write
+4. **Research: capture references.** For each reference (and for the project design doc if present), write
    one note from `templates/design-note.template.md` → `.koi/run/designs/NN-<slug>.md` (`NN` = next
    zero-padded sequence; `<slug>` from the source). Prefer a **sub-agent per reference** (or one for the
    project doc) when the host can spawn them; parallel when researching several at once, else serialize.
-   Capture observable patterns only — atmosphere, color, type, layout, component feel, motion stance —
+   Capture observable patterns only: atmosphere, color, type, layout, component feel, motion stance,
    with citations. Do not invent load-bearing product decisions here. Apply the loaded skill's research /
    extract / document guidance **inside** this step.
 
-5. **Analyse — diverge, then recommend.** From the notes (and project design parent), propose **2–3
+5. **Analyse: diverge, then recommend.** From the notes (and project design parent), propose **2-3
    divergent directions** for *this run*, then a **recommended** direction with rationale (fit to brief,
    parent system, and references). If any visual / experiential decision cannot be settled from the notes,
-   parent, and the skill's defaults — or which of several design skills to follow — run a **design grill**:
+   parent, and the skill's defaults: or which of several design skills to follow: run a **design grill**:
    follow **`verbs/grill.md`** frontier rounds scoped to those unsettled decisions before consolidating.
    Standalone `/junji grill` still requires `PLAN.md`; this in-verb grill does not. A missing skill is
    not a question.
 
-6. **Consolidate — write the binding contract.**
+6. **Consolidate: write the binding contract.**
    - Write or update `.koi/run/DESIGN.md` from `templates/DESIGN.template.md`: Atmosphere · Color (with
      hex) · Typography · Layout principles · Component feel · Motion stance · Do/Don't · Sources.
    - Name one aesthetic direction; put anti-generic / anti-template rules under Do/Don't.
@@ -89,11 +89,11 @@ already clear.
 
 - Finding *observable patterns* is research; *visual decisions* settle in analyse/grill; the *binding
   contract* is `DESIGN.md`.
-- A missing `designs/` or `DESIGN.md` is normal until first use — `plan`/`grill`/`iterate`/`next` skip
+- A missing `designs/` or `DESIGN.md` is normal until first use: `plan`/`grill`/`iterate`/`next` skip
   without error unless `plan` or `iterate` has determined the work is human-facing and design is required
   (then activate this verb).
 - Visual decisions crystallize into `.koi/run/DESIGN.md` (+ CONTEXT Design contract). Put them in
   `PLAN.md › Key decisions` / Locked decisions **only** when they are also product/strategy locks.
-- Grilling's **"design tree"** means decision topology — not this verb and not `DESIGN.md`.
+- Grilling's **"design tree"** means decision topology: not this verb and not `DESIGN.md`.
 - Honor `CONTEXT.md › Skills` for `design` as above. Do not treat Available non-design skills as Must.
 - `consolidate` removes these artifacts with the rest of `.koi/run/`.

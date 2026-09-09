@@ -21,7 +21,7 @@ export const GET: APIRoute = async () => {
     description: entry.data.description,
     section: sectionLabel(entry.data.section),
     href: docHref(entry.id),
-    text: searchableText(entry.body ?? "").slice(0, 6000),
+    text: searchableText(entry.body ?? ""),
   }));
 
   return new Response(JSON.stringify(docs), {

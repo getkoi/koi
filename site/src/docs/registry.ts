@@ -32,11 +32,11 @@ export const DOC_SECTIONS: ReadonlyArray<{
   label: string;
   description: string;
 }> = [
-  { id: "start", label: "Start Here", description: "What koi is, then a first green run." },
+  { id: "start", label: "Start here", description: "What koi is, then a first green run." },
   { id: "junji", label: "Learn junji", description: "Plan and execute durable, phased work." },
   { id: "yokai", label: "Drive with yokai", description: "Run, observe, and recover the driver." },
-  { id: "sensors", label: "Sensor Catalog", description: "The verification bar — copy recipes, then wire them." },
-  { id: "sandbox", label: "Sandboxing", description: "Run the agent and gate inside a repo-owned VM." },
+  { id: "sensors", label: "Verify with sensors", description: "Choose checks, copy recipes, and verify your work." },
+  { id: "sandbox", label: "Run in a sandbox", description: "Run the agent and gate inside a repo-owned VM." },
   { id: "reference", label: "Reference", description: "Look up commands, configuration, language, and decisions." },
 ];
 

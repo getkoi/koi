@@ -115,7 +115,7 @@ Use before `plan`/`grill` when facts must be pinned to sources. Distinct from **
 
 **Verification:** Verification bar in CONTEXT matches `.koi/sensors/*.sh`. `Next action: /junji refine`.
 
-**Failure:** Judgment-call "bar" with no exit-code commands. Rewrite it as automatable sensors — the project's real stack gates (fmt/lint/typecheck/tests), not a bespoke growing assertion script.
+**Failure:** Judgment-call "bar" with no exit-code commands. Rewrite it as automatable sensors: the project's real stack gates (fmt/lint/typecheck/tests), not a bespoke growing assertion script.
 
 ---
 
@@ -166,7 +166,7 @@ Useful after some phases have landed. If nothing is `[done]`, it stops. Distinct
 
 **Verification:** Ordered list; every heading has strategy and tier; `Next action: /junji next`. Chat: `Strategy selected.` plus each phase with both tags.
 
-Once every phase is `[done]`, `refine` does not add work — use `iterate`.
+Once every phase is `[done]`, `refine` does not add work: use `iterate`.
 
 ---
 
@@ -174,7 +174,14 @@ Once every phase is `[done]`, `refine` does not add work — use `iterate`.
 
 **Prerequisites:** Phase list in `BACKLOG.md`; gate scripts present.
 
-Backlog headings: `### [plain] [medium] [todo] P0 - Title`, then `[planning]` / `[building]` / `[sealing]` / `[done]`. Optional `[gated]` prefix. `[swarm]` instead of `[plain]` when yokai should fan out. `[low]` / `[high]` / `[ultra]` instead of `[medium]` when the refine rubric says so. Interactive `next` keeps those tags and does not switch Agent/Model.
+A backlog heading looks like `### [plain] [medium] [todo] P0 - Title`.
+
+- `[plain]` selects one coder. `[swarm]` allows Yokai to fan out when swarms are enabled.
+- `[medium]` is the capability tier. The refine rubric can choose `[low]`, `[high]`, or `[ultra]` instead.
+- `[todo]` is the status. Work moves through `[planning]`, `[building]`, `[sealing]`, and `[done]`.
+- An optional `[gated]` prefix marks a phase that needs human pre-authorization.
+
+Interactive `next` preserves these tags and does not switch the agent or model.
 
 **Steps (same every run):**
 
@@ -209,7 +216,7 @@ Invoke: `/junji next` or "do the next task". The **yokai driver** splits this in
 **Steps:**
 
 1. `/junji iterate` with the request. Missing request → the skill asks in one line and stops.
-2. Reason, then **grill** until the frontier is empty — including how many phases, boundaries, `depends_on`, `[gated]`, `[plain]` / `[swarm]`, and `[low]` / `[medium]` / `[high]` / `[ultra]`.
+2. Reason, then **grill** until the frontier is empty: including how many phases, boundaries, `depends_on`, `[gated]`, `[plain]` / `[swarm]`, and `[low]` / `[medium]` / `[high]` / `[ultra]`.
 3. **Select strategy and tier** for each new phase (defaults `[plain]` `[medium]`; same rubrics as refine). Write BACKLOG headings continuing `P{n+1}` **with both tags** (`### [plain] [medium] [todo] PN - …`) **and** a full `phases/phase-NN-<slug>.md` for each. No product code.
 4. Commit those working-folder artifacts (honor standing overrides). `Next action: /junji next`. Chat: `Strategy selected.` plus each new phase with both tags.
 
@@ -270,7 +277,7 @@ flowchart TD
   enabled -->|No| halt[Halt]
 ```
 
-The driver carries no engineering smarts. The gate does QA. Wire a strong, stable verification bar in `plan`. That is the decision with the most leverage.
+Yokai checks the results against your sensors and git history. Define a verification bar that tests the behavior you need before starting an unattended run.
 
 ---
 

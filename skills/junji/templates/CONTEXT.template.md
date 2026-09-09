@@ -1,8 +1,8 @@
 # <project> — context
 
-**Reference — binding facts a fresh window obeys.** Skeleton laid by `begin` (including **Skills**);
+**Reference: binding facts a fresh window obeys.** Skeleton laid by `begin` (including **Skills**);
 filled further by `plan`. Edited later only when a locked decision genuinely changes (record the
-change under Standing overrides). No rationale here — that lives in `PLAN.md`.
+change under Standing overrides). No rationale here: that lives in `PLAN.md`.
 
 ## What this is
 
@@ -12,11 +12,7 @@ success criteria) lives in `PLAN.md`; this is just the at-a-glance.>
 
 ## Language
 
-The project's **ubiquitous language** — the few terms whose precise meaning the work hinges on, inferred from
-this repo and sharpened during grilling. A glossary, **not** a spec: devoid of implementation detail. `begin`
-pre-lists the raw candidate names it reads off the code (marked as guesses); `plan`/`grill` canonicalize each
-— pick the term, define it, list the aliases to avoid so the vocabulary never drifts. Keep this distinct from
-**Locked decisions** below: this section names *terms*, that one records *choices*.
+Define the project terms that later phases must use consistently. Keep this glossary free of implementation details. `begin` records candidate names from the repository as guesses. `plan` or `grill` chooses the canonical terms, defines them, and lists aliases to avoid. Record choices under **Locked decisions**.
 
 **<Canonical term>**:
 <One or two lines in the project's real domain terms — and, where it matters, how it differs from a
@@ -29,7 +25,7 @@ _Avoid_: <aliases>
 
 ## Locked decisions
 
-The settled choices from grilling, **fact-only** — the decision, not why. Rationale lives in
+The settled choices from grilling, **fact-only**: the decision, not why. Rationale lives in
 `PLAN.md › Key decisions`. Later phases must not relitigate these.
 
 - **<Area, e.g. Architecture>:** <the decision, stated as a fact>.
@@ -54,7 +50,7 @@ In-repo `SKILL.md` files this run must follow. Filled by `begin` **Skill scout**
 
 - `<path>` (`<name>`) — <when as the docs state, or "always">. Roles: `<design | next | plan | coder | judge | seal>`. <optional: _Guess_: inferred mapping>
 
-**Available** (catalog, not named in those docs — `next` / coder / judge / seal do **not** load these):
+**Available** (catalog, not named in those docs: `next` / coder / judge / seal do **not** load these):
 
 - `<path>` (`<name>`) — <one line from SKILL.md description>
 - `none`
@@ -72,7 +68,7 @@ In-repo `SKILL.md` files this run must follow. Filled by `begin` **Skill scout**
 
 "Done" is commands that exit 0, never a judgment call. Run all of these in step 5 of every phase. `plan`
 also materializes this bar as atomic `.koi/sensors/*.sh` scripts (the runnable form the driver and `next`
-execute) — keep prose and scripts in lockstep. One concern per script.
+execute): keep prose and scripts in lockstep. One concern per script.
 
 - **Language gates:** `<formatter --check>`, `<linter -D warnings>`, `<unit tests>`.
 - **Repo gates:** `<lint>`, `<test>`, `<typecheck>` — all exit 0.
@@ -90,13 +86,11 @@ punching holes in.
 
 ## Deliverable spec model
 
-How `consolidate` renders the final document at project end — decided by `plan` by detecting the host
-repo's native convention, and recorded here **as data** (not just a pointer), so a fresh, even headless,
-window reproduces the same shape every time.
+Record the final document's format, section outline, location, and filename. `plan` derives these from the repository's conventions. `consolidate` follows the recorded values, so a fresh session can produce the same structure.
 
 - **Format:** <model name + source, e.g. "SDD — the repo's `specification` skill" | "ADR" | "RFC" |
   "matches exemplar `<path>`" | "narrative default (no house style found)">.
-- **Section outline (authoritative — `consolidate` follows THIS verbatim, even if the referenced
+- **Section outline (authoritative: `consolidate` follows THIS verbatim, even if the referenced
   skill/exemplar isn't loaded):**
   1. `<Section>` — <what belongs here>.
   2. `<Section>` — <what belongs here>.

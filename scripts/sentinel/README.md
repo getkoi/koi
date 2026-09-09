@@ -2,7 +2,7 @@
 
 The samurai guardian is drawn **once** and rendered everywhere: the TUI intro card,
 the site hero, and the social card all come from the same two sources. These scripts
-keep them in lockstep. No dependencies — just `node`.
+keep them in lockstep. No dependencies: just `node`.
 
 ## Sources of truth
 
@@ -17,12 +17,12 @@ Roles: `.` outline · `:` dark armour · `=` mid armour · `#` bright steel ·
 
 ## Consumers
 
-- **TUI** — `mascot.rs` `include_str!`s `sentinel.pixels` and uses the palette consts
+- **TUI**: `mascot.rs` `include_str!`s `sentinel.pixels` and uses the palette consts
   directly (default yoru).
-- **Site** — `generate.mjs` renders the same grid + palette to:
-  - `site/public/yoru-sentinel.svg` — hero SVG; eye pixels use `var(--accent)` /
+- **Site**: `generate.mjs` renders the same grid + palette to:
+  - `site/public/yoru-sentinel.svg`: hero SVG; eye pixels use `var(--accent)` /
     `var(--accent-core)` so the inlined hero follows the active hour
-  - `site/public/yoru-sentinel.png` — the `og:image` social card (always yoru)
+  - `site/public/yoru-sentinel.png`: the `og:image` social card (always yoru)
 
 The `/junji` landing hero **inlines** the SVG (Astro `?raw` import) so CSS custom properties
 resolve; an external `<img>` cannot inherit page theme tokens.
@@ -49,5 +49,5 @@ node scripts/sentinel/generate.mjs
   then `generate.mjs`.
 
 The og:image sakura bloom is a compositional choice set in `generate.mjs`
-(`GLOW`, `buildOg`) — tweak sizes/positions there. Site hours recolor eyes via CSS;
+(`GLOW`, `buildOg`): tweak sizes/positions there. Site hours recolor eyes via CSS;
 they do not change the OG card.

@@ -1,7 +1,7 @@
 # Verb: `brief` — chat-only product briefing
 
 Return a short briefing for a human who will **use or review** the product: what works now, how to
-run and check it, what to watch. Synthesize from `[done]` phase Outcomes and CONTEXT — a
+run and check it, what to watch. Synthesize from `[done]` phase Outcomes and CONTEXT: a
 **regenerable projection**. Write nothing. Extra arguments after `brief` are ignored.
 
 **On demand.** Optional; run any time after `begin`. Does **not** advance `.koi/run/BACKLOG.md › Next
@@ -12,7 +12,7 @@ Chat like `references/chat.md` (Brief subsection). Do not write working-folder f
 
 ## Prerequisites
 
-- Requires `.koi/run/BACKLOG.md` (a real `begin`). If missing, say so and stop — point at `/junji begin`.
+- Requires `.koi/run/BACKLOG.md` (a real `begin`). If missing, say so and stop: point at `/junji begin`.
   Do **not** scaffold the working folder from this verb.
 - If no BACKLOG heading is `[done]`, stop. First line: `0 of M landed. Next action: /junji <pointer>`.
   Then: `Nothing shipped yet.` Do not preview `PLAN.md`.
@@ -24,11 +24,11 @@ Chat like `references/chat.md` (Brief subsection). Do not write working-folder f
    - Every `[done]` phase plan: **Outcome** and **Explicitly out** only. Skip Approach.
    - `CONTEXT.md`: toolchain, file map, verification bar, Locked decisions and standing overrides that
      affect **use**, not strategy rationale.
-   - `.koi/run/DESIGN.md` when present — UI review checks only.
+   - `.koi/run/DESIGN.md` when present: UI review checks only.
    - Do **not** read `PLAN.md` or `researches/`. Do **not** inspect product source or README to invent
      how-to. Follow CONTEXT pointers only as already recorded commands.
 
-2. **Chat — operator chrome, then three blocks.** Shape SSOT: `references/chat.md` › Brief.
+2. **Chat: operator chrome, then three blocks.** Shape SSOT: `references/chat.md` › Brief.
 
    First line: `N of M landed. Next action: /junji <whatever BACKLOG already says>`.
 
@@ -47,7 +47,7 @@ Chat like `references/chat.md` (Brief subsection). Do not write working-folder f
 
    Use + Check together ≤5 lines. If CONTEXT has no use/boot command: one line `no run guide on disk`.
    Never invent `npm start` (or any command not recorded). If a tutorial the reader would need is
-   missing: one line that it is needed and not on disk — do not write the tutorial.
+   missing: one line that it is needed and not on disk: do not write the tutorial.
 
    ```
    Watch:
@@ -64,7 +64,7 @@ Chat like `references/chat.md` (Brief subsection). Do not write working-folder f
 
 - Finding *what shipped* is this verb's job; *decisions* belong to grilling.
 - The briefing is not stored. Re-run `/junji brief` after more phases `[done]` to refresh it.
-- `consolidate` removes the sources with `.koi/run/` — after that this verb is illegal (no BACKLOG).
+- `consolidate` removes the sources with `.koi/run/`: after that this verb is illegal (no BACKLOG).
 
 ## Worked example
 

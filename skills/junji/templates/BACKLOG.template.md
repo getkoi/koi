@@ -1,6 +1,6 @@
 # Backlog
 
-**Reference — position.** Next action, phase list, carry-forward. Compacted as phases complete.
+**Reference: position.** Next action, phase list, carry-forward. Compacted as phases complete.
 
 **Next action:** `/junji plan`
 
@@ -15,7 +15,7 @@ tier. Missing tier is `[medium]`. Optional `[gated]` prefix for a phase that mus
 
 ## Carry-forward decisions
 
-_Non-obvious facts later phases depend on — populated as phases land. Keep this current; it is the memory a
+_Non-obvious facts later phases depend on: populated as phases land. Keep this current; it is the memory a
 fresh window inherits. Examples of what belongs here:_
 
 - _Environment gotchas that cost real time (toolchain/PATH quirks, shell/CLI traps, where a tool writes its
@@ -28,4 +28,4 @@ _(empty at begin)_
 
 ## Tasks
 
-Empty after `begin`. `refine` writes the ordered phase list here — heading shape is in the refine verb.
+Empty after `begin`. `refine` writes the ordered phase list here: heading shape is in the refine verb.

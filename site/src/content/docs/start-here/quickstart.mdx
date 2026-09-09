@@ -1,33 +1,26 @@
 ---
 title: Quickstart
 navLabel: Quickstart
-description: "Install koi and yokai, scaffold a junji project, and drive the first phase."
+description: "Install the tools, prepare your project, and verify your first phase."
 section: start
 kind: tutorial
 order: 20
 ---
 
-This lesson gets you to a first green yokai phase on the **host**, with sandbox off. Layout and vocabulary: [Start here](/docs/start-here). Agent login matrix and `cargo run -p`: [CLI reference](/docs/reference/cli).
+<span id="outcome"></span>
 
-## Outcome
-
-Your project repo has:
-
-- `.koi/sensors/` and `.koi/sandbox.yml` from `koi setup`
-- `.koi/run/config.yml` from `koi init`
-- A working folder from `/junji begin`, with at least one planned phase
-- At least one `*.sh` sensor
-- `koi doctor --probe` ending `✓ ready`
-- `yokai` (or `yokai --once`) driving a phase until the on-disk contract holds
+Run one planned phase and verify the result on disk. This walkthrough uses your host machine with sandboxing off. You will install the tools, prepare a project with Junji, then run `yokai --once`.
 
 ## Prerequisites
 
-| Tool | Why |
-|------|-----|
-| **Rust** (`cargo`) | Builds `koi` and `yokai` |
-| **git** | The driver proves each phase with a new commit |
-| **Node.js 18+** | Claude and Codex ACP adapters (`npx @agentclientprotocol/claude-agent-acp` / `@agentclientprotocol/codex-acp`). Cursor and OpenCode serve ACP without a Node adapter |
-| **A coding agent** | `claude` (default), `cursor`, `opencode`, or `codex`, installed and logged in |
+Install Rust (`cargo`), Git, Node.js 18+, and Claude before starting. Rust builds the CLIs; Git records verified phases; Node runs the Claude ACP adapter.
+
+<details>
+<summary>Use another coding agent</summary>
+
+Yokai also supports Cursor, OpenCode, and Codex. Claude and Codex use Node-based ACP adapters. Cursor and OpenCode serve ACP directly. Install and log in to the agent you choose; then select it in `koi init`.
+
+</details>
 
 Install the junji method skill (separate from the CLIs):
 
@@ -39,9 +32,11 @@ npx skills add getkoi/koi
 
 ### 1. Install the CLIs
 
-From the [koi repo](https://github.com/getkoi/koi) root:
+Clone the [koi repo](https://github.com/getkoi/koi), then install its CLIs:
 
 ```bash
+git clone https://github.com/getkoi/koi.git
+cd koi
 ./install.sh
 ```
 
@@ -55,7 +50,7 @@ There is no driver login. Credentials live in the agent. Claude example:
 claude auth login
 ```
 
-Cursor and OpenCode have their own flows. See [CLI reference](/docs/reference/cli#agent-login).
+This walkthrough uses Claude. If you choose another agent, follow its login steps in the [CLI reference](/docs/reference/cli#agent-login).
 
 ### 3. Set up the project home
 
@@ -75,13 +70,17 @@ Per effort, from the repo root:
 koi init
 ```
 
-The wizard writes `.koi/run/config.yml`. It also drops a stub `.koi/run/CONTEXT.md` that `/junji begin` replaces.
+Select Claude in the wizard. Leave token savings and swarms off for this first plain run. The wizard saves driver settings in `.koi/run/config.yml` and creates a context stub for Junji to replace.
 
-Non-interactive:
+<details>
+<summary>Initialize without the wizard</summary>
+
 
 ```bash
 koi init --yes --agent claude --model opus
 ```
+
+</details>
 
 ### 5. Scaffold the working folder
 
@@ -91,7 +90,7 @@ In your coding agent:
 /junji begin
 ```
 
-`begin` copies `METHOD.md` and `BACKLOG.md` from templates, surveys the repo into `CONTEXT.md` (including Skill scout), and leaves **Next action** at `/junji plan`. It does not touch existing `.koi/sensors/*.sh` or `config.yml`.
+`begin` surveys your repository and creates the working files. When it finishes, the backlog points to `/junji plan`. Existing sensors and driver settings stay intact.
 
 ### 6. Plan and refine
 
@@ -100,7 +99,7 @@ In your coding agent:
 /junji refine        # PLAN → ordered phase list in BACKLOG.md
 ```
 
-`plan` writes sensors if `.koi/sensors/` has no `*.sh`. Copy-ready scripts: [recipes](/recipes). Verb detail: [junji guide](/docs/junji/guide).
+Describe the work you want done and answer the planning questions. Agree on checks that prove the result. `plan` writes sensors when the folder has no `*.sh` files; `refine` turns the plan into an ordered phase list. Your backlog should now contain at least one `[todo]` phase.
 
 ### 7. Verify the environment
 
@@ -116,19 +115,11 @@ Structural checks always run. `--probe` adds a live auth round-trip.
 yokai --once
 ```
 
-`--once` runs one phase, then exits. That is the safer first pass. Loop until halt or completion with bare `yokai`. Halt at `[gated]` phases with `yokai --guarded`. Headless log: `yokai --headless`.
+`--once` runs one phase, then exits. Watch Plan, Build, and Seal in the terminal. If your first phase is tagged `[gated]`, use `yokai --once --guarded` to stop before it; an unguarded run pre-authorizes gated work. After the first verified phase, follow [Run Yokai](/docs/yokai/run) to continue.
 
 ## Existing repo
 
-If the repo already has code and tests, wire the gate to what you already run. Do not invent a weaker bar.
-
-1. Confirm the real command is green from the repo root (`npm test`, `cargo test`, …).
-2. `koi setup --yes --sandbox off`, then `koi init`.
-3. Write atomic `.koi/sensors/*.sh` that invoke those same commands. One concern per script. Copy from [recipes](/recipes) or use the yokai skill; see [wire your bar](/docs/sensors/how-to/wire-your-bar).
-4. `/junji begin`, then `plan` / `refine`.
-5. `koi doctor --probe`, then `yokai --once`.
-
-`consolidate` removes only `.koi/run/`. Sensors stay.
+Use the checks your project already runs. Confirm they pass from the repo root, then have `/junji plan` wire them as atomic sensors. If you need to add or update scripts yourself, follow [wire your bar](/docs/sensors/how-to/wire-your-bar).
 
 ## Verification
 

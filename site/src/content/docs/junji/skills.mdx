@@ -1,7 +1,7 @@
 ---
 title: Agent skills
 navLabel: Skills
-description: "junji method skill vs yokai helper skill — install, invoke, and what each writes on disk."
+description: "Install the Junji and Yokai skills and choose the right one for the task."
 section: junji
 kind: reference
 order: 30
@@ -22,7 +22,7 @@ Both are project-agnostic: project state lives under `.koi/`, never inside the s
 | Role | The **method** | **Project-home helper** — sensors + sandbox recipe |
 | Invoked as | `/junji <verb>` | On demand — "wire my sensors", sandbox Dockerfile |
 | Runs phases | Yes — via `next` | **Never** |
-| Writes | `.koi/run/` scaffolding + method files | `.koi/sensors/*.sh`, mirrors bar to CONTEXT |
+| Writes | `.koi/run/` scaffolding and method files; product code through `next` | `.koi/sensors/*.sh`, mirrors bar to CONTEXT |
 | Reads driver config | **No** — never touches `config.yml`, ledger, `FEEDBACK.md` | No |
 
 The yokai CLI (driver) is a separate Rust binary, not this skill. See [yokai](/docs/yokai). Verb walkthrough: [Guide](/docs/junji/guide).
