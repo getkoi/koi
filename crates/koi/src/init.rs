@@ -466,7 +466,7 @@ fn render_config_yml(r: &Resolved) -> String {
 {session_options}
 {timeouts}
 permission: {perm}          # approve-all | approve-reads | deny-all
-token_savings: {token_savings} # reuse three sessions per phase; review required, no swarms
+token_savings: {token_savings} # reuse two sessions per phase; review required, no swarms
 {roles}
 build:
 {iters}

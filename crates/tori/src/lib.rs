@@ -22,6 +22,12 @@ pub const DEFAULT_SENSOR_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// output at the connector boundary so callers never see ACP specifics).
 #[derive(Debug, Clone)]
 pub enum ProgressEvent {
+    /// The actual ACP identity selected for this turn, before model/usage events.
+    SessionOpened {
+        agent: String,
+        session_id: String,
+        resumed: bool,
+    },
     /// A failed attempt is being replaced; discard its partial structured output.
     TurnRestarted,
     AgentText(String),

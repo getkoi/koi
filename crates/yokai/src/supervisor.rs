@@ -427,7 +427,14 @@ impl Supervisor {
                 }
                 if recovery::repairable(&facts) {
                     match self
-                        .repair_once(&next.id, &facts.dirty, head_before.clone(), &reason, tx)
+                        .repair_once(
+                            &next.id,
+                            &facts.dirty,
+                            head_before.clone(),
+                            &reason,
+                            None,
+                            tx,
+                        )
                         .await?
                     {
                         StepResult::Advanced(id) => {
@@ -479,6 +486,7 @@ impl Supervisor {
         dirty: &[String],
         head_before: Option<String>,
         miss: &str,
+        diagnosis: Option<&str>,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let _ = tx
@@ -489,7 +497,7 @@ impl Supervisor {
             .await;
         let (summary, text) = self
             .run_recovery_turn(
-                recovery::repair_prompt(phase_id, dirty),
+                recovery::repair_prompt(phase_id, dirty, diagnosis),
                 PermissionMode::ApproveAll,
                 crate::config::RoleKind::Repair,
                 phase_id,
@@ -660,8 +668,15 @@ impl Supervisor {
                 }
                 "repair" => {
                     let dirty = self.audit_filtered_dirty().await?;
-                    self.repair_once(&phase_id, &dirty, head_before.clone(), miss, tx)
-                        .await?
+                    self.repair_once(
+                        &phase_id,
+                        &dirty,
+                        head_before.clone(),
+                        miss,
+                        Some(&diagnosis),
+                        tx,
+                    )
+                    .await?
                 }
                 _ => {
                     self.grant_build(
@@ -689,9 +704,16 @@ impl Supervisor {
                         st.stalled_phase = None;
                         return Ok(StepResult::Advanced(phase_id));
                     }
-                    if recovery::repairable(&re) {
+                    if next_kind != "repair" && recovery::repairable(&re) {
                         match self
-                            .repair_once(&phase_id, &re.dirty, head_before.clone(), miss, tx)
+                            .repair_once(
+                                &phase_id,
+                                &re.dirty,
+                                head_before.clone(),
+                                miss,
+                                Some(&diagnosis),
+                                tx,
+                            )
                             .await?
                         {
                             StepResult::Advanced(id) => {
@@ -2076,6 +2098,44 @@ mod tests {
             !dirty.iter().any(|p| p.contains("node_modules")),
             "ignored noise must not dirty porcelain: {dirty:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn failed_diagnosis_selected_repair_returns_to_diagnosis() {
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let sup = Supervisor::new(
+            cfg_in_repo(&repo),
+            Box::new(FakeConnector::scripted(vec![
+                phase_leaves_an_uncommitted_deliverable(),
+                seal_marks_done(),
+                TurnBehavior::effect(|_| {}),
+                TurnBehavior::effect(|_| {})
+                    .with_text("{\"next\":\"repair\",\"diagnosis\":\"commit leftover\"}"),
+                TurnBehavior::effect(|_| {}),
+                TurnBehavior::effect(|_| {})
+                    .with_text("{\"next\":\"fix\",\"diagnosis\":\"commit leftover\"}"),
+                TurnBehavior::effect(|repo| {
+                    git(repo, &["add", "-A"]);
+                    git(repo, &["commit", "-q", "-m", "recover leftover"]);
+                }),
+            ])),
+        );
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            sup.step_once(&mut LoopState::default(), false, &event_tx()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(matches!(result, StepResult::Advanced(_)));
+        let rows = sessions::read(&repo.join(".koi/sessions.jsonl"));
+        let roles: Vec<_> = rows
+            .iter()
+            .filter(|r| r.act.is_none())
+            .filter_map(|r| r.role.as_deref())
+            .collect();
+        assert_eq!(roles, ["repair", "diagnose", "repair", "diagnose", "fix"]);
     }
 
     #[tokio::test]

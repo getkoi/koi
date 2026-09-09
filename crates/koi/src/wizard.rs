@@ -918,7 +918,7 @@ impl Wizard {
                 OptionRow {
                     label: "Yes".into(),
                     detail: Some(
-                        "reuse three sessions per phase; review required, no swarms or delegation"
+                        "reuse two sessions per phase; review required, no swarms or delegation"
                             .into(),
                     ),
                 },
@@ -1188,7 +1188,7 @@ impl Wizard {
             ),
             StepId::TokenSavings => (
                 "Token savings — reuse context within each phase?",
-                "planning + implementation, review, seal; replacements allowed when needed",
+                "planning + implementation + seal, review; replacements allowed when needed",
             ),
             StepId::BuildJudge => (
                 "Build: run the advisory review judge each iteration?",
@@ -2088,7 +2088,7 @@ impl Wizard {
                 lines.push(review_line(
                     "token savings",
                     if r.token_savings {
-                        "on — three reusable sessions; no delegation"
+                        "on — two reusable sessions; no delegation"
                     } else {
                         "off"
                     },

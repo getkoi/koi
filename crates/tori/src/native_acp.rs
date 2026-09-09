@@ -136,6 +136,7 @@ impl AgentConnector for NativeAcpConnector {
         // session/new requires an absolute cwd.
         let cwd = std::fs::canonicalize(&repo).unwrap_or(repo);
 
+        let lifecycle = events.clone();
         let emitter = ProgressEmitter::new(events);
         let acc = Arc::new(Mutex::new(Acc::default()));
         let n_events = emitter.clone();
@@ -218,6 +219,22 @@ impl AgentConnector for NativeAcpConnector {
                             agent_client_protocol::Error::new(-32603, e.to_string())
                         })?;
                     }
+                }
+
+                // Identity is lifecycle state: never drop it under stream backpressure.
+                let _ = lifecycle
+                    .send(ProgressEvent::SessionOpened {
+                        agent: persist_agent.clone(),
+                        session_id: sid.to_string(),
+                        resumed,
+                    })
+                    .await;
+                let replay_usage = {
+                    let a = c_acc.lock().unwrap();
+                    a.tokens.zip(a.context_size)
+                };
+                if let Some((used, size)) = replay_usage {
+                    let _ = lifecycle.send(ProgressEvent::Usage { used, size }).await;
                 }
 
                 // Report the running model, and honor model + session options

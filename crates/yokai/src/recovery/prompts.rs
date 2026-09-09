@@ -13,7 +13,7 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
 }
 
 /// Repair turn prompt: green gate, unfinished bookkeeping.
-pub fn repair(phase_id: &str, dirty: &[String]) -> String {
+pub fn repair(phase_id: &str, dirty: &[String], diagnosis: Option<&str>) -> String {
     let paths = if dirty.is_empty() {
         "(gate green; transcribe [done] if a commit exists and the phase is unmarked, else restore a clean tree)".to_string()
     } else {
@@ -21,7 +21,14 @@ pub fn repair(phase_id: &str, dirty: &[String]) -> String {
     };
     fill(
         include_str!("../../prompts/repair.md"),
-        &[("phase_id", phase_id), ("paths", &paths)],
+        &[
+            ("phase_id", phase_id),
+            ("paths", &paths),
+            (
+                "diagnosis",
+                diagnosis.unwrap_or("No prior diagnosis; classify the listed paths."),
+            ),
+        ],
     )
     .trim()
     .to_string()
@@ -154,8 +161,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repair_prompt_preserves_diagnosis_and_versioned_config_policy() {
+        let prompt = repair(
+            "P0",
+            &[".koi/run/config.yml".into()],
+            Some("Commit the tracked run input"),
+        );
+        assert!(prompt.contains("Commit the tracked run input"));
+        assert!(prompt.contains("Standing overrides"));
+        assert!(prompt.contains("session-reuse/"));
+    }
+
+    #[test]
     fn repair_prompt_lists_dirty_paths() {
-        let p = repair("P0", &["src/x.rs".into()]);
+        let p = repair("P0", &["src/x.rs".into()], None);
         assert!(p.contains("P0"));
         assert!(p.contains("src/x.rs"));
         assert!(p.contains("GREEN"));

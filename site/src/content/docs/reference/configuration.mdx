@@ -31,7 +31,7 @@ Driver per-project settings. Written by `koi init`; read by `yokai` and `koi doc
 | `agent_timeout_secs` | wall-clock seconds per agent turn | `1800` (30m) |
 | `sensor_timeout_secs` | wall-clock seconds per sensor script | `900` (15m) |
 | `permission` | `approve-all` \| `approve-reads` \| `deny-all` | `approve-all` |
-| `token_savings` | `true` \| `false` | `false`; reuse three conversations per phase, require review, disable swarms |
+| `token_savings` | `true` \| `false` | `false`; reuse two conversations per phase, require review, disable swarms |
 | `recovery` | `true` \| `false` | `true` (repair + Diagnose cycle + saves) |
 | `build` | block (below) | omitted `max_iters` = unlimited; `judge: true`; `guides: []` |
 | `roles` | per-slot `tier` lift (below) | omit a slot → phase tag (plan/coder/judge/seal) or **ultra** (repair/fix/triage) |
@@ -42,13 +42,13 @@ Top-level `agent` / `model` / `effort` still deserialize on old files, then Halt
 ### Token savings
 
 Enable `token_savings: true`, select it in `koi init`, or pass `yokai --token-savings`
-for one launch. Each phase shares one session for planning and implementation, one
-for repeated reviews, and one for sealing. Corrections return to the implementation
+for one launch. Each phase shares one session for planning, implementation and sealing,
+and one for repeated reviews. Corrections return to the implementation
 session. Existing phase plans still skip Plan.
 
-The coder profile selects the planning/implementation session; judge and seal select
-their own sessions. Recovery diagnosis reuses judge, Fix reuses coder, and bookkeeping
-Repair reuses seal. Separate plan and recovery profiles are ignored in this mode;
+The coder profile selects the planning/implementation/sealing session; judge selects
+the review session. Recovery diagnosis reuses judge; Fix and bookkeeping Repair reuse
+coder. Separate plan, seal and recovery profiles are ignored in this mode;
 `recovery: false` still disables recovery. Each conversation keeps its selected
 candidate until unavailable or overridden by an explicit launch pin.
 
@@ -68,7 +68,7 @@ Example:
 
 ```yaml
 # .koi/run/config.yml
-token_savings: false        # opt in to three reusable conversations per phase
+token_savings: false        # opt in to two reusable conversations per phase
 tiers:
   # retry_after_secs: 3600
   low:

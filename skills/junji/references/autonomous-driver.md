@@ -80,11 +80,11 @@ Every phase runs **Plan → Build → Seal** — the only implementation path
 [Build](https://koi.deno.dev/docs/yokai/build) in the reading room). Yokai splits the `next` protocol across three acts, leaving the on-disk contract (and this safety
 envelope) unchanged:
 
-With `token_savings: true`, yokai reuses three conversations per phase: Plan and coder
-(including corrections), judge (including repeated review and diagnosis), and Seal
-(including bookkeeping repair). Review is required; `[swarm]` phases run serially,
+With `token_savings: true`, yokai reuses two conversations per phase: Plan, coder and Seal
+(including corrections and bookkeeping repair), and judge (including repeated review
+and diagnosis). Review is required; `[swarm]` phases run serially,
 and agent delegation is prohibited. Reattachment failures or context exhaustion may
-require replacements, so three is not a hard cap. Normal mode still uses fresh sessions.
+require replacements, so two is not a hard cap. Normal mode still uses fresh sessions.
 
 1. **Plan** — an agent turn does steps 1–3 only: load state, research, write
    `.koi/run/phases/phase-NN-<slug>.md`, then **stop before implementing**. **Skipped** when exactly one

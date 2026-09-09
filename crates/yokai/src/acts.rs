@@ -80,7 +80,7 @@ pub(crate) async fn run(
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     if cfg.token_savings {
-        let _ = tx.send(SupervisorEvent::Log("token savings: three reusable sessions per phase; review required; swarms disabled and agent delegation prohibited".into())).await;
+        let _ = tx.send(SupervisorEvent::Log("token savings: two reusable sessions per phase; review required; swarms disabled and agent delegation prohibited".into())).await;
     }
     match phase.status {
         PhaseStatus::Done => anyhow::bail!("phase {} is already [done]", phase.id),
@@ -1164,16 +1164,33 @@ mod tests {
                 "session-2",
                 "session-0",
                 "session-2",
-                "session-5"
+                "session-0"
             ]
         );
-        assert_eq!(crate::sessions::unique_totals(&records), (3, 6.0));
-        // A restart from [sealing] must reattach the existing seal conversation.
+        assert_eq!(crate::sessions::unique_totals(&records), (2, 6.0));
+        // A restart from [sealing] must reattach coder, ignoring legacy seal state.
+        let coder_path = connector
+            .calls
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .live_session_path
+            .clone()
+            .unwrap();
+        let legacy_dir = coder_path.parent().unwrap().parent().unwrap().join("seal");
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        let legacy_path = legacy_dir.join("live-session.json");
+        std::fs::write(&legacy_path, "legacy seal state must remain untouched").unwrap();
         phase.status = PhaseStatus::Sealing;
         let resumed = run(&cfg, &connector, &phase, &cfg.build, &event_tx())
             .await
             .unwrap();
         assert_eq!(resumed.summary().accounted_cost(), Some(1.0));
+        assert_eq!(
+            std::fs::read_to_string(&legacy_path).unwrap(),
+            "legacy seal state must remain untouched"
+        );
         assert_eq!(
             connector
                 .calls
@@ -1183,7 +1200,7 @@ mod tests {
                 .unwrap()
                 .resume_session_id
                 .as_deref(),
-            Some("session-5")
+            Some("session-0")
         );
     }
 

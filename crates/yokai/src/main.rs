@@ -53,7 +53,7 @@ struct Cli {
     #[arg(long)]
     once: bool,
 
-    /// Reuse planning/implementation, review, and seal sessions; disable swarms.
+    /// Reuse planning/implementation/seal and review sessions; disable swarms.
     #[arg(long)]
     token_savings: bool,
 
@@ -280,6 +280,14 @@ fn print_event(ev: SupervisorEvent) {
 fn format_progress(worker: Option<&str>, p: &ProgressEvent) -> String {
     let pfx = worker.map(|id| format!("[{id}] ")).unwrap_or_default();
     match p {
+        ProgressEvent::SessionOpened {
+            agent,
+            session_id,
+            resumed,
+        } => format!(
+            "{pfx}  ◆ {agent} session {session_id} ({})\n",
+            if *resumed { "resumed" } else { "new" }
+        ),
         ProgressEvent::AgentText(t) => format!("{pfx}{t}"),
         ProgressEvent::Thought(t) => format!("{pfx}{t}"),
         ProgressEvent::ToolCall { name, .. } => format!("{pfx}  ⚙ {name}\n"),

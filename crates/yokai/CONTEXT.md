@@ -47,10 +47,10 @@ and interrupted turns may reattach in either mode.
 _Avoid_: turn (the unit of work the session hosts), run, STOPPED (run chrome, not an ACP session)
 
 **Token savings**:
-An opt-in mode that shares one conversation for planning and implementation, one for reviews,
-and one for sealing within each phase; replacements are allowed when continuation fails.
+An opt-in mode that shares one conversation for planning, implementation, sealing and repair,
+and one for reviews and diagnosis within each phase (ADR-0051); replacements are allowed when continuation fails.
 Review is required, and swarms and agent delegation are prohibited.
-_Avoid_: cheap model, three-session cap, swarm strategy
+_Avoid_: cheap model, two-session cap, swarm strategy
 
 **Live session**:
 Crash-safe handle for the ACP session that was in flight when a turn was interrupted. Sequential

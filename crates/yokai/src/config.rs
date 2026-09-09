@@ -46,9 +46,8 @@ impl RoleKind {
     /// Profile and conversation shared by this role in token savings mode.
     pub fn session_role(self) -> Self {
         match self {
-            Self::Plan | Self::Coder | Self::Fix => Self::Coder,
+            Self::Plan | Self::Coder | Self::Fix | Self::Seal | Self::Repair => Self::Coder,
             Self::Judge | Self::Triage => Self::Judge,
-            Self::Seal | Self::Repair => Self::Seal,
         }
     }
 

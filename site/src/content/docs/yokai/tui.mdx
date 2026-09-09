@@ -27,8 +27,11 @@ cannot load fonts.
 `sessions.jsonl` and the **Sessions** view.
 
 In token savings mode, multiple turn rows can share a session. Phase headers count
-distinct recorded sessions and use each session's latest reported cost. Turn rows
-retain their historical context readings; the live gauge shows the current turn.
+distinct sessions and use each session's latest reported cost. Rows show short,
+collision-aware provider session IDs. Every row for the same session displays its
+latest known context occupancy, including live updates. Returning to a session
+restores its bar; a new session starts unknown. Compaction may lower occupancy.
+The durable log retains the original per-turn readings; snapshots are not summed.
 
 ### Context gauge
 

@@ -385,7 +385,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lifecycle_and_recovery_reuse_three_phase_scoped_sessions() {
+    async fn lifecycle_and_recovery_reuse_two_phase_scoped_sessions() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = cfg(dir.path());
         let fake = Fake::default();
@@ -408,7 +408,7 @@ mod tests {
             cost += summary.accounted_cost().unwrap();
             ids.push(summary.session_id.unwrap());
         }
-        assert_eq!(ids, ["s0", "s0", "s2", "s0", "s2", "s5", "s2", "s0", "s5"]);
+        assert_eq!(ids, ["s0", "s0", "s2", "s0", "s2", "s0", "s2", "s0", "s0"]);
         assert_eq!((tokens, cost), (900, 9.0));
         let next = turn(&fake, &cfg, "P1", RoleKind::Coder).await;
         assert_eq!(next.session_id.as_deref(), Some("s9"));

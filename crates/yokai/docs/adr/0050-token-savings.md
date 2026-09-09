@@ -1,5 +1,8 @@
 # 0050 — Token savings through phase-scoped session reuse
 
+Amended by [ADR-0051](0051-two-session-savings-and-context-display.md): Seal and
+Repair now share coder, and the TUI projects latest session occupancy.
+
 An opt-in `token_savings: true` (`yokai --token-savings`, or the `koi init` picker)
 reuses three conversations per phase: Plan/coder/Fix use the coder profile,
 judge/Diagnose use judge, and Seal/Repair use seal. This amends ADR-0009's fresh

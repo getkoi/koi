@@ -158,8 +158,8 @@ parse as phase rows.
 Per-turn detail: `.koi/run/sessions.jsonl` (see [TUI](/docs/yokai/tui)).
 
 To reuse context within each phase, enable `token_savings: true` in `config.yml`
-or launch with `yokai --token-savings`. Planning and implementation share a session,
-reviews share another, and Seal has its own. Review is required and swarms are disabled.
+or launch with `yokai --token-savings`. Planning, implementation and Seal share a
+session; reviews share another. Review is required and swarms are disabled.
 See [token savings configuration](/docs/reference/configuration#token-savings) for
 recovery, replacement sessions, and delegation restrictions.
 
