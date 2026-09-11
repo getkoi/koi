@@ -169,4 +169,46 @@
     font-weight: 500;
     color: var(--bone);
   }
+
+  .docs-mobile-trigger {
+    margin-bottom: 20px;
+  }
+
+  .docs-nav-section__label {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
+  }
+
+  .docs-nav .astryx-collapsible > button {
+    display: flex;
+    min-height: 44px;
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 2px solid transparent;
+    background: transparent;
+    color: var(--fog);
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .docs-nav .astryx-collapsible > button:hover {
+    background: color-mix(in srgb, var(--charcoal) 70%, transparent);
+    color: var(--bone);
+  }
+
+  .astryx-button[data-variant="notch"] {
+    position: relative;
+    isolation: isolate;
+    overflow: visible;
+    --button-dither: var(--accent);
+    --button-dither-opacity: 0.14;
+  }
 }

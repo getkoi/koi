@@ -1,15 +1,16 @@
+import { test } from "bun:test";
 import {
   YOKAI_CONTRACT,
   YOKAI_MAP_EDGES,
   YOKAI_MAP_NODES,
   YOKAI_RUN_STATES,
-} from "./yokai-landing.ts";
+} from "./yokai-landing";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-Deno.test("system map edges reference real nodes", () => {
+test("system map edges reference real nodes", () => {
   const ids = new Set(YOKAI_MAP_NODES.map((node) => node.id));
 
   for (const edge of YOKAI_MAP_EDGES) {
@@ -18,7 +19,7 @@ Deno.test("system map edges reference real nodes", () => {
   }
 });
 
-Deno.test("guided run tells one ordered phase story", () => {
+test("guided run tells one ordered phase story", () => {
   assert(YOKAI_RUN_STATES.length === 6, "guided run must have six chapters");
   assert(
     YOKAI_RUN_STATES[0].id === "select",
@@ -46,7 +47,7 @@ Deno.test("guided run tells one ordered phase story", () => {
   );
 });
 
-Deno.test("the completion contract exposes all four facts", () => {
+test("the completion contract exposes all four facts", () => {
   assert(YOKAI_CONTRACT.length === 4, "completion requires exactly four facts");
   assert(
     YOKAI_CONTRACT.some((fact) => fact.id === "tree"),

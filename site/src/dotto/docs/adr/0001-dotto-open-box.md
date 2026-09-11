@@ -1,6 +1,8 @@
 # 0001 — dotto is the design system; CSS-first open box
 
-Status: accepted
+Status: superseded by [0003](0003-astryx-theme.md) (Astryx is the component
+base; product hours live on `data-hour`). The naming decision still holds:
+**dotto** is the visual system; koi is the product.
 
 koi is the product. The visual system that used to be named “koi” in DESIGN.md is **dotto**. Cast marks sit on it; they are not its name. Changing that later would mean renaming tokens, slots, Claude Design ingest, and every `data-slot` contract.
 

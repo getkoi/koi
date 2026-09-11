@@ -1,45 +1,36 @@
-import { Drawer } from "../../dotto/react/drawer";
-import { ScrollArea } from "../../dotto/react/scroll-area";
+"use client";
+
+import { useState } from "react";
+import { BottomSheet } from "@astryxdesign/core/BottomSheet";
+import { Button } from "@astryxdesign/core/Button";
 import { MenuIcon } from "../../icons/docs/pixels";
 import DocsSearch from "./DocsSearch";
 import { DocsNavTree } from "./DocsNavTree";
 import type { DocsNavData } from "./nav-types";
 
-export default function DocsMobileNav({ current, currentLabel, sections }: DocsNavData) {
+function DocsMobileNavSheet({ current, currentLabel, sections }: DocsNavData) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <Drawer.Root swipeDirection="left">
-      <Drawer.Trigger type="button">
-        <MenuIcon className="size-4 shrink-0" />
-        <span>
-          {currentLabel}
-          <span className="text-fog"> · menu</span>
-        </span>
-      </Drawer.Trigger>
-      <Drawer.Portal>
-        <Drawer.Backdrop />
-        <Drawer.Viewport>
-          <Drawer.Popup>
-            <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-3">
-              <Drawer.Title>Documentation</Drawer.Title>
-              <Drawer.Description className="sr-only">
-                Section list and search for the documentation reading room.
-              </Drawer.Description>
-              <Drawer.Close type="button">Close</Drawer.Close>
-            </div>
-            <ScrollArea.Root>
-              <ScrollArea.Viewport className="h-full px-3 py-3">
-                <div className="mb-4">
-                  <DocsSearch />
-                </div>
-                <DocsNavTree current={current} sections={sections} />
-              </ScrollArea.Viewport>
-              <ScrollArea.Scrollbar>
-                <ScrollArea.Thumb />
-              </ScrollArea.Scrollbar>
-            </ScrollArea.Root>
-          </Drawer.Popup>
-        </Drawer.Viewport>
-      </Drawer.Portal>
-    </Drawer.Root>
+    <>
+      <Button
+        className="docs-mobile-trigger"
+        label={`${currentLabel} · menu`}
+        variant="ghost"
+        width="100%"
+        icon={<MenuIcon className="size-4 shrink-0" />}
+        onClick={() => setOpen(true)}
+      />
+      <BottomSheet isOpen={open} onOpenChange={setOpen} label="Documentation" height="tall">
+        <div className="flex flex-col gap-4 px-1 pb-6">
+          <DocsSearch />
+          <DocsNavTree current={current} sections={sections} />
+        </div>
+      </BottomSheet>
+    </>
   );
+}
+
+export default function DocsMobileNav(props: DocsNavData) {
+  return <DocsMobileNavSheet {...props} />;
 }

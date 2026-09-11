@@ -74,7 +74,7 @@ composition; tori is not a first-fold name. Do not name smaller-context models a
 
 This surface is the **koi product home** (`/`), the **junji method landing** (`/junji`), the short
 yokai brand page at `/yokai`, the `/docs` reading room, and `/blog` field notes. All live in `site/`
-under one icon-rail shell and the four pastel hours (yoru / yoi / asa / hiru). Technical explainers
+under one icon-rail shell and the two pastel hours (yoru / hiru). Technical explainers
 are authored as MDX under [`site/src/content/docs/`](site/src/content/docs/), the sole source for
 user-facing docs prose. Editorial posts live under
 [`site/src/content/blog/`](site/src/content/blog/).
@@ -99,8 +99,8 @@ Nothing is hyped; everything is stated plainly and precisely, then proven.
 
 **Signature aesthetic: a Japanese pixel-art game world.**
 The landing page is art-directed like a lovingly-made pixel-art Japanese game: atmospheric, composed,
-alive, clearly placed by hand rather than generated: on koi's four pastel hours (yoru / yoi / asa /
-hiru) mixed from sakura, lacquer, and iron seeds. This is not retro-8-bit kitsch or a
+alive, clearly placed by hand rather than generated: on koi's two pastel hours (yoru / hiru)
+mixed from sakura, lacquer, and iron seeds. This is not retro-8-bit kitsch or a
 gimmick; it is the *craft* register of pixel art, used as the vehicle for a serious developer tool.
 The medium is the argument: a surface this meticulously built implies a tool built with the same
 discipline. The specific pixel-art sub-lane, palette, and type are pinned in DESIGN.md; strategically,

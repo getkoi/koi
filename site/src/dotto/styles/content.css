@@ -111,7 +111,7 @@
     font-style: var(--shiki-dark-font-style, inherit);
   }
 
-  html[data-theme="hiru"] [data-slot="code-block"] pre code span {
+  html[data-hour="hiru"] [data-slot="code-block"] pre code span {
     color: var(--shiki-light);
     font-style: var(--shiki-light-font-style, inherit);
   }
@@ -270,7 +270,7 @@
     font-style: var(--shiki-dark-font-style, inherit);
   }
 
-  html[data-theme="hiru"] [data-slot="prose"] pre code span {
+  html[data-hour="hiru"] [data-slot="prose"] pre code span {
     color: var(--shiki-light);
     font-style: var(--shiki-light-font-style, inherit);
   }

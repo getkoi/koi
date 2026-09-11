@@ -1,3 +1,5 @@
+import { afterPaint } from "./after-paint";
+
 let initialized = false;
 const boundMaps = new WeakSet<HTMLElement>();
 
@@ -70,6 +72,6 @@ function initMaps() {
 export function initYokaiMapLifecycle() {
   if (initialized) return;
   initialized = true;
-  document.addEventListener("koi:page-ready", initMaps);
-  initMaps();
+  document.addEventListener("koi:page-ready", () => afterPaint(initMaps));
+  afterPaint(initMaps);
 }

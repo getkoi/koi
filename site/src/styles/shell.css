@@ -356,22 +356,14 @@ html[data-rail-collapsed="false"] .site-shell {
 .theme-toggle__dot[data-h="yoru"] {
   background: #d2aaf7;
 }
-.theme-toggle__dot[data-h="yoi"] {
-  background: #d0a3e8;
-}
-.theme-toggle__dot[data-h="asa"] {
-  background: #d39bd4;
-}
 .theme-toggle__dot[data-h="hiru"] {
   background: #67437d;
 }
 
-[data-theme="yoru"] .theme-toggle__dot[data-h="yoru"],
-[data-theme="yoi"] .theme-toggle__dot[data-h="yoi"],
-[data-theme="asa"] .theme-toggle__dot[data-h="asa"],
-[data-theme="hiru"] .theme-toggle__dot[data-h="hiru"] {
+[data-hour="yoru"] .theme-toggle__dot[data-h="yoru"],
+[data-hour="hiru"] .theme-toggle__dot[data-h="hiru"] {
   opacity: 1;
-  box-shadow: 0 0 8px -1px rgba(var(--accent-rgb), 0.85);
+  box-shadow: 0 0 8px -1px color-mix(in srgb, var(--accent) 85%, transparent);
 }
 
 /* ---- mobile: bottom dock ---- */

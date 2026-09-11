@@ -24,7 +24,7 @@ Roles: `.` outline · `:` dark armour · `=` mid armour · `#` bright steel ·
     `var(--accent-core)` so the inlined hero follows the active hour
   - `site/public/yoru-sentinel.png`: the `og:image` social card (always yoru)
 
-The `/junji` landing hero **inlines** the SVG (Astro `?raw` import) so CSS custom properties
+The `/junji` landing hero **inlines** the SVG so CSS custom properties
 resolve; an external `<img>` cannot inherit page theme tokens.
 
 ## Commands

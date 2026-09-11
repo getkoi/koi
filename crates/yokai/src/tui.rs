@@ -18,8 +18,8 @@
 //! Post-splash UI snaps: no dissolves, pulse, or header flashes; `[t]` and the
 //! context gauge jump immediately. Steady-state parks with no tick when nothing is
 //! dirty, so an idle cockpit draws near-zero CPU (ADR-0008 / ADR-0034). The whole
-//! palette is a swappable [`Theme`] (terminal default, then yoru · yoi · asa · hiru). Hours
-//! carry their own background; `terminal` inherits the emulator (ADR-0042). Keys (and matching
+//! palette is a swappable [`Theme`] (terminal default, then yoru · hiru). Hours
+//! carry their own background; `terminal` inherits the emulator (ADR-0042). Keys (and matching)
 //! mouse reframes): [w] switch the body view (cockpit → sessions → deliverable) ·
 //! [t] cycle the theme · ↑/↓/←/→/PgUp/PgDn / wheel scroll the agent stream
 //! (or the deliverable tree/patch) · [x] abort the in-flight phase · [r] resume
@@ -190,85 +190,25 @@ const YORU: Theme = Theme {
     build: Color::Rgb(246, 210, 151), // amber
     seal: Color::Rgb(149, 216, 152),  // jade
     turn: Color::Rgb(210, 170, 247),  // sakura accent
-    agent: Color::Rgb(203, 197, 236),
+    agent: Color::Rgb(213, 202, 241), // remixed bone
     tool: Color::Rgb(126, 212, 222),  // sky
     file: Color::Rgb(137, 206, 187),  // teal
     judge: Color::Rgb(170, 186, 248), // cool lavender
-    think: Color::Rgb(86, 94, 110),
+    think: Color::Rgb(95, 102, 119),
     pass: Color::Rgb(149, 216, 152),
-    fail: Color::Rgb(223, 74, 93),
+    fail: Color::Rgb(237, 87, 101),
     run: Color::Rgb(246, 210, 151),
     done: Color::Rgb(149, 216, 152),
-    halt: Color::Rgb(223, 74, 93),
-    driver: Color::Rgb(86, 94, 110),
-    mute: Color::Rgb(171, 166, 198),
-    rule: Color::Rgb(64, 72, 88),
-    border: Color::Rgb(64, 72, 88),
+    halt: Color::Rgb(237, 87, 101),
+    driver: Color::Rgb(95, 102, 119),
+    mute: Color::Rgb(174, 165, 196),
+    rule: Color::Rgb(70, 77, 94),
+    border: Color::Rgb(70, 77, 94),
     select: Color::Rgb(59, 43, 70),
     gauge_lo: (149, 216, 152),
     gauge_mid: (246, 210, 151),
-    gauge_hi: (223, 74, 93),
-    grad_a: (210, 170, 247),
-    grad_b: (251, 203, 255),
-};
-
-/// yoi (宵) — evening. Iron→neutral lift.
-const YOI: Theme = Theme {
-    name: "yoi",
-    bg: Color::Rgb(35, 40, 57),
-    plan: Color::Rgb(133, 180, 240),
-    build: Color::Rgb(238, 204, 144),
-    seal: Color::Rgb(141, 209, 148),
-    turn: Color::Rgb(208, 163, 232),
-    agent: Color::Rgb(213, 202, 241),
-    tool: Color::Rgb(126, 212, 222),
-    file: Color::Rgb(137, 206, 187),
-    judge: Color::Rgb(176, 184, 248),
-    think: Color::Rgb(104, 110, 128),
-    pass: Color::Rgb(141, 209, 148),
-    fail: Color::Rgb(237, 87, 101),
-    run: Color::Rgb(238, 204, 144),
-    done: Color::Rgb(141, 209, 148),
-    halt: Color::Rgb(237, 87, 101),
-    driver: Color::Rgb(104, 110, 128),
-    mute: Color::Rgb(174, 165, 196),
-    rule: Color::Rgb(76, 82, 99),
-    border: Color::Rgb(76, 82, 99),
-    select: Color::Rgb(75, 59, 86),
-    gauge_lo: (141, 209, 148),
-    gauge_mid: (238, 204, 144),
     gauge_hi: (237, 87, 101),
-    grad_a: (208, 163, 232),
-    grad_b: (247, 196, 245),
-};
-
-/// asa (朝) — morning. Slight sakura warmth.
-const ASA: Theme = Theme {
-    name: "asa",
-    bg: Color::Rgb(53, 54, 72),
-    plan: Color::Rgb(133, 173, 231),
-    build: Color::Rgb(230, 198, 137),
-    seal: Color::Rgb(131, 203, 145),
-    turn: Color::Rgb(211, 155, 212),
-    agent: Color::Rgb(214, 193, 230),
-    tool: Color::Rgb(126, 212, 222),
-    file: Color::Rgb(137, 206, 187),
-    judge: Color::Rgb(189, 180, 244),
-    think: Color::Rgb(113, 115, 133),
-    pass: Color::Rgb(131, 203, 145),
-    fail: Color::Rgb(245, 95, 98),
-    run: Color::Rgb(230, 198, 137),
-    done: Color::Rgb(131, 203, 145),
-    halt: Color::Rgb(245, 95, 98),
-    driver: Color::Rgb(113, 115, 133),
-    mute: Color::Rgb(180, 163, 193),
-    rule: Color::Rgb(91, 92, 109),
-    border: Color::Rgb(91, 92, 109),
-    select: Color::Rgb(93, 75, 99),
-    gauge_lo: (131, 203, 145),
-    gauge_mid: (230, 198, 137),
-    gauge_hi: (245, 95, 98),
-    grad_a: (211, 155, 212),
+    grad_a: (210, 170, 247),
     grad_b: (248, 188, 227),
 };
 
@@ -340,24 +280,20 @@ impl Theme {
 }
 
 /// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
-const THEMES: &[Theme] = &[TERMINAL, YORU, YOI, ASA, HIRU];
+const THEMES: &[Theme] = &[TERMINAL, YORU, HIRU];
 
 fn theme_idx_for(hour: ThemeHour) -> usize {
     match hour {
         ThemeHour::Terminal => 0,
         ThemeHour::Yoru => 1,
-        ThemeHour::Yoi => 2,
-        ThemeHour::Asa => 3,
-        ThemeHour::Hiru => 4,
+        ThemeHour::Hiru => 2,
     }
 }
 
 fn hour_for_idx(idx: usize) -> ThemeHour {
     match idx % THEMES.len() {
         1 => ThemeHour::Yoru,
-        2 => ThemeHour::Yoi,
-        3 => ThemeHour::Asa,
-        4 => ThemeHour::Hiru,
+        2 => ThemeHour::Hiru,
         _ => ThemeHour::Terminal,
     }
 }
@@ -2595,8 +2531,6 @@ fn highlight_add_del_bg(th: &Theme) -> (Color, Color) {
     match th.name {
         "terminal" => (Color::Reset, Color::Reset),
         "hiru" => (Color::Rgb(220, 236, 228), Color::Rgb(240, 220, 220)),
-        "asa" => (Color::Rgb(48, 72, 56), Color::Rgb(72, 48, 52)),
-        "yoi" => (Color::Rgb(40, 58, 48), Color::Rgb(64, 40, 48)),
         _ => (Color::Rgb(30, 48, 40), Color::Rgb(52, 32, 40)), // yoru
     }
 }
@@ -5485,10 +5419,6 @@ mod tests {
         assert_eq!(s.target_theme().name, "terminal"); // default
         s.switch_theme();
         assert_eq!(s.target_theme().name, "yoru");
-        s.switch_theme();
-        assert_eq!(s.target_theme().name, "yoi");
-        s.switch_theme();
-        assert_eq!(s.target_theme().name, "asa");
         s.switch_theme();
         assert_eq!(s.target_theme().name, "hiru");
         s.switch_theme(); // wraps back to the first theme

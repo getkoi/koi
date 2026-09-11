@@ -1,8 +1,16 @@
 /*
-  koi site chrome. Hour tokens and primitives live in ../dotto/.
+  koi site chrome. Dotto is an Astryx theme; hour aliases live in ../dotto/.
+  Layer order is required so Astryx component padding is not zeroed.
 */
 
-@import "tailwindcss";
+@import "./layers.css";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "../dotto/dotto.css";
+@import "@astryxdesign/core/tailwind-theme.css";
+@import "tailwindcss/utilities.css" layer(utilities);
 @import "../dotto/tokens.css";
 @import "../dotto/styles/index.css";
 
@@ -454,7 +462,8 @@ pre {
   .dither-surface::before,
   .dither-button::before,
   .dither-link::before,
-  [data-slot="button"][data-surface="notch"]::before {
+  [data-slot="button"][data-surface="notch"]::before,
+  .astryx-button[data-variant="notch"]::before {
     opacity: 0 !important;
   }
 }

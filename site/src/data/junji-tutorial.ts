@@ -1,4 +1,4 @@
-import type { JunjiCardId } from "./junji-cards.ts";
+import type { JunjiCardId } from "./junji-cards";
 
 export type TutorialStateId =
   | "empty"

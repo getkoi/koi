@@ -1,13 +1,13 @@
 /// <reference lib="dom" />
 
-import { junjiCardById } from "../data/junji-cards.ts";
+import { junjiCardById } from "../data/junji-cards";
 import {
   JUNJI_TUTORIAL_STATES,
   tutorialStateById,
   type TutorialChoice,
   type TutorialState,
   type TutorialStateId,
-} from "../data/junji-tutorial.ts";
+} from "../data/junji-tutorial";
 
 const spineOrder = ["begin", "plan", "refine", "next", "consolidate"] as const;
 

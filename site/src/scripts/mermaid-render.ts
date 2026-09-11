@@ -20,7 +20,7 @@ function showRenderError(frame: HTMLElement, original: string) {
 }
 
 function currentHour(): Hour {
-  const theme = document.documentElement.dataset.theme;
+  const theme = document.documentElement.dataset.hour;
   return isHour(theme) ? theme : "yoru";
 }
 

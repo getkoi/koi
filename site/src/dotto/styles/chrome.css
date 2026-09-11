@@ -28,7 +28,15 @@
   [data-slot="nav-link"],
   [data-slot="collapsible-trigger"],
   [data-slot="prev-next-link"],
-  [data-slot="prose"] pre {
+  [data-slot="prose"] pre,
+  .astryx-button,
+  .astryx-icon-button,
+  .astryx-badge,
+  .astryx-card,
+  .astryx-banner,
+  .astryx-text-input,
+  .astryx-tooltip,
+  .astryx-kbd {
     border-radius: 0;
     clip-path: polygon(
       0 var(--notch),
@@ -64,7 +72,15 @@
   [data-slot="combobox-popup"],
   [data-slot="code-block"],
   [data-slot="prev-next-link"],
-  [data-slot="prose"] pre {
+  [data-slot="prose"] pre,
+  .astryx-button,
+  .astryx-icon-button,
+  .astryx-badge,
+  .astryx-card,
+  .astryx-banner,
+  .astryx-text-input,
+  .astryx-tooltip,
+  .astryx-kbd {
     border: 2px solid var(--btn-line);
   }
 
@@ -74,7 +90,9 @@
   [data-slot="badge"],
   [data-slot="copy-button"],
   [data-slot="button"][data-size="sm"],
-  [data-slot="icon-button"][data-size="sm"] {
+  [data-slot="icon-button"][data-size="sm"],
+  .astryx-button[data-size="sm"],
+  .astryx-icon-button[data-size="sm"] {
     --notch: 2px;
   }
 }

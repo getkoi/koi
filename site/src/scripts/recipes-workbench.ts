@@ -1,3 +1,5 @@
+import { afterPaint } from "./after-paint";
+
 type RecipeMode = "sensor" | "sandbox";
 
 interface WorkbenchController {
@@ -355,8 +357,8 @@ function focusRecipeSearch(event: KeyboardEvent) {
 export function initRecipesWorkbenchLifecycle() {
   if (initialized) return;
   initialized = true;
-  document.addEventListener("koi:page-ready", initWorkbenches);
+  document.addEventListener("koi:page-ready", () => afterPaint(initWorkbenches));
   document.addEventListener("keydown", focusRecipeSearch);
   globalThis.addEventListener("hashchange", syncCurrentWorkbench);
-  initWorkbenches();
+  afterPaint(initWorkbenches);
 }

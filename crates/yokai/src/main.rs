@@ -82,7 +82,7 @@ struct Cli {
     #[arg(long)]
     max_iters: Option<u32>,
 
-    /// Cockpit theme: terminal (default) / yoru / yoi / asa / hiru. Overrides `YOKAI_THEME`.
+    /// Cockpit theme: terminal (default) / yoru / hiru. yoi and asa alias to yoru. Overrides `YOKAI_THEME`.
     #[arg(long, value_enum, env = "YOKAI_THEME")]
     theme: Option<ThemeArg>,
 
@@ -95,9 +95,8 @@ struct Cli {
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum ThemeArg {
     Terminal,
+    #[value(alias = "yoi", alias = "asa")]
     Yoru,
-    Yoi,
-    Asa,
     Hiru,
 }
 
@@ -106,8 +105,6 @@ impl From<ThemeArg> for config::ThemeHour {
         match t {
             ThemeArg::Terminal => config::ThemeHour::Terminal,
             ThemeArg::Yoru => config::ThemeHour::Yoru,
-            ThemeArg::Yoi => config::ThemeHour::Yoi,
-            ThemeArg::Asa => config::ThemeHour::Asa,
             ThemeArg::Hiru => config::ThemeHour::Hiru,
         }
     }

@@ -424,14 +424,14 @@ _Avoid_: repair (green-gate bookkeeping), coder.
 
 **Theme**:
 The TUI's complete colour palette: **terminal** (default: the emulator's fg/bg and 16 ANSI slots)
-or one of four Japanese day-cycle hours: **yoru** (夜, deep night), **yoi** (宵, evening),
-**asa** (朝, morning), or **hiru** (昼, day). Hours each carry their own background so the cockpit
-stays legible on any terminal. The initial choice follows `--theme` / `YOKAI_THEME`, else
-**terminal** (ADR-0042). The `[t]` key (and mouse Theme chip) cycles the registry
-(`terminal → yoru → yoi → asa → hiru`) and snaps. A presentation concern only: switching a
-theme never changes what the supervisor does (ADR-0004, ADR-0008).
+or one of two Japanese day-cycle hours: **yoru** (夜, night) or **hiru** (昼, day). Hours each
+carry their own background so the cockpit stays legible on any terminal. The initial choice
+follows `--theme` / `YOKAI_THEME`, else **terminal** (ADR-0042). `yoi` and `asa` alias to
+**yoru**. The `[t]` key (and mouse Theme chip) cycles the registry
+(`terminal → yoru → hiru`) and snaps. A presentation concern only: switching a
+theme never changes what the supervisor does (ADR-0004, ADR-0008, ADR-0052).
 _Avoid_: skin, colourscheme (say "theme"); palette (a theme's colours, not the theme itself);
-dark/light as theme names (say yoru / yoi / asa / hiru); calling **terminal** an hour
+dark/light as theme names (say yoru / hiru); calling **terminal** an hour
 
 **Deliverable**:
 The commit range (`head_before`→`head_after`) that proved a phase run moved HEAD: what the

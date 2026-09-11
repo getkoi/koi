@@ -1,3 +1,5 @@
+import { afterPaint } from "./after-paint";
+
 let observer: IntersectionObserver | null = null;
 let storyObservers: IntersectionObserver[] = [];
 let initialized = false;
@@ -18,7 +20,10 @@ function initFallbackReveals() {
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const nativeTimelines = CSS.supports("animation-timeline: view()");
-  if (reduced || nativeTimelines || !("IntersectionObserver" in window)) {
+  if (nativeTimelines && !reduced) {
+    return;
+  }
+  if (reduced || !("IntersectionObserver" in window)) {
     revealEverything();
     return;
   }
@@ -95,8 +100,10 @@ function initScrollStories() {
 }
 
 function initMotionPage() {
-  initFallbackReveals();
-  initScrollStories();
+  afterPaint(() => {
+    initFallbackReveals();
+    initScrollStories();
+  });
 }
 
 export function initMotionLifecycle() {

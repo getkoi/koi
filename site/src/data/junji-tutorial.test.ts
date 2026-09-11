@@ -1,15 +1,16 @@
+import { test } from "bun:test";
 import {
   JUNJI_TUTORIAL_STATE_BY_ID,
   JUNJI_TUTORIAL_STATES,
   tutorialStateById,
   type TutorialStateId,
-} from "./junji-tutorial.ts";
+} from "./junji-tutorial";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-Deno.test("every tutorial choice points to a known state", () => {
+test("every tutorial choice points to a known state", () => {
   for (const state of JUNJI_TUTORIAL_STATES) {
     for (const choice of state.choices) {
       if (choice.valid) {
@@ -25,7 +26,7 @@ Deno.test("every tutorial choice points to a known state", () => {
   }
 });
 
-Deno.test("the main sample hand reaches a closed run", () => {
+test("the main sample hand reaches a closed run", () => {
   const choices = [
     "empty-begin",
     "oriented-plan",
@@ -51,7 +52,7 @@ Deno.test("the main sample hand reaches a closed run", () => {
   assert(closed.table.commits === 3, "the sample should leave three phase commits");
 });
 
-Deno.test("brief is pointer-neutral and optional", () => {
+test("brief is pointer-neutral and optional", () => {
   const before = tutorialStateById("phase-one");
   const brief = before.choices.find((choice) => choice.card === "brief");
   assert(brief?.next === "phase-one-briefed", "brief should open its side-card state");
@@ -65,7 +66,7 @@ Deno.test("brief is pointer-neutral and optional", () => {
   );
 });
 
-Deno.test("every active state has a legal move", () => {
+test("every active state has a legal move", () => {
   for (const state of JUNJI_TUTORIAL_STATES) {
     if (state.id === "closed") continue;
     assert(

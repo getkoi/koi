@@ -1,59 +1,43 @@
 # Dotto anatomy
 
-Open-box contract for v1. CSS targets these attributes. Hours remap on `html[data-theme]`. Base UI adds `data-open`, `data-pressed`, `data-highlighted`, `data-checked`, `data-unchecked`, `data-disabled`, `data-starting-style`, `data-ending-style`, `data-panel-open`.
+Dotto is an Astryx theme. Interactive chrome comes from `@astryxdesign/core`
+with overrides in `theme.ts`. Hours remap on `html[data-hour]`. Astryx writes
+`html[data-theme]` as `light` (hiru) or `dark` (yoru). Native docs `<details>`
+stay native (ADR-0002). Pixel scenes stay custom.
 
 ## Axes
 
 | Attribute | Values |
 |-----------|--------|
-| `data-variant` | `default` · `accent` · `ghost` · `outline` · `destructive` |
-| `data-status` | `neutral` · `accent` · `jade` · `amber` · `blood` · `plan` · `tool` · `file` · `judge` |
-| `data-surface` | `frame` · `notch` |
-| `data-size` | `sm` · `md` · `lg` |
+| Button `variant` | `primary` · `secondary` · `ghost` · `outline` · `destructive` · `notch` |
+| Badge `variant` | Astryx status plus `plan` · `tool` · `file` · `judge` |
+| Size | `sm` · `md` · `lg` (theme: sm 36px, md/lg 44px) |
 
-`md` / `lg` interactive hits are 44px. `sm` is 36px. Ash is never copy. Jade/amber/blood only on Badge, Alert, Progress.
+Ash is never copy. Jade/amber/blood only on Badge, Banner, Progress.
 
-Style links with `<a data-slot="button" …>`. Do not wrap an anchor in Base UI Button.
+Style in-page links with Astryx `Button href` when they should look like buttons.
 
 ## Parts
 
-| Component | Slots |
+| Component | Source |
 |-----------|--------|
-| Button | `button` |
-| IconButton | `icon-button` |
-| CopyButton | `copy-button` |
-| Link | `link` |
-| Field | `field`, `field-label`, `field-description`, `field-error` |
-| Input | `input` |
-| Checkbox | `checkbox` (native, chips) · `checkbox-control` (Base UI) · `checkbox-indicator` (pixel check) |
-| Chip | `chip`, `chip-label` |
-| Combobox | `combobox`, `combobox-label`, `combobox-input`, `combobox-positioner`, `combobox-popup`, `combobox-list`, `combobox-item`, `combobox-empty`, `combobox-status` |
-| Tooltip | `tooltip-trigger`, `tooltip-positioner`, `tooltip-popup` |
-| Drawer | `drawer-trigger`, `drawer-backdrop`, `drawer-viewport`, `drawer-popup`, `drawer-title`, `drawer-description`, `drawer-close` |
-| ScrollArea | `scroll-area`, `scroll-area-viewport`, `scroll-area-scrollbar`, `scroll-area-thumb` |
-| Collapsible | `collapsible`, `collapsible-trigger`, `collapsible-panel` |
-| Separator | `separator` |
-| Breadcrumb | `breadcrumb`, `breadcrumb-list`, `breadcrumb-item`, `breadcrumb-link`, `breadcrumb-current` |
-| NavLink | `nav-link` |
-| Toc | `toc`, `toc-title`, `toc-list`, `toc-link` |
-| PrevNext | `prev-next`, `prev-next-link`, `prev-next-kicker`, `prev-next-title` |
-| Panel | `panel` |
-| Badge | `badge` |
-| Alert | `alert` |
-| Kbd | `kbd` |
-| CodeBlock | `code-block` + nested `copy-button` |
-| Table | `table` |
-| Prose | `prose` |
-| Mermaid | `mermaid`, `mermaid-error` |
+| Button, IconButton | Astryx (`variant="notch"` is a theme extension) |
+| Field, TextInput, CheckboxInput | Astryx |
+| Typeahead | Astryx — docs search |
+| Collapsible | Astryx — docs nav sections |
+| BottomSheet | Astryx — docs mobile nav |
+| Tooltip, Banner, Badge, Card, Divider, Kbd | Astryx |
+| Native details | Docs optional detail (ADR-0002) |
+| NavLink, Toc, PrevNext, Prose, Mermaid | Site CSS on `data-slot` / classes |
+| Sakura, marks, pond, verb art | Custom scenes |
 
 ## A11y
 
-- Body: bone or fog on void/obsidian. Fog on charcoal fails AA on asa: mermaid labels and default badges use bone.
-- Interactive chrome (buttons, chips, fields, badges, panels, code frames) shares the same 2px `--btn-line` and single-step pixel corner. Hairline `--line` / `--line-2` stay atmospheric.
-- Do not `filter: drop-shadow` text-bearing or translucent chrome: it ghosts the label. Copy sits on an opaque charcoal plate, never transparent over code or mermaid.
-- Links as buttons (`<a data-slot="button">`) keep `--btn-fg`; `a { color: inherit }` lives in `@layer base` so it cannot override slot color on landings.
-- Accent hover uses `--accent-btn-hover` (darker than `--accent-core` on hiru) so accent-btn-fg stays AA.
-- Destructive fill is blood mixed toward black so white label hits 4.5:1 on dark hours.
+- Body: bone or fog on void/obsidian.
+- Interactive chrome shares the 4px pixel corner (`clip-path` on `.astryx-button` and remaining slots) and 2px `--btn-line`. Hairline `--line` / `--line-2` stay atmospheric.
+- Do not `filter: drop-shadow` text-bearing chrome.
+- Accent hover uses `--accent-btn-hover` so accent-btn-fg stays AA.
+- Destructive fill is blood mixed toward black so white label hits 4.5:1 on yoru.
 - Focus: 2px accent outline, offset 2, outside the clip.
-- `prefers-reduced-motion: reduce` kills drawer/collapsible transitions and notch dither.
-- Combobox is the docs search listbox. `/` focuses the visible `combobox-input`.
+- `prefers-reduced-motion: reduce` kills Astryx motion tokens, notch dither, and scenes.
+- `/` focuses the visible `[data-docs-search] input`.

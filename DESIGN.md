@@ -1,10 +1,10 @@
-<!-- dotto — pixel design system for koi. Owned mix (sakura × lacquer × iron) across four hours. -->
+<!-- dotto — pixel design system for koi. Owned mix (sakura × lacquer × iron) across two hours. -->
 ---
 name: dotto
 description: >-
-  Pixel design system for the koi product: four hours yoru / yoi / asa / hiru
+  Pixel design system for the koi product: two hours yoru / hiru
   from an owned sakura / lacquer / iron mix, Geist Pixel Square display, Geist
-  body, CSS-first open-box components on Base UI. Circling koi, The Sentinel,
+  body, in-repo Astryx theme. Circling koi, The Sentinel,
   and The Kitsune are product marks that sit on this system.
 seeds:
   sakura: "#d4a5e8"
@@ -16,14 +16,14 @@ colors:
   # yoru (夜)
   yoru-void: "#131a2a"
   yoru-obsidian: "#0c1323"
-  yoru-charcoal: "#212939"
-  yoru-steel: "#404858"
-  yoru-ash: "#565e6e"
-  yoru-fog: "#aba6c6"
-  yoru-bone: "#cbc5ec"
+  yoru-charcoal: "#2c3343"
+  yoru-steel: "#464d5e"
+  yoru-ash: "#5f6677"
+  yoru-fog: "#aea5c4"
+  yoru-bone: "#d5caf1"
   yoru-accent: "#d2aaf7"
-  yoru-accent-core: "#fbcbff"
-  yoru-blood: "#df4a5d"
+  yoru-accent-core: "#f8bce3"
+  yoru-blood: "#ed5765"
   yoru-jade: "#95d898"
   yoru-amber: "#f6d297"
   yoru-blossom: "#ffbbf5"
@@ -33,46 +33,6 @@ colors:
   yoru-file: "#89cebb"
   yoru-judge: "#aabaf8"
   yoru-select: "#3b2b46"
-  # yoi (宵)
-  yoi-void: "#232839"
-  yoi-obsidian: "#1b2132"
-  yoi-charcoal: "#373d4d"
-  yoi-steel: "#4c5263"
-  yoi-ash: "#686e80"
-  yoi-fog: "#aea5c4"
-  yoi-bone: "#d5caf1"
-  yoi-accent: "#d0a3e8"
-  yoi-accent-core: "#f7c4f5"
-  yoi-blood: "#ed5765"
-  yoi-jade: "#8dd194"
-  yoi-amber: "#eecc90"
-  yoi-blossom: "#ffbbf5"
-  yoi-blossom-soft: "#ffd2f5"
-  yoi-plan: "#85b4f0"
-  yoi-tool: "#7ed4de"
-  yoi-file: "#89cebb"
-  yoi-judge: "#b0b8f8"
-  yoi-select: "#4b3b56"
-  # asa (朝)
-  asa-void: "#353648"
-  asa-obsidian: "#2e2e40"
-  asa-charcoal: "#4a4b5d"
-  asa-steel: "#5b5c6d"
-  asa-ash: "#717385"
-  asa-fog: "#b4a3c1"
-  asa-bone: "#d6c1e6"
-  asa-accent: "#d39bd4"
-  asa-accent-core: "#f8bce3"
-  asa-blood: "#f55f62"
-  asa-jade: "#83cb91"
-  asa-amber: "#e6c689"
-  asa-blossom: "#ffbbf5"
-  asa-blossom-soft: "#ffd2f5"
-  asa-plan: "#85ade7"
-  asa-tool: "#7ed4de"
-  asa-file: "#89cebb"
-  asa-judge: "#bdb4f4"
-  asa-select: "#5d4b63"
   # hiru (昼) — AA-first day courtyard
   hiru-void: "#e5edff"
   hiru-obsidian: "#dbe3f5"
@@ -139,13 +99,11 @@ continuous system; a masked iron guardian watches the method's gate; Kitsune dri
 Every mark has a job in the system rather than serving as mascot decoration. This is the visual
 argument for the product's thesis: *never trust the self-report; verify on disk.*
 
-Use the same visual world across **four hours**. Mix neutrals and accents from **sakura**, **lacquer**, and **iron**. Use **jade** and **amber** for semantic states. Every published hex belongs to koi; do not use upstream theme names.
+Use the same visual world across **two hours**. Mix neutrals and accents from **sakura**, **lacquer**, and **iron**. Use **jade** and **amber** for semantic states. Every published hex belongs to koi; do not use upstream theme names.
 
 | Hour | Sense | Temperature |
 |------|--------|-------------|
-| **yoru** (夜) | deep night | iron-cool void, sakura emission |
-| **yoi** (宵) | evening | iron→neutral lift |
-| **asa** (朝) | morning | slight sakura warmth |
+| **yoru** (夜) | night | iron-cool void, sakura emission; remixed from the retired yoi/asa ramps |
 | **hiru** (昼) | day | cool iron stone; AA-deepened accents |
 
 Accent is the sakura emissive family (`--accent`, `--accent-core`, …). Soft pastel glow is welcome,
@@ -155,7 +113,8 @@ drop-shadows. Motion is ambient (eye-flicker, wind-blown cherry blossoms) with c
 feedback. Social / OG art stays **yoru**.
 
 The TUI defaults to **terminal** (emulator 16-color slots; The Kitsune drawing keeps its branded
-RGB). The same four hours are available via `--theme` / `YOKAI_THEME` or the `[t]` cycle. Circling **koi**
+RGB). The same two hours are available via `--theme` / `YOKAI_THEME` or the `[t]` cycle
+(`terminal → yoru → hiru`). `yoi` and `asa` alias to **yoru**. Circling **koi**
 are koi's product mark; **The Sentinel** is junji's mark; **The Kitsune** is yokai's mark (pale face
 + blood-lacquer markings). Site chrome is an
 icon rail (Koi, Sentinel, Kitsune, closed book) plus a rounded main stage with a dimmed corner
@@ -166,7 +125,7 @@ body backgrounds, and harsh high-contrast “hacker terminal” blacks. Within p
 kitsch, NES clip-art, or crypto-NFT gloss.
 
 **Key Characteristics:**
-- One hand-built cast, four hours: yoru / yoi / asa / hiru; sakura accent from an owned mix.
+- One hand-built cast, two hours: yoru / hiru; sakura accent from an owned mix.
 - Soft emissive atmosphere: still no gray drop-shadow lift.
 - Pixel display type (Geist Pixel Square) + fully legible Geist sans body.
 - Mono labels lead with Geist Mono (TUI inherits the terminal face: prefer SF Mono / system mono).
@@ -191,12 +150,13 @@ kitsch, NES clip-art, or crypto-NFT gloss.
 Hours differ by **lightness ladder** and a small **iron↔sakura temperature** shift. Roles are mixed,
 then clamped to sRGB; published hexes below are the binding artifact.
 
-1. **Hour params**: void lightness; temperature lean in degrees (`yoru` cooler / iron, `asa` warmer /
-   sakura); `hiru` inverts surface/ink and deepens interactive colors until WCAG AA on void.
+1. **Hour params**: void lightness; temperature lean in degrees (`yoru` cooler / iron);
+   `hiru` inverts surface/ink and deepens interactive colors until WCAG AA on void.
+   Retired yoi ink/blood and asa glow were folded into **yoru**.
 2. **Neutrals**: iron-tinted OKLCH ramp: void → obsidian → charcoal → steel → ash → fog → bone.
    Fog/bone pick up a slight lavender-blue lean from iron+sakura so ink feels mythic, not gray.
-3. **Accent / accent-core**: sakura seed × hour L/C + hue lean (`yoru` cooler, `asa` warmer). Core is
-   a warmer pink sibling. On `hiru`, deepen until ≥4.5:1 (accent) on void.
+3. **Accent / accent-core**: sakura seed × hour L/C. Core is a warmer pink sibling (asa glow on
+   yoru). On `hiru`, deepen until ≥4.5:1 (accent) on void.
 4. **Blood**: lacquer × hour L; softened on dark hours, AA crimson on `hiru`.
 5. **Jade / amber**: semantic seeds × hour L; `hiru` darkened for AA.
 6. **Blossom / blossom-soft**: sakura-warmer, higher chroma than accent: atmosphere / petals only.
@@ -209,17 +169,17 @@ Do not invent ad-hoc hexes in product surfaces: extend the mix, then publish.
 
 ### Neutrals — per hour
 
-Same token *names* remap under `[data-theme="yoru"|"yoi"|"asa"|"hiru"]`:
+Same token *names* remap under `[data-hour="yoru"|"hiru"]`:
 
-| Token | yoru | yoi | asa | hiru |
-|-------|------|-----|-----|------|
-| **Void** (page base) | `#131a2a` | `#232839` | `#353648` | `#e5edff` |
-| **Obsidian** (panels) | `#0c1323` | `#1b2132` | `#2e2e40` | `#dbe3f5` |
-| **Charcoal** (raised) | `#212939` | `#373d4d` | `#4a4b5d` | `#c7cedf` |
-| **Steel** (borders) | `#404858` | `#4c5263` | `#5b5c6d` | `#b4baca` |
-| **Ash** (disabled) | `#565e6e` | `#686e80` | `#717385` | `#9298a6` |
-| **Fog** (secondary text) | `#aba6c6` | `#aea5c4` | `#b4a3c1` | `#555768` |
-| **Bone** (primary ink) | `#cbc5ec` | `#d5caf1` | `#d6c1e6` | `#3a3c4c` |
+| Token | yoru | hiru |
+|-------|------|------|
+| **Void** (page base) | `#131a2a` | `#e5edff` |
+| **Obsidian** (panels) | `#0c1323` | `#dbe3f5` |
+| **Charcoal** (raised) | `#2c3343` | `#c7cedf` |
+| **Steel** (borders) | `#464d5e` | `#b4baca` |
+| **Ash** (disabled) | `#5f6677` | `#9298a6` |
+| **Fog** (secondary text) | `#aea5c4` | `#555768` |
+| **Bone** (primary ink) | `#d5caf1` | `#3a3c4c` |
 
 **Ash** is never body copy. **Fog** must stay ≥4.5:1 on Void/Obsidian. **hiru** canvas stays cool
 iron stone: not cream/sand/parchment.
@@ -230,18 +190,14 @@ Theme role tokens: `--accent`, `--accent-core`, `--accent-soft`, `--accent-line`
 
 | Hour | accent | accent-core |
 |------|--------|-------------|
-| yoru | `#d2aaf7` | `#fbcbff` |
-| yoi | `#d0a3e8` | `#f7c4f5` |
-| asa | `#d39bd4` | `#f8bce3` |
+| yoru | `#d2aaf7` | `#f8bce3` |
 | hiru | `#67437d` | `#8d5e8f` |
 
 ### Blood lacquer
 
 | Hour | blood |
 |------|-------|
-| yoru | `#df4a5d` |
-| yoi | `#ed5765` |
-| asa | `#f55f62` |
+| yoru | `#ed5765` |
 | hiru | `#ad1034` |
 
 Armor lacing and structural crimson: not emissive body text.
@@ -250,7 +206,7 @@ Armor lacing and structural crimson: not emissive body text.
 
 | Hour | blossom | blossom-soft |
 |------|---------|--------------|
-| yoru / yoi / asa | `#ffbbf5` | `#ffd2f5` |
+| yoru | `#ffbbf5` | `#ffd2f5` |
 | hiru | `#d88ec7` | `#dfabcd` |
 
 Petals and ambient sakura use blossom: not `--accent`.
@@ -260,8 +216,6 @@ Petals and ambient sakura use blossom: not `--accent`.
 | Hour | jade | amber |
 |------|------|-------|
 | yoru | `#95d898` | `#f6d297` |
-| yoi | `#8dd194` | `#eecc90` |
-| asa | `#83cb91` | `#e6c689` |
 | hiru | `#21652d` | `#85652b` |
 
 ### Named rules
@@ -364,41 +318,44 @@ hours remount correctly; baked PNGs may lag one regen pass.
 
 ## 9. Components
 
-Build components in [`site/src/dotto/`](site/src/dotto/). Each part exposes `data-slot`, `data-variant`, `data-size`, `data-surface`, and `data-status`. CSS styles those attributes with Tailwind tokens. React wrappers add Base UI behavior (`data-open`, `data-pressed`, `data-highlighted`). Astro uses the same slots without an island. `html[data-theme]` selects the hour.
+Build the theme in [`site/src/dotto/`](site/src/dotto/). `theme.ts` is the `defineTheme` document;
+`palette.ts` is the binding hexes; `astryx theme build` emits `dotto.css`. Interactive chrome is
+Astryx (`@astryxdesign/core`). Pixel scenes stay custom. Native `<details>` stay native in docs
+(ADR-0002). `html[data-hour]` selects the product hour; Astryx writes `html[data-theme]` as
+`light` / `dark`.
 
 ### Axes
 
 | Axis | Values | Where |
 |------|--------|--------|
-| **variant** | `default` \| `accent` \| `ghost` \| `outline` \| `destructive` | actions (Button, IconButton, Link-as-button) |
-| **status** | `neutral` \| `accent` \| `jade` \| `amber` \| `blood` plus harness `plan` / `tool` / `file` / `judge` | Badge, Alert, Progress only |
-| **surface** | `frame` (docs default: single-step pixel corner, 2px `--btn-line`, hard offset) \| `notch` (marketing CTA: same corner + dither + offset) | Button |
-| **size** | `sm` \| `md` \| `lg` | controls; `md`/`lg` min hit 44px |
+| **variant** | `primary` \| `secondary` \| `ghost` \| `outline` \| `destructive` \| `notch` | Astryx Button |
+| **status** | Astryx success / warning / error plus harness `plan` / `tool` / `file` / `judge` | Badge, Banner |
+| **size** | `sm` \| `md` \| `lg` | controls; theme sets sm 36px, md/lg 44px |
 
-Jade and amber are status-only: never a `tone="green"` on Button. Destructive is blood, for halt/delete only. Links that look like buttons are styled `<a data-slot="button">`, not Base UI Button (that component enforces button semantics).
+Jade and amber are status-only: never a `tone="green"` on Button. Destructive is blood, for halt/delete only. Links that look like buttons use Astryx `Button href`.
 
-Slot names are unprefixed (`button`, `combobox-popup`, …) so a later package extraction stays stable. Anatomy: [`site/src/dotto/ANATOMY.md`](site/src/dotto/ANATOMY.md).
+Anatomy: [`site/src/dotto/ANATOMY.md`](site/src/dotto/ANATOMY.md).
 
 Mermaid uses `theme: "base"` and a per-hour `themeVariables` map from the same tokens (node fill charcoal, labels bone, edges steel/fog). No `handDrawn` look: it fails body-text contrast. Diagrams re-render on `koi:theme-change`. Do not bake `classDef` hexes into docs MDX.
 
-Product chrome that is not a primitive: pixel-scene heroes with inlined role SVG marks, four-hour cycle in the icon rail, ambient blossom + flicker. TUI chrome follows the same hours, mouse-first.
+Product chrome that is not a primitive: pixel-scene heroes with inlined role SVG marks, two-hour toggle in the icon rail, ambient blossom + flicker. TUI chrome follows the same hours, mouse-first.
 
 ## 10. Act semantics
 
 Driver chrome uses the same hour remaps. Binding map:
 
-| Role | Meaning | yoru | yoi | asa | hiru |
-|------|---------|------|-----|-----|------|
-| **plan** | Plan act | `#8cbaf7` | `#85b4f0` | `#85ade7` | `#3c5aa1` |
-| **build** | Build act (= amber) | `#f6d297` | `#eecc90` | `#e6c689` | `#85652b` |
-| **seal** | Seal act (= jade) | `#95d898` | `#8dd194` | `#83cb91` | `#21652d` |
-| **turn** | Driver accent (= accent) | `#d2aaf7` | `#d0a3e8` | `#d39bd4` | `#67437d` |
-| **tool** | Tool calls | `#7ed4de` | `#7ed4de` | `#7ed4de` | `#02717a` |
-| **file** | File edits | `#89cebb` | `#89cebb` | `#89cebb` | `#256b5b` |
-| **judge** | Judge instrumentation | `#aabaf8` | `#b0b8f8` | `#bdb4f4` | `#5c649c` |
-| **fail** | Halt / fail (= blood) | `#df4a5d` | `#ed5765` | `#f55f62` | `#ad1034` |
-| **think** | Reasoning (= ash) | `#565e6e` | `#686e80` | `#717385` | `#9298a6` |
-| **select** | Selection wash | `#3b2b46` | `#4b3b56` | `#5d4b63` | `#ecdff3` |
+| Role | Meaning | yoru | hiru |
+|------|---------|------|------|
+| **plan** | Plan act | `#8cbaf7` | `#3c5aa1` |
+| **build** | Build act (= amber) | `#f6d297` | `#85652b` |
+| **seal** | Seal act (= jade) | `#95d898` | `#21652d` |
+| **turn** | Driver accent (= accent) | `#d2aaf7` | `#67437d` |
+| **tool** | Tool calls | `#7ed4de` | `#02717a` |
+| **file** | File edits | `#89cebb` | `#256b5b` |
+| **judge** | Judge instrumentation | `#aabaf8` | `#5c649c` |
+| **fail** | Halt / fail (= blood) | `#ed5765` | `#ad1034` |
+| **think** | Reasoning (= ash) | `#5f6677` | `#9298a6` |
+| **select** | Selection wash | `#3b2b46` | `#ecdff3` |
 
 Gauge degrade: jade → amber → blood as context fills.
 
@@ -430,7 +387,7 @@ Gauge degrade: jade → amber → blood as context fills.
 - **Don't** set body text in a pixel/bitmap face, tighten letter-spacing on pixel glyphs, or upscale
   pixel art by non-integer factors.
 - **Don't** add soft gray drop-shadows, glassmorphism, or gradient text as decoration.
-- **Don't** name hours dark/light: say yoru / yoi / asa / hiru.
+- **Don't** name hours dark/light: say yoru / hiru.
 - **Don't** paste third-party theme hexes into product surfaces.
 
 ## 12. Export appendix (tooling)
@@ -452,14 +409,14 @@ above is canonical; JSON below must stay in lockstep.
     "yoru": {
       "void": "#131a2a",
       "obsidian": "#0c1323",
-      "charcoal": "#212939",
-      "steel": "#404858",
-      "ash": "#565e6e",
-      "fog": "#aba6c6",
-      "bone": "#cbc5ec",
+      "charcoal": "#2c3343",
+      "steel": "#464d5e",
+      "ash": "#5f6677",
+      "fog": "#aea5c4",
+      "bone": "#d5caf1",
       "accent": "#d2aaf7",
-      "accent-core": "#fbcbff",
-      "blood": "#df4a5d",
+      "accent-core": "#f8bce3",
+      "blood": "#ed5765",
       "jade": "#95d898",
       "amber": "#f6d297",
       "blossom": "#ffbbf5",
@@ -470,59 +427,9 @@ above is canonical; JSON below must stay in lockstep.
       "tool": "#7ed4de",
       "file": "#89cebb",
       "judge": "#aabaf8",
-      "fail": "#df4a5d",
-      "think": "#565e6e",
-      "select": "#3b2b46"
-    },
-    "yoi": {
-      "void": "#232839",
-      "obsidian": "#1b2132",
-      "charcoal": "#373d4d",
-      "steel": "#4c5263",
-      "ash": "#686e80",
-      "fog": "#aea5c4",
-      "bone": "#d5caf1",
-      "accent": "#d0a3e8",
-      "accent-core": "#f7c4f5",
-      "blood": "#ed5765",
-      "jade": "#8dd194",
-      "amber": "#eecc90",
-      "blossom": "#ffbbf5",
-      "blossom-soft": "#ffd2f5",
-      "plan": "#85b4f0",
-      "build": "#eecc90",
-      "seal": "#8dd194",
-      "tool": "#7ed4de",
-      "file": "#89cebb",
-      "judge": "#b0b8f8",
       "fail": "#ed5765",
-      "think": "#686e80",
-      "select": "#4b3b56"
-    },
-    "asa": {
-      "void": "#353648",
-      "obsidian": "#2e2e40",
-      "charcoal": "#4a4b5d",
-      "steel": "#5b5c6d",
-      "ash": "#717385",
-      "fog": "#b4a3c1",
-      "bone": "#d6c1e6",
-      "accent": "#d39bd4",
-      "accent-core": "#f8bce3",
-      "blood": "#f55f62",
-      "jade": "#83cb91",
-      "amber": "#e6c689",
-      "blossom": "#ffbbf5",
-      "blossom-soft": "#ffd2f5",
-      "plan": "#85ade7",
-      "build": "#e6c689",
-      "seal": "#83cb91",
-      "tool": "#7ed4de",
-      "file": "#89cebb",
-      "judge": "#bdb4f4",
-      "fail": "#f55f62",
-      "think": "#717385",
-      "select": "#5d4b63"
+      "think": "#5f6677",
+      "select": "#3b2b46"
     },
     "hiru": {
       "void": "#e5edff",

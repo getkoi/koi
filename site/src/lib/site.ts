@@ -1,4 +1,4 @@
-/** Canonical public origin (matches `site` in astro.config.mjs). */
+/** Canonical public origin until a new host is published. */
 export const SITE_ORIGIN = "https://koi.deno.dev";
 
 export const GH_BLOB = "https://github.com/getkoi/koi/blob/main";

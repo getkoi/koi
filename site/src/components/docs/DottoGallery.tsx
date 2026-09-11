@@ -1,171 +1,91 @@
-import { useState } from "react";
-import { Button, IconButton } from "../../dotto/react/button";
-import { Checkbox } from "../../dotto/react/checkbox";
-import { Collapsible } from "../../dotto/react/collapsible";
-import { Combobox } from "../../dotto/react/combobox";
-import { Drawer } from "../../dotto/react/drawer";
-import { Field, Input } from "../../dotto/react/field";
-import { ScrollArea } from "../../dotto/react/scroll-area";
-import { Separator } from "../../dotto/react/separator";
-import { Tooltip } from "../../dotto/react/tooltip";
-import { CloseIcon } from "../../icons/docs/pixels";
+"use client";
 
-const sample = [
-  { label: "Start here", value: "start" },
-  { label: "Sensors", value: "sensors" },
-  { label: "Sandbox", value: "sandbox" },
-];
+import { useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { Divider } from "@astryxdesign/core/Divider";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
+import { CloseIcon } from "../../icons/docs/pixels";
 
 export default function DottoGallery() {
   const [chip, setChip] = useState(true);
+  const [phase, setPhase] = useState("");
 
   return (
     <div className="flex flex-col gap-10">
       <section className="flex flex-col gap-3">
         <h2 className="pixel m-0 text-xl text-bone">Actions</h2>
         <div className="flex flex-wrap items-center gap-3">
-          <Button surface="frame">Frame</Button>
-          <Button surface="frame" variant="accent">
-            Accent
-          </Button>
-          <Button surface="frame" variant="ghost">
-            Ghost
-          </Button>
-          <Button surface="frame" variant="outline">
-            Outline
-          </Button>
-          <Button surface="frame" variant="destructive">
-            Destructive
-          </Button>
-          <Button surface="frame" disabled>
-            Disabled
-          </Button>
-          <IconButton aria-label="Close">
-            <CloseIcon />
-          </IconButton>
+          <Button label="Secondary" variant="secondary" />
+          <Button label="Primary" variant="primary" />
+          <Button label="Ghost" variant="ghost" />
+          <Button label="Outline" variant="outline" />
+          <Button label="Destructive" variant="destructive" />
+          <Button label="Disabled" variant="secondary" isDisabled />
+          <IconButton label="Close" icon={<CloseIcon />} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button surface="notch">Notch</Button>
-          <Button surface="notch" variant="accent">
-            Notch accent
-          </Button>
-          <Button surface="notch" variant="ghost">
-            Notch ghost
-          </Button>
-          <Button surface="notch" variant="outline">
-            Notch outline
-          </Button>
-          <Button surface="notch" variant="destructive">
-            Destructive
-          </Button>
+          <Button label="Notch" variant="notch" />
+          <Button label="Notch primary" variant="notch" />
         </div>
       </section>
 
       <section className="flex flex-col gap-3">
         <h2 className="pixel m-0 text-xl text-bone">Field</h2>
-        <Field.Root>
-          <Field.Label>Name</Field.Label>
-          <Input placeholder="phase-12" />
-          <Field.Description>Uses the field + input slots.</Field.Description>
-        </Field.Root>
+        <TextInput
+          label="Name"
+          description="Uses Astryx TextInput."
+          placeholder="phase-12"
+          value={phase}
+          onChange={setPhase}
+          width="100%"
+        />
       </section>
 
       <section className="flex flex-col gap-3">
         <h2 className="pixel m-0 text-xl text-bone">Checkbox</h2>
-        <label className="flex items-center gap-2 text-fog">
-          <Checkbox.Root checked={chip} onCheckedChange={setChip}>
-            <Checkbox.Indicator />
-          </Checkbox.Root>
-          Enable gate
-        </label>
+        <CheckboxInput
+          label="Enable gate"
+          value={chip}
+          onChange={(checked) => setChip(checked)}
+        />
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="pixel m-0 text-xl text-bone">Combobox</h2>
-        <div data-slot="combobox">
-          <Combobox.Root
-            items={sample}
-            itemToStringLabel={(item: (typeof sample)[number]) => item.label}
-            autoHighlight
-          >
-            <Combobox.Label>Jump</Combobox.Label>
-            <Combobox.Input placeholder="Filter…" />
-            <Combobox.Portal>
-              <Combobox.Positioner side="bottom" align="start" sideOffset={6}>
-                <Combobox.Popup>
-                  <Combobox.Empty>No matches.</Combobox.Empty>
-                  <Combobox.List>
-                    {(item: (typeof sample)[number]) => (
-                      <Combobox.Item key={item.value} value={item}>
-                        {item.label}
-                      </Combobox.Item>
-                    )}
-                  </Combobox.List>
-                </Combobox.Popup>
-              </Combobox.Positioner>
-            </Combobox.Portal>
-          </Combobox.Root>
+        <h2 className="pixel m-0 text-xl text-bone">Status</h2>
+        <div className="flex flex-wrap gap-2">
+          <Badge label="neutral" />
+          <Badge label="success" variant="success" />
+          <Badge label="warning" variant="warning" />
+          <Badge label="error" variant="error" />
+          <Badge label="plan" variant="plan" />
+          <Badge label="tool" variant="tool" />
+          <Badge label="file" variant="file" />
+          <Badge label="judge" variant="judge" />
         </div>
+        <Banner status="info" title="A callout uses Astryx Banner." collapsible={false} />
+        <Card padding={3}>Panel as Card. Tokens remap with the hour.</Card>
       </section>
 
       <section className="flex flex-col gap-3">
         <h2 className="pixel m-0 text-xl text-bone">Overlay</h2>
-        <div className="flex flex-wrap gap-3">
-          <Tooltip.Provider>
-            <Tooltip.Root>
-              <Tooltip.Trigger
-                data-slot="button"
-                data-surface="frame"
-                data-variant="default"
-                data-size="md"
-              >
-                Hover me
-              </Tooltip.Trigger>
-              <Tooltip.Portal>
-                <Tooltip.Positioner side="top" sideOffset={8}>
-                  <Tooltip.Popup>Tooltip</Tooltip.Popup>
-                </Tooltip.Positioner>
-              </Tooltip.Portal>
-            </Tooltip.Root>
-          </Tooltip.Provider>
-          <Drawer.Root>
-            <Drawer.Trigger>Open drawer</Drawer.Trigger>
-            <Drawer.Portal>
-              <Drawer.Backdrop />
-              <Drawer.Viewport>
-                <Drawer.Popup>
-                  <div className="flex items-center justify-between border-b border-line px-3 py-3">
-                    <Drawer.Title>Drawer</Drawer.Title>
-                    <Drawer.Close>Close</Drawer.Close>
-                  </div>
-                  <p className="p-4 text-fog">Scroll area inside.</p>
-                  <ScrollArea.Root className="h-40">
-                    <ScrollArea.Viewport className="px-4">
-                      <p className="text-fog">
-                        Inner scroll. The filesystem is durable memory; the window is a disposable
-                        cache.
-                      </p>
-                    </ScrollArea.Viewport>
-                    <ScrollArea.Scrollbar>
-                      <ScrollArea.Thumb />
-                    </ScrollArea.Scrollbar>
-                  </ScrollArea.Root>
-                </Drawer.Popup>
-              </Drawer.Viewport>
-            </Drawer.Portal>
-          </Drawer.Root>
-        </div>
+        <Tooltip content="Tooltip" placement="above">
+          <Button label="Hover me" variant="secondary" />
+        </Tooltip>
       </section>
 
       <section className="flex flex-col gap-3">
         <h2 className="pixel m-0 text-xl text-bone">Collapsible</h2>
-        <Collapsible.Root defaultOpen>
-          <Collapsible.Trigger>Section</Collapsible.Trigger>
-          <Collapsible.Panel>
-            <p className="px-2 py-2 text-fog">Panel body.</p>
-          </Collapsible.Panel>
-        </Collapsible.Root>
-        <Separator />
+        <Collapsible trigger="Section" defaultIsOpen>
+          <p className="px-2 py-2 text-fog">Panel body.</p>
+        </Collapsible>
+        <Divider />
       </section>
     </div>
   );

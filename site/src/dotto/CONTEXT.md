@@ -1,41 +1,42 @@
 # Dotto
 
-The pixel design system for the koi site: hours, tokens, and open-box components. koi is the product; this context is the visual system it wears.
+The pixel design system for the koi site: hours, tokens, and an in-repo Astryx
+theme. koi is the product; this context is the visual system it wears.
 
 ## Language
 
 **dotto**:
-The pixel design system: tokens, hours, and components.
-_Avoid_: koi (as a system name), UI kit, theme kit
+The pixel design system: tokens, hours, and Astryx theme overrides.
+_Avoid_: koi (as a system name), UI kit, theme kit, open-box kit
 
 **hour**:
-One remap of the same token names: yoru, yoi, asa, or hiru. Applied on `html[data-theme]`.
+One remap of the same token names: yoru or hiru. Applied on `html[data-hour]`.
+Astryx `mode` (`light` / `dark`) is an implementation detail on `html[data-theme]`.
 _Avoid_: theme (when meaning an hour), dark mode, light mode
 
-**slot**:
-A named part of a component, stamped as `data-slot` on the DOM.
-_Avoid_: part, anatomy piece, element
+**Astryx theme**:
+The `defineTheme` document in `theme.ts` plus generated `dotto.css` / `dotto.js`.
+_Avoid_: Base UI, open-box, shadcn, CVA
 
 **variant**:
-The action role of a control: default, accent, ghost, outline, or destructive.
+The action role of a control on Astryx Button: primary, secondary, ghost, outline,
+destructive, or notch.
 _Avoid_: tone, color, intent (when meaning the action role)
 
 **status**:
-A mechanic color on Badge, Alert, or Progress only: neutral, accent, jade, amber, blood, plus harness roles on Badge.
+A mechanic color on Badge or Banner only: success, warning, error, plus harness
+roles `plan` / `tool` / `file` / `judge`.
 _Avoid_: tone, variant (when meaning mechanic color)
 
-**surface**:
-The chrome shape of a Button: frame or notch.
-_Avoid_: look, style, pixel, linear
-
-**frame**:
-The default Button surface: single-step pixel corner, 2px `--btn-line`, hard offset.
-_Avoid_: linear, flat, outlined (when meaning this shape)
-
 **notch**:
-The marketing CTA Button surface: the same pixel corner and offset, plus dither.
+The marketing CTA Button variant: pixel corner plus dither.
 _Avoid_: pixel (as a surface name)
 
-**open-box**:
-Styles live in CSS that targets data attributes; React only adds behavior; Astro stamps the same slots.
-_Avoid_: shadcn, CVA, sealed component
+**scene**:
+Custom pixel art (Sakura, marks, campaign pond, verb art) that consumes tokens
+and is not an Astryx primitive.
+_Avoid_: AppShell, illustration kit
+
+**host**:
+The Next.js App Router app in `site/`, run with Bun.
+_Avoid_: Astro, Deno Deploy (as the current host)

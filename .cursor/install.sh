@@ -4,7 +4,7 @@
 #
 # Idempotent: safe to re-run. Prepares both apps in this repo —
 #   1. the Rust workspace (koi / yokai / tori binaries)
-#   2. the Astro + Deno marketing/docs site under site/
+#   2. the Next.js + Bun marketing/docs site under site/
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -17,19 +17,19 @@ if command -v rustup >/dev/null 2>&1; then
   rustup component add clippy rustfmt
 fi
 
-# 2. Deno. Required to install, build, and serve the Astro site
-#    (site/deno.json). Installed to a stable, PATH-independent location.
-export DENO_INSTALL="$HOME/.deno"
-export PATH="$DENO_INSTALL/bin:$PATH"
-if ! command -v deno >/dev/null 2>&1; then
-  curl -fsSL https://deno.land/install.sh | sh -s -- -y
+# 2. Bun. Required to install, build, and serve the Next.js site.
+export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
+export PATH="$BUN_INSTALL/bin:$PATH"
+if ! command -v bun >/dev/null 2>&1; then
+  curl -fsSL https://bun.sh/install | bash
+  export PATH="$BUN_INSTALL/bin:$PATH"
 fi
 
 # 3. Rust workspace: fetch + compile so the cargo cache is warm and any
 #    breakage fails setup early rather than at first use.
 cargo build
 
-# 4. Site dependencies (npm packages resolved into site/node_modules via Deno).
-(cd site && deno install)
+# 4. Site dependencies.
+(cd site && bun install)
 
-echo "✓ koi environment ready — cargo workspace built, Deno + site deps installed"
+echo "✓ koi environment ready — cargo workspace built, Bun + site deps installed"

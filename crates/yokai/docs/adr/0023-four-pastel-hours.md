@@ -1,11 +1,10 @@
 # 0023 — Four pastel hours (yoru / yoi / asa / hiru)
 
-Status: accepted — brand hours align with
-[`DESIGN.md`](../../../../DESIGN.md) (koi's owned four-hour mix). This ADR supersedes the earlier
-pastel-ladder framing that named upstream theme families; hours are koi-native only.
-Amended by [0042](0042-terminal-theme.md): a fifth registry entry, **terminal**, inherits the
-emulator and is the cockpit **default**. Hours still never inherit. `[t]` snaps (0008); the
-cross-fade wording below is stale. OSC light/dark detect (the original initial-hour path) is gone.
+Status: superseded by [0052](0052-two-pastel-hours.md) (hour set is yoru / hiru;
+yoi and asa alias to yoru). Historical: brand hours aligned with DESIGN.md's
+owned mix. Amended by [0042](0042-terminal-theme.md): **terminal** inherits the
+emulator and is the cockpit **default**. Hours still never inherit. `[t]` snaps
+(0008). OSC light/dark detect is gone.
 
 ## Decision
 

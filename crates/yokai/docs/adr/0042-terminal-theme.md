@@ -2,7 +2,9 @@
 
 Status: accepted — amends [0023](0023-four-pastel-hours.md) (hours still never inherit)
 and [0008](0008-attributed-tui-stream-and-effects.md) (registry grows by one entry;
-**terminal** is the default). Site `data-theme` ids stay the four hours.
+**terminal** is the default). Site product hours are **yoru** / **hiru** on
+`data-hour` ([0052](0052-two-pastel-hours.md)); `data-theme` is Astryx
+`light`/`dark`.
 
 ## Decision
 
@@ -23,7 +25,7 @@ view preference — never written to `config.yml`.
 
 ## Why
 
-The four hours are koi's owned mix. They look like koi, and they look the same on
+The two hours are koi's owned mix. They look like koi, and they look the same on
 every emulator. That is a feature until the user wants the TUI to disappear into
 the same 16-color slots `ls`, lazygit, and Helix already use. Making that inherit
 the default (instead of an opt-in fifth slot behind OSC detect) matches how the

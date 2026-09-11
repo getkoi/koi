@@ -1,7 +1,7 @@
 ---
 title: Decision records
 navLabel: ADRs
-description: "Architecture decision records indexed by context — framework, method, and driver."
+description: "Architecture decision records indexed by context — framework, method, driver, and site."
 section: reference
 kind: reference
 order: 50
@@ -61,7 +61,7 @@ Supervisor, TUI, sandbox, setup split, Build loop, recovery.
 | [0017](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0017-amabie-recovery-harness.md) | Amabie is the recovery harness |
 | [0019](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0019-deliverable-view.md) | Deliverable view: read proving commits in the cockpit |
 | [0022](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0022-repair-clean-tree-and-gate-dirty-attribution.md) | Repair restores a clean tree; gate side-effects are not contract dirt |
-| [0023](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0023-four-pastel-hours.md) | Four pastel hours (yoru / yoi / asa / hiru) |
+| [0023](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0023-four-pastel-hours.md) | Four pastel hours (superseded by 0052) |
 | [0024](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md) | Apple Container as a second sandbox backend |
 | [0025](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0025-bounded-tui-stream-memory.md) | Bounded TUI agent-stream memory |
 | [0026](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0026-apple-sandbox-vm-sizing.md) | Apple sandbox VM memory and CPU sizing |
@@ -90,9 +90,23 @@ Supervisor, TUI, sandbox, setup split, Build loop, recovery.
 | [0049](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0049-model-tiers.md) | Model tiers: candidate lists, turn-open walk, skip rows |
 | [0050](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0050-token-savings.md) | Token savings: reusable implementation, review, and seal conversations per phase |
 | [0051](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0051-two-session-savings-and-context-display.md) | Two-session savings, session-aware context bars and recovery bookkeeping |
+| [0052](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0052-two-pastel-hours.md) | Two pastel hours (yoru / hiru); yoi and asa alias to yoru |
 
 Directory: [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main/crates/yokai/docs/adr).
 
+## Site (dotto)
+
+Pixel design system and the marketing/docs host.
+
+| ADR | Title |
+|-----|-------|
+| [0001](https://github.com/getkoi/koi/blob/main/site/src/dotto/docs/adr/0001-dotto-open-box.md) | Open-box CSS kit (superseded by 0003) |
+| [0002](https://github.com/getkoi/koi/blob/main/site/src/dotto/docs/adr/0002-docs-progressive-disclosure.md) | Native docs `<details>` for optional detail |
+| [0003](https://github.com/getkoi/koi/blob/main/site/src/dotto/docs/adr/0003-astryx-theme.md) | Dotto is an in-repo Astryx theme |
+| [0004](https://github.com/getkoi/koi/blob/main/site/src/dotto/docs/adr/0004-next-bun-host.md) | Next.js App Router + Bun host |
+
+Directory: [`site/src/dotto/docs/adr/`](https://github.com/getkoi/koi/tree/main/site/src/dotto/docs/adr).
+
 ## Numbering note
 
-Driver ADRs reuse numbers 0004 and 0005 in a different directory from framework ADRs. Always use the full path: framework `docs/adr/` vs driver `crates/yokai/docs/adr/`.
+Driver ADRs reuse numbers 0004 and 0005 in a different directory from framework ADRs. Dotto ADRs live under `site/src/dotto/docs/adr/`. Always use the full path.

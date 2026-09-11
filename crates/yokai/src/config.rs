@@ -361,13 +361,11 @@ pub fn parse_memory_bytes(s: &str) -> Result<u64> {
         .ok_or_else(|| anyhow::anyhow!("memory size overflows u64"))
 }
 
-/// Cockpit theme — four pastel hours (ADR-0023) plus **terminal** inherit (ADR-0042).
-/// A launch preference only; never written to `config.yml`.
+/// Cockpit theme — yoru / hiru plus **terminal** inherit (ADR-0042).
+/// yoi and asa are CLI aliases for yoru. A launch preference only; never written to `config.yml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeHour {
     Yoru,
-    Yoi,
-    Asa,
     Hiru,
     /// Named ANSI + `Reset` — follow the emulator palette. Not an hour.
     Terminal,
