@@ -380,10 +380,13 @@ const lowerNode = (
     case "root":
       return { type: "root", children: children() };
     case "mdxJsxFlowElement":
-    case "mdxJsxTextElement":
+    case "mdxJsxTextElement": {
+      const name = node.name ?? "";
+      const inner =
+        name === "FileTree" ? jsxInnerSource(source, node.position) : undefined;
       return {
         type: "component",
-        name: node.name ?? "",
+        name,
         props: Object.fromEntries(
           (node.attributes ?? [])
             .filter(
@@ -392,9 +395,13 @@ const lowerNode = (
             )
             .map((attribute) => [attribute.name, lowerProp(attribute.value)]),
         ),
-        children: children(),
+        children:
+          inner !== undefined
+            ? [{ type: "text", value: inner }]
+            : children(),
         position: lowerPosition(node.position, source),
       };
+    }
     case "heading":
       return { type: "heading", depth: node.depth ?? 2, children: children() };
     case "list":
@@ -503,6 +510,17 @@ const safeLink = (url: string): boolean =>
   !["javascript:", "data:", "vbscript:", "file:"].some((scheme) =>
     url.trim().toLowerCase().startsWith(scheme),
   );
+
+const jsxInnerSource = (source: string, position?: AstPosition): string => {
+  const start = position?.start.offset;
+  const end = position?.end.offset;
+  if (start == null || end == null) return "";
+  const slice = source.slice(start, end);
+  const open = slice.indexOf(">");
+  const close = slice.lastIndexOf("</");
+  if (open < 0 || close <= open) return "";
+  return slice.slice(open + 1, close);
+};
 
 const utf8Offset = (source: string, utf16Offset: number): number =>
   new TextEncoder().encode(source.slice(0, utf16Offset)).length;

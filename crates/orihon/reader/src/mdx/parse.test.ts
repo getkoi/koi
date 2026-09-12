@@ -62,6 +62,24 @@ describe("browser MDX parser", () => {
     expect(Reflect.has(globalThis, marker)).toBe(false);
   });
 
+  it("preserves FileTree indent from the raw JSX inner source", () => {
+    const source = `<ArtifactHeader title="Tree" kind="freeform" readerGoal="Inspect nested paths." />
+
+<Summary>Indent is structure.</Summary>
+
+<Section id="tree" title="Bundle">
+<FileTree root="artifact/">artifact.json
+assets/
+  orihon-qa-swatch.png</FileTree>
+</Section>`;
+    const result = parseArtifact(source, "artifact.mdx", "freeform", catalog);
+    const tree = findNamed(result.root, "FileTree");
+    const body = textOf(tree?.children ?? []);
+
+    expect(result.diagnostics).toEqual([]);
+    expect(body).toContain("  orihon-qa-swatch.png");
+  });
+
   it("records source spans as UTF-8 byte offsets", () => {
     const unicode = `<ArtifactHeader title="Café" kind="freeform" readerGoal="Review Unicode offsets." />
 
@@ -91,3 +109,28 @@ const findComponent = (
   }
   return undefined;
 };
+
+const findNamed = (
+  node: RenderNode | undefined,
+  name: string,
+): Extract<RenderNode, { type: "component" }> | undefined => {
+  if (!node) return undefined;
+  if (node.type === "component" && node.name === name) return node;
+  if ("children" in node) {
+    for (const child of node.children) {
+      const found = findNamed(child, name);
+      if (found) return found;
+    }
+  }
+  return undefined;
+};
+
+const textOf = (nodes: RenderNode[]): string =>
+  nodes
+    .map((node) => {
+      if (node.type === "text") return node.value;
+      if ("children" in node) return textOf(node.children);
+      if (node.type === "code" || node.type === "inlineCode") return node.value;
+      return "";
+    })
+    .join("");
