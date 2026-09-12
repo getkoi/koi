@@ -266,6 +266,23 @@ async fn clean_project_runs_init_ignore_new_check_open_feedback_reuse_and_stop()
     let stopped = run(project.path(), runtime.path(), &["stop", "first-review"]);
     assert_success(&stopped);
     assert_eq!(String::from_utf8_lossy(&stopped.stdout).trim(), "stopped");
+
+    let feedback_closed = run(
+        project.path(),
+        runtime.path(),
+        &["feedback", "first-review", "--format", "jsonl"],
+    );
+    assert!(
+        !feedback_closed.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&feedback_closed.stdout),
+        String::from_utf8_lossy(&feedback_closed.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&feedback_closed.stderr).contains("artifact is not open"),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&feedback_closed.stderr)
+    );
 }
 
 fn run(project: &Path, runtime: &Path, arguments: &[&str]) -> Output {

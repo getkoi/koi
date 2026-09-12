@@ -396,6 +396,8 @@ async fn static_asset(uri: Uri) -> Response {
     let requested = uri.path().trim_start_matches('/');
     let path = if requested.is_empty() {
         "index.html"
+    } else if requested == "favicon.ico" {
+        "favicon.svg"
     } else {
         requested
     };
@@ -867,11 +869,13 @@ pub async fn running_descriptor(
 ) -> Result<RuntimeDescriptor, ServerError> {
     let repo = repo.canonicalize()?;
     let path = descriptor_path(&runtime_directory()?, &repo, artifact_id)?;
-    let descriptor = read_descriptor(&path)?;
-    if descriptor_matches(&descriptor, artifact_id).await {
-        Ok(descriptor)
-    } else {
-        Err(ServerError::NotRunning)
+    match read_descriptor(&path) {
+        Ok(descriptor) if descriptor_matches(&descriptor, artifact_id).await => Ok(descriptor),
+        Ok(_) => Err(ServerError::NotRunning),
+        Err(ServerError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(ServerError::NotRunning)
+        }
+        Err(error) => Err(error),
     }
 }
 
