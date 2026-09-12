@@ -36,6 +36,17 @@ After an edit:
 orihon check .koi/orihon/artifacts/drafts/<id> --format json
 ```
 
+To answer a submitted comment in the artifact thread (visible as **Agent** next to **You**):
+
+```bash
+orihon reply <id> --to <feedback_id> --body "The concrete answer."
+```
+
+The open reader reloads valid source. Invalid saves display diagnostics while retaining
+the last valid render.
+
+Open the catalog gallery with `orihon catalog --open`.
+
 The open reader reloads valid source. Invalid saves display diagnostics while retaining
 the last valid render.
 

@@ -38,7 +38,9 @@ must serve, then choose the matching archetype.
 6. Run `orihon check <bundle> --format json` until it passes.
 7. Open only because this skill was explicitly invoked: `orihon open <id>`.
 8. Read feedback on demand with `orihon feedback <id> --format jsonl`. Use bounded
-   `--wait` only when the user asks to wait; never wait without a bound.
+   `--wait` only when the user asks to wait; never wait without a bound. Reply in-thread
+   with `orihon reply <id> --to <feedback_id> --body "..."` when the comment asks for an
+   answer rather than an edit.
 9. Reread `artifact.mdx` before every revision, address the submitted batch, validate,
    and let the reader live-reload.
 10. Use `orihon promote <id>` only after the user selects a durable destination.

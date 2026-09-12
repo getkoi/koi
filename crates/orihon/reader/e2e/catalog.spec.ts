@@ -3,7 +3,11 @@ import { expect, test } from "@playwright/test";
 
 const showcase = `<ArtifactHeader title="Orihon catalog" kind="freeform" readerGoal="Review every semantic component." />
 
-<Summary>The complete catalog should read as one calm technical document.</Summary>
+<Summary>
+The complete catalog should read as one calm technical document.
+<Stat label="Blocks" value="30" hint="closed catalog" />
+<Chip label="v1" tone="decision" />
+</Summary>
 
 <Section id="catalog-section" title="Decision and evidence">
   <Callout tone="note">This callout changes how the next evidence should be read.</Callout>
@@ -54,7 +58,8 @@ for (const hour of ["yoru", "yoi", "asa", "hiru"] as const) {
     await mockArtifact(page);
     await page.goto("/?artifact=showcase");
     await expect(page.getByRole("heading", { name: "Orihon catalog", level: 1 })).toBeVisible();
-    await page.getByLabel("Koi hour").selectOption(hour);
+    await page.getByLabel("Koi hour").click();
+    await page.getByRole("menuitem", { name: new RegExp(`^${hour}`) }).click();
     await page.waitForTimeout(220);
 
     const accessibility = await new AxeBuilder({ page }).analyze();
@@ -103,7 +108,57 @@ test("reduced motion makes interaction feedback immediate", async ({ page }) => 
   expect(Number.parseFloat(duration)).toBeLessThanOrEqual(0.00001);
 });
 
-async function mockArtifact(page: import("@playwright/test").Page) {
+test("gallery shows every catalog story", async ({ page }) => {
+  await page.goto("/gallery");
+  await expect(page.getByRole("heading", { name: "Building blocks", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Decision columns" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Question controls" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "How should options be compared?" }),
+  ).toBeVisible();
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+});
+
+test("submitted comments are labelled You and can show an agent reply", async ({ page }) => {
+  await mockArtifact(page, [
+    {
+      format: "orihon.feedback/v1",
+      seq: 1,
+      type: "batch_submitted",
+      at: "2026-09-10T20:00:00Z",
+      items: [
+        {
+          kind: "comment",
+          feedback_id: "comment-1",
+          body: "Show the crash-recovery case.",
+          target: {
+            component_id: "catalog-decision",
+            revision: "sha256:old",
+          },
+        },
+      ],
+    },
+    {
+      format: "orihon.feedback/v1",
+      seq: 2,
+      type: "agent_replied",
+      at: "2026-09-10T20:01:00Z",
+      comment_id: "comment-1",
+      reply_id: "reply-1",
+      body: "Recovery is a stale PID descriptor.",
+    },
+  ]);
+  await page.goto("/?artifact=showcase");
+  await expect(page.getByText("You", { exact: true })).toBeVisible();
+  await expect(page.getByText("Agent", { exact: true })).toBeVisible();
+  await expect(page.getByText("Recovery is a stale PID descriptor.")).toBeVisible();
+});
+
+async function mockArtifact(
+  page: import("@playwright/test").Page,
+  feedback: unknown[] = [],
+) {
   await page.route("**/v1/artifacts/showcase/source", (route) =>
     route.fulfill({
       body: showcase,
@@ -115,7 +170,7 @@ async function mockArtifact(page: import("@playwright/test").Page) {
     }),
   );
   await page.route("**/v1/artifacts/showcase/feedback?since=0", (route) =>
-    route.fulfill({ json: [] }),
+    route.fulfill({ json: feedback }),
   );
   await page.route("**/v1/artifacts/showcase/diagnostics", (route) =>
     route.fulfill({ json: [] }),
