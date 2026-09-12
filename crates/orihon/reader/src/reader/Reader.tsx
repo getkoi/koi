@@ -1,4 +1,3 @@
-import { Button } from "@base-ui/react/button";
 import {
   type FormEvent,
   type MouseEvent,
@@ -16,6 +15,7 @@ import type {
   DraftFeedbackItem,
   SubmittedComment,
 } from "../review/types";
+import { Button } from "../ui";
 import { HourMenu, useHour } from "./chrome";
 import { renderNodes } from "./render";
 
@@ -209,9 +209,10 @@ export function Reader({
 
         <aside className="reader-action" aria-label="Review status">
           <p className="chrome-label">Reader action</p>
-          <label>
-            Comment target
+          <label data-slot="field">
+            <span data-slot="field-label">Comment target</span>
             <select
+              data-slot="input"
               value={target?.component_id ?? ""}
               onChange={(event) => {
                 const selected = targets.find(
@@ -230,19 +231,25 @@ export function Reader({
           {target?.text_quote ? (
             <p className="selection-quote">“{target.text_quote.exact}”</p>
           ) : null}
-          <label>
-            Comment
+          <label data-slot="field">
+            <span data-slot="field-label">Comment</span>
             <textarea
+              data-slot="input"
               value={comment}
               onChange={(event) => setComment(event.target.value)}
               placeholder="Name the required change"
             />
           </label>
-          <Button type="button" onClick={addComment} disabled={!comment.trim()}>
+          <Button type="button" size="sm" onClick={addComment} disabled={!comment.trim()}>
             Add comment
           </Button>
           <p>{comments.length} comment draft{comments.length === 1 ? "" : "s"}</p>
-          <Button type="submit" onClick={() => form.current?.requestSubmit()}>
+          <Button
+            type="submit"
+            variant="accent"
+            surface="notch"
+            onClick={() => form.current?.requestSubmit()}
+          >
             {sendState === "sending" ? "Sending…" : "Send batch"}
           </Button>
           <p aria-live="polite">
@@ -296,9 +303,12 @@ function CommentCard({
 }) {
   const author = comment.author === "agent" ? "Agent" : "You";
   return (
-    <li>
+    <li className="comment-card" data-slot="panel">
       <div className="comment-meta">
-        <span className="comment-author" data-agent={comment.author === "agent" ? "" : undefined}>
+        <span
+          data-slot="badge"
+          data-status={comment.author === "agent" ? "jade" : "accent"}
+        >
           {author}
         </span>
         {comment.at ? (

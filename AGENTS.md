@@ -74,10 +74,11 @@ traces back to them:
   (an esoteric, exacting Japanese pixel-art game world — **The Sentinel** as junji's mark, four pastel
   hours yoru / yoi / asa / hiru), anti-references, and the design principles that earn a developer's
   trust. Product brand is **koi**; **junji** is the method (順次) with The Sentinel as its character.
-- [`DESIGN.md`](DESIGN.md) — **dotto**, the pixel design system: owned sakura / lacquer / iron mix
+- [`DESIGN.md`](DESIGN.md) — **dotto**, the pixel design language: owned sakura / lacquer / iron mix
   across four hours (yoru / yoi / asa / hiru), Geist + Geist Pixel Square + Geist Mono
-  (DotGothic16 kanji fallback), CSS-first open-box components. Implemented in
-  [`site/src/dotto/`](site/src/dotto/). Soft emissive atmosphere (no gray soft-shadow lift), and the
+  (DotGothic16 kanji fallback), CSS-first open-box components. Shared package
+  [`packages/dotto/`](packages/dotto/); site wrappers in [`site/src/dotto/`](site/src/dotto/).
+  Soft emissive atmosphere (no gray soft-shadow lift), and the
   do/don't rules.
 
 Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallbacks.

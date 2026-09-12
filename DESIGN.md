@@ -366,7 +366,7 @@ hours remount correctly; baked PNGs may lag one regen pass.
 
 ## 9. Components
 
-Implementation lives in [`site/src/dotto/`](site/src/dotto/). Open-box: parts stamp `data-slot`, `data-variant`, `data-size`, `data-surface`, `data-status`. CSS targets those attributes with Tailwind tokens. React wrappers add Base UI behavior (`data-open`, `data-pressed`, `data-highlighted`). Astro stamps the same slots with no island. Hours remap via `html[data-theme]`.
+Implementation lives in [`packages/dotto/`](packages/dotto/) (`@getkoi/dotto`: tokens + CSS). Site React wrappers live in [`site/src/dotto/`](site/src/dotto/). Orihon stamps the same slots from its own React primitives. Open-box: parts stamp `data-slot`, `data-variant`, `data-size`, `data-surface`, `data-status`. CSS targets those attributes with Tailwind tokens. React wrappers add Base UI behavior (`data-open`, `data-pressed`, `data-highlighted`). Astro stamps the same slots with no island. Hours remap via `html[data-theme]`.
 
 ### Axes
 
@@ -379,7 +379,7 @@ Implementation lives in [`site/src/dotto/`](site/src/dotto/). Open-box: parts st
 
 Jade and amber are status-only — never a `tone="green"` on Button. Destructive is blood, for halt/delete only. Links that look like buttons are styled `<a data-slot="button">`, not Base UI Button (that component enforces button semantics).
 
-Slot names are unprefixed (`button`, `combobox-popup`, …) so a later package extraction stays stable. Anatomy: [`site/src/dotto/ANATOMY.md`](site/src/dotto/ANATOMY.md).
+Slot names are unprefixed (`button`, `combobox-popup`, …) so a later package extraction stays stable. Anatomy: [`packages/dotto/ANATOMY.md`](packages/dotto/ANATOMY.md).
 
 Mermaid uses `theme: "base"` and a per-hour `themeVariables` map from the same tokens (node fill charcoal, labels bone, edges steel/fog). No `handDrawn` look — it fails body-text contrast. Diagrams re-render on `koi:theme-change`. Do not bake `classDef` hexes into docs MDX.
 

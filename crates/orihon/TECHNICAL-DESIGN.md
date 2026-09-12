@@ -10,7 +10,7 @@ Orihon is a local reading and review surface for agent-authored documents. It si
 between plain Markdown and a hand-built web application:
 
 - an agent writes concise, constrained MDX;
-- Orihon renders it with a curated React catalog and Koi reading theme;
+- Orihon renders it with a curated React catalog and the Dotto design language;
 - a human reads, comments, and answers structured questions in the browser;
 - the human submits one deliberate batch;
 - the agent reads that batch through the Orihon CLI, updates the source, and the
@@ -105,8 +105,8 @@ important claim?"
 
 ### 4.3 Visual requirements
 
-The reader uses Base UI primitives plus Tailwind. It inherits Dotto's semantic color
-system, not its marketing-page density:
+The reader uses Base UI primitives plus Tailwind. It consumes `@getkoi/dotto` for
+tokens and open-box CSS, then composes catalog blocks in Orihon:
 
 | Role | Requirement |
 |---|---|
@@ -115,14 +115,12 @@ system, not its marketing-page density:
 | Headings | Geist first; Geist Pixel Square is allowed only for short page title/chrome accents. |
 | Technical text | Geist Mono for code, paths, commands, IDs, and compact metadata. |
 | Contrast | Normal text at least 4.5:1. Never communicate state with color alone. |
-| Surfaces | Dotto tonal layers, 1px borders, and restrained sakura accent bloom. No gray soft shadows, glassmorphism, or decorative gradients. |
+| Surfaces | Dotto tonal layers, 1px/2px frame lines, and restrained sakura accent bloom. No gray soft shadows, glassmorphism, or decorative gradients. |
 | Motion | Feedback motion at 120 to 180ms. `prefers-reduced-motion` disables ambient effects and makes feedback immediate. |
 | Layout | Main reading column; contextual outline and feedback affordance on wide screens; stacked layout on narrow screens. |
 
-The four Koi hours use the token values in root `DESIGN.md`. The reader owns its own
-Tailwind semantic aliases such as `--orihon-canvas`, `--orihon-ink`,
-`--orihon-muted`, `--orihon-border`, `--orihon-accent`, and
-`--orihon-selection`; it never hard-codes one-off hex values.
+The four hours use the token values in root `DESIGN.md` via `@getkoi/dotto`.
+`artifact.json` records `"theme": "dotto"`. `koi` is rejected.
 
 ## 5. Artifact format
 
@@ -150,7 +148,7 @@ directory moved to the user-selected normal project location.
   "archetype": "proposal",
   "catalog_version": 1,
   "created_at": "2026-09-05T20:00:00Z",
-  "theme": "koi"
+  "theme": "dotto"
 }
 ```
 

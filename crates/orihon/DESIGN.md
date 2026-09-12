@@ -128,16 +128,17 @@ Cargo invokes that build and embeds the resulting static assets in the `orihon`
 binary. Building from source therefore requires compatible Node.js and pnpm; released
 binaries do not.
 
-The UI uses Base UI primitives and Tailwind CSS. Its custom theme derives semantic
-tokens from Koi's Dotto system:
+The UI uses Base UI primitives and Tailwind CSS. It consumes `@getkoi/dotto` for
+tokens and CSS primitives. Orihon owns React primitives that stamp those slots and
+catalog building blocks composed from them:
 
 - Geist is the body and headline face; body prose uses a comfortable reading measure
   around 65 to 75 characters and generous line height.
 - Geist Mono marks commands, code, paths, and other technical material.
 - Pixel display type is reserved for sparse reader chrome and headings, never prose.
-- Koi's yoru, yoi, asa, and hiru palettes provide token families. Reader content stays
+- Dotto's yoru, yoi, asa, and hiru palettes provide token families. Reader content stays
   quieter than the marketing surface.
-- Depth uses tonal layers, borders, and restrained accent bloom rather than gray
+- Depth uses tonal layers, frames, and restrained accent bloom rather than gray
   drop shadows.
 
 The reader meets WCAG 2.1 AA, works by keyboard, supports zoom and text-spacing

@@ -58,7 +58,7 @@ for (const hour of ["yoru", "yoi", "asa", "hiru"] as const) {
     await mockArtifact(page);
     await page.goto("/?artifact=showcase");
     await expect(page.getByRole("heading", { name: "Orihon catalog", level: 1 })).toBeVisible();
-    await page.getByLabel("Koi hour").click();
+    await page.getByLabel("Hour").click();
     await page.getByRole("menuitem", { name: new RegExp(`^${hour}`) }).click();
     await page.waitForTimeout(220);
 
@@ -116,6 +116,7 @@ test("gallery shows every catalog story", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "How should options be compared?" }),
   ).toBeVisible();
+  await expect(page.getByText("Gallery fixture.")).toHaveCount(0);
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
 });

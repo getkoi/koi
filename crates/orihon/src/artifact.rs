@@ -98,11 +98,24 @@ pub enum ArtifactArchetype {
 }
 
 /// The visual family recorded in artifact metadata.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ArtifactTheme {
-    /// Koi's Dotto-derived reading theme.
-    Koi,
+    /// Built-in Dotto design language.
+    Dotto,
+}
+
+impl<'de> Deserialize<'de> for ArtifactTheme {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        match value.as_str() {
+            "dotto" => Ok(Self::Dotto),
+            "koi" => Err(serde::de::Error::custom(
+                "theme `koi` is no longer valid; set `theme` to `dotto`",
+            )),
+            other => Err(serde::de::Error::unknown_variant(other, &["dotto"])),
+        }
+    }
 }
 
 /// The stable `artifact.json` identity record.
@@ -218,7 +231,7 @@ pub fn create_artifact(
             archetype,
             catalog_version: 1,
             created_at: Utc::now(),
-            theme: ArtifactTheme::Koi,
+            theme: ArtifactTheme::Dotto,
         };
         fs::write(&paths.metadata, serde_json::to_vec_pretty(&metadata)?)?;
         Ok::<(), ArtifactError>(())

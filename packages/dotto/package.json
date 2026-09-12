@@ -1,0 +1,24 @@
+{
+  "name": "@getkoi/dotto",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dotto design language: hour tokens and CSS-first open-box primitives.",
+  "exports": {
+    ".": "./types.ts",
+    "./tokens.css": "./tokens.css",
+    "./styles.css": "./styles/index.css",
+    "./styles/*": "./styles/*",
+    "./mermaid": "./mermaid.ts",
+    "./tokens.json": "./tokens.json"
+  },
+  "files": [
+    "ANATOMY.md",
+    "CONTEXT.md",
+    "mermaid.ts",
+    "styles",
+    "tokens.css",
+    "tokens.json",
+    "types.ts"
+  ]
+}

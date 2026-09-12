@@ -1,6 +1,7 @@
 # Dotto
 
-The pixel design system for the koi site: hours, tokens, and open-box components. koi is the product; this context is the visual system it wears.
+The pixel design language for koi. Tokens and CSS primitives live in `@getkoi/dotto`
+(`packages/dotto/`). This folder holds site React wrappers that stamp those slots.
 
 ## Language
 

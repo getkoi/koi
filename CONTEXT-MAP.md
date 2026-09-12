@@ -27,9 +27,9 @@ ubiquitous language; this map ties them together.
 - **Site** (supporting) — [`site/`](./site/), the Astro marketing page for **koi** plus
   the `/docs` reading room (MDX under `site/src/content/docs/`; glossaries index at
   `/docs/reference/glossaries`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
-  The pixel design system is **[dotto](./site/src/dotto/CONTEXT.md)** — hours, tokens, and open-box
-  components specified in [`DESIGN.md`](./DESIGN.md) and implemented under
-  [`site/src/dotto/`](./site/src/dotto/).
+  The pixel design language is **[dotto](./packages/dotto/CONTEXT.md)** — hours, tokens, and
+  open-box CSS specified in [`DESIGN.md`](./DESIGN.md) and shipped as `@getkoi/dotto`
+  (`packages/dotto/`). Site React wrappers remain under [`site/src/dotto/`](./site/src/dotto/).
 
 ## Turn prompts
 
@@ -80,5 +80,5 @@ decisions under the context they belong to:
   driver behavior.
 - [`crates/orihon/docs/adr/`](./crates/orihon/docs/adr/) — **Orihon** context ADRs: safe constrained
   MDX, local review, parser, and runtime lifecycle.
-- [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/) — **dotto** (site design system): open-box
-  slots, hours, extraction boundary.
+- [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/) — **dotto**: open-box slots, hours, and
+  the shared CSS package boundary.

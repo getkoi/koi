@@ -10,7 +10,7 @@ const hours = {
   hiru: { canvas: "#e5edff", ink: "#3a3c4c", muted: "#555768" },
 } as const;
 
-describe("Koi reading theme", () => {
+describe("Dotto reading hours", () => {
   it.each(Object.entries(hours))("%s body and muted text meet WCAG AA", (_, colors) => {
     expect(contrast(colors.ink, colors.canvas)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.muted, colors.canvas)).toBeGreaterThanOrEqual(4.5);
@@ -19,6 +19,8 @@ describe("Koi reading theme", () => {
   it("pins the reading measure, body size, leading, and reduced motion", async () => {
     const css = await readFile(resolve(import.meta.dirname, "theme.css"), "utf8");
 
+    expect(css).toContain("@getkoi/dotto/tokens.css");
+    expect(css).toContain("@getkoi/dotto/styles.css");
     expect(css).toContain("font-size: 17px");
     expect(css).toContain("line-height: 1.7");
     expect(css).toContain("minmax(0, 72ch)");

@@ -119,11 +119,14 @@ Reject executable author syntax.
   },
 ];
 
-const storyChildren = (source: string): RenderNode[] => {
+const flattenRoots = (nodes: RenderNode[]): RenderNode[] =>
+  nodes.flatMap((node) => (node.type === "root" ? flattenRoots(node.children) : [node]));
+
+export const storyChildren = (source: string): RenderNode[] => {
   const parsed = parseArtifact(wrap(source), "gallery.mdx", "freeform", catalog);
   if (!parsed.root || parsed.root.type !== "root") return [];
   let droppedSummary = false;
-  return parsed.root.children.filter((node) => {
+  return flattenRoots(parsed.root.children).filter((node) => {
     if (node.type === "component" && node.name === "ArtifactHeader") return false;
     if (node.type === "component" && node.name === "Summary" && !droppedSummary) {
       droppedSummary = true;
@@ -152,7 +155,7 @@ export function Gallery() {
           <p className="artifact-kind">catalog</p>
           <h1>Building blocks</h1>
           <p className="reader-goal">
-            Every semantic block the closed catalog can paint, in the current Koi hour.
+            Every semantic block the closed catalog can paint, in the current Dotto hour.
             This is the fine-tune surface — not a second design system.
           </p>
         </header>

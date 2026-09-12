@@ -14,6 +14,10 @@ An artifact below `.koi/orihon/artifacts/drafts/`. Disposable and optionally ign
 but never silently deleted or replaced.
 _Avoid_: temporary file, run artifact
 
+**Design language**:
+The visual package an artifact records in `artifact.json` `theme`. Built-in value is `dotto`. Hours (yoru / yoi / asa / hiru) remap tokens inside that language.
+_Avoid_: koi (as a theme name), dark mode
+
 **Reader**:
 The embedded local React surface that parses author source without evaluating it and
 collects human review drafts.

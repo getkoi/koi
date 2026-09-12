@@ -72,7 +72,7 @@ describe("Orihon reader", () => {
     ).toBeVisible();
   });
 
-  it("persists an explicit Koi hour choice", async () => {
+  it("persists an explicit hour choice", async () => {
     const user = userEvent.setup();
     render(
       <Reader
@@ -82,7 +82,7 @@ describe("Orihon reader", () => {
       />,
     );
 
-    await user.click(screen.getByLabelText("Koi hour"));
+    await user.click(screen.getByLabelText("Hour"));
     await user.click(await screen.findByRole("menuitem", { name: "asa · morning" }));
 
     expect(documentElementTheme()).toBe("asa");

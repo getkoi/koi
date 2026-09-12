@@ -1,10 +1,11 @@
 /*
-  koi site chrome. Hour tokens and primitives live in ../dotto/.
+  koi site chrome. Hour tokens and primitives live in @getkoi/dotto.
 */
 
 @import "tailwindcss";
-@import "../dotto/tokens.css";
-@import "../dotto/styles/index.css";
+@import "./fonts.css";
+@import "@getkoi/dotto/tokens.css";
+@import "@getkoi/dotto/styles.css";
 
 html {
   scroll-behavior: smooth;

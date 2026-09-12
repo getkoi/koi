@@ -57,14 +57,33 @@ fn artifact_metadata_serializes_the_v1_identity_record() {
             .with_ymd_and_hms(2026, 9, 5, 20, 0, 0)
             .single()
             .expect("valid timestamp"),
-        theme: ArtifactTheme::Koi,
+        theme: ArtifactTheme::Dotto,
     };
 
     let value = serde_json::to_value(metadata).expect("serializable metadata");
 
     assert_eq!(value["format"], "orihon.artifact/v1");
     assert_eq!(value["archetype"], "proposal");
-    assert_eq!(value["theme"], "koi");
+    assert_eq!(value["theme"], "dotto");
+}
+
+#[test]
+fn artifact_metadata_rejects_retired_koi_theme() {
+    let error = serde_json::from_value::<ArtifactMetadata>(serde_json::json!({
+        "format": "orihon.artifact/v1",
+        "id": "state-storage",
+        "title": "Where should review state live?",
+        "archetype": "proposal",
+        "catalog_version": 1,
+        "created_at": "2026-09-05T20:00:00Z",
+        "theme": "koi"
+    }))
+    .expect_err("retired koi theme must fail");
+
+    assert!(
+        error.to_string().contains("dotto"),
+        "error should name the replacement theme: {error}"
+    );
 }
 
 #[test]

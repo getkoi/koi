@@ -90,7 +90,7 @@ fn artifact_bundle(source: &str) -> TempDir {
         archetype: ArtifactArchetype::Proposal,
         catalog_version: 1,
         created_at: Utc::now(),
-        theme: ArtifactTheme::Koi,
+        theme: ArtifactTheme::Dotto,
     };
     fs::write(
         &paths.metadata,

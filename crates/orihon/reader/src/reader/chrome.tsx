@@ -27,7 +27,12 @@ export function HourMenu({ hour, onChange }: { hour: Hour; onChange: (hour: Hour
   return (
     <div className="hour-picker">
       <Menu.Root>
-        <Menu.Trigger className="hour-trigger" aria-label="Koi hour">
+        <Menu.Trigger
+          data-slot="icon-button"
+          data-variant="ghost"
+          data-size="sm"
+          aria-label="Hour"
+        >
           時
         </Menu.Trigger>
         <Menu.Portal>

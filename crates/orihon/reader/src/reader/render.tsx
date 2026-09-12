@@ -1,7 +1,3 @@
-import { Checkbox } from "@base-ui/react/checkbox";
-import { Collapsible } from "@base-ui/react/collapsible";
-import { Field } from "@base-ui/react/field";
-import { Input } from "@base-ui/react/input";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { Tabs } from "@base-ui/react/tabs";
@@ -9,6 +5,7 @@ import { Fragment, type ReactNode, useState } from "react";
 
 import type { RenderNode, SourcePosition } from "../mdx/types";
 import { useCommented } from "../review/marks";
+import { Button, Checkbox, Collapsible, Field, Input } from "../ui";
 import { FlowDiagram, parseDiagramRelations } from "./diagram";
 import { highlightSource } from "./highlight";
 import { parseFileTree, type TreeNode } from "./tree";
@@ -94,7 +91,7 @@ const renderNode = (
       );
     case "table":
       return (
-        <div key={key} className="orihon-table-scroll" tabIndex={0}>
+        <div key={key} className="orihon-table-scroll" tabIndex={0} data-slot="table">
           <table>{renderNodes(node.children, assetVersion)}</table>
         </div>
       );
@@ -140,7 +137,7 @@ const renderComponent = (
       );
     case "Summary":
       return (
-        <div key={key} className="summary">
+        <div key={key} className="summary" data-slot="panel">
           <h2>Short answer</h2>
           {children}
         </div>
@@ -153,19 +150,29 @@ const renderComponent = (
           {children}
         </section>
       );
-    case "Callout":
+    case "Callout": {
+      const tone = stringProp(props, "tone");
+      const status = tone === "warning" ? "blood" : "accent";
       return (
-        <aside key={key} className="callout" data-tone={stringProp(props, "tone")}>
-          <p className="component-label">{stringProp(props, "tone")}</p>
+        <aside
+          key={key}
+          className="callout"
+          data-slot="alert"
+          data-status={status}
+          data-tone={tone}
+        >
+          <p className="component-label">{tone}</p>
           {children}
         </aside>
       );
+    }
     case "Decision":
       return (
         <section
           key={key}
           id={id}
           className="decision"
+          data-slot="panel"
           data-layout={stringProp(props, "layout") || "stack"}
           aria-labelledby={`${id}-title`}
           {...target}
@@ -173,7 +180,9 @@ const renderComponent = (
           {mark}
           <div className="component-heading">
             <h2 id={`${id}-title`}>{stringProp(props, "question")}</h2>
-            <span className="status-label">{stringProp(props, "status")}</span>
+            <span className="status-label" data-slot="badge" data-status={decisionStatus(stringProp(props, "status"))}>
+              {stringProp(props, "status")}
+            </span>
           </div>
           <div
             className={
@@ -190,13 +199,18 @@ const renderComponent = (
           key={key}
           id={id}
           className="option"
+          data-slot="panel"
           data-recommended={props.recommended ? "" : undefined}
           {...target}
         >
           {mark}
           <div className="option-head">
             <h3>{stringProp(props, "title")}</h3>
-            {props.recommended ? <span className="reco-mark">Recommended</span> : null}
+            {props.recommended ? (
+              <span className="reco-mark" data-slot="badge" data-status="accent">
+                Recommended
+              </span>
+            ) : null}
           </div>
           {children}
         </article>
@@ -212,22 +226,26 @@ const renderComponent = (
           {children}
         </div>
       );
-    case "Risk":
+    case "Risk": {
+      const severity = stringProp(props, "severity");
       return (
         <aside
           key={key}
           id={id}
           className="risk"
-          data-severity={stringProp(props, "severity")}
+          data-slot="alert"
+          data-status={riskStatus(severity)}
+          data-severity={severity}
           {...target}
         >
           {mark}
           <p className="component-label">
-            Risk · {stringProp(props, "severity")} severity
+            Risk · {severity} severity
           </p>
           {children}
         </aside>
       );
+    }
     case "Evidence":
       return (
         <figure key={key} className="evidence">
@@ -246,7 +264,7 @@ const renderComponent = (
       );
     case "FileTree":
       return (
-        <figure key={key} className="file-tree">
+        <figure key={key} className="file-tree" data-slot="panel">
           <figcaption>{stringProp(props, "root")}</figcaption>
           <FileTreeView tree={parseFileTree(stringProp(props, "root"), textOf(childNodes))} />
         </figure>
@@ -291,12 +309,12 @@ const renderComponent = (
     }
     case "Details":
       return (
-        <Collapsible.Root key={key} className="details">
-          <Collapsible.Trigger className="details-trigger">
+        <Collapsible.Root key={key} className="details" defaultOpen={false}>
+          <Collapsible.Trigger>
             <span>{stringProp(props, "summary")}</span>
             <span aria-hidden="true">＋</span>
           </Collapsible.Trigger>
-          <Collapsible.Panel hiddenUntilFound className="details-panel">
+          <Collapsible.Panel hiddenUntilFound>
             <div>{children}</div>
           </Collapsible.Panel>
         </Collapsible.Root>
@@ -327,7 +345,7 @@ const renderComponent = (
       return (
         <div key={key} id={id} className="choice" {...target}>
           <Radio.Root value={stringProp(props, "value")} className="choice-radio">
-            <span className="radio-control" aria-hidden="true">
+            <span className="radio-control" data-slot="checkbox-control" aria-hidden="true">
               <Radio.Indicator className="radio-indicator" />
             </span>
             <span>{label}</span>
@@ -340,8 +358,8 @@ const renderComponent = (
       return (
         <div key={key} id={id} className="choice" {...target}>
           <Checkbox.Root value={stringProp(props, "value")} className="choice-radio">
-            <span className="checkbox-control" aria-hidden="true">
-              <Checkbox.Indicator className="checkbox-indicator">✓</Checkbox.Indicator>
+            <span aria-hidden="true">
+              <Checkbox.Indicator />
             </span>
             <span>{label}</span>
           </Checkbox.Root>
@@ -359,8 +377,8 @@ const renderComponent = (
       return (
         <div key={key} id={id} className="choice approval" {...target}>
           <Checkbox.Root className="choice-radio">
-            <span className="checkbox-control" aria-hidden="true">
-              <Checkbox.Indicator className="checkbox-indicator">✓</Checkbox.Indicator>
+            <span aria-hidden="true">
+              <Checkbox.Indicator />
             </span>
             <span>{stringProp(props, "label")}</span>
           </Checkbox.Root>
@@ -374,16 +392,20 @@ const renderComponent = (
           {props.hint ? <p className="stat-hint">{stringProp(props, "hint")}</p> : null}
         </div>
       );
-    case "Chip":
+    case "Chip": {
+      const tone = stringProp(props, "tone") || "note";
       return (
         <span
           key={key}
           className="chip"
-          data-tone={stringProp(props, "tone") || "note"}
+          data-slot="badge"
+          data-status={chipStatus(tone)}
+          data-tone={tone}
         >
           {stringProp(props, "label")}
         </span>
       );
+    }
     case "Tabs": {
       const tabs = childNodes.filter(
         (node): node is Extract<RenderNode, { type: "component" }> =>
@@ -398,6 +420,7 @@ const renderComponent = (
                 key={stringProp(tab.props, "id")}
                 value={stringProp(tab.props, "id")}
                 className="tab"
+                data-slot="nav-link"
               >
                 {stringProp(tab.props, "label")}
               </Tabs.Tab>
@@ -436,25 +459,37 @@ const renderComponent = (
           <dd>{children}</dd>
         </div>
       );
-    case "FileCard":
-      return (
+    case "FileCard": {
+      const attention = stringProp(props, "attention") || "medium";
+      const card = (
         <article
-          key={key}
           id={id}
           className="file-card"
-          data-attention={stringProp(props, "attention") || "medium"}
+          data-slot="panel"
+          data-attention={attention}
           {...target}
         >
+          {mark}
           <header className="file-card-head">
             <h3>{stringProp(props, "path")}</h3>
-            <span className="file-attention">
-              {(stringProp(props, "attention") || "medium").toUpperCase()}
+            <span className="file-attention" data-slot="badge" data-status={fileStatus(attention)}>
+              {attention}
             </span>
             {props.stats ? <span className="file-stats">{stringProp(props, "stats")}</span> : null}
           </header>
           {children}
         </article>
       );
+      if (attention === "safe") {
+        return (
+          <Collapsible.Root key={key} defaultOpen={false}>
+            <Collapsible.Trigger>{stringProp(props, "path")} · safe</Collapsible.Trigger>
+            <Collapsible.Panel>{card}</Collapsible.Panel>
+          </Collapsible.Root>
+        );
+      }
+      return <Fragment key={key}>{card}</Fragment>;
+    }
     case "Mockup": {
       const src = stringProp(props, "src");
       return (
@@ -502,12 +537,12 @@ const CodeBlock = ({
     window.setTimeout(() => setCopied(false), 1200);
   };
   return (
-    <figure className="catalog-code" data-language={language}>
+    <figure className="catalog-code" data-slot="code-block" data-language={language}>
       <figcaption>
         <span>{filename || language}</span>
-        <button type="button" className="copy-code" onClick={() => void copy()}>
+        <Button type="button" size="sm" variant="ghost" onClick={() => void copy()}>
           {copied ? "Copied" : "Copy"}
-        </button>
+        </Button>
       </figcaption>
       <pre>
         <code>
@@ -574,18 +609,23 @@ const FileTreeView = ({ tree }: { tree: TreeNode }) => (
   </ul>
 );
 
-const TreeItem = ({ node }: { node: TreeNode }) => (
-  <li>
-    <span className="tree-name">{node.name}</span>
-    {node.children.length > 0 ? (
-      <ul>
-        {node.children.map((child) => (
-          <TreeItem key={`${node.name}/${child.name}`} node={child} />
-        ))}
-      </ul>
-    ) : null}
-  </li>
-);
+const TreeItem = ({ node }: { node: TreeNode }) =>
+  node.children.length > 0 ? (
+    <li>
+      <details>
+        <summary className="tree-name">{node.name}</summary>
+        <ul>
+          {node.children.map((child) => (
+            <TreeItem key={`${node.name}/${child.name}`} node={child} />
+          ))}
+        </ul>
+      </details>
+    </li>
+  ) : (
+    <li>
+      <span className="tree-name">{node.name}</span>
+    </li>
+  );
 
 const evidenceSource = (source: string): ReactNode => {
   try {
@@ -618,6 +658,30 @@ const hasVisibleChildren = (nodes: RenderNode[]): boolean => textOf(nodes).trim(
 const CommentMark = ({ id }: { id: string }) => {
   const commented = useCommented(id);
   return commented ? <span className="inline-mark" title="Has comments" /> : null;
+};
+
+const decisionStatus = (status: string) => {
+  if (status === "decided") return "jade";
+  if (status === "recommended") return "accent";
+  return "neutral";
+};
+
+const riskStatus = (severity: string) => {
+  if (severity === "low") return "neutral";
+  if (severity === "medium") return "amber";
+  return "blood";
+};
+
+const chipStatus = (tone: string) => {
+  if (tone === "warning") return "blood";
+  if (tone === "muted") return "neutral";
+  return "accent";
+};
+
+const fileStatus = (attention: string) => {
+  if (attention === "safe") return "jade";
+  if (attention === "medium") return "amber";
+  return "blood";
 };
 
 const stringProp = (props: ComponentProps, name: string): string =>
