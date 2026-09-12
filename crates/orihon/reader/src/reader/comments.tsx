@@ -275,6 +275,7 @@ export function CommentRail({
               <button
                 type="button"
                 className="comment-focus"
+                aria-label="Focus this draft"
                 onClick={() => onSelect(draft.localId)}
               >
                 <p>{draft.body}</p>
@@ -354,7 +355,12 @@ function CommentCard({
           {status}
         </span>
       </div>
-      <button type="button" className="comment-focus" onClick={onSelect}>
+      <button
+        type="button"
+        className="comment-focus"
+        aria-label={comment.author === "agent" ? "Focus this agent reply" : "Focus this comment"}
+        onClick={onSelect}
+      >
         <p>{comment.body}</p>
         {comment.target.text_quote ? (
           <blockquote>{comment.target.text_quote.exact}</blockquote>

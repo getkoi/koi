@@ -316,10 +316,12 @@ describe("Orihon reader", () => {
       />,
     );
 
-    await addSelectionComment(user, "Use the artifact bundle.", "A draft note.");
-    expect(screen.getByText("A draft note.")).toBeVisible();
+    await addSelectionComment(user, "Use the artifact bundle.", "Notes were discarded earlier.");
+    expect(screen.getByText("Notes were discarded earlier.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Discard" }));
-    expect(screen.queryByText("A draft note.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Notes were discarded earlier.")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Resolve" }));
     expect(onResolve).toHaveBeenCalledWith("comment-1");
