@@ -261,7 +261,7 @@ export function Reader({
               Send {drafts.length} draft{drafts.length === 1 ? "" : "s"}
             </Button>
           ) : null}
-          <a href="/gallery">blocks</a>
+          <a href={`/gallery?artifact=${encodeURIComponent(artifactId)}`}>blocks</a>
           <ViewMenu zen={zen} onChange={setZen} />
           <HourMenu hour={hour} onChange={setHour} />
         </div>

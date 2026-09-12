@@ -136,8 +136,12 @@ export const storyChildren = (source: string): RenderNode[] => {
   });
 };
 
-export function Gallery() {
+export function Gallery({ artifactId }: { artifactId?: string | null }) {
   const [hour, setHour] = useHour();
+  const artifactHref =
+    artifactId && artifactId !== "unknown"
+      ? `/?artifact=${encodeURIComponent(artifactId)}`
+      : undefined;
   return (
     <div className="reader-shell">
       <header className="reader-chrome">
@@ -148,7 +152,10 @@ export function Gallery() {
         <div className="reader-identity">
           <span>catalog gallery</span>
         </div>
-        <HourMenu hour={hour} onChange={setHour} />
+        <div className="chrome-tools">
+          {artifactHref ? <a href={artifactHref}>Back to artifact</a> : null}
+          <HourMenu hour={hour} onChange={setHour} />
+        </div>
       </header>
       <main id="artifact-content" className="gallery-shell">
         <header className="gallery-intro">

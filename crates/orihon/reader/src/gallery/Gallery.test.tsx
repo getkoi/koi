@@ -1,6 +1,7 @@
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { storyChildren } from "./Gallery";
+import { Gallery, storyChildren } from "./Gallery";
 
 const names = (nodes: ReturnType<typeof storyChildren>): string[] =>
   nodes.flatMap((node) => {
@@ -35,5 +36,13 @@ Keep the closed catalog.
     expect(names(nodes)).toEqual(expect.arrayContaining(["Summary", "Stat"]));
     expect(names(nodes).join(" ")).toContain("Keep the closed catalog.");
     expect(names(nodes).join(" ")).not.toContain("Gallery fixture.");
+  });
+
+  it("links back to the open artifact when one is in the gallery URL", () => {
+    render(<Gallery artifactId="qa-feature-pass" />);
+    expect(screen.getByRole("link", { name: "Back to artifact" })).toHaveAttribute(
+      "href",
+      "/?artifact=qa-feature-pass",
+    );
   });
 });

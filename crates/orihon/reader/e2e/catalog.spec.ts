@@ -133,6 +133,13 @@ test("send batch stays idle when no drafts or answers exist", async ({ page }) =
   expect(posts).toEqual([]);
 });
 
+test("favicon is served at the browser default path", async ({ request }) => {
+  const ico = await request.get("/favicon.ico");
+  const svg = await request.get("/favicon.svg");
+  expect(ico.ok()).toBeTruthy();
+  expect(svg.ok()).toBeTruthy();
+});
+
 test("gallery shows every catalog story", async ({ page }) => {
   await page.goto("/gallery");
   await expect(page.getByRole("heading", { name: "Building blocks", level: 1 })).toBeVisible();
@@ -144,6 +151,15 @@ test("gallery shows every catalog story", async ({ page }) => {
   await expect(page.getByText("Gallery fixture.")).toHaveCount(0);
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
+});
+
+test("blocks returns to the open artifact without reopening the reader", async ({ page }) => {
+  await mockArtifact(page);
+  await page.goto("/?artifact=showcase");
+  await page.getByRole("link", { name: "blocks" }).click();
+  await expect(page.getByRole("heading", { name: "Building blocks", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Back to artifact" }).click();
+  await expect(page.getByRole("heading", { name: "Orihon catalog", level: 1 })).toBeVisible();
 });
 
 test("submitted comments are labelled You and can show an agent reply", async ({ page }) => {

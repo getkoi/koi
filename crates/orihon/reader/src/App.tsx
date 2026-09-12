@@ -146,7 +146,7 @@ export function App() {
   };
 
   if (gallery) {
-    return <Gallery />;
+    return <Gallery artifactId={artifactId} />;
   }
   if (failure) {
     return <Failure message={failure} />;
