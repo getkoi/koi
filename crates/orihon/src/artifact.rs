@@ -417,24 +417,24 @@ fn artifact_template(id: &ArtifactId, archetype: ArtifactArchetype, title: &str)
     };
     let body = match archetype {
         ArtifactArchetype::Proposal => format!(
-            "<Decision id=\"{id}-decision\" question=\"What should we choose?\" status=\"open\">\nState the recommendation and its constraints.\n</Decision>\n\n{}",
-            question_template(id)
+            "<Decision id=\"{id}-decision\" question=\"What should we choose?\" status=\"open\" layout=\"columns\">\n<Option id=\"{id}-recommended\" title=\"Recommended option\" recommended>\nExplain the observable benefit.\n<Tradeoff title=\"Why this wins\" kind=\"pro\">Name the cost you accept.</Tradeoff>\n</Option>\n<Option id=\"{id}-alternative\" title=\"Alternative\">\nName the cheaper or safer path.\n<Tradeoff title=\"Why not\" kind=\"con\">The constraint it fails.</Tradeoff>\n</Option>\n</Decision>\n\n{}",
+            question_template(id, archetype)
         ),
         ArtifactArchetype::QuestionDeepDive => format!(
-            "<Section id=\"{id}-analysis\" title=\"What the evidence establishes\">\nPut evidence and uncertainty beside each claim.\n</Section>\n\n{}",
-            question_template(id)
+            "<Section id=\"{id}-analysis\" title=\"What the evidence establishes\">\nPut evidence and uncertainty beside each claim.\n<Tabs>\n<Tab id=\"{id}-config\" label=\"Config\">\n<Code language=\"text\" filename=\"config\" source=\"# bounded excerpt\" />\n</Tab>\n<Tab id=\"{id}-call\" label=\"Call site\">\n<Code language=\"text\" filename=\"call\" source=\"call()\" />\n</Tab>\n</Tabs>\n<Glossary>\n<Term id=\"{id}-term\" name=\"Term\">Define the word this section depends on.</Term>\n</Glossary>\n</Section>\n\n{}",
+            question_template(id, archetype)
         ),
         ArtifactArchetype::PlanReview => format!(
-            "<Timeline>\n  <Step id=\"{id}-step-1\" title=\"First verified change\">Describe the change and its gate.</Step>\n</Timeline>\n\n{}",
-            question_template(id)
+            "<Timeline>\n  <Step id=\"{id}-step-1\" title=\"First verified change\" when=\"Phase 1\" owner=\"Implementer\">Describe the change and its gate.</Step>\n</Timeline>\n<OpenQuestion id=\"{id}-open\" owner=\"Reviewer\">What would make this plan fail?</OpenQuestion>\n\n{}",
+            question_template(id, archetype)
         ),
         ArtifactArchetype::PrWalkthrough => format!(
-            "<Diff before=\"bounded before excerpt\" after=\"bounded after excerpt\" language=\"text\" />\n\n{}",
-            question_template(id)
+            "<FileCard id=\"{id}-file\" path=\"src/changed.rs\" attention=\"attention\" stats=\"+8 −2\">\n<Diff before=\"bounded before excerpt\" after=\"bounded after excerpt\" language=\"text\" filename=\"src/changed.rs\" />\n</FileCard>\n\n{}",
+            question_template(id, archetype)
         ),
         ArtifactArchetype::ResearchBrief => format!(
-            "<Evidence source=\"Add a traceable source\">State the supported claim.</Evidence>\n\n{}",
-            question_template(id)
+            "<Evidence source=\"Add a traceable source\">State the supported claim.</Evidence>\n<Stat label=\"Sources\" value=\"1\" hint=\"traceable\" />\n\n{}",
+            question_template(id, archetype)
         ),
         ArtifactArchetype::Freeform => String::new(),
     };
@@ -451,10 +451,24 @@ fn escape_attribute(value: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn question_template(id: &ArtifactId) -> String {
-    format!(
-        "<Question id=\"{id}-question\" prompt=\"What should happen next?\" why=\"The answer directs the next revision.\">\n  <FreeResponse id=\"{id}-response\" label=\"Your answer\" placeholder=\"Be specific\" />\n</Question>"
-    )
+fn question_template(id: &ArtifactId, archetype: ArtifactArchetype) -> String {
+    match archetype {
+        ArtifactArchetype::Proposal => format!(
+            "<Question id=\"{id}-question\" prompt=\"Which option should we take?\" why=\"The answer commits the next revision.\">\n  <Choice id=\"{id}-take-recommended\" value=\"recommended\">Take the recommended option</Choice>\n  <Choice id=\"{id}-take-alternative\" value=\"alternative\">Keep the alternative on the table</Choice>\n  <FreeResponse id=\"{id}-response\" label=\"Required change if you disagree\" placeholder=\"Name one concrete edit\" />\n</Question>"
+        ),
+        ArtifactArchetype::QuestionDeepDive => format!(
+            "<Question id=\"{id}-question\" prompt=\"Is the claim supported?\" why=\"The answer decides whether to keep digging.\">\n  <Choice id=\"{id}-supported\" value=\"supported\">Yes, the evidence is enough</Choice>\n  <Choice id=\"{id}-weak\" value=\"weak\">No, the evidence is still weak</Choice>\n  <FreeResponse id=\"{id}-response\" label=\"Missing evidence\" placeholder=\"Name the source that would settle it\" />\n</Question>"
+        ),
+        ArtifactArchetype::PlanReview => format!(
+            "<Question id=\"{id}-question\" prompt=\"Can this plan proceed?\" why=\"The answer is a gate, not a comment.\">\n  <Choice id=\"{id}-proceed\" value=\"proceed\">Proceed as written</Choice>\n  <Choice id=\"{id}-revise\" value=\"revise\">Revise before the next step</Choice>\n  <FreeResponse id=\"{id}-response\" label=\"The failure that would stop the plan\" placeholder=\"Be specific\" />\n</Question>"
+        ),
+        ArtifactArchetype::PrWalkthrough => format!(
+            "<Question id=\"{id}-question\" prompt=\"Is this change ready to merge?\" why=\"File attention is labelled; approval is a separate action.\">\n  <MultiChoice id=\"{id}-attention-ok\" value=\"attention\">The attention file is understood</MultiChoice>\n  <Approval id=\"{id}-approval\" label=\"Approve this change\" />\n  <FreeResponse id=\"{id}-response\" label=\"Required revision\" placeholder=\"Name the file and the fix\" />\n</Question>"
+        ),
+        ArtifactArchetype::ResearchBrief | ArtifactArchetype::Freeform => format!(
+            "<Question id=\"{id}-question\" prompt=\"What should happen next?\" why=\"The answer directs the next revision.\">\n  <FreeResponse id=\"{id}-response\" label=\"Your answer\" placeholder=\"Be specific\" />\n</Question>"
+        ),
+    }
 }
 
 impl ArtifactArchetype {

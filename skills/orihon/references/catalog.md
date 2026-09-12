@@ -22,7 +22,7 @@ Put the short answer in the visible first fold.
 
 No props.
 
-No nested catalog components.
+Nested catalog components: `Stat`, `Chip`, `Callout`.
 
 Give the conclusion or recommendation in concise prose.
 
@@ -35,7 +35,7 @@ Group one navigable part of the argument around one reader question.
 
 Props: `id` (string, required); `title` (string, required).
 
-Nested catalog components: `Callout`, `Decision`, `Option`, `Risk`, `Evidence`, `Code`, `FileTree`, `Diff`, `Timeline`, `Diagram`, `Details`, `Question`.
+Nested catalog components: `Callout`, `Decision`, `Option`, `Risk`, `Evidence`, `Code`, `FileTree`, `Diff`, `Timeline`, `Diagram`, `Details`, `Question`, `Stat`, `Chip`, `Tabs`, `Glossary`, `FileCard`, `Mockup`, `OpenQuestion`.
 
 Use a stable semantic ID and a title that says what the section resolves.
 
@@ -59,11 +59,11 @@ Avoid: Do not use as a generic colored container.
 ## Decision
 State the decision currently under review.
 
-Props: `id` (string, required); `question` (string, required); `status` (`open` | `recommended` | `decided`, required).
+Props: `id` (string, required); `question` (string, required); `status` (`open` | `recommended` | `decided`, required); `layout` (`stack` | `columns`, optional).
 
-Nested catalog components: `Option`, `Risk`, `Evidence`, `Question`.
+Nested catalog components: `Option`, `Risk`, `Evidence`, `Question`, `Stat`, `Chip`, `Callout`.
 
-Make the question answerable and show its current status in text.
+Make the question answerable and show its current status in text. Use layout="columns" when options should be compared side by side.
 
 Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
 
@@ -72,11 +72,11 @@ Avoid: Do not imply a settled decision with an open status.
 ## Option
 Present one comparable alternative.
 
-Props: `id` (string, required); `title` (string, required).
+Props: `id` (string, required); `title` (string, required); `recommended` (boolean, optional).
 
-Nested catalog components: `Tradeoff`, `Risk`, `Evidence`, `Code`, `Diff`.
+Nested catalog components: `Tradeoff`, `Risk`, `Evidence`, `Code`, `Diff`, `Chip`, `Callout`.
 
-Use parallel evidence and criteria across sibling options.
+Use parallel evidence and criteria across sibling options. Mark at most one recommended option.
 
 Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
 
@@ -85,7 +85,7 @@ Avoid: Do not manufacture alternatives to fill a layout.
 ## Tradeoff
 Name one concrete cost or benefit of an option.
 
-Props: `title` (string, required).
+Props: `title` (string, required); `kind` (`pro` | `con`, optional).
 
 No nested catalog components.
 
@@ -124,7 +124,7 @@ Avoid: Do not cite invented or untraceable authority.
 ## Code
 Show a bounded read-only code excerpt.
 
-Props: `language` (string, required); `source` (string, required).
+Props: `language` (string, required); `source` (string, required); `filename` (string, optional).
 
 No nested catalog components.
 
@@ -141,16 +141,16 @@ Props: `root` (string, required).
 
 No nested catalog components.
 
-Show only paths needed to understand the decision.
+Show only paths needed to understand the decision. Indent children two spaces per level.
 
-Accessibility: Uses text with preserved whitespace rather than a visual-only diagram.
+Accessibility: Uses a labelled tree of paths rather than a visual-only diagram.
 
 Avoid: Do not reproduce an unrelated repository tree.
 
 ## Diff
 Explain a bounded before-and-after source change.
 
-Props: `before` (string, required); `after` (string, required); `language` (string, required).
+Props: `before` (string, required); `after` (string, required); `language` (string, required); `filename` (string, optional).
 
 No nested catalog components.
 
@@ -176,11 +176,11 @@ Avoid: Do not use for unrelated facts.
 ## Step
 Describe one point in a timeline.
 
-Props: `id` (string, required); `title` (string, required).
+Props: `id` (string, required); `title` (string, required); `when` (string, optional); `owner` (string, optional).
 
-Nested catalog components: `Evidence`, `Code`, `Diff`.
+Nested catalog components: `Evidence`, `Code`, `Diff`, `Chip`, `Callout`.
 
-Name the event or action and explain its consequence.
+Name the event or action and explain its consequence. Use when and owner when they help scan.
 
 Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
 
@@ -193,7 +193,7 @@ Props: `id` (string, required); `summary` (string, required).
 
 No nested catalog components.
 
-Keep the relation simple and make the summary sufficient without the visual.
+Keep the relation simple and make the summary sufficient without the visual. Children should be arrow relations such as `A → B`.
 
 Accessibility: Exposes the mandatory summary before any visual representation.
 
@@ -204,7 +204,7 @@ Disclose supporting detail behind a descriptive label.
 
 Props: `summary` (string, required).
 
-Nested catalog components: `Callout`, `Risk`, `Evidence`, `Code`, `FileTree`, `Diff`, `Timeline`, `Diagram`.
+Nested catalog components: `Callout`, `Risk`, `Evidence`, `Code`, `FileTree`, `Diff`, `Timeline`, `Diagram`, `Tabs`, `Glossary`.
 
 The summary must say what the reader will find inside.
 
@@ -276,3 +276,120 @@ State exactly what the reader approves.
 Accessibility: Uses a labelled checkbox and keeps approval unselected by default.
 
 Avoid: Do not infer approval from reading or another response.
+
+## Stat
+Pin one scannable fact the reader needs before the surrounding argument.
+
+Props: `label` (string, required); `value` (string, required); `hint` (string, optional).
+
+No nested catalog components.
+
+Use for counts, durations, or statuses that would otherwise hide in a paragraph.
+
+Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
+
+Avoid: Do not invent vanity metrics or decorative numbers.
+
+## Chip
+Label a compact status or topic next to the claim it qualifies.
+
+Props: `label` (string, required); `tone` (`note` | `warning` | `decision` | `muted`, optional).
+
+No nested catalog components.
+
+Keep chip text to a few words. Status meaning must also appear in nearby prose.
+
+Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
+
+Avoid: Do not use chips as a substitute for a sentence.
+
+## Tabs
+Let the reader switch among a few equivalent excerpts of the same point.
+
+No props.
+
+Nested catalog components: `Tab`.
+
+Use when the same idea has two or three concrete encodings, such as config versus call site.
+
+Accessibility: Renders a labelled tablist; the selected panel remains in the reading order.
+
+Avoid: Do not hide the short answer or required action behind a tab.
+
+## Tab
+One labelled panel inside Tabs.
+
+Props: `id` (string, required); `label` (string, required).
+
+Nested catalog components: `Code`, `Callout`, `Diff`, `FileTree`, `FileCard`, `Evidence`.
+
+The label must name the excerpt, not 'Tab 1'.
+
+Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
+
+Avoid: Do not put unrelated topics in sibling tabs.
+
+## Glossary
+Keep domain terms reachable while reading the argument.
+
+Props: `title` (string, optional).
+
+Nested catalog components: `Term`.
+
+Define only terms used in this artifact.
+
+Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
+
+Avoid: Do not paste a general glossary unrelated to the reader question.
+
+## Term
+Define one domain term used in the surrounding argument.
+
+Props: `id` (string, required); `name` (string, required).
+
+No nested catalog components.
+
+The definition must be enough to keep reading without another document.
+
+Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
+
+Avoid: Do not define terms that never appear in the artifact.
+
+## FileCard
+Orient a review around one file in a change.
+
+Props: `id` (string, required); `path` (string, required); `attention` (`attention` | `medium` | `safe`, optional); `stats` (string, optional).
+
+Nested catalog components: `Diff`, `Code`, `Callout`.
+
+Use for PR walkthroughs. Collapse safe files; keep attention files open in prose.
+
+Accessibility: Renders the path, attention level as text, and change stats before the excerpt.
+
+Avoid: Do not list every file in a repository.
+
+## Mockup
+Show a local visual direction the reader can react to.
+
+Props: `id` (string, required); `caption` (string, required); `src` (string, optional).
+
+No nested catalog components.
+
+Use a bundle asset in src, or describe the layout in children. Never remote-embed.
+
+Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
+
+Avoid: Do not use as decoration when a sentence would suffice.
+
+## OpenQuestion
+Record an unresolved question the plan still needs answered.
+
+Props: `id` (string, required); `owner` (string, optional).
+
+Nested catalog components: `Evidence`.
+
+Name who can answer it when known.
+
+Accessibility: Uses semantic HTML, exposes its label to assistive technology, and preserves keyboard reading order.
+
+Avoid: Do not use OpenQuestion for the reader's required action; use Question.

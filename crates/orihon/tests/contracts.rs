@@ -149,7 +149,7 @@ fn generated_catalog_matches_the_rust_contract() {
 
     assert_eq!(manifest.format, "orihon.catalog/v1");
     assert_eq!(manifest.version, 1);
-    assert_eq!(manifest.components.len(), 21);
+    assert_eq!(manifest.components.len(), 30);
 }
 
 #[test]
