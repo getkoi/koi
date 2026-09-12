@@ -108,6 +108,18 @@ test("reduced motion makes interaction feedback immediate", async ({ page }) => 
   expect(Number.parseFloat(duration)).toBeLessThanOrEqual(0.00001);
 });
 
+test("question radios become the selected choice", async ({ page }) => {
+  await mockArtifact(page);
+  await page.goto("/?artifact=showcase");
+  const yes = page.getByRole("radio", { name: "Yes, continue" });
+  const no = page.getByRole("radio", { name: "No, revise it" });
+  await yes.click();
+  await expect(yes).toBeChecked();
+  await expect(yes).toHaveAttribute("aria-checked", "true");
+  await expect(no).not.toBeChecked();
+  await expect(no).toHaveAttribute("aria-checked", "false");
+});
+
 test("gallery shows every catalog story", async ({ page }) => {
   await page.goto("/gallery");
   await expect(page.getByRole("heading", { name: "Building blocks", level: 1 })).toBeVisible();

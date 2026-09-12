@@ -1,7 +1,5 @@
-import { Radio } from "@base-ui/react/radio";
-import { RadioGroup } from "@base-ui/react/radio-group";
 import { Tabs } from "@base-ui/react/tabs";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useId, useState } from "react";
 
 import type { RenderNode, SourcePosition } from "../mdx/types";
 import { componentAnchorId } from "../review/anchors";
@@ -320,40 +318,21 @@ const renderComponent = (
           </Collapsible.Panel>
         </Collapsible.Root>
       );
-    case "Question": {
-      const choices = childNodes.filter(
-        (node) => node.type === "component" && node.name === "Choice",
-      );
-      const rest = childNodes.filter(
-        (node) => !(node.type === "component" && node.name === "Choice"),
-      );
+    case "Question":
       return (
-        <fieldset key={key} id={id} className="question" {...target}>
-          {mark}
-          <legend>{stringProp(props, "prompt")}</legend>
-          <p className="question-why">{stringProp(props, "why")}</p>
-          {choices.length > 0 ? (
-            <RadioGroup aria-label={stringProp(props, "prompt")} name={id} className="choice-set">
-              {renderNodes(choices, assetVersion)}
-            </RadioGroup>
-          ) : null}
-          {renderNodes(rest, assetVersion)}
-        </fieldset>
+        <QuestionBlock
+          key={key}
+          id={id}
+          prompt={stringProp(props, "prompt")}
+          why={stringProp(props, "why")}
+          target={target}
+          mark={mark}
+          childNodes={childNodes}
+          assetVersion={assetVersion}
+        />
       );
-    }
-    case "Choice": {
-      const label = hasVisibleChildren(childNodes) ? children : stringProp(props, "value");
-      return (
-        <div key={key} id={id} className="choice" {...target}>
-          <Radio.Root value={stringProp(props, "value")} className="choice-radio">
-            <span className="radio-control" data-slot="checkbox-control" aria-hidden="true">
-              <Radio.Indicator className="radio-indicator" />
-            </span>
-            <span>{label}</span>
-          </Radio.Root>
-        </div>
-      );
-    }
+    case "Choice":
+      return null;
     case "MultiChoice": {
       const label = hasVisibleChildren(childNodes) ? children : stringProp(props, "value");
       return (
@@ -599,6 +578,81 @@ const DiffView = ({
     </div>
   </figure>
 );
+
+const flattenRoots = (nodes: RenderNode[]): RenderNode[] =>
+  nodes.flatMap((node) =>
+    node.type === "root" ? flattenRoots(node.children) : [node],
+  );
+
+const QuestionBlock = ({
+  id,
+  prompt,
+  why,
+  target,
+  mark,
+  childNodes,
+  assetVersion,
+}: {
+  id: string;
+  prompt: string;
+  why: string;
+  target: ReturnType<typeof targetAttributes>;
+  mark: ReactNode;
+  childNodes: RenderNode[];
+  assetVersion: string;
+}) => {
+  const generatedName = useId();
+  const groupName = id || generatedName;
+  const [selected, setSelected] = useState("");
+  const nodes = flattenRoots(childNodes);
+  const choices = nodes.filter(
+    (node): node is Extract<RenderNode, { type: "component" }> =>
+      node.type === "component" && node.name === "Choice",
+  );
+  const rest = nodes.filter(
+    (node) => !(node.type === "component" && node.name === "Choice"),
+  );
+  return (
+    <fieldset id={id} className="question" {...target}>
+      {mark}
+      <legend>{prompt}</legend>
+      <p className="question-why">{why}</p>
+      {choices.length > 0 ? (
+        <div role="radiogroup" aria-label={prompt} className="choice-set">
+          {choices.map((choice, index) => {
+            const choiceId = componentAnchorId(choice.name, choice.props.id);
+            const value = stringProp(choice.props, "value");
+            const choiceTarget = targetAttributes(choiceId, choice.position);
+            const label = hasVisibleChildren(choice.children)
+              ? renderNodes(choice.children, assetVersion)
+              : value;
+            const inputId = `${groupName}-${choiceId || index}`;
+            return (
+              <div key={choiceId || index} id={choiceId} className="choice" {...choiceTarget}>
+                <label className="choice-radio" htmlFor={inputId}>
+                  <input
+                    id={inputId}
+                    type="radio"
+                    name={groupName}
+                    value={value}
+                    checked={selected === value}
+                    aria-checked={selected === value ? "true" : "false"}
+                    onChange={() => setSelected(value)}
+                  />
+                  <span className="radio-control" data-slot="checkbox-control" aria-hidden="true">
+                    <span className="radio-indicator" />
+                  </span>
+                  <span>{label}</span>
+                </label>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      {renderNodes(rest, assetVersion)}
+    </fieldset>
+  );
+};
 
 const FileTreeView = ({ tree }: { tree: TreeNode }) => (
   <ul className="tree-list">

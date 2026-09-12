@@ -790,8 +790,11 @@ code {
   gap: 0.55rem;
 }
 
+.choice-radio {
+  position: relative;
+}
+
 .choice {
-  grid-template-columns: auto 1fr;
   align-items: center;
 }
 
@@ -799,6 +802,18 @@ code {
   display: inline-flex;
   gap: 0.65rem;
   align-items: center;
+}
+
+.choice-radio input {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .radio-control {
@@ -809,11 +824,15 @@ code {
 }
 
 .radio-indicator {
-  display: block;
+  display: none;
   width: 8px;
   height: 8px;
   margin: 6px;
   background: var(--accent);
+}
+
+.choice-radio:has(input:checked) .radio-indicator {
+  display: block;
 }
 
 .question-why {

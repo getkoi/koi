@@ -124,8 +124,14 @@ describe("Orihon reader", () => {
     );
 
     await addSelectionComment(user, "Use the artifact bundle.", "Show the crash-recovery case.");
-    await user.click(screen.getByRole("radio", { name: "JSONL" }));
+    const jsonl = screen.getByRole("radio", { name: "JSONL" });
+    const sqlite = screen.getByRole("radio", { name: "SQLite" });
+    await user.click(jsonl);
 
+    expect(jsonl).toBeChecked();
+    expect(jsonl).toHaveAttribute("aria-checked", "true");
+    expect(sqlite).not.toBeChecked();
+    expect(sqlite).toHaveAttribute("aria-checked", "false");
     expect(onSubmit).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Send batch" }));
