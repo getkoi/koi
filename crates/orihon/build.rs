@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "reader/pnpm-lock.yaml",
         "reader/tsconfig.json",
         "reader/vite.config.ts",
+        "reader/public",
         "reader/scripts",
         "reader/src",
     ] {

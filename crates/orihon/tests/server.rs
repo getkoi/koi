@@ -123,6 +123,34 @@ async fn reader_hashed_assets_are_served_from_the_embed() {
 }
 
 #[tokio::test]
+async fn favicon_is_served_for_browser_default_and_linked_icon() {
+    let fixture = server_fixture();
+    let router = app(fixture.state);
+    let ico = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/favicon.ico")
+                .body(Body::empty())
+                .expect("ico request"),
+        )
+        .await
+        .expect("ico response");
+    let svg = router
+        .oneshot(
+            Request::builder()
+                .uri("/favicon.svg")
+                .body(Body::empty())
+                .expect("svg request"),
+        )
+        .await
+        .expect("svg response");
+
+    assert_eq!(ico.status(), StatusCode::OK);
+    assert_eq!(svg.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn bundle_local_assets_are_served_without_path_escape() {
     let fixture = server_fixture();
     fs::write(fixture.state.bundle.assets.join("diagram.svg"), "<svg />").expect("asset");
