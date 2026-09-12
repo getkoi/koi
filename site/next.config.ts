@@ -37,20 +37,6 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   turbopack: {
     root: siteRoot,
-    rules: {
-      "*.svg": {
-        loaders: ["raw-loader"],
-        as: "*.js",
-      },
-    },
-  },
-  webpack(config) {
-    config.module.rules.push({
-      test: /\.svg$/i,
-      resourceQuery: /raw/,
-      type: "asset/source",
-    });
-    return config;
   },
   async redirects() {
     return permanentRedirects.map(([source, destination]) => ({
