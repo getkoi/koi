@@ -370,23 +370,32 @@ const collectResponses = (form: HTMLFormElement): DraftFeedbackItem[] =>
       for (const target of question.querySelectorAll<HTMLElement>("[data-component-id]")) {
         const id = target.dataset.componentId;
         if (!id || target === question) continue;
+        const radioInput = target.querySelector<HTMLInputElement>('input[type="radio"]');
         const radio = target.querySelector<HTMLElement>('[role="radio"]');
         const checkbox = target.querySelector<HTMLElement>('[role="checkbox"]');
-        const input = target.querySelector<HTMLInputElement>("input");
-        if (radio?.getAttribute("aria-checked") === "true") {
-          values[id] = input?.value || stringAttr(radio, "value") || true;
+        const input = target.querySelector<HTMLInputElement>("input, textarea");
+        if (radioInput || radio) {
+          const checked =
+            Boolean(radioInput?.checked) || radio?.getAttribute("aria-checked") === "true";
+          if (checked) {
+            values[id] = radioInput?.value || (radio ? stringAttr(radio, "value") : undefined) || true;
+          }
           continue;
         }
         if (checkbox) {
-          values[id] =
+          const checked =
             checkbox.getAttribute("aria-checked") === "true" ||
             (input?.type === "checkbox" && input.checked);
+          if (checked) values[id] = input?.value || true;
           continue;
         }
-        if (!input) continue;
-        if (input.type === "radio" && input.checked) values[id] = input.value;
-        else if (input.type === "checkbox") values[id] = input.checked;
-        else if (input.type !== "hidden" && input.value.trim()) values[id] = input.value;
+        if (!input || input.type === "hidden" || input.type === "radio") continue;
+        if (input.type === "checkbox") {
+          if (input.checked) values[id] = true;
+          continue;
+        }
+        const text = input.value.trim();
+        if (text) values[id] = text;
       }
       return Object.keys(values).length === 0
         ? []

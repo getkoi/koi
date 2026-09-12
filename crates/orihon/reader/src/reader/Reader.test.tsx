@@ -143,9 +143,33 @@ describe("Orihon reader", () => {
         expect.objectContaining({
           kind: "response",
           question_id: "storage-choice",
+          value: { jsonl: "jsonl" },
         }),
       ]),
     );
+  });
+
+  it("does not submit a Question response when nothing is answered", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Reader
+        document={document}
+        artifactId="review-storage"
+        revision="sha256:test"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Send batch" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await addSelectionComment(user, "Use the artifact bundle.", "Comment only.");
+    await user.click(screen.getByRole("button", { name: "Send batch" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ kind: "comment" }),
+    ]);
   });
 
   it("captures selected text with its semantic component target", async () => {

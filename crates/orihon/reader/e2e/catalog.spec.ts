@@ -120,6 +120,19 @@ test("question radios become the selected choice", async ({ page }) => {
   await expect(no).toHaveAttribute("aria-checked", "false");
 });
 
+test("send batch stays idle when no drafts or answers exist", async ({ page }) => {
+  await mockArtifact(page);
+  const posts: string[] = [];
+  await page.route("**/v1/artifacts/showcase/batches", async (route) => {
+    posts.push(route.request().postData() ?? "");
+    await route.fulfill({ status: 400, json: { error: "empty" } });
+  });
+  await page.goto("/?artifact=showcase");
+  await page.getByRole("button", { name: "Send batch" }).click();
+  await expect(page.getByText("Batch submitted.")).toHaveCount(0);
+  expect(posts).toEqual([]);
+});
+
 test("gallery shows every catalog story", async ({ page }) => {
   await page.goto("/gallery");
   await expect(page.getByRole("heading", { name: "Building blocks", level: 1 })).toBeVisible();
