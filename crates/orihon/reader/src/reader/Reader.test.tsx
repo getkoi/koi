@@ -172,6 +172,29 @@ describe("Orihon reader", () => {
     ]);
   });
 
+  it("replaces the submitted live region when a new draft is added", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Reader
+        document={document}
+        artifactId="review-storage"
+        revision="sha256:test"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await addSelectionComment(user, "Use the artifact bundle.", "First draft.");
+    await user.click(screen.getByRole("button", { name: "Send batch" }));
+    expect(screen.getByText("Batch submitted.")).toBeVisible();
+
+    await addSelectionComment(user, "Use the artifact bundle.", "Second draft.");
+    expect(screen.queryByText("Batch submitted.")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("1 draft stay in this browser until Send batch."),
+    ).toBeVisible();
+  });
+
   it("captures selected text with its semantic component target", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);

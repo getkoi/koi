@@ -208,6 +208,7 @@ export function Reader({
     setComment("");
     setPending(undefined);
     window.getSelection()?.removeAllRanges();
+    setSendState("idle");
   };
 
   const submit = async (event: FormEvent) => {
