@@ -1,6 +1,6 @@
 import type { RenderNode, SourcePosition } from "../mdx/types";
 import { componentAnchorId } from "./anchors";
-import type { CommentTarget, SourceSpan } from "./types";
+import type { CommentTarget, SourceSpan, TextQuote } from "./types";
 
 type ResolutionMethod = "component_id" | "component_quote" | "document_quote";
 
@@ -28,16 +28,40 @@ export const reanchor = (
   if (original && !target.text_quote) {
     return resolved(original, "component_id");
   }
-  const exact = target.text_quote?.exact;
-  if (!exact) return { status: "stale" };
-  if (original && occurrences(original.text, exact) === 1) {
+  const quote = target.text_quote;
+  if (!quote?.exact) return { status: "stale" };
+  if (original && uniqueQuote(original.text, quote)) {
     return resolved(original, "component_quote");
   }
-  const matches = components.filter(({ text }) => text.includes(exact));
-  if (matches.length === 1 && occurrences(matches[0].text, exact) === 1) {
+  const matches = components.filter(({ text }) => uniqueQuote(text, quote));
+  if (matches.length === 1) {
     return resolved(matches[0], "document_quote");
   }
   return { status: "stale" };
+};
+
+const uniqueQuote = (text: string, quote: TextQuote): boolean =>
+  locateQuote(text, quote) !== undefined;
+
+const locateQuote = (text: string, quote: TextQuote): number | undefined => {
+  const exact = quote.exact;
+  if (!exact) return undefined;
+  const hits: number[] = [];
+  let from = 0;
+  while (from <= text.length) {
+    const index = text.indexOf(exact, from);
+    if (index < 0) break;
+    const prefix = quote.prefix ?? "";
+    const suffix = quote.suffix ?? "";
+    const before = text.slice(Math.max(0, index - prefix.length), index);
+    const after = text.slice(
+      index + exact.length,
+      index + exact.length + suffix.length,
+    );
+    if (before === prefix && after === suffix) hits.push(index);
+    from = index + 1;
+  }
+  return hits.length === 1 ? hits[0] : undefined;
 };
 
 const resolved = (
@@ -74,5 +98,3 @@ const collectComponentText = (root: RenderNode): ComponentText[] => {
   return components;
 };
 
-const occurrences = (text: string, exact: string): number =>
-  exact ? text.split(exact).length - 1 : 0;

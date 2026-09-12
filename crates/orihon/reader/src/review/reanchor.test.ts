@@ -47,6 +47,37 @@ describe("comment re-anchoring", () => {
 
     expect(anchor).toEqual({ status: "stale" });
   });
+
+  it("uses prefix and suffix when the exact quote appears twice", () => {
+    const source = `<ArtifactHeader title="Anchors" kind="freeform" readerGoal="Review duplicate quotes." />
+
+<Summary>Keep presentation anchors derived.</Summary>
+
+<Section id="server" title="Server">
+Start the loopback server before opening the reader.
+Use the loopback server for local review.
+</Section>`;
+    const duplicate = parseArtifact(source, "artifact.mdx", "freeform", catalog).root;
+    if (!duplicate) throw new Error("fixture must parse");
+
+    const anchor = reanchor(
+      {
+        component_id: "server",
+        revision: "sha256:original",
+        text_quote: {
+          exact: "loopback server",
+          prefix: "Use the ",
+          suffix: " for local",
+        },
+      },
+      duplicate,
+    );
+
+    expect(anchor.status).toBe("resolved");
+    if (anchor.status !== "resolved") throw new Error("anchor must resolve");
+    expect(anchor.via).toBe("component_quote");
+    expect(anchor.component_id).toBe("server");
+  });
 });
 
 const commentTarget = (component_id: string, exact: string): CommentTarget => ({
