@@ -63,12 +63,20 @@ export type FeedbackEvent =
   | {
       format: "orihon.feedback/v1";
       seq: number;
-      type: "agent_acknowledged" | "comment_resolved";
+      type: "agent_acknowledged";
       at?: string;
+    }
+  | {
+      format: "orihon.feedback/v1";
+      seq: number;
+      type: "comment_resolved";
+      at?: string;
+      feedback_id: string;
     };
 
 export const commentsFromEvents = (events: FeedbackEvent[]): SubmittedComment[] => {
   const comments: SubmittedComment[] = [];
+  const resolved = new Set<string>();
   for (const event of events) {
     if (event.type === "batch_submitted") {
       for (const item of event.items) {
@@ -94,6 +102,13 @@ export const commentsFromEvents = (events: FeedbackEvent[]): SubmittedComment[] 
         },
       });
     }
+    if (event.type === "comment_resolved") {
+      resolved.add(event.feedback_id);
+    }
   }
-  return comments;
+  return comments.filter(
+    (comment) =>
+      !resolved.has(comment.feedback_id) &&
+      !resolved.has(comment.in_reply_to ?? ""),
+  );
 };

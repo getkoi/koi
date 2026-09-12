@@ -131,6 +131,7 @@ pub fn app(state: ServerState) -> Router {
         .route("/v1/artifacts/{id}/feedback", get(feedback))
         .route("/v1/artifacts/{id}/batches", post(submit_batch))
         .route("/v1/artifacts/{id}/replies", post(submit_reply))
+        .route("/v1/artifacts/{id}/resolutions", post(resolve_comment))
         .route("/v1/artifacts/{id}/events", get(events))
         .route("/assets/{*path}", get(bundle_asset))
         .fallback(get(static_asset))
@@ -172,6 +173,11 @@ struct BatchRequest {
 struct ReplyRequest {
     comment_id: Uuid,
     body: String,
+}
+
+#[derive(Deserialize)]
+struct ResolveRequest {
+    feedback_id: Uuid,
 }
 
 async fn feedback(
@@ -226,6 +232,31 @@ async fn submit_reply(
         request.comment_id,
         request.body,
     ) {
+        Ok(event) => event,
+        Err(error) => {
+            return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
+        }
+    };
+    if let Ok(live) = feedback_live_event(&event) {
+        let _ = state.events.send(live);
+    }
+    (StatusCode::CREATED, Json(event)).into_response()
+}
+
+async fn resolve_comment(
+    State(state): State<ServerState>,
+    AxumPath(id): AxumPath<String>,
+    Json(request): Json<ResolveRequest>,
+) -> Response {
+    if id != state.artifact_id.as_str() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let event = match state
+        .feedback
+        .lock()
+        .await
+        .resolve_comment(state.artifact_id.clone(), request.feedback_id)
+    {
         Ok(event) => event,
         Err(error) => {
             return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
@@ -313,6 +344,7 @@ fn feedback_live_event(event: &FeedbackEvent) -> Result<LiveEvent, serde_json::E
         id: event.seq().to_string(),
         event_type: match event {
             FeedbackEvent::AgentReplied(_) => "agent_replied",
+            FeedbackEvent::CommentResolved(_) => "comment_resolved",
             _ => "feedback_submitted",
         },
         data: serde_json::to_string(event)?,

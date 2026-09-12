@@ -47,3 +47,8 @@ _Avoid_: current anchor
 The reader's derived current location for a historical target. It may resolve by
 component or quote, or be visibly stale; it never rewrites history.
 _Avoid_: updated target
+
+**Agent reply**:
+An `agent_replied` event on the artifact's JSONL, written by `orihon reply`.
+It answers a submitted comment in-thread.
+_Avoid_: chat answer, separate conversation file

@@ -1,22 +1,24 @@
 import {
   type FormEvent,
-  type MouseEvent,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
-import type { Diagnostic, RenderNode, SourcePosition } from "../mdx/types";
+import type { Diagnostic, RenderNode } from "../mdx/types";
 import { ReviewMarks } from "../review/marks";
-import { reanchor, type PresentationAnchor } from "../review/reanchor";
-import type {
-  CommentTarget,
-  DraftFeedbackItem,
-  SubmittedComment,
-} from "../review/types";
+import { reanchor } from "../review/reanchor";
+import { captureCommentTarget, isEditableTarget } from "../review/selection";
+import type { DraftFeedbackItem, SubmittedComment } from "../review/types";
 import { Button } from "../ui";
-import { HourMenu, useHour } from "./chrome";
+import { HourMenu, useHour, useZen, ViewMenu } from "./chrome";
+import {
+  CommentHighlights,
+  CommentRail,
+  SelectionComposer,
+  type DraftComment,
+} from "./comments";
 import { renderNodes } from "./render";
 
 type Props = {
@@ -27,6 +29,14 @@ type Props = {
   diagnostics?: Diagnostic[];
   submittedComments?: SubmittedComment[];
   onSubmit?: (items: DraftFeedbackItem[]) => Promise<void>;
+  onResolve?: (feedbackId: string) => Promise<void>;
+};
+
+type PendingComposer = {
+  target: NonNullable<ReturnType<typeof captureCommentTarget>>["target"];
+  range: Range;
+  rect: DOMRect;
+  stage: "chip" | "compose";
 };
 
 export function Reader({
@@ -37,27 +47,28 @@ export function Reader({
   diagnostics = [],
   submittedComments = [],
   onSubmit,
+  onResolve,
 }: Props) {
   const [hour, setHour] = useHour();
+  const [zen, setZen] = useZen();
   const form = useRef<HTMLFormElement>(null);
-  const [target, setTarget] = useState<CommentTarget | undefined>();
+  const column = useRef<HTMLElement>(null);
+  const [columnEl, setColumnEl] = useState<HTMLElement | null>(null);
+  const [pending, setPending] = useState<PendingComposer | undefined>();
   const [comment, setComment] = useState("");
-  const [comments, setComments] = useState<DraftFeedbackItem[]>([]);
+  const [drafts, setDrafts] = useState<DraftComment[]>([]);
+  const [activeId, setActiveId] = useState<string | undefined>();
   const [sendState, setSendState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const outline = useMemo(
     () => (artifactDocument ? collectOutline(artifactDocument) : []),
     [artifactDocument],
   );
-  const targets = useMemo(
-    () => (artifactDocument ? collectTargets(artifactDocument, revision) : []),
-    [artifactDocument, revision],
-  );
   const presentedComments = useMemo(
     () =>
       artifactDocument
-        ? submittedComments.map((comment) => ({
-            comment,
-            anchor: reanchor(comment.target, artifactDocument),
+        ? submittedComments.map((entry) => ({
+            comment: entry,
+            anchor: reanchor(entry.target, artifactDocument),
           }))
         : [],
     [artifactDocument, submittedComments],
@@ -80,63 +91,147 @@ export function Reader({
   const commentedIds = useMemo(
     () =>
       new Set(
-        presentedComments.flatMap(({ anchor }) =>
-          anchor.status === "resolved" ? [anchor.component_id] : [],
-        ),
+        [
+          ...presentedComments.flatMap(({ comment, anchor }) =>
+            anchor.status === "resolved" ? [anchor.component_id] : [],
+          ),
+          ...drafts.map((draft) => draft.target.component_id),
+        ].filter(Boolean),
       ),
-    [presentedComments],
+    [drafts, presentedComments],
+  );
+  const highlightMarks = useMemo(
+    () => [
+      ...drafts.map((draft) => ({
+        id: draft.localId,
+        componentId: draft.target.component_id,
+        exact: draft.target.text_quote?.exact,
+        draft: true,
+      })),
+      ...commentThreads.roots.map(({ comment, anchor }) => ({
+        id: comment.feedback_id,
+        componentId:
+          anchor.status === "resolved" ? anchor.component_id : comment.target.component_id,
+        exact: comment.target.text_quote?.exact,
+      })),
+    ],
+    [commentThreads.roots, drafts],
   );
 
   useEffect(() => {
-    if (!target && targets[0]) setTarget(targets[0].target);
-  }, [target, targets]);
+    if (zen) {
+      setPending(undefined);
+      setComment("");
+    }
+  }, [zen]);
 
-  const selectText = (event: MouseEvent<HTMLElement>) => {
-    const selection = window.getSelection();
-    const exact = selection?.toString().trim();
-    if (!selection || !exact || selection.rangeCount === 0) return;
-    const container =
-      selection.getRangeAt(0).commonAncestorContainer.nodeType === Node.ELEMENT_NODE
-        ? (selection.getRangeAt(0).commonAncestorContainer as Element)
-        : selection.getRangeAt(0).commonAncestorContainer.parentElement;
-    const component = container?.closest<HTMLElement>("[data-component-id]");
-    if (!component) return;
-    const text = component.textContent ?? "";
-    const offset = text.indexOf(exact);
-    setTarget({
-      component_id: component.dataset.componentId ?? "",
-      source_span: datasetSpan(component),
-      text_quote: {
-        exact,
-        prefix: offset < 0 ? "" : text.slice(Math.max(0, offset - 32), offset),
-        suffix: offset < 0 ? "" : text.slice(offset + exact.length, offset + exact.length + 32),
-      },
-      revision,
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+
+  const applySelection = () => {
+    if (zen) return;
+    if (pendingRef.current?.stage === "compose") return;
+    if (
+      document.activeElement instanceof Element &&
+      document.activeElement.closest("[data-comment-ui]")
+    ) {
+      return;
+    }
+    const captured = column.current
+      ? captureCommentTarget(column.current, revision)
+      : undefined;
+    if (!captured) {
+      setPending((current) => (current?.stage === "chip" ? undefined : current));
+      return;
+    }
+    setPending({
+      target: captured.target,
+      range: captured.range,
+      rect: captured.rect,
+      stage: "chip",
     });
+    setComment("");
+  };
+
+  useEffect(() => {
+    if (zen) return;
+    let timer = 0;
+    const schedule = (delay: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(applySelection, delay);
+    };
+    const onSelectionChange = () => schedule(120);
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.target instanceof Element && event.target.closest("[data-comment-ui]")) {
+        return;
+      }
+      schedule(180);
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    document.addEventListener("touchend", onTouchEnd, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("touchend", onTouchEnd);
+    };
+  }, [zen, revision]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (zen || isEditableTarget(event.target)) return;
+      if (event.key === "c" && pending?.stage === "chip") {
+        event.preventDefault();
+        setPending({ ...pending, stage: "compose" });
+      }
+      if (event.key === "Escape") {
+        setPending(undefined);
+        setComment("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pending, zen]);
+
+  const selectText = () => {
+    applySelection();
   };
 
   const addComment = () => {
-    if (!target || !comment.trim()) return;
-    setComments((current) => [
+    if (!pending || !comment.trim()) return;
+    const localId =
+      globalThis.crypto?.randomUUID?.() ?? `draft-${drafts.length}-${Date.now()}`;
+    setDrafts((current) => [
       ...current,
-      { kind: "comment", body: comment.trim(), target },
+      { localId, body: comment.trim(), target: pending.target },
     ]);
+    setActiveId(localId);
     setComment("");
+    setPending(undefined);
+    window.getSelection()?.removeAllRanges();
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!onSubmit || !form.current) return;
-    const items = [...comments, ...collectResponses(form.current)];
+    const items = [
+      ...drafts.map(({ body, target }) => ({ kind: "comment" as const, body, target })),
+      ...collectResponses(form.current),
+    ];
     if (items.length === 0) return;
     setSendState("sending");
     try {
       await onSubmit(items);
-      setComments([]);
+      setDrafts([]);
       setSendState("sent");
     } catch {
       setSendState("error");
     }
+  };
+
+  const resolve = async (feedbackId: string) => {
+    if (!onResolve) return;
+    await onResolve(feedbackId);
+    if (activeId === feedbackId) setActiveId(undefined);
   };
 
   return (
@@ -155,7 +250,18 @@ export function Reader({
           <span>{revision}</span>
         </div>
         <div className="chrome-tools">
+          {drafts.length > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="accent"
+              onClick={() => form.current?.requestSubmit()}
+            >
+              Send {drafts.length} draft{drafts.length === 1 ? "" : "s"}
+            </Button>
+          ) : null}
           <a href="/gallery">blocks</a>
+          <ViewMenu zen={zen} onChange={setZen} />
           <HourMenu hour={hour} onChange={setHour} />
         </div>
       </header>
@@ -174,7 +280,16 @@ export function Reader({
           </nav>
         </aside>
 
-        <main id="artifact-content" className="reading-column" onMouseUp={selectText}>
+        <main
+          id="artifact-content"
+          ref={(node) => {
+            column.current = node;
+            setColumnEl(node);
+          }}
+          className="reading-column"
+          data-component-id="artifact"
+          onMouseUp={selectText}
+        >
           {diagnostics.length > 0 ? (
             <section className="source-diagnostics" role="status">
               <h2>Source edit needs repair</h2>
@@ -205,186 +320,48 @@ export function Reader({
               )}
             </ReviewMarks.Provider>
           </form>
+          {zen ? null : (
+            <CommentHighlights
+              root={columnEl}
+              marks={highlightMarks}
+              activeId={activeId}
+              onSelect={setActiveId}
+            />
+          )}
         </main>
 
-        <aside className="reader-action" aria-label="Review status">
-          <p className="chrome-label">Reader action</p>
-          <label data-slot="field">
-            <span data-slot="field-label">Comment target</span>
-            <select
-              data-slot="input"
-              value={target?.component_id ?? ""}
-              onChange={(event) => {
-                const selected = targets.find(
-                  (entry) => entry.target.component_id === event.target.value,
-                );
-                if (selected) setTarget(selected.target);
-              }}
-            >
-              {targets.map((entry) => (
-                <option key={entry.target.component_id} value={entry.target.component_id}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {target?.text_quote ? (
-            <p className="selection-quote">“{target.text_quote.exact}”</p>
-          ) : null}
-          <label data-slot="field">
-            <span data-slot="field-label">Comment</span>
-            <textarea
-              data-slot="input"
-              value={comment}
-              onChange={(event) => setComment(event.target.value)}
-              placeholder="Name the required change"
-            />
-          </label>
-          <Button type="button" size="sm" onClick={addComment} disabled={!comment.trim()}>
-            Add comment
-          </Button>
-          <p>{comments.length} comment draft{comments.length === 1 ? "" : "s"}</p>
-          <Button
-            type="submit"
-            variant="accent"
-            surface="notch"
-            onClick={() => form.current?.requestSubmit()}
-          >
-            {sendState === "sending" ? "Sending…" : "Send batch"}
-          </Button>
-          <p aria-live="polite">
-            {sendState === "sent"
-              ? "Batch submitted."
-              : sendState === "error"
-                ? "Batch could not be submitted."
-                : "Drafts stay in this browser until Send batch."}
-          </p>
-          {commentThreads.roots.length > 0 ? (
-            <section className="submitted-comments" aria-labelledby="submitted-comments-title">
-              <h2 id="submitted-comments-title">Submitted comments</h2>
-              <ul>
-                {commentThreads.roots.map(({ comment, anchor }) => (
-                  <CommentCard
-                    key={comment.feedback_id}
-                    comment={comment}
-                    status={
-                      anchor.status === "stale"
-                        ? "Stale anchor"
-                        : `Anchored · ${anchor.component_id}`
-                    }
-                    stale={anchor.status === "stale"}
-                    replies={commentThreads.replies.get(comment.feedback_id) ?? []}
-                  />
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </aside>
+        {zen ? null : (
+          <CommentRail
+            drafts={drafts}
+            threads={commentThreads.roots}
+            replies={commentThreads.replies}
+            activeId={activeId}
+            sendState={sendState}
+            onSelect={setActiveId}
+            onDiscard={(localId) =>
+              setDrafts((current) => current.filter((draft) => draft.localId !== localId))
+            }
+            onResolve={onResolve ? resolve : undefined}
+            onSend={() => form.current?.requestSubmit()}
+          />
+        )}
       </div>
+      {zen ? null : (
+        <SelectionComposer
+          pending={pending}
+          value={comment}
+          onChange={setComment}
+          onOpen={() => pending && setPending({ ...pending, stage: "compose" })}
+          onCancel={() => {
+            setPending(undefined);
+            setComment("");
+          }}
+          onAdd={addComment}
+        />
+      )}
     </div>
   );
 }
-
-type Presented = {
-  comment: SubmittedComment;
-  anchor: PresentationAnchor;
-};
-
-function CommentCard({
-  comment,
-  status,
-  stale,
-  replies,
-}: {
-  comment: SubmittedComment;
-  status: string;
-  stale: boolean;
-  replies: Presented[];
-}) {
-  const author = comment.author === "agent" ? "Agent" : "You";
-  return (
-    <li className="comment-card" data-slot="panel">
-      <div className="comment-meta">
-        <span
-          data-slot="badge"
-          data-status={comment.author === "agent" ? "jade" : "accent"}
-        >
-          {author}
-        </span>
-        {comment.at ? (
-          <time className="comment-time" dateTime={comment.at}>
-            {comment.at.slice(0, 16).replace("T", " ")}
-          </time>
-        ) : null}
-        <span className="anchor-status" data-stale={stale ? "" : undefined}>
-          {status}
-        </span>
-      </div>
-      <p>{comment.body}</p>
-      {comment.target.text_quote ? (
-        <blockquote>{comment.target.text_quote.exact}</blockquote>
-      ) : null}
-      {replies.length > 0 ? (
-        <ul className="thread-replies">
-          {replies.map((reply) => (
-            <CommentCard
-              key={reply.comment.feedback_id}
-              comment={reply.comment}
-              status={
-                reply.anchor.status === "stale"
-                  ? "Stale anchor"
-                  : `Anchored · ${reply.anchor.component_id}`
-              }
-              stale={reply.anchor.status === "stale"}
-              replies={[]}
-            />
-          ))}
-        </ul>
-      ) : null}
-    </li>
-  );
-}
-
-type TargetEntry = { label: string; target: CommentTarget };
-
-const collectTargets = (root: RenderNode, revision: string): TargetEntry[] => {
-  const targets: TargetEntry[] = [];
-  const visit = (node: RenderNode): void => {
-    if (node.type === "component" && typeof node.props.id === "string") {
-      targets.push({
-        label: String(node.props.title ?? node.props.question ?? node.props.prompt ?? node.props.label ?? node.props.id),
-        target: {
-          component_id: node.props.id,
-          source_span: positionSpan(node.position),
-          revision,
-        },
-      });
-    }
-    if ("children" in node) node.children.forEach(visit);
-  };
-  visit(root);
-  return targets;
-};
-
-const positionSpan = (position?: SourcePosition) =>
-  position
-    ? {
-        start: position.start.offset,
-        end: position.end.offset,
-        line: position.start.line,
-        column: position.start.column,
-      }
-    : undefined;
-
-const datasetSpan = (element: HTMLElement) => {
-  const start = Number(element.dataset.sourceStart);
-  const end = Number(element.dataset.sourceEnd);
-  const line = Number(element.dataset.sourceLine);
-  const column = Number(element.dataset.sourceColumn);
-  return [start, end, line, column].every(Number.isFinite)
-    ? { start, end, line, column }
-    : undefined;
-};
 
 const collectResponses = (form: HTMLFormElement): DraftFeedbackItem[] =>
   [...form.querySelectorAll<HTMLFieldSetElement>("fieldset.question")].flatMap(

@@ -124,6 +124,54 @@ fn agent_reply_appends_a_threaded_event() {
     ));
 }
 
+#[test]
+fn resolving_a_comment_appends_one_event_and_is_idempotent() {
+    let directory = TempDir::new().expect("temp");
+    let path = directory.path().join("feedback.jsonl");
+    fs::write(&path, "").expect("log");
+    let id = ArtifactId::parse("feedback-test").expect("id");
+    let mut store = FeedbackStore::open(&path).expect("store");
+    let event = store
+        .submit_batch(
+            id.clone(),
+            vec![DraftFeedbackItem::Comment {
+                body: "Clarify the failure mode.".into(),
+                target: Target {
+                    component_id: "risk".into(),
+                    source_span: None,
+                    text_quote: None,
+                    revision: SourceRevision::from_bytes(b"source"),
+                },
+            }],
+        )
+        .expect("submit");
+    let FeedbackEvent::BatchSubmitted(batch) = event else {
+        panic!("batch");
+    };
+    let FeedbackItem::Comment { feedback_id, .. } = batch.items[0] else {
+        panic!("comment");
+    };
+
+    let resolved = store
+        .resolve_comment(id.clone(), feedback_id)
+        .expect("resolve");
+    let again = store.resolve_comment(id, feedback_id).expect("idempotent");
+
+    assert!(matches!(
+        resolved,
+        FeedbackEvent::CommentResolved(ref item) if item.feedback_id == feedback_id
+    ));
+    assert_eq!(resolved.seq(), again.seq());
+    assert_eq!(
+        fs::read_to_string(path)
+            .expect("log")
+            .lines()
+            .filter(|line| !line.is_empty())
+            .count(),
+        2
+    );
+}
+
 fn response() -> Vec<DraftFeedbackItem> {
     vec![DraftFeedbackItem::Response {
         question_id: "choice".into(),

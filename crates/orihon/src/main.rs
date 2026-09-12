@@ -482,7 +482,10 @@ async fn watch_feedback(repo: &Path, id: &ArtifactId, mut since: u64) -> Result<
                 next = stream.next() => {
                     let Some(next) = next else { break };
                     let event = next?;
-                    if event.event == "feedback_submitted" || event.event == "agent_replied" {
+                    if event.event == "feedback_submitted"
+                        || event.event == "agent_replied"
+                        || event.event == "comment_resolved"
+                    {
                         let feedback: FeedbackEvent = serde_json::from_str(&event.data)?;
                         since = feedback.seq();
                         print_feedback(&[feedback])?;

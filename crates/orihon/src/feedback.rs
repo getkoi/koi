@@ -295,23 +295,13 @@ impl FeedbackStore {
                 },
             })
             .collect();
-        let event = FeedbackEvent::BatchSubmitted(BatchSubmitted {
+        self.append(FeedbackEvent::BatchSubmitted(BatchSubmitted {
             seq: self.next_seq,
             at: Utc::now(),
             artifact_id,
             batch_id: Uuid::now_v7(),
             items,
-        });
-        let line = event.to_json_line()?;
-        let mut file = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&self.path)?;
-        file.write_all(line.as_bytes())?;
-        file.sync_all()?;
-        self.next_seq += 1;
-        self.events.push(event.clone());
-        Ok(event)
+        }))
     }
 
     /// Appends an in-thread agent reply to a submitted comment.
@@ -341,14 +331,56 @@ impl FeedbackStore {
         if !known {
             return Err(FeedbackError::UnknownComment(comment_id));
         }
-        let event = FeedbackEvent::AgentReplied(AgentReplied {
+        self.append(FeedbackEvent::AgentReplied(AgentReplied {
             seq: self.next_seq,
             at: Utc::now(),
             artifact_id,
             comment_id,
             reply_id: Uuid::now_v7(),
             body,
+        }))
+    }
+
+    /// Appends a reader resolution that hides a submitted comment from the artifact.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FeedbackError`] when the comment is missing or the one-line append fails.
+    /// A second resolve of the same comment is idempotent and returns the existing event.
+    pub fn resolve_comment(
+        &mut self,
+        artifact_id: ArtifactId,
+        feedback_id: Uuid,
+    ) -> Result<FeedbackEvent, FeedbackError> {
+        if let Some(existing) = self.events.iter().find_map(|event| match event {
+            FeedbackEvent::CommentResolved(resolved) if resolved.feedback_id == feedback_id => {
+                Some(event.clone())
+            }
+            _ => None,
+        }) {
+            return Ok(existing);
+        }
+        let known = self.events.iter().any(|event| match event {
+            FeedbackEvent::BatchSubmitted(batch) => batch.items.iter().any(|item| {
+                matches!(
+                    item,
+                    FeedbackItem::Comment { feedback_id: id, .. } if *id == feedback_id
+                )
+            }),
+            _ => false,
         });
+        if !known {
+            return Err(FeedbackError::UnknownComment(feedback_id));
+        }
+        self.append(FeedbackEvent::CommentResolved(CommentResolved {
+            seq: self.next_seq,
+            at: Utc::now(),
+            artifact_id,
+            feedback_id,
+        }))
+    }
+
+    fn append(&mut self, event: FeedbackEvent) -> Result<FeedbackEvent, FeedbackError> {
         let line = event.to_json_line()?;
         let mut file = OpenOptions::new()
             .append(true)

@@ -4,6 +4,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { Fragment, type ReactNode, useState } from "react";
 
 import type { RenderNode, SourcePosition } from "../mdx/types";
+import { componentAnchorId } from "../review/anchors";
 import { useCommented } from "../review/marks";
 import { Button, Checkbox, Collapsible, Field, Input } from "../ui";
 import { FlowDiagram, parseDiagramRelations } from "./diagram";
@@ -120,14 +121,14 @@ const renderComponent = (
   position: SourcePosition | undefined,
   assetVersion: string,
 ): ReactNode => {
-  const id = stringProp(props, "id");
+  const id = componentAnchorId(name, props.id);
   const target = targetAttributes(id, position);
   const children = renderNodes(childNodes, assetVersion);
   const mark = <CommentMark id={id} />;
   switch (name) {
     case "ArtifactHeader":
       return (
-        <header key={key} className="artifact-header">
+        <header key={key} className="artifact-header" {...target}>
           <p className="artifact-kind">{stringProp(props, "kind")}</p>
           <h1>{stringProp(props, "title")}</h1>
           {props.readerGoal ? (
@@ -137,7 +138,7 @@ const renderComponent = (
       );
     case "Summary":
       return (
-        <div key={key} className="summary" data-slot="panel">
+        <div key={key} className="summary" data-slot="panel" {...target}>
           <h2>Short answer</h2>
           {children}
         </div>

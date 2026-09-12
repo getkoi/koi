@@ -1,4 +1,5 @@
 import type { RenderNode, SourcePosition } from "../mdx/types";
+import { componentAnchorId } from "./anchors";
 import type { CommentTarget, SourceSpan } from "./types";
 
 type ResolutionMethod = "component_id" | "component_quote" | "document_quote";
@@ -63,8 +64,9 @@ const collectComponentText = (root: RenderNode): ComponentText[] => {
       return "value" in node ? node.value : "";
     }
     const text = node.children.map(visit).join(" ");
-    if (node.type === "component" && typeof node.props.id === "string") {
-      components.push({ id: node.props.id, text, position: node.position });
+    if (node.type === "component") {
+      const id = componentAnchorId(node.name, node.props.id);
+      if (id) components.push({ id, text, position: node.position });
     }
     return text;
   };

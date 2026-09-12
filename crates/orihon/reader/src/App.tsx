@@ -107,6 +107,9 @@ export function App() {
     events.addEventListener("agent_replied", () => {
       void loadFeedback();
     });
+    events.addEventListener("comment_resolved", () => {
+      void loadFeedback();
+    });
     return () => events.close();
   }, [artifactId, loadFeedback, loadSource]);
 
@@ -122,6 +125,22 @@ export function App() {
     );
     if (!response.ok) {
       throw new Error(`Feedback submission failed with HTTP ${response.status}`);
+    }
+    await loadFeedback();
+  };
+
+  const resolve = async (feedbackId: string) => {
+    if (!artifactId) return;
+    const response = await fetch(
+      `/v1/artifacts/${encodeURIComponent(artifactId)}/resolutions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ feedback_id: feedbackId }),
+      },
+    );
+    if (!response.ok) {
+      throw new Error(`Comment resolve failed with HTTP ${response.status}`);
     }
     await loadFeedback();
   };
@@ -164,6 +183,7 @@ export function App() {
       diagnostics={artifact.diagnostics}
       submittedComments={submittedComments}
       onSubmit={submit}
+      onResolve={resolve}
     />
   );
 }

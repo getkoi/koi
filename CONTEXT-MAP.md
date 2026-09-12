@@ -23,7 +23,8 @@ ubiquitous language; this map ties them together.
   not duplicated into a separate file.
 - [Artifact review (orihon)](./crates/orihon/CONTEXT.md) — the independent constrained-MDX
   artifact CLI, embedded reader, submitted feedback log, and source-anchor vocabulary. It is not a
-  junji verb or yokai feature.
+  junji verb or yokai feature. Crate orientation: [`crates/orihon/AGENTS.md`](./crates/orihon/AGENTS.md).
+  Architecture: [`crates/orihon/docs/architecture.md`](./crates/orihon/docs/architecture.md).
 - **Site** (supporting) — [`site/`](./site/), the Astro marketing page for **koi** plus
   the `/docs` reading room (MDX under `site/src/content/docs/`; glossaries index at
   `/docs/reference/glossaries`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
@@ -79,6 +80,8 @@ decisions under the context they belong to:
   recovery, the `koi` setup / fail-fast `yokai` split, repo-owned sandbox images, and related
   driver behavior.
 - [`crates/orihon/docs/adr/`](./crates/orihon/docs/adr/) — **Orihon** context ADRs: safe constrained
-  MDX, local review, parser, and runtime lifecycle.
+  MDX, local review, parser, runtime lifecycle, selection comments, and in-thread replies.
+  Architecture: [`crates/orihon/docs/architecture.md`](./crates/orihon/docs/architecture.md).
+  Agent entry: [`crates/orihon/AGENTS.md`](./crates/orihon/AGENTS.md).
 - [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/) — **dotto**: open-box slots, hours, and
   the shared CSS package boundary.

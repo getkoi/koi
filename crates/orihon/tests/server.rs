@@ -187,6 +187,53 @@ async fn submitted_drafts_become_one_atomic_feedback_event() {
 }
 
 #[tokio::test]
+async fn resolving_a_comment_appends_a_comment_resolved_event() {
+    let fixture = server_fixture();
+    let router = app(fixture.state.clone());
+    let submitted = router
+        .clone()
+        .oneshot(batch_request())
+        .await
+        .expect("batch");
+    let body = to_bytes(submitted.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let event: serde_json::Value = serde_json::from_slice(&body).expect("batch JSON");
+    let feedback_id = event["items"][0]["feedback_id"]
+        .as_str()
+        .expect("feedback id")
+        .to_owned();
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/artifacts/server-test/resolutions")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "feedback_id": feedback_id }).to_string(),
+                ))
+                .expect("resolve request"),
+        )
+        .await
+        .expect("response");
+    let resolved = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("resolved body");
+    let value: serde_json::Value = serde_json::from_slice(&resolved).expect("resolved JSON");
+
+    assert_eq!(value["type"], "comment_resolved");
+    assert_eq!(value["feedback_id"], feedback_id);
+    assert_eq!(
+        fs::read_to_string(&fixture.state.bundle.feedback)
+            .expect("feedback")
+            .lines()
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
 async fn sse_resume_starts_after_the_last_feedback_sequence() {
     let fixture = server_fixture();
     let router = app(fixture.state.clone());

@@ -30,7 +30,10 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
- - `crates/orihon/` — the `orihon` binary/library and embedded pnpm/Vite React reader.
+  - `crates/orihon/` — the `orihon` binary/library and embedded pnpm/Vite React reader.
+    Agent entry: [`crates/orihon/AGENTS.md`](crates/orihon/AGENTS.md). Glossary:
+    [`crates/orihon/CONTEXT.md`](crates/orihon/CONTEXT.md). Architecture:
+    [`crates/orihon/docs/architecture.md`](crates/orihon/docs/architecture.md).
 - [`skills/junji/`](skills/junji/) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
   disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
   (autonomous-driver), human guide (MDX under `site/src/content/docs/junji/guide.mdx`). Method ADRs under
@@ -40,7 +43,8 @@ disposable context windows. It ships as method + runtimes:
 - [`site/`](site/) — the marketing landing page (Astro static site; product brand **koi**). See **Design context** below.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
-  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md).
+  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md), orihon →
+  [`crates/orihon/CONTEXT.md`](crates/orihon/CONTEXT.md).
 
 ## Build, test, lint
 
@@ -93,7 +97,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   `bash scripts/link-skills.sh` to symlink them into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`; a method-skill
-  packaging decision → `skills/junji/docs/adr/`; a **dotto** (site design system) decision →
+  packaging decision → `skills/junji/docs/adr/`; an Orihon behavior change →
+  `crates/orihon/docs/adr/`; a **dotto** (site design system) decision →
   `site/src/dotto/docs/adr/`.
 - **The working folder.** `.koi/run/` holds volatile junji/driver scaffolding; `.koi/` project home
   (`sensors/`, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.

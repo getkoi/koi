@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { catalog } from "../catalog/catalog";
 import { parseArtifact } from "../mdx/parse";
@@ -27,6 +27,12 @@ The filesystem survives browser and agent sessions.
 const document = parseArtifact(source, "artifact.mdx", "proposal", catalog).root;
 
 describe("Orihon reader", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    window.document.documentElement.removeAttribute("data-zen");
+    window.document.documentElement.removeAttribute("data-theme");
+  });
+
   it("keeps the decision, short answer, and reader action visible", () => {
     render(
       <Reader
@@ -117,11 +123,7 @@ describe("Orihon reader", () => {
       />,
     );
 
-    await user.type(
-      screen.getByLabelText("Comment"),
-      "Show the crash-recovery case.",
-    );
-    await user.click(screen.getByRole("button", { name: "Add comment" }));
+    await addSelectionComment(user, "Use the artifact bundle.", "Show the crash-recovery case.");
     await user.click(screen.getByRole("radio", { name: "JSONL" }));
 
     expect(onSubmit).not.toHaveBeenCalled();
@@ -151,19 +153,8 @@ describe("Orihon reader", () => {
         onSubmit={onSubmit}
       />,
     );
-    const text = screen.getByText("Use the artifact bundle.").firstChild;
-    if (!text) throw new Error("selection text node is missing");
-    const range = window.document.createRange();
-    range.selectNodeContents(text);
-    window.getSelection()?.removeAllRanges();
-    window.getSelection()?.addRange(range);
 
-    fireEvent.mouseUp(screen.getByRole("main"));
-
-    expect(screen.getByText("“Use the artifact bundle.”")).toBeVisible();
-    expect(screen.getByLabelText("Comment target")).toHaveValue("storage");
-    await user.type(screen.getByLabelText("Comment"), "Keep this claim.");
-    await user.click(screen.getByRole("button", { name: "Add comment" }));
+    await addSelectionComment(user, "Use the artifact bundle.", "Keep this claim.");
     await user.click(screen.getByRole("button", { name: "Send batch" }));
     expect(onSubmit.mock.calls[0]?.[0]?.[0]).toEqual(
       expect.objectContaining({
@@ -177,6 +168,108 @@ describe("Orihon reader", () => {
         }),
       }),
     );
+  });
+
+  it("opens the comment chip from a selectionchange, as on a phone", async () => {
+    render(
+      <Reader
+        document={document}
+        artifactId="review-storage"
+        revision="sha256:test"
+      />,
+    );
+
+    selectQuote("Use the artifact bundle.");
+    fireEvent(window.document, new Event("selectionchange"));
+
+    expect(await screen.findByRole("button", { name: "Comment" })).toBeInTheDocument();
+  });
+
+  it("opens an inline composer beside the selected quote", async () => {
+    const user = userEvent.setup();
+    render(
+      <Reader
+        document={document}
+        artifactId="review-storage"
+        revision="sha256:test"
+      />,
+    );
+
+    selectQuote("Use the artifact bundle.");
+    fireEvent.mouseUp(screen.getByRole("main"));
+    await user.click(screen.getByRole("button", { name: "Comment" }));
+
+    expect(screen.getByRole("dialog", { name: "New comment" })).toHaveTextContent(
+      "Use the artifact bundle.",
+    );
+    expect(screen.getByRole("textbox", { name: "Comment" })).toBeInTheDocument();
+  });
+
+  it("hides comments in zen mode from the view menu and Cmd/Ctrl+Z", async () => {
+    const user = userEvent.setup();
+    render(
+      <Reader
+        document={document}
+        artifactId="review-storage"
+        revision="sha256:test"
+        submittedComments={[
+          {
+            feedback_id: "comment-1",
+            body: "Show the crash-recovery case.",
+            target: {
+              component_id: "storage",
+              revision: "sha256:test",
+              text_quote: {
+                exact: "Use the artifact bundle.",
+                prefix: "",
+                suffix: "",
+              },
+            },
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Show the crash-recovery case.")).toBeVisible();
+    await user.click(screen.getByLabelText("View"));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: /Zen mode/ }));
+
+    expect(screen.queryByText("Show the crash-recovery case.")).not.toBeInTheDocument();
+    expect(window.document.documentElement).toHaveAttribute("data-zen");
+
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(screen.getByText("Show the crash-recovery case.")).toBeVisible();
+  });
+
+  it("discards a draft and resolves a submitted comment from the artifact", async () => {
+    const user = userEvent.setup();
+    const onResolve = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Reader
+        document={document}
+        artifactId="review-storage"
+        revision="sha256:test"
+        onResolve={onResolve}
+        submittedComments={[
+          {
+            feedback_id: "comment-1",
+            body: "Show the crash-recovery case.",
+            target: {
+              component_id: "storage",
+              revision: "sha256:test",
+            },
+          },
+        ]}
+      />,
+    );
+
+    await addSelectionComment(user, "Use the artifact bundle.", "A draft note.");
+    expect(screen.getByText("A draft note.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByText("A draft note.")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Resolve" }));
+    expect(onResolve).toHaveBeenCalledWith("comment-1");
   });
 
   it("visibly marks submitted comments whose historical target is stale", () => {
@@ -235,3 +328,24 @@ describe("Orihon reader", () => {
 
 const documentElementTheme = (): string | null =>
   window.document.documentElement.getAttribute("data-theme");
+
+const selectQuote = (text: string) => {
+  const node = screen.getByText(text).firstChild;
+  if (!node) throw new Error("selection text node is missing");
+  const range = window.document.createRange();
+  range.selectNodeContents(node);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+};
+
+const addSelectionComment = async (
+  user: ReturnType<typeof userEvent.setup>,
+  quote: string,
+  body: string,
+) => {
+  selectQuote(quote);
+  fireEvent.mouseUp(screen.getByRole("main"));
+    await user.click(screen.getByRole("button", { name: "Comment" }));
+    await user.type(screen.getByRole("textbox", { name: "Comment" }), body);
+  await user.click(screen.getByRole("button", { name: "Add" }));
+};
