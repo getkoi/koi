@@ -122,6 +122,23 @@ pub struct AgentAcknowledged {
     pub batch_id: Uuid,
 }
 
+/// A reply written into an existing comment thread.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentReplied {
+    /// Monotonic sequence within the artifact log.
+    pub seq: u64,
+    /// Reply time in UTC.
+    pub at: DateTime<Utc>,
+    /// Artifact owning the log.
+    pub artifact_id: ArtifactId,
+    /// Human comment being answered.
+    pub comment_id: Uuid,
+    /// Stable reply identity.
+    pub reply_id: Uuid,
+    /// Agent-authored reply body.
+    pub body: String,
+}
+
 /// A later resolution of a submitted comment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommentResolved {
@@ -142,6 +159,8 @@ pub enum FeedbackEvent {
     BatchSubmitted(BatchSubmitted),
     /// An agent consumed a submitted batch.
     AgentAcknowledged(AgentAcknowledged),
+    /// An agent answered a submitted comment in-thread.
+    AgentReplied(AgentReplied),
     /// A submitted comment was addressed.
     CommentResolved(CommentResolved),
 }
@@ -202,6 +221,7 @@ impl FeedbackEvent {
         match self {
             Self::BatchSubmitted(event) => event.seq,
             Self::AgentAcknowledged(event) => event.seq,
+            Self::AgentReplied(event) => event.seq,
             Self::CommentResolved(event) => event.seq,
         }
     }
@@ -294,6 +314,53 @@ impl FeedbackStore {
         Ok(event)
     }
 
+    /// Appends an in-thread agent reply to a submitted comment.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FeedbackError`] when the comment is missing, the body is empty,
+    /// or the one-line append fails.
+    pub fn reply_to_comment(
+        &mut self,
+        artifact_id: ArtifactId,
+        comment_id: Uuid,
+        body: String,
+    ) -> Result<FeedbackEvent, FeedbackError> {
+        if body.trim().is_empty() {
+            return Err(FeedbackError::EmptyReply);
+        }
+        let known = self.events.iter().any(|event| match event {
+            FeedbackEvent::BatchSubmitted(batch) => batch.items.iter().any(|item| {
+                matches!(
+                    item,
+                    FeedbackItem::Comment { feedback_id, .. } if *feedback_id == comment_id
+                )
+            }),
+            _ => false,
+        });
+        if !known {
+            return Err(FeedbackError::UnknownComment(comment_id));
+        }
+        let event = FeedbackEvent::AgentReplied(AgentReplied {
+            seq: self.next_seq,
+            at: Utc::now(),
+            artifact_id,
+            comment_id,
+            reply_id: Uuid::now_v7(),
+            body,
+        });
+        let line = event.to_json_line()?;
+        let mut file = OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(&self.path)?;
+        file.write_all(line.as_bytes())?;
+        file.sync_all()?;
+        self.next_seq += 1;
+        self.events.push(event.clone());
+        Ok(event)
+    }
+
     /// Returns submitted events strictly after a sequence cursor.
     #[must_use]
     pub fn events_since(&self, sequence: u64) -> Vec<FeedbackEvent> {
@@ -323,6 +390,15 @@ enum FeedbackEventWire {
         artifact_id: ArtifactId,
         batch_id: Uuid,
     },
+    AgentReplied {
+        format: String,
+        seq: u64,
+        at: DateTime<Utc>,
+        artifact_id: ArtifactId,
+        comment_id: Uuid,
+        reply_id: Uuid,
+        body: String,
+    },
     CommentResolved {
         format: String,
         seq: u64,
@@ -337,6 +413,7 @@ impl FeedbackEventWire {
         match self {
             Self::BatchSubmitted { format, .. }
             | Self::AgentAcknowledged { format, .. }
+            | Self::AgentReplied { format, .. }
             | Self::CommentResolved { format, .. } => format,
         }
     }
@@ -360,6 +437,15 @@ impl From<&FeedbackEvent> for FeedbackEventWire {
                 at: event.at,
                 artifact_id: event.artifact_id.clone(),
                 batch_id: event.batch_id,
+            },
+            FeedbackEvent::AgentReplied(event) => Self::AgentReplied {
+                format,
+                seq: event.seq,
+                at: event.at,
+                artifact_id: event.artifact_id.clone(),
+                comment_id: event.comment_id,
+                reply_id: event.reply_id,
+                body: event.body.clone(),
             },
             FeedbackEvent::CommentResolved(event) => Self::CommentResolved {
                 format,
@@ -401,6 +487,22 @@ impl From<FeedbackEventWire> for FeedbackEvent {
                 artifact_id,
                 batch_id,
             }),
+            FeedbackEventWire::AgentReplied {
+                seq,
+                at,
+                artifact_id,
+                comment_id,
+                reply_id,
+                body,
+                ..
+            } => Self::AgentReplied(AgentReplied {
+                seq,
+                at,
+                artifact_id,
+                comment_id,
+                reply_id,
+                body,
+            }),
             FeedbackEventWire::CommentResolved {
                 seq,
                 at,
@@ -432,6 +534,12 @@ pub enum FeedbackError {
     /// A submitted batch had no drafts.
     #[error("feedback batch must contain at least one item")]
     EmptyBatch,
+    /// An agent reply had no body.
+    #[error("agent replies require a body")]
+    EmptyReply,
+    /// The referenced comment is not in the log.
+    #[error("comment {0} is not in the feedback log")]
+    UnknownComment(Uuid),
     /// Existing event sequences do not strictly increase.
     #[error("feedback sequence is not monotonic: {current} follows {previous}")]
     NonMonotonic {

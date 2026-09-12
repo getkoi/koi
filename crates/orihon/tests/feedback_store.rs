@@ -1,7 +1,9 @@
 use std::fs;
 
 use orihon::artifact::{ArtifactId, SourceRevision};
-use orihon::feedback::{DraftFeedbackItem, FeedbackEvent, FeedbackStore, SourceSpan, Target};
+use orihon::feedback::{
+    DraftFeedbackItem, FeedbackEvent, FeedbackItem, FeedbackStore, SourceSpan, Target,
+};
 use tempfile::TempDir;
 
 #[test]
@@ -33,7 +35,7 @@ fn submitting_multiple_drafts_appends_exactly_one_jsonl_event() {
     ];
 
     let event = store
-        .submit_batch(artifact_id, drafts)
+        .submit_batch(artifact_id.clone(), drafts)
         .expect("submit batch");
     let lines = fs::read_to_string(path)
         .expect("log")
@@ -82,6 +84,44 @@ fn reading_since_returns_only_submitted_batches_after_the_cursor() {
 
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].seq(), 2);
+}
+
+#[test]
+fn agent_reply_appends_a_threaded_event() {
+    let directory = TempDir::new().expect("temp");
+    let path = directory.path().join("feedback.jsonl");
+    fs::write(&path, "").expect("log");
+    let id = ArtifactId::parse("feedback-test").expect("id");
+    let mut store = FeedbackStore::open(&path).expect("store");
+    let event = store
+        .submit_batch(
+            id.clone(),
+            vec![DraftFeedbackItem::Comment {
+                body: "Clarify the failure mode.".into(),
+                target: Target {
+                    component_id: "risk".into(),
+                    source_span: None,
+                    text_quote: None,
+                    revision: SourceRevision::from_bytes(b"source"),
+                },
+            }],
+        )
+        .expect("submit");
+    let FeedbackEvent::BatchSubmitted(batch) = event else {
+        panic!("batch");
+    };
+    let FeedbackItem::Comment { feedback_id, .. } = batch.items[0] else {
+        panic!("comment");
+    };
+
+    let reply = store
+        .reply_to_comment(id, feedback_id, "The failure is a stale PID.".into())
+        .expect("reply");
+
+    assert!(matches!(
+        reply,
+        FeedbackEvent::AgentReplied(ref item) if item.comment_id == feedback_id
+    ));
 }
 
 fn response() -> Vec<DraftFeedbackItem> {

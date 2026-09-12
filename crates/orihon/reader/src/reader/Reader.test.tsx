@@ -82,7 +82,8 @@ describe("Orihon reader", () => {
       />,
     );
 
-    await user.selectOptions(screen.getByLabelText("Koi hour"), "asa");
+    await user.click(screen.getByLabelText("Koi hour"));
+    await user.click(await screen.findByRole("menuitem", { name: "asa · morning" }));
 
     expect(documentElementTheme()).toBe("asa");
     expect(localStorage.getItem("orihon-hour")).toBe("asa");

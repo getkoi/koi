@@ -9,15 +9,15 @@ import {
 } from "react";
 
 import type { Diagnostic, RenderNode, SourcePosition } from "../mdx/types";
-import { reanchor } from "../review/reanchor";
+import { ReviewMarks } from "../review/marks";
+import { reanchor, type PresentationAnchor } from "../review/reanchor";
 import type {
   CommentTarget,
   DraftFeedbackItem,
   SubmittedComment,
 } from "../review/types";
+import { HourMenu, useHour } from "./chrome";
 import { renderNodes } from "./render";
-
-type Hour = "yoru" | "yoi" | "asa" | "hiru";
 
 type Props = {
   document: RenderNode | undefined;
@@ -38,7 +38,7 @@ export function Reader({
   submittedComments = [],
   onSubmit,
 }: Props) {
-  const [hour, setHour] = useState<Hour>(initialHour);
+  const [hour, setHour] = useHour();
   const form = useRef<HTMLFormElement>(null);
   const [target, setTarget] = useState<CommentTarget | undefined>();
   const [comment, setComment] = useState("");
@@ -62,11 +62,30 @@ export function Reader({
         : [],
     [artifactDocument, submittedComments],
   );
-
-  useEffect(() => {
-    window.document.documentElement.dataset.theme = hour;
-    localStorage.setItem("orihon-hour", hour);
-  }, [hour]);
+  const commentThreads = useMemo(() => {
+    const replies = new Map<string, typeof presentedComments>();
+    const roots: typeof presentedComments = [];
+    for (const entry of presentedComments) {
+      const parent = entry.comment.in_reply_to;
+      if (parent) {
+        const list = replies.get(parent) ?? [];
+        list.push(entry);
+        replies.set(parent, list);
+      } else {
+        roots.push(entry);
+      }
+    }
+    return { roots, replies };
+  }, [presentedComments]);
+  const commentedIds = useMemo(
+    () =>
+      new Set(
+        presentedComments.flatMap(({ anchor }) =>
+          anchor.status === "resolved" ? [anchor.component_id] : [],
+        ),
+      ),
+    [presentedComments],
+  );
 
   useEffect(() => {
     if (!target && targets[0]) setTarget(targets[0].target);
@@ -135,15 +154,10 @@ export function Reader({
           <span aria-hidden="true">·</span>
           <span>{revision}</span>
         </div>
-        <label className="hour-picker">
-          <span>Koi hour</span>
-          <select value={hour} onChange={(event) => setHour(event.target.value as Hour)}>
-            <option value="yoru">yoru · night</option>
-            <option value="yoi">yoi · evening</option>
-            <option value="asa">asa · morning</option>
-            <option value="hiru">hiru · day</option>
-          </select>
-        </label>
+        <div className="chrome-tools">
+          <a href="/gallery">blocks</a>
+          <HourMenu hour={hour} onChange={setHour} />
+        </div>
       </header>
 
       <div className="reader-layout">
@@ -175,19 +189,21 @@ export function Reader({
             </section>
           ) : null}
           <form ref={form} onSubmit={submit}>
-            {artifactDocument ? (
-              renderNodes(
-                artifactDocument.type === "root"
-                  ? artifactDocument.children
-                  : [artifactDocument],
-                assetVersion,
-              )
-            ) : (
-              <section className="reader-error" role="alert">
-                <h1>This artifact could not be rendered</h1>
-                <p>Run orihon check for source diagnostics.</p>
-              </section>
-            )}
+            <ReviewMarks.Provider value={commentedIds}>
+              {artifactDocument ? (
+                renderNodes(
+                  artifactDocument.type === "root"
+                    ? artifactDocument.children
+                    : [artifactDocument],
+                  assetVersion,
+                )
+              ) : (
+                <section className="reader-error" role="alert">
+                  <h1>This artifact could not be rendered</h1>
+                  <p>Run orihon check for source diagnostics.</p>
+                </section>
+              )}
+            </ReviewMarks.Provider>
           </form>
         </main>
 
@@ -236,25 +252,22 @@ export function Reader({
                 ? "Batch could not be submitted."
                 : "Drafts stay in this browser until Send batch."}
           </p>
-          {presentedComments.length > 0 ? (
+          {commentThreads.roots.length > 0 ? (
             <section className="submitted-comments" aria-labelledby="submitted-comments-title">
               <h2 id="submitted-comments-title">Submitted comments</h2>
               <ul>
-                {presentedComments.map(({ comment, anchor }) => (
-                  <li key={comment.feedback_id}>
-                    <span
-                      className="anchor-status"
-                      data-stale={anchor.status === "stale" ? "" : undefined}
-                    >
-                      {anchor.status === "stale"
+                {commentThreads.roots.map(({ comment, anchor }) => (
+                  <CommentCard
+                    key={comment.feedback_id}
+                    comment={comment}
+                    status={
+                      anchor.status === "stale"
                         ? "Stale anchor"
-                        : `Anchored · ${anchor.component_id}`}
-                    </span>
-                    <p>{comment.body}</p>
-                    {comment.target.text_quote ? (
-                      <blockquote>{comment.target.text_quote.exact}</blockquote>
-                    ) : null}
-                  </li>
+                        : `Anchored · ${anchor.component_id}`
+                    }
+                    stale={anchor.status === "stale"}
+                    replies={commentThreads.replies.get(comment.feedback_id) ?? []}
+                  />
                 ))}
               </ul>
             </section>
@@ -265,13 +278,62 @@ export function Reader({
   );
 }
 
-const initialHour = (): Hour => {
-  const stored = localStorage.getItem("orihon-hour");
-  if (stored === "yoru" || stored === "yoi" || stored === "asa" || stored === "hiru") {
-    return stored;
-  }
-  return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "hiru" : "yoru";
+type Presented = {
+  comment: SubmittedComment;
+  anchor: PresentationAnchor;
 };
+
+function CommentCard({
+  comment,
+  status,
+  stale,
+  replies,
+}: {
+  comment: SubmittedComment;
+  status: string;
+  stale: boolean;
+  replies: Presented[];
+}) {
+  const author = comment.author === "agent" ? "Agent" : "You";
+  return (
+    <li>
+      <div className="comment-meta">
+        <span className="comment-author" data-agent={comment.author === "agent" ? "" : undefined}>
+          {author}
+        </span>
+        {comment.at ? (
+          <time className="comment-time" dateTime={comment.at}>
+            {comment.at.slice(0, 16).replace("T", " ")}
+          </time>
+        ) : null}
+        <span className="anchor-status" data-stale={stale ? "" : undefined}>
+          {status}
+        </span>
+      </div>
+      <p>{comment.body}</p>
+      {comment.target.text_quote ? (
+        <blockquote>{comment.target.text_quote.exact}</blockquote>
+      ) : null}
+      {replies.length > 0 ? (
+        <ul className="thread-replies">
+          {replies.map((reply) => (
+            <CommentCard
+              key={reply.comment.feedback_id}
+              comment={reply.comment}
+              status={
+                reply.anchor.status === "stale"
+                  ? "Stale anchor"
+                  : `Anchored · ${reply.anchor.component_id}`
+              }
+              stale={reply.anchor.status === "stale"}
+              replies={[]}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
 
 type TargetEntry = { label: string; target: CommentTarget };
 
@@ -319,15 +381,25 @@ const collectResponses = (form: HTMLFormElement): DraftFeedbackItem[] =>
     (question) => {
       const values: Record<string, unknown> = {};
       for (const target of question.querySelectorAll<HTMLElement>("[data-component-id]")) {
-        const input = target.querySelector<HTMLInputElement>("input");
-        if (!input) continue;
         const id = target.dataset.componentId;
-        if (!id) continue;
-        if (input.type === "radio" && input.checked) values[id] = input.value;
-        if (input.type === "checkbox") values[id] = input.checked;
-        if (!["radio", "checkbox", "hidden"].includes(input.type) && input.value.trim()) {
-          values[id] = input.value;
+        if (!id || target === question) continue;
+        const radio = target.querySelector<HTMLElement>('[role="radio"]');
+        const checkbox = target.querySelector<HTMLElement>('[role="checkbox"]');
+        const input = target.querySelector<HTMLInputElement>("input");
+        if (radio?.getAttribute("aria-checked") === "true") {
+          values[id] = input?.value || stringAttr(radio, "value") || true;
+          continue;
         }
+        if (checkbox) {
+          values[id] =
+            checkbox.getAttribute("aria-checked") === "true" ||
+            (input?.type === "checkbox" && input.checked);
+          continue;
+        }
+        if (!input) continue;
+        if (input.type === "radio" && input.checked) values[id] = input.value;
+        else if (input.type === "checkbox") values[id] = input.checked;
+        else if (input.type !== "hidden" && input.value.trim()) values[id] = input.value;
       }
       return Object.keys(values).length === 0
         ? []
@@ -340,6 +412,9 @@ const collectResponses = (form: HTMLFormElement): DraftFeedbackItem[] =>
           ];
     },
   );
+
+const stringAttr = (element: HTMLElement, name: string): string | undefined =>
+  element.getAttribute(name) || undefined;
 
 const collectOutline = (root: RenderNode): Array<{ id: string; title: string }> => {
   const items: Array<{ id: string; title: string }> = [];

@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { catalog } from "./catalog/catalog";
+import { Gallery } from "./gallery/Gallery";
 import { parseArtifact } from "./mdx/parse";
 import type { Diagnostic, RenderNode } from "./mdx/types";
 import { Reader } from "./reader/Reader";
-import type {
-  DraftFeedbackItem,
-  FeedbackEvent,
-  SubmittedComment,
-} from "./review/types";
+import { commentsFromEvents, type DraftFeedbackItem, type FeedbackEvent, type SubmittedComment } from "./review/types";
 
 type LoadedArtifact = {
   document?: RenderNode;
@@ -17,7 +14,10 @@ type LoadedArtifact = {
 };
 
 export function App() {
-  const artifactId = new URLSearchParams(window.location.search).get("artifact");
+  const params = new URLSearchParams(window.location.search);
+  const artifactId = params.get("artifact");
+  const gallery =
+    window.location.pathname === "/gallery" || params.get("gallery") === "1";
   const [artifact, setArtifact] = useState<LoadedArtifact | undefined>();
   const [failure, setFailure] = useState<string | undefined>();
   const [submittedComments, setSubmittedComments] = useState<SubmittedComment[]>([]);
@@ -54,18 +54,14 @@ export function App() {
     );
     if (!response.ok) return;
     const events = (await response.json()) as FeedbackEvent[];
-    setSubmittedComments(
-      events.flatMap((event) =>
-        event.items.flatMap((item) =>
-          item.kind === "comment" ? [item] : [],
-        ),
-      ),
-    );
+    setSubmittedComments(commentsFromEvents(events));
   }, [artifactId]);
 
   useEffect(() => {
     if (!artifactId) {
-      setFailure("The reader URL does not identify an artifact.");
+      if (!gallery) {
+        setFailure("The reader URL does not identify an artifact.");
+      }
       return;
     }
     const controller = new AbortController();
@@ -74,7 +70,7 @@ export function App() {
         if (!controller.signal.aborted) setFailure(String(error));
       });
     return () => controller.abort();
-  }, [artifactId, loadSource]);
+  }, [artifactId, gallery, loadSource]);
 
   useEffect(() => {
     void loadFeedback();
@@ -108,6 +104,9 @@ export function App() {
     events.addEventListener("feedback_submitted", () => {
       void loadFeedback();
     });
+    events.addEventListener("agent_replied", () => {
+      void loadFeedback();
+    });
     return () => events.close();
   }, [artifactId, loadFeedback, loadSource]);
 
@@ -127,6 +126,9 @@ export function App() {
     await loadFeedback();
   };
 
+  if (gallery) {
+    return <Gallery />;
+  }
   if (failure) {
     return <Failure message={failure} />;
   }

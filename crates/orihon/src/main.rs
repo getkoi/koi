@@ -55,6 +55,8 @@ enum Command {
     Watch(WatchArgs),
     /// Print the generated component catalog.
     Catalog(CatalogArgs),
+    /// Reply to a submitted comment in the open artifact.
+    Reply(ReplyArgs),
     /// Internal background service entry point.
     #[command(hide = true)]
     Serve(IdArgs),
@@ -189,6 +191,24 @@ struct CatalogArgs {
     /// Catalog output shape.
     #[arg(long, value_enum, default_value_t = CatalogFormat::Markdown)]
     format: CatalogFormat,
+    /// Open the native catalog gallery in a local reader.
+    #[arg(long)]
+    open: bool,
+    /// Start the gallery service without launching a browser.
+    #[arg(long, requires = "open")]
+    no_browser: bool,
+}
+
+#[derive(Args, Debug)]
+struct ReplyArgs {
+    /// Draft artifact ID.
+    id: String,
+    /// Submitted comment identifier to answer.
+    #[arg(long)]
+    to: String,
+    /// Reply body shown in the artifact thread.
+    #[arg(long)]
+    body: String,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -335,6 +355,25 @@ async fn main() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Catalog(arguments) => {
+            if arguments.open {
+                init_project(&repo)?;
+                let id = ArtifactId::parse("catalog-gallery")?;
+                if !draft_bundle(&repo, &id).root.exists() {
+                    create_artifact(
+                        &repo,
+                        &id,
+                        ArtifactArchetype::Freeform,
+                        "Orihon catalog gallery",
+                    )?;
+                }
+                let result = open_artifact(&repo, &id).await?;
+                let url = result.url.replacen("/?", "/gallery?", 1);
+                if !arguments.no_browser {
+                    open::that(&url).with_context(|| format!("failed to open browser at {url}"))?;
+                }
+                println!("{} {url}", if result.reused { "reused" } else { "opened" });
+                return Ok(ExitCode::SUCCESS);
+            }
             match arguments.format {
                 CatalogFormat::Markdown => print!(
                     "{}",
@@ -342,6 +381,27 @@ async fn main() -> Result<ExitCode> {
                 ),
                 CatalogFormat::Json => println!("{}", serde_json::to_string_pretty(&catalog)?),
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Reply(arguments) => {
+            let id = ArtifactId::parse(arguments.id)?;
+            let comment_id = uuid::Uuid::parse_str(&arguments.to)
+                .with_context(|| format!("invalid comment id {}", arguments.to))?;
+            let descriptor = running_descriptor(&repo, &id).await?;
+            let response = reqwest::Client::new()
+                .post(format!(
+                    "http://127.0.0.1:{}/v1/artifacts/{}/replies",
+                    descriptor.port,
+                    id.as_str()
+                ))
+                .json(&serde_json::json!({
+                    "comment_id": comment_id,
+                    "body": arguments.body,
+                }))
+                .send()
+                .await?
+                .error_for_status()?;
+            println!("{}", response.text().await?);
             Ok(ExitCode::SUCCESS)
         }
         Command::Serve(arguments) => {
@@ -388,7 +448,7 @@ async fn wait_for_feedback(
     let receive = async {
         while let Some(event) = stream.next().await {
             let event = event?;
-            if event.event == "feedback_submitted" {
+            if event.event == "feedback_submitted" || event.event == "agent_replied" {
                 return Ok::<_, anyhow::Error>(Some(serde_json::from_str::<FeedbackEvent>(
                     &event.data,
                 )?));
@@ -422,7 +482,7 @@ async fn watch_feedback(repo: &Path, id: &ArtifactId, mut since: u64) -> Result<
                 next = stream.next() => {
                     let Some(next) = next else { break };
                     let event = next?;
-                    if event.event == "feedback_submitted" {
+                    if event.event == "feedback_submitted" || event.event == "agent_replied" {
                         let feedback: FeedbackEvent = serde_json::from_str(&event.data)?;
                         since = feedback.seq();
                         print_feedback(&[feedback])?;

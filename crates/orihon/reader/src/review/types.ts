@@ -24,23 +24,76 @@ export type DraftFeedbackItem =
   | { kind: "comment"; body: string; target: CommentTarget }
   | { kind: "response"; question_id: string; value: unknown };
 
+export type CommentAuthor = "you" | "agent";
+
 export type SubmittedComment = {
   feedback_id: string;
   body: string;
   target: CommentTarget;
+  author?: CommentAuthor;
+  at?: string;
+  in_reply_to?: string;
 };
 
-export type FeedbackEvent = {
-  format: "orihon.feedback/v1";
-  seq: number;
-  type: "batch_submitted";
-  items: Array<
-    | ({ kind: "comment" } & SubmittedComment)
-    | {
-        kind: "response";
-        feedback_id: string;
-        question_id: string;
-        value: unknown;
+export type FeedbackEvent =
+  | {
+      format: "orihon.feedback/v1";
+      seq: number;
+      type: "batch_submitted";
+      at?: string;
+      items: Array<
+        | ({ kind: "comment" } & SubmittedComment)
+        | {
+            kind: "response";
+            feedback_id: string;
+            question_id: string;
+            value: unknown;
+          }
+      >;
+    }
+  | {
+      format: "orihon.feedback/v1";
+      seq: number;
+      type: "agent_replied";
+      at?: string;
+      comment_id: string;
+      reply_id: string;
+      body: string;
+    }
+  | {
+      format: "orihon.feedback/v1";
+      seq: number;
+      type: "agent_acknowledged" | "comment_resolved";
+      at?: string;
+    };
+
+export const commentsFromEvents = (events: FeedbackEvent[]): SubmittedComment[] => {
+  const comments: SubmittedComment[] = [];
+  for (const event of events) {
+    if (event.type === "batch_submitted") {
+      for (const item of event.items) {
+        if (item.kind !== "comment") continue;
+        comments.push({
+          ...item,
+          author: "you",
+          at: event.at,
+        });
       }
-  >;
+    }
+    if (event.type === "agent_replied") {
+      const parent = comments.find((comment) => comment.feedback_id === event.comment_id);
+      comments.push({
+        feedback_id: event.reply_id,
+        body: event.body,
+        author: "agent",
+        at: event.at,
+        in_reply_to: event.comment_id,
+        target: parent?.target ?? {
+          component_id: "unknown",
+          revision: "unknown revision",
+        },
+      });
+    }
+  }
+  return comments;
 };
