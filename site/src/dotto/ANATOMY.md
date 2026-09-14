@@ -21,13 +21,16 @@ Style in-page links with Astryx `Button href` when they should look like buttons
 
 | Component | Source |
 |-----------|--------|
-| Button, IconButton | Astryx (`variant="notch"` is a theme extension) |
-| Field, TextInput, CheckboxInput | Astryx |
-| Typeahead | Astryx — docs search |
-| Collapsible | Astryx — docs nav sections |
+| Button, TextInput, TextArea, Dialog, Divider, Blockquote, CodeBlock, Timestamp, Card, ClickableCard, SelectableCard, Badge, Citation | Astryx, re-exported from `dotto/components` (ADR-0005) |
+| Kbd | Dual: native `<kbd>` children, or Astryx `keys` |
+| Link | `AppLink` (Next-aware); Astryx `Link` stays on chrome via `LinkProvider` |
+| Heading, Text, List, Code, table family, landmarks, Image, Figure, Details, Summary, Label | Native HTML names in `dotto/components` (ADR-0005) |
+| IconButton, CheckboxInput, Banner, Tooltip | Astryx (gallery; not yet kit names) |
+| Typeahead | Astryx — docs search and `/dotto` kit search |
+| Collapsible | Astryx — docs nav / kit export; not MDX `details` |
 | BottomSheet | Astryx — docs mobile nav |
-| Tooltip, Banner, Badge, Card, Divider, Kbd | Astryx |
 | Native details | Docs optional detail (ADR-0002) |
+| `/dotto` sidebar | Astryx catalog groups + Foundations / Presentational (ADR-0006) |
 | NavLink, Toc, PrevNext, Prose, Mermaid | Site CSS on `data-slot` / classes |
 | Sakura, marks, pond, verb art | Custom scenes |
 

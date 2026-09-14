@@ -10,18 +10,33 @@ import {
   HashIcon,
   LanternIcon,
   LeafIcon,
+  MenuIcon,
   PagesIcon,
 } from "../../icons/docs/pixels";
 import type { DocsNavSectionData } from "./nav-types";
 import { AppLink } from "../AppLink";
 
-const SECTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+const DOCS_SECTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   start: LanternIcon,
   junji: PagesIcon,
   yokai: FoxIcon,
   sensors: GateIcon,
   sandbox: BoxIcon,
   reference: HashIcon,
+};
+
+const DOTTO_SECTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+  foundations: LanternIcon,
+  action: PagesIcon,
+  container: BoxIcon,
+  content: LeafIcon,
+  "data-input": GateIcon,
+  feedback: HashIcon,
+  layout: BoxIcon,
+  navigation: MenuIcon,
+  overlay: FoxIcon,
+  "table-list": PagesIcon,
+  presentational: HashIcon,
 };
 
 function sectionContains(section: DocsNavSectionData, current: string) {
@@ -40,32 +55,43 @@ function TriggerLabel({ icon, children }: { icon: ReactNode; children: ReactNode
 export function DocsNavTree({
   current,
   sections,
+  overviewHref = "/docs",
+  overviewLabel = "Documentation",
+  ariaLabel = "Documentation",
+  tree = "docs",
+  defaultOpen = false,
 }: {
   current: string;
   sections: DocsNavSectionData[];
+  overviewHref?: string;
+  overviewLabel?: string;
+  ariaLabel?: string;
+  tree?: "docs" | "dotto";
+  defaultOpen?: boolean;
 }) {
   const overviewCurrent = current === "home";
+  const icons = tree === "dotto" ? DOTTO_SECTION_ICONS : DOCS_SECTION_ICONS;
 
   return (
-    <nav className="docs-nav flex min-h-0 flex-1 flex-col" aria-label="Documentation">
+    <nav className="docs-nav flex min-h-0 flex-1 flex-col" aria-label={ariaLabel}>
       <AppLink
         data-slot="nav-link"
         className="dither-link mb-3"
-        href="/docs"
+        href={overviewHref}
         aria-current={overviewCurrent ? "page" : undefined}
       >
         <BookMark className="size-6 shrink-0" />
-        <span>Documentation</span>
+        <span>{overviewLabel}</span>
       </AppLink>
       <div className="flex min-h-0 flex-1 flex-col gap-1">
         {sections.map((section) => {
-          const Icon = SECTION_ICONS[section.id] ?? LeafIcon;
+          const Icon = icons[section.id] ?? LeafIcon;
           const open = sectionContains(section, current);
           return (
             <Collapsible
               key={section.id}
               className="docs-nav-section"
-              defaultIsOpen={open}
+              defaultIsOpen={open || defaultOpen}
               chevronPosition="end"
               trigger={
                 <TriggerLabel icon={<Icon className="size-4 shrink-0" />}>

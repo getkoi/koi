@@ -37,6 +37,17 @@ Custom pixel art (Sakura, marks, campaign pond, verb art) that consumes tokens
 and is not an Astryx primitive.
 _Avoid_: AppShell, illustration kit
 
+**HTML primitive**:
+A `dotto/components` export named after an HTML tag (`Button`, `Heading`,
+`Summary`). Document tags render native elements; interactive tags wrap Astryx
+(ADR-0005).
+_Avoid_: open-box slot, shadcn
+
+**kit docs**:
+The `/dotto` reading room: Foundations, then Astryx catalog groups, one page
+per entry (ADR-0006). Internal, `noindex`.
+_Avoid_: Storybook, Astryx docs clone, AppShell
+
 **host**:
 The Next.js App Router app in `site/`, run with Bun.
 _Avoid_: Astro, Deno Deploy (as the current host)

@@ -12,3 +12,4 @@ export {
 } from "./palette";
 export { mermaidThemeVariables, HOUR_TOKENS } from "./mermaid";
 export { applyHour, readHour, THEME_KEY } from "./hour";
+export * from "./components";

@@ -7,6 +7,29 @@ import type { MDXComponents } from "mdx/types";
 import HarvestCycle from "@/components/blog/HarvestCycle";
 import HarvestScene from "@/components/blog/HarvestScene";
 import { MdxBlockquote, MdxPre } from "@/components/mdx/MdxChrome";
+import { Divider } from "@/dotto/components/astryx";
+import { Link } from "@/dotto/components/link";
+import {
+  Code,
+  Details,
+  Em,
+  Figure,
+  FigureCaption,
+  Heading,
+  Image,
+  Kbd,
+  List,
+  ListItem,
+  Strong,
+  Summary,
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableHeaderCell,
+  TableRow,
+  Text,
+} from "@/dotto/components/html";
 
 export type TocItem = {
   id: string;
@@ -15,8 +38,33 @@ export type TocItem = {
 };
 
 const mdxComponents: MDXComponents = {
+  h1: (props) => <Heading level={1} {...props} />,
+  h2: (props) => <Heading level={2} {...props} />,
+  h3: (props) => <Heading level={3} {...props} />,
+  h4: (props) => <Heading level={4} {...props} />,
+  p: Text,
+  a: Link,
+  ul: List,
+  ol: (props) => <List as="ol" {...props} />,
+  li: ListItem,
+  strong: Strong,
+  em: Em,
+  code: Code,
+  kbd: Kbd,
   pre: MdxPre,
   blockquote: MdxBlockquote,
+  hr: Divider,
+  table: Table,
+  thead: TableHeader,
+  tbody: TableBody,
+  tr: TableRow,
+  th: TableHeaderCell,
+  td: TableCell,
+  img: Image,
+  figure: Figure,
+  figcaption: FigureCaption,
+  details: Details,
+  summary: Summary,
   HarvestCycle,
   HarvestScene,
 };
