@@ -1,0 +1,1918 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-direction="overlay">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>orihon reader — overlay · light</title>
+  <style>
+    /*
+      Theme map is named CSS variables on html[data-theme].
+      Only `light` ships. Add another html[data-theme="…"] block to extend;
+      do not fork layout.
+    */
+    :root {
+      --serif: ui-serif, Georgia, "Times New Roman", serif;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+      --radius: 4px;
+      --btn-radius: 4px;
+      --line: 1.5px;
+      --measure: 68ch;
+    }
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --color-base-100: oklch(97.788% 0.004 56.375);
+      --color-base-200: oklch(93.982% 0.007 61.449);
+      --color-base-300: oklch(91.586% 0.006 53.44);
+      --color-base-content: oklch(23.574% 0.066 313.189);
+      --color-primary: #422752;
+      --color-primary-content: oklch(43% 0.078 311.682);
+      --color-secondary: oklch(89% 0.061 343.231);
+      --color-secondary-content: oklch(45% 0.187 3.815);
+      --color-accent: oklch(90% 0.076 70.697);
+      --color-accent-content: oklch(47% 0.157 37.304);
+      --color-neutral: oklch(27% 0.006 286.033);
+      --color-neutral-content: oklch(92% 0.004 286.32);
+      --color-info: oklch(68% 0.169 237.323);
+      --color-info-content: oklch(29% 0.066 243.157);
+      --color-success: oklch(69% 0.08 311.682);
+      --color-success-content: oklch(32% 0.055 311.682);
+      --color-warning: oklch(79% 0.184 86.047);
+      --color-warning-content: oklch(28% 0.066 53.813);
+      --color-error: oklch(64% 0.246 16.439);
+      --color-error-content: oklch(27% 0.105 12.094);
+
+      --paper: var(--color-base-100);
+      --panel: var(--color-base-100);
+      --wash: var(--color-base-200);
+      --rule: var(--color-base-300);
+      --ink: var(--color-base-content);
+      --muted: oklch(48% 0.035 313.189);
+      --faint: oklch(58% 0.022 313.189);
+      --accent: var(--color-primary-content);
+      --accent-core: oklch(85% 0.06 311.682);
+      --on-accent: var(--color-base-100);
+      --jade: var(--color-success-content);
+      --amber: var(--color-warning-content);
+      --blood: var(--color-error-content);
+      --code: var(--color-base-200);
+      --code-ink: var(--color-base-content);
+      --select: var(--color-secondary);
+      --chip: var(--color-base-200);
+      --you: var(--color-secondary-content);
+      --agent: var(--color-success-content);
+      --draft-mark: var(--color-accent-content);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; }
+    body {
+      font-family: var(--sans);
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      font-size: 16px;
+      scrollbar-color: var(--rule) var(--wash);
+    }
+    ::selection { background: var(--select); color: var(--ink); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    textarea, input { caret-color: var(--accent); }
+
+    .proto-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 10px 20px;
+      background: var(--wash);
+      border-bottom: var(--line) solid var(--rule);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .proto-bar strong { font-weight: 650; color: var(--ink); }
+    .proto-bar code { font-family: var(--mono); font-size: 12px; }
+
+    .chrome {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 16px;
+      align-items: center;
+      padding: 14px 24px;
+      border-bottom: var(--line) solid var(--rule);
+    }
+    .mark {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      color: inherit;
+      text-decoration: none;
+      font-family: var(--serif);
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+    .mark svg { width: 18px; height: 18px; position: relative; top: 1px; }
+    .identity {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .chrome-tools { display: flex; gap: 8px; align-items: center; }
+    button.btn, a.btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: var(--line) solid var(--rule);
+      background: var(--panel);
+      color: var(--ink);
+      font: 550 13px/1 var(--sans);
+      padding: 8px 12px;
+      border-radius: var(--btn-radius);
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button.btn:hover { border-color: var(--ink); }
+    button.btn.primary {
+      background: var(--color-primary);
+      border-color: var(--color-primary);
+      color: var(--on-accent);
+    }
+    button.btn.primary:hover {
+      filter: none;
+      background: color-mix(in oklab, var(--color-primary) 88%, var(--color-base-100));
+      border-color: color-mix(in oklab, var(--color-primary) 88%, var(--color-base-100));
+    }
+    button.btn.ghost { background: transparent; }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      min-height: calc(100vh - 110px);
+    }
+
+    .statusline {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 12;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 3px 16px calc(3px + env(safe-area-inset-bottom, 0px));
+      background: color-mix(in srgb, var(--paper) 88%, var(--panel));
+      border-top: 1px solid color-mix(in srgb, var(--rule) 55%, var(--paper));
+    }
+    .status-tools { display: flex; align-items: center; gap: 8px; }
+    .status-copy {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--faint);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .zen-toggle {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      border: 0;
+      background: transparent;
+      color: var(--faint);
+      font: 500 11px/1 var(--sans);
+      padding: 2px 2px;
+      min-height: 24px;
+      cursor: pointer;
+      border-radius: var(--btn-radius);
+    }
+    .zen-toggle:hover { color: var(--ink); }
+    .zen-toggle[aria-pressed="true"] { color: var(--accent); }
+    .zen-toggle .keys {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .zen-toggle kbd {
+      font: 10px/1 var(--mono);
+      font-weight: 400;
+      border: 1px solid color-mix(in srgb, var(--rule) 70%, var(--paper));
+      background: transparent;
+      color: inherit;
+      padding: 2px 4px;
+      border-radius: 2px;
+    }
+
+    html[data-zen] .layout { grid-template-columns: 1fr; }
+    html[data-zen] .rail,
+    html[data-zen] .composer,
+    html[data-zen] .proto-bar,
+    html[data-zen] .token-audit { display: none; }
+    html[data-zen] .mark-text {
+      background: none;
+      border-bottom: 0;
+    }
+
+    article.column {
+      padding: 40px 48px 72px;
+      max-width: 860px;
+    }
+
+    @property --toc-progress {
+      syntax: "<number>";
+      inherits: true;
+      initial-value: 0;
+    }
+    @property --toc-tick-y {
+      syntax: "<length>";
+      inherits: true;
+      initial-value: 0px;
+    }
+
+    .artifact-header { margin-bottom: 22px; }
+    .artifact-header .kind {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    article.column h1 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 36px;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+      margin-bottom: 10px;
+    }
+    .reader-goal { font-size: 15px; color: var(--muted); max-width: 62ch; }
+
+    .summary {
+      background: var(--panel);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin: 28px 0 32px;
+      max-width: 72ch;
+    }
+    .summary h2 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 20px;
+      margin-bottom: 8px;
+    }
+    .summary p { font-size: 15px; max-width: var(--measure); }
+    .stat-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px 28px;
+      margin-top: 16px;
+      align-items: flex-end;
+    }
+    .stat { min-width: 7rem; }
+    .stat-label { font-size: 12px; color: var(--muted); }
+    .stat-value {
+      font-family: var(--serif);
+      font-size: 22px;
+      font-weight: 500;
+      line-height: 1.2;
+    }
+    .stat-hint { font-size: 12px; color: var(--faint); }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+    .chip {
+      font-family: var(--mono);
+      font-size: 11px;
+      border: var(--line) solid var(--rule);
+      background: var(--wash);
+      padding: 3px 8px;
+      border-radius: 999px;
+      color: var(--muted);
+    }
+    .chip[data-tone="decision"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--rule)); }
+    .chip[data-tone="warning"] { color: var(--blood); border-color: color-mix(in srgb, var(--blood) 40%, var(--rule)); }
+    .chip[data-tone="note"] { color: var(--ink); }
+    .chip[data-tone="muted"] { color: var(--faint); }
+
+    h2.sec {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 22px;
+      margin: 2.4em 0 0.45em;
+    }
+    .prose { font-size: 15.5px; max-width: var(--measure); line-height: 1.65; }
+    .prose + .prose { margin-top: 0.85em; }
+    .prose a { color: var(--accent); }
+    .mark-text {
+      background: color-mix(in srgb, var(--accent) 28%, transparent);
+      border-bottom: 2px solid var(--accent);
+      box-decoration-break: clone;
+      cursor: pointer;
+    }
+    .mark-text[data-kind="draft"] {
+      background: color-mix(in srgb, var(--draft-mark) 28%, transparent);
+      border-bottom-color: var(--draft-mark);
+    }
+    code.inline {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      background: var(--wash);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    .toc {
+      margin: 4px 0 40px;
+      max-width: min(var(--measure), 100%);
+      min-width: 0;
+    }
+    .toc details { border: 0; }
+    .toc summary {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      grid-template-areas: "label meta" "here here";
+      column-gap: 12px;
+      row-gap: 4px;
+      align-items: baseline;
+      padding: 0 0 10px;
+      margin: 0;
+      border-bottom: var(--line) solid var(--rule);
+      cursor: pointer;
+      list-style: none;
+      color: var(--faint);
+    }
+    .toc summary::-webkit-details-marker { display: none; }
+    .toc-label {
+      grid-area: label;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .toc-meta {
+      grid-area: meta;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .toc-here {
+      grid-area: here;
+      font-family: var(--serif);
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--ink);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .toc details[open] .toc-here { display: none; }
+    .toc-chevron {
+      width: 6px;
+      height: 6px;
+      border-right: var(--line) solid currentColor;
+      border-bottom: var(--line) solid currentColor;
+      transform: rotate(45deg);
+      translate: 0 -2px;
+      transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .toc details[open] .toc-chevron {
+      transform: rotate(-135deg);
+      translate: 0 1px;
+    }
+    .toc-body {
+      display: grid;
+      grid-template-columns: 10px minmax(0, 1fr);
+      column-gap: 8px;
+      align-items: stretch;
+      margin-top: 6px;
+      --toc-progress: 0;
+      --toc-tick-y: 12px;
+    }
+    .toc-spine {
+      position: relative;
+      pointer-events: none;
+    }
+    .toc-spine-track,
+    .toc-spine-fill {
+      position: absolute;
+      left: 50%;
+      top: 8px;
+      bottom: 8px;
+      width: var(--line);
+      translate: -50% 0;
+      border-radius: 1px;
+    }
+    .toc-spine-track { background: color-mix(in oklab, var(--ink) 22%, var(--paper)); }
+    .toc-spine-fill {
+      top: 8px;
+      bottom: auto;
+      height: calc(100% - 16px);
+      background: var(--accent);
+      transform: scaleY(var(--toc-progress));
+      transform-origin: top center;
+      transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .toc-tick {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      width: 7px;
+      height: 7px;
+      background: var(--accent);
+      transform: translate(-50%, var(--toc-tick-y));
+      transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .toc ol {
+      list-style: none;
+      padding: 0;
+      min-width: 0;
+    }
+    .toc li { min-width: 0; }
+    .toc a {
+      display: grid;
+      grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+      align-items: start;
+      column-gap: 10px;
+      min-height: 36px;
+      min-width: 0;
+      padding: 8px 4px 8px 2px;
+      border-radius: var(--btn-radius);
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .toc-n {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--faint);
+      padding-top: 3px;
+    }
+    .toc-name {
+      font-size: 14px;
+      line-height: 1.35;
+      min-width: 0;
+      overflow-wrap: break-word;
+    }
+    .toc-kind {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--faint);
+      padding-top: 3px;
+    }
+    .toc a:hover {
+      background: var(--wash);
+      color: var(--ink);
+    }
+    .toc a:hover .toc-n,
+    .toc a:hover .toc-kind { color: var(--muted); }
+    .toc a[aria-current="true"] .toc-n { color: var(--accent); }
+    .toc a[aria-current="true"] .toc-name {
+      color: var(--ink);
+      font-weight: 550;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .toc a[aria-current="true"] .toc-name {
+        view-transition-name: toc-mark;
+      }
+    }
+    ::view-transition-old(root),
+    ::view-transition-new(root) { animation: none; }
+    ::view-transition-group(toc-mark) {
+      animation-duration: 180ms;
+      animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @media (max-width: 640px) {
+      .toc-kind { display: none; }
+      .toc a { grid-template-columns: 1.75rem minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .toc-chevron,
+      .toc-tick { transition: none; }
+      .toc-spine-fill { transition: none; }
+      ::view-transition-group(toc-mark) { animation: none; }
+    }
+    .column section[id],
+    .column form[id] { scroll-margin-top: 20px; }
+
+    .note {
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      margin: 12px 0;
+      max-width: var(--measure);
+      background: var(--panel);
+    }
+    .note-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px 10px;
+      margin-bottom: 6px;
+    }
+    .note-kicker {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .note p { font-size: 14px; line-height: 1.5; }
+    .note[data-tone="warning"],
+    .note[data-severity="high"],
+    .note[data-severity="critical"] {
+      background: color-mix(in srgb, var(--blood) 7%, var(--panel));
+    }
+    .note[data-tone="decision"] {
+      background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+    }
+
+    .decision {
+      margin: 20px 0 8px;
+    }
+    .component-heading {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 14px;
+      max-width: var(--measure);
+    }
+    .component-heading h2 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 22px;
+      line-height: 1.3;
+    }
+    .status-label, .reco-mark, .file-attention {
+      font-family: var(--mono);
+      font-size: 11px;
+      border: var(--line) solid var(--rule);
+      padding: 3px 8px;
+      border-radius: 999px;
+      color: var(--muted);
+    }
+    .status-label[data-status="recommended"], .reco-mark {
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 40%, var(--rule));
+    }
+
+    .option-columns {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .option {
+      background: var(--panel);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .option[data-recommended] {
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
+    }
+    .option-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: baseline;
+    }
+    .option h3 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 18px;
+    }
+    .tradeoff h4 { font-size: 13px; font-weight: 650; margin-bottom: 2px; }
+    .tradeoff p { font-size: 13px; color: var(--muted); }
+    .tradeoff[data-kind="pro"] h4 { color: var(--jade); }
+    .tradeoff[data-kind="con"] h4 { color: var(--amber); }
+
+    .evidence {
+      margin: 16px 0;
+      max-width: 68ch;
+    }
+    .evidence blockquote {
+      font-size: 14.5px;
+      border-left: var(--line) solid var(--rule);
+      padding-left: 12px;
+      color: var(--ink);
+    }
+    .evidence figcaption {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .catalog-code, .file-tree, .diff, .diagram, .mockup {
+      margin: 16px 0;
+      max-width: 72ch;
+    }
+    .catalog-code figcaption, .file-tree figcaption, .diff figcaption, .diagram figcaption, .mockup figcaption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    pre.code, .diff-pane {
+      background: var(--code);
+      color: var(--code-ink);
+      font: 12.5px/1.65 var(--mono);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      overflow-x: auto;
+    }
+    pre.code .kw { color: var(--color-primary-content); }
+    pre.code .str { color: var(--color-success-content); }
+    pre.code .cm { color: var(--faint); }
+
+    .file-tree {
+      background: var(--panel);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .file-tree pre {
+      font: 13px/1.55 var(--mono);
+      color: var(--ink);
+    }
+
+    .diff-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .diff-pane .lbl {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--faint);
+      display: block;
+      margin-bottom: 8px;
+    }
+    .diff-line.del { color: var(--color-error-content); }
+    .diff-line.add { color: var(--color-success-content); }
+
+    .timeline {
+      list-style: none;
+      margin: 16px 0;
+      max-width: 68ch;
+      border-left: var(--line) solid var(--rule);
+      padding-left: 16px;
+      display: grid;
+      gap: 18px;
+    }
+    .timeline-step h3 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 17px;
+      margin: 4px 0 6px;
+    }
+    .step-meta { display: flex; gap: 10px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .timeline-step p { font-size: 14.5px; color: var(--muted); }
+
+    .diagram {
+      background: var(--panel);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .diagram-body {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+    .diagram-node {
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 6px 10px;
+      background: var(--wash);
+    }
+    .diagram-arrow { color: var(--faint); }
+
+    .details {
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      background: var(--panel);
+      max-width: 68ch;
+      margin: 16px 0;
+    }
+    .details > summary {
+      cursor: pointer;
+      padding: 12px 16px;
+      font-size: 14.5px;
+    }
+    .details .inner { padding: 0 16px 14px; }
+
+    .code-tabs { margin: 16px 0; max-width: 72ch; }
+    .tabbar {
+      display: flex;
+      gap: 0;
+      border: var(--line) solid var(--rule);
+      border-bottom: 0;
+      border-radius: var(--radius) var(--radius) 0 0;
+      overflow: hidden;
+      background: var(--wash);
+    }
+    .tab {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: 500 13px/1 var(--sans);
+      padding: 10px 14px;
+      cursor: pointer;
+      border-right: var(--line) solid var(--rule);
+    }
+    .tab[aria-selected="true"] {
+      background: var(--panel);
+      color: var(--ink);
+    }
+    .tab-panel {
+      border: var(--line) solid var(--rule);
+      border-radius: 0 0 var(--radius) var(--radius);
+      padding: 12px;
+      background: var(--panel);
+    }
+    .tab-panel[hidden] { display: none; }
+
+    .glossary {
+      margin: 16px 0;
+      max-width: 68ch;
+    }
+    .glossary .chrome-label {
+      font-family: var(--serif);
+      font-size: 18px;
+      font-weight: 500;
+      margin-bottom: 10px;
+      display: block;
+    }
+    .term { display: grid; grid-template-columns: 9rem 1fr; gap: 8px 16px; padding: 8px 0; border-top: var(--line) solid var(--rule); }
+    .term dt { font-family: var(--mono); font-size: 13px; }
+    .term dd { font-size: 14.5px; color: var(--muted); }
+
+    .file-card {
+      background: var(--panel);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 8px 10px;
+      margin: 12px 0;
+      max-width: 72ch;
+    }
+    .file-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      align-items: center;
+    }
+    .file-card[open] .file-card-head,
+    .file-card:not(details) .file-card-head { margin-bottom: 8px; }
+    .file-card h3, .file-path {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .file-stats { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .file-attention[data-status="attention"] { color: var(--blood); }
+    .file-attention[data-status="safe"] { color: var(--jade); }
+    .file-note {
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+    .file-card > summary {
+      list-style: none;
+      cursor: pointer;
+    }
+    .file-card > summary::-webkit-details-marker { display: none; }
+    .file-card > summary.file-card-head::after {
+      content: "";
+      width: 5px;
+      height: 5px;
+      margin-left: auto;
+      border-right: var(--line) solid var(--faint);
+      border-bottom: var(--line) solid var(--faint);
+      transform: rotate(45deg);
+      translate: 0 -1px;
+    }
+    .file-card[open] > summary.file-card-head::after {
+      transform: rotate(-135deg);
+      translate: 0 1px;
+    }
+
+    .mockup-stage {
+      border: var(--line) dashed var(--rule);
+      border-radius: var(--radius);
+      background: var(--wash);
+      padding: 10px 12px;
+    }
+    .mockup-body {
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--muted);
+      max-width: 52ch;
+    }
+    .mockup-body strong { color: var(--ink); font-weight: 650; }
+
+    .question {
+      background: var(--panel);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin: 20px 0;
+      max-width: var(--measure);
+      display: grid;
+      gap: 16px;
+    }
+    .q-head h2 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 20px;
+      line-height: 1.3;
+      margin-bottom: 6px;
+    }
+    .why { font-size: 13.5px; color: var(--muted); }
+    .q-set {
+      display: grid;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      min-width: 0;
+    }
+    .q-set legend,
+    .q-free-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0;
+      margin: 0 0 2px;
+    }
+    .q-opt {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 10px;
+      align-items: start;
+      padding: 10px 12px;
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      background: var(--paper);
+      cursor: pointer;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    .q-opt:hover { border-color: color-mix(in srgb, var(--ink) 28%, var(--rule)); }
+    .q-opt:has(:checked) {
+      border-color: color-mix(in srgb, var(--accent) 50%, var(--rule));
+      background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+    }
+    .q-opt input { margin-top: 2px; accent-color: var(--accent); }
+    .q-free input {
+      width: 100%;
+      font: 14px/1.45 var(--sans);
+      color: var(--ink);
+      background: var(--paper);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 8px 10px;
+    }
+    .q-approve {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 10px;
+      align-items: center;
+      padding: 12px;
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      font-weight: 550;
+      cursor: pointer;
+    }
+    .q-approve:has(:checked) {
+      background: var(--color-primary);
+      color: var(--on-accent);
+      border-color: var(--color-primary);
+    }
+    .q-approve input { accent-color: var(--accent); }
+    .q-approve:has(:checked) input { accent-color: var(--on-accent); }
+
+    .md-table {
+      width: 100%;
+      max-width: 68ch;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      margin: 16px 0;
+    }
+    .md-table th, .md-table td {
+      border: var(--line) solid var(--rule);
+      padding: 8px 10px;
+      text-align: left;
+    }
+    .md-table th { background: var(--wash); font-weight: 650; font-size: 12px; }
+
+    .rail {
+      border-left: var(--line) solid var(--rule);
+      padding: 24px 18px 48px;
+      background: var(--paper);
+    }
+    .rail-sticky {
+      position: sticky;
+      top: 0;
+      padding-bottom: 12px;
+      background: var(--paper);
+    }
+    .rail h2 {
+      font: 650 12px/1.2 var(--sans);
+      color: var(--ink);
+      margin-bottom: 12px;
+    }
+    .hint { font-size: 12px; color: var(--muted); margin: 8px 0 12px; }
+    .thread { display: flex; flex-direction: column; }
+    .comment {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--rule);
+    }
+    .comment:last-child { border-bottom: 0; }
+    .bubble { min-width: 0; }
+    .quote {
+      margin: 0 0 8px;
+      padding: 1px 0 1px 12px;
+      border-left: var(--line) solid var(--accent);
+      font-family: var(--serif);
+      font-size: 13px;
+      font-style: italic;
+      font-weight: 400;
+      line-height: 1.4;
+      color: var(--muted);
+    }
+    .author {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px 8px;
+      font-size: 11.5px;
+      font-weight: 650;
+      margin-bottom: 4px;
+    }
+    .author time {
+      font-weight: 400;
+      color: var(--faint);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .text { font-size: 13px; line-height: 1.5; }
+    .meta-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 400;
+      border: var(--line) solid var(--rule);
+      background: var(--wash);
+      padding: 1px 6px;
+      border-radius: 999px;
+      color: var(--muted);
+    }
+    .pill.draft { color: var(--draft-mark); border-color: color-mix(in srgb, var(--draft-mark) 45%, var(--rule)); }
+    .pill.stale { color: var(--blood); }
+    .reply, .discard {
+      font-size: 11.5px;
+      background: none;
+      border: 0;
+      cursor: pointer;
+      padding: 0;
+      font-family: var(--sans);
+    }
+    .reply { color: var(--accent); margin-top: 8px; }
+    .discard { color: var(--muted); margin-top: 8px; }
+    .nested {
+      margin-left: 0;
+      padding-left: 12px;
+      border-left: var(--line) solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .composer {
+      position: fixed;
+      left: 42%;
+      top: 42%;
+      width: min(360px, calc(100vw - 32px));
+      background: var(--panel);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 14px;
+      z-index: 20;
+    }
+    .composer[hidden] { display: none; }
+    .composer .quote { margin-bottom: 10px; }
+    .composer textarea {
+      width: 100%;
+      min-height: 88px;
+      resize: vertical;
+      font: 14px/1.45 var(--sans);
+      color: var(--ink);
+      background: var(--paper);
+      border: var(--line) solid var(--rule);
+      border-radius: var(--radius);
+      padding: 8px 10px;
+    }
+    .composer .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
+    html[data-comment] article.column { cursor: crosshair; }
+    html[data-comment] article.column :is(p, h1, h2, h3, h4, li, td, th, blockquote, .prose, .file-note, .why, .reader-goal) {
+      cursor: text;
+    }
+    html[data-comment] .is-inspect {
+      outline: var(--line) solid var(--accent);
+      outline-offset: 3px;
+    }
+    .inspect-tag {
+      position: fixed;
+      z-index: 40;
+      font: 11px/1 var(--mono);
+      background: var(--color-primary);
+      color: var(--on-accent);
+      padding: 5px 7px;
+      border-radius: var(--radius);
+      pointer-events: none;
+    }
+    html[data-zen] .inspect-tag { display: none; }
+    html[data-zen][data-comment] .inspect-tag { display: block; }
+    html[data-zen][data-comment] .composer:not([hidden]) { display: block; }
+
+    .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+      .option-columns, .diff-grid { grid-template-columns: 1fr; }
+      .rail { border-left: 0; border-top: var(--line) solid var(--rule); }
+      article.column { padding: 28px 20px 72px; }
+      .chrome { grid-template-columns: auto 1fr auto; gap: 10px; }
+      .term { grid-template-columns: 1fr; }
+    }
+
+    .token-audit {
+      border-top: var(--line) solid var(--rule);
+      padding: 36px 24px 64px;
+      background: var(--paper);
+    }
+    .token-audit h2 {
+      font-family: var(--serif);
+      font-weight: 500;
+      font-size: 22px;
+      margin-bottom: 6px;
+    }
+    .token-audit .lede {
+      font-size: 14px;
+      color: var(--muted);
+      margin-bottom: 20px;
+      max-width: 68ch;
+    }
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+      gap: 18px 14px;
+      max-width: 960px;
+    }
+    .swatch-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+    .swatch {
+      width: 100%;
+      aspect-ratio: 1;
+      border: var(--line) solid var(--rule);
+      background: var(--swatch);
+    }
+    .swatch-card code {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: var(--ink);
+      word-break: break-all;
+    }
+    .swatch-card .hex { color: var(--muted); }
+    .swatch-card .alias { color: var(--faint); display: block; }
+  </style>
+</head>
+<body>
+  <div class="proto-bar">
+    <span><strong>prototype</strong> · overlay B · one shipped theme (<code>data-theme="light"</code>). Extra themes attach as new token maps; layout stays.</span>
+    <span>Catalog coverage for refine · <a href="#tokens" style="color:var(--accent)">token audit</a></span>
+  </div>
+
+  <header class="chrome">
+    <a class="mark" href="#artifact">
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" d="M2 3h14v2H2V3zm0 5h14v2H2V8zm0 5h9v2H2v-2z"/></svg>
+      orihon
+    </a>
+    <div class="identity">port-node-to-rust · sha256:7c1a…e91f</div>
+    <div class="chrome-tools">
+      <button class="btn primary" type="button" id="send">Send 1 draft</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <article class="column" id="artifact">
+      <header class="artifact-header">
+        <p class="kind">proposal</p>
+        <h1>Verify the port on disk, not in the window</h1>
+        <p class="reader-goal">Decide whether Seal waits for the path sensor, then send one feedback batch.</p>
+      </header>
+
+      <div class="summary">
+        <h2>Short answer</h2>
+        <p>Keep the sensor. A green unit test is not evidence that <code class="inline">handlers.rs</code> exists and the Node route is gone. Compact and a confident “done” in chat are not a batch.</p>
+        <div class="stat-row">
+          <div class="stat">
+            <p class="stat-label">Paths the sensor owns</p>
+            <p class="stat-value">2</p>
+            <p class="stat-hint">Rust file in, Node file out</p>
+          </div>
+          <div class="stat">
+            <p class="stat-label">Drafts in this window</p>
+            <p class="stat-value">1</p>
+            <p class="stat-hint">Not on disk until Send batch</p>
+          </div>
+          <div class="stat">
+            <p class="stat-label">Stale targets</p>
+            <p class="stat-value">1</p>
+            <p class="stat-hint">Quote missing after rewrite</p>
+          </div>
+        </div>
+        <div class="chip-row">
+          <span class="chip" data-tone="decision">Recommended</span>
+          <span class="chip" data-tone="note">Closed catalog</span>
+          <span class="chip" data-tone="warning">Node handler still live</span>
+          <span class="chip" data-tone="muted">Loopback only</span>
+        </div>
+      </div>
+
+      <nav class="toc" aria-labelledby="toc-title">
+        <details open>
+          <summary>
+            <span class="toc-label" id="toc-title">On this page</span>
+            <span class="toc-meta">
+              <span class="toc-count"><span data-toc-index>1</span> / 7</span>
+              <span class="toc-chevron" aria-hidden="true"></span>
+            </span>
+            <span class="toc-here" data-toc-here>What must stay on disk</span>
+          </summary>
+          <div class="toc-body">
+            <div class="toc-spine" aria-hidden="true">
+              <div class="toc-spine-track"></div>
+              <div class="toc-spine-fill"></div>
+              <div class="toc-tick"></div>
+            </div>
+            <ol>
+            <li>
+              <a href="#disk" aria-current="true">
+                <span class="toc-n" aria-hidden="true">01</span>
+                <span class="toc-name">What must stay on disk</span>
+                <span class="toc-kind">section</span>
+              </a>
+            </li>
+            <li>
+              <a href="#decision">
+                <span class="toc-n" aria-hidden="true">02</span>
+                <span class="toc-name">The gate</span>
+                <span class="toc-kind">decision</span>
+              </a>
+            </li>
+            <li>
+              <a href="#risks">
+                <span class="toc-n" aria-hidden="true">03</span>
+                <span class="toc-name">Failure modes</span>
+                <span class="toc-kind">risk</span>
+              </a>
+            </li>
+            <li>
+              <a href="#checks">
+                <span class="toc-n" aria-hidden="true">04</span>
+                <span class="toc-name">What the gate actually checks</span>
+                <span class="toc-kind">evidence</span>
+              </a>
+            </li>
+            <li>
+              <a href="#walk">
+                <span class="toc-n" aria-hidden="true">05</span>
+                <span class="toc-name">Walk the change</span>
+                <span class="toc-kind">walk</span>
+              </a>
+            </li>
+            <li>
+              <a href="#terms">
+                <span class="toc-n" aria-hidden="true">06</span>
+                <span class="toc-name">Terms</span>
+                <span class="toc-kind">glossary</span>
+              </a>
+            </li>
+            <li>
+              <a href="#ask">
+                <span class="toc-n" aria-hidden="true">07</span>
+                <span class="toc-name">Your response</span>
+                <span class="toc-kind">question</span>
+              </a>
+            </li>
+            </ol>
+          </div>
+        </details>
+      </nav>
+
+      <div class="course">
+      <section id="disk">
+        <h2 class="sec">What must stay on disk</h2>
+        <p class="prose">The filesystem is the review. A later window may only trust <span class="mark-text" data-kind="submitted" title="Has a submitted comment">the artifact bundle and the JSONL batch</span>. Draft comments live in this browser until Send batch. Historical targets are not rewritten if the source moves; they go stale in public.</p>
+        <p class="prose">This section is commentable. Select a sentence, not a vibe.</p>
+
+        <aside class="note" data-kind="callout" data-tone="note">
+          <div class="note-head"><span class="note-kicker">note</span></div>
+          <p>Notes change how nearby prose is read. This is not a generic colored box.</p>
+        </aside>
+        <aside class="note" data-kind="callout" data-tone="warning">
+          <div class="note-head"><span class="note-kicker">warning</span></div>
+          <p>If the sensor globs <code class="inline">**/handlers.rs</code>, a leftover fixture keeps Seal honest-looking.</p>
+        </aside>
+        <aside class="note" data-kind="callout" data-tone="decision">
+          <div class="note-head"><span class="note-kicker">decision</span></div>
+          <p>Name exact paths in the sensor. Do not Seal on tests alone.</p>
+        </aside>
+
+        <figure class="evidence">
+          <blockquote>orihon check and the reader share the same acceptance fixtures. Neither path compiles or evaluates author MDX.</blockquote>
+          <figcaption>Source: crates/orihon/docs/architecture.md</figcaption>
+        </figure>
+      </section>
+
+      <section class="decision" id="decision" aria-labelledby="decision-title">
+        <div class="component-heading">
+          <h2 id="decision-title">Should Seal wait for the sensor that checks handlers.rs exists and the Node file is gone — or is a passing unit test enough?</h2>
+          <span class="status-label" data-status="recommended">recommended</span>
+        </div>
+        <div class="option-columns">
+          <article class="option" data-recommended>
+            <div class="option-head">
+              <h3>Wait for the path sensor</h3>
+              <span class="reco-mark">Recommended</span>
+            </div>
+            <div class="tradeoff" data-kind="pro">
+              <h4>Pro · Disk is the claim</h4>
+              <p>The gate fails while <code class="inline">src/routes/orders.js</code> still exists.</p>
+            </div>
+            <div class="tradeoff" data-kind="con">
+              <h4>Con · Slower Seal</h4>
+              <p>The agent cannot call the phase done from a green test log.</p>
+            </div>
+            <span class="chip" data-tone="decision">Recommended</span>
+          </article>
+          <article class="option">
+            <div class="option-head">
+              <h3>Trust the unit test</h3>
+            </div>
+            <div class="tradeoff" data-kind="pro">
+              <h4>Pro · Familiar reading</h4>
+              <p>CI already prints green. No extra sensor to maintain.</p>
+            </div>
+            <div class="tradeoff" data-kind="con">
+              <h4>Con · Wrong file still serves</h4>
+              <p>A stub in <code class="inline">lib.rs</code> compiles. The Node route still answers.</p>
+            </div>
+          </article>
+        </div>
+        <table class="md-table">
+          <thead>
+            <tr><th>If we believe chat</th><th>If we check disk</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Seal goes green</td><td>Sensor fails on the Node path</td></tr>
+            <tr><td>Rust crate present</td><td>Node handler still live</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="risks">
+        <h2 class="sec">Failure modes</h2>
+        <aside class="note" data-kind="risk" data-severity="high">
+          <div class="note-head"><span class="note-kicker">Risk · high</span></div>
+          <p>Parser and sensor disagree on the path. Seal reports done; the Node file is still on disk.</p>
+        </aside>
+        <aside class="note" data-kind="risk" data-severity="medium">
+          <div class="note-head"><span class="note-kicker">Risk · medium</span></div>
+          <p>A glob matches a test fixture named handlers.rs and the real route is never checked.</p>
+        </aside>
+        <aside class="note" data-kind="open-question" id="open-q">
+          <div class="note-head">
+            <span class="note-kicker">Open question</span>
+            <span class="note-kicker">Human</span>
+          </div>
+          <p>Should incident reports become a seventh archetype, or does freeform with a readerGoal cover them?</p>
+        </aside>
+      </section>
+
+      <section id="checks">
+        <h2 class="sec">What the gate actually checks</h2>
+        <p class="prose">Show only the paths the decision needs. The tree is a labelled list, not a picture of a repo.</p>
+
+        <figure class="file-tree">
+          <figcaption>artifact/</figcaption>
+          <pre>artifact.json
+artifact.mdx
+feedback.jsonl
+assets/</pre>
+        </figure>
+
+        <figure class="diagram">
+          <figcaption>Source is validated twice before the reader paints it.</figcaption>
+          <div class="diagram-body" role="img" aria-label="artifact.mdx to preflight to reader">
+            <span class="diagram-node">artifact.mdx</span>
+            <span class="diagram-arrow" aria-hidden="true">→</span>
+            <span class="diagram-node">preflight</span>
+            <span class="diagram-arrow" aria-hidden="true">→</span>
+            <span class="diagram-node">reader</span>
+          </div>
+        </figure>
+
+        <div class="code-tabs" data-tabs>
+          <div class="tabbar" role="tablist" aria-label="Code excerpts">
+            <button class="tab" type="button" role="tab" id="tab-rust" aria-controls="panel-rust" aria-selected="true">check.rs</button>
+            <button class="tab" type="button" role="tab" id="tab-ts" aria-controls="panel-ts" aria-selected="false">parse.ts</button>
+          </div>
+          <div class="tab-panel" role="tabpanel" id="panel-rust" aria-labelledby="tab-rust">
+            <figure class="catalog-code">
+              <figcaption>
+                <span>preflight.rs · rust</span>
+                <button class="btn ghost" type="button" data-copy>Copy</button>
+              </figcaption>
+              <pre class="code"><span class="cm">// named path, not a glob</span>
+<span class="kw">fn</span> sensor() {
+  exists(<span class="str">"crates/api/src/handlers.rs"</span>);
+  gone(<span class="str">"src/routes/orders.js"</span>);
+}</pre>
+            </figure>
+          </div>
+          <div class="tab-panel" role="tabpanel" id="panel-ts" aria-labelledby="tab-ts" hidden>
+            <figure class="catalog-code">
+              <figcaption>
+                <span>parse.ts · ts</span>
+                <button class="btn ghost" type="button" data-copy>Copy</button>
+              </figcaption>
+              <pre class="code"><span class="kw">parseArtifact</span>(source, path, kind, catalog)</pre>
+            </figure>
+          </div>
+        </div>
+
+        <figure class="diff">
+          <figcaption>catalog.ts · Before and after</figcaption>
+          <div class="diff-grid">
+            <pre class="diff-pane"><span class="lbl">Before</span><span class="diff-line del">− unrestricted MDX</span></pre>
+            <pre class="diff-pane"><span class="lbl">After</span><span class="diff-line add">+ closed catalog AST</span></pre>
+          </div>
+        </figure>
+      </section>
+
+      <section id="walk">
+        <h2 class="sec">Walk the change</h2>
+
+        <article class="file-card" data-attention="attention">
+          <header class="file-card-head">
+            <h3 class="file-path">crates/api/src/handlers.rs</h3>
+            <span class="file-attention" data-status="attention">attention</span>
+            <span class="file-stats">+24 −4</span>
+          </header>
+          <figure class="diff">
+            <figcaption>Before and after</figcaption>
+            <div class="diff-grid">
+              <pre class="diff-pane"><span class="lbl">Before</span><span class="diff-line del">− api.call(token)</span></pre>
+              <pre class="diff-pane"><span class="lbl">After</span><span class="diff-line add">+ cache.get_or_fetch(token)</span></pre>
+            </div>
+          </figure>
+        </article>
+
+        <details class="file-card" data-attention="safe">
+          <summary class="file-card-head">
+            <span class="file-path">src/types.rs</span>
+            <span class="file-attention" data-status="safe">safe</span>
+            <span class="file-stats">+6 −2</span>
+          </summary>
+          <p class="file-note">Rename only. Collapse this on a walkthrough; keep attention files open.</p>
+        </details>
+
+        <ol class="timeline">
+          <li class="timeline-step">
+            <div class="step-meta">
+              <span>Day 1</span>
+              <span>Agent</span>
+            </div>
+            <h3>Validate before opening</h3>
+            <p>Reject executable author syntax. <code class="inline">orihon check</code> must pass.</p>
+          </li>
+          <li class="timeline-step">
+            <div class="step-meta">
+              <span>Day 2</span>
+              <span>Human</span>
+            </div>
+            <h3>Read, mark, Send batch</h3>
+            <p>One send, one complete event. Browser drafts are not feedback.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="terms">
+        <h2 class="sec">Terms and a local visual</h2>
+        <aside class="glossary">
+          <span class="chrome-label">Terms</span>
+          <div class="term">
+            <dt>Catalog</dt>
+            <dd>The closed set of semantic components preflight and the reader both accept.</dd>
+          </div>
+          <div class="term">
+            <dt>Submitted batch</dt>
+            <dd>One deliberate Send that appends exactly one <code class="inline">batch_submitted</code> event.</dd>
+          </div>
+          <div class="term">
+            <dt>Presentation anchor</dt>
+            <dd>Where the reader shows a historical target now. It never rewrites the event.</dd>
+          </div>
+        </aside>
+
+        <details class="details">
+          <summary>Why the catalog stays closed</summary>
+          <div class="inner">
+            <aside class="note" data-kind="callout" data-tone="decision">
+              <div class="note-head"><span class="note-kicker">decision</span></div>
+              <p>The reader parses author source and never evaluates it. Safety is the product, not a footnote.</p>
+            </aside>
+          </div>
+        </details>
+
+        <figure class="mockup">
+          <figcaption>Empty-state direction: quiet heading, one action, no illustration.</figcaption>
+          <div class="mockup-stage">
+            <div class="mockup-body">
+              <strong>No comments yet.</strong>
+              Select a sentence in the artifact. Drafts stay in this browser until Send batch.
+            </div>
+          </div>
+        </figure>
+      </section>
+
+      <form class="question" id="ask">
+        <header class="q-head">
+          <h2>Should Seal wait for the path sensor?</h2>
+          <p class="why">The answer directs the next revision of the plan. Approval is a separate, explicit act.</p>
+        </header>
+        <fieldset class="q-set">
+          <legend>Choice</legend>
+          <label class="q-opt">
+            <input type="radio" name="gate" id="yes" value="yes" />
+            <span>Yes — keep the sensor; do not Seal on tests alone</span>
+          </label>
+          <label class="q-opt">
+            <input type="radio" name="gate" id="no" value="no" />
+            <span>No — a passing unit test is enough</span>
+          </label>
+        </fieldset>
+        <fieldset class="q-set">
+          <legend>Also</legend>
+          <label class="q-opt">
+            <input type="checkbox" id="docs" value="docs" />
+            <span>This catalog coverage is enough to fine-tune the blocks</span>
+          </label>
+        </fieldset>
+        <div class="q-set q-free">
+          <label class="q-free-label" for="note">Required revision</label>
+          <input id="note" type="text" placeholder="Name one concrete change" />
+        </div>
+        <label class="q-approve">
+          <input type="checkbox" id="ok" />
+          <span>Approve this recommendation</span>
+        </label>
+      </form>
+      </div>
+    </article>
+
+    <aside class="rail" aria-label="Review comments">
+      <div class="rail-sticky">
+        <h2>Review</h2>
+        <button class="btn primary" type="button" style="width:100%;justify-content:center">Send 1 draft</button>
+        <p class="hint">1 draft stays in this browser until Send batch. Submitted lines are already on disk.</p>
+      </div>
+
+      <div class="thread">
+        <div class="comment">
+          <div class="bubble">
+            <div class="author">
+              You <time datetime="2026-09-13T15:12">15:12</time>
+              <span class="pill draft">draft</span>
+            </div>
+            <blockquote class="quote">the artifact bundle and the JSONL batch</blockquote>
+            <p class="text">The sensor has to name the Node path, not a glob. Otherwise a leftover fixture keeps Seal honest-looking.</p>
+            <button class="discard" type="button">Discard</button>
+          </div>
+        </div>
+
+        <div class="comment">
+          <div class="bubble">
+            <div class="author">
+              You <time datetime="2026-09-13T14:02">14:02</time>
+              <span class="pill">submitted</span>
+            </div>
+            <p class="text">Is handlers.rs the real file, or did we invent a module the build never compiles?</p>
+            <button class="reply" type="button" data-open-composer>Reply</button>
+          </div>
+        </div>
+
+        <div class="comment nested">
+          <div class="bubble">
+            <div class="author">
+              Agent <time datetime="2026-09-13T14:18">14:18</time>
+              <span class="pill">on disk</span>
+            </div>
+            <p class="text">It is compiled. <code class="inline">cargo test -p api</code> includes that module. The Node file is the remaining lie.</p>
+          </div>
+        </div>
+
+        <div class="comment">
+          <div class="bubble">
+            <div class="author">
+              You <time datetime="2026-09-12T19:40">yesterday</time>
+              <span class="pill stale">stale target</span>
+            </div>
+            <blockquote class="quote">trust the agent’s summary</blockquote>
+            <p class="text">This quote no longer exists after the rewrite.</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="token-audit" id="tokens">
+    <h2>Light theme tokens</h2>
+    <p class="lede">Source palette, then mapped roles. Squares read live CSS. Aliases that resolve to the same color are marked.</p>
+    <div class="swatches" id="swatches"></div>
+  </footer>
+
+  <footer class="statusline" aria-label="Reader status">
+    <p class="status-copy" id="status-copy">1 draft until Send batch</p>
+    <div class="status-tools">
+      <button
+        class="zen-toggle"
+        type="button"
+        id="comment-toggle"
+        aria-pressed="false"
+        aria-keyshortcuts="Control+I"
+      >
+        Comment
+        <span class="keys" id="comment-keys" aria-hidden="true"></span>
+      </button>
+      <button
+        class="zen-toggle"
+        type="button"
+        id="zen"
+        aria-pressed="false"
+        aria-keyshortcuts="Control+Z"
+      >
+        Zen
+        <span class="keys" id="zen-keys" aria-hidden="true"></span>
+      </button>
+    </div>
+  </footer>
+
+  <div class="inspect-tag" hidden>Comment</div>
+  <div class="composer" hidden id="composer" role="dialog" aria-labelledby="composer-title">
+    <label id="composer-title" for="body">New comment</label>
+    <blockquote class="quote">the artifact bundle and the JSONL batch</blockquote>
+    <textarea id="body">Name the Node path in the sensor, not a glob.</textarea>
+    <div class="row">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="button" data-close>Add draft</button>
+    </div>
+  </div>
+  <p class="live" id="status" role="status"></p>
+
+  <script>
+    const composer = document.getElementById("composer");
+    const composerQuote = composer.querySelector("blockquote.quote");
+    const composerBody = document.getElementById("body");
+    const openComposer = (quote) => {
+      if (quote) composerQuote.textContent = quote;
+      composer.hidden = false;
+      composerBody.focus();
+    };
+    document.querySelectorAll("[data-open-composer]").forEach((b) => {
+      b.addEventListener("click", () => { composer.hidden = false; });
+    });
+    document.querySelectorAll("[data-close]").forEach((b) => {
+      b.addEventListener("click", () => { composer.hidden = true; });
+    });
+
+    const inspectTag = document.querySelector(".inspect-tag");
+    const inspectRoot = document.getElementById("artifact");
+    const inspectChrome = ".toc, .inspect-tag, .composer, .statusline, .proto-bar, .chrome, .rail, .token-audit";
+    let inspectTarget = null;
+    const inspectOn = () => document.documentElement.hasAttribute("data-comment");
+    const inspectHit = (target) => {
+      if (!inspectOn()) return null;
+      let el = target instanceof Element ? target : target.parentElement;
+      if (!el || !inspectRoot.contains(el)) return null;
+      if (el.closest(inspectChrome)) return null;
+      while (el && (el.tagName === "PATH" || el.tagName === "G" || el.tagName === "TSPAN")) {
+        el = el.parentElement;
+      }
+      if (!el || el === inspectRoot || !inspectRoot.contains(el)) return null;
+      return el;
+    };
+    const setInspect = (el) => {
+      if (inspectTarget === el) {
+        if (el) {
+          const box = el.getBoundingClientRect();
+          inspectTag.style.left = `${Math.max(8, box.left)}px`;
+          inspectTag.style.top = `${Math.max(8, box.top - 24)}px`;
+        }
+        return;
+      }
+      inspectTarget?.classList.remove("is-inspect");
+      inspectTarget = el;
+      if (!el || !inspectOn()) {
+        inspectTag.hidden = true;
+        inspectTarget = null;
+        return;
+      }
+      el.classList.add("is-inspect");
+      inspectTag.hidden = false;
+      inspectTag.textContent = "Comment";
+      const box = el.getBoundingClientRect();
+      inspectTag.style.left = `${Math.max(8, box.left)}px`;
+      inspectTag.style.top = `${Math.max(8, box.top - 24)}px`;
+    };
+    inspectRoot.addEventListener("pointermove", (event) => {
+      setInspect(inspectHit(event.target));
+    });
+    inspectRoot.addEventListener("pointerleave", () => setInspect(null));
+    const selectedQuote = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return "";
+      if (!inspectRoot.contains(sel.anchorNode) || !inspectRoot.contains(sel.focusNode)) return "";
+      return sel.toString().trim();
+    };
+    inspectRoot.addEventListener("mouseup", () => {
+      if (!inspectOn()) return;
+      const text = selectedQuote();
+      if (text.length < 2) return;
+      openComposer(text.slice(0, 180));
+    });
+    inspectRoot.addEventListener("click", (event) => {
+      if (!inspectOn()) return;
+      if (selectedQuote()) return;
+      const hit = inspectHit(event.target);
+      if (!hit) return;
+      const body = hit.matches("p, h1, h2, h3, h4, li, td, th, label, figcaption")
+        ? hit
+        : hit.querySelector("p, h2, h3, .file-note, .file-path, .why");
+      const quote = (body?.innerText || hit.innerText || "").trim().split("\n").map((line) => line.trim()).find(Boolean) || "";
+      event.preventDefault();
+      event.stopPropagation();
+      openComposer(quote.slice(0, 180));
+    }, true);
+    let drafts = 1;
+    const statusCopy = document.getElementById("status-copy");
+    const renderStatus = () => {
+      if (document.documentElement.hasAttribute("data-zen")) {
+        statusCopy.textContent = "Reading";
+        return;
+      }
+      if (document.documentElement.hasAttribute("data-comment")) {
+        statusCopy.textContent = "Comment · hover a block, or select text";
+        return;
+      }
+      statusCopy.textContent = drafts
+        ? "1 draft until Send batch"
+        : "On disk. No drafts.";
+    };
+    document.getElementById("send").addEventListener("click", () => {
+      const s = document.getElementById("status");
+      s.textContent = "Batch submitted. Drafts cleared.";
+      document.getElementById("send").disabled = true;
+      drafts = 0;
+      renderStatus();
+    });
+
+    const mac = /Mac|iPhone|iPad/u.test(navigator.platform);
+    const fillKeys = (id, key) => {
+      document.getElementById(id).replaceChildren(
+        Object.assign(document.createElement("kbd"), { textContent: mac ? "⌘" : "Ctrl" }),
+        Object.assign(document.createElement("kbd"), { textContent: key }),
+      );
+    };
+    fillKeys("zen-keys", "Z");
+    fillKeys("comment-keys", "I");
+    const zenBtn = document.getElementById("zen");
+    const inspectBtn = document.getElementById("comment-toggle");
+    zenBtn.setAttribute("aria-keyshortcuts", mac ? "Meta+Z" : "Control+Z");
+    inspectBtn.setAttribute("aria-keyshortcuts", mac ? "Meta+I" : "Control+I");
+    const setZen = (on) => {
+      document.documentElement.toggleAttribute("data-zen", on);
+      zenBtn.setAttribute("aria-pressed", String(on));
+      if (on) setInspect(null);
+      renderStatus();
+    };
+    const setInspectMode = (on) => {
+      document.documentElement.toggleAttribute("data-comment", on);
+      inspectBtn.setAttribute("aria-pressed", String(on));
+      if (!on) setInspect(null);
+      renderStatus();
+    };
+    zenBtn.addEventListener("click", () => {
+      setZen(!document.documentElement.hasAttribute("data-zen"));
+    });
+    inspectBtn.addEventListener("click", () => {
+      setInspectMode(!document.documentElement.hasAttribute("data-comment"));
+    });
+    window.addEventListener("keydown", (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      const t = event.target;
+      if (t instanceof Element && t.closest("input, textarea, select, [contenteditable=true]")) return;
+      if (event.key === "z" || event.key === "Z") {
+        event.preventDefault();
+        zenBtn.click();
+        return;
+      }
+      if (event.key === "i" || event.key === "I") {
+        event.preventDefault();
+        inspectBtn.click();
+      }
+    });
+    document.querySelectorAll("[data-tabs]").forEach((root) => {
+      const tabs = [...root.querySelectorAll("[role=tab]")];
+      const panels = [...root.querySelectorAll("[role=tabpanel]")];
+      tabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+          tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+          panels.forEach((p) => { p.hidden = p.id !== tab.getAttribute("aria-controls"); });
+        });
+      });
+    });
+    document.querySelectorAll("[data-copy]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const pre = b.closest("figure")?.querySelector("pre");
+        if (!pre) return;
+        await navigator.clipboard.writeText(pre.innerText);
+        b.textContent = "Copied";
+        window.setTimeout(() => { b.textContent = "Copy"; }, 1200);
+      });
+    });
+
+    const tocLinks = [...document.querySelectorAll(".toc a[href^='#']")];
+    const tocHere = document.querySelector("[data-toc-here]");
+    const tocIndex = document.querySelector("[data-toc-index]");
+    const tocBody = document.querySelector(".toc-body");
+    const tocSpine = document.querySelector(".toc-spine");
+    const tocTick = document.querySelector(".toc-tick");
+    const tocReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    const placeTick = () => {
+      const current = document.querySelector(".toc a[aria-current='true']");
+      if (!current || !tocSpine || !tocTick || !tocBody) return;
+      const li = current.closest("li");
+      const spineBox = tocSpine.getBoundingClientRect();
+      const liBox = li.getBoundingClientRect();
+      const y = liBox.top - spineBox.top + liBox.height / 2 - tocTick.offsetHeight / 2;
+      tocBody.style.setProperty("--toc-tick-y", `${Math.max(0, y)}px`);
+      const track = spineBox.height - 16;
+      const p = track <= 0 ? 0 : Math.min(1, Math.max(0, (y + tocTick.offsetHeight / 2 - 8) / track));
+      tocBody.style.setProperty("--toc-progress", p.toFixed(4));
+    };
+
+    let tocId = "disk";
+    const setTocCurrent = (id) => {
+      tocLinks.forEach((a, i) => {
+        const on = a.hash === `#${id}`;
+        if (on) {
+          a.setAttribute("aria-current", "true");
+          tocHere.textContent = a.querySelector(".toc-name").textContent;
+          tocIndex.textContent = String(i + 1);
+        } else {
+          a.removeAttribute("aria-current");
+        }
+      });
+      tocId = id;
+      placeTick();
+    };
+
+    const moveToc = (id, morph = false) => {
+      if (!id || id === tocId) {
+        placeTick();
+        return;
+      }
+      const run = () => setTocCurrent(id);
+      if (morph && !tocReduce.matches && document.startViewTransition) {
+        document.startViewTransition(run);
+      } else {
+        run();
+      }
+    };
+
+    tocLinks.forEach((a) => {
+      a.addEventListener("click", () => moveToc(a.hash.slice(1), true));
+    });
+    const tocObserver = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible[0]?.target.id) moveToc(visible[0].target.id);
+    }, { rootMargin: "0px 0px -65% 0px", threshold: 0.08 });
+    tocLinks.forEach((a) => {
+      const el = document.querySelector(a.hash);
+      if (el) tocObserver.observe(el);
+    });
+
+    let tocRaf = 0;
+    const onTocFrame = () => {
+      tocRaf = 0;
+      placeTick();
+    };
+    window.addEventListener("scroll", () => {
+      if (tocRaf) return;
+      tocRaf = requestAnimationFrame(onTocFrame);
+    }, { passive: true });
+    window.addEventListener("resize", onTocFrame);
+    document.querySelector(".toc details")?.addEventListener("toggle", () => {
+      requestAnimationFrame(onTocFrame);
+    });
+    onTocFrame();
+
+    const tokenNames = [
+      "color-base-100", "color-base-200", "color-base-300", "color-base-content",
+      "color-primary", "color-primary-content",
+      "color-secondary", "color-secondary-content",
+      "color-accent", "color-accent-content",
+      "color-neutral", "color-neutral-content",
+      "color-info", "color-info-content",
+      "color-success", "color-success-content",
+      "color-warning", "color-warning-content",
+      "color-error", "color-error-content",
+      "paper", "panel", "ink", "muted", "faint", "rule", "wash",
+      "accent", "accent-core", "on-accent",
+      "jade", "amber", "blood",
+      "code", "code-ink", "select", "chip",
+      "you", "agent", "draft-mark",
+    ];
+    const probe = document.createElement("div");
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.width = "1px";
+    probe.style.height = "1px";
+    document.body.append(probe);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d", { colorSpace: "srgb", willReadFrequently: true });
+    const toHex = (name) => {
+      probe.style.background = `var(--${name})`;
+      ctx.fillStyle = getComputedStyle(probe).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return "#" + [r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("");
+    };
+    const values = Object.fromEntries(
+      tokenNames.map((name) => [name, { hex: toHex(name) }]),
+    );
+    probe.remove();
+    const byHex = new Map();
+    for (const [name, { hex }] of Object.entries(values)) {
+      if (!byHex.has(hex)) byHex.set(hex, []);
+      byHex.get(hex).push(name);
+    }
+    const root = document.getElementById("swatches");
+    tokenNames.forEach((name) => {
+      const { hex } = values[name];
+      const aliases = byHex.get(hex).filter((n) => n !== name);
+      const card = document.createElement("div");
+      card.className = "swatch-card";
+      card.innerHTML = `
+        <div class="swatch" style="--swatch: var(--${name})" title="${hex}"></div>
+        <div>
+          <code>--${name}</code>
+          <code class="hex">${hex}</code>
+          ${aliases.length ? `<code class="alias">same as --${aliases.join(", --")}</code>` : ""}
+        </div>`;
+      root.append(card);
+    });
+  </script>
+</body>
+</html>
