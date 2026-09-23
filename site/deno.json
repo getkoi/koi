@@ -7,6 +7,11 @@
     "unsafe-proto",
     "sloppy-imports"
   ],
+  "deploy": {
+    "framework": "nextjs",
+    "install": "deno install --allow-scripts",
+    "build": "deno task build"
+  },
   "tasks": {
     "dev": "next dev",
     "theme:build": "astryx theme build src/dotto/theme.ts",

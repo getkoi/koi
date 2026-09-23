@@ -2,8 +2,9 @@
 
 /**
  * Deno Deploy's Next.js finalizer requires `.next/standalone/package.json`.
- * Next may omit it under Turbopack + `"type": "module"`; copy the project
- * package.json when the standalone tree exists without that file.
+ * Next may omit it under Turbopack + `"type": "module"`, or nest it under a
+ * monorepo tracing root. Always copy the project package.json to that path
+ * after `next build`.
  */
 
 import { copyFileSync, existsSync } from "node:fs";
@@ -21,6 +22,4 @@ if (!existsSync(STANDALONE_DIR)) {
   );
 }
 
-if (!existsSync(DEST)) {
-  copyFileSync(SOURCE, DEST);
-}
+copyFileSync(SOURCE, DEST);

@@ -24,8 +24,13 @@ run with **Deno**.
   stay; do not replace them with Astryx AppShell / TopNav.
 - Canonical public origin stays `https://koi.deno.dev`. Deno Deploy's Next.js
   finalizer requires standalone output (`.next/standalone/package.json`).
-  `next.config.ts` sets `output: "standalone"`; `deno task build` copies the
-  project `package.json` into that tree if Next omitted it. Local
+  `next.config.ts` sets `output: "standalone"` and `outputFileTracingRoot` to
+  the site directory so that file lands at the standalone root rather than a
+  nested monorepo path. `deno task build` always copies the project
+  `package.json` into that tree after `next build`. `site/deno.json` also
+  declares `deploy.framework: "nextjs"` with `deno install --allow-scripts`
+  and `deno task build`, which overrides dashboard install/build leftovers
+  (Astro, then Bun — neither exists on Deno Deploy builders). Local
   `deno task start` still uses `next start` against `.next`. This decision
   does not add a deploy task.
 
