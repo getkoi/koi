@@ -1,7 +1,11 @@
 {
   "deploy": {
-    "framework": "nextjs",
     "install": "npm --prefix site install --include=dev",
-    "build": "npm --prefix site run build:next"
+    "build": "npm --prefix site run build:next",
+    "runtime": {
+      "type": "dynamic",
+      "entrypoint": "site/.next/standalone/server.js",
+      "cwd": "site/.next/standalone"
+    }
   }
 }

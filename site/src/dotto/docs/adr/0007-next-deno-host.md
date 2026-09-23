@@ -37,12 +37,12 @@ run with **Deno**.
   still skip it) so Deno's Next finalizer can see
   `.next/standalone/package.json`. `site/deno.json` `deploy` uses the
   official Next.js preset (`framework: "nextjs"` plus npm install with
-  `--include=dev`) so the builder's Next finalizer owns runtime.
-  (`framework: "nextjs"` plus Deno install/build only) so the builder's Next
-  finalizer owns runtime. Do not set a custom `runtime.entrypoint`; source
-  `deploy` replaces the dashboard entirely, and a custom server fights the
-  preset. A repo-root `deno.json` repeats the same preset with `cd site` if
-  the app directory is the repository root. Local `deno task start` still uses
+  `--include=dev`) so the builder's Next finalizer owns runtime when the
+  dashboard app directory is `site`. A repo-root `deno.json` must not pin
+  `framework: "nextjs"`: there is no Next app at the repository root, and
+  that preset's finalizer looks for `.next/standalone/package.json` in the
+  app directory. Root deploy installs and builds `site/`, then starts
+  `site/.next/standalone/server.js`. Local `deno task start` still uses
   `next start` against `.next`, and `deno task check` still typechecks.
   This decision does not add a deploy task.
 
