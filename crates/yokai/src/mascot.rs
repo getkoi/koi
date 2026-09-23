@@ -38,17 +38,11 @@ static ART_ROWS: LazyLock<Vec<&'static str>> =
 /// Parsed by `scripts/sentinel/generate.mjs` — keep the name `VOID`.
 pub const VOID: Color = Color::Rgb(19, 26, 42);
 
-pub const YOI_VOID: Color = Color::Rgb(35, 40, 57);
-pub const ASA_VOID: Color = Color::Rgb(53, 54, 72);
 pub const HIRU_VOID: Color = Color::Rgb(229, 237, 255);
 
 /// Sakura accent gradient endpoints for the title-card wordmark (DESIGN.md seeds × hour).
 pub const ACCENT: (u8, u8, u8) = (210, 170, 247);
-pub const ACCENT_CORE: (u8, u8, u8) = (251, 203, 255);
-pub const YOI_ACCENT: (u8, u8, u8) = (208, 163, 232);
-pub const YOI_ACCENT_CORE: (u8, u8, u8) = (247, 196, 245);
-pub const ASA_ACCENT: (u8, u8, u8) = (211, 155, 212);
-pub const ASA_ACCENT_CORE: (u8, u8, u8) = (248, 188, 227);
+pub const ACCENT_CORE: (u8, u8, u8) = (248, 188, 227);
 pub const HIRU_ACCENT: (u8, u8, u8) = (103, 67, 125);
 pub const HIRU_ACCENT_CORE: (u8, u8, u8) = (141, 94, 143);
 
@@ -61,16 +55,12 @@ const LACQUER: Color = Color::Rgb(160, 48, 58);
 const BLOOD: Color = Color::Rgb(223, 74, 93);
 /// Keep the name `ACCENT_EYE` for generate.mjs.
 const ACCENT_EYE: Color = Color::Rgb(210, 170, 247);
-const YOI_EYE: Color = Color::Rgb(208, 163, 232);
-const ASA_EYE: Color = Color::Rgb(211, 155, 212);
 const HIRU_EYE: Color = Color::Rgb(103, 67, 125);
 
 /// Backdrop for one Sentinel hour.
 pub fn void_for(hour: ThemeHour) -> Color {
     match hour {
         ThemeHour::Yoru => VOID,
-        ThemeHour::Yoi => YOI_VOID,
-        ThemeHour::Asa => ASA_VOID,
         ThemeHour::Hiru => HIRU_VOID,
         ThemeHour::Terminal => Color::Reset,
     }
@@ -80,8 +70,6 @@ pub fn void_for(hour: ThemeHour) -> Color {
 pub fn accent_gradient(hour: ThemeHour) -> ((u8, u8, u8), (u8, u8, u8)) {
     match hour {
         ThemeHour::Yoru => (ACCENT, ACCENT_CORE),
-        ThemeHour::Yoi => (YOI_ACCENT, YOI_ACCENT_CORE),
-        ThemeHour::Asa => (ASA_ACCENT, ASA_ACCENT_CORE),
         ThemeHour::Hiru => (HIRU_ACCENT, HIRU_ACCENT_CORE),
         ThemeHour::Terminal => (ACCENT, ACCENT_CORE),
     }
@@ -89,11 +77,8 @@ pub fn accent_gradient(hour: ThemeHour) -> ((u8, u8, u8), (u8, u8, u8)) {
 
 fn eye_for(hour: ThemeHour) -> Color {
     match hour {
-        ThemeHour::Yoru => ACCENT_EYE,
-        ThemeHour::Yoi => YOI_EYE,
-        ThemeHour::Asa => ASA_EYE,
+        ThemeHour::Yoru | ThemeHour::Terminal => ACCENT_EYE,
         ThemeHour::Hiru => HIRU_EYE,
-        ThemeHour::Terminal => ACCENT_EYE,
     }
 }
 

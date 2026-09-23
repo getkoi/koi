@@ -1,4 +1,5 @@
-import { RECIPES } from "./recipes.ts";
+import { test } from "bun:test";
+import { RECIPES } from "./recipes";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -45,7 +46,7 @@ const SANDBOX_IDS = (["rust", "node"] as const).flatMap((stack) =>
   )
 );
 
-Deno.test("recipe IDs stay unique and stable", () => {
+test("recipe IDs stay unique and stable", () => {
   const ids = RECIPES.map((recipe) => recipe.id);
   const expected = [...SENSOR_IDS, ...SANDBOX_IDS];
 
@@ -57,7 +58,7 @@ Deno.test("recipe IDs stay unique and stable", () => {
   );
 });
 
-Deno.test("every recipe carries complete operational metadata", () => {
+test("every recipe carries complete operational metadata", () => {
   for (const recipe of RECIPES) {
     assert(
       recipe.target.startsWith(".koi/"),
@@ -101,26 +102,30 @@ Deno.test("every recipe carries complete operational metadata", () => {
   }
 });
 
-async function walkFiles(directory: string, prefix = ""): Promise<string[]> {
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+function walkFiles(directory: string, prefix = ""): string[] {
   const files: string[] = [];
-  for await (const entry of Deno.readDir(directory)) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    const path = `${directory}/${entry.name}`;
-    if (entry.isDirectory) {
-      files.push(...await walkFiles(path, relative));
-    } else if (entry.isFile) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...walkFiles(path, relative));
+    } else if (entry.isFile()) {
       files.push(relative);
     }
   }
   return files.sort();
 }
 
-Deno.test("sandbox registry covers every source file", async () => {
-  const root = new URL("./sandbox-recipes/", import.meta.url).pathname.replace(
+test("sandbox registry covers every source file", () => {
+  const root = fileURLToPath(new URL("./sandbox-recipes/", import.meta.url)).replace(
     /\/$/,
     "",
   );
-  const sourcePaths = await walkFiles(root);
+  const sourcePaths = walkFiles(root);
   const registryPaths = [
     ...new Set(
       RECIPES.filter((recipe) => recipe.kind === "sandbox").flatMap((recipe) =>

@@ -16,7 +16,7 @@ function focusSearchShortcut(event: KeyboardEvent) {
     return;
   }
   const visibleInput = Array.from(
-    document.querySelectorAll<HTMLInputElement>('[data-slot="combobox-input"]'),
+    document.querySelectorAll<HTMLInputElement>("[data-docs-search] input"),
   ).find((input) => input.offsetParent !== null);
   if (!visibleInput) return;
   event.preventDefault();

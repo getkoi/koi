@@ -1,5 +1,7 @@
-import type { ComponentType } from "react";
-import { Collapsible } from "../../dotto/react/collapsible";
+"use client";
+
+import type { ComponentType, ReactNode } from "react";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
 import {
   BookMark,
   BoxIcon,
@@ -8,11 +10,13 @@ import {
   HashIcon,
   LanternIcon,
   LeafIcon,
+  MenuIcon,
   PagesIcon,
 } from "../../icons/docs/pixels";
 import type { DocsNavSectionData } from "./nav-types";
+import { AppLink } from "../AppLink";
 
-const SECTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+const DOCS_SECTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   start: LanternIcon,
   junji: PagesIcon,
   yokai: FoxIcon,
@@ -21,57 +25,95 @@ const SECTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   reference: HashIcon,
 };
 
+const DOTTO_SECTION_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+  foundations: LanternIcon,
+  action: PagesIcon,
+  container: BoxIcon,
+  content: LeafIcon,
+  "data-input": GateIcon,
+  feedback: HashIcon,
+  layout: BoxIcon,
+  navigation: MenuIcon,
+  overlay: FoxIcon,
+  "table-list": PagesIcon,
+  presentational: HashIcon,
+};
+
 function sectionContains(section: DocsNavSectionData, current: string) {
   return section.entries.some((entry) => entry.id === current);
+}
+
+function TriggerLabel({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <span className="docs-nav-section__label">
+      {icon}
+      <span className="flex-1">{children}</span>
+    </span>
+  );
 }
 
 export function DocsNavTree({
   current,
   sections,
+  overviewHref = "/docs",
+  overviewLabel = "Documentation",
+  ariaLabel = "Documentation",
+  tree = "docs",
+  defaultOpen = false,
 }: {
   current: string;
   sections: DocsNavSectionData[];
+  overviewHref?: string;
+  overviewLabel?: string;
+  ariaLabel?: string;
+  tree?: "docs" | "dotto";
+  defaultOpen?: boolean;
 }) {
   const overviewCurrent = current === "home";
+  const icons = tree === "dotto" ? DOTTO_SECTION_ICONS : DOCS_SECTION_ICONS;
 
   return (
-    <nav className="docs-nav flex min-h-0 flex-1 flex-col" aria-label="Documentation">
-      <a
+    <nav className="docs-nav flex min-h-0 flex-1 flex-col" aria-label={ariaLabel}>
+      <AppLink
         data-slot="nav-link"
         className="dither-link mb-3"
-        href="/docs"
+        href={overviewHref}
         aria-current={overviewCurrent ? "page" : undefined}
       >
         <BookMark className="size-6 shrink-0" />
-        <span>Documentation</span>
-      </a>
+        <span>{overviewLabel}</span>
+      </AppLink>
       <div className="flex min-h-0 flex-1 flex-col gap-1">
         {sections.map((section) => {
-          const Icon = SECTION_ICONS[section.id] ?? LeafIcon;
+          const Icon = icons[section.id] ?? LeafIcon;
           const open = sectionContains(section, current);
           return (
-            <Collapsible.Root key={section.id} defaultOpen={open}>
-              <Collapsible.Trigger>
-                <Icon className="size-4 shrink-0" />
-                <span className="flex-1">{section.label}</span>
-              </Collapsible.Trigger>
-              <Collapsible.Panel hiddenUntilFound>
-                <ul className="m-0 flex list-none flex-col gap-0.5 py-1 pl-2">
-                  {section.entries.map((entry) => (
-                    <li key={entry.id}>
-                      <a
-                        data-slot="nav-link"
-                        href={entry.href}
-                        aria-current={current === entry.id ? "page" : undefined}
-                      >
-                        <LeafIcon className="size-4 shrink-0" />
-                        <span>{entry.navLabel}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </Collapsible.Panel>
-            </Collapsible.Root>
+            <Collapsible
+              key={section.id}
+              className="docs-nav-section"
+              defaultIsOpen={open || defaultOpen}
+              chevronPosition="end"
+              trigger={
+                <TriggerLabel icon={<Icon className="size-4 shrink-0" />}>
+                  {section.label}
+                </TriggerLabel>
+              }
+            >
+              <ul className="m-0 flex list-none flex-col gap-0.5 py-1 pl-2">
+                {section.entries.map((entry) => (
+                  <li key={entry.id}>
+                    <AppLink
+                      data-slot="nav-link"
+                      href={entry.href}
+                      aria-current={current === entry.id ? "page" : undefined}
+                    >
+                      <LeafIcon className="size-4 shrink-0" />
+                      <span>{entry.navLabel}</span>
+                    </AppLink>
+                  </li>
+                ))}
+              </ul>
+            </Collapsible>
           );
         })}
       </div>

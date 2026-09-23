@@ -1,8 +1,17 @@
-export type Hour = "yoru" | "yoi" | "asa" | "hiru";
+export type { Hour, Palette } from "./palette";
+export {
+  HOURS,
+  HOUR_ALIASES,
+  PALETTE,
+  YORU,
+  HIRU,
+  isHour,
+  resolveHour,
+  hourMode,
+  pair,
+} from "./palette";
 
-export const HOURS: readonly Hour[] = ["yoru", "yoi", "asa", "hiru"];
-
-export type Variant = "default" | "accent" | "ghost" | "outline" | "destructive";
+export type Variant = "primary" | "secondary" | "ghost" | "outline" | "destructive" | "notch";
 export type Status =
   | "neutral"
   | "accent"
@@ -13,9 +22,4 @@ export type Status =
   | "tool"
   | "file"
   | "judge";
-export type Surface = "frame" | "notch";
 export type Size = "sm" | "md" | "lg";
-
-export function isHour(value: string | null | undefined): value is Hour {
-  return HOURS.includes(value as Hour);
-}

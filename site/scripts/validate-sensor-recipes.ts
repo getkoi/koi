@@ -1,4 +1,4 @@
-#!/usr/bin/env -S deno run --allow-read --allow-run --allow-write --allow-env
+#!/usr/bin/env bun
 
 /**
  * Validates canonical sensor recipes under site/src/data/sensor-recipes/:
@@ -9,25 +9,27 @@
  * - lightweight behavioral stubs (no third-party toolchains required)
  */
 
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { RECIPES } from "../src/data/recipes.ts";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { RECIPES } from "../src/data/recipes";
 
-const SITE_ROOT = new URL("../", import.meta.url).pathname.replace(/\/$/, "");
+const SITE_ROOT = fileURLToPath(new URL("../", import.meta.url)).replace(/\/$/, "");
 const RECIPES_DIR = join(SITE_ROOT, "src/data/sensor-recipes");
 
-async function walkFiles(root: string, ext: string): Promise<string[]> {
+function walkFiles(root: string, ext: string): string[] {
   const out: string[] = [];
-  async function visit(dir: string): Promise<void> {
-    for await (const entry of Deno.readDir(dir)) {
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
-      if (entry.isDirectory) {
-        await visit(path);
-      } else if (entry.isFile && path.endsWith(ext)) {
-        out.push(path);
-      }
+      if (entry.isDirectory()) stack.push(path);
+      else if (entry.isFile() && path.endsWith(ext)) out.push(path);
     }
   }
-  await visit(root);
   return out;
 }
 
@@ -52,8 +54,8 @@ const FORBIDDEN_PATTERNS: ReadonlyArray<{ name: string; re: RegExp }> = [
   { name: "cargo audit fetch at run", re: /\bcargo\s+audit\b(?![^\n]*--no-fetch)/ },
 ];
 
-async function collectRecipes(): Promise<string[]> {
-  const recipes = await walkFiles(RECIPES_DIR, ".sh");
+function collectRecipes(): string[] {
+  const recipes = walkFiles(RECIPES_DIR, ".sh");
   recipes.sort();
   return recipes;
 }
@@ -87,17 +89,17 @@ function validateRegistryEmbedding(recipes: string[]): void {
   }
 }
 
-async function bashSyntaxCheck(path: string, source: string): Promise<void> {
-  const tmp = await Deno.makeTempFile({ suffix: ".sh" });
+function bashSyntaxCheck(path: string, source: string): void {
+  const dir = mkdtempSync(join(tmpdir(), "koi-recipe-"));
+  const tmp = join(dir, "check.sh");
   try {
-    await Deno.writeTextFile(tmp, source);
-    const cmd = new Deno.Command("bash", { args: ["-n", tmp], stdout: "piped", stderr: "piped" });
-    const { code, stderr } = await cmd.output();
-    if (code !== 0) {
-      throw new Error(`${path}: bash -n failed:\n${new TextDecoder().decode(stderr)}`);
+    writeFileSync(tmp, source);
+    const result = spawnSync("bash", ["-n", tmp], { encoding: "utf8" });
+    if (result.status !== 0) {
+      throw new Error(`${path}: bash -n failed:\n${result.stderr}`);
     }
   } finally {
-    await Deno.remove(tmp);
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -119,43 +121,39 @@ function validateForbidden(rel: string, source: string): void {
   }
 }
 
-async function stubGoCoverageParser(): Promise<void> {
-  const dir = await Deno.makeTempDir();
+function stubGoCoverageParser(): void {
+  const dir = mkdtempSync(join(tmpdir(), "koi-cov-"));
   try {
-    const profile = join(dir, "coverage.out");
-    await Deno.writeTextFile(
-      profile,
-      "mode: set\npkg/main.go:10.1,11.2 1 1\n",
-    );
+    writeFileSync(join(dir, "coverage.out"), "mode: set\npkg/main.go:10.1,11.2 1 1\n");
     const total = "85.0";
     const min = "80";
-    const code = new Deno.Command("awk", {
-      args: ["-v", `actual=${total}`, "-v", `min=${min}`, "BEGIN { if (actual + 0 < min + 0) exit 1 }"],
-    }).output();
-    const out = await code;
-    if (out.code !== 0) throw new Error("go coverage awk stub should pass for 85 >= 80");
+    const result = spawnSync(
+      "awk",
+      ["-v", `actual=${total}`, "-v", `min=${min}`, "BEGIN { if (actual + 0 < min + 0) exit 1 }"],
+      { encoding: "utf8" },
+    );
+    if (result.status !== 0) throw new Error("go coverage awk stub should pass for 85 >= 80");
   } finally {
-    await Deno.remove(dir, { recursive: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
-async function main(): Promise<void> {
-  const recipes = await collectRecipes();
+function main(): void {
+  const recipes = collectRecipes();
   if (recipes.length === 0) {
     throw new Error(`No recipes under ${RECIPES_DIR}`);
   }
 
   for (const recipePath of recipes) {
     const rel = relative(SITE_ROOT, recipePath);
-    const source = await Deno.readTextFile(recipePath);
+    const source = readFileSync(recipePath, "utf8");
     validateHeader(rel, source);
     validateForbidden(rel, source);
-    await bashSyntaxCheck(rel, source);
+    bashSyntaxCheck(rel, source);
   }
 
   validateRegistryEmbedding(recipes);
-
-  await stubGoCoverageParser();
+  stubGoCoverageParser();
 
   console.log(`OK: ${recipes.length} canonical sensor recipes validated.`);
   for (const r of recipes) {
@@ -163,9 +161,9 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.main) {
-  main().catch((err) => {
-    console.error(String(err));
-    Deno.exit(1);
-  });
+try {
+  main();
+} catch (err) {
+  console.error(String(err));
+  process.exit(1);
 }

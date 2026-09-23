@@ -111,7 +111,7 @@
     font-style: var(--shiki-dark-font-style, inherit);
   }
 
-  html[data-theme="hiru"] [data-slot="code-block"] pre code span {
+  html[data-hour="hiru"] [data-slot="code-block"] pre code span {
     color: var(--shiki-light);
     font-style: var(--shiki-light-font-style, inherit);
   }
@@ -239,6 +239,10 @@
     margin: 2.2em 0;
   }
 
+  [data-slot="prose"] [role="separator"] {
+    margin: 2.2em 0;
+  }
+
   [data-slot="prose"] :not(pre) > code {
     font-family: var(--font-mono);
     font-size: 0.88em;
@@ -270,7 +274,7 @@
     font-style: var(--shiki-dark-font-style, inherit);
   }
 
-  html[data-theme="hiru"] [data-slot="prose"] pre code span {
+  html[data-hour="hiru"] [data-slot="prose"] pre code span {
     color: var(--shiki-light);
     font-style: var(--shiki-light-font-style, inherit);
   }

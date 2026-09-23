@@ -34,7 +34,7 @@ disposable context windows. It ships as method + runtimes:
   `skills/junji/docs/adr/`.
 - [`docs/`](docs/) — **system-wide** decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
-- [`site/`](site/) — the marketing landing page (Astro static site; product brand **koi**). See **Design context** below.
+- [`site/`](site/) — the marketing landing page (Next.js App Router + Bun; product brand **koi**). See **Design context** below.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
   [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md).
@@ -52,10 +52,10 @@ cargo clippy --all-targets -- -D warnings
 
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
 
-The landing page in [`site/`](site/) is a separate Astro 7 project for **Deno Deploy**
-(`@deno/astro-adapter`; routes prerendered): `cd site && deno install` (or `npm install`), then
-`deno task dev` / `deno task build` / `deno task preview`. Docs prose lives in
-[`site/src/content/docs/`](site/src/content/docs/) (MDX + Sätteri; six-section reading room:
+The landing page in [`site/`](site/) is a separate Next.js 16 App Router project
+run with Bun: `cd site && bun install`, then `bun run dev` / `bun run build` /
+`bun run start`. Docs prose lives in
+[`site/src/content/docs/`](site/src/content/docs/) (MDX; six-section reading room:
 start · junji · yokai · sensors · sandbox · reference). LLM feeds:
 `/llms.txt` and `/llms-full.txt`.
 
@@ -65,12 +65,12 @@ Before touching any UI in [`site/`](site/), read the two root design docs — ev
 traces back to them:
 
 - [`PRODUCT.md`](PRODUCT.md) — strategic: register, target users, brand personality
-  (an esoteric, exacting Japanese pixel-art game world — **The Sentinel** as junji's mark, four pastel
-  hours yoru / yoi / asa / hiru), anti-references, and the design principles that earn a developer's
+  (an esoteric, exacting Japanese pixel-art game world — **The Sentinel** as junji's mark, two pastel
+  hours yoru / hiru), anti-references, and the design principles that earn a developer's
   trust. Product brand is **koi**; **junji** is the method (順次) with The Sentinel as its character.
 - [`DESIGN.md`](DESIGN.md) — **dotto**, the pixel design system: owned sakura / lacquer / iron mix
-  across four hours (yoru / yoi / asa / hiru), Geist + Geist Pixel Square + Geist Mono
-  (DotGothic16 kanji fallback), CSS-first open-box components. Implemented in
+  across two hours (yoru / hiru), Geist + Geist Pixel Square + Geist Mono
+  (DotGothic16 kanji fallback), in-repo Astryx theme. Implemented in
   [`site/src/dotto/`](site/src/dotto/). Soft emissive atmosphere (no gray soft-shadow lift), and the
   do/don't rules.
 

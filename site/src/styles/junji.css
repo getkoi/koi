@@ -369,7 +369,7 @@
     pointer-events: none;
   }
 
-  [data-theme="hiru"] .junji-hero__eyes {
+  [data-hour="hiru"] .junji-hero__eyes {
     mix-blend-mode: normal;
     opacity: 0.9;
   }

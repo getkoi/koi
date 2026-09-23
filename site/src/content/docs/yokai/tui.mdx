@@ -73,12 +73,12 @@ visibility only; the 30-minute turn timeout is still the only adapter kill.
 
 ## Themes (`t` / Theme chip)
 
-Four pastel **hours** (ADR-0023): **yoru** (night) → **yoi** → **asa** → **hiru** (day), after
+Two pastel **hours** (ADR-0052): **yoru** (night) and **hiru** (day), after
 **terminal** (ADR-0042). `terminal` is not an hour: it uses the emulator's default fg/bg and the
-16 ANSI colors. The Kitsune drawing keeps its branded RGB.
+16 ANSI colors. The Kitsune drawing keeps its branded RGB. `yoi` and `asa` alias to **yoru**.
 
 The initial theme is **terminal**. `--theme` or `YOKAI_THEME` override it. Press `t` or click the
-Theme chip to snap to the next entry (`terminal` → `yoru` → `yoi` → `asa` → `hiru`).
+Theme chip to snap to the next entry (`terminal` → `yoru` → `hiru`).
 
 ## Controls
 

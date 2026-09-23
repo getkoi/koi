@@ -1,14 +1,15 @@
+import { test } from "bun:test";
 import {
   KOI_CAMPAIGN_PHASES,
   KOI_CAMPAIGN_STATES,
   KOI_CONTRACT_FACTS,
-} from "./koi-landing.ts";
+} from "./koi-landing";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-Deno.test("campaign has four independently measured phases", () => {
+test("campaign has four independently measured phases", () => {
   assert(KOI_CAMPAIGN_PHASES.length === 4, "campaign must contain four phases");
   assert(
     KOI_CAMPAIGN_PHASES.every((phase) => phase.sensor.endsWith(".sh")),
@@ -20,7 +21,7 @@ Deno.test("campaign has four independently measured phases", () => {
   );
 });
 
-Deno.test("campaign demonstrates context disposal and measured correction", () => {
+test("campaign demonstrates context disposal and measured correction", () => {
   const reset = KOI_CAMPAIGN_STATES.find((state) => state.id === "reset");
   const rejected = KOI_CAMPAIGN_STATES.find((state) => state.id === "rejected");
   const proven = KOI_CAMPAIGN_STATES.at(-1);
@@ -41,7 +42,7 @@ Deno.test("campaign demonstrates context disposal and measured correction", () =
   assert(proven?.assembled, "the final state must assemble the whole system");
 });
 
-Deno.test("final contract exposes all four completion facts", () => {
+test("final contract exposes all four completion facts", () => {
   assert(KOI_CONTRACT_FACTS.length === 4, "contract must expose four facts");
   assert(
     KOI_CONTRACT_FACTS.some((fact) => fact.includes("clean")),

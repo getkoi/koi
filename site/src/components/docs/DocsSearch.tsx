@@ -1,5 +1,9 @@
-import { useEffect, useId, useState } from "react";
-import { Combobox } from "../../dotto/react/combobox";
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Typeahead, TypeaheadItem } from "@astryxdesign/core/Typeahead";
+import type { SearchableItem, SearchSource } from "@astryxdesign/core/Typeahead";
 
 export type DocsSearchEntry = {
   title: string;
@@ -10,6 +14,12 @@ export type DocsSearchEntry = {
   text: string;
 };
 
+type DocsSearchItem = SearchableItem<{
+  href: string;
+  section: string;
+  description: string;
+}>;
+
 function matches(item: DocsSearchEntry, query: string) {
   const trimmed = query.trim();
   if (trimmed.length < 2) return false;
@@ -19,11 +29,23 @@ function matches(item: DocsSearchEntry, query: string) {
   return terms.every((term) => haystack.includes(term));
 }
 
-export default function DocsSearch() {
+function toItem(entry: DocsSearchEntry): DocsSearchItem {
+  return {
+    id: entry.href,
+    label: entry.title,
+    auxiliaryData: {
+      href: entry.href,
+      section: entry.section,
+      description: entry.description,
+    },
+  };
+}
+
+function DocsSearchField() {
+  const router = useRouter();
   const [items, setItems] = useState<DocsSearchEntry[]>([]);
-  const [query, setQuery] = useState("");
+  const [value, setValue] = useState<DocsSearchItem | null>(null);
   const [error, setError] = useState(false);
-  const labelId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -43,60 +65,50 @@ export default function DocsSearch() {
     };
   }, []);
 
+  const searchSource = useMemo<SearchSource<DocsSearchItem>>(
+    () => ({
+      search(query: string) {
+        return items.filter((item) => matches(item, query)).map(toItem);
+      },
+      bootstrap() {
+        return [];
+      },
+    }),
+    [items],
+  );
+
   return (
-    <div data-slot="combobox" data-docs-search>
-      <Combobox.Root
-        items={items}
-        filter={matches}
-        itemToStringLabel={(item) => item.title}
-        autoHighlight
-        openOnInputClick={false}
-        onInputValueChange={(value) => setQuery(value)}
-        onValueChange={(item) => {
-          if (item) location.assign(item.href);
+    <div data-docs-search>
+      <Typeahead
+        label="Search docs"
+        description="Press / to search"
+        placeholder="sensor, sandbox, recovery…"
+        searchSource={searchSource}
+        value={value}
+        onChange={(item) => {
+          setValue(item);
+          const href = item?.auxiliaryData?.href;
+          if (href) router.push(href as Parameters<typeof router.push>[0]);
         }}
-      >
-        <div data-slot="field">
-          <span data-slot="combobox-label" id={labelId}>
-            Search docs
-          </span>
-          <Combobox.Input
-            placeholder="sensor, sandbox, recovery…"
-            autoComplete="off"
-            aria-labelledby={labelId}
+        minQueryLength={2}
+        debounceMs={0}
+        maxMenuItems={12}
+        width="100%"
+        size="md"
+        emptySearchResultsText={
+          error ? "Search is unavailable." : "No matching documentation."
+        }
+        renderItem={(item) => (
+          <TypeaheadItem
+            item={item}
+            description={`${item.auxiliaryData?.section} · ${item.auxiliaryData?.description}`}
           />
-        </div>
-        <p data-slot="field-description">
-          Press <kbd data-slot="kbd">/</kbd> to search
-        </p>
-        <Combobox.Portal>
-          <Combobox.Positioner side="bottom" align="start" sideOffset={6}>
-            <Combobox.Popup>
-              {error ? (
-                <p data-slot="combobox-empty">Search is unavailable.</p>
-              ) : (
-                <>
-                  <Combobox.Empty>
-                    {query.trim().length < 2
-                      ? "Type at least two characters."
-                      : "No matching documentation."}
-                  </Combobox.Empty>
-                  <Combobox.List>
-                    {(item: DocsSearchEntry) => (
-                      <Combobox.Item key={item.href} value={item}>
-                        <strong>{item.title}</strong>
-                        <span>
-                          {item.section} · {item.description}
-                        </span>
-                      </Combobox.Item>
-                    )}
-                  </Combobox.List>
-                </>
-              )}
-            </Combobox.Popup>
-          </Combobox.Positioner>
-        </Combobox.Portal>
-      </Combobox.Root>
+        )}
+      />
     </div>
   );
+}
+
+export default function DocsSearch() {
+  return <DocsSearchField />;
 }

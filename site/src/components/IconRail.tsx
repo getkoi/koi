@@ -1,5 +1,8 @@
-import { Tooltip } from "../dotto/react/tooltip";
+"use client";
+
+import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { Github } from "pixelarticons/react/Github.js";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   BookMark,
@@ -8,32 +11,18 @@ import {
   RobotMark,
 } from "../icons/docs/pixels";
 import { surfaceFromPath, type Surface } from "../lib/surface";
+import { applyHour, readHour, toggleHour } from "../dotto/hour";
+import { isHour, type Hour } from "../dotto/palette";
+import { AppLink } from "./AppLink";
 
 const STORAGE_KEY = "koi-rail-collapsed";
 const GH = "https://github.com/getkoi/koi";
-const HOURS = ["yoru", "yoi", "asa", "hiru"] as const;
-type Hour = (typeof HOURS)[number];
-
-function isHour(value: string | null | undefined): value is Hour {
-  return HOURS.includes(value as Hour);
-}
-
-function readHour(): Hour {
-  if (typeof document === "undefined") return "yoru";
-  const theme = document.documentElement.dataset.theme;
-  return isHour(theme) ? theme : "yoru";
-}
 
 function RailTip({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Tooltip.Root>
+    <Tooltip content={label} placement="end" delay={200}>
       {children}
-      <Tooltip.Portal>
-        <Tooltip.Positioner side="right" sideOffset={8} className="z-[80] max-docs:hidden">
-          <Tooltip.Popup>{label}</Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
+    </Tooltip>
   );
 }
 
@@ -110,47 +99,39 @@ function ThemeToggle({ id, collapsed }: { id: string; collapsed: boolean }) {
     return () => document.removeEventListener("koi:theme-change", onChange);
   }, []);
 
+  function onToggle() {
+    applyHour(toggleHour(readHour()), true);
+  }
+
+  const next = toggleHour(hour);
+  const label = `Switch to ${next}`;
+
   const inner = (
     <>
       <span className="theme-toggle__glyph" aria-hidden="true">
         <span className="theme-toggle__dot" data-h="yoru" />
-        <span className="theme-toggle__dot" data-h="yoi" />
-        <span className="theme-toggle__dot" data-h="asa" />
         <span className="theme-toggle__dot" data-h="hiru" />
       </span>
       {collapsed ? null : <span className="icon-rail__name">{hour}</span>}
     </>
   );
 
-  if (!collapsed) {
-    return (
-      <button
-        type="button"
-        className="theme-toggle"
-        id={id}
-        aria-label="Cycle theme hour"
-        title="Cycle theme (yoru → yoi → asa → hiru)"
-        suppressHydrationWarning
-      >
-        {inner}
-      </button>
-    );
-  }
-
-  return (
-    <RailTip label={hour}>
-      <Tooltip.Trigger
-        delay={200}
-        className="theme-toggle"
-        id={id}
-        aria-label="Cycle theme hour"
-        title="Cycle theme (yoru → yoi → asa → hiru)"
-        suppressHydrationWarning
-      >
-        {inner}
-      </Tooltip.Trigger>
-    </RailTip>
+  const button = (
+    <button
+      type="button"
+      className="theme-toggle"
+      id={id}
+      aria-label={label}
+      title={`Theme: ${hour} — click for ${next}`}
+      suppressHydrationWarning
+      onClick={onToggle}
+    >
+      {inner}
+    </button>
   );
+
+  if (!collapsed) return button;
+  return <RailTip label={hour}>{button}</RailTip>;
 }
 
 function GitHubLink({ collapsed }: { collapsed: boolean }) {
@@ -168,33 +149,14 @@ function GitHubLink({ collapsed }: { collapsed: boolean }) {
     </>
   );
 
-  if (!collapsed) {
-    return (
-      <a className="icon-rail__gh" href={GH} target="_blank" rel="noopener">
-        {inner}
-      </a>
-    );
-  }
-
-  return (
-    <RailTip label="GitHub">
-      <Tooltip.Trigger
-        delay={200}
-        closeOnClick
-        render={
-          <a
-            className="icon-rail__gh"
-            href={GH}
-            target="_blank"
-            rel="noopener"
-            aria-label="koi on GitHub"
-          />
-        }
-      >
-        {inner}
-      </Tooltip.Trigger>
-    </RailTip>
+  const link = (
+    <a className="icon-rail__gh" href={GH} target="_blank" rel="noopener" aria-label="koi on GitHub">
+      {inner}
+    </a>
   );
+
+  if (!collapsed) return link;
+  return <RailTip label="GitHub">{link}</RailTip>;
 }
 
 function RailLink({
@@ -213,30 +175,20 @@ function RailLink({
     </>
   );
 
-  const linkProps = {
-    className: "icon-rail__link",
-    href: item.href,
-    "aria-current": current ? ("page" as const) : undefined,
-    "data-surface": item.id === "llms" ? undefined : item.id,
-    "aria-label": collapsed ? item.ariaLabel : undefined,
-  };
-
-  if (!collapsed) {
-    return <a {...linkProps}>{inner}</a>;
-  }
-
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger delay={200} closeOnClick render={<a {...linkProps} />}>
-        {inner}
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner side="right" sideOffset={8} className="z-[80] max-docs:hidden">
-          <Tooltip.Popup>{item.name}</Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
+  const link = (
+    <AppLink
+      className="icon-rail__link"
+      href={item.href}
+      aria-current={current ? "page" : undefined}
+      data-surface={item.id === "llms" ? undefined : item.id}
+      aria-label={collapsed ? item.ariaLabel : undefined}
+    >
+      {inner}
+    </AppLink>
   );
+
+  if (!collapsed) return link;
+  return <RailTip label={item.name}>{link}</RailTip>;
 }
 
 function ExpandToggle({
@@ -247,64 +199,26 @@ function ExpandToggle({
   onToggle: () => void;
 }) {
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
-
-  if (!collapsed) {
-    return (
-      <button
-        type="button"
-        className="icon-rail__expand"
-        aria-label={label}
-        aria-expanded
-        onClick={onToggle}
-      >
-        <ChevronLeftIcon />
-        <span className="icon-rail__name">Collapse</span>
-      </button>
-    );
-  }
-
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger
-        delay={200}
-        aria-label={label}
-        aria-expanded={false}
-        onClick={onToggle}
-        className="icon-rail__expand"
-      >
-        <ChevronRightIcon />
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner side="right" sideOffset={8} className="z-[80] max-docs:hidden">
-          <Tooltip.Popup>{label}</Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
+  const button = (
+    <button
+      type="button"
+      className="icon-rail__expand"
+      aria-label={label}
+      aria-expanded={!collapsed}
+      onClick={onToggle}
+    >
+      {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+      {collapsed ? null : <span className="icon-rail__name">Collapse</span>}
+    </button>
   );
+  if (!collapsed) return button;
+  return <RailTip label={label}>{button}</RailTip>;
 }
 
-export default function IconRail({
-  pathname,
-}: {
-  surface: Surface;
-  pathname: string;
-}) {
+export default function IconRail() {
+  const pathname = usePathname() ?? "/";
   const [collapsed, setCollapsed] = useState(true);
   const [ready, setReady] = useState(false);
-  const [path, setPath] = useState(pathname);
-
-  useEffect(() => {
-    function syncPath() {
-      setPath(location.pathname);
-    }
-    syncPath();
-    document.addEventListener("astro:page-load", syncPath);
-    document.addEventListener("astro:after-swap", syncPath);
-    return () => {
-      document.removeEventListener("astro:page-load", syncPath);
-      document.removeEventListener("astro:after-swap", syncPath);
-    };
-  }, []);
 
   useEffect(() => {
     try {
@@ -354,36 +268,34 @@ export default function IconRail({
     <RailLink
       key={item.id}
       item={item}
-      current={itemCurrent(item, surfaceFromPath(path), path)}
+      current={itemCurrent(item, surfaceFromPath(pathname), pathname)}
       collapsed={collapsed}
     />
   ));
 
   return (
-    <Tooltip.Provider>
-      <aside className="icon-rail" id="icon-rail" data-expanded={collapsed ? "false" : "true"}>
-        <div className="icon-rail__main">
-          <ExpandToggle collapsed={collapsed} onToggle={toggle} />
-          <nav className="icon-rail__nav" aria-label="Primary">
-            {links}
-          </nav>
-        </div>
-        <div className="icon-rail__tools">
-          <details className="icon-rail__more">
-            <summary className="icon-rail__more-btn" aria-label="Theme and GitHub">
-              <span className="icon-rail__more-dots" aria-hidden="true" />
-            </summary>
-            <div className="icon-rail__more-panel">
-              <ThemeToggle id="theme-toggle" collapsed />
-              <GitHubLink collapsed />
-            </div>
-          </details>
-          <div className="icon-rail__desktop-tools">
-            <ThemeToggle id="theme-toggle-desktop" collapsed={collapsed} />
-            <GitHubLink collapsed={collapsed} />
+    <aside className="icon-rail" id="icon-rail" data-expanded={collapsed ? "false" : "true"}>
+      <div className="icon-rail__main">
+        <ExpandToggle collapsed={collapsed} onToggle={toggle} />
+        <nav className="icon-rail__nav" aria-label="Primary">
+          {links}
+        </nav>
+      </div>
+      <div className="icon-rail__tools">
+        <details className="icon-rail__more">
+          <summary className="icon-rail__more-btn" aria-label="Theme and GitHub">
+            <span className="icon-rail__more-dots" aria-hidden="true" />
+          </summary>
+          <div className="icon-rail__more-panel">
+            <ThemeToggle id="theme-toggle" collapsed />
+            <GitHubLink collapsed />
           </div>
+        </details>
+        <div className="icon-rail__desktop-tools">
+          <ThemeToggle id="theme-toggle-desktop" collapsed={collapsed} />
+          <GitHubLink collapsed={collapsed} />
         </div>
-      </aside>
-    </Tooltip.Provider>
+      </div>
+    </aside>
   );
 }

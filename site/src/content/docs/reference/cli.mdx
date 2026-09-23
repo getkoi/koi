@@ -102,7 +102,7 @@ yokai [OPTIONS]
 | `--headless` | — | Plain-text stream (also when stdout is not a TTY) |
 | `--max-cost <usd>` | — | Run-wide ceiling; unbounded when omitted |
 | `--max-tokens <n>` | — | Fallback ceiling when cost unavailable |
-| `--theme <hour>` | env `YOKAI_THEME` | `terminal` (default) \| `yoru` \| `yoi` \| `asa` \| `hiru` |
+| `--theme <hour>` | env `YOKAI_THEME` | `terminal` (default) \| `yoru` \| `hiru` (`yoi` / `asa` alias to `yoru`) |
 | `--host` | — | Force local supervisor despite `sandbox.enabled` |
 
 Exit codes: `0` success; `2` halt (headless); preflight failure via `anyhow` (non-zero).
@@ -123,7 +123,7 @@ When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor 
 
 | Variable | Used by | Purpose |
 |----------|---------|---------|
-| `YOKAI_THEME` | `yokai --theme` | Cockpit theme: `terminal` (default), `yoru`, `yoi`, `asa`, `hiru` |
+| `YOKAI_THEME` | `yokai --theme` | Cockpit theme: `terminal` (default), `yoru`, `hiru` (`yoi` / `asa` alias to `yoru`) |
 | `YOKAI_SANDBOX_INNER` | yokai sandbox | Set to `1` or `true` on in-VM supervisor — prevents re-launch |
 | `KOI_DATA_DIR` | yokai sandbox launcher | Override `~/.local/share/koi` (Linux harness ELFs) |
 | `ANTHROPIC_API_KEY` | claude auth hint | Optional; `doctor` warns when unset (connector may still use `claude auth login`) |
