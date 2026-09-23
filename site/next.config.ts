@@ -32,6 +32,7 @@ const permanentRedirects = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  output: "standalone",
   typedRoutes: true,
   agentRules: false,
   allowedDevOrigins: ["127.0.0.1"],

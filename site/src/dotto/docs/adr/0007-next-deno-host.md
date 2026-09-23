@@ -22,8 +22,12 @@ run with **Deno**.
   `next-mdx-remote`. Native docs `<details>` stay native (ADR-0002).
 - Dotto remains an in-repo Astryx theme (ADR-0003). Icon-rail + rounded stage
   stay; do not replace them with Astryx AppShell / TopNav.
-- Canonical public origin stays `https://koi.deno.dev`. This decision does not
-  add a deploy task.
+- Canonical public origin stays `https://koi.deno.dev`. Deno Deploy's Next.js
+  finalizer requires standalone output (`.next/standalone/package.json`).
+  `next.config.ts` sets `output: "standalone"`; `deno task build` copies the
+  project `package.json` into that tree if Next omitted it. Local
+  `deno task start` still uses `next start` against `.next`. This decision
+  does not add a deploy task.
 
 ## Why
 

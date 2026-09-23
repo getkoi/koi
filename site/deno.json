@@ -10,7 +10,7 @@
   "tasks": {
     "dev": "next dev",
     "theme:build": "astryx theme build src/dotto/theme.ts",
-    "build": "deno task theme:build && next build",
+    "build": "deno task theme:build && next build && deno run --allow-read --allow-write ./scripts/ensure-standalone-package.ts",
     "start": "next start",
     "check": "next typegen && tsc --noEmit",
     "test": "deno test --allow-read --allow-env src/data src/dotto",
