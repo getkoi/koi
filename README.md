@@ -131,4 +131,4 @@ cargo clippy --all-targets -- -D warnings
 
 `./install.sh` release-builds `koi` and `yokai` into `~/.cargo/bin`.
 
-Site (Next.js + Bun): `cd site && bun install && bun run dev` / `bun run build`.
+Site (Next.js + Deno): `cd site && deno install && deno task dev` / `deno task build`.

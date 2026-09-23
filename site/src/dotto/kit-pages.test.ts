@@ -1,4 +1,3 @@
-import { test } from "bun:test";
 import { DOTTO_KIT_PAGES, getDottoKitPage } from "./kit-pages";
 import { dottoEntries } from "./nav";
 
@@ -31,7 +30,7 @@ const KIT_BARREL = [
   "description-list",
 ];
 
-test("every catalog entry has description and usage", () => {
+Deno.test("every catalog entry has description and usage", () => {
   const ids = dottoEntries().map((entry) => entry.id);
   for (const id of ids) {
     const page = getDottoKitPage(id);
@@ -44,7 +43,7 @@ test("every catalog entry has description and usage", () => {
   if (extra.length) throw new Error(`extra copy: ${extra.join(",")}`);
 });
 
-test("kit barrel pages import @/dotto/components", () => {
+Deno.test("kit barrel pages import @/dotto/components", () => {
   for (const id of KIT_BARREL) {
     const page = getDottoKitPage(id);
     if (!page?.usage.includes("@/dotto/components")) {

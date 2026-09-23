@@ -1,4 +1,3 @@
-import { test } from "bun:test";
 import {
   DOTTO_SECTIONS,
   currentFromDottoPath,
@@ -8,7 +7,7 @@ import {
   searchDottoKit,
 } from "./nav";
 
-test("every entry id is unique and hrefs are /dotto/<id>", () => {
+Deno.test("every entry id is unique and hrefs are /dotto/<id>", () => {
   const ids = dottoEntries().map((entry) => entry.id);
   if (new Set(ids).size !== ids.length) throw new Error("duplicate ids");
   for (const id of ids) {
@@ -17,7 +16,7 @@ test("every entry id is unique and hrefs are /dotto/<id>", () => {
   }
 });
 
-test("Astryx catalog groups are present after Foundations", () => {
+Deno.test("Astryx catalog groups are present after Foundations", () => {
   const ids = DOTTO_SECTIONS.map((section) => section.id);
   const expected = [
     "foundations",
@@ -35,12 +34,12 @@ test("Astryx catalog groups are present after Foundations", () => {
   if (ids.join() !== expected.join()) throw new Error(ids.join(","));
 });
 
-test("currentFromDottoPath reads overview and entry slugs", () => {
+Deno.test("currentFromDottoPath reads overview and entry slugs", () => {
   if (currentFromDottoPath("/dotto") !== "home") throw new Error("home");
   if (currentFromDottoPath("/dotto/button") !== "button") throw new Error("button");
 });
 
-test("searchDottoKit matches title, group, and lede", () => {
+Deno.test("searchDottoKit matches title, group, and lede", () => {
   const buttons = searchDottoKit("Button");
   if (!buttons.some((hit) => hit.id === "button" && hit.href === "/dotto/button")) {
     throw new Error("button");

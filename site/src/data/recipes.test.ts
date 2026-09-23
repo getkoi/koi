@@ -1,4 +1,3 @@
-import { test } from "bun:test";
 import { RECIPES } from "./recipes";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -46,7 +45,7 @@ const SANDBOX_IDS = (["rust", "node"] as const).flatMap((stack) =>
   )
 );
 
-test("recipe IDs stay unique and stable", () => {
+Deno.test("recipe IDs stay unique and stable", () => {
   const ids = RECIPES.map((recipe) => recipe.id);
   const expected = [...SENSOR_IDS, ...SANDBOX_IDS];
 
@@ -58,7 +57,7 @@ test("recipe IDs stay unique and stable", () => {
   );
 });
 
-test("every recipe carries complete operational metadata", () => {
+Deno.test("every recipe carries complete operational metadata", () => {
   for (const recipe of RECIPES) {
     assert(
       recipe.target.startsWith(".koi/"),
@@ -120,7 +119,7 @@ function walkFiles(directory: string, prefix = ""): string[] {
   return files.sort();
 }
 
-test("sandbox registry covers every source file", () => {
+Deno.test("sandbox registry covers every source file", () => {
   const root = fileURLToPath(new URL("./sandbox-recipes/", import.meta.url)).replace(
     /\/$/,
     "",

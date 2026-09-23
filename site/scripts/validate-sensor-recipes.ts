@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S deno run --allow-read --allow-run --allow-write --allow-env
 
 /**
  * Validates canonical sensor recipes under site/src/data/sensor-recipes/:

@@ -34,7 +34,7 @@ disposable context windows. It ships as method + runtimes:
   `skills/junji/docs/adr/`.
 - [`docs/`](docs/) — **system-wide** decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
-- [`site/`](site/) — the marketing landing page (Next.js App Router + Bun; product brand **koi**). See **Design context** below.
+- [`site/`](site/) — the marketing landing page (Next.js App Router + Deno; product brand **koi**). See **Design context** below.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
   [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md).
@@ -53,8 +53,8 @@ cargo clippy --all-targets -- -D warnings
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
 
 The landing page in [`site/`](site/) is a separate Next.js 16 App Router project
-run with Bun: `cd site && bun install`, then `bun run dev` / `bun run build` /
-`bun run start`. Docs prose lives in
+run with Deno: `cd site && deno install`, then `deno task dev` / `deno task build` /
+`deno task start`. Docs prose lives in
 [`site/src/content/docs/`](site/src/content/docs/) (MDX; six-section reading room:
 start · junji · yokai · sensors · sandbox · reference). LLM feeds:
 `/llms.txt` and `/llms-full.txt`.

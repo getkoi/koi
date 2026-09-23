@@ -15,7 +15,7 @@ hiru → `light` and yoru → `dark` and writes `html[data-theme]`. FOUC and
 `applyHour` set `data-hour`, `data-theme`, `data-astryx-theme="dotto"`, and
 `color-scheme` together. Built CSS is `@scope ([data-astryx-theme="dotto"])`.
 
-The site host is Next.js + Bun ([0004](0004-next-bun-host.md)). Shell chrome,
+The site host is Next.js + Deno ([0007](0007-next-deno-host.md)). Shell chrome,
 landing bodies, and docs chrome are React trees of Astryx components. Pixel
 scenes (Sakura, marks, campaign pond, verb art) stay custom and consume tokens.
 Do not replace the icon-rail + rounded stage with Astryx AppShell / TopNav.

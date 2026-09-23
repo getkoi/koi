@@ -7,7 +7,7 @@
  */
 
 /**
- * dotto theme — built by `bunx astryx theme build`
+ * dotto theme — built by `npx astryx theme build`
  * Import the CSS file alongside this module:
  *
  *   import { dottoTheme } from './dotto';

@@ -1,0 +1,20 @@
+{
+  "nodeModulesDir": "manual",
+  "nodeModulesLinker": "hoisted",
+  "unstable": [
+    "detect-cjs",
+    "node-globals",
+    "unsafe-proto",
+    "sloppy-imports"
+  ],
+  "tasks": {
+    "dev": "next dev",
+    "theme:build": "astryx theme build src/dotto/theme.ts",
+    "build": "deno task theme:build && next build",
+    "start": "next start",
+    "check": "next typegen && tsc --noEmit",
+    "test": "deno test --allow-read --allow-env src/data src/dotto",
+    "validate:recipes": "deno run --allow-read --allow-run --allow-write --allow-env ./scripts/validate-sensor-recipes.ts"
+  },
+  "exclude": ["node_modules", ".next", "dist"]
+}

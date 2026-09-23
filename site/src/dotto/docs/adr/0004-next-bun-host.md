@@ -1,6 +1,6 @@
 # 0004 — Next.js + Bun host
 
-Status: accepted
+Status: superseded by [0007](0007-next-deno-host.md)
 
 The koi marketing and docs site is a **Next.js App Router** app under `site/`,
 run with **Bun**. It is not an Astro project and is not deployed with Deno.
