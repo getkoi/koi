@@ -8,12 +8,9 @@
     "sloppy-imports"
   ],
   "deploy": {
-    "install": "deno install --allow-scripts",
-    "build": "deno task build",
-    "runtime": {
-      "entrypoint": ".next/standalone/server.js",
-      "cwd": ".next/standalone"
-    }
+    "framework": "nextjs",
+    "install": "deno install --allow-scripts=npm:@astryxdesign/core,npm:@astryxdesign/cli",
+    "build": "deno task build"
   },
   "tasks": {
     "dev": "next dev",

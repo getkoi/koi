@@ -25,11 +25,14 @@ run with **Deno**.
 - Canonical public origin stays `https://koi.deno.dev`. Deno Deploy is
   configured from source, not the dashboard leftover Astro/Bun presets.
   `next.config.ts` sets `output: "standalone"` and `outputFileTracingRoot` to
-  the site directory. `deno task build` copies `package.json`, `.next/static`,
-  and `public` into `.next/standalone` after `next build`. `site/deno.json`
-  `deploy` installs with Deno, runs that build, and starts
-  `.next/standalone/server.js`. A repo-root `deno.json` repeats the same
-  commands with `cd site` if the app directory is the repository root. Local
+  the site directory. `deno task build` writes a minimal ESM
+  `.next/standalone/package.json` and copies `.next/static` and `public` into
+  that tree after `next build`. `site/deno.json` `deploy` uses the official
+  Next.js preset (`framework: "nextjs"` plus Deno install/build only) so the
+  builder's Next finalizer owns runtime. Do not set a custom
+  `runtime.entrypoint`; source `deploy` replaces the dashboard entirely, and a
+  custom server fights the preset. A repo-root `deno.json` repeats the same
+  preset with `cd site` if the app directory is the repository root. Local
   `deno task start` still uses `next start` against `.next`. This decision
   does not add a deploy task.
 

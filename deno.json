@@ -1,10 +1,7 @@
 {
   "deploy": {
-    "install": "cd site && deno install --allow-scripts",
-    "build": "cd site && deno task build",
-    "runtime": {
-      "entrypoint": "site/.next/standalone/server.js",
-      "cwd": "site/.next/standalone"
-    }
+    "framework": "nextjs",
+    "install": "cd site && deno install --allow-scripts=npm:@astryxdesign/core,npm:@astryxdesign/cli",
+    "build": "cd site && deno task build"
   }
 }

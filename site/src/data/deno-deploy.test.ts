@@ -1,0 +1,38 @@
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+type DeployConfig = {
+  framework?: string;
+  install?: string;
+  build?: string;
+  runtime?: { entrypoint?: string };
+};
+
+Deno.test("Deno Deploy uses the Next.js framework preset from source", async () => {
+  const site = JSON.parse(
+    await Deno.readTextFile(new URL("../../deno.json", import.meta.url)),
+  ) as { deploy: DeployConfig };
+  const root = JSON.parse(
+    await Deno.readTextFile(new URL("../../../deno.json", import.meta.url)),
+  ) as { deploy: DeployConfig };
+
+  for (const [label, deploy] of [
+    ["site/deno.json", site.deploy],
+    ["deno.json", root.deploy],
+  ] as const) {
+    assert(deploy.framework === "nextjs", `${label} must pin framework nextjs`);
+    assert(
+      deploy.install?.includes("deno install"),
+      `${label} must install with Deno`,
+    );
+    assert(
+      deploy.build?.includes("deno task build"),
+      `${label} must build with deno task build`,
+    );
+    assert(
+      deploy.runtime?.entrypoint === undefined,
+      `${label} must not set a custom runtime entrypoint`,
+    );
+  }
+});
