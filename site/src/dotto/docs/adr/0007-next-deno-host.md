@@ -34,16 +34,14 @@ run with **Deno**.
   (`deploy.build` is `build:next`) because generated `dotto.css`/`dotto.js`
   are committed and `@astryxdesign/cli` is a devDependency that production
   installs omit. `.next` is not in the top-level `exclude` list (fmt/lint
-  still skip it) so Deno's Next finalizer can see
-  `.next/standalone/package.json`. `site/deno.json` `deploy` uses the
-  official Next.js preset (`framework: "nextjs"` plus npm install with
-  `--include=dev`) so the builder's Next finalizer owns runtime when the
-  dashboard app directory is `site`. A repo-root `deno.json` must not pin
-  `framework: "nextjs"`: there is no Next app at the repository root, and
-  that preset's finalizer looks for `.next/standalone/package.json` in the
-  app directory. Root deploy installs and builds `site/`, then starts
-  `site/.next/standalone/server.js`. Local `deno task start` still uses
-  `next start` against `.next`, and `deno task check` still typechecks.
+  still skip it). `site/deno.json` `deploy` does not pin `framework: "nextjs"`:
+  Deno's Next finalizer looks for `.next/standalone/package.json` in the app
+  directory and has been failing this repo in ~30s. Source `deploy` replaces
+  the dashboard entirely, so the site builds with `npm run build:next` and
+  starts `.next/standalone/server.js`. A repo-root `deno.json` installs and
+  builds `site/`, then starts `site/.next/standalone/server.js`, because
+  there is no Next app at the repository root. Local `deno task start` still
+  uses `next start` against `.next`, and `deno task check` still typechecks.
   This decision does not add a deploy task.
 
 ## Why

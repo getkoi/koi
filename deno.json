@@ -1,6 +1,6 @@
 {
   "deploy": {
-    "install": "npm --prefix site install --include=dev",
+    "install": "npm --prefix site install",
     "build": "npm --prefix site run build:next",
     "runtime": {
       "type": "dynamic",

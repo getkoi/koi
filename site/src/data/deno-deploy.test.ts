@@ -9,27 +9,34 @@ type DeployConfig = {
   runtime?: { entrypoint?: string; cwd?: string; type?: string };
 };
 
-Deno.test("Deno Deploy uses the Next.js framework preset from the site app", async () => {
+Deno.test("site deploy builds standalone and starts it without the nextjs finalizer", async () => {
   const site = JSON.parse(
     await Deno.readTextFile(new URL("../../deno.json", import.meta.url)),
   ) as { deploy: DeployConfig; exclude?: string[] };
 
   assert(
     !site.exclude?.includes(".next"),
-    "site/deno.json must not top-level exclude .next; the Next finalizer reads standalone from there",
-  );
-  assert(site.deploy.framework === "nextjs", "site/deno.json must pin framework nextjs");
-  assert(
-    site.deploy.install?.includes("npm") && site.deploy.install.includes("--include=dev"),
-    "site/deno.json must npm install with devDependencies",
+    "site/deno.json must not top-level exclude .next",
   );
   assert(
-    site.deploy.build?.includes("build:next"),
-    "site/deno.json must build Next without the Astryx theme CLI",
+    site.deploy.framework === undefined,
+    "site must not pin framework nextjs; that finalizer looks for standalone in the app directory and has been failing in ~30s",
   );
   assert(
-    site.deploy.runtime?.entrypoint === undefined,
-    "site/deno.json must not set a custom runtime; the nextjs preset owns it",
+    site.deploy.install === "npm install",
+    "site install must match Deno's documented npm install",
+  );
+  assert(
+    site.deploy.build === "npm run build:next",
+    "site must build Next without the Astryx theme CLI",
+  );
+  assert(
+    site.deploy.runtime?.entrypoint === ".next/standalone/server.js",
+    "site runtime must start the standalone server",
+  );
+  assert(
+    site.deploy.runtime?.cwd === ".next/standalone",
+    "site runtime cwd must be the standalone tree",
   );
 });
 
