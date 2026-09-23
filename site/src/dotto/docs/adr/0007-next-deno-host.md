@@ -22,19 +22,16 @@ run with **Deno**.
   `next-mdx-remote`. Native docs `<details>` stay native (ADR-0002).
 - Dotto remains an in-repo Astryx theme (ADR-0003). Icon-rail + rounded stage
   stay; do not replace them with Astryx AppShell / TopNav.
-- Canonical public origin stays `https://koi.deno.dev`. Deno Deploy's Next.js
-  finalizer requires standalone output (`.next/standalone/package.json`).
+- Canonical public origin stays `https://koi.deno.dev`. Deno Deploy is
+  configured from source, not the dashboard leftover Astro/Bun presets.
   `next.config.ts` sets `output: "standalone"` and `outputFileTracingRoot` to
-  the site directory so that file lands at the standalone root rather than a
-  nested monorepo path. `deno task build` always copies the project
-  `package.json`, `.next/static`, and `public` into that tree after
-  `next build` (Next's standalone output omits the last two). `site/deno.json`
-  also
-  declares `deploy.framework: "nextjs"` with `deno install --allow-scripts`
-  and `deno task build`. A repo-root `deno.json` repeats that deploy config with
-  `cd site`, so the Next.js finalizer still runs if the Deno Deploy app
-  directory is the repository root. Local `deno task start` still uses
-  `next start` against `.next`. This decision does not add a deploy task.
+  the site directory. `deno task build` copies `package.json`, `.next/static`,
+  and `public` into `.next/standalone` after `next build`. `site/deno.json`
+  `deploy` installs with Deno, runs that build, and starts
+  `.next/standalone/server.js`. A repo-root `deno.json` repeats the same
+  commands with `cd site` if the app directory is the repository root. Local
+  `deno task start` still uses `next start` against `.next`. This decision
+  does not add a deploy task.
 
 ## Why
 

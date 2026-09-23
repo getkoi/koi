@@ -1,7 +1,10 @@
 {
   "deploy": {
-    "framework": "nextjs",
     "install": "cd site && deno install --allow-scripts",
-    "build": "cd site && deno task build"
+    "build": "cd site && deno task build",
+    "runtime": {
+      "entrypoint": "site/.next/standalone/server.js",
+      "cwd": "site/.next/standalone"
+    }
   }
 }
