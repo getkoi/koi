@@ -27,7 +27,9 @@ run with **Deno**.
   `next.config.ts` sets `output: "standalone"` and `outputFileTracingRoot` to
   the site directory so that file lands at the standalone root rather than a
   nested monorepo path. `deno task build` always copies the project
-  `package.json` into that tree after `next build`. `site/deno.json` also
+  `package.json`, `.next/static`, and `public` into that tree after
+  `next build` (Next's standalone output omits the last two). `site/deno.json`
+  also
   declares `deploy.framework: "nextjs"` with `deno install --allow-scripts`
   and `deno task build`. A repo-root `deno.json` repeats that deploy config with
   `cd site`, so the Next.js finalizer still runs if the Deno Deploy app
