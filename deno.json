@@ -3,7 +3,7 @@
     "install": "npm --prefix site install",
     "build": "npm --prefix site run build:next",
     "runtime": {
-      "type": "dynamic",
+      "mode": "dynamic",
       "entrypoint": "site/.next/standalone/server.js",
       "cwd": "site/.next/standalone"
     }

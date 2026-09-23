@@ -11,7 +11,7 @@
     "install": "npm install",
     "build": "npm run build:next",
     "runtime": {
-      "type": "dynamic",
+      "mode": "dynamic",
       "entrypoint": ".next/standalone/server.js",
       "cwd": ".next/standalone"
     }

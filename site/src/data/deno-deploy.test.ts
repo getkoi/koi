@@ -38,6 +38,10 @@ Deno.test("site deploy builds standalone and starts it without the nextjs finali
     site.deploy.runtime?.cwd === ".next/standalone",
     "site runtime cwd must be the standalone tree",
   );
+  assert(
+    !("type" in (site.deploy.runtime ?? {})),
+    "deploy.runtime uses mode, not type; extra keys fail Deno's schema",
+  );
 });
 
 Deno.test("repo-root deploy builds site and starts standalone, not a root Next app", async () => {
