@@ -27,12 +27,17 @@ run with **Deno**.
   `next.config.mjs` sets `output: "standalone"` and `outputFileTracingRoot` to
   the site directory. On Deno Deploy it also skips Next's in-process type-check
   (`typescript.ignoreBuildErrors`) because that step can crash under Deno.
-  `deno task build` writes a minimal ESM `.next/standalone/package.json` and
-  copies `.next/static` and `public` into that tree after `next build`, and
-  mirrors the tree to the repo root so a root app directory still sees it.
-  `.next` is not in the top-level `exclude` list (fmt/lint still skip it)
-  so Deno's Next finalizer can see `.next/standalone/package.json`.
-  `site/deno.json` `deploy` uses the official Next.js preset
+  `deno task build` rebuilds the Astryx theme then writes a minimal ESM
+  `.next/standalone/package.json` and copies `.next/static` and `public`
+  into that tree after `next build`, and mirrors the tree to the repo root
+  so a root app directory still sees it. Deno Deploy skips the theme CLI
+  (`deploy.build` is `build:next`) because generated `dotto.css`/`dotto.js`
+  are committed and `@astryxdesign/cli` is a devDependency that production
+  installs omit. `.next` is not in the top-level `exclude` list (fmt/lint
+  still skip it) so Deno's Next finalizer can see
+  `.next/standalone/package.json`. `site/deno.json` `deploy` uses the
+  official Next.js preset (`framework: "nextjs"` plus npm install with
+  `--include=dev`) so the builder's Next finalizer owns runtime.
   (`framework: "nextjs"` plus Deno install/build only) so the builder's Next
   finalizer owns runtime. Do not set a custom `runtime.entrypoint`; source
   `deploy` replaces the dashboard entirely, and a custom server fights the

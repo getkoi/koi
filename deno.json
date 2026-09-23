@@ -1,7 +1,7 @@
 {
   "deploy": {
     "framework": "nextjs",
-    "install": "sh -c 'cd site && deno install --allow-scripts'",
-    "build": "sh -c 'cd site && deno task build'"
+    "install": "npm --prefix site install --include=dev",
+    "build": "npm --prefix site run build:next"
   }
 }
