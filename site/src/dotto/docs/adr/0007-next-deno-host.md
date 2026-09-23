@@ -30,6 +30,8 @@ run with **Deno**.
   `deno task build` writes a minimal ESM `.next/standalone/package.json` and
   copies `.next/static` and `public` into that tree after `next build`, and
   mirrors the tree to the repo root so a root app directory still sees it.
+  `.next` is not in the top-level `exclude` list (fmt/lint still skip it)
+  so Deno's Next finalizer can see `.next/standalone/package.json`.
   `site/deno.json` `deploy` uses the official Next.js preset
   (`framework: "nextjs"` plus Deno install/build only) so the builder's Next
   finalizer owns runtime. Do not set a custom `runtime.entrypoint`; source

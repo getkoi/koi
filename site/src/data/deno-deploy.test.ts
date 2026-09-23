@@ -12,10 +12,15 @@ type DeployConfig = {
 Deno.test("Deno Deploy uses the Next.js framework preset from source", async () => {
   const site = JSON.parse(
     await Deno.readTextFile(new URL("../../deno.json", import.meta.url)),
-  ) as { deploy: DeployConfig };
+  ) as { deploy: DeployConfig; exclude?: string[] };
   const root = JSON.parse(
     await Deno.readTextFile(new URL("../../../deno.json", import.meta.url)),
   ) as { deploy: DeployConfig };
+
+  assert(
+    !site.exclude?.includes(".next"),
+    "site/deno.json must not top-level exclude .next; the Next finalizer reads standalone from there",
+  );
 
   for (const [label, deploy] of [
     ["site/deno.json", site.deploy],
