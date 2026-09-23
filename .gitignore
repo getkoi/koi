@@ -4,6 +4,7 @@
 # Node
 node_modules/
 *.log
+.next/
 
 # Local agent config
 .claude/settings.json

@@ -29,10 +29,10 @@ run with **Deno**.
   nested monorepo path. `deno task build` always copies the project
   `package.json` into that tree after `next build`. `site/deno.json` also
   declares `deploy.framework: "nextjs"` with `deno install --allow-scripts`
-  and `deno task build`, which overrides dashboard install/build leftovers
-  (Astro, then Bun — neither exists on Deno Deploy builders). Local
-  `deno task start` still uses `next start` against `.next`. This decision
-  does not add a deploy task.
+  and `deno task build`. A repo-root `deno.json` repeats that deploy config with
+  `cd site`, so the Next.js finalizer still runs if the Deno Deploy app
+  directory is the repository root. Local `deno task start` still uses
+  `next start` against `.next`. This decision does not add a deploy task.
 
 ## Why
 

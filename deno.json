@@ -1,0 +1,7 @@
+{
+  "deploy": {
+    "framework": "nextjs",
+    "install": "cd site && deno install --allow-scripts",
+    "build": "cd site && deno task build"
+  }
+}
