@@ -24,17 +24,20 @@ run with **Deno**.
   stay; do not replace them with Astryx AppShell / TopNav.
 - Canonical public origin stays `https://koi.deno.dev`. Deno Deploy is
   configured from source, not the dashboard leftover Astro/Bun presets.
-  `next.config.ts` sets `output: "standalone"` and `outputFileTracingRoot` to
-  the site directory. `deno task build` writes a minimal ESM
-  `.next/standalone/package.json` and copies `.next/static` and `public` into
-  that tree after `next build`. `site/deno.json` `deploy` uses the official
-  Next.js preset (`framework: "nextjs"` plus Deno install/build only) so the
-  builder's Next finalizer owns runtime. Do not set a custom
-  `runtime.entrypoint`; source `deploy` replaces the dashboard entirely, and a
-  custom server fights the preset. A repo-root `deno.json` repeats the same
-  preset with `cd site` if the app directory is the repository root. Local
-  `deno task start` still uses `next start` against `.next`. This decision
-  does not add a deploy task.
+  `next.config.mjs` sets `output: "standalone"` and `outputFileTracingRoot` to
+  the site directory. On Deno Deploy it also skips Next's in-process type-check
+  (`typescript.ignoreBuildErrors`) because that step can crash under Deno.
+  `deno task build` writes a minimal ESM `.next/standalone/package.json` and
+  copies `.next/static` and `public` into that tree after `next build`, and
+  mirrors the tree to the repo root so a root app directory still sees it.
+  `site/deno.json` `deploy` uses the official Next.js preset
+  (`framework: "nextjs"` plus Deno install/build only) so the builder's Next
+  finalizer owns runtime. Do not set a custom `runtime.entrypoint`; source
+  `deploy` replaces the dashboard entirely, and a custom server fights the
+  preset. A repo-root `deno.json` repeats the same preset with `cd site` if
+  the app directory is the repository root. Local `deno task start` still uses
+  `next start` against `.next`, and `deno task check` still typechecks.
+  This decision does not add a deploy task.
 
 ## Why
 

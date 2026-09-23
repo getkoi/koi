@@ -23,8 +23,8 @@ Deno.test("Deno Deploy uses the Next.js framework preset from source", async () 
   ] as const) {
     assert(deploy.framework === "nextjs", `${label} must pin framework nextjs`);
     assert(
-      deploy.install?.includes("deno install"),
-      `${label} must install with Deno`,
+      deploy.install?.includes("deno install --allow-scripts"),
+      `${label} must install with Deno and allow lifecycle scripts`,
     );
     assert(
       deploy.build?.includes("deno task build"),

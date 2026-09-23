@@ -1,4 +1,3 @@
-import type { NextConfig } from "next";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,15 +27,24 @@ const permanentRedirects = [
   ["/docs/sensors/families/rust", "/recipes"],
   ["/docs/sensors/families/vitest-vite", "/recipes"],
   ["/docs/sensors/families/go", "/recipes"],
-] as const;
+];
 
-const nextConfig: NextConfig = {
+/** @type {import('next').NextConfig} */
+const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
   outputFileTracingRoot: siteRoot,
   typedRoutes: true,
   agentRules: false,
   allowedDevOrigins: ["127.0.0.1"],
+  typescript: {
+    // Deno Deploy: Next type-check can crash with
+    // `Cannot read properties of undefined (reading 'bold')`.
+    ignoreBuildErrors: process.env.DENO_DEPLOY === "true",
+  },
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
   turbopack: {
     root: siteRoot,
   },

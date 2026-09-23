@@ -9,7 +9,7 @@
   ],
   "deploy": {
     "framework": "nextjs",
-    "install": "deno install --allow-scripts=npm:@astryxdesign/core,npm:@astryxdesign/cli",
+    "install": "deno install --allow-scripts",
     "build": "deno task build"
   },
   "tasks": {

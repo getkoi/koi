@@ -1,7 +1,7 @@
 {
   "deploy": {
     "framework": "nextjs",
-    "install": "cd site && deno install --allow-scripts=npm:@astryxdesign/core,npm:@astryxdesign/cli",
-    "build": "cd site && deno task build"
+    "install": "sh -c 'cd site && deno install --allow-scripts'",
+    "build": "sh -c 'cd site && deno task build'"
   }
 }

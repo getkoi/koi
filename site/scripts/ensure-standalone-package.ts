@@ -6,8 +6,8 @@
  * copies `.next/static` or `public` into the standalone tree. Fill those in
  * after `next build`. Write a minimal package.json so the ESM `server.js`
  * stays ESM without dragging the site's scripts and devDependencies into
- * the artifact. When `DENO_DEPLOY=true` and the app directory is the repo
- * root, also copy the completed tree to `<repo>/.next/standalone`.
+ * the artifact. If this repo is a Cargo workspace (app directory may be the
+ * repository root), also copy the completed tree to `<repo>/.next/standalone`.
  */
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -28,7 +28,7 @@ const STANDALONE_PACKAGE = `${JSON.stringify({
 
 if (!existsSync(STANDALONE_DIR)) {
   throw new Error(
-    "next build did not emit .next/standalone; set output: 'standalone' in next.config.ts",
+    "next build did not emit .next/standalone; set output: 'standalone' in next.config.mjs",
   );
 }
 
@@ -42,8 +42,11 @@ if (existsSync(PUBLIC_SRC)) {
   cpSync(PUBLIC_SRC, join(STANDALONE_DIR, "public"), { recursive: true });
 }
 
-if (Deno.env.get("DENO_DEPLOY") === "true" && existsSync(join(REPO_ROOT, "Cargo.toml"))) {
+console.log(`wrote ${DEST}`);
+
+if (existsSync(join(REPO_ROOT, "Cargo.toml"))) {
   const repoStandalone = join(REPO_ROOT, ".next/standalone");
   mkdirSync(join(REPO_ROOT, ".next"), { recursive: true });
   cpSync(STANDALONE_DIR, repoStandalone, { recursive: true });
+  console.log(`copied standalone to ${repoStandalone}`);
 }
