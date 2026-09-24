@@ -427,12 +427,15 @@ async fn build(
     fresh_thread: bool,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<crate::build::Verdict> {
-    let scripts = crate::sensors::discover(&cfg.sensors_dir()).unwrap_or_default();
+    let scripts = crate::sensors::discover(&cfg.sensors_dir())?;
     let sensors: Vec<crate::build::Sensor> = scripts
         .into_iter()
         .map(|s| crate::build::Sensor {
             name: s.name,
-            command: format!("bash {}", abs(s.path).display()),
+            command: format!(
+                "bash '{}'",
+                abs(s.path).to_string_lossy().replace('\'', "'\"'\"'")
+            ),
             authoritative: true,
         })
         .collect();
@@ -445,8 +448,15 @@ async fn build(
     guides.extend(
         acfg.guides
             .iter()
+            .map(|p| {
+                if p.is_absolute() {
+                    p.clone()
+                } else {
+                    cfg.repo.join(p)
+                }
+            })
             .filter(|p| p.is_file())
-            .map(|p| crate::build::Guide::File(abs(p.clone()))),
+            .map(|p| crate::build::Guide::File(abs(p))),
     );
     // Caller-supplied guides (triage injects its diagnosis as an inline steer).
     guides.extend(extra_guides.iter().cloned());
@@ -482,6 +492,7 @@ async fn build(
     });
     let walk = crate::tiers::WalkCtx::from_run(cfg, &phase.id, phase.tier);
     let req = crate::build::LoopRequest {
+        reviewed_gate: Some(cfg.working_folder.clone()),
         repo: cfg.repo.clone(),
         // FEEDBACK.md goes in the working folder, not loose at the repo root.
         feedback_dir: cfg.working_folder.clone(),
@@ -1046,7 +1057,13 @@ mod tests {
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
         std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
         std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
-        std::fs::write(wf.join("CONTEXT.md"), "# context\n").unwrap();
+        std::fs::write(
+            wf.join("CONTEXT.md"),
+            "## Verification bar\nbash .koi/sensors/ok.sh\n",
+        )
+        .unwrap();
+        let cfg = cfg_with_wf(repo, wf.clone());
+        crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
         std::fs::write(wf.join("BACKLOG.md"), "### [todo] P0 - Test\n").unwrap();
         if with_plan {
             std::fs::write(wf.join("phases/phase-00-test.md"), "# Phase 00\n").unwrap();

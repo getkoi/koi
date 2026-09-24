@@ -266,9 +266,11 @@ impl Supervisor {
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phases = backlog::parse(&self.cfg.backlog_path())?;
-        let Some(next) = backlog::first_runnable(&phases)?.cloned() else {
+        let Some(mut next) = backlog::first_runnable(&phases)?.cloned() else {
             return Ok(StepResult::Complete);
         };
+
+        self.cfg.apply_phase_override(&mut next);
 
         if next.gated && !allow_gated {
             return Ok(StepResult::GatedPending { id: next.id });
@@ -328,6 +330,7 @@ impl Supervisor {
                 // cost (often several turns) would vanish. The contract is broken
                 // by definition — not advanced, no commit, gate not green — and
                 // re-running the gate here would only repeat tengu's own sense.
+                crate::gate_review::check(&self.cfg)?;
                 let after = backlog::parse(&self.cfg.backlog_path())?;
                 let advanced = backlog::is_done(&after, &next.id);
                 let head_after = vcs::head(&self.cfg.repo).await?;
@@ -994,7 +997,12 @@ impl Supervisor {
     fn phase_tier(&self, phase_id: &str) -> crate::domain::ModelTier {
         crate::backlog::parse(&self.cfg.backlog_path())
             .ok()
-            .and_then(|ph| ph.into_iter().find(|p| p.id == phase_id).map(|p| p.tier))
+            .and_then(|ph| {
+                ph.into_iter().find(|p| p.id == phase_id).map(|mut p| {
+                    self.cfg.apply_phase_override(&mut p);
+                    p.tier
+                })
+            })
             .unwrap_or_default()
     }
 
@@ -1016,6 +1024,7 @@ impl Supervisor {
         _head_after: &Option<String>,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<GateOutcome> {
+        crate::gate_review::check(&self.cfg)?;
         if let Some(cache) = build_gate {
             if cache.gate.passed {
                 let wf_rel = self.wf_rel.clone().unwrap_or_else(|| ".koi/run".into());
@@ -1150,7 +1159,7 @@ impl Supervisor {
                 }
                 StepResult::GatedPending { id } => {
                     let msg =
-                        format!("phase {id} is [gated] — relaunch without --guarded to run it");
+                        format!("phase {id} is [gated] — explicitly authorize with --allow-gated to run it (standing directives still apply)");
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
                     return Ok(Outcome::Halt(msg));
                 }
@@ -1222,7 +1231,7 @@ impl Supervisor {
                 Some(Ok(StepResult::GatedPending { id })) => {
                     let _ = tx
                         .send(SupervisorEvent::Halted(format!(
-                            "phase {id} is [gated] — relaunch without --guarded to run it"
+                            "phase {id} is [gated] — explicitly authorize with --allow-gated to run it (standing directives still apply)"
                         )))
                         .await;
                     return;
@@ -1272,7 +1281,9 @@ async fn park_until_resume(ctrl_rx: &mut UnboundedReceiver<Control>) -> bool {
 fn missing_gate_halt(cfg: &RunConfig) -> Option<String> {
     let dir = cfg.sensors_dir();
     if crate::sensors::has_sensors(&dir) {
-        return None;
+        return crate::gate_review::check(cfg)
+            .err()
+            .map(|e| format!("gate review required: {e}"));
     }
     let reason = format!(
         "no sensors at {} — create at least one *.sh before running: each is an atomic \
@@ -1451,7 +1462,14 @@ mod tests {
         let sensors = dir.path().join("sensors");
         std::fs::create_dir_all(&sensors).unwrap();
         std::fs::write(sensors.join("ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
-        assert!(missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf())).is_none());
+        let cfg = cfg_with_working_folder(dir.path().to_path_buf());
+        std::fs::write(
+            cfg.context_path(),
+            "## Verification bar\nbash sensors/ok.sh\n",
+        )
+        .unwrap();
+        crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
+        assert!(missing_gate_halt(&cfg).is_none());
     }
 
     #[test]
@@ -1718,7 +1736,11 @@ mod tests {
         std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
         // METHOD / CONTEXT are referenced by tengu guides; content unused by the fake agent.
         std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
-        std::fs::write(wf.join("CONTEXT.md"), "# context\n").unwrap();
+        std::fs::write(
+            wf.join("CONTEXT.md"),
+            "# context\n## Verification bar\nbash .koi/sensors/ok.sh\n",
+        )
+        .unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);
         dir
@@ -1729,6 +1751,20 @@ mod tests {
         cfg.repo = repo.to_path_buf();
         cfg.working_folder = repo.join(".koi");
         cfg.build = default_build();
+        crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
+        git(repo, &["add", ".koi/gate-review.yml"]);
+        git(
+            repo,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "review gate",
+                "--",
+                ".koi/gate-review.yml",
+            ],
+        );
         cfg
     }
 
@@ -1786,6 +1822,13 @@ mod tests {
     async fn step_once_unmarks_backlog_when_gate_red_after_seal() {
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
+        std::fs::write(
+            repo.join(".koi/sensors/ok.sh"),
+            "#!/usr/bin/env bash\nif [ -e broken ]; then echo boom; exit 1; fi\n",
+        )
+        .unwrap();
+        git(&repo, &["add", ".koi/sensors/ok.sh"]);
+        git(&repo, &["commit", "-q", "-m", "conditional gate"]);
         let mut cfg = cfg_in_repo(&repo);
         cfg.recovery = false;
         // Build leaves sensors green; Seal marks [done], commits product, then
@@ -1807,11 +1850,7 @@ mod tests {
                     std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 work"]);
-                    std::fs::write(
-                        repo.join(".koi/sensors/ok.sh"),
-                        "#!/usr/bin/env bash\necho boom\nexit 1\n",
-                    )
-                    .unwrap();
+                    std::fs::write(repo.join("broken"), "failure introduced after Seal\n").unwrap();
                 }),
             ])),
         );
@@ -2371,6 +2410,11 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
         std::fs::write(wf.join("sensors/ok.sh"), gate_body).unwrap();
+        std::fs::write(
+            wf.join("CONTEXT.md"),
+            "## Verification bar\nbash .koi/sensors/ok.sh\n",
+        )
+        .unwrap();
         std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);

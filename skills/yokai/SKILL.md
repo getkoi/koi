@@ -3,7 +3,7 @@ name: yokai
 description: >-
   yokai setup helpers for koi project home — wire atomic verification sensors under
   `.koi/sensors/`, keep CONTEXT verification bar in lockstep, and keep
-  `.koi/Dockerfile.sandbox` / sandbox.yml aligned with Apple vs Docker launcher
+  `.koi/Dockerfile.sandbox` / the sandbox block in `.koi/yokai.yml` aligned with Apple vs Docker launcher
   constraints. Use when the user wants good sensors, sandbox image recipes, or asks
   to set up the yokai/koi verification bar. Not a junji method verb; does not run
   phases.
@@ -11,7 +11,7 @@ license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Yokai — project-home helpers
@@ -26,8 +26,10 @@ the yokai launcher.
 - One concern per script; `exit 0` ⇒ pass.
 - The **gate** is the aggregate: every `*.sh`, sorted by filename, fail-fast.
 - Missing/empty folder ⇒ yokai halts before any turn.
-- `koi setup` scaffolds the folder (+ README pointer) and the sandbox recipe
-  write-if-absent: it never writes a `*.sh`; **this skill authors the real sensors**.
+- Interactive `yokai` prepares and reviews the gate through its configured agent. This helper
+  can assist explicit sensor work; it is not required by Junji or by the Yokai executable.
+- After changing the bar or scripts, rerun interactive `yokai` for review. Never write or forge
+  `gate-review.yml` from this skill; Yokai records what the user reviewed.
 
 Examples and sketches live in the site docs (cheatsheet / guide), not in this skill.
 
@@ -55,7 +57,7 @@ install path.
 
 ### Match the launcher, not the base-image habit
 
-Yokai copies Linux `yokai` / `koi` into a fixed in-VM directory, then `chmod +x` via
+Yokai copies Linux `yokai` into a fixed in-VM directory, then `chmod +x` via
 `exec` as the image’s **default USER**. That user must be allowed to write that directory.
 
 | Backend | Install dir for harness ELFs | Default USER the recipe should leave |
@@ -96,6 +98,6 @@ Site walkthroughs: Apple sandbox / Docker sbx / USAGE → Sandboxes.
 
 - Atomic sensors only: never one monolithic multi-concern script.
   _Avoid_: `gate.sh`.
-- Do not invent junji verbs, edit `config.yml` unless the user asked for that
+- Do not invent junji verbs, edit Yokai configuration unless the user asked for that
   separately, or claim the phase is done: only the gate does.
 - Point at site docs for copyable sketches (language-specific sensor examples live there).

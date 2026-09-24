@@ -15,9 +15,8 @@ the context window is a disposable cache.*
 ### The folder and the windows
 
 **Project home**:
-The `.koi/` directory at the repo root: durable repo infrastructure that survives `consolidate`
-(framework ADR-0004). Holds `sensors/`, optional `sandbox.yml` / `sandbox-setup.sh`. Scaffolded by
-the driver's `koi setup` CLI; the method only reads it. One junji project per repo.
+The durable repository home shared by method and optional driver. Junji creates it as needed;
+reusable infrastructure survives the end of an effort.
 _Avoid_: working folder (that is `.koi/run/`), workspace, project dir
 
 **Working folder**:
@@ -65,12 +64,8 @@ grilling's **design tree** (decision topology).
 _Avoid_: design tree, mockup, wireframe, Skill scout (begin's step)
 
 **plan**:
-The thinking verb: turns a source doc into `PLAN.md` after a reason + grill pass (reading research notes
-and `DESIGN.md` when present), defines the verification bar, scaffolds `.koi/sensors/*.sh` once when the
-folder has no scripts (durable sensors are then repo-owned), and promotes locked decisions and the
-glossary into a managed project's `CONTEXT.md`. Where the load-bearing decisions are made. May invoke
-`design` for human-facing work before locking surface decisions. Keeps `CONTEXT.md › Skills` from
-**Skill scout** unless grilling settled a different assignment.
+The thinking verb: reasons and grills the source into a plan, runnable verification commands and
+binding project facts. It may reuse existing sensors but does not require or create driver setup.
 _Avoid_: spec, blueprint
 
 **grill**:
@@ -86,9 +81,8 @@ contract** and from **Outcome**.
 _Avoid_: recap, status, handoff, summary, chat contract
 
 **refine**:
-The verb that decomposes `PLAN.md` into the ordered phase list, and on later runs reshapes a *live* list
-(split / merge / reorder / re-size). Markdown only: it writes no code. Writes a **strategy** tag and a
-**tier** tag on every heading. When every phase is `[done]`, it does not add work: that is **iterate**.
+The verb that decomposes the plan into ordered, independently-verifiable phases or reshapes an
+unfinished phase list. Human gates and dependencies remain method concerns; runtime choices do not.
 _Avoid_: decompose (only its first mode), breakdown, iterate
 
 **next**:
@@ -193,14 +187,13 @@ Claims only. Optional context for `plan` and `grill`; created on first `research
 _Avoid_: RESEARCH.md, investigation, phase research, design note
 
 **Sensor** (`.koi/sensors/*.sh`):
-One atomic script in the project-home **sensors/** folder: a single concern; exit 0 ⇒ pass. Together the
-scripts are the runnable verification bar. `plan` scaffolds scripts once when the folder has none; later
-projects adopt them (CONTEXT verification bar mirrors the scripts). Only *run* by `next` and the driver.
-Survives `consolidate`.
+An optional executable check that can implement part of the method’s verification bar.
+Yokai requires a reviewed set of sensors for its aggregate gate; Junji can run ordinary commands.
 _Avoid_: gate.sh, test script, CI script, check
 
 **Gate** (aggregate):
-The verification-bar *verdict*: green iff every sensor in `.koi/sensors/` passes. Not a file on disk.
+The verification-bar verdict: green iff every documented check passes. Existing sensors may
+implement these checks; sensor files are not required by the method.
 _Avoid_: gated phase (`[gated]`), sensor (one script), gate.sh
 
 ### Phases and their contract
@@ -244,26 +237,20 @@ The bracket token on a BACKLOG heading: `[todo]` `[planning]` `[building]` `[sea
 _Avoid_: pending, in progress
 
 **Strategy**:
-The BACKLOG heading tag that names how yokai should Build this phase: `[plain]` or `[swarm]`, after
-optional `[gated]` and before the **tier** tag. `refine` and `iterate` always write one. Default `[plain]`.
-`[swarm]` means yokai may partition-and-merge each Build iteration when `swarm.enabled` is on.
-Interactive `next` stays serial. Missing tag is `[plain]`.
+An optional driver execution choice: serial implementation or partition-and-merge work.
+Legacy headings may carry this annotation; ordinary Junji planning does not choose it.
 _Avoid_: task, triage, mode, workflow, tier
 
 **Tier**:
-The BACKLOG heading tag that names how demanding the phase is: `[low]`, `[medium]`, `[high]`, or
-`[ultra]`, after strategy and before status. `refine` and `iterate` always write one. Default
-`[medium]`. Names the capability band, not which Agent or Model to run: yokai walks that band's
-candidate list. Interactive `next` keeps the tag and does not switch the human's Agent or Model.
+An optional driver capability band used to select model candidates. Legacy heading annotations
+remain usable, but ordinary Junji planning and execution do not require them.
 _Avoid_: model, task, role profile, strategy, harness
 
 ### Correctness and decisions
 
 **Verification bar**:
-The objective, automatable gate that proves a phase correct: commands that exit 0, never a judgment call.
-Runnable form is durable `.koi/sensors/*.sh` (source of truth); prose in `CONTEXT.md › Verification bar`
-mirrors those scripts. Wire the project's real stack gates (fmt/lint/typecheck/tests): do not invent a
-bespoke growing assertion script.
+The documented, runnable commands that must all succeed for work to count as done.
+Sensors may implement those commands, but they are not required by the method.
 _Avoid_: acceptance criteria, definition of done, tests, bespoke growing assertion script
 
 **Locked decision**:
@@ -324,9 +311,7 @@ _Avoid_: review, Q&A, interrogation, one-question-at-a-time, design (the verb)
 A thin external supervisor that loops `next` unattended: spawning a fresh window per phase and verifying
 the on-disk contract: only after a human has run `begin → plan → refine` (and, later, `iterate` if they
 want more work). Carries no work-intelligence; it never grills, iterates, or briefs. The yokai driver is one
-implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)). A phase tagged
-`[swarm]` *may* fan out only when that driver also has `swarm.enabled` in `config.yml`; **next** in an
-interactive window stays one serial phase. Swarm is not a verb.
+implementation (see [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md)). The driver owns optional execution choices; **next** in an interactive window stays one serial phase.
 _Avoid_: runner, orchestrator, bot
 
 ## Flagged ambiguities
@@ -367,16 +352,15 @@ _Avoid_: runner, orchestrator, bot
 
 ## Example dialogue
 
-**Dev:** I ran `plan` and it wrote sensors under `.koi/sensors/`. Can I start coding the first phase?
+**Dev:** I ran `plan` and it documented verification commands. Can I start coding the first phase?
 **Expert:** Not yet: `plan` sets the approach and the bar, but the phase list doesn't exist until you run
-`refine`. `refine` decomposes `PLAN.md` into ordered, independently-verifiable phases and tags each
-with a strategy (`[plain]` or `[swarm]`) and a tier (`[low]` `[medium]` `[high]` `[ultra]`); then `next`
-runs the first one.
+`refine`. It creates ordered, independently-verifiable phases with dependencies and human gates;
+then `next` runs the first one.
 **Dev:** And where does a fresh window look to know what to do?
 **Expert:** `CONTEXT.md` and `BACKLOG.md`: never `PLAN.md`. PLAN is the human rationale; CONTEXT is the
 execution contract a window obeys, and BACKLOG's Next-action pointer says which verb comes next.
 **Dev:** What if the agent says the phase is done but the gate is red?
-**Expert:** Then it isn't done. The verification bar decides: every `.koi/sensors/*.sh` must exit 0.
+**Expert:** Then it isn't done. The verification bar decides: every documented verification command must exit 0.
 Never weaken a sensor to pass; fix the root cause or halt.
 **Dev:** Every phase is `[done]` and Next action says consolidate, but I want another slice.
 **Expert:** `/junji iterate` with the request. It grills (including how to slice), writes the phase

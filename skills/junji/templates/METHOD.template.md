@@ -20,13 +20,13 @@ below); from then on every "do the next task" runs `next`. After every phase is 
    names it), read it: binding for human-facing output. Pick **first_runnable**: the first
    `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. Two in-flight tags → stop.
    **If it is `[gated]`, stop and ask a human: do not proceed** (unless this run says gated phases are
-   pre-authorized: e.g. bare `yokai`, which states so in the prompt; `yokai --guarded` restores the halt).
+   pre-authorized: e.g. an explicit `yokai --allow-gated`; standing directives still apply).
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice. The
    bar: faithful to current behavior AND idiomatic, clean, lint-passing.
 3. **Write the phase plan.** If status is `[building]` or `[sealing]`, or exactly one matching
    `.koi/run/phases/phase-NN-*.md` already exists for this phase, **reuse it**: do not rewrite
    (`iterate` writes these; the driver skips Plan when they exist). Otherwise set `[planning]`
-   (keep `[gated]`, `[plain]` / `[swarm]`, and the tier tag) and
+   (keep `[gated]`, `[plain]` / `[swarm]`, and any existing tier tag) and
    create it from the phase-plan template. NN is the heading number, zero-padded: `P0` →
    `phase-00-<slug>.md`, not `phase-01`. Fill the **Explicitly out** list — it is what
    prevents scope creep. **Approach** is a numbered recipe. If the phase ships UI and `DESIGN.md` exists,
@@ -34,17 +34,18 @@ below); from then on every "do the next task" runs `next`. After every phase is 
    the phase plan. Never write under repo-root `phases/`. The plan's `Status:` line points at
    the BACKLOG heading; do not mirror tags there.
 4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set `[building]` (keep `[gated]`,
-   `[plain]` / `[swarm]`, and the tier tag; never leave a
+   `[plain]` / `[swarm]`, and any existing tier tag; never leave a
    reused plan as `[planning]`). On the fixed branch (see `.koi/run/CONTEXT.md › Standing overrides`), scoped
    strictly to this phase. Obey `.koi/run/DESIGN.md` for human-facing surfaces when present. Follow
    `CONTEXT.md › Skills` Must rows for **next** / **coder** whose *when* matches this phase (read those
    `SKILL.md` files). Do not load Available. Do not start the next phase. Record adjacent ideas as
    follow-ups, don't act on them.
-5. **Verify.** Run the full gate: every `.koi/sensors/*.sh` in filename order (keep them in lockstep with
-   `.koi/run/CONTEXT.md › Verification bar`). Every script exits 0. Never weaken a sensor to pass: fix the
-   root cause or halt. Build non-convergence stays `[building]`.
+5. **Verify.** Run every documented command in `.koi/run/CONTEXT.md › Verification bar`, from
+   its documented working directory. Existing `.koi/sensors/*.sh` may be reused when they implement
+   that bar; scripts are optional for manual Junji. Every command must exit 0. Never weaken the bar
+   to pass: fix the root cause or halt. Preserve failing checks and leave the phase `[building]`.
 6. **Compact the backlog.** Set `[sealing]`, then mark the phase `[done]` with a 1-2 line summary
-   (keep `[gated]`, `[plain]` / `[swarm]`, and the tier tag). Move anything later phases depend on into
+   (keep `[gated]`, `[plain]` / `[swarm]`, and any existing tier tag). Move anything later phases depend on into
    "Carry-forward decisions". Trim the finished phase; keep the next
    detailed. Add an **Outcome** section to the phase plan. Update `Next action` (`/junji next` while
    `[todo]` or in-flight phases remain, else `/junji consolidate`). (When run unattended, make
@@ -102,3 +103,20 @@ Every phase is `[done]`, the full corpus passes the verification bar, and `conso
 See `.koi/run/phases/`: each plan follows `phase-plan.template.md`: Outcome · Goal & scope (in /
 **Explicitly out**) · Port from · Approach (numbered) · Risks & mitigations · Tests & parity gate ·
 Acceptance checklist. Phase status lives on the BACKLOG heading, not on the plan's `Status:` line.
+
+## Optional handoff to Yokai
+
+These repository files are sufficient for a driver; the Junji skill need not be installed on the
+execution machine. Prepare CONTEXT (including runnable verification commands and standing directives),
+METHOD, and a populated BACKLOG with dependency order and human gates. Phase plans may already exist.
+Run `yokai` to configure reusable settings and review its executable sensor gate, then choose whether
+to start. Headless execution requires this preparation in advance. No raw-goal intake is implied.
+
+Yokai keeps runtime settings in `.koi/yokai.yml` and optional effort differences in `.koi/run/yokai.yml`.
+Phase strategy/tier overrides belong to Yokai's effort settings; ordinary headings remain unchanged
+except for progress. Preserve legacy annotations when present. Approving configuration or sensors
+does not approve `[gated]` phases. Never let automation override standing directives.
+
+Consolidation removes all of `.koi/run/`, including overrides, sessions, recovery and budget accounting.
+The rest of `.koi/` survives. Existing customized METHOD/CONTEXT copies remain authoritative; adopt
+new method text only by a reviewed merge of the template changes, preserving local directives.

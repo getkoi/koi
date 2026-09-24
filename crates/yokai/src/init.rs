@@ -1,28 +1,10 @@
-//! `koi init` — an interactive **config wizard** that sets up how the driver runs
-//! one effort (ADR-0007 / ADR-0004 / ADR-0030 / ADR-0032).
-//!
-//! It writes the driver's **volatile** per-effort config under `.koi/run/` —
-//! `config.yml` — plus a `CONTEXT.md` stub that points the reader
-//! at `/junji begin`. It does **not** lay the markdown skeleton: that stays the
-//! skill's `begin` verb (sourced from the skill's `templates/`), which also surveys
-//! the repo. Durable project-home files (`.koi/sensors/`, `sandbox.yml`,
-//! `Dockerfile.sandbox`) are owned by `koi setup` (ADR-0032); `init` only ensures
-//! the shared `.gitignore` block as a safety net.
-//!
-//! Interaction: a TTY with no `--yes` gets the ratatui step-strip wizard (ADR-0030);
-//! flags pre-seed the wizard, while `--yes` or no TTY (CI) writes the resolved
-//! values without prompting (ADR-0004 — never hang unattended). Re-running loads
-//! the existing config as the wizard's defaults (reconfigure); the skeleton
-//! (`BACKLOG.md`, a filled `CONTEXT.md`) is never touched.
+//! Interactive editor for durable Yokai runtime settings. Never authors Junji documents.
 
-use anyhow::{Context, Result};
-use std::io::IsTerminal;
+use anyhow::Result;
 use std::path::{Path, PathBuf};
 use yokai::config::{
-    self, project_home_of, sandbox_config_path, PermissionChoice, RoleOverride, RolesFileConfig,
-    SandboxBackend, DEFAULT_MAX_WORKERS,
+    self, PermissionChoice, RoleOverride, RolesFileConfig, SandboxBackend, DEFAULT_MAX_WORKERS,
 };
-use yokai::sensors::SENSORS_DIR_NAME;
 use yokai::{Candidate, ModelTier};
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
@@ -274,45 +256,19 @@ pub(crate) fn build_model_choices(
     (choices, start)
 }
 
-/// The placeholder written to `.koi/run/CONTEXT.md`. Its only jobs are to exist
-/// (marking the folder initialized) and to point a reader at `/junji begin`, which
-/// replaces it with the real skeleton.
-pub const CONTEXT_STUB: &str = r#"# junji — not scaffolded yet
-
-This folder was created by `koi init`, which wrote the driver's per-effort run
-prefs under `.koi/run/` (`config.yml`). The durable project home
-(`.koi/sensors/`, `sandbox.yml`) is scaffolded separately by `koi setup`.
-The junji *working files* have **not** been written yet — this `CONTEXT.md` is a
-placeholder.
-
-## Next step
-
-Open this repo in Claude Code and run:
-
-    /junji begin
-
-`begin` replaces this stub with the real `CONTEXT.md` skeleton, lays down
-`METHOD.md`, `BACKLOG.md`, and `phases/`, and surveys the repo to pre-fill the
-observable parts of `CONTEXT.md` (orientation, file map, toolchain). After that:
-
-- `/junji plan` — turn your RFC/ADR/PRD/idea into `PLAN.md` (reason + grill), and
-  pin the verification bar.
-- `/junji refine` — break the plan into an ordered phase list.
-- `/junji next` — run one phase end to end (repeat until done).
-- `/junji iterate` — after every phase is `[done]`, grill a request and append already-specced phases.
-- `/junji consolidate` — collapse everything into one repo-native spec.
-
-Full pipeline: `begin → plan → refine → next ↺ → (iterate → next ↺)* → consolidate`.
-"#;
-
 /// Run the wizard (or the non-interactive path) and write the config.
-pub async fn run(opts: InitOptions) -> Result<()> {
+pub async fn run(opts: InitOptions) -> Result<bool> {
     let working_folder = opts.working_folder.clone();
-    let project_home = project_home_of(&working_folder);
+    let cfg_path = yokai::settings::durable_path(&working_folder);
+    let original = yokai::settings::read(&cfg_path)?;
 
     // Existing config becomes the defaults, so a re-run is a reconfigure rather than
     // a reset.
-    let proj = config::load_project(&working_folder).unwrap_or_default();
+    let proj: config::ProjectConfig = serde_yaml::from_value(
+        original
+            .clone()
+            .unwrap_or(serde_yaml::Value::Mapping(Default::default())),
+    )?;
     let build = proj.build.unwrap_or_default();
     let roles = proj.roles.unwrap_or_default();
     let role_overrides_enabled = roles_any_set(&roles);
@@ -322,22 +278,15 @@ pub async fn run(opts: InitOptions) -> Result<()> {
     let effort = opts.effort.or(proj.effort);
     let stamp = stamp_candidate(&agent, model.clone(), effort.clone());
     let (tiers_from_file, [low, medium, high, ultra]) = match &proj.tiers {
-        Some(t)
-            if t.low.as_ref().is_some_and(|v| !v.is_empty())
-                && t.medium.as_ref().is_some_and(|v| !v.is_empty())
-                && t.high.as_ref().is_some_and(|v| !v.is_empty())
-                && t.ultra.as_ref().is_some_and(|v| !v.is_empty()) =>
-        {
-            (
-                true,
-                [
-                    t.low.clone().unwrap_or_default(),
-                    t.medium.clone().unwrap_or_default(),
-                    t.high.clone().unwrap_or_default(),
-                    t.ultra.clone().unwrap_or_default(),
-                ],
-            )
-        }
+        Some(t) => (
+            true,
+            [
+                t.low.clone().unwrap_or_else(|| vec![stamp.clone()]),
+                t.medium.clone().unwrap_or_else(|| vec![stamp.clone()]),
+                t.high.clone().unwrap_or_else(|| vec![stamp.clone()]),
+                t.ultra.clone().unwrap_or_else(|| vec![stamp.clone()]),
+            ],
+        ),
         _ => (false, uniform_bands(stamp)),
     };
     let defaults = Resolved {
@@ -357,7 +306,7 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         max_iters: opts.max_iters.or(build.max_iters),
         build_judge: build.judge.unwrap_or(true),
         recovery: proj.recovery.as_ref().map(|r| r.enabled).unwrap_or(true),
-        // Inert for init — sandbox is `koi setup`'s concern (ADR-0032); the shared
+        // Inert for init — sandbox is `yokai configure`'s concern (ADR-0032); the shared
         // wizard draft carries the fields but init never writes them.
         sandbox_enabled: false,
         sandbox_backend: SandboxBackend::default(),
@@ -370,58 +319,79 @@ pub async fn run(opts: InitOptions) -> Result<()> {
         tiers_from_file,
     };
 
-    let interactive =
-        !opts.yes && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let interactive = !opts.yes;
 
     let resolved = if interactive {
         match crate::wizard::run_init(&defaults, &opts.repo).await? {
             Some(r) => r,
             None => {
-                println!("\n… init cancelled — nothing written.");
-                return Ok(());
+                println!("\n… runtime configuration cancelled — nothing written.");
+                return Ok(false);
             }
         }
     } else {
-        defaults
+        defaults.clone()
     };
 
-    write_config(&working_folder, &resolved)?;
-    write_context_stub_if_absent(&working_folder)?;
-    // Safety net for init-only repos: same idempotent block `koi setup` owns.
-    let wrote_gitignore = crate::setup::ensure_gitignore(&opts.repo)?;
-
-    report(&working_folder);
-    if wrote_gitignore {
-        println!(
-            "  wrote {} (ignore coding-agent / tool droppings)",
-            opts.repo.join(".gitignore").display()
-        );
-    }
-    if !sandbox_config_path(&project_home).is_file()
-        && !project_home.join(SENSORS_DIR_NAME).is_dir()
-    {
-        println!(
-            "  note: project home not set up — run `koi setup` for sensors + sandbox scaffolding"
-        );
-    }
-    if !is_git_repo(&opts.repo).await {
-        println!(
-            "  note: not inside a git repo — `.koi/` is committed durable memory; `git init` first"
-        );
-    }
-    Ok(())
+    write_config(&working_folder, original, &defaults, &resolved)?;
+    crate::setup::ensure_gitignore(&opts.repo)?;
+    println!("✓ saved {}", cfg_path.display());
+    Ok(true)
 }
 
 // ── writing the files ─────────────────────────────────────────────────────────
 
-fn write_config(working_folder: &Path, r: &Resolved) -> Result<()> {
-    std::fs::create_dir_all(working_folder)
-        .with_context(|| format!("creating {}", working_folder.display()))?;
-
-    let cfg_path = config::project_config_path(working_folder);
-    std::fs::write(&cfg_path, render_config_yml(r))
-        .with_context(|| format!("writing {}", cfg_path.display()))?;
+fn write_config(
+    working_folder: &Path,
+    original: Option<serde_yaml::Value>,
+    before: &Resolved,
+    after: &Resolved,
+) -> Result<()> {
+    let path = yokai::settings::durable_path(working_folder);
+    let rendered: serde_yaml::Value = serde_yaml::from_str(&render_config_yml(after))?;
+    let value = match original {
+        Some(mut original) => {
+            let before = serde_yaml::from_str(&render_config_yml(before))?;
+            apply_edits(&mut original, &before, &rendered);
+            original
+        }
+        None => rendered,
+    };
+    // Never discard misplaced effort choices during reconfiguration.
+    if value.get("phases").is_some() && path != working_folder.join("yokai.yml") {
+        anyhow::bail!("move phase overrides to .koi/run/yokai.yml before reconfiguring");
+    }
+    yokai::settings::validate(&path, &value)?;
+    yokai::settings::write(&path, &value)?;
     Ok(())
+}
+
+/// Apply only controls the user changed; preserve fields absent from the wizard.
+pub(crate) fn apply_edits(
+    target: &mut serde_yaml::Value,
+    before: &serde_yaml::Value,
+    after: &serde_yaml::Value,
+) {
+    use serde_yaml::Value;
+    if before == after {
+        return;
+    }
+    if let (Value::Mapping(before), Value::Mapping(after)) = (before, after) {
+        if !target.is_mapping() {
+            *target = Value::Mapping(Default::default());
+        }
+        if let Some(target) = target.as_mapping_mut() {
+            for key in before.keys().chain(after.keys()) {
+                let old = before.get(key).unwrap_or(&Value::Null);
+                let new = after.get(key).unwrap_or(&Value::Null);
+                if old != new {
+                    apply_edits(target.entry(key.clone()).or_insert(Value::Null), old, new);
+                }
+            }
+        }
+    } else {
+        *target = after.clone();
+    }
 }
 
 fn render_config_yml(r: &Resolved) -> String {
@@ -455,12 +425,12 @@ fn render_config_yml(r: &Resolved) -> String {
         }
     };
     format!(
-        "# .koi/run/config.yml — how the junji driver runs this project (ADR-0007 / ADR-0004).
-# Written by `koi init`; read by `yokai` / `koi doctor`.
+        "# .koi/yokai.yml — how the junji driver runs this project (ADR-0007 / ADR-0004).
+# Written by `yokai configure`; read by `yokai` / `yokai doctor`.
 # Precedence: CLI flag > this file > built-in default.
 # Per-run choices (--once, --headless, --guarded, --host) are NOT here — they are
 # launch flags, never persisted.
-# Durable project-home files (../sandbox.yml, ../sensors/) are written by `koi setup`.
+# Sandbox settings share this file; sensors stay in .koi/sensors/.
 
 {tiers}
 {session_options}
@@ -492,10 +462,10 @@ recovery: {recovery}          # repair + diagnose → fix → re-enter; false = 
 fn render_candidate_yml(c: &Candidate) -> String {
     let mut lines = vec![format!("    - agent: {}", c.agent)];
     if let Some(m) = &c.model {
-        lines.push(format!("      model: {m}"));
+        lines.push(format!("      model: {m:?}"));
     }
     if let Some(e) = &c.effort {
-        lines.push(format!("      effort: {e}"));
+        lines.push(format!("      effort: {e:?}"));
     }
     if let Some(s) = &c.speed {
         lines.push(format!("      speed: {s:?}"));
@@ -589,36 +559,6 @@ roles:\n\
     )
 }
 
-/// Write the `CONTEXT.md` stub only if no `CONTEXT.md` exists — never overwrite a
-/// stub the user filled in, or a real skeleton `begin` laid (ADR-0007: `init` never
-/// touches skill-owned markdown).
-fn write_context_stub_if_absent(working_folder: &Path) -> Result<()> {
-    let path = working_folder.join("CONTEXT.md");
-    if path.exists() {
-        return Ok(());
-    }
-    std::fs::write(&path, CONTEXT_STUB).with_context(|| format!("writing {}", path.display()))
-}
-
-fn report(working_folder: &Path) {
-    let live = working_folder.join("BACKLOG.md").is_file();
-    if live {
-        println!(
-            "✓ reconfigured {} (config only — the working files were left untouched)",
-            working_folder.display()
-        );
-    } else {
-        println!("✓ initialized {}", working_folder.display());
-    }
-    println!(
-        "  wrote {}",
-        config::project_config_path(working_folder).display(),
-    );
-    if !live {
-        println!("  next: open this repo in Claude Code and run  /junji begin");
-    }
-}
-
 pub(crate) fn perm_kebab(p: PermissionChoice) -> &'static str {
     match p {
         PermissionChoice::ApproveAll => "approve-all",
@@ -627,7 +567,6 @@ pub(crate) fn perm_kebab(p: PermissionChoice) -> &'static str {
     }
 }
 
-/// Best-effort "is the target inside a git work tree?" — a non-fatal hint only.
 pub(crate) async fn is_git_repo(repo: &Path) -> bool {
     tokio::process::Command::new("git")
         .args(["rev-parse", "--is-inside-work-tree"])
@@ -678,12 +617,45 @@ mod tests {
         r.sandbox_image = "node:22".into();
         let yml = render_config_yml(&r);
         assert!(!yml.contains("sandbox:"), "{yml}");
-        assert!(yml.contains(".koi/run/config.yml"), "{yml}");
+        assert!(yml.contains(".koi/yokai.yml"), "{yml}");
         assert!(yml.contains("tiers:"), "{yml}");
         assert!(yml.contains("  low:"), "{yml}");
         assert!(yml.contains("  medium:"), "{yml}");
         assert!(yml.contains("  high:"), "{yml}");
         assert!(yml.contains("  ultra:"), "{yml}");
+    }
+
+    #[test]
+    fn changing_a_wizard_control_preserves_unexposed_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        let original: serde_yaml::Value = serde_yaml::from_str(
+            "agent_timeout_secs: 72\nsensor_timeout_secs: 13\nbuild:\n  judge: true\n  guides: [docs/style.md]\n  judge_model: custom\ntiers:\n  retry_after_secs: 9\n  medium: [{agent: codex}]\nrecovery: {repair: true, model: custom, max_grants: 5}\nsandbox: {enabled: false, name: custom-vm, memory: 24g, cpus: 7}\n"
+        ).unwrap();
+        let before = Resolved::for_tests("claude");
+        let mut after = before.clone();
+        after.build_judge = false;
+        write_config(dir.path(), Some(original.clone()), &before, &after).unwrap();
+        let actual = yokai::settings::read(&dir.path().join("yokai.yml"))
+            .unwrap()
+            .unwrap();
+        let mut expected = original;
+        expected["build"]["judge"] = serde_yaml::Value::Bool(false);
+        assert_eq!(actual, expected);
+    }
+
+    #[tokio::test]
+    async fn partial_tiers_survive_reconfiguration() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = "tiers:\n  medium: [{agent: codex, model: custom}]\n";
+        std::fs::write(dir.path().join("yokai.yml"), source).unwrap();
+        run(opts(dir.path().into())).await.unwrap();
+        let actual = yokai::settings::read(&dir.path().join("yokai.yml"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            actual,
+            serde_yaml::from_str::<serde_yaml::Value>(source).unwrap()
+        );
     }
 
     #[tokio::test]
@@ -693,7 +665,7 @@ mod tests {
         r.token_savings = true;
         r.build_judge = false;
         r.swarm_enabled = true;
-        std::fs::write(dir.path().join("config.yml"), render_config_yml(&r)).unwrap();
+        std::fs::write(dir.path().join("yokai.yml"), render_config_yml(&r)).unwrap();
         run(opts(dir.path().to_path_buf())).await.unwrap();
         let cfg = config::load_project(dir.path()).unwrap();
         assert_eq!(cfg.token_savings, Some(true));
@@ -702,26 +674,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn writes_config_stub_by_default() {
+    async fn writes_durable_config_without_method_stub() {
         let (repo, run_dir) = run_layout("default");
 
         let mut o = opts(run_dir.clone());
         o.repo = repo.clone();
         super::run(o).await.unwrap();
 
-        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(yokai::settings::durable_path(&run_dir)).unwrap();
         assert!(cfg.contains("tiers:"));
         assert!(cfg.contains("agent: claude"));
         assert!(
             !cfg.contains("sandbox:"),
-            "sandbox is koi setup's concern: {cfg}"
+            "sandbox is yokai configure's concern: {cfg}"
         );
 
-        // init is volatile-only (ADR-0032): no durable sandbox.yml, no sensors dir.
-        assert!(
-            !repo.join(".koi/sandbox.yml").exists(),
-            "sandbox.yml is written by `koi setup`, not init"
-        );
         assert!(!repo.join(".koi/sensors").exists());
 
         assert!(cfg.contains("build:"));
@@ -736,9 +703,7 @@ mod tests {
             "swarm omitted (off) by default: {cfg}"
         );
         assert!(!run_dir.join("tengu.yml").exists());
-        // the stub is written, but no skeleton (no BACKLOG).
-        let ctx = std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap();
-        assert_eq!(ctx, CONTEXT_STUB);
+        assert!(!run_dir.join("CONTEXT.md").exists());
         assert!(!run_dir.join("BACKLOG.md").exists());
 
         let _ = std::fs::remove_dir_all(&repo);
@@ -759,7 +724,7 @@ mod tests {
             std::fs::read_to_string(run_dir.join("CONTEXT.md")).unwrap(),
             "# hand-written\n"
         );
-        assert!(run_dir.join("config.yml").is_file());
+        assert!(yokai::settings::durable_path(&run_dir).is_file());
 
         let _ = std::fs::remove_dir_all(&repo);
     }
@@ -770,14 +735,14 @@ mod tests {
         std::fs::create_dir_all(&run_dir).unwrap();
         // A live project (BACKLOG present) with a cursor config.
         std::fs::write(run_dir.join("BACKLOG.md"), "# live\n").unwrap();
-        std::fs::write(run_dir.join("config.yml"), "agent: cursor\n").unwrap();
+        std::fs::write(yokai::settings::durable_path(&run_dir), "agent: cursor\n").unwrap();
 
         // Re-run with no overrides: existing agent survives.
         let mut o = opts(run_dir.clone());
         o.repo = repo.clone();
         super::run(o).await.unwrap();
 
-        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(yokai::settings::durable_path(&run_dir)).unwrap();
         assert!(cfg.contains("agent: cursor"));
 
         let _ = std::fs::remove_dir_all(&repo);
@@ -793,7 +758,7 @@ mod tests {
 
         super::run(options).await.unwrap();
 
-        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(yokai::settings::durable_path(&run_dir)).unwrap();
         assert!(cfg.contains("agent: opencode"));
 
         let _ = std::fs::remove_dir_all(&repo);
@@ -809,7 +774,7 @@ mod tests {
 
         super::run(options).await.unwrap();
 
-        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(yokai::settings::durable_path(&run_dir)).unwrap();
         assert!(cfg.contains("agent: codex"));
 
         let _ = std::fs::remove_dir_all(&repo);
@@ -820,8 +785,8 @@ mod tests {
         let (repo, run_dir) = run_layout("sandbox-untouched");
         std::fs::create_dir_all(repo.join(".koi")).unwrap();
         std::fs::write(
-            repo.join(".koi/sandbox.yml"),
-            "enabled: true\nbackend: apple\nimage: hand-picked\n",
+            repo.join(".koi/yokai.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  image: hand-picked\n",
         )
         .unwrap();
 
@@ -831,8 +796,11 @@ mod tests {
 
         // Durable declaration untouched byte-for-byte (ADR-0032: setup owns it).
         assert_eq!(
-            std::fs::read_to_string(repo.join(".koi/sandbox.yml")).unwrap(),
-            "enabled: true\nbackend: apple\nimage: hand-picked\n"
+            config::load_sandbox(&repo.join(".koi"))
+                .unwrap()
+                .image
+                .as_deref(),
+            Some("hand-picked")
         );
         assert!(!repo.join(".koi/Dockerfile.sandbox").exists());
 
@@ -861,7 +829,7 @@ mod tests {
         std::fs::create_dir_all(&run_dir).unwrap();
         std::fs::write(run_dir.join("BACKLOG.md"), "# live\n").unwrap();
         std::fs::write(
-            run_dir.join("config.yml"),
+            yokai::settings::durable_path(&run_dir),
             "agent: claude\nswarm:\n  enabled: true\n  max_workers: 3\n",
         )
         .unwrap();
@@ -870,7 +838,7 @@ mod tests {
         o.repo = repo.clone();
         super::run(o).await.unwrap();
 
-        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(yokai::settings::durable_path(&run_dir)).unwrap();
         assert!(cfg.contains("enabled: true"), "{cfg}");
         assert!(cfg.contains("max_workers: 3"), "{cfg}");
 
@@ -1087,7 +1055,7 @@ mod tests {
         o.model = Some("composer".into());
         o.effort = Some("high".into());
         super::run(o).await.unwrap();
-        let cfg = std::fs::read_to_string(run_dir.join("config.yml")).unwrap();
+        let cfg = std::fs::read_to_string(yokai::settings::durable_path(&run_dir)).unwrap();
         let n = cfg.matches("agent: cursor").count();
         assert_eq!(n, 4, "one candidate per band: {cfg}");
         assert_eq!(cfg.matches("model: composer").count(), 4, "{cfg}");

@@ -1,5 +1,7 @@
 # 0047 — Per-phase `[plain]` / `[swarm]` strategy
 
+Amended by [ADR-0053](0053-owned-onboarding-and-reviewed-gate.md): Fresh Junji headings need no strategy annotation. Yokai effort overrides select per-phase strategy; legacy annotations remain supported and are preserved during progress updates.
+
 Status: accepted — amends [0040](0040-worklog-act-status.md) and
 [0045](0045-swarm-inside-build.md). Amended by [0048](0048-swarm-every-iteration.md).
 Method pairing: junji refine/iterate **strategy** tag. Glossary: **Strategy**.

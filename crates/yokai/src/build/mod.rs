@@ -36,6 +36,8 @@ pub use verdict::{Budget, Verdict};
 /// the loop stays testable (a fake connector drives the unit tests).
 #[derive(Debug, Clone)]
 pub struct LoopRequest {
+    /// Prepared project whose gate must remain identical to its reviewed receipt.
+    pub reviewed_gate: Option<PathBuf>,
     /// Repo the agent works in — the cwd for coder/judge turns and sensors.
     pub repo: PathBuf,
     /// Directory the feedback thread (`FEEDBACK.md`) is written to. The coder reads
@@ -300,6 +302,9 @@ pub async fn run(
         }
 
         // Sense — sensor commands against the tree.
+        if let Some(folder) = &req.reviewed_gate {
+            crate::gate_review::check_folder(folder)?;
+        }
         let mut outcomes = Vec::with_capacity(req.sensors.len());
         for c in &req.sensors {
             let outcome = c.sense(&req.repo, req.sensor_timeout).await?;
@@ -777,6 +782,7 @@ mod tests {
         judge: Option<Judge>,
     ) -> LoopRequest {
         LoopRequest {
+            reviewed_gate: None,
             feedback_dir: repo.clone(),
             repo,
             agent: "fake".into(),

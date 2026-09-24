@@ -10,13 +10,13 @@ disposable context windows. It ships as method + runtimes:
 
 - **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the only *method* skill.
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
-  (`sensors/`, `sandbox.yml`) lives at `.koi/` — never in the skill itself.
+  (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
 - **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — wire project-home sensors (and related
   setup); not a second method beside junji.
-- **koi** (setup CLI): `koi setup` / `koi init` / `koi doctor` — product onboarding.
-  `setup` scaffolds the durable project home (`.koi/sensors/`, `.koi/sandbox.yml`,
-  `Dockerfile.sandbox`; ADR-0032); `init` writes the volatile run prefs under `.koi/run/`.
-- **yokai** (driver): a thin fail-fast supervisor that runs a junji project's phases through a coding
+- **koi** is the product umbrella and `.koi/` convention; there is no Koi executable.
+- **Junji alone** creates its folders and copies templates without a CLI. It requires runnable
+  verification commands, human gates and commits; sensor scripts and runtime tags are optional.
+- **yokai** (driver): the setup/diagnostics owner and a fail-fast supervisor that runs a junji project's phases through a coding
   agent (Plan → Build → Seal, optional recovery) and verifies each on disk, never trusting the agent's
   self-report.
 - **tori**: the shared ACP connector port used by yokai.
@@ -24,17 +24,16 @@ disposable context windows. It ships as method + runtimes:
 ## Where things live
 
 - [`crates/`](crates/) — the Rust workspace:
-  - `crates/koi/` — the `koi` binary (`init` + `doctor`).
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
 - [`skills/junji/`](skills/junji/) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
   disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
-  (autonomous-driver), human guide (MDX under `site/src/content/docs/junji/guide.mdx`). Method ADRs under
+  (autonomous-driver), human guide (MDX in the separate `getkoi/site` repository). Method ADRs under
   `skills/junji/docs/adr/`.
 - [`docs/`](docs/) — **system-wide** decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
-- [`site/`](site/) — the marketing landing page (Next.js App Router + Bun; product brand **koi**). See **Design context** below.
+- [`getkoi/site`](https://github.com/getkoi/site) — the separate marketing site (Next.js App Router + Bun; product brand **koi**). See **Design context** below.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
   [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md).
@@ -52,16 +51,16 @@ cargo clippy --all-targets -- -D warnings
 
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
 
-The landing page in [`site/`](site/) is a separate Next.js 16 App Router project
-run with Bun: `cd site && bun install`, then `bun run dev` / `bun run build` /
+The landing page in the separate [`getkoi/site`](https://github.com/getkoi/site) repository is a Next.js 16 App Router project
+run with Bun: `bun install` from its checkout, then `bun run dev` / `bun run build` /
 `bun run start`. Docs prose lives in
-[`site/src/content/docs/`](site/src/content/docs/) (MDX; six-section reading room:
+[`src/content/docs/`](https://github.com/getkoi/site/tree/main/src/content/docs) (MDX; six-section reading room:
 start · junji · yokai · sensors · sandbox · reference). LLM feeds:
 `/llms.txt` and `/llms-full.txt`.
 
 ## Design context
 
-Before touching any UI in [`site/`](site/), read the two root design docs — every visual decision
+Before touching UI in the separate [`getkoi/site`](https://github.com/getkoi/site) repository, read the two root design docs — every visual decision
 traces back to them:
 
 - [`PRODUCT.md`](PRODUCT.md) — strategic: register, target users, brand personality
@@ -90,3 +89,17 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 - **The working folder.** `.koi/run/` holds volatile junji/driver scaffolding; `.koi/` project home
   (`sensors/`, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.
   Method-owned skill files; yokai reads and verifies them (ADR-0013, ADR-0004).
+
+## Junji / Yokai ownership guidelines
+
+- Follow framework ADR-0007 and driver ADR-0053. Never reintroduce a shared setup binary or require
+  Yokai settings from Junji verbs. The repository-file handoff must work without installed skill files.
+- Durable settings are `.koi/yokai.yml`; `.koi/run/yokai.yml` stores only effort differences. Merge
+  nested mappings field by field, replace lists, and preserve unedited YAML fields in wizard saves.
+- Headless startup and sandbox re-entry never onboard or write defaults. Distinguish missing,
+  malformed and unreadable files. Migration must retain recoverable originals and expose conflicts.
+- Yokai proposes and reviews its executable gate before phase execution. A failing check is not a
+  missing gate: keep it intact. Changed bars/scripts require review; never silently refresh receipts.
+- Backlog progress edits preserve user content and optional legacy tags. New execution overrides
+  belong in effort configuration. Setup and plan import do not authorize human-gated actions.
+- Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.

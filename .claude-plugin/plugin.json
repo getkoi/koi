@@ -3,5 +3,6 @@
   "skills": [
     "./skills/junji",
     "./skills/yokai"
-  ]
+  ],
+  "description": "Free standalone Junji method, plus optional helpers for Yokai-owned verification and sandbox setup."
 }

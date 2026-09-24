@@ -130,88 +130,36 @@ pub fn is_done(phases: &[Phase], id: &str) -> bool {
         .any(|p| p.id == id && p.status == PhaseStatus::Done)
 }
 
-/// Rewrite one heading's status tag. Keeps `[gated]`, the strategy tag, and the title. Leaving
-/// `[done]` drops a trailing `(YYYY-MM-DD)` date. Returns whether a heading
+/// Rewrite one heading's status tag. Keeps `[gated]`, the strategy tag, and the title. Preserves
+/// user text, including any trailing date. Returns whether a heading
 /// was rewritten.
 pub fn set_status(path: &Path, id: &str, status: PhaseStatus) -> Result<bool> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading backlog {}", path.display()))?;
     let mut changed = false;
     let mut out = String::with_capacity(text.len());
-    for (i, line) in text.lines().enumerate() {
-        if i > 0 {
-            out.push('\n');
-        }
+    for line in text.split_inclusive('\n') {
         match parse_heading(line) {
             Some(phase) if phase.id == id => {
-                let title = if status == PhaseStatus::Done {
-                    phase.title
+                // Replace only the status token before the phase ID. Preserve all
+                // annotations, punctuation, dates, indentation and line endings.
+                let prefix_end = line.find(&phase.id).unwrap_or(line.len());
+                if let Some(start) = line[..prefix_end].find(phase.status.tag()) {
+                    out.push_str(&line[..start]);
+                    out.push_str(status.tag());
+                    out.push_str(&line[start + phase.status.tag().len()..]);
+                    changed = true;
                 } else {
-                    strip_done_date(&phase.title).to_string()
-                };
-                let heading = format_heading(
-                    phase.gated,
-                    phase.strategy,
-                    phase.tier,
-                    status,
-                    &phase.id,
-                    &title,
-                );
-                let indent_len = line.len() - line.trim_start().len();
-                out.push_str(&line[..indent_len]);
-                out.push_str(&heading);
-                changed = true;
+                    out.push_str(line);
+                }
             }
             _ => out.push_str(line),
         }
-    }
-    if text.ends_with('\n') {
-        out.push('\n');
     }
     if changed {
         std::fs::write(path, out).with_context(|| format!("writing backlog {}", path.display()))?;
     }
     Ok(changed)
-}
-
-fn format_heading(
-    gated: bool,
-    strategy: BuildStrategy,
-    tier: crate::domain::ModelTier,
-    status: PhaseStatus,
-    id: &str,
-    title: &str,
-) -> String {
-    if gated {
-        format!(
-            "### [gated] {} {} {} {id} - {title}",
-            strategy.tag(),
-            tier.tag(),
-            status.tag()
-        )
-    } else {
-        format!(
-            "### {} {} {} {id} - {title}",
-            strategy.tag(),
-            tier.tag(),
-            status.tag()
-        )
-    }
-}
-
-fn strip_done_date(title: &str) -> &str {
-    if let Some(open) = title.rfind(" (") {
-        let rest = &title[open + 2..];
-        if let Some(inner) = rest.strip_suffix(')') {
-            if !inner.is_empty()
-                && inner.chars().all(|c| c.is_ascii_digit() || c == '-')
-                && inner.contains('-')
-            {
-                return title[..open].trim_end();
-            }
-        }
-    }
-    title
 }
 
 /// Turn a done phase heading back to `[todo]` (ADR-0036). Leaves the file dirty —
@@ -312,7 +260,7 @@ GATED: human only.
     }
 
     #[test]
-    fn unmark_done_restores_todo_and_drops_date() {
+    fn unmark_done_restores_todo_and_preserves_date() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
         std::fs::write(
@@ -323,11 +271,11 @@ GATED: human only.
         assert!(unmark_done(&path, "P5").unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            text.contains("### [plain] [medium] [todo] P5 - Generate-path clone churn\n"),
+            text.contains("### [todo] P5 - Generate-path clone churn (2026-07-23)\n"),
             "{text}"
         );
         assert!(!text.contains("[done]"));
-        assert!(!text.contains("2026-07-23"));
+        assert!(text.contains("2026-07-23"));
         let phases = parse_str(&text);
         assert!(!is_done(&phases, "P5"));
         assert_eq!(first_runnable(&phases).unwrap().unwrap().id, "P5");
@@ -341,7 +289,7 @@ GATED: human only.
         assert!(unmark_done(&path, "P9").unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            text.starts_with("### [gated] [plain] [medium] [todo] P9 - Delete old"),
+            text.starts_with("### [gated] [todo] P9 - Delete old"),
             "{text}"
         );
     }
@@ -361,7 +309,20 @@ GATED: human only.
         std::fs::write(&path, "### [todo] P0 - Port CLI\n").unwrap();
         assert!(set_status(&path, "P0", PhaseStatus::Planning).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text, "### [plain] [medium] [planning] P0 - Port CLI\n");
+        assert_eq!(text, "### [planning] P0 - Port CLI\n");
+    }
+
+    #[test]
+    fn status_changes_preserve_whitespace_annotations_and_user_prose() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("BACKLOG.md");
+        let source = "# Work\r\n\r\n  ###  [gated] [swarm] [high]   [todo]  P0 — Keep [todo] in title\r\ndepends_on: P9.\r\nCustom text without final newline";
+        std::fs::write(&path, source).unwrap();
+        assert!(set_status(&path, "P0", PhaseStatus::Building).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            source.replacen("[todo]", "[building]", 1)
+        );
     }
 
     #[test]
@@ -371,10 +332,7 @@ GATED: human only.
         std::fs::write(&path, "### [gated] [todo] P9 - Delete old\n").unwrap();
         assert!(set_status(&path, "P9", PhaseStatus::Sealing).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(
-            text,
-            "### [gated] [plain] [medium] [sealing] P9 - Delete old\n"
-        );
+        assert_eq!(text, "### [gated] [sealing] P9 - Delete old\n");
     }
 
     #[test]
@@ -402,13 +360,13 @@ GATED: human only.
     }
 
     #[test]
-    fn set_status_preserves_swarm_and_materializes_plain() {
+    fn set_status_preserves_swarm_without_materializing_tier() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
         std::fs::write(&path, "### [swarm] [todo] P3 - Migrate\n").unwrap();
         assert!(set_status(&path, "P3", PhaseStatus::Building).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text, "### [swarm] [medium] [building] P3 - Migrate\n");
+        assert_eq!(text, "### [swarm] [building] P3 - Migrate\n");
     }
 
     #[test]

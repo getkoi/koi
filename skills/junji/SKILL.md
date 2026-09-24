@@ -9,12 +9,13 @@ license: MIT
 user-invocable: true
 metadata:
   author: matheusps
-  version: "0.11.0"
+  version: "0.12.0"
 ---
 
 # Junji execution
 
-Run a long, decomposable project across many context windows without losing the plot. The method rests
+Run a long, decomposable project across many context windows. Junji is a free, standalone method
+skill: install it and start with `/junji begin`; neither CLI nor Yokai settings are required. The method rests
 on one idea:
 
 > **The filesystem is the durable memory. The context window is a disposable cache.**
@@ -27,11 +28,12 @@ can spawn a fresh process per phase: see `references/autonomous-driver.md`.
 
 ```
 .koi/                    # project home — survives consolidate
-  sensors/                 # durable; atomic *.sh scripts = verification bar
-  sandbox.yml              # durable: enabled, backend, image (required if enabled), name?, memory?, cpus?
+  sensors/?                # optional for Junji; reviewed executable gate for Yokai
+  yokai.yml?               # durable Yokai settings, including sandbox (not read by Junji)
+  gate-review.yml?          # Yokai receipt for the reviewed bar and scripts
   sandbox-setup.sh?        # optional repo hook (runs once per sandbox)
   run/                     # working folder — consolidate deletes ONLY this
-    config.yml             # tiers (candidates per band), permission, recovery, build — NO sandbox block
+    yokai.yml?             # optional Yokai effort differences, including phase execution overrides
     CONTEXT.md             STABLE — reference: orientation, locked facts, Skills, bar, file map, overrides
     PLAN.md                STRATEGY — explanation: why, argument, decisions+rationale
     DESIGN.md?             OPTIONAL — reference: binding visual / experiential contract
@@ -44,17 +46,16 @@ can spawn a fresh process per phase: see `references/autonomous-driver.md`.
 ```
 
 `.koi/` is **git-committed** project home: one junji project per repo. Skill markdown and driver run
-prefs live under `.koi/run/`; sensors and sandbox config survive at `.koi/` root. `consolidate` writes the
+prefs live under `.koi/run/`; optional sensors and durable Yokai settings survive at `.koi/` root. `consolidate` writes the
 deliverable to the repo's native spec home and removes **only** `.koi/run/`.
 
 **Paths are always repo-root-relative.** Never create `phases/`, `PLAN.md`, `CONTEXT.md`, `BACKLOG.md`, or
 `METHOD.md` at the repo root or at `.koi/` root. Correct: `.koi/run/phases/phase-00-….md`.
 
-The optional `yokai` CLI keeps **driver-owned** files under `.koi/run/`: `config.yml`,
-`ledger.jsonl`, Build feedback in `FEEDBACK.md`, and recovery records in `RECOVERY.md` and `saves/`. The skill never reads or writes
-those. `.koi/sensors/*.sh` are **skill-authored**: `plan` scaffolds them once when the folder has
-no `*.sh`; if scripts exist, `plan` mirrors them into `.koi/run/CONTEXT.md › Verification bar`
-(no silent overwrite).
+Junji owns working documents and runnable verification commands in CONTEXT. It may reuse existing
+sensors but ordinary planning never requires creating them. Optional Yokai owns its settings, reviewed
+sensor gate, session logs, Build feedback and recovery artifacts. The skill does not read its settings.
+The handoff is through these repository files; Yokai does not require the Junji skill to be installed.
 
 **PLAN vs CONTEXT.** PLAN is explanation (why). CONTEXT is reference (binding facts). Rationale in PLAN,
 fact-only lock in CONTEXT. **CONTEXT wins for execution, PLAN wins for rationale.** A `next` window
@@ -63,9 +64,8 @@ contract (CONTEXT › Design contract points at it). Writing rules: `references/
 
 Scaffolds live in this skill's `templates/` folder. Status vocabulary in `.koi/run/BACKLOG.md`:
 `[todo] · [planning] · [building] · [sealing] · [done]`. A phase that must not auto-run is prefixed `[gated]`.
-Every heading names a strategy `[plain]` or `[swarm]` and a tier `[low]` `[medium]` `[high]` `[ultra]`
-(`refine` and `iterate` write both; missing tier is `[medium]`). yokai may fan out only when `[swarm]`
-and `swarm.enabled` are both on. Interactive `next` keeps the tags and does not switch Agent/Model.
+Ordinary headings need only status, phase ID and title. Preserve legacy strategy/tier annotations
+when present. Yokai's execution choices belong in its effort configuration, not ordinary headings.
 
 Two senses of "compact":
 - **Context compaction** (`/compact`): keep ONE long human session alive. A fresh window per phase makes it unnecessary.
@@ -128,8 +128,7 @@ Parse the first argument as the verb (table above).
 
 Then **read that verb's reference and follow it.**
 
-The working folder is always `.koi/run/` at the repo root. `begin` may run after `koi init` or cold; it
-is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
+The working folder is always `.koi/run/` at the repo root. `begin` starts without either CLI, is idempotent, and never touches Yokai settings or existing sensors.
 
 ## Rules
 
@@ -144,8 +143,8 @@ is idempotent and never touches `config.yml` or existing `.koi/sensors/*.sh`.
   changes); churn lives in `BACKLOG.md` (compacted) and `phases/`. Never create those files at the repo root
   or `.koi/` root.
 - The verification gate is sacred: never weakened to pass.
-- Encode candor as data (`[gated]` flags; `[plain]` / `[swarm]` strategy; `[low]` / `[medium]` /
-  `[high]` / `[ultra]` tier; honest gate reporting). An unattended loop amplifies whatever you encode.
+- Encode human gates and honest verification results. Importing a plan or configuring a driver
+  does not approve gated actions.
 - Honor standing overrides in `.koi/run/CONTEXT.md` verbatim (branch, push policy, scope boundaries).
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
 - Honor `CONTEXT.md › Skills` Must rows for the current role (*when* matching). Do not load Available

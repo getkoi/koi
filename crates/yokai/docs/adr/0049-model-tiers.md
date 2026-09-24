@@ -1,5 +1,7 @@
 # 0049 — Model tiers
 
+Amended by [ADR-0053](0053-owned-onboarding-and-reviewed-gate.md): Tier bands may inherit configured defaults; explicit empty bands fail. Per-phase effort overrides precede optional legacy heading tags. Junji no longer requires tier annotations.
+
 Amended by [0050](0050-token-savings.md): token savings pins the selected candidate
 per reusable conversation and maps Plan/Fix to coder, Diagnose to judge, and Repair to seal.
 

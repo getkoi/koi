@@ -1,8 +1,8 @@
 //! yokai — thin supervisor that runs a junji project's phases through a coding
 //! agent (over ACP), verifying each on disk.
 //!
-//! The `yokai` binary is a fail-fast runner (no setup). Project setup lives in the
-//! separate `koi` CLI (`koi setup`, `koi init`, `koi doctor`).
+//! Yokai owns interactive onboarding, durable configuration and diagnostics.
+//! Junji prepares the repository files independently of this executable.
 
 pub mod acts;
 pub mod backlog;
@@ -10,7 +10,9 @@ pub mod build;
 pub mod config;
 pub mod deliverable;
 pub mod domain;
+pub mod gate_review;
 pub mod sensors;
+pub mod settings;
 /// Back-compat alias: the gate module is the sensors runner (ADR-0029).
 pub use sensors as gate;
 pub mod highlight;

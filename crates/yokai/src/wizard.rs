@@ -1,4 +1,4 @@
-//! OpenCode-style ratatui step strip for interactive `koi init` and `koi setup`
+//! OpenCode-style ratatui step strip for interactive `yokai configure` and `yokai sandbox`
 //! (ADR-0030 / ADR-0032) — one strip, two flows.
 //!
 //! Full-terminal panel: banner, horizontal step tabs, select / custom-text body,
@@ -301,12 +301,12 @@ struct ModelMsg {
     session_options: Result<tori::SessionOptionsMenu, String>,
 }
 
-/// Run the interactive stepper for `koi init`. `None` = user cancelled (Esc).
+/// Run the interactive stepper for `yokai configure`. `None` = user cancelled (Esc).
 pub async fn run_init(defaults: &Resolved, repo: &Path) -> Result<Option<Resolved>> {
     run_flow(WizardFlow::Init, defaults, repo).await
 }
 
-/// Run the interactive stepper for `koi setup`. `None` = user cancelled (Esc).
+/// Run the interactive stepper for `yokai sandbox`. `None` = user cancelled (Esc).
 pub async fn run_setup(defaults: &Resolved, repo: &Path) -> Result<Option<Resolved>> {
     run_flow(WizardFlow::Setup, defaults, repo).await
 }
@@ -1734,24 +1734,24 @@ impl Wizard {
     fn draw_banner(&self, f: &mut Frame<'_>, area: Rect) {
         let (title, here, here_detail) = match self.flow {
             WizardFlow::Init => (
-                " koi init ",
-                "init",
-                " — set how the driver runs this effort",
+                " yokai configure ",
+                "runtime",
+                " — reusable preferences for this project",
             ),
             WizardFlow::Setup => (
-                " koi setup ",
-                "setup",
-                " — scaffold the durable project home (once per repo)",
+                " yokai configure · sandbox ",
+                "sandbox",
+                " — choose the execution environment",
             ),
         };
         let lines = vec![
             Line::from(vec![
                 Span::styled(
-                    " koi",
+                    " yokai",
                     Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    " — durable memory for long engineering projects",
+                    " — setup and execution for prepared Junji projects",
                     Style::default().fg(BONE),
                 ),
             ]),
@@ -1761,8 +1761,8 @@ impl Wizard {
             )),
             Line::from(""),
             Line::from(vec![
-                Span::styled(" pipeline  ", Style::default().fg(MUTED)),
-                Span::raw("setup → init → begin → plan → refine → next ↺ → (iterate → next ↺)* → consolidate"),
+                Span::styled(" setup  ", Style::default().fg(MUTED)),
+                Span::raw("runtime → sandbox → review checks → readiness → offer to start"),
             ]),
             Line::from(vec![
                 Span::styled(" you are here  ", Style::default().fg(MUTED)),

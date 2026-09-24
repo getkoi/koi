@@ -2,15 +2,14 @@
 
 Create the working folder and record observable facts from the repository. Leave strategy, verification requirements, and locked decisions for `plan`. Do not read the source document during `begin`.
 
-You can run `begin` when `.koi/run/` is missing, contains a `koi init` stub, or already holds project state. Preserve existing backlogs and decisions as described below.
+You can run `begin` when `.koi/run/` is missing, contains a legacy setup stub, or already holds project state. Preserve existing backlogs and decisions as described below.
 
 Chat like `references/chat.md`. Write CONTEXT as **reference** per `references/docs.md`. Do not author
 METHOD.md or BACKLOG.md: copy them.
 
-1. **Ensure `.koi/run/`.** Create `.koi/` and `.koi/run/` if absent. A `koi init` stub (a
-   `.koi/run/config.yml` plus a `.koi/run/CONTEXT.md` whose body just points back at the skill) is
-   expected: `begin` replaces the stub with the real skeleton and leaves `.koi/run/config.yml` alone
-   (driver-owned). Never touch existing `.koi/sensors/*.sh`.
+1. **Ensure `.koi/run/`.** Create `.koi/` and `.koi/run/` if absent. No executable installation,
+   runtime settings, or sensor scripts are required. Leave all driver-owned files and existing
+   sensors alone, including legacy configuration awaiting migration. Never regenerate an active effort.
 2. **Copy, do not read, do not rewrite.** From this skill's `templates/` (sibling of `verbs/`), copy
    into `.koi/run/` (never the repo root or `.koi/` root). Use a filesystem copy (`cp`). Do **not**
    Read `METHOD.template.md` or `BACKLOG.template.md` into this context. Do not substitute a project
@@ -19,8 +18,8 @@ METHOD.md or BACKLOG.md: copy them.
    - If `.koi/run/BACKLOG.md` is absent: `BACKLOG.template.md` → `.koi/run/BACKLOG.md`. **Never
      overwrite** a BACKLOG that already exists (it may hold a live phase list). The template is
      begin-ready: `Next action: /junji plan`, empty Tasks.
-   - If `.koi/run/CONTEXT.md` is missing, or is the `koi init` stub (title `# junji — not scaffolded
-     yet`, or the body says working files have not been written and points at `/junji begin`):
+   - If `.koi/run/CONTEXT.md` is missing, or is an untouched legacy `koi init` stub (title `# junji — not scaffolded
+     yet` and no user customizations, or an otherwise untouched legacy stub):
      `CONTEXT.template.md` → `.koi/run/CONTEXT.md`. If CONTEXT is already a real skeleton, do **not**
      recopy it.
    - Create `.koi/run/phases/` if absent.

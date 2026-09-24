@@ -1,5 +1,7 @@
 # 0027 — Repo-owned sandbox image
 
+Amended by [ADR-0053](0053-owned-onboarding-and-reviewed-gate.md): Sandbox preferences now live in the `sandbox` mapping of `.koi/yokai.yml`, with optional effort overrides. The launcher copies only Yokai.
+
 Status: accepted
 
 > Driver ADR. Thin launcher + in-VM harness copy. Durable sandbox lives in `.koi/sandbox.yml`

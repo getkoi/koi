@@ -43,7 +43,8 @@ impl PhaseStatus {
 }
 
 /// How yokai should Build this phase (`[plain]` or `[swarm]` on the BACKLOG heading).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum BuildStrategy {
     #[default]
     Plain,

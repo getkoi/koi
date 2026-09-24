@@ -66,9 +66,8 @@ In-repo `SKILL.md` files this run must follow. Filled by `begin` **Skill scout**
 
 ## Verification bar (load-bearing — this is how "done" is decided)
 
-"Done" is commands that exit 0, never a judgment call. Run all of these in step 5 of every phase. `plan`
-also materializes this bar as atomic `.koi/sensors/*.sh` scripts (the runnable form the driver and `next`
-execute): keep prose and scripts in lockstep. One concern per script.
+"Done" is commands that exit 0, never a judgment call. Run all of these in step 5 of every phase. Record runnable commands and working directories here. Sensor scripts are optional for Junji; existing
+sensors may be reused. Yokai separately prepares a reviewed executable gate from these commands.
 
 - **Language gates:** `<formatter --check>`, `<linter -D warnings>`, `<unit tests>`.
 - **Repo gates:** `<lint>`, `<test>`, `<typecheck>` — all exit 0.

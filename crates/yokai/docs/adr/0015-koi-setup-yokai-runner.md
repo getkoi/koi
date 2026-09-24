@@ -1,7 +1,8 @@
 # 0015 — Split setup into `koi`; yokai is a fail-fast runner
 
-Status: accepted (CLI surface amended by [0032](0032-koi-setup-owns-project-home.md):
-`koi setup` owns the durable project home; `init` is volatile-only)
+Status: superseded by [ADR-0053](0053-owned-onboarding-and-reviewed-gate.md).
+
+Historical decision below; current ownership and commands are in ADR-0053.
 
 ## Decision
 

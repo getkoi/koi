@@ -28,3 +28,5 @@ Rules:
 - Do NOT edit the product tree. Do NOT git commit. Do NOT edit FEEDBACK.md.
 - Do NOT split further. Do NOT spawn workers. Nested swarm is forbidden.
 - Stay inside this item's slice. Honor Explicitly-out in the spec.
+
+Preserve ordinary BACKLOG headings: update progress without adding strategy or tier tags; keep legacy annotations and user content. Do not change the verification bar, sensor scripts or gate-review.yml during unattended work. A required bar change must halt for human review, not be silently accepted. Human gates and Standing overrides remain binding.

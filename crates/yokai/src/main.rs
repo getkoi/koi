@@ -1,12 +1,12 @@
-//! yokai — fail-fast runner for a junji project's phases.
-//!
-//! No setup: `koi setup` / `koi init` / `koi doctor` own onboarding. Bare `yokai` drives
-//! phases with `[gated]` phases pre-authorized; `yokai --guarded` halts at each
-//! gated phase. Defaults to a ratatui TUI; `--headless` (or no TTY) streams plain
-//! text. Settings layer: flag > `.koi/run/config.yml` + `.koi/sandbox.yml` > built-in default.
+//! Yokai prepares and drives Junji projects; headless startup is read-only.
+
+mod init;
+mod onboarding;
+mod setup;
+mod wizard;
 
 use anyhow::{bail, Result};
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use tokio::sync::mpsc::channel;
@@ -25,71 +25,109 @@ use yokai::tui;
     about = "Drive a junji project's phases (fail-fast runner)"
 )]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
     /// Working folder (default: .koi/run).
-    #[arg(long, default_value = DEFAULT_WORKING_FOLDER)]
+    #[arg(global = true, long, default_value = DEFAULT_WORKING_FOLDER)]
     working_folder: PathBuf,
 
     /// Git repo the agent works in (defaults to current dir).
-    #[arg(long, default_value = ".")]
+    #[arg(global = true, long, default_value = ".")]
     repo: PathBuf,
 
-    /// Agent to drive (claude | cursor | opencode | codex). Omit to use config.yml (else claude).
-    #[arg(long)]
+    /// Agent to drive (claude | cursor | opencode | codex). Omit to use yokai.yml (else claude).
+    #[arg(global = true, long)]
     agent: Option<String>,
 
-    /// Model the agent should run (opaque id, e.g. `opus`). Overrides config.yml.
-    #[arg(long)]
+    /// Model the agent should run (opaque id, e.g. `opus`). Overrides yokai.yml.
+    #[arg(global = true, long)]
     model: Option<String>,
 
-    /// Effort/reasoning level (opaque, e.g. `high`). Overrides config.yml.
-    #[arg(long)]
+    /// Effort/reasoning level (opaque, e.g. `high`). Overrides yokai.yml.
+    #[arg(global = true, long)]
     effort: Option<String>,
 
-    /// Halt at each [gated] phase instead of proceeding (default: proceed).
-    #[arg(long)]
+    /// Halt at each [gated] phase (the default; retained for existing invocations).
+    #[arg(global = true, long)]
     guarded: bool,
 
+    /// Explicitly authorize gated phases for this invocation; standing directives still apply.
+    #[arg(global = true, long, conflicts_with = "guarded")]
+    allow_gated: bool,
+
     /// Run exactly one phase, then exit (instead of looping until a halt).
-    #[arg(long)]
+    #[arg(global = true, long)]
     once: bool,
 
     /// Reuse planning/implementation/seal and review sessions; disable swarms.
-    #[arg(long)]
+    #[arg(global = true, long)]
     token_savings: bool,
+
+    /// Disable saved token savings for this invocation.
+    #[arg(global = true, long, conflicts_with = "token_savings")]
+    no_token_savings: bool,
 
     /// Run-wide cost ceiling in US dollars: halt before a phase's turn once the
     /// run has spent this much (summed from the ledger, agent-reported). Omit for
     /// unbounded. The preferred meter; pairs with --max-tokens as the fallback.
-    #[arg(long)]
+    #[arg(global = true, long)]
     max_cost: Option<f64>,
 
     /// Run-wide token ceiling: halt before a phase's turn once the run has spent
     /// this many tokens (summed from the ledger). Omit for unbounded. The fallback
     /// meter when the agent doesn't report cost.
-    #[arg(long)]
+    #[arg(global = true, long)]
     max_tokens: Option<u64>,
 
     /// Stream plain text instead of the TUI (also implied when stdout isn't a TTY).
-    #[arg(long)]
+    #[arg(global = true, long)]
     headless: bool,
 
-    /// How much the agent may do without a human. Overrides config.yml.
-    #[arg(long, value_enum)]
+    /// How much the agent may do without a human. Overrides yokai.yml.
+    #[arg(global = true, long, value_enum)]
     permission: Option<PermissionArg>,
 
-    /// Max Build correction iterations. Overrides config.yml `build.max_iters`.
+    /// Max Build correction iterations. Overrides yokai.yml `build.max_iters`.
     /// Omit both the flag and the YAML key for unlimited.
-    #[arg(long)]
+    #[arg(global = true, long)]
     max_iters: Option<u32>,
 
     /// Cockpit theme: terminal (default) / yoru / hiru. yoi and asa alias to yoru. Overrides `YOKAI_THEME`.
-    #[arg(long, value_enum, env = "YOKAI_THEME")]
+    #[arg(global = true, long, value_enum, env = "YOKAI_THEME")]
     theme: Option<ThemeArg>,
 
     /// Force the local supervisor even when `sandbox.enabled` is true (ADR-0024 / ADR-0027).
-    /// Launch-only — never written to config.yml.
-    #[arg(long)]
+    /// Launch-only — never written to yokai.yml.
+    #[arg(global = true, long)]
     host: bool,
+
+    /// Internal readiness pass, including the sensors, without starting a phase.
+    #[arg(global = true, long, hide = true)]
+    check_gate: bool,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Edit reusable runtime and sandbox settings (interactive terminal required).
+    Configure,
+    /// Check tools, prepared files and gate review without changing setup.
+    Doctor {
+        /// Also probe authentication through the configured agents.
+        #[arg(long)]
+        probe: bool,
+    },
+    /// Explicitly migrate legacy config.yml and sandbox.yml; keep .legacy originals.
+    Migrate {
+        /// Resolve conflicting values explicitly (legacy or new).
+        #[arg(long, value_enum)]
+        prefer: Option<MigrationPreference>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum MigrationPreference {
+    Legacy,
+    New,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -133,23 +171,116 @@ impl From<PermissionArg> for PermissionMode {
 #[tokio::main]
 async fn main() -> Result<()> {
     let a = Cli::parse();
-    let headless = a.headless || !std::io::stdout().is_terminal();
-    let cfg = config::resolve(config::Overrides {
-        token_savings: a.token_savings,
-        repo: a.repo.clone(),
-        working_folder: a.working_folder.clone(),
+    let interactive = !a.headless
+        && !a.check_gate
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && !yokai::sandbox::is_inner();
+    let headless =
+        a.headless || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal();
+    let repo = std::fs::canonicalize(&a.repo)?;
+    let working_folder = if a.working_folder.is_absolute() {
+        a.working_folder.clone()
+    } else {
+        repo.join(&a.working_folder)
+    };
+    if let Some(Command::Migrate { prefer }) = a.command {
+        let preference = prefer.map(|p| match p {
+            MigrationPreference::Legacy => yokai::settings::Preference::Legacy,
+            MigrationPreference::New => yokai::settings::Preference::New,
+        });
+        let conflicts = yokai::settings::migrate(&working_folder, preference)?;
+        println!("✓ migration complete; recoverable originals have .legacy suffixes");
+        for conflict in conflicts {
+            println!("  resolved {conflict}");
+        }
+        return Ok(());
+    }
+    let doctor = matches!(a.command, Some(Command::Doctor { .. }));
+    let configure = matches!(a.command, Some(Command::Configure));
+    let mut prepared_setup = false;
+    if !doctor && !yokai::settings::legacy_paths(&working_folder)?.is_empty() {
+        if !interactive {
+            bail!("legacy configuration found — run `yokai migrate` (no setup changes made)");
+        }
+        if !onboarding::confirm(
+            "Migrate legacy settings into .koi/yokai.yml, keeping recoverable originals?",
+        )? {
+            return Ok(());
+        }
+        yokai::settings::migrate(&working_folder, None)?;
+        prepared_setup = true;
+    }
+    if configure
+        || (!doctor
+            && !yokai::settings::durable_path(&working_folder).is_file()
+            && !config::project_config_path(&working_folder).is_file())
+    {
+        if !interactive {
+            bail!("Yokai settings are missing or configuration was requested without an interactive terminal. Run `yokai` interactively or supply .koi/yokai.yml; no defaults were written");
+        }
+        onboarding::require_prepared(&working_folder)?;
+        if !onboarding::configure(&repo, &working_folder).await? {
+            return Ok(());
+        }
+        prepared_setup = true;
+    }
+    let mut cfg = config::resolve(config::Overrides {
+        token_savings: if a.token_savings {
+            Some(true)
+        } else if a.no_token_savings {
+            Some(false)
+        } else {
+            None
+        },
+        repo,
+        working_folder,
         agent: a.agent.clone(),
         model: a.model.clone(),
         effort: a.effort.clone(),
         permission: a.permission.map(Into::into),
         max_iters: a.max_iters,
-        // Bare `yokai` allows gated phases; `--guarded` restores the old halt.
-        allow_gated: !a.guarded,
+        allow_gated: a.allow_gated,
         run_once: a.once,
         max_cost: a.max_cost,
         max_tokens: a.max_tokens,
         theme: a.theme.map(Into::into),
     })?;
+    if a.host {
+        cfg.sandbox.enabled = false;
+    }
+    if let Some(Command::Doctor { probe }) = a.command {
+        return onboarding::doctor(&cfg, probe).await;
+    }
+    onboarding::require_prepared(&cfg.working_folder)?;
+    if let Err(reason) = yokai::gate_review::check(&cfg) {
+        if !interactive {
+            bail!("gate is not ready: {reason}. Run interactive `yokai` to review it; no setup changes made");
+        }
+        println!("Gate needs review: {reason}");
+        if !onboarding::prepare_gate(&cfg, &NativeAcpConnector).await? {
+            return Ok(());
+        }
+        prepared_setup = true;
+    }
+    if configure {
+        return Ok(());
+    }
+    if a.check_gate {
+        return onboarding::check_readiness(&cfg).await;
+    }
+    if prepared_setup {
+        if cfg.sandbox.enabled {
+            let mut argv: Vec<String> = std::env::args().collect();
+            argv.push("--check-gate".into());
+            yokai::sandbox::launch(&cfg, &argv)?;
+        } else {
+            onboarding::check_readiness(&cfg).await?;
+        }
+        if !onboarding::confirm("Readiness checks passed. Start Yokai now?")? {
+            return Ok(());
+        }
+    }
 
     if yokai::sandbox::should_launch_sandbox(
         cfg.sandbox.enabled,
@@ -167,7 +298,7 @@ async fn main() -> Result<()> {
             eprintln!("  ✗ {:<14} {}", c.label, c.detail);
         }
         eprintln!(
-            "\n  setup:  koi setup + koi init\n  scaffold: /junji begin\n  check:  koi doctor --probe"
+            "\n  setup: yokai configure\n  prepare: /junji begin → plan → refine\n  check: yokai doctor --probe"
         );
         bail!("preflight failed");
     }

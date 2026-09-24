@@ -10,3 +10,5 @@ task. Do not load Available. Distinct from Guides below.
 A feedback file is maintained at {{feedback}}. Read it FIRST: it lists the checks that failed on earlier attempts, with their output — address every unresolved item on this attempt. If it lists no iterations, this is the first attempt.
 
 Make the necessary code changes now. Do NOT git commit. Do NOT edit the feedback file.
+
+Preserve ordinary BACKLOG headings: update progress without adding strategy or tier tags; keep legacy annotations and user content. Do not change the verification bar, sensor scripts or gate-review.yml during unattended work. A required bar change must halt for human review, not be silently accepted. Human gates and Standing overrides remain binding.

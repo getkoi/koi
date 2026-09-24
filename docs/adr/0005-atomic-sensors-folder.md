@@ -1,18 +1,20 @@
 # 0005 — Atomic sensors folder is the verification bar
 
-Status: accepted
+Status: amended by [ADR-0007](0007-independent-junji-and-yokai-setup.md)
 
 > Framework-level ADR. Defines the durable verification artifact in
 > [ADR-0004](0004-project-home-and-run-working-folder.md).
 
 ## Decision
 
-The project-home verification bar is **`.koi/sensors/`**: a folder of atomic `*.sh` scripts.
+Yokai’s executable verification gate is **`.koi/sensors/`**: a folder of atomic `*.sh` scripts.
 Each script is one concern (exit 0 ⇒ pass). The **gate** is the aggregate verdict — green iff every
 discovered script passes.
 
-`plan` scaffolds sensors once when the folder has no `*.sh`; if scripts already exist, it mirrors
-them into CONTEXT prose and does not overwrite. Scripts survive `consolidate`.
+Junji defines runnable commands in CONTEXT; scripts are optional for manual execution. Yokai owns
+its executable gate and proposes scripts through its configured agent for human review. It records
+the reviewed bar and script contents and refuses unattended execution after either changes. Existing
+scripts may be reused. Valid failing checks are preserved and reported. Scripts survive consolidation.
 
 ## Why
 

@@ -87,8 +87,8 @@ The moment something settles, write it where it belongs.
 - **Which skill a role follows settles →** fact-only lock in `CONTEXT.md › Locked decisions` and update
   `CONTEXT.md › Skills` By role / Must to match. Do not grill whether to obey an existing Must row.
 - **A goal gets reframed →** directive into `CONTEXT.md › Standing overrides`.
-- **The verification bar changes →** edit `.koi/sensors/*.sh` and `CONTEXT.md › Verification bar` in the same
-  breath: one bar in two forms, never drift.
+- **The verification bar changes →** edit runnable commands in `CONTEXT.md › Verification bar` in the same
+  breath. Existing Yokai gates require human reconciliation before unattended execution.
 
 `CONTEXT.md › Language` is a glossary and nothing else: no implementation detail, not a spec or scratchpad.
 

@@ -2,7 +2,7 @@
 
 Replace the execution record with the *documentation* a later reader wants. `.koi/run/phases/` is a
 *build log*; the deliverable is the spec. **Destructive to the working folder**: only `.koi/run/` is
-removed; durable project home (`sensors/`, `sandbox.yml`, …) survives. Git history is the archaeology.
+removed; durable project home (`sensors/`, `yokai.yml`, …) survives. Git history is the archaeology.
 
 Chat like `references/chat.md`. Write the deliverable per `references/docs.md`: host outline verbatim;
 narrative default is explanation + locked facts, not a changelog. Confirm before collapsing.
@@ -21,7 +21,7 @@ narrative default is explanation + locked facts, not a changelog. Confirm before
 4. **Write to the model's home**: location + filename from Deliverable spec model (repo native spec home,
    else `specs/`), **named for what was delivered, never `SPECIFICATION.md`** (fallback: `specs/<slug>.md`).
 5. **Collapse the working folder.** `git add` the new spec, then `git rm -r .koi/run/` (PLAN, CONTEXT,
-   METHOD, BACKLOG, phases, and driver-owned `config.yml`/`ledger.jsonl`/`sessions.jsonl`,
+   METHOD, BACKLOG, phases, and driver-owned `yokai.yml`/`ledger.jsonl`/`sessions.jsonl` (and any legacy `config.yml`),
    all of it) in a **single commit**. Durable project home stays. The deliverable is the only new survivor
    from the run scaffolding.
 6. **Report.** First line: the new file's path. Confirm `.koi/run/` was collapsed into it.
