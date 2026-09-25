@@ -23,6 +23,10 @@ ACP agents can stream narration before their final proposal. Preparation accepts
 object surrounded by narration or Markdown fences, while retaining typed schema validation.
 Malformed, nested-wrapper and multiple-object responses fail with revision/retry guidance; the
 driver never repairs JSON or chooses between competing proposals. Parsing does not approve or save.
+Sensor prompts specify every field type and include a complete JSON example. Explanatory gaps and
+exclusions also accept objects with `item`, `reason` and optional `category`; all fields remain
+visible as review text. Unknown fields and invalid types are rejected, script bodies are unchanged,
+and a structured gap blocks approval just like a plain-text gap.
 
 Command review authorizes only temporary smoke execution. Final approval saves the entire reviewed
 gate after results are inspected; valid product failures stay red. Edits invalidate pending smoke

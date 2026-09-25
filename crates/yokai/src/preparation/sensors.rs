@@ -96,7 +96,7 @@ impl Draft {
         feedback: &str,
         logs: &Logs,
     ) -> Result<Proposal> {
-        let prompt = format!("{}\nRead {} and {}, repository instructions and existing checks in {}. Respect standing directives and human gates. Read-only proposal: no writes, checks, delegation or commits. Return ONLY JSON with rationale, scripts (filename -> content, source, covers, prerequisites array), removals (filename -> reason), gaps array, exclusions array. Include all retained scripts. Never remove genuine failing checks. Source must identify the actual file and command. Selected environment: {:?}, sandbox={}, image={}.\nVerification bar:\n{}\nOriginal scripts:\n{}\nCurrent proposal:\n{}\nHuman revision request:\n{}", crate::guidance::SENSORS, cfg.context_path().display(), cfg.method_path().display(), cfg.repo.display(), cfg.sandbox.backend, cfg.sandbox.enabled, cfg.sandbox.resolved_image(), self.bar, serde_json::to_string(&self.original)?, serde_json::to_string(&self.proposal)?, feedback);
+        let prompt = format!("{}\nRead {} and {}, repository instructions and existing checks in {}. Respect standing directives and human gates. Read-only proposal: no writes, checks, delegation or commits. Return ONLY one JSON object with exactly the fields and types in the example below. rationale, content, source, covers and each removal reason are strings. prerequisites, gaps and exclusions are arrays of strings, not objects. Use empty arrays/maps when there are no entries. Replace every example value with repository-backed evidence; do not copy the placeholder script or removal.\nResponse format example:\n{}\nInclude all retained scripts. Never remove genuine failing checks. Source must identify the actual file and command. Selected environment: {:?}, sandbox={}, image={}.\nVerification bar:\n{}\nOriginal scripts:\n{}\nCurrent proposal:\n{}\nHuman revision request:\n{}", crate::guidance::SENSORS, cfg.context_path().display(), cfg.method_path().display(), cfg.repo.display(), sensor_setup::PROPOSAL_EXAMPLE, cfg.sandbox.backend, cfg.sandbox.enabled, cfg.sandbox.resolved_image(), self.bar, serde_json::to_string(&self.original)?, serde_json::to_string(&self.proposal)?, feedback);
         jobs::propose(cfg, connector, prompt, logs).await
     }
 
@@ -354,6 +354,8 @@ mod tests {
                 tori::PermissionMode::ApproveReads
             ));
             assert!(request.prompt.contains(crate::guidance::SENSORS));
+            assert!(request.prompt.contains(sensor_setup::PROPOSAL_EXAMPLE));
+            assert!(request.prompt.contains("arrays of strings, not objects"));
             assert!(request
                 .prompt
                 .contains("Keep the existing unit-test command"));
@@ -373,7 +375,7 @@ mod tests {
                     "Do not include this {thought} in the proposal.".into(),
                 ))
                 .await?;
-            let response = "Here is the proposal:\n```json\n{\"rationale\":\"Missing integration coverage\",\"scripts\":{},\"removals\":{},\"gaps\":[\"No integration command exists\"],\"exclusions\":[]}\n```";
+            let response = "Here is the proposal:\n```json\n{\"rationale\":\"Missing integration coverage\",\"scripts\":{},\"removals\":{},\"gaps\":[{\"item\":\"Integration tests\",\"reason\":\"No integration command exists\"}],\"exclusions\":[{\"item\":\"Commit hygiene\",\"category\":\"human gate\",\"reason\":\"Reviewed by a human\"}]}\n```";
             for chunk in response.as_bytes().chunks(13) {
                 events
                     .send(tori::ProgressEvent::AgentText(
@@ -400,7 +402,14 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(draft.proposal.gaps, vec!["No integration command exists"]);
+        assert_eq!(
+            draft.proposal.gaps,
+            vec!["Integration tests: No integration command exists"]
+        );
+        assert_eq!(
+            draft.proposal.exclusions,
+            vec!["Commit hygiene (human gate): Reviewed by a human"]
+        );
         assert!(draft.review().is_err());
         assert!(!gate_review::path(&cfg).exists());
         assert_eq!(
