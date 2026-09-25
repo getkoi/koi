@@ -29,11 +29,10 @@ can spawn a fresh process per phase: see `references/autonomous-driver.md`.
 ```
 .koi/                    # project home — survives consolidate
   sensors/?                # optional for Junji; reviewed executable gate for Yokai
-  yokai.yml?               # durable Yokai settings, including sandbox (not read by Junji)
-  gate-review.yml?          # Yokai receipt for the reviewed bar and scripts
+  yokai.yml?               # durable Yokai settings, sandbox and gate fingerprints (not read by Junji)
   sandbox-setup.sh?        # optional repo hook (runs once per sandbox)
   run/                     # working folder — consolidate deletes ONLY this
-    yokai.yml?             # optional Yokai effort differences, including phase execution overrides
+    yokai.yml?             # Yokai phase assessments and effort differences (optional for Junji)
     CONTEXT.md             STABLE — reference: orientation, locked facts, Skills, bar, file map, overrides
     PLAN.md                STRATEGY — explanation: why, argument, decisions+rationale
     DESIGN.md?             OPTIONAL — reference: binding visual / experiential contract

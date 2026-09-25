@@ -199,6 +199,17 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         )),
     }
 
+    match crate::assessment::check(cfg) {
+        Ok(()) => checks.push(Check::ok(
+            "phase assessment",
+            "unfinished phases match reviewed execution choices",
+        )),
+        Err(e) => checks.push(Check::fail(
+            "phase assessment",
+            format!("{e}; run interactive `yokai assess`"),
+        )),
+    }
+
     // Sandbox mode (ADR-0024 / ADR-0027): only required when enabled on the host launcher path.
     if cfg.sandbox.enabled && !crate::sandbox::is_inner() {
         let image = cfg.sandbox.resolved_image();

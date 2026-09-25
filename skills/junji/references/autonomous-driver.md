@@ -13,8 +13,11 @@ conversation. (TUI/ACP reattach of an interrupted mid-turn is ACP `session/resum
 *verify the contract held*.
 
 **Onboarding.** Run interactive `yokai` on a prepared project. Missing reusable settings are saved in
-`.koi/yokai.yml`; effort differences may live in `.koi/run/yokai.yml`. The configured agent proposes
-an executable gate from CONTEXT and project checks, then a human reviews the scripts. Changed bars
+`.koi/yokai.yml`; reviewed phase assessments and effort differences live in `.koi/run/yokai.yml`. The configured agent proposes
+an executable gate from CONTEXT and project checks, then a human reviews commands, temporary smoke results and final saving. Compact fingerprints live
+in durable settings. Per-phase tier/strategy/reason is reviewed separately through `yokai assess`,
+with scope fingerprints in effort YAML. New or changed scope needs review; status-only progress does
+not. Missing or stale assessments stop headless execution. Changed bars
 or scripts require reconciliation. Headless startup only reports what is missing and writes no setup.
 Neither onboarding nor execution needs the installed Junji skill: copied METHOD and CONTEXT are binding.
 A failed valid check is kept and reported; it is never replaced with an easier bar.
@@ -112,13 +115,12 @@ plan in as its spec and the verification bar in as its authoritative sensors. Se
 
 ## Swarm (optional yokai knob)
 
-Yokai fans out **inside one Build act** only when `swarm.enabled` is on **and** the live phase is tagged
-`[swarm]` (or `phases.PN.strategy: swarm` in the effort override file). A split turn writes work items,
+Yokai fans out **inside one Build act** only when `swarm.enabled` is on **and** the reviewed phase mapping
+selects `phases.PN.strategy: swarm` in the effort file. A split turn writes work items,
 concurrent worker turns write isolated scratches under `.koi/run/swarm/`, and a merge turn is the only
 product-tree writer. One work item skips the fan-out and uses today's single coder (or single judge).
 Cap `max_workers` (default 8) is both item count and concurrency; over the cap, bad JSON, or any worker
-error is a Build miss. Each later Build iteration splits the remaining work again. `[plain]` phases, and headings with no
-strategy tag, stay a single coder even when swarm is enabled. This is not a junji verb. **next** in an
+error is a Build miss. Each later Build iteration splits the remaining work again. Phases assessed as `plain` stay a single coder even when swarm is enabled. This is not a junji verb. **next** in an
 interactive window stays one serial phase. `yokai configure` controls whether the project permits swarms.
 
 ```yaml

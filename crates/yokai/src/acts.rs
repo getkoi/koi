@@ -676,7 +676,7 @@ fn build_spec(plan_path: &Path) -> Result<String> {
 
 /// Exactly one matching `phases/phase-NN-*.md`, or `None` when the dir is missing
 /// / empty for this phase. Multiple matches fail closed (ambiguous spec).
-fn existing_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<Option<PathBuf>> {
+pub(crate) fn existing_phase_plan(cfg: &RunConfig, phase: &Phase) -> Result<Option<PathBuf>> {
     let matches = find_phase_plans(cfg, phase)?;
     match matches.len() {
         0 => Ok(None),

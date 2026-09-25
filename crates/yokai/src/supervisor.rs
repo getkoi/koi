@@ -284,6 +284,11 @@ impl Supervisor {
         if let Some(reason) = missing_gate_halt(&self.cfg) {
             return Ok(StepResult::Halt(reason));
         }
+        if let Err(reason) = crate::assessment::check_phase(&self.cfg, &next.id) {
+            return Ok(StepResult::Halt(format!(
+                "phase assessment required: {reason}"
+            )));
+        }
 
         // The run-wide cost ceiling (ADR-0010), enforced *before* spending a turn:
         // sum what the run already spent — every ledger row, recovery turns included
@@ -1752,7 +1757,27 @@ mod tests {
         cfg.working_folder = repo.join(".koi");
         cfg.build = default_build();
         crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
-        git(repo, &["add", ".koi/gate-review.yml"]);
+        let sources = crate::assessment::capture(&cfg).unwrap();
+        let choices = sources
+            .keys()
+            .map(|id| {
+                (
+                    id.clone(),
+                    crate::config::PhaseOverride {
+                        tier: Some(crate::ModelTier::Medium),
+                        strategy: Some(crate::domain::BuildStrategy::Plain),
+                        reason: Some("Fixture phase".into()),
+                        reviewed_sha256: None,
+                    },
+                )
+            })
+            .collect();
+        crate::assessment::record(&cfg, &sources, choices).unwrap();
+        cfg.phases = crate::config::load_project(&cfg.working_folder)
+            .unwrap()
+            .phases
+            .unwrap_or_default();
+        git(repo, &["add", ".koi/yokai.yml"]);
         git(
             repo,
             &[
@@ -1762,7 +1787,7 @@ mod tests {
                 "-m",
                 "review gate",
                 "--",
-                ".koi/gate-review.yml",
+                ".koi/yokai.yml",
             ],
         );
         cfg

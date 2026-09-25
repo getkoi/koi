@@ -38,7 +38,7 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 
 - **Method → Driver**: the junji method defines the `.koi/` contract: durable project home
   (`sensors/`, `yokai.yml`) plus volatile working folder `.koi/run/` (`PLAN.md`, `CONTEXT.md`,
-  `METHOD.md`, `BACKLOG.md`, `phases/`, optional driver `yokai.yml`). yokai reads and verifies it.
+  `METHOD.md`, `BACKLOG.md`, `phases/`, optional driver assessments in `yokai.yml`). yokai reads and verifies it.
   yokai is a concrete implementation of the method's *autonomous driver*.
 - **Driver → Build loop**: every phase runs Plan → Build → Seal. Neither replaces the driver's
   **contract**. Cheap path = Yokai `build:` knobs (`judge`, `max_iters`), not a second runtime.

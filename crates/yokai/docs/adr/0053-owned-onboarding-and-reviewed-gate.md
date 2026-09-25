@@ -2,6 +2,7 @@
 
 Status: accepted; supersedes ADR-0015 and ADR-0032. Amends ADR-0004, ADR-0027, ADR-0030, ADR-0047 and ADR-0049.
 
+Preparation and receipt details below are amended by [0054](0054-skill-backed-preparation.md).
 The separate Koi CLI made standalone Junji users configure a runtime they did not need. Yokai now
 owns `configure`, `doctor` and `migrate`, with interactive missing-setup guidance on bare startup.
 Its supervisor still consumes a prepared Junji project. No raw-goal intake or skill lookup is added.

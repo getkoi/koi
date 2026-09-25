@@ -111,6 +111,11 @@ pub fn load(working_folder: &Path) -> Result<Value, Error> {
     for path in paths {
         if let Some(layer) = read(path)? {
             validate(path, &layer)?;
+            if path == &effort && durable != effort && layer.get("gate_review").is_some() {
+                return Err(Error::Invalid(
+                    "gate_review belongs in durable .koi/yokai.yml, not effort overrides".into(),
+                ));
+            }
             if path == &durable && durable != effort && layer.get("phases").is_some() {
                 return Err(Error::Invalid(
                     "phase overrides belong in .koi/run/yokai.yml, not durable settings".into(),

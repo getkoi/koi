@@ -1,7 +1,10 @@
 //! Yokai prepares and drives Junji projects; headless startup is read-only.
 
+mod assessment_setup;
+mod guidance;
 mod init;
 mod onboarding;
+mod sensor_setup;
 mod setup;
 mod wizard;
 
@@ -104,10 +107,22 @@ struct Cli {
     /// Internal readiness pass, including the sensors, without starting a phase.
     #[arg(global = true, long, hide = true)]
     check_gate: bool,
+
+    #[arg(global = true, long, hide = true)]
+    smoke_sensors: Option<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Print bundled helper guidance without project setup or installed skills.
+    Guidance {
+        #[arg(value_enum)]
+        operation: guidance::Operation,
+    },
+    /// Propose, smoke-test and review sensors (interactive terminal required).
+    Sensors,
+    /// Assess phase tiers and strategies in effort YAML (interactive terminal required).
+    Assess,
     /// Edit reusable runtime and sandbox settings (interactive terminal required).
     Configure,
     /// Check tools, prepared files and gate review without changing setup.
@@ -171,8 +186,13 @@ impl From<PermissionArg> for PermissionMode {
 #[tokio::main]
 async fn main() -> Result<()> {
     let a = Cli::parse();
+    if let Some(Command::Guidance { operation }) = a.command {
+        print!("{}", operation.text());
+        return Ok(());
+    }
     let interactive = !a.headless
         && !a.check_gate
+        && a.smoke_sensors.is_none()
         && std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
         && !yokai::sandbox::is_inner();
@@ -184,6 +204,7 @@ async fn main() -> Result<()> {
     } else {
         repo.join(&a.working_folder)
     };
+    let migrate = matches!(a.command, Some(Command::Migrate { .. }));
     if let Some(Command::Migrate { prefer }) = a.command {
         let preference = prefer.map(|p| match p {
             MigrationPreference::Legacy => yokai::settings::Preference::Legacy,
@@ -194,12 +215,16 @@ async fn main() -> Result<()> {
         for conflict in conflicts {
             println!("  resolved {conflict}");
         }
-        return Ok(());
     }
     let doctor = matches!(a.command, Some(Command::Doctor { .. }));
     let configure = matches!(a.command, Some(Command::Configure));
+    let sensors = matches!(a.command, Some(Command::Sensors));
+    let assess = matches!(a.command, Some(Command::Assess));
+    if (sensors || assess) && !interactive {
+        bail!("sensor and phase assessment review require an interactive terminal; no setup changes made");
+    }
     let mut prepared_setup = false;
-    if !doctor && !yokai::settings::legacy_paths(&working_folder)?.is_empty() {
+    if !doctor && !migrate && !yokai::settings::legacy_paths(&working_folder)?.is_empty() {
         if !interactive {
             bail!("legacy configuration found — run `yokai migrate` (no setup changes made)");
         }
@@ -213,6 +238,7 @@ async fn main() -> Result<()> {
     }
     if configure
         || (!doctor
+            && !migrate
             && !yokai::settings::durable_path(&working_folder).is_file()
             && !config::project_config_path(&working_folder).is_file())
     {
@@ -249,16 +275,55 @@ async fn main() -> Result<()> {
     if a.host {
         cfg.sandbox.enabled = false;
     }
+    if let Some(directory) = &a.smoke_sensors {
+        return sensor_setup::smoke_inner(&cfg, directory).await;
+    }
+    if migrate {
+        if yokai::gate_review::migrate_legacy(&cfg)? {
+            println!("✓ legacy gate receipt migrated into durable settings");
+        }
+        return Ok(());
+    }
     if let Some(Command::Doctor { probe }) = a.command {
         return onboarding::doctor(&cfg, probe).await;
     }
     onboarding::require_prepared(&cfg.working_folder)?;
-    if let Err(reason) = yokai::gate_review::check(&cfg) {
-        if !interactive {
-            bail!("gate is not ready: {reason}. Run interactive `yokai` to review it; no setup changes made");
+    if assess {
+        assessment_setup::prepare(&mut cfg, &NativeAcpConnector).await?;
+        return Ok(());
+    }
+    if interactive && !sensors && yokai::gate_review::legacy_path(&cfg).try_exists()?
+        && onboarding::confirm("Migrate the legacy gate receipt to compact Yokai settings if it still matches the checks?")? {
+        match yokai::gate_review::migrate_legacy(&cfg) {
+            Ok(_) => prepared_setup = true,
+            Err(reason) => println!("{reason}"),
         }
-        println!("Gate needs review: {reason}");
-        if !onboarding::prepare_gate(&cfg, &NativeAcpConnector).await? {
+    }
+    let gate_status = yokai::gate_review::check(&cfg);
+    if sensors || gate_status.is_err() {
+        if !interactive {
+            bail!(
+                "gate is not ready: {}. Run interactive `yokai sensors`; no setup changes made",
+                gate_status.err().map(|e| e.to_string()).unwrap_or_default()
+            );
+        }
+        if let Err(reason) = gate_status {
+            println!("Gate needs review: {reason}");
+        }
+        if !sensor_setup::prepare(&cfg, &NativeAcpConnector).await? {
+            return Ok(());
+        }
+        prepared_setup = true;
+    }
+    if sensors {
+        return Ok(());
+    }
+    if let Err(reason) = yokai::assessment::check(&cfg) {
+        if !interactive {
+            bail!("phase assessment is not ready: {reason}; no setup changes made");
+        }
+        println!("Phase assessment needs review: {reason}");
+        if !assessment_setup::prepare(&mut cfg, &NativeAcpConnector).await? {
             return Ok(());
         }
         prepared_setup = true;

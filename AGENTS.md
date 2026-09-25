@@ -11,8 +11,7 @@ disposable context windows. It ships as method + runtimes:
 - **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the only *method* skill.
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
   (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
-- **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — wire project-home sensors (and related
-  setup); not a second method beside junji.
+- **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images; not a second method beside junji.
 - **koi** is the product umbrella and `.koi/` convention; there is no Koi executable.
 - **Junji alone** creates its folders and copies templates without a CLI. It requires runnable
   verification commands, human gates and commits; sensor scripts and runtime tags are optional.
@@ -78,7 +77,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 ## Conventions
 
 - **Skills.** **junji** is the only exported *method* skill (ten verbs via progressive disclosure under
-  `verbs/`). **yokai** is a thin *driver/project-home helper* skill (wire sensors, etc.) — not a second
+  `verbs/`). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`) — not a second
   method. Keep `skills/junji/`, `skills/yokai/`, the `skills` array in
   [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), and the README in sync. Run
   `bash scripts/link-skills.sh` to symlink them into `~/.claude/skills` for local testing.
@@ -92,14 +91,21 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 ## Junji / Yokai ownership guidelines
 
-- Follow framework ADR-0007 and driver ADR-0053. Never reintroduce a shared setup binary or require
+- Follow framework ADR-0007/0008 and driver ADR-0053/0054. Never reintroduce a shared setup binary or require
   Yokai settings from Junji verbs. The repository-file handoff must work without installed skill files.
-- Durable settings are `.koi/yokai.yml`; `.koi/run/yokai.yml` stores only effort differences. Merge
+- Durable settings are `.koi/yokai.yml`; `.koi/run/yokai.yml` stores reviewed phase assessments and effort differences. Merge
   nested mappings field by field, replace lists, and preserve unedited YAML fields in wizard saves.
 - Headless startup and sandbox re-entry never onboard or write defaults. Distinguish missing,
   malformed and unreadable files. Migration must retain recoverable originals and expose conflicts.
 - Yokai proposes and reviews its executable gate before phase execution. A failing check is not a
-  missing gate: keep it intact. Changed bars/scripts require review; never silently refresh receipts.
+  missing gate: keep it intact. Changed bars/scripts require review; never silently refresh fingerprints.
+- Use the shared Yokai helper policies bundled in the executable. Sensors must identify real source
+  commands and coverage. Report missing checks separately; review commands, smoke temporary copies
+  in the selected environment, then approve saving. Reviewed removals need concrete reasons.
+- Keep compact `gate_review` metadata in durable settings, not a separate receipt. Migrate only exact
+  matching legacy receipts. Assessment tier/strategy/reason and scope fingerprints belong in effort
+  YAML, never plan Markdown. Missing/stale assessments halt headless execution; status-only progress
+  must remain valid. Do not let unattended turns approve or refresh either mapping.
 - Backlog progress edits preserve user content and optional legacy tags. New execution overrides
   belong in effort configuration. Setup and plan import do not authorize human-gated actions.
 - Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.

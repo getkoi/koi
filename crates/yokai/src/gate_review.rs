@@ -28,7 +28,7 @@ fn read(path: &Path) -> Result<String, Error> {
     })
 }
 
-/// Exact reviewed inputs. Stored content avoids opaque or version-dependent hashes.
+/// Exact inputs shown to the human; full contents are never persisted in new metadata.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Review {
@@ -82,8 +82,40 @@ fn capture_folder(working_folder: &Path) -> Result<Review, Error> {
     })
 }
 
-/// Durable receipt survives consolidation; changed verification or scripts require another review.
+/// Compact, versioned binding stored under `gate_review` in durable Yokai settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Metadata {
+    pub version: u8,
+    pub bar_sha256: String,
+    pub scripts: BTreeMap<String, String>,
+}
+
+pub(crate) fn fingerprint(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+impl Review {
+    pub fn metadata(&self) -> Metadata {
+        Metadata {
+            version: 1,
+            bar_sha256: fingerprint(&self.verification_bar),
+            scripts: self
+                .scripts
+                .iter()
+                .map(|(name, body)| (name.clone(), fingerprint(body)))
+                .collect(),
+        }
+    }
+}
+
+/// Durable settings contain fingerprints, not duplicate script bodies.
 pub fn path(cfg: &RunConfig) -> PathBuf {
+    crate::settings::durable_path(&cfg.working_folder)
+}
+
+pub fn legacy_path(cfg: &RunConfig) -> PathBuf {
     cfg.project_home().join("gate-review.yml")
 }
 
@@ -94,13 +126,45 @@ pub fn check(cfg: &RunConfig) -> Result<(), Error> {
 
 /// Recheck the binding during Build and Seal, including edits made within a running phase.
 pub fn check_folder(working_folder: &Path) -> Result<(), Error> {
-    let current = capture_folder(working_folder)?;
-    let receipt = crate::config::project_home_of(working_folder).join("gate-review.yml");
-    let saved: Review = serde_yaml::from_str(&read(&receipt)?)?;
+    let current = capture_folder(working_folder)?.metadata();
+    let config = crate::settings::durable_path(working_folder);
+    let value = crate::settings::read(&config)?.unwrap_or_default();
+    let Some(metadata) = value.get("gate_review") else {
+        return Err(Error::Invalid("gate review missing from .koi/yokai.yml — run interactive `yokai sensors` (legacy receipts require migration)".into()));
+    };
+    let saved: Metadata = serde_yaml::from_value(metadata.clone())?;
     if current != saved {
-        return Err(Error::Invalid("verification bar or sensor scripts changed since review — run interactive `yokai` to reconcile the gate".into()));
+        return Err(Error::Invalid("verification bar or sensor scripts changed since review — run interactive `yokai sensors` to reconcile the gate".into()));
     }
     Ok(())
+}
+
+/// Explicit migration only: a legacy receipt must still describe the exact current gate.
+/// Preserve conflicting or stale receipts for interactive reconciliation.
+pub fn migrate_legacy(cfg: &RunConfig) -> Result<bool, Error> {
+    let old = legacy_path(cfg);
+    match std::fs::symlink_metadata(&old) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(source) => return Err(Error::Io { path: old, source }),
+        Ok(_) => {}
+    }
+    let saved: Review = serde_yaml::from_str(&read(&old)?)?;
+    if capture(cfg)? != saved {
+        return Err(Error::Invalid("legacy gate review is stale; review current checks with `yokai sensors` — nothing migrated".into()));
+    }
+    if let Some(value) = crate::settings::read(&path(cfg))? {
+        if let Some(existing) = value.get("gate_review") {
+            let metadata: Metadata = serde_yaml::from_value(existing.clone())?;
+            if metadata != saved.metadata() {
+                return Err(Error::Invalid(
+                    "legacy and current gate reviews conflict; reconcile with `yokai sensors`"
+                        .into(),
+                ));
+            }
+        }
+    }
+    record(cfg, &saved)?;
+    Ok(true)
 }
 
 /// Validate shell syntax without running a check or rewriting a failing sensor.
@@ -167,7 +231,18 @@ pub fn record(cfg: &RunConfig, reviewed: &Review) -> Result<(), Error> {
             "gate changed during review — review again".into(),
         ));
     }
-    crate::settings::write(&path(cfg), &serde_yaml::to_value(reviewed)?)?;
+    let path = path(cfg);
+    let mut value =
+        crate::settings::read(&path)?.unwrap_or(serde_yaml::Value::Mapping(Default::default()));
+    value["gate_review"] = serde_yaml::to_value(reviewed.metadata())?;
+    crate::settings::validate(&path, &value)?;
+    crate::settings::write(&path, &value)?;
+    let old = legacy_path(cfg);
+    match std::fs::remove_file(&old) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(source) => return Err(Error::Io { path: old, source }),
+    }
     Ok(())
 }
 
@@ -231,5 +306,47 @@ mod tests {
         };
         assert!(validate(&review).await.is_err());
         assert!(!valid_name("../escape.sh"));
+    }
+    #[test]
+    fn compact_metadata_preserves_settings_without_duplicate_scripts() {
+        let (_dir, cfg) = fixture();
+        std::fs::write(
+            path(&cfg),
+            "build: {guides: [docs/style.md]}\nsensor_timeout_secs: 42\n",
+        )
+        .unwrap();
+        record(&cfg, &capture(&cfg).unwrap()).unwrap();
+        let value = crate::settings::read(&path(&cfg)).unwrap().unwrap();
+        assert_eq!(value["sensor_timeout_secs"], 42);
+        assert_eq!(value["build"]["guides"][0], "docs/style.md");
+        assert_eq!(
+            value["gate_review"]["scripts"]["10-test.sh"]
+                .as_str()
+                .unwrap()
+                .len(),
+            64
+        );
+        assert!(!std::fs::read_to_string(path(&cfg))
+            .unwrap()
+            .contains("exit 1"));
+        assert!(!legacy_path(&cfg).exists());
+        check(&cfg).unwrap();
+    }
+
+    #[test]
+    fn legacy_migration_requires_an_exact_match_and_is_repeatable() {
+        let (_dir, cfg) = fixture();
+        let review = capture(&cfg).unwrap();
+        let old = serde_yaml::to_string(&review).unwrap();
+        std::fs::write(legacy_path(&cfg), &old).unwrap();
+        std::fs::write(cfg.sensors_dir().join("10-test.sh"), "exit 0\n").unwrap();
+        assert!(migrate_legacy(&cfg).is_err());
+        assert_eq!(std::fs::read_to_string(legacy_path(&cfg)).unwrap(), old);
+        assert!(!path(&cfg).exists());
+        std::fs::write(cfg.sensors_dir().join("10-test.sh"), "exit 1\n").unwrap();
+        assert!(migrate_legacy(&cfg).unwrap());
+        assert!(!legacy_path(&cfg).exists());
+        assert!(!migrate_legacy(&cfg).unwrap());
+        check(&cfg).unwrap();
     }
 }

@@ -109,12 +109,14 @@ Acceptance checklist. Phase status lives on the BACKLOG heading, not on the plan
 These repository files are sufficient for a driver; the Junji skill need not be installed on the
 execution machine. Prepare CONTEXT (including runnable verification commands and standing directives),
 METHOD, and a populated BACKLOG with dependency order and human gates. Phase plans may already exist.
-Run `yokai` to configure reusable settings and review its executable sensor gate, then choose whether
-to start. Headless execution requires this preparation in advance. No raw-goal intake is implied.
+Run `yokai` to configure reusable settings, review and smoke-test its executable sensor gate, and
+review phase assessments before choosing whether to start. Headless execution requires this preparation in advance. No raw-goal intake is implied.
 
-Yokai keeps runtime settings in `.koi/yokai.yml` and optional effort differences in `.koi/run/yokai.yml`.
-Phase strategy/tier overrides belong to Yokai's effort settings; ordinary headings remain unchanged
-except for progress. Preserve legacy annotations when present. Approving configuration or sensors
+Yokai keeps runtime settings and compact gate fingerprints in `.koi/yokai.yml`. Reviewed per-phase
+tier/strategy assessments and effort differences belong in `.koi/run/yokai.yml`. New or changed phase
+scope needs interactive `yokai assess`; status-only progress does not. Never put runtime choices or
+assessment fingerprints in method Markdown. Junji alone does not require this mapping; ordinary headings remain unchanged
+except for progress. Preserve legacy annotations when present. Approving configuration, assessments or sensors
 does not approve `[gated]` phases. Never let automation override standing directives.
 
 Consolidation removes all of `.koi/run/`, including overrides, sessions, recovery and budget accounting.

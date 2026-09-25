@@ -5,6 +5,7 @@
 //! Junji prepares the repository files independently of this executable.
 
 pub mod acts;
+pub mod assessment;
 pub mod backlog;
 pub mod build;
 pub mod config;

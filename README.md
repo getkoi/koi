@@ -46,7 +46,8 @@ yokai
 ```
 
 Interactive startup guides missing runtime and sandbox settings, proposes executable checks through
-the configured agent for your review, checks readiness and offers to start. Later launches reuse the
+the configured agent for command review and temporary smoke checks, reviews per-phase tier/strategy
+assessments, checks readiness and offers to start. Later launches reuse the
 saved settings. `yokai --once` executes one phase. Human-gated phases halt by default; explicit
 `--allow-gated` authorizes them for that invocation, subject to standing directives.
 
@@ -54,7 +55,10 @@ Yokai consumes repository files, so the execution machine does not need the Junj
 It requires a prepared project; it does not accept a raw goal or arbitrary plan. Headless and
 noninteractive startup never open a wizard, write defaults or author sensors.
 
-Optional commands are `yokai configure`, `yokai doctor [--probe]`, and `yokai migrate`. The normal
+Use `yokai sensors` to reconcile checks and `yokai assess` to review changed phase scope.
+Missing or stale assessments stop headless execution. The optional `/yokai` helper offers sensors,
+assess and sandbox operations; `yokai guidance <operation>` prints the same bundled guidance.
+Other commands are `yokai configure`, `yokai doctor [--probe]`, and `yokai migrate`. The normal
 workflow needs no setup/init/doctor chain. See [settings and migration](docs/yokai-settings.md).
 The private repository move, licensing and paid distribution are separate follow-ups.
 
@@ -62,32 +66,32 @@ The private repository move, licensing and paid distribution are separate follow
 
 ```text
 .koi/                         project home — survives consolidation
-  yokai.yml?                    reusable Yokai settings, including sandbox
+  yokai.yml?                    reusable settings, sandbox and compact gate fingerprints
   sensors/*.sh                  optional for Junji; Yokai's reviewed executable gate
-  gate-review.yml?               reviewed verification bar and script contents
   Dockerfile.sandbox?            separate repo-owned image recipe
   run/                          working folder — consolidation removes all of this
     CONTEXT.md · PLAN.md · METHOD.md · BACKLOG.md · phases/
-    yokai.yml?                    optional effort differences and phase execution overrides
+    yokai.yml?                    reviewed phase assessments and effort differences
     ledger.jsonl · sessions.jsonl · FEEDBACK.md · RECOVERY.md · saves/ …
 ```
 
 Junji owns the method documents and runnable verification bar. Yokai owns its settings, executable
-gate, review receipt and runtime state. Configuration layers are defaults → durable settings → effort
+gate, review metadata and runtime state. Configuration layers are defaults → durable settings → effort
 overrides → explicit CLI flags. Consolidation keeps reusable settings and sensors and removes effort
 sessions, recovery and accounting. Both paths require verified work and commits.
 
 ## Repository
 
 - `skills/junji/`: standalone method skill, templates and public handoff convention.
-- `skills/yokai/`: optional project-home helper for explicit sensor and sandbox work.
+- `skills/yokai/`: optional project-home helper for sensor, phase assessment and sandbox work.
 - `crates/yokai/`: onboarding, diagnostics, supervisor, TUI, Build loop and recovery.
 - `crates/tori/`: shared ACP connector.
 - `docs/adr/`: framework decisions; context-specific ADRs live with their context.
 - [getkoi/site](https://github.com/getkoi/site): website and human guides.
 
 Terminology starts at [CONTEXT-MAP.md](CONTEXT-MAP.md). The shared ownership decision is
-[ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md).
+[ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md), amended by
+[ADR-0008](docs/adr/0008-reviewed-sensors-and-phase-assessments.md).
 
 ## Build and check
 

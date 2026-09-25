@@ -1762,7 +1762,7 @@ impl Wizard {
             Line::from(""),
             Line::from(vec![
                 Span::styled(" setup  ", Style::default().fg(MUTED)),
-                Span::raw("runtime → sandbox → review checks → readiness → offer to start"),
+                Span::raw("runtime → sandbox → review checks → assess phases → readiness"),
             ]),
             Line::from(vec![
                 Span::styled(" you are here  ", Style::default().fg(MUTED)),

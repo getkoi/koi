@@ -119,10 +119,136 @@ fn prepared_files_work_without_a_skill_and_do_not_authorize_human_gates() {
     assert!(String::from_utf8_lossy(&completed.stdout).contains("complete"));
     let source = "### [gated] [todo] P0 - Human decision\n";
     std::fs::write(cfg.backlog_path(), source).unwrap();
+    let sources = yokai::assessment::capture(&cfg).unwrap();
+    yokai::assessment::record(
+        &cfg,
+        &sources,
+        std::collections::BTreeMap::from([(
+            "P0".into(),
+            yokai::config::PhaseOverride {
+                tier: Some(yokai::ModelTier::Medium),
+                strategy: Some(yokai::domain::BuildStrategy::Plain),
+                reason: Some("Human decision fixture".into()),
+                reviewed_sha256: None,
+            },
+        )]),
+    )
+    .unwrap();
+    let mapping = std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap();
     let gated = run(repo.path(), &["--headless"]);
     assert_eq!(gated.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&gated.stderr).contains("gated"));
     assert_eq!(std::fs::read_to_string(cfg.backlog_path()).unwrap(), source);
-    assert!(!cfg.working_folder.join("yokai.yml").exists());
+    assert_eq!(
+        std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap(),
+        mapping
+    );
     assert!(!cfg.ledger_path().exists());
+}
+
+#[test]
+fn missing_or_stale_assessment_stops_before_agent_execution_without_writes() {
+    let repo = tempfile::tempdir().unwrap();
+    let mut cfg = yokai::RunConfig::for_tests("unavailable-agent");
+    cfg.repo = repo.path().into();
+    cfg.working_folder = repo.path().join(".koi/run");
+    std::fs::create_dir_all(&cfg.working_folder).unwrap();
+    std::fs::create_dir_all(cfg.sensors_dir()).unwrap();
+    std::fs::write(
+        yokai::settings::durable_path(&cfg.working_folder),
+        "agent: unavailable-agent\n",
+    )
+    .unwrap();
+    std::fs::write(cfg.context_path(), "## Verification bar\nbash check.sh\n").unwrap();
+    std::fs::write(cfg.method_path(), "Prepared method\n").unwrap();
+    std::fs::write(
+        cfg.backlog_path(),
+        "### [todo] P0 - Update parser\nEmpty inputs.\n",
+    )
+    .unwrap();
+    std::fs::write(cfg.sensors_dir().join("check.sh"), "exit 0\n").unwrap();
+    yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
+    let missing = run(repo.path(), &["--headless"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("no reviewed assessment"));
+    assert!(!cfg.working_folder.join("yokai.yml").exists());
+    yokai::assessment::record(
+        &cfg,
+        &yokai::assessment::capture(&cfg).unwrap(),
+        std::collections::BTreeMap::from([(
+            "P0".into(),
+            yokai::config::PhaseOverride {
+                tier: Some(yokai::ModelTier::Medium),
+                strategy: Some(yokai::domain::BuildStrategy::Plain),
+                reason: Some("Bounded parser change".into()),
+                reviewed_sha256: None,
+            },
+        )]),
+    )
+    .unwrap();
+    let saved = std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap();
+    std::fs::write(
+        cfg.backlog_path(),
+        "### [todo] P0 - Update parser\nNested inputs.\n",
+    )
+    .unwrap();
+    let stale = run(repo.path(), &["--headless"]);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("assessment is missing or stale"));
+    assert_eq!(
+        std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap(),
+        saved
+    );
+    assert!(!cfg.ledger_path().exists());
+}
+
+#[test]
+fn bundled_guidance_needs_neither_project_setup_nor_installed_skills() {
+    let repo = tempfile::tempdir().unwrap();
+    for operation in ["sensors", "assess", "sandbox"] {
+        let output = run(repo.path(), &["guidance", operation]);
+        assert!(output.status.success());
+        assert!(!output.stdout.is_empty());
+        assert!(!repo.path().join(".koi").exists());
+    }
+}
+
+#[test]
+fn sandbox_smoke_entry_only_runs_staged_checks_and_never_prepares_a_project() {
+    let repo = tempfile::tempdir().unwrap();
+    let run_dir = repo.path().join(".koi/run");
+    let stage = run_dir.join(".yokai-sensor-review-test");
+    let scripts = stage.join("scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    let settings = "agent: unavailable-agent\n";
+    std::fs::write(repo.path().join(".koi/yokai.yml"), settings).unwrap();
+    std::fs::write(repo.path().join("check.sh"), "exit 1\n").unwrap();
+    std::fs::write(scripts.join("10-test.sh"), "bash check.sh\n").unwrap();
+    std::fs::write(scripts.join("20-test.sh"), "exit 0\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_yokai"))
+        .arg("--repo")
+        .arg(repo.path())
+        .arg("--smoke-sensors")
+        .arg(&scripts)
+        .env("YOKAI_SANDBOX_INNER", "1")
+        .env_remove("YOKAI_THEME")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let results: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(stage.join("smoke.json")).unwrap()).unwrap();
+    assert_eq!(results[0]["passed"], false);
+    assert_eq!(results[1]["passed"], true);
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join(".koi/yokai.yml")).unwrap(),
+        settings
+    );
+    assert!(!repo.path().join(".koi/sensors").exists());
+    assert!(!run_dir.join("yokai.yml").exists());
+    assert!(!run_dir.join("ledger.jsonl").exists());
 }

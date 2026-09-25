@@ -18,8 +18,15 @@ _Avoid_: tool, runner
 
 **Gate review**:
 A human’s approval that the proposed executable checks implement the method’s verification bar.
-A changed bar or changed sensor invalidates that approval; a failed valid check does not.
+It follows command review and a smoke run in the chosen environment. Compact fingerprints bind
+the reviewed bar and scripts. Changed inputs invalidate review; a failed valid check does not.
 _Avoid_: test success, phase approval, plan approval
+
+**Phase assessment**:
+A reviewed choice of model-capability tier and execution strategy, with a short reason, for one
+unfinished phase. It binds scope and verification requirements without treating status progress as
+a scope change. Missing or stale assessment stops unattended execution.
+_Avoid_: method plan, phase approval, time estimate
 
 **Effort override**:
 A runtime preference that differs for one effort and disappears when that effort is consolidated.
@@ -86,7 +93,7 @@ _Avoid_: session log, log, scrollback, transcript, history
 **Phase rail**:
 The Cockpit-only strip under the context gauge that shows where the live phase is on the flattened
 path `plan → coder → sensors → judge → seal → gate`. When the live phase actually fans out
-(`swarm.enabled` and `[swarm]`), the rail adds split / workers / merge (and
+(`swarm.enabled` and reviewed swarm strategy), the rail adds split / workers / merge (and
 judge-split / judge-workers / judge-merge). Later iterations replay those swarm stations
 in place; recovery leaves the rail muted (ADR-0037, ADR-0045, ADR-0047, ADR-0048).
 _Avoid_: step map, progress bar, act banner (those live in the agent stream)
@@ -182,7 +189,7 @@ _Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends p
 
 **Swarm**:
 Optional Build fan-out. `swarm.enabled` in Yokai settings is the run kill-switch (off when omitted).
-The live phase must also be tagged `[swarm]`. When both hold, **each Build iteration**
+The live phase assessment must also select `swarm`. When both hold, **each Build iteration**
 runs a **split turn**, then concurrent **worker turns**, then a **merge turn**. Partition-and-merge
 inside one phase: not parallel phases, not two yokai processes. The same pair also fans out the
 judge by aspect after sensors are green on that iteration.
@@ -476,8 +483,8 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   → Deliverable (ADR-0019). The **swarm roster** is Cockpit chrome during fan-out, not a fourth View (ADR-0046).
 - **"Swarm" vs "Supervisor" vs "Strategy"**: the **supervisor** waits and fans out; it does not invent
   the partition. Never call it an orchestrator. **Swarm** is the optional Build fan-out (kill-switch plus
-  `[swarm]` tag), not a junji verb and not a second yokai process. **Strategy** is the heading tag
-  (`[plain]` / `[swarm]`) `refine` writes. Worker turns must not split again. Never call the selector
+  reviewed swarm strategy), not a junji verb and not a second yokai process. **Strategy** is the reviewed execution choice in effort YAML
+  (`plain` / `swarm`); optional legacy heading tags remain readable. Worker turns must not split again. Never call the selector
   **triage**.
 - **"Agent stream" vs "session log"**: the **agent stream** is the ephemeral cockpit pane (current phase,
   bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live

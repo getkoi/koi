@@ -675,6 +675,7 @@ impl From<PermissionChoice> for PermissionMode {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
+    pub gate_review: Option<crate::gate_review::Metadata>,
     pub sandbox: Option<SandboxFileConfig>,
     pub phases: Option<std::collections::BTreeMap<String, PhaseOverride>>,
     pub token_savings: Option<bool>,
@@ -814,9 +815,11 @@ pub fn load_sandbox(project_home: &Path) -> Result<SandboxFileConfig> {
 }
 
 /// Runtime choices override legacy heading annotations without rewriting user content.
-#[derive(Debug, Default, Clone, Deserialize)]
+#[derive(Debug, Default, Clone, serde::Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PhaseOverride {
+    pub reason: Option<String>,
+    pub reviewed_sha256: Option<String>,
     pub strategy: Option<crate::domain::BuildStrategy>,
     pub tier: Option<crate::domain::ModelTier>,
 }
