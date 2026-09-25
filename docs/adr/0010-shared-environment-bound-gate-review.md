@@ -5,7 +5,9 @@ Status: accepted. Amends framework ADR-0008. Phase assessments remain governed b
 A human may finish sensor preparation through either the Yokai helper skill or the executable's
 preparation wizard. Both must review exact commands and removals, smoke temporary copies in the
 selected execution environment, distinguish script defects from genuine check failures, and obtain
-final approval before saving the complete gate. Neither path asks the other to repeat approval of
+approval to save the complete gate. That approval may be conditional: Approve and test authorizes
+saving only if every smoke check passes. Any failure requires a separate human decision; it never
+gets automatic approval. Neither path asks the other to repeat approval of
 unchanged inputs. Required coverage gaps and script defects cannot become approved gates.
 
 `gate_review` stays in durable `.koi/yokai.yml`. Version 2 contains `bar_sha256`, the filename-to-hash

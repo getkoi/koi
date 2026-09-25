@@ -8,7 +8,7 @@ description: >-
 license: MIT
 metadata:
   author: matheusps
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # Yokai — execution preparation
@@ -34,7 +34,8 @@ The cockpit Prepare menu reopens it. There are no separate interactive preparati
 
 Show proposed changes before saving. A human-approved assessment saves `tier`,
 `strategy` and `reason` directly; Yokai accepts that mapping without another approval
-or fingerprints. Do not create `reviewed_sha256` fields. After command review, selected-environment smoke checks and final approval, save the complete
+or fingerprints. Do not create `reviewed_sha256` fields. After command review and selected-environment smoke checks, save the complete
 gate and shared version-2 `gate_review` metadata in `.koi/yokai.yml`, following the sensor
-reference. The wizard accepts unchanged skill-approved gates. Never fabricate approval or
+reference. Ask for Approve and test: approval to save is conditional on every check passing; any
+failure needs explicit review. The wizard accepts unchanged skill-approved gates. Never fabricate approval or
 create gate-review.yml. Setup never authorizes gated phases or overrides standing directives.

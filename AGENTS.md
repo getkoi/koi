@@ -116,8 +116,11 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 - Bare `yokai` owns all interactive preparation. Do not restore public `configure`, `sensors` or
   `assess` subcommands. Keep `doctor`, `migrate`, `guidance` and helper skill operations.
-- Use explicit Generate, cancellable streamed jobs, command review before smoke, and final whole-gate
-  approval. Save approved checkpoints only. Queue cockpit preparation until the phase boundary.
+- Use one active preparation step with automatic generation/checks and contextual confirmation buttons.
+  Approve and test authorizes smoke plus whole-gate saving only if every check passes; failures need review.
+  Keep one read-only proposal retry, cancellable streamed jobs and advanced controls under Details.
+  Reuse in-session smoke only for unchanged product/gate/environment inputs. Save approved checkpoints only.
+  Queue cockpit preparation until the phase boundary.
 - Share version-2 environment-bound gate metadata with the helper; never duplicate approved skill
   review. Environment changes require re-smoke, not regeneration. Rebuild invalidates smoke approval
   before changing an image. Keep temporary jobs out of method state and execution ledgers.

@@ -58,9 +58,11 @@ noninteractive startup never open a wizard, write defaults or author sensors.
 
 Bare `yokai` opens the preparation wizard when something needs attention and enters the cockpit
 when ready. The cockpit's Prepare control (`p`) queues preparation until the current phase finishes.
-Review sensor diffs, request agent revisions, edit scripts, smoke temporary copies and approve the
-whole gate. Edit phase tier/strategy/reason directly. Generation is explicit; jobs show live logs
-and Cancel. Approved checkpoints survive exit; unapproved proposals are discarded.
+Preparation shows one active step and advances automatically. Review generated or existing sensors,
+then choose **Approve and test**: passing checks save the whole gate without a second confirmation.
+Review phase choices together; Details provides manual editing and diffs. Missing proposals are
+generated automatically, with one read-only retry on failure. Jobs show live logs and cancellation.
+Enter selects; Tab/arrows move between buttons. Finish with **Start run** or **Save and exit**.
 
 The optional `/yokai` helper remains an alternative for sensors, assessment and sandbox preparation.
 Its approved mappings and environment-bound gate metadata need no second wizard approval.

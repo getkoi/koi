@@ -63,7 +63,7 @@ removals are explicit, separately visible and require human approval.
 For existing scripts, the Sensors screen in `yokai` offers direct review without
 an agent proposal. The human confirms command sources, coverage and prerequisites
 from the displayed bar and scripts. Missing metadata alone is no reason to
-regenerate sensors. The same smoke and final approval steps apply.
+regenerate sensors. The same command approval and smoke requirements apply.
 
 Review exact proposed commands and removals before execution. Smoke-run temporary
 copies of every proposed check in the selected environment before saving; report
@@ -71,12 +71,15 @@ results individually, even after a failure. Distinguish script defects (shell
 errors, wrong cwd, unavailable commands) from a correctly executed check reporting
 a product failure. Fix defects through a new reviewed proposal. Preserve product
 failures and their output; the human may approve such a gate but readiness remains
-red. No sensor or review metadata is saved when either review is declined.
+red. No sensor or review metadata is saved when approval is declined.
 
 ## Shared approval with the wizard
 
 After the human approves exact commands, smoke every temporary script in the selected environment.
-After final approval, save the whole sensor set and merge `gate_review` into `.koi/yokai.yml`,
+Ask for **Approve and test**, explaining that this approves saving the complete reviewed gate only
+if every smoke check passes. When all pass, save without another confirmation. If any fail, stop:
+fix defects through renewed review, or obtain explicit approval to retain genuine product failures.
+Save the whole sensor set and merge `gate_review` into `.koi/yokai.yml`,
 preserving all unrelated settings. Use [the metadata helper](../scripts/gate_metadata.py) only to
 compute this value; it does not approve checks or write files:
 
@@ -98,7 +101,7 @@ Project home is the parent of a working folder named `run`, otherwise the workin
 
 Compare the bar, scripts, settings and environment inputs again before saving; changed inputs need
 fresh review. Changing host/sandbox, image selection, Dockerfile or setup hook requires fresh smoke
-checks and final approval, using existing scripts without regeneration. Before rebuilding an image
+checks and approval of the new environment, using existing scripts without regeneration. Before rebuilding an image
 under the same tag, remove only `gate_review.environment_sha256` so interrupted rebuilds cannot
 retain an obsolete smoke approval. Never refresh hashes simply to silence a review message.
 Unchanged skill-approved version-2 metadata is accepted by the wizard and headless driver.

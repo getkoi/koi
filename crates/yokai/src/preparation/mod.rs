@@ -1,6 +1,10 @@
 //! One resumable preparation surface. Approved checkpoints live on disk; drafts do not.
 mod assessment;
+mod evidence;
+mod flow;
 mod jobs;
+mod runtime;
+mod sandbox_proposal;
 mod sensors;
 
 use anyhow::{bail, Context, Result};
@@ -58,23 +62,33 @@ impl Step {
 }
 #[derive(Clone, Copy)]
 enum Confirm {
-    Smoke,
-    SaveGate,
     SaveFailingGate,
-    SaveAssessment,
-    Build,
 }
 enum Input {
     Revision(String),
     Reason(String),
+    Model(String),
+    Image(String),
 }
 enum JobResult {
     Sensors(Box<sensors::Draft>, Result<()>),
     Assessment(assessment::Draft, Result<()>),
     Environment(Result<()>),
-    Ready(Result<()>),
+    Ready(Result<Option<evidence::Evidence>>),
+    Dockerfile(Result<sandbox_proposal::Proposal>),
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JobKind {
+    Generate,
+    Smoke,
+    Environment,
+    Build,
+    Ready,
+    Dockerfile,
+}
+
 struct Pending {
+    kind: JobKind,
     task: JoinHandle<JobResult>,
     logs: UnboundedReceiver<String>,
 }
@@ -102,9 +116,18 @@ struct Wizard {
     confirm: Option<Confirm>,
     input: Option<Input>,
     ready: bool,
+    start_requested: bool,
     environment_ready: bool,
     actions: Vec<(Rect, char)>,
-    sidebar: Vec<(Rect, Step)>,
+    focus: usize,
+    expanded: bool,
+    runtime_edit: bool,
+    auto: bool,
+    failed: Option<JobKind>,
+    runtime: runtime::Draft,
+    evidence: Option<evidence::Evidence>,
+    ready_evidence: Option<evidence::Evidence>,
+    connector: std::sync::Arc<dyn tori::AgentConnector>,
 }
 
 pub(crate) fn resolve(overrides: &Overrides, host: bool) -> Result<RunConfig> {
@@ -128,6 +151,13 @@ pub(crate) async fn run(overrides: &Overrides, host: bool, menu: bool) -> Result
         execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
         'wizard: loop {
             wizard.poll_job().await;
+            if wizard.start_requested && wizard.ready {
+                break 'wizard Ok(true);
+            }
+            if let Err(error) = wizard.advance() {
+                wizard.status = format!("{error:#}");
+                wizard.error = true;
+            }
             terminal.draw(|frame| wizard.draw(frame))?;
             while event::poll(Duration::ZERO)? {
                 let event = event::read()?;
@@ -174,6 +204,7 @@ impl Wizard {
             Step::Ready
         };
         let environment_ready = !cfg.sandbox.enabled || yokai::gate_review::check(&cfg).is_ok();
+        let runtime = runtime::Draft::load(&cfg)?;
         let mut wizard = Self {
             cfg,
             overrides: overrides.clone(),
@@ -186,16 +217,24 @@ impl Wizard {
             row: 0,
             scroll: 0,
             logs: String::new(),
-            status: "Only approved steps are saved. Esc exits; unapproved proposals are discarded."
-                .into(),
+            status: "Review the proposed changes. Enter continues; Esc exits.".into(),
             error: false,
             pending: None,
             confirm: None,
             input: None,
             ready: false,
+            start_requested: false,
             environment_ready,
             actions: vec![],
-            sidebar: vec![],
+            focus: 0,
+            expanded: false,
+            runtime_edit: false,
+            auto: true,
+            failed: None,
+            runtime,
+            evidence: None,
+            ready_evidence: None,
+            connector: std::sync::Arc::new(NativeAcpConnector),
         };
         wizard.load_step()?;
         Ok(wizard)
@@ -220,11 +259,17 @@ impl Wizard {
     }
     fn select(&mut self, step: Step) -> Result<()> {
         self.step = step;
+        self.focus = 0;
+        self.expanded = false;
+        self.runtime_edit = false;
+        self.auto = true;
+        self.failed = None;
+        self.error = false;
         self.load_step()
     }
     fn next_needed(&mut self) -> Result<()> {
         self.reload()?;
-        let next = if !self.environment_ready && self.cfg.sandbox.enabled {
+        let next = if !self.environment_ready {
             Step::Sandbox
         } else if yokai::gate_review::check(&self.cfg).is_err() {
             Step::Sensors
@@ -235,83 +280,34 @@ impl Wizard {
         };
         self.select(next)
     }
-    fn start(&mut self, make: impl FnOnce(jobs::Logs) -> JoinHandle<JobResult>) {
+    fn start(&mut self, kind: JobKind, make: impl FnOnce(jobs::Logs) -> JoinHandle<JobResult>) {
         let (tx, rx) = unbounded_channel();
         self.logs.clear();
         self.scroll = 0;
         self.error = false;
-        self.status = "Working · logs below · [c] Cancel".into();
+        self.status = "Working… Esc cancels.".into();
+        self.focus = 0;
+        self.failed = None;
+        self.auto = false;
         self.pending = Some(Pending {
+            kind,
             task: make(tx),
             logs: rx,
         });
     }
-    async fn poll_job(&mut self) {
-        let Some(pending) = &mut self.pending else {
-            return;
-        };
-        while let Ok(chunk) = pending.logs.try_recv() {
-            self.logs.push_str(&chunk);
-            if self.logs.len() > 128 * 1024 {
-                let mut at = self.logs.len() - 128 * 1024;
-                while !self.logs.is_char_boundary(at) {
-                    at += 1;
-                }
-                self.logs.drain(..at);
-            }
-        }
-        if !pending.task.is_finished() {
-            return;
-        }
-        let Some(mut pending) = self.pending.take() else {
-            return;
-        };
-        let outcome = match (&mut pending.task).await {
-            Ok(JobResult::Sensors(draft, result)) => {
-                self.sensors = Some(*draft);
-                result
-            }
-            Ok(JobResult::Assessment(draft, result)) => {
-                self.assessment = Some(draft);
-                result
-            }
-            Ok(JobResult::Environment(result)) => {
-                self.environment_ready = result.is_ok();
-                result
-            }
-            Ok(JobResult::Ready(result)) => {
-                self.ready = result.is_ok();
-                result
-            }
-            Err(error) => Err(error.into()),
-        };
-        while let Ok(chunk) = pending.logs.try_recv() {
-            self.logs.push_str(&chunk);
-        }
-        match outcome {
-            Ok(()) => {
-                self.status = "Finished. Review the result before approval.".into();
-                self.error = false;
-            }
-            Err(error) => {
-                self.status =
-                    format!("{error:#} · Retry, Request revision, Edit or Fix environment.");
-                self.error = true;
-            }
-        }
-    }
     fn generate(&mut self, feedback: String) -> Result<()> {
         self.reload()?;
         let cfg = self.cfg.clone();
+        let connector = self.connector.clone();
         match self.step {
             Step::Sensors => {
                 let draft = self.sensors.take().context("no sensor draft")?;
-                self.start(move |logs| {
+                self.start(JobKind::Generate, move |logs| {
                     tokio::spawn(async move {
                         let mut draft = draft;
                         draft.smoke = None;
                         let result = draft
-                            .generate(&cfg, &NativeAcpConnector, &feedback, &logs)
+                            .generate(&cfg, connector.as_ref(), &feedback, &logs)
                             .await;
                         let result = result.map(|proposal| draft.proposal = proposal);
                         JobResult::Sensors(Box::new(draft), result)
@@ -320,11 +316,11 @@ impl Wizard {
             }
             Step::Assessment => {
                 let draft = self.assessment.take().context("no assessment draft")?;
-                self.start(move |logs| {
+                self.start(JobKind::Generate, move |logs| {
                     tokio::spawn(async move {
                         let mut draft = draft;
                         let result = draft
-                            .generate(&cfg, &NativeAcpConnector, &feedback, &logs)
+                            .generate(&cfg, connector.as_ref(), &feedback, &logs)
                             .await;
                         let result = result.and_then(|choices| {
                             if choices.keys().ne(draft.scope.keys()) {
@@ -337,6 +333,7 @@ impl Wizard {
                     })
                 });
             }
+            Step::Sandbox => self.propose_environment(feedback)?,
             _ => {}
         }
         Ok(())
@@ -344,8 +341,10 @@ impl Wizard {
     fn smoke(&mut self) -> Result<()> {
         self.reload()?;
         let cfg = self.cfg.clone();
+        self.sensors.as_ref().context("no sensor draft")?.review()?;
         let draft = self.sensors.take().context("no sensor draft")?;
-        self.start(move |logs| {
+        self.evidence = None;
+        self.start(JobKind::Smoke, move |logs| {
             tokio::spawn(async move {
                 let mut draft = draft;
                 draft.smoke = None;
@@ -354,54 +353,6 @@ impl Wizard {
                     .await
                     .map(|smoke| draft.smoke = Some(smoke));
                 JobResult::Sensors(Box::new(draft), result)
-            })
-        });
-        Ok(())
-    }
-    fn check(&mut self, environment: bool) -> Result<()> {
-        self.reload()?;
-        let cfg = self.cfg.clone();
-        let host = self.host;
-        self.start(move |logs| {
-            tokio::spawn(async move {
-                let result = async {
-                    let mut args = child_args(
-                        &cfg,
-                        host,
-                        if environment {
-                            "environment"
-                        } else {
-                            "readiness"
-                        },
-                    );
-                    let lease = tempfile::Builder::new()
-                        .prefix(".yokai-preparation-job-")
-                        .tempdir_in(&cfg.working_folder)?;
-                    args.extend([
-                        "--preparation-lease".into(),
-                        lease.path().display().to_string(),
-                    ]);
-                    let (code, _) =
-                        jobs::command(&std::env::current_exe()?, &args, &cfg.repo, None, &logs)
-                            .await?;
-                    if code != Some(0) {
-                        bail!(
-                            "{} checks failed; inspect the logs and fix the reported issue",
-                            if environment {
-                                "environment"
-                            } else {
-                                "readiness"
-                            }
-                        );
-                    }
-                    Ok(())
-                }
-                .await;
-                if environment {
-                    JobResult::Environment(result)
-                } else {
-                    JobResult::Ready(result)
-                }
             })
         });
         Ok(())
@@ -415,7 +366,7 @@ impl Wizard {
         let cfg = self.cfg.clone();
         self.sensors = None;
         self.environment_ready = false;
-        self.start(move |logs| tokio::spawn(async move {
+        self.start(JobKind::Build, move |logs| tokio::spawn(async move {
             let result = async {
                 let backend = match cfg.sandbox.backend { SandboxBackend::Docker => "docker", SandboxBackend::Apple => "container" };
                 let args = vec!["build".into(), "-f".into(), cfg.project_home().join(config::SANDBOX_DOCKERFILE_NAME).display().to_string(), "-t".into(), cfg.sandbox.resolved_image().into(), ".".into()];
@@ -505,12 +456,12 @@ impl Wizard {
             }
             Step::Sandbox => (
                 config::SANDBOX_DOCKERFILE_NAME.into(),
-                std::fs::read_to_string(
-                    self.cfg
-                        .project_home()
-                        .join(config::SANDBOX_DOCKERFILE_NAME),
-                )
-                .context("Open Environment settings first to scaffold the repository Dockerfile")?,
+                self.dockerfile
+                    .as_ref()
+                    .map(|(_, body)| body.clone())
+                    .unwrap_or(
+                        std::fs::read_to_string(self.cfg.sandbox_dockerfile()).unwrap_or_default(),
+                    ),
             ),
             _ => return Ok(()),
         };
@@ -547,10 +498,14 @@ impl Wizard {
             draft.smoke = None;
             self.status = "Draft edited. Review commands and smoke again before saving.".into();
         } else {
-            self.dockerfile = Some((text, edited));
-            self.status =
-                "Review the edited Dockerfile below. [a] Approve and save, [l] discard/reload."
-                    .into();
+            let original = self
+                .dockerfile
+                .as_ref()
+                .map(|(original, _)| original.clone())
+                .unwrap_or(text);
+            self.dockerfile = Some((original, edited));
+            self.build_review = Some(yokai::gate_review::environment_fingerprint(&self.cfg)?);
+            self.status = "Review the Dockerfile before approving the build.".into();
         }
         Ok(())
     }
@@ -563,7 +518,10 @@ impl Wizard {
             Event::Paste(text) => {
                 if let Some(input) = &mut self.input {
                     let value = match input {
-                        Input::Revision(value) | Input::Reason(value) => value,
+                        Input::Revision(value)
+                        | Input::Reason(value)
+                        | Input::Model(value)
+                        | Input::Image(value) => value,
                     };
                     value.push_str(&text.replace(['\n', '\r'], " "));
                 }
@@ -572,17 +530,6 @@ impl Wizard {
             Event::Key(key) if key.kind == KeyEventKind::Press => key.code,
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => {
-                    if self.pending.is_none() && self.confirm.is_none() && self.input.is_none() {
-                        if let Some((_, step)) = self
-                            .sidebar
-                            .iter()
-                            .find(|(area, _)| area.contains((mouse.column, mouse.row).into()))
-                        {
-                            let step = *step;
-                            self.select(step)?;
-                            return Ok(None);
-                        }
-                    }
                     match self
                         .actions
                         .iter()
@@ -599,12 +546,37 @@ impl Wizard {
             _ => return Ok(None),
         };
         if self.pending.is_some() {
-            if matches!(key, KeyCode::Esc | KeyCode::Char('c') | KeyCode::Char('q')) {
+            if matches!(
+                key,
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('c') | KeyCode::Char('q')
+            ) {
+                let pending_kind = self
+                    .pending
+                    .as_ref()
+                    .map(|p| p.kind)
+                    .unwrap_or(JobKind::Generate);
                 if let Some(mut pending) = self.pending.take() {
                     pending.task.abort();
                     let _ = (&mut pending.task).await;
                 }
+                self.auto = false;
+                self.start_requested = false;
+                self.failed = Some(pending_kind);
                 self.load_step()?;
+                if self.step == Step::Sensors {
+                    self.failed = if self
+                        .sensors
+                        .as_ref()
+                        .is_some_and(|d| d.proposal.scripts.is_empty())
+                    {
+                        Some(JobKind::Generate)
+                    } else {
+                        None
+                    };
+                }
+                if self.step == Step::Assessment {
+                    self.failed = Some(JobKind::Generate);
+                }
                 self.status =
                     "Cancelled. Saved checkpoints are intact; unsaved job drafts were discarded."
                         .into();
@@ -615,38 +587,23 @@ impl Wizard {
             return Ok(None);
         }
         if let Some(confirm) = self.confirm.take() {
+            if matches!(
+                key,
+                KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right
+            ) {
+                self.focus = (self.focus + 1) % 2;
+                self.confirm = Some(confirm);
+                return Ok(None);
+            }
+            if key == KeyCode::Enter && self.focus == 1 {
+                self.focus = 0;
+                return Ok(None);
+            }
             if matches!(key, KeyCode::Char('y') | KeyCode::Enter) {
                 self.reload()?;
                 match confirm {
-                    Confirm::Smoke => self.smoke()?,
-                    Confirm::SaveGate | Confirm::SaveFailingGate => {
-                        self.sensors
-                            .as_ref()
-                            .context("no draft")?
-                            .save(&self.cfg, matches!(confirm, Confirm::SaveFailingGate))?;
-                        self.sensors = None;
-                        self.environment_ready = true;
-                        self.status = "Reviewed gate saved as a complete set.".into();
-                        self.next_needed()?;
-                    }
-                    Confirm::SaveAssessment => {
-                        self.assessment
-                            .as_ref()
-                            .context("no draft")?
-                            .save(&self.cfg)?;
-                        self.assessment = None;
-                        self.status = "Phase choices saved.".into();
-                        self.next_needed()?;
-                    }
-                    Confirm::Build => {
-                        if self.build_review.as_deref()
-                            != Some(
-                                yokai::gate_review::environment_fingerprint(&self.cfg)?.as_str(),
-                            )
-                        {
-                            bail!("environment changed during build review; inspect it again before rebuilding");
-                        }
-                        self.build()?;
+                    Confirm::SaveFailingGate => {
+                        self.save_gate(true).await?;
                     }
                 }
             } else if !matches!(key, KeyCode::Esc | KeyCode::Char('n')) {
@@ -656,13 +613,18 @@ impl Wizard {
         }
         if let Some(mut input) = self.input.take() {
             let value = match &mut input {
-                Input::Revision(value) | Input::Reason(value) => value,
+                Input::Revision(value)
+                | Input::Reason(value)
+                | Input::Model(value)
+                | Input::Image(value) => value,
             };
             match key {
                 KeyCode::Esc => return Ok(None),
                 KeyCode::Enter => {
                     match input {
                         Input::Revision(text) => self.generate(text)?,
+                        Input::Model(text) => self.runtime.model = text.trim().to_owned(),
+                        Input::Image(text) => self.runtime.image = text.trim().to_owned(),
                         Input::Reason(text) => {
                             if let Some(draft) = &mut self.assessment {
                                 if let Some((_, choice)) = draft.choices.iter_mut().nth(self.row) {
@@ -682,32 +644,66 @@ impl Wizard {
             self.input = Some(input);
             return Ok(None);
         }
+        let key = match key {
+            KeyCode::Esc if self.runtime_edit => {
+                self.runtime_edit = false;
+                self.focus = 0;
+                return Ok(None);
+            }
+            KeyCode::Esc if self.expanded => {
+                self.expanded = false;
+                self.focus = 0;
+                return Ok(None);
+            }
+            KeyCode::Esc => return Ok(Some(false)),
+            KeyCode::Tab | KeyCode::Right => {
+                self.focus = (self.focus + 1) % self.actions().len().max(1);
+                return Ok(None);
+            }
+            KeyCode::BackTab | KeyCode::Left => {
+                self.focus =
+                    (self.focus + self.actions().len().max(1) - 1) % self.actions().len().max(1);
+                return Ok(None);
+            }
+            KeyCode::Enter => match self.actions().get(self.focus) {
+                Some((key, _)) => KeyCode::Char(*key),
+                None => return Ok(None),
+            },
+            key => key,
+        };
+        if let KeyCode::Char(ch) = key {
+            if !self.actions().iter().any(|(key, _)| *key == ch) {
+                return Ok(None);
+            }
+        }
         match key {
-            KeyCode::Char('q') | KeyCode::Esc => return Ok(Some(false)),
-            KeyCode::Tab => {
-                let next = (STEPS
-                    .iter()
-                    .position(|step| *step == self.step)
-                    .unwrap_or(0)
-                    + 1)
-                    % STEPS.len();
-                self.select(STEPS[next])?;
+            KeyCode::Char('q') => return Ok(Some(false)),
+            KeyCode::Char('h') => {
+                self.expanded = !self.expanded;
+                self.focus = 0;
+                self.scroll = 0;
             }
-            KeyCode::BackTab => {
-                let next = (STEPS
-                    .iter()
-                    .position(|step| *step == self.step)
-                    .unwrap_or(0)
-                    + STEPS.len()
-                    - 1)
-                    % STEPS.len();
-                self.select(STEPS[next])?;
+            KeyCode::Char('o') => {
+                self.runtime_edit = !self.runtime_edit;
+                self.focus = 0;
             }
-            KeyCode::Char('1') => self.select(Step::Runtime)?,
-            KeyCode::Char('2') | KeyCode::Char('f') => self.select(Step::Sandbox)?,
-            KeyCode::Char('3') => self.select(Step::Sensors)?,
-            KeyCode::Char('4') => self.select(Step::Assessment)?,
-            KeyCode::Char('5') => self.select(Step::Ready)?,
+            KeyCode::Char('A') => self.runtime.cycle_agent(),
+            KeyCode::Char('M') => self.input = Some(Input::Model(self.runtime.model.clone())),
+            KeyCode::Char('E') => self.runtime.cycle_environment(&self.cfg.repo),
+            KeyCode::Char('I') => self.input = Some(Input::Image(self.runtime.image.clone())),
+            KeyCode::Char('R') => {
+                self.runtime = runtime::Draft::load(&self.cfg)?;
+                self.select(Step::Runtime)?;
+            }
+            KeyCode::Char('S') => {
+                self.sensors = None;
+                self.select(Step::Sensors)?;
+            }
+            KeyCode::Char('P') => {
+                self.assessment = None;
+                self.select(Step::Assessment)?;
+            }
+            KeyCode::Char('x') => self.retry()?,
             KeyCode::Char('t') => {
                 self.cfg.theme = Some(match self.cfg.theme.unwrap_or(ThemeHour::Terminal) {
                     ThemeHour::Terminal => ThemeHour::Yoru,
@@ -717,10 +713,18 @@ impl Wizard {
                 self.overrides.theme = self.cfg.theme;
             }
             KeyCode::Up | KeyCode::Char('k') => {
+                if !self.expanded {
+                    self.scroll = self.scroll.saturating_sub(1);
+                    return Ok(None);
+                }
                 self.row = self.row.saturating_sub(1);
                 self.scroll = 0;
             }
             KeyCode::Down | KeyCode::Char('j') => {
+                if !self.expanded {
+                    self.scroll = self.scroll.saturating_add(1);
+                    return Ok(None);
+                }
                 let count = match self.step {
                     Step::Sensors => self
                         .sensors
@@ -744,10 +748,27 @@ impl Wizard {
                 self.dockerfile = None;
                 self.load_step()?;
                 self.status = "Reloaded saved state; unapproved drafts discarded.".into();
+                self.auto = true;
+                self.failed = None;
+                self.error = false;
+                self.expanded = false;
+                self.focus = 0;
             }
-            KeyCode::Char('n') => self.next_needed()?,
-            KeyCode::Char('g') => self.generate(String::new())?,
-            KeyCode::Char('r') if matches!(self.step, Step::Sensors | Step::Assessment) => {
+            KeyCode::Char('n') => {
+                if self.step == Step::Runtime {
+                    self.runtime.save(&self.cfg)?;
+                    self.reload()?;
+                    self.environment_ready = false;
+                    self.sensors = None;
+                    self.evidence = None;
+                    self.select(Step::Sandbox)?;
+                } else {
+                    self.next_needed()?;
+                }
+            }
+            KeyCode::Char('r')
+                if matches!(self.step, Step::Sensors | Step::Assessment | Step::Sandbox) =>
+            {
                 self.input = Some(Input::Revision(String::new()))
             }
             KeyCode::Char('e') | KeyCode::Enter if self.step == Step::Runtime => {
@@ -758,50 +779,20 @@ impl Wizard {
             }
             KeyCode::Char('e') if self.step == Step::Sensors => self.edit(terminal).await?,
             KeyCode::Char('d') if self.step == Step::Sandbox => self.edit(terminal).await?,
-            KeyCode::Char('b') if self.step == Step::Sandbox => {
-                if self.dockerfile.is_some() {
-                    bail!("approve or discard the edited Dockerfile before building");
-                }
-                self.build_review = Some(yokai::gate_review::environment_fingerprint(&self.cfg)?);
-                self.confirm = Some(Confirm::Build);
-            }
-            KeyCode::Char('v') if self.step == Step::Sandbox => self.check(true)?,
-            KeyCode::Char('v') if self.step == Step::Ready => self.check(false)?,
-            KeyCode::Char('s') if self.step == Step::Sensors => self.confirm = Some(Confirm::Smoke),
+            KeyCode::Char('b') if self.step == Step::Sandbox => self.approve_build()?,
+            KeyCode::Char('s') if self.step == Step::Sensors => self.smoke()?,
             KeyCode::Char('a') if self.step == Step::Sensors => {
-                let failed = self
-                    .sensors
-                    .as_ref()
-                    .and_then(|draft| draft.smoke.as_ref())
-                    .is_some_and(|smoke| smoke.results.iter().any(|result| !result.passed));
-                self.confirm = Some(if failed {
-                    Confirm::SaveFailingGate
-                } else {
-                    Confirm::SaveGate
-                });
-            }
-            KeyCode::Char('a') if self.step == Step::Sandbox => {
-                let (original, edited) = self
-                    .dockerfile
-                    .as_ref()
-                    .context("no Dockerfile draft to approve")?;
-                let path = self
-                    .cfg
-                    .project_home()
-                    .join(config::SANDBOX_DOCKERFILE_NAME);
-                if std::fs::read_to_string(&path)? != *original {
-                    bail!("Dockerfile changed on disk; reload and review again");
-                }
-                std::fs::write(path, edited)?;
-                self.dockerfile = None;
-                self.sensors = None;
-                self.environment_ready = false;
-                self.status =
-                    "Dockerfile approved and saved. Review Build action to rebuild the image."
-                        .into();
+                self.focus = 0;
+                self.confirm = Some(Confirm::SaveFailingGate);
             }
             KeyCode::Char('a') if self.step == Step::Assessment => {
-                self.confirm = Some(Confirm::SaveAssessment)
+                self.reload()?;
+                self.assessment
+                    .as_ref()
+                    .context("no assessment")?
+                    .save(&self.cfg)?;
+                self.assessment = None;
+                self.next_needed()?;
             }
             KeyCode::Char('w') if self.step == Step::Assessment => {
                 if let Some((_, choice)) = self
@@ -843,63 +834,22 @@ impl Wizard {
                 self.reload()?;
                 yokai::gate_review::check(&self.cfg)?;
                 yokai::assessment::check(&self.cfg)?;
+                if self.ready_evidence.as_ref().is_none()
+                    || evidence::Evidence::capture(&self.cfg).await.as_ref()
+                        != self.ready_evidence.as_ref()
+                {
+                    self.ready = false;
+                    self.start_requested = true;
+                    self.check(false)?;
+                    return Ok(None);
+                }
                 return Ok(Some(true));
             }
             _ => {}
         }
         Ok(None)
     }
-    fn actions(&self) -> Vec<(char, &'static str)> {
-        if self.pending.is_some() {
-            return vec![('c', "Cancel"), ('q', "Cancel and exit")];
-        }
-        if self.confirm.is_some() {
-            return vec![('y', "Confirm"), ('n', "Back")];
-        }
-        if self.input.is_some() {
-            return vec![];
-        }
-        let mut actions = match self.step {
-            Step::Runtime => vec![('e', "Edit runtime settings"), ('n', "Continue")],
-            Step::Sandbox => vec![
-                ('e', "Settings"),
-                ('d', "Edit Dockerfile"),
-                ('b', "Build / rebuild"),
-                ('v', "Check environment"),
-                ('a', "Save Dockerfile"),
-                ('n', "Continue"),
-            ],
-            Step::Sensors => vec![
-                ('g', "Generate"),
-                ('r', "Request revision"),
-                ('e', "Edit script"),
-                ('s', "Review → smoke"),
-                ('a', "Approve gate"),
-                ('f', "Fix environment"),
-            ],
-            Step::Assessment => vec![
-                ('g', "Generate"),
-                ('r', "Request revision"),
-                ('w', "Tier"),
-                ('m', "Plain / swarm"),
-                ('e', "Reason"),
-                ('a', "Approve mapping"),
-            ],
-            Step::Ready => {
-                let mut actions = vec![('v', "Check readiness")];
-                if self.ready {
-                    actions.push(('s', "Start run"));
-                }
-                actions
-            }
-        };
-        if matches!(self.step, Step::Sensors | Step::Assessment) {
-            actions.extend([('k', "Previous row"), ('j', "Next row")]);
-        }
-        actions.extend([('l', "Reload"), ('q', "Save and exit")]);
-        actions
-    }
-    fn details(&self, theme: &yokai::tui::Theme) -> Vec<Line<'static>> {
+    fn full_details(&self, theme: &yokai::tui::Theme) -> Vec<Line<'static>> {
         let mut text = vec![];
         match self.step {
             Step::Runtime => {
@@ -1054,7 +1004,7 @@ impl Wizard {
             }
             Step::Assessment => {
                 if let Some(draft) = &self.assessment {
-                    text.push("↑/↓ select a phase · w tier · m strategy · e reason".into());
+                    text.push("Select a phase to edit its choices.".into());
                     text.push("Plain by default. Swarm needs independently mergeable work.".into());
                     if !self.cfg.swarm.enabled || self.cfg.token_savings {
                         text.push("Swarm currently executes as plain: enable swarm and disable token savings in Runtime.".into());
@@ -1107,7 +1057,7 @@ impl Wizard {
                     });
                 }
                 text.push("".into());
-                text.push(if self.ready { "✓ Readiness passed in the selected environment. Start run or Save and exit." } else { "Run Check readiness to verify tools, project inputs and the executable gate." }.into());
+                text.push(if self.ready { "✓ Readiness passed in the selected environment. Start run or Save and exit." } else { "Checking tools, project inputs and the executable gate…" }.into());
                 text.push("A genuine failing check stays intact and blocks readiness.".into());
                 text.push("Approving preparation does not authorize human-gated phases.".into());
             }
@@ -1136,54 +1086,32 @@ impl Wizard {
                     " 妖怪  yokai / preparation",
                     Style::default().fg(theme.turn).add_modifier(Modifier::BOLD),
                 ),
-                Line::from(format!(" Generate uses {candidate}")),
+                Line::from(format!(" Agent: {candidate}")),
                 Line::styled(
                     format!(" {}", self.cfg.repo.display()),
                     Style::default().fg(theme.mute),
                 ),
                 Line::styled(
-                    " Tab / 1–5 navigate · t theme · ↑↓ select · PgUp/PgDn scroll",
+                    format!(
+                        " {} / 5 · {} · Enter selects · Tab moves · Esc backs out",
+                        STEPS.iter().position(|s| *s == self.step).unwrap_or(0) + 1,
+                        self.step.label()
+                    ),
                     Style::default().fg(theme.mute),
                 ),
             ]),
             header,
         );
-        let [nav, content] =
-            Layout::horizontal([Constraint::Length(23), Constraint::Min(10)]).areas(body);
-        self.sidebar.clear();
-        let nav_inner = Block::bordered().inner(nav);
+        let content = body;
+        let [details, logs] =
+            if self.logs.is_empty() || (self.pending.is_none() && !self.expanded && !self.error) {
+                [content, Rect::default()]
+            } else {
+                Layout::vertical([Constraint::Percentage(65), Constraint::Percentage(35)])
+                    .areas(content)
+            };
         frame.render_widget(
-            Block::bordered()
-                .title(" Preparation ")
-                .border_style(Style::default().fg(theme.border)),
-            nav,
-        );
-        for (i, step) in STEPS.iter().enumerate() {
-            let area = Rect::new(nav_inner.x, nav_inner.y + i as u16 * 2, nav_inner.width, 1)
-                .intersection(nav_inner);
-            frame.render_widget(
-                Paragraph::new(format!(" {} {}", i + 1, step.label())).style(
-                    if *step == self.step {
-                        Style::default()
-                            .fg(theme.turn)
-                            .bg(theme.select)
-                            .add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().fg(theme.mute)
-                    },
-                ),
-                area,
-            );
-            self.sidebar.push((area, *step));
-        }
-        let [details, logs] = if self.logs.is_empty() {
-            [content, Rect::default()]
-        } else {
-            Layout::vertical([Constraint::Percentage(65), Constraint::Percentage(35)])
-                .areas(content)
-        };
-        frame.render_widget(
-            Paragraph::new(self.details(&theme))
+            Paragraph::new(self.review_text(&theme))
                 .block(
                     Block::bordered()
                         .title(format!(" {} ", self.step.label()))
@@ -1220,8 +1148,8 @@ impl Wizard {
         self.actions.clear();
         let mut x = footer.x;
         let mut y = footer.y;
-        for (key, label) in self.actions() {
-            let text = format!(" [{key}] {label}  ");
+        for (index, (key, label)) in self.actions().into_iter().enumerate() {
+            let text = format!(" {} {label}  ", if index == self.focus { "▶" } else { " " });
             let width = text.chars().count() as u16;
             if x + width > footer.right() {
                 x = footer.x;
@@ -1229,7 +1157,14 @@ impl Wizard {
             }
             let area = Rect::new(x, y, width.min(footer.width), 1).intersection(footer);
             frame.render_widget(
-                Paragraph::new(text).style(Style::default().fg(theme.turn)),
+                Paragraph::new(text).style(if index == self.focus {
+                    Style::default()
+                        .fg(theme.turn)
+                        .bg(theme.select)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(theme.mute)
+                }),
                 area,
             );
             self.actions.push((area, key));
@@ -1237,23 +1172,22 @@ impl Wizard {
         }
         if let Some(confirm) = self.confirm {
             let message = match confirm {
-                Confirm::Smoke => "Approve executing the displayed commands as temporary smoke checks? Confirm their real command sources, coverage and prerequisites. No gate changes are saved yet.",
-                Confirm::SaveGate => "Approve saving the complete displayed gate, including every replacement/removal and smoke-tested environment? No individual sensor is saved separately.",
                 Confirm::SaveFailingGate => "Some checks failed. Confirm they are genuine product failures and the intended commands execute correctly. Approve the complete gate while keeping those failures intact? Script or environment defects cannot be approved.",
-                Confirm::SaveAssessment => "Approve every displayed phase tier, strategy and reason for the current scope? Save the mapping in effort YAML. Human-gated phases stay gated.",
-                Confirm::Build => "Build the reviewed repository Dockerfile and replace the named sandbox with the new image? The old sandbox instance will be removed. Sensor smoke approval will be invalidated. Repository files remain.",
+
             };
             popup(
                 frame,
                 &theme,
                 " Review and confirm ",
-                &format!("{message}\n\n[y] Confirm   [n / Esc] Back"),
+                &format!("{message}\n\nEnter selects · Tab moves · Esc returns"),
             );
         }
         if let Some(input) = &self.input {
             let (title, value) = match input {
                 Input::Revision(value) => (" Request agent revision ", value),
                 Input::Reason(value) => (" Phase reason ", value),
+                Input::Model(value) => (" Model ID (empty uses agent default) ", value),
+                Input::Image(value) => (" Sandbox image ", value),
             };
             popup(
                 frame,
@@ -1452,7 +1386,7 @@ pub(crate) async fn child_with_lease(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture() -> (tempfile::TempDir, Overrides) {
+    pub(super) fn fixture() -> (tempfile::TempDir, Overrides) {
         let dir = tempfile::tempdir().unwrap();
         let working_folder = dir.path().join(".koi/run");
         std::fs::create_dir_all(&working_folder).unwrap();
@@ -1512,13 +1446,13 @@ mod tests {
         assert_eq!(wizard.step, Step::Sensors);
         assert!(wizard.pending.is_none());
         let screen = render(&mut wizard, 120, 38);
-        assert!(screen.contains("Generate uses unavailable"));
+        assert!(screen.contains("Agent: unavailable"));
         assert!(screen.contains("10-check.sh"));
-        assert!(screen.contains("Review → smoke"));
+        assert!(screen.contains("Approve and test"));
         wizard.select(Step::Assessment).unwrap();
         let screen = render(&mut wizard, 120, 38);
         assert!(
-            screen.contains("P2       high") && screen.contains("P3       high"),
+            screen.contains("P2        high") && screen.contains("P3        high"),
             "{screen}"
         );
         assert_eq!(

@@ -1,6 +1,6 @@
 # One TUI owns interactive preparation
 
-Status: accepted. Supersedes the interactive command entry points in ADR-0053/0054;
+Status: accepted. Interaction and successful-smoke approval flow amended by ADR-0057. Supersedes the interactive command entry points in ADR-0053/0054;
 retains ADR-0055 and implements framework ADR-0010.
 
 Bare `yokai` opens preparation at the first step needing attention, or enters the cockpit when

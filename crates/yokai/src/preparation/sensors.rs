@@ -22,6 +22,7 @@ pub(super) struct Smoke {
     stage: tempfile::TempDir,
     review: Review,
     pub results: Vec<SmokeResult>,
+    pub product: Option<String>,
 }
 
 impl Draft {
@@ -120,6 +121,7 @@ impl Draft {
         for (name, body) in &review.scripts {
             std::fs::write(directory.join(name), body)?;
         }
+        let before = super::evidence::product(cfg).await;
         let results = if cfg.sandbox.enabled && !yokai::sandbox::is_inner() {
             let args = vec![
                 "--repo".into(),
@@ -145,7 +147,10 @@ impl Draft {
         {
             bail!("smoke results do not cover exactly the reviewed gate");
         }
+        let after = super::evidence::product(cfg).await;
+        let product = if before == after { after } else { None };
         Ok(Smoke {
+            product,
             stage,
             review,
             results,

@@ -2,7 +2,7 @@
 """Print the shared gate_review value after human review and environment smoke.
 
 This computes metadata only: it neither approves checks nor writes settings.
-Merge its JSON result under gate_review in .koi/yokai.yml only after final approval.
+Merge its JSON result under gate_review in .koi/yokai.yml only after approved smoke checks (all passing, or failures explicitly reviewed).
 """
 import argparse
 import hashlib

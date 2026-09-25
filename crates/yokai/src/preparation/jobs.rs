@@ -102,6 +102,24 @@ pub(super) async fn propose<T: serde::de::DeserializeOwned>(
     prompt: String,
     logs: &Logs,
 ) -> Result<T> {
+    match propose_once(cfg, connector, prompt.clone(), logs).await {
+        Ok(proposal) => Ok(proposal),
+        Err(first) => {
+            let _ = logs.send(format!("\nProposal failed: {first:#}\nRetrying once with the same read-only permissions…\n"));
+            let retry = format!("{prompt}\nThe previous attempt failed: {first:#}. Return the requested JSON field types exactly. Do not execute checks, edit files, or remove failing checks to resolve this error.");
+            propose_once(cfg, connector, retry, logs)
+                .await
+                .context("proposal failed after one automatic retry")
+        }
+    }
+}
+
+async fn propose_once<T: serde::de::DeserializeOwned>(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    prompt: String,
+    logs: &Logs,
+) -> Result<T> {
     let candidate = cfg
         .preferred_candidate(yokai::config::RoleKind::Plan, ModelTier::Medium)
         .context("no configured preparation candidate")?;

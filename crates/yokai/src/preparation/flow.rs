@@ -1,0 +1,693 @@
+//! Sequential preparation: automatic work, explicit approvals, contextual recovery.
+use super::*;
+
+impl Wizard {
+    pub(super) fn advance(&mut self) -> Result<()> {
+        if !self.auto
+            || self.pending.is_some()
+            || self.input.is_some()
+            || self.confirm.is_some()
+            || self.error
+        {
+            return Ok(());
+        }
+        self.auto = false;
+        match self.step {
+            Step::Runtime => {}
+            Step::Sandbox => self.check(true)?,
+            Step::Sensors
+                if self
+                    .sensors
+                    .as_ref()
+                    .is_some_and(|d| d.proposal.scripts.is_empty()) =>
+            {
+                self.generate(String::new())?
+            }
+            Step::Assessment
+                if self.assessment.as_ref().is_some_and(|d| {
+                    d.choices.values().any(|c| {
+                        c.tier.is_none()
+                            || c.strategy.is_none()
+                            || c.reason.as_deref().is_none_or(|r| r.trim().is_empty())
+                    })
+                }) =>
+            {
+                self.generate(String::new())?
+            }
+            Step::Ready => self.check(false)?,
+            _ => {
+                self.status = "Review the proposal, then approve or request changes.".into();
+            }
+        }
+        Ok(())
+    }
+    pub(super) async fn poll_job(&mut self) {
+        let Some(pending) = &mut self.pending else {
+            return;
+        };
+        while let Ok(chunk) = pending.logs.try_recv() {
+            self.logs.push_str(&chunk);
+        }
+        trim_logs(&mut self.logs);
+        if !pending.task.is_finished() {
+            return;
+        }
+        let Some(mut pending) = self.pending.take() else {
+            return;
+        };
+        let kind = pending.kind;
+        let result = (&mut pending.task).await;
+        while let Ok(chunk) = pending.logs.try_recv() {
+            self.logs.push_str(&chunk);
+        }
+        trim_logs(&mut self.logs);
+        let outcome = match result {
+            Ok(JobResult::Sensors(draft, result)) => {
+                self.sensors = Some(*draft);
+                result
+            }
+            Ok(JobResult::Assessment(draft, result)) => {
+                self.assessment = Some(draft);
+                result
+            }
+            Ok(JobResult::Environment(result)) => {
+                self.environment_ready = result.is_ok();
+                result
+            }
+            Ok(JobResult::Ready(result)) => result.map(|evidence| {
+                self.ready = true;
+                self.ready_evidence = evidence;
+            }),
+            Ok(JobResult::Dockerfile(result)) => result.and_then(|proposal| {
+                if proposal.environment != yokai::gate_review::environment_fingerprint(&self.cfg)? {
+                    bail!("environment changed during proposal; retry with the new settings");
+                }
+                self.build_review = Some(proposal.environment);
+                self.dockerfile = Some((proposal.original, proposal.dockerfile));
+                self.status = proposal.rationale;
+                Ok(())
+            }),
+            Err(error) => Err(error.into()),
+        };
+        self.focus = 0;
+        self.error = false;
+        self.failed = None;
+        if let Err(error) = outcome {
+            self.start_requested = false;
+            self.status = format!("{error:#}");
+            // Failed environment inspection proposes a remedy, never builds it.
+            if kind == JobKind::Environment && self.cfg.sandbox.enabled {
+                if let Err(error) = self.propose_environment(self.status.clone()) {
+                    self.status = format!("{error:#}");
+                    self.error = true;
+                    self.failed = Some(JobKind::Dockerfile);
+                }
+            } else {
+                self.error = true;
+                self.failed = Some(kind);
+            }
+            return;
+        }
+        let next = match kind {
+            JobKind::Smoke => {
+                let passed = self
+                    .sensors
+                    .as_ref()
+                    .and_then(|d| d.smoke.as_ref())
+                    .is_some_and(|s| s.results.iter().all(|r| r.passed));
+                if passed {
+                    self.save_gate(false).await
+                } else {
+                    self.status = "Checks failed. Review their output; repair script/environment defects or acknowledge genuine product failures.".into();
+                    self.error = true;
+                    Ok(())
+                }
+            }
+            JobKind::Environment | JobKind::Build => self.next_needed(),
+            JobKind::Ready => {
+                self.status = "Ready. Start the run when you choose.".into();
+                Ok(())
+            }
+            JobKind::Generate => {
+                self.status = "Review the proposal, then approve or request changes.".into();
+                Ok(())
+            }
+            JobKind::Dockerfile => Ok(()),
+        };
+        if let Err(error) = next {
+            self.status = format!("{error:#}");
+            self.error = true;
+        }
+    }
+    pub(super) async fn save_gate(&mut self, failing: bool) -> Result<()> {
+        self.reload()?;
+        let draft = self.sensors.as_ref().context("no sensor draft")?;
+        let before = evidence::product(&self.cfg).await;
+        let reusable = !failing
+            && before.is_some()
+            && draft.smoke.as_ref().is_some_and(|s| s.product == before);
+        draft.save(&self.cfg, failing)?;
+        self.evidence = if reusable {
+            evidence::Evidence::capture(&self.cfg).await
+        } else {
+            None
+        };
+        self.sensors = None;
+        self.environment_ready = true;
+        self.status = "Reviewed gate saved.".into();
+        self.next_needed()
+    }
+    pub(super) fn check(&mut self, environment: bool) -> Result<()> {
+        self.reload()?;
+        let cfg = self.cfg.clone();
+        let host = self.host;
+        let evidence = self.evidence.clone();
+        self.start(
+            if environment {
+                JobKind::Environment
+            } else {
+                JobKind::Ready
+            },
+            move |logs| {
+                tokio::spawn(async move {
+                    let result = async {
+                        let before = evidence::Evidence::capture(&cfg).await;
+                        let reuse = !environment && evidence.is_some() && before == evidence;
+                        if reuse {
+                            // Keep the environment child protocol compatible with existing
+                            // Linux harnesses; validate the shared-folder approvals here.
+                            yokai::gate_review::check(&cfg)?;
+                            yokai::assessment::check(&cfg)?;
+                            let _ = logs.send(
+                                "Reusing successful smoke checks from this preparation session\n"
+                                    .into(),
+                            );
+                        }
+                        let operation = if environment || reuse {
+                            "environment"
+                        } else {
+                            "readiness"
+                        };
+                        let mut args = child_args(&cfg, host, operation);
+                        let lease = tempfile::Builder::new()
+                            .prefix(".yokai-preparation-job-")
+                            .tempdir_in(&cfg.working_folder)?;
+                        args.extend([
+                            "--preparation-lease".into(),
+                            lease.path().display().to_string(),
+                        ]);
+                        let (code, tail) =
+                            jobs::command(&std::env::current_exe()?, &args, &cfg.repo, None, &logs)
+                                .await?;
+                        if code != Some(0) {
+                            bail!(
+                                "{} checks failed:\n{}",
+                                if environment {
+                                    "Environment"
+                                } else {
+                                    "Readiness"
+                                },
+                                tail
+                            );
+                        }
+                        let after = evidence::Evidence::capture(&cfg).await;
+                        if !environment && before != after {
+                            bail!(
+                                "repository changed during readiness checks; retry before starting"
+                            );
+                        }
+                        Ok(after)
+                    }
+                    .await;
+                    if environment {
+                        JobResult::Environment(result.map(|_| ()))
+                    } else {
+                        JobResult::Ready(result)
+                    }
+                })
+            },
+        );
+        Ok(())
+    }
+    pub(super) fn propose_environment(&mut self, feedback: String) -> Result<()> {
+        self.reload()?;
+        let cfg = self.cfg.clone();
+        let connector = self.connector.clone();
+        self.start(JobKind::Dockerfile, move |logs| {
+            tokio::spawn(async move {
+                JobResult::Dockerfile(
+                    sandbox_proposal::generate(&cfg, connector.as_ref(), &feedback, &logs).await,
+                )
+            })
+        });
+        Ok(())
+    }
+    pub(super) fn approve_build(&mut self) -> Result<()> {
+        self.reload()?;
+        if self.build_review.as_deref()
+            != Some(yokai::gate_review::environment_fingerprint(&self.cfg)?.as_str())
+        {
+            bail!("environment changed during review; reload and inspect it before building");
+        }
+        if let Some((original, edited)) = &self.dockerfile {
+            let path = self.cfg.sandbox_dockerfile();
+            let current = match std::fs::read_to_string(&path) {
+                Ok(t) => t,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(e.into()),
+            };
+            if current != *original {
+                bail!("Dockerfile changed during review; reload before building");
+            }
+            invalidate_environment(&self.cfg)?;
+            std::fs::create_dir_all(self.cfg.project_home())?;
+            std::fs::write(path, edited)?;
+            self.dockerfile = None;
+        }
+        self.evidence = None;
+        self.build()
+    }
+    pub(super) fn retry(&mut self) -> Result<()> {
+        self.error = false;
+        match self.failed.take() {
+            Some(JobKind::Generate) => self.generate(String::new()),
+            Some(JobKind::Dockerfile) => self.propose_environment(self.status.clone()),
+            Some(JobKind::Build) => {
+                self.build_review = Some(yokai::gate_review::environment_fingerprint(&self.cfg)?);
+                self.status = "Review the Dockerfile and approve another build.".into();
+                Ok(())
+            }
+            Some(JobKind::Smoke) => {
+                self.status = "Review the commands before trying again.".into();
+                Ok(())
+            }
+            Some(JobKind::Environment) => self.check(true),
+            Some(JobKind::Ready) => self.check(false),
+            None => {
+                self.auto = true;
+                Ok(())
+            }
+        }
+    }
+    pub(super) fn actions(&self) -> Vec<(char, &'static str)> {
+        if self.pending.is_some() {
+            return vec![('c', "Cancel")];
+        }
+        if self.confirm.is_some() {
+            return vec![('y', "Confirm"), ('n', "Back")];
+        }
+        if self.input.is_some() {
+            return vec![];
+        }
+        if self.runtime_edit {
+            let mut actions = vec![
+                ('o', "Done"),
+                ('A', "Change agent"),
+                ('M', "Set model"),
+                ('E', "Change environment"),
+            ];
+            if self.runtime.environment != 0 {
+                actions.push(('I', "Set image"));
+            }
+            return actions;
+        }
+        if self.expanded {
+            let mut actions = vec![('h', "Back")];
+            match self.step {
+                Step::Runtime => actions.extend([('e', "Advanced runtime"), ('t', "Theme")]),
+                Step::Sandbox => actions.extend([
+                    ('d', "Edit Dockerfile"),
+                    ('R', "Runtime settings"),
+                    ('l', "Reload"),
+                ]),
+                Step::Sensors => actions.extend([
+                    ('e', "Edit selected script"),
+                    ('R', "Runtime settings"),
+                    ('l', "Reload"),
+                ]),
+                Step::Assessment => actions.extend([
+                    ('w', "Change tier"),
+                    ('m', "Change strategy"),
+                    ('e', "Edit reason"),
+                    ('R', "Runtime settings"),
+                ]),
+                Step::Ready => actions.extend([
+                    ('R', "Runtime settings"),
+                    ('S', "Review sensors"),
+                    ('P', "Review assessments"),
+                ]),
+            }
+            return actions;
+        }
+        if let Some(kind) = self.failed {
+            return if matches!(kind, JobKind::Generate | JobKind::Dockerfile) {
+                vec![('x', "Retry"), ('r', "Request changes"), ('h', "Details")]
+            } else {
+                vec![('x', "Retry"), ('h', "Details")]
+            };
+        }
+        match self.step {
+            Step::Runtime => vec![('n', "Continue"), ('o', "Change"), ('h', "Advanced")],
+            Step::Sandbox if self.build_review.is_some() => vec![
+                ('b', "Approve and build"),
+                ('r', "Request changes"),
+                ('h', "Details"),
+            ],
+            Step::Sandbox => vec![('x', "Retry"), ('h', "Details")],
+            Step::Sensors => {
+                let Some(draft) = &self.sensors else {
+                    return vec![('x', "Retry"), ('h', "Details")];
+                };
+                let mut actions = vec![];
+                if draft.review().is_ok() && !draft.proposal.scripts.is_empty() {
+                    if let Some(smoke) = &draft.smoke {
+                        if smoke.results.iter().any(|r| !r.passed)
+                            && !smoke.results.iter().any(crate::sensor_setup::script_defect)
+                        {
+                            actions.push(('a', "Review failing checks"));
+                        } else {
+                            actions.push(('s', "Approve and test"));
+                        }
+                    } else {
+                        actions.push(('s', "Approve and test"));
+                    }
+                }
+                actions.extend([('r', "Request changes"), ('h', "Details")]);
+                actions
+            }
+            Step::Assessment => vec![
+                ('a', "Approve and continue"),
+                ('r', "Request changes"),
+                ('h', "Details"),
+            ],
+            Step::Ready if self.ready => {
+                vec![('s', "Start run"), ('q', "Save and exit"), ('h', "Details")]
+            }
+            Step::Ready => vec![('x', "Retry"), ('h', "Details")],
+        }
+    }
+    pub(super) fn review_text(&self, theme: &yokai::tui::Theme) -> Vec<Line<'static>> {
+        if self.expanded {
+            return self.full_details(theme);
+        }
+        let mut text = vec![];
+        match self.step {
+            Step::Runtime => {
+                text.push("Confirm how Yokai will run this project.".into());
+                text.push("".into());
+                text.push(format!("Agent    {}", self.runtime.agent).into());
+                text.push(
+                    format!(
+                        "Model    {}",
+                        if self.runtime.model.is_empty() {
+                            "agent default"
+                        } else {
+                            &self.runtime.model
+                        }
+                    )
+                    .into(),
+                );
+                text.push(format!("Run in   {}", self.runtime.environment_label()).into());
+                if self.runtime.environment != 0 {
+                    text.push(format!("Image    {}", self.runtime.image).into());
+                }
+                text.push("".into());
+                text.push("Existing tier and role settings are preserved. Changing agent/model applies to all four tier lists; Advanced edits them individually.".into());
+                text.push("Preparation uses read-only agent turns. Execution uses the configured permission policy.".into());
+            }
+            Step::Sensors => {
+                if let Some(draft) = &self.sensors {
+                    text.push(
+                        format!("Review {} repository checks", draft.proposal.scripts.len()).into(),
+                    );
+                    text.push("Approve and test runs these exact scripts, then saves the whole gate only if all checks pass.".into());
+                    for (name, script) in &draft.proposal.scripts {
+                        text.push("".into());
+                        text.push(Line::styled(name.clone(), Style::default().fg(theme.turn)));
+                        text.push(
+                            format!("Source: {} · Coverage: {}", script.source, script.covers)
+                                .into(),
+                        );
+                        text.push(format!("Requires: {}", script.prerequisites.join(", ")).into());
+                        text.extend(
+                            script
+                                .content
+                                .lines()
+                                .map(|line| Line::from(format!("  {line}"))),
+                        );
+                    }
+                    for (name, reason) in &draft.proposal.removals {
+                        text.push(Line::styled(
+                            format!("Remove {name}: {reason}"),
+                            Style::default().fg(theme.fail),
+                        ));
+                    }
+                    for gap in &draft.proposal.gaps {
+                        text.push(Line::styled(
+                            format!("Missing check: {gap}"),
+                            Style::default().fg(theme.fail),
+                        ));
+                    }
+                    if !draft.proposal.exclusions.is_empty() {
+                        text.push(
+                            format!(
+                                "{} exclusions explained in Details; human gates remain human.",
+                                draft.proposal.exclusions.len()
+                            )
+                            .into(),
+                        );
+                    }
+                } else {
+                    text.push("Preparing repository-backed checks…".into());
+                }
+            }
+            Step::Sandbox => {
+                text.push(
+                    format!(
+                        "Environment: {:?} · {}",
+                        self.cfg.sandbox.backend,
+                        self.cfg.sandbox.resolved_image()
+                    )
+                    .into(),
+                );
+                if let Some((_, body)) = &self.dockerfile {
+                    text.push("Approve and build saves this Dockerfile, builds the image and replaces the named sandbox. Existing smoke approval is invalidated.".into());
+                    text.push("".into());
+                    text.extend(body.lines().map(|s| Line::from(s.to_owned())));
+                } else if self.build_review.is_some() {
+                    text.push("Approve and build rebuilds this image and replaces the named sandbox. Existing smoke approval is invalidated.".into());
+                    text.extend(
+                        std::fs::read_to_string(self.cfg.sandbox_dockerfile())
+                            .unwrap_or_default()
+                            .lines()
+                            .map(|s| Line::from(s.to_owned())),
+                    );
+                } else {
+                    text.push("Checking the selected environment…".into());
+                }
+            }
+            Step::Assessment => {
+                text.push("Review phase choices. Details lets you edit individual rows.".into());
+                text.push("Phase     Tier     Mode    Reason".into());
+                if let Some(draft) = &self.assessment {
+                    for (id, choice) in &draft.choices {
+                        text.push(
+                            format!(
+                                "{id:<9} {:<8} {:<7} {}",
+                                choice.tier.map_or("missing", |t| t.as_str()),
+                                choice.strategy.map_or("missing", |s| s.tag()),
+                                choice.reason.as_deref().unwrap_or("reason needed")
+                            )
+                            .into(),
+                        );
+                    }
+                }
+            }
+            Step::Ready => text = self.full_details(theme),
+        }
+        text
+    }
+}
+fn trim_logs(logs: &mut String) {
+    if logs.len() > 128 * 1024 {
+        let mut at = logs.len() - 128 * 1024;
+        while !logs.is_char_boundary(at) {
+            at += 1;
+        }
+        logs.drain(..at);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    struct Proposer {
+        calls: AtomicUsize,
+        fail: bool,
+    }
+    #[async_trait::async_trait]
+    impl tori::AgentConnector for Proposer {
+        async fn run_turn(
+            &self,
+            request: tori::TurnRequest,
+            events: tokio::sync::mpsc::Sender<tori::ProgressEvent>,
+        ) -> Result<tori::TurnSummary> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            assert!(matches!(
+                request.permission,
+                tori::PermissionMode::ApproveReads
+            ));
+            let text = if request.prompt.contains("two string fields") {
+                r#"{"rationale":"Install repository prerequisites","dockerfile":"FROM node:22\n"}"#
+            } else if self.fail {
+                "invalid proposal"
+            } else {
+                r##"{"rationale":"Use project check","scripts":{"10-check.sh":{"content":"bash check.sh\n","source":"check.sh","covers":"bar","prerequisites":[]}},"removals":{},"gaps":[],"exclusions":[]}"##
+            };
+            events
+                .send(tori::ProgressEvent::AgentText(text.into()))
+                .await?;
+            Ok(tori::TurnSummary::default())
+        }
+        fn for_parallel(&self) -> Box<dyn tori::AgentConnector> {
+            Box::new(Self {
+                calls: AtomicUsize::new(0),
+                fail: self.fail,
+            })
+        }
+    }
+    async fn complete(wizard: &mut Wizard) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while wizard.pending.is_some() {
+                tokio::task::yield_now().await;
+                wizard.poll_job().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    #[tokio::test]
+    async fn missing_sensors_generate_automatically_but_wait_for_command_approval() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::fs::remove_file(dir.path().join(".koi/sensors/10-check.sh")).unwrap();
+        let proposer = Arc::new(Proposer {
+            calls: AtomicUsize::new(0),
+            fail: false,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.advance().unwrap();
+        complete(&mut wizard).await;
+        wizard.advance().unwrap();
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(wizard.actions()[0].1, "Approve and test");
+        assert!(!dir.path().join(".koi/sensors/10-check.sh").exists());
+        assert!(yokai::gate_review::check(&wizard.cfg).is_err());
+    }
+    #[tokio::test]
+    async fn failed_generation_retries_once_then_stays_open() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::fs::remove_file(dir.path().join(".koi/sensors/10-check.sh")).unwrap();
+        let proposer = Arc::new(Proposer {
+            calls: AtomicUsize::new(0),
+            fail: true,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.advance().unwrap();
+        complete(&mut wizard).await;
+        wizard.advance().unwrap();
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(wizard.actions()[0].1, "Retry");
+        assert!(wizard.pending.is_none());
+    }
+    #[tokio::test]
+    async fn approved_successful_smoke_saves_and_advances_without_a_second_confirmation() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::fs::write(dir.path().join("check.sh"), "exit 0\n").unwrap();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.advance().unwrap();
+        assert!(wizard.pending.is_none());
+        wizard.smoke().unwrap();
+        complete(&mut wizard).await;
+        assert!(yokai::gate_review::check(&wizard.cfg).is_ok());
+        assert_eq!(wizard.step, Step::Ready);
+        assert!(wizard.confirm.is_none());
+    }
+    #[tokio::test]
+    async fn failing_smoke_never_autosaves_or_regenerates() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::fs::write(dir.path().join("check.sh"), "exit 1\n").unwrap();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.smoke().unwrap();
+        complete(&mut wizard).await;
+        assert_eq!(wizard.step, Step::Sensors);
+        assert_eq!(wizard.actions()[0].1, "Review failing checks");
+        assert!(yokai::gate_review::check(&wizard.cfg).is_err());
+        assert!(wizard.pending.is_none());
+    }
+    #[tokio::test]
+    async fn smoke_reuse_detects_product_changes_and_ignores_assessment_saves() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        std::fs::write(dir.path().join("check.sh"), "exit 0\n").unwrap();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.smoke().unwrap();
+        complete(&mut wizard).await;
+        let receipt = wizard.evidence.as_ref().expect("reusable smoke");
+        assert!(evidence::Evidence::capture(&wizard.cfg).await.as_ref() == Some(receipt));
+        std::fs::write(wizard.cfg.working_folder.join("yokai.yml"), "phases: {}\n").unwrap();
+        assert!(evidence::Evidence::capture(&wizard.cfg).await.as_ref() == Some(receipt));
+        std::fs::write(dir.path().join("check.sh"), "exit 1\n").unwrap();
+        assert!(evidence::Evidence::capture(&wizard.cfg).await.as_ref() != Some(receipt));
+    }
+    #[tokio::test]
+    async fn sandbox_failure_proposes_a_dockerfile_but_never_saves_or_builds_it() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::fs::write(
+            dir.path().join(".koi/yokai.yml"),
+            "agent: unavailable\nsandbox: {enabled: true, image: example}\n",
+        )
+        .unwrap();
+        let proposer = Arc::new(Proposer {
+            calls: AtomicUsize::new(0),
+            fail: false,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.start(JobKind::Environment, |_| {
+            tokio::spawn(async { JobResult::Environment(Err(anyhow::anyhow!("image missing"))) })
+        });
+        complete(&mut wizard).await;
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 1);
+        assert!(wizard.dockerfile.is_some());
+        assert_eq!(wizard.actions()[0].1, "Approve and build");
+        assert!(!wizard.cfg.sandbox_dockerfile().exists());
+        assert!(wizard.pending.is_none());
+    }
+
+    #[test]
+    fn only_contextual_controls_are_visible_and_review_does_not_offer_start() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        assert_eq!(
+            wizard
+                .actions()
+                .iter()
+                .map(|(_, label)| *label)
+                .collect::<Vec<_>>(),
+            ["Approve and test", "Request changes", "Details"]
+        );
+        wizard.expanded = true;
+        assert_eq!(wizard.actions()[0].1, "Back");
+    }
+}
