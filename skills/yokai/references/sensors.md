@@ -60,7 +60,7 @@ wrong scope, duplicate, obsolete requirement or script defect, with a reason.
 Failure alone never justifies weakening a check. Omitted scripts are retained;
 removals are explicit, separately visible and require human approval.
 
-For existing scripts, interactive `yokai sensors` also offers direct review without
+For existing scripts, the Sensors screen in `yokai` offers direct review without
 an agent proposal. The human confirms command sources, coverage and prerequisites
 from the displayed bar and scripts. Missing metadata alone is no reason to
 regenerate sensors. The same smoke and final approval steps apply.
@@ -72,3 +72,33 @@ errors, wrong cwd, unavailable commands) from a correctly executed check reporti
 a product failure. Fix defects through a new reviewed proposal. Preserve product
 failures and their output; the human may approve such a gate but readiness remains
 red. No sensor or review metadata is saved when either review is declined.
+
+## Shared approval with the wizard
+
+After the human approves exact commands, smoke every temporary script in the selected environment.
+After final approval, save the whole sensor set and merge `gate_review` into `.koi/yokai.yml`,
+preserving all unrelated settings. Use [the metadata helper](../scripts/gate_metadata.py) only to
+compute this value; it does not approve checks or write files:
+
+```bash
+python3 <skill-directory>/scripts/gate_metadata.py --repo "$PWD" --environment host
+# For a sandbox, use the effective backend and image from layered Yokai settings:
+python3 <skill-directory>/scripts/gate_metadata.py --repo "$PWD" --environment sandbox --backend docker --image project-sandbox
+```
+
+The emitted object is the value of `gate_review`, not the whole settings file. Version 2 contains
+`bar_sha256`, a `scripts` filename-to-SHA-256 mapping, and `environment_sha256`. If the script is
+unavailable, compute SHA-256 of UTF-8 bytes using this exact contract: the verification section
+starts at `## Verification bar`, stops before the next `## ` heading, joins lines with LF and trims
+trailing whitespace; script hashes cover exact contents. Environment hashes cover `host`, or the
+LF-joined strings `sandbox:Docker:<image>` (use `Apple` for Apple),
+`Dockerfile.sandbox:<sha256-or-missing>`, and `sandbox-setup.sh:<sha256-or-missing>`.
+Environment file hashes cover exact UTF-8 contents; there is no trailing LF in the joined identity.
+Project home is the parent of a working folder named `run`, otherwise the working folder itself.
+
+Compare the bar, scripts, settings and environment inputs again before saving; changed inputs need
+fresh review. Changing host/sandbox, image selection, Dockerfile or setup hook requires fresh smoke
+checks and final approval, using existing scripts without regeneration. Before rebuilding an image
+under the same tag, remove only `gate_review.environment_sha256` so interrupted rebuilds cannot
+retain an obsolete smoke approval. Never refresh hashes simply to silence a review message.
+Unchanged skill-approved version-2 metadata is accepted by the wizard and headless driver.

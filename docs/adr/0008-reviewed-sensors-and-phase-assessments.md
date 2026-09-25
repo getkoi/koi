@@ -49,3 +49,5 @@ assessments and effort differences. Consolidation removes assessments with the e
 remain readable but do not replace assessment. Runtime and helper policy cannot drift independently.
 Human review remains essential: provenance and coverage cannot be proven by syntax checks or hashes.
 See [settings and migration](../yokai-settings.md) and driver ADR-0054 for execution details.
+
+Gate environment binding and shared skill approval are amended by [ADR-0010](0010-shared-environment-bound-gate-review.md).

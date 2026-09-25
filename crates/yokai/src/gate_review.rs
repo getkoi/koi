@@ -29,7 +29,7 @@ fn read(path: &Path) -> Result<String, Error> {
 }
 
 /// Exact inputs shown to the human; full contents are never persisted in new metadata.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Review {
     pub verification_bar: String,
@@ -89,6 +89,8 @@ pub struct Metadata {
     pub version: u8,
     pub bar_sha256: String,
     pub scripts: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_sha256: Option<String>,
 }
 
 pub(crate) fn fingerprint(text: &str) -> String {
@@ -100,6 +102,7 @@ impl Review {
     pub fn metadata(&self) -> Metadata {
         Metadata {
             version: 1,
+            environment_sha256: None,
             bar_sha256: fingerprint(&self.verification_bar),
             scripts: self
                 .scripts
@@ -121,7 +124,43 @@ pub fn legacy_path(cfg: &RunConfig) -> PathBuf {
 
 /// Read-only readiness check. Test failures are separate from this preparation check.
 pub fn check(cfg: &RunConfig) -> Result<(), Error> {
-    check_folder(&cfg.working_folder)
+    check_folder(&cfg.working_folder)?;
+    let value = crate::settings::read(&path(cfg))?.unwrap_or_default();
+    let saved: Metadata = serde_yaml::from_value(value["gate_review"].clone())?;
+    if saved.environment_sha256.as_deref() != Some(environment_fingerprint(cfg)?.as_str()) {
+        return Err(Error::Invalid("execution environment needs smoke checks and review — open preparation with `yokai`; existing scripts can be reused".into()));
+    }
+    Ok(())
+}
+
+/// Bind approval to the selected environment and repository-owned environment inputs.
+/// The same identity is computed outside and inside a sandbox; `--host` changes it.
+pub fn environment_fingerprint(cfg: &RunConfig) -> Result<String, Error> {
+    let mut parts = vec![if cfg.sandbox.enabled {
+        format!(
+            "sandbox:{:?}:{}",
+            cfg.sandbox.backend,
+            cfg.sandbox.resolved_image()
+        )
+    } else {
+        "host".into()
+    }];
+    if cfg.sandbox.enabled {
+        for name in [
+            crate::config::SANDBOX_DOCKERFILE_NAME,
+            crate::config::SETUP_SCRIPT_NAME,
+        ] {
+            let file = cfg.project_home().join(name);
+            match std::fs::read_to_string(&file) {
+                Ok(text) => parts.push(format!("{name}:{}", fingerprint(&text))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    parts.push(format!("{name}:missing"))
+                }
+                Err(source) => return Err(Error::Io { path: file, source }),
+            }
+        }
+    }
+    Ok(fingerprint(&parts.join("\n")))
 }
 
 /// Recheck the binding during Build and Seal, including edits made within a running phase.
@@ -130,11 +169,14 @@ pub fn check_folder(working_folder: &Path) -> Result<(), Error> {
     let config = crate::settings::durable_path(working_folder);
     let value = crate::settings::read(&config)?.unwrap_or_default();
     let Some(metadata) = value.get("gate_review") else {
-        return Err(Error::Invalid("gate review missing from .koi/yokai.yml — run interactive `yokai sensors` (legacy receipts require migration)".into()));
+        return Err(Error::Invalid("gate review missing from .koi/yokai.yml — run interactive `yokai` (legacy receipts require migration)".into()));
     };
     let saved: Metadata = serde_yaml::from_value(metadata.clone())?;
-    if current != saved {
-        return Err(Error::Invalid("verification bar or sensor scripts changed since review — run interactive `yokai sensors` to reconcile the gate".into()));
+    if !matches!(saved.version, 1 | 2)
+        || current.bar_sha256 != saved.bar_sha256
+        || current.scripts != saved.scripts
+    {
+        return Err(Error::Invalid("verification bar or sensor scripts changed since review — run interactive `yokai` to reconcile the gate".into()));
     }
     Ok(())
 }
@@ -150,20 +192,28 @@ pub fn migrate_legacy(cfg: &RunConfig) -> Result<bool, Error> {
     }
     let saved: Review = serde_yaml::from_str(&read(&old)?)?;
     if capture(cfg)? != saved {
-        return Err(Error::Invalid("legacy gate review is stale; review current checks with `yokai sensors` — nothing migrated".into()));
+        return Err(Error::Invalid(
+            "legacy gate review is stale; review current checks with `yokai` — nothing migrated"
+                .into(),
+        ));
     }
     if let Some(value) = crate::settings::read(&path(cfg))? {
         if let Some(existing) = value.get("gate_review") {
             let metadata: Metadata = serde_yaml::from_value(existing.clone())?;
             if metadata != saved.metadata() {
                 return Err(Error::Invalid(
-                    "legacy and current gate reviews conflict; reconcile with `yokai sensors`"
-                        .into(),
+                    "legacy and current gate reviews conflict; reconcile with `yokai`".into(),
                 ));
             }
         }
     }
-    record(cfg, &saved)?;
+    // Old receipts prove content review, but cannot prove which environment was smoked.
+    let path = path(cfg);
+    let mut value =
+        crate::settings::read(&path)?.unwrap_or(serde_yaml::Value::Mapping(Default::default()));
+    value["gate_review"] = serde_yaml::to_value(saved.metadata())?;
+    crate::settings::write(&path, &value)?;
+    std::fs::remove_file(&old).map_err(|source| Error::Io { path: old, source })?;
     Ok(true)
 }
 
@@ -234,7 +284,11 @@ pub fn record(cfg: &RunConfig, reviewed: &Review) -> Result<(), Error> {
     let path = path(cfg);
     let mut value =
         crate::settings::read(&path)?.unwrap_or(serde_yaml::Value::Mapping(Default::default()));
-    value["gate_review"] = serde_yaml::to_value(reviewed.metadata())?;
+    value["gate_review"] = serde_yaml::to_value(Metadata {
+        version: 2,
+        environment_sha256: Some(environment_fingerprint(cfg)?),
+        ..reviewed.metadata()
+    })?;
     crate::settings::validate(&path, &value)?;
     crate::settings::write(&path, &value)?;
     let old = legacy_path(cfg);
@@ -347,6 +401,10 @@ mod tests {
         assert!(migrate_legacy(&cfg).unwrap());
         assert!(!legacy_path(&cfg).exists());
         assert!(!migrate_legacy(&cfg).unwrap());
-        check(&cfg).unwrap();
+        check_folder(&cfg.working_folder).unwrap();
+        assert!(check(&cfg)
+            .unwrap_err()
+            .to_string()
+            .contains("environment needs smoke"));
     }
 }

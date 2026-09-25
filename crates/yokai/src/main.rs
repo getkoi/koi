@@ -1,9 +1,9 @@
 //! Yokai prepares and drives Junji projects; headless startup is read-only.
 
-mod assessment_setup;
 mod guidance;
 mod init;
 mod onboarding;
+mod preparation;
 mod sensor_setup;
 mod setup;
 mod wizard;
@@ -110,6 +110,15 @@ struct Cli {
 
     #[arg(global = true, long, hide = true)]
     smoke_sensors: Option<PathBuf>,
+
+    #[arg(global = true, long, hide = true)]
+    preparation_job: Option<String>,
+
+    #[arg(global = true, long, hide = true)]
+    preparation_lease: Option<PathBuf>,
+
+    #[arg(global = true, long, hide = true)]
+    preparation_return: Option<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -119,12 +128,6 @@ enum Command {
         #[arg(value_enum)]
         operation: guidance::Operation,
     },
-    /// Propose, smoke-test and review sensors (interactive terminal required).
-    Sensors,
-    /// Assess phase tiers and strategies in effort YAML (interactive terminal required).
-    Assess,
-    /// Edit reusable runtime and sandbox settings (interactive terminal required).
-    Configure,
     /// Check tools, prepared files and gate review without changing setup.
     Doctor {
         /// Also probe authentication through the configured agents.
@@ -191,6 +194,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let interactive = !a.headless
+        && a.preparation_job.is_none()
         && !a.check_gate
         && a.smoke_sensors.is_none()
         && std::io::stdin().is_terminal()
@@ -217,41 +221,10 @@ async fn main() -> Result<()> {
         }
     }
     let doctor = matches!(a.command, Some(Command::Doctor { .. }));
-    let configure = matches!(a.command, Some(Command::Configure));
-    let sensors = matches!(a.command, Some(Command::Sensors));
-    let assess = matches!(a.command, Some(Command::Assess));
-    if (sensors || assess) && !interactive {
-        bail!("sensor and phase assessment review require an interactive terminal; no setup changes made");
-    }
-    let mut prepared_setup = false;
     if !doctor && !migrate && !yokai::settings::legacy_paths(&working_folder)?.is_empty() {
-        if !interactive {
-            bail!("legacy configuration found — run `yokai migrate` (no setup changes made)");
-        }
-        if !onboarding::confirm(
-            "Migrate legacy settings into .koi/yokai.yml, keeping recoverable originals?",
-        )? {
-            return Ok(());
-        }
-        yokai::settings::migrate(&working_folder, None)?;
-        prepared_setup = true;
+        bail!("legacy configuration found — run `yokai migrate` (no setup changes made)");
     }
-    if configure
-        || (!doctor
-            && !migrate
-            && !yokai::settings::durable_path(&working_folder).is_file()
-            && !config::project_config_path(&working_folder).is_file())
-    {
-        if !interactive {
-            bail!("Yokai settings are missing or configuration was requested without an interactive terminal. Run `yokai` interactively or supply .koi/yokai.yml; no defaults were written");
-        }
-        onboarding::require_prepared(&working_folder)?;
-        if !onboarding::configure(&repo, &working_folder).await? {
-            return Ok(());
-        }
-        prepared_setup = true;
-    }
-    let mut cfg = config::resolve(config::Overrides {
+    let overrides = config::Overrides {
         token_savings: if a.token_savings {
             Some(true)
         } else if a.no_token_savings {
@@ -271,9 +244,16 @@ async fn main() -> Result<()> {
         max_cost: a.max_cost,
         max_tokens: a.max_tokens,
         theme: a.theme.map(Into::into),
-    })?;
-    if a.host {
-        cfg.sandbox.enabled = false;
+    };
+    let mut cfg = preparation::resolve(&overrides, a.host)?;
+    if let Some(operation) = &a.preparation_job {
+        return preparation::child_with_lease(
+            &cfg,
+            operation,
+            a.smoke_sensors.as_deref(),
+            a.preparation_lease.as_deref(),
+        )
+        .await;
     }
     if let Some(directory) = &a.smoke_sensors {
         return sensor_setup::smoke_inner(&cfg, directory).await;
@@ -288,91 +268,79 @@ async fn main() -> Result<()> {
         return onboarding::doctor(&cfg, probe).await;
     }
     onboarding::require_prepared(&cfg.working_folder)?;
-    if assess {
-        assessment_setup::prepare(&mut cfg, &NativeAcpConnector).await?;
-        return Ok(());
-    }
-    if interactive && !sensors && yokai::gate_review::legacy_path(&cfg).try_exists()?
-        && onboarding::confirm("Migrate the legacy gate receipt to compact Yokai settings if it still matches the checks?")? {
-        match yokai::gate_review::migrate_legacy(&cfg) {
-            Ok(_) => prepared_setup = true,
-            Err(reason) => println!("{reason}"),
+    if !interactive && preparation::needed(&cfg) {
+        if let Err(reason) = yokai::gate_review::check(&cfg) {
+            bail!("gate is not ready: {reason}; no setup changes made");
         }
-    }
-    let gate_status = yokai::gate_review::check(&cfg);
-    if sensors || gate_status.is_err() {
-        if !interactive {
-            bail!(
-                "gate is not ready: {}. Run interactive `yokai sensors`; no setup changes made",
-                gate_status.err().map(|e| e.to_string()).unwrap_or_default()
-            );
-        }
-        if let Err(reason) = gate_status {
-            println!("Gate needs review: {reason}");
-        }
-        if !sensor_setup::prepare(&cfg, &NativeAcpConnector).await? {
-            return Ok(());
-        }
-        prepared_setup = true;
-    }
-    if sensors {
-        return Ok(());
-    }
-    if let Err(reason) = yokai::assessment::check(&cfg) {
-        if !interactive {
+        if let Err(reason) = yokai::assessment::check(&cfg) {
             bail!("phase assessment is not ready: {reason}; no setup changes made");
         }
-        println!("Phase assessment needs review: {reason}");
-        if !assessment_setup::prepare(&mut cfg, &NativeAcpConnector).await? {
-            return Ok(());
-        }
-        prepared_setup = true;
-    }
-    if configure {
-        return Ok(());
+        bail!("settings are missing — run interactive `yokai`; no setup changes made");
     }
     if a.check_gate {
         return onboarding::check_readiness(&cfg).await;
     }
-    if prepared_setup {
-        if cfg.sandbox.enabled {
-            let mut argv: Vec<String> = std::env::args().collect();
-            argv.push("--check-gate".into());
-            yokai::sandbox::launch(&cfg, &argv)?;
-        } else {
-            onboarding::check_readiness(&cfg).await?;
+    let mut open_preparation = interactive && preparation::needed(&cfg);
+    let mut menu = false;
+    loop {
+        if open_preparation {
+            if !preparation::run(&overrides, a.host, menu).await? {
+                return Ok(());
+            }
+            cfg = preparation::resolve(&overrides, a.host)?;
         }
-        if !onboarding::confirm("Readiness checks passed. Start Yokai now?")? {
+        if yokai::sandbox::should_launch_sandbox(
+            cfg.sandbox.enabled,
+            a.host,
+            yokai::sandbox::is_inner(),
+        ) {
+            let mut argv: Vec<String> = std::env::args().collect();
+            // The inner cockpit can return to its host's preparation surface at a phase boundary.
+            let handoff = tempfile::Builder::new()
+                .prefix(".yokai-preparation-")
+                .tempdir_in(&cfg.working_folder)?;
+            let request = handoff.path().join("request");
+            if !headless {
+                argv.extend(["--preparation-return".into(), request.display().to_string()]);
+            }
+            yokai::sandbox::launch(&cfg, &argv)?;
+            if request.is_file() && interactive {
+                open_preparation = true;
+                menu = true;
+                continue;
+            }
             return Ok(());
         }
-    }
-
-    if yokai::sandbox::should_launch_sandbox(
-        cfg.sandbox.enabled,
-        a.host,
-        yokai::sandbox::is_inner(),
-    ) {
-        let argv: Vec<String> = std::env::args().collect();
-        return yokai::sandbox::launch(&cfg, &argv);
-    }
-
-    let fails = preflight::fail_fast(&cfg).await;
-    if !fails.is_empty() {
-        eprintln!("yokai: not ready — fix these before running:\n");
-        for c in &fails {
-            eprintln!("  ✗ {:<14} {}", c.label, c.detail);
+        let fails = preflight::fail_fast(&cfg).await;
+        if !fails.is_empty() {
+            if interactive {
+                open_preparation = true;
+                menu = false;
+                continue;
+            }
+            for check in fails {
+                eprintln!("✗ {}: {}", check.label, check.detail);
+            }
+            bail!("preflight failed — use `yokai` preparation or `yokai doctor --probe`");
         }
-        eprintln!(
-            "\n  setup: yokai configure\n  prepare: /junji begin → plan → refine\n  check: yokai doctor --probe"
-        );
-        bail!("preflight failed");
-    }
-
-    let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
-    if headless {
-        run_headless(cfg, connector).await
-    } else {
-        tui::run(cfg, connector).await
+        let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
+        if headless {
+            return run_headless(cfg, connector).await;
+        }
+        match tui::run(cfg.clone(), connector).await? {
+            tui::Exit::Quit => return Ok(()),
+            tui::Exit::Prepare => {
+                if yokai::sandbox::is_inner() {
+                    let request = a.preparation_return.as_ref().ok_or_else(|| {
+                        anyhow::anyhow!("preparation requires relaunching yokai on the host")
+                    })?;
+                    std::fs::write(request, "prepare\n")?;
+                    return Ok(());
+                }
+                open_preparation = true;
+                menu = true;
+            }
+        }
     }
 }
 

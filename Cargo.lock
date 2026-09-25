@@ -2758,6 +2758,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "clap",
+ "libc",
  "ratatui",
  "serde",
  "serde_json",

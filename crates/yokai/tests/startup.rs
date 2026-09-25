@@ -252,3 +252,72 @@ fn sandbox_smoke_entry_only_runs_staged_checks_and_never_prepares_a_project() {
     assert!(!run_dir.join("yokai.yml").exists());
     assert!(!run_dir.join("ledger.jsonl").exists());
 }
+
+#[test]
+fn preparation_subcommands_are_removed_but_helper_guidance_remains() {
+    let repo = tempfile::tempdir().unwrap();
+    for old in ["configure", "sensors", "assess"] {
+        let output = run(repo.path(), &[old]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
+    }
+    assert!(run(repo.path(), &["guidance", "sensors"]).status.success());
+    assert!(!repo.path().join(".koi").exists());
+}
+
+#[test]
+fn skill_metadata_matches_runtime_for_host_and_both_sandbox_backends() {
+    let repo = tempfile::tempdir().unwrap();
+    let mut cfg = yokai::RunConfig::for_tests("unused");
+    cfg.repo = repo.path().into();
+    cfg.working_folder = repo.path().join(".koi/run");
+    std::fs::create_dir_all(&cfg.working_folder).unwrap();
+    std::fs::create_dir_all(cfg.sensors_dir()).unwrap();
+    std::fs::write(
+        cfg.context_path(),
+        "## Verification bar\nbash checks.sh\n\n## Other\nKeep me.\n",
+    )
+    .unwrap();
+    std::fs::write(cfg.sensors_dir().join("10-check.sh"), "bash checks.sh\n").unwrap();
+    std::fs::write(cfg.sandbox_dockerfile(), "FROM project-base\n").unwrap();
+    let script =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/yokai/scripts/gate_metadata.py");
+    for (environment, backend) in [
+        ("host", yokai::SandboxBackend::Docker),
+        ("sandbox", yokai::SandboxBackend::Docker),
+        ("sandbox", yokai::SandboxBackend::Apple),
+    ] {
+        cfg.sandbox.enabled = environment == "sandbox";
+        cfg.sandbox.backend = backend;
+        cfg.sandbox.image = Some("project:test".into());
+        let output = Command::new("python3")
+            .arg(&script)
+            .arg("--repo")
+            .arg(repo.path())
+            .args([
+                "--environment",
+                environment,
+                "--backend",
+                backend.as_str(),
+                "--image",
+                "project:test",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let metadata: serde_yaml::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let mut settings = serde_yaml::Value::Mapping(Default::default());
+        settings["gate_review"] = metadata;
+        yokai::settings::write(&yokai::gate_review::path(&cfg), &settings).unwrap();
+        yokai::gate_review::check(&cfg).unwrap();
+        if cfg.sandbox.enabled {
+            std::fs::write(cfg.sandbox_dockerfile(), "FROM changed-base\n").unwrap();
+            assert!(yokai::gate_review::check(&cfg).is_err());
+            std::fs::write(cfg.sandbox_dockerfile(), "FROM project-base\n").unwrap();
+        }
+    }
+}

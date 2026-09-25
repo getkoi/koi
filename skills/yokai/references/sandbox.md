@@ -44,3 +44,8 @@ Rules:
 
 Site walkthroughs: Apple sandbox / Docker sbx / USAGE → Sandboxes.
 
+
+Bare `yokai` offers Environment settings, Dockerfile review/edit, explicit Build / rebuild, live
+logs and Cancel. Rebuild replaces the named sandbox after confirmation. Clear environment smoke
+approval before rebuilding a mutable image tag. After environment changes, re-smoke the existing
+gate and approve the new environment; do not regenerate sensors just because metadata is stale.

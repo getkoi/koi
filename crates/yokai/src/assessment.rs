@@ -113,7 +113,7 @@ pub fn check(cfg: &RunConfig) -> Result<(), Error> {
     for id in cfg.phases.keys() {
         if !known.iter().any(|phase| &phase.id == id) {
             return Err(Error::Invalid(format!(
-                "orphaned phase override {id}; reconcile with `yokai assess`"
+                "orphaned phase override {id}; reconcile with `yokai`"
             )));
         }
     }
@@ -141,7 +141,7 @@ pub fn check_phase(cfg: &RunConfig, id: &str) -> Result<(), Error> {
 fn check_choice(choices: &BTreeMap<String, PhaseOverride>, id: &str) -> Result<(), Error> {
     let choice = choices.get(id).ok_or_else(|| {
         Error::Invalid(format!(
-            "{id} has no phase assessment — use /yokai assess or interactive `yokai assess`"
+            "{id} has no phase assessment — use /yokai assess or interactive `yokai`"
         ))
     })?;
     validate_choice(id, choice)

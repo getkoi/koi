@@ -257,7 +257,12 @@ pub(crate) fn build_model_choices(
 }
 
 /// Run the wizard (or the non-interactive path) and write the config.
+#[cfg(test)]
 pub async fn run(opts: InitOptions) -> Result<bool> {
+    run_themed(opts, yokai::ThemeHour::Terminal).await
+}
+
+pub async fn run_themed(opts: InitOptions, theme: yokai::ThemeHour) -> Result<bool> {
     let working_folder = opts.working_folder.clone();
     let cfg_path = yokai::settings::durable_path(&working_folder);
     let original = yokai::settings::read(&cfg_path)?;
@@ -306,7 +311,7 @@ pub async fn run(opts: InitOptions) -> Result<bool> {
         max_iters: opts.max_iters.or(build.max_iters),
         build_judge: build.judge.unwrap_or(true),
         recovery: proj.recovery.as_ref().map(|r| r.enabled).unwrap_or(true),
-        // Inert for init — sandbox is `yokai configure`'s concern (ADR-0032); the shared
+        // Inert for init — sandbox is `yokai`'s concern (ADR-0032); the shared
         // wizard draft carries the fields but init never writes them.
         sandbox_enabled: false,
         sandbox_backend: SandboxBackend::default(),
@@ -322,10 +327,9 @@ pub async fn run(opts: InitOptions) -> Result<bool> {
     let interactive = !opts.yes;
 
     let resolved = if interactive {
-        match crate::wizard::run_init(&defaults, &opts.repo).await? {
+        match crate::wizard::run_init(&defaults, &opts.repo, theme).await? {
             Some(r) => r,
             None => {
-                println!("\n… runtime configuration cancelled — nothing written.");
                 return Ok(false);
             }
         }
@@ -335,7 +339,6 @@ pub async fn run(opts: InitOptions) -> Result<bool> {
 
     write_config(&working_folder, original, &defaults, &resolved)?;
     crate::setup::ensure_gitignore(&opts.repo)?;
-    println!("✓ saved {}", cfg_path.display());
     Ok(true)
 }
 
@@ -426,7 +429,7 @@ fn render_config_yml(r: &Resolved) -> String {
     };
     format!(
         "# .koi/yokai.yml — how the junji driver runs this project (ADR-0007 / ADR-0004).
-# Written by `yokai configure`; read by `yokai` / `yokai doctor`.
+# Written by `yokai`; read by `yokai` / `yokai doctor`.
 # Precedence: CLI flag > this file > built-in default.
 # Per-run choices (--once, --headless, --guarded, --host) are NOT here — they are
 # launch flags, never persisted.
@@ -686,7 +689,7 @@ mod tests {
         assert!(cfg.contains("agent: claude"));
         assert!(
             !cfg.contains("sandbox:"),
-            "sandbox is yokai configure's concern: {cfg}"
+            "sandbox is yokai's concern: {cfg}"
         );
 
         assert!(!repo.join(".koi/sensors").exists());

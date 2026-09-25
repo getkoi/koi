@@ -206,7 +206,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         )),
         Err(e) => checks.push(Check::fail(
             "phase assessment",
-            format!("{e}; run interactive `yokai assess`"),
+            format!("{e}; run interactive `yokai`"),
         )),
     }
 
@@ -308,7 +308,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
             checks.push(Check::warn(
                 "sandbox Dockerfile",
                 format!(
-                    "{} missing — `yokai configure` scaffolds it; build your agent into an image \
+                    "{} missing — `yokai` scaffolds it; build your agent into an image \
                      (ADR-0028) or ensure `image:` already includes the agent CLI",
                     dockerfile.display()
                 ),

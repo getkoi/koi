@@ -8,7 +8,7 @@ description: >-
 license: MIT
 metadata:
   author: matheusps
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Yokai — execution preparation
@@ -28,11 +28,13 @@ choices. Read only the reference for the requested operation:
   environment to the selected backend and the actual sensor prerequisites.
 
 These policy references are also bundled into the executable. No installed skill
-is required for interactive `yokai`, `yokai sensors` or `yokai assess`.
+is required for the preparation wizard opened by bare `yokai`.
+The cockpit Prepare menu reopens it. There are no separate interactive preparation subcommands.
 `yokai guidance sensors|assess|sandbox` prints the corresponding policy without setup.
 
 Show proposed changes before saving. A human-approved assessment saves `tier`,
 `strategy` and `reason` directly; Yokai accepts that mapping without another approval
-or fingerprints. Do not create `reviewed_sha256` fields. Sensor gate approval still
-belongs in `.koi/yokai.yml`; do not fabricate `gate_review` metadata or create
-gate-review.yml. Setup never authorizes gated phases or overrides standing directives.
+or fingerprints. Do not create `reviewed_sha256` fields. After command review, selected-environment smoke checks and final approval, save the complete
+gate and shared version-2 `gate_review` metadata in `.koi/yokai.yml`, following the sensor
+reference. The wizard accepts unchanged skill-approved gates. Never fabricate approval or
+create gate-review.yml. Setup never authorizes gated phases or overrides standing directives.

@@ -45,3 +45,5 @@ relaunching an unfinished phase after its plan scope was created requires assess
 The driver does not infer test correctness from exit zero, automatically remove failing checks,
 refresh fingerprints during unattended execution, or put execution choices in Markdown. Standalone
 Junji and explicit gated-phase authorization retain the ownership described in ADR-0053.
+
+Interactive preparation now uses the single TUI surface in [ADR-0056](0056-tui-preparation-wizard.md).

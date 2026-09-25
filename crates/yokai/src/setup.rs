@@ -4,7 +4,6 @@ use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 use yokai::config::{
     self, load_sandbox, sandbox_config_path, SandboxBackend, SANDBOX_DOCKERFILE_NAME,
-    SETUP_SCRIPT_NAME,
 };
 use yokai::sensors::SENSORS_DIR_NAME;
 
@@ -48,13 +47,6 @@ This README is not a sensor (only `*.sh` is discovered). Scripts here are
 durable — they survive `/junji consolidate` (framework ADR-0004 / ADR-0005;
 driver ADR-0029).
 "#;
-
-/// What a run of `setup` actually touched — drives the report.
-struct Wrote {
-    sensors_readme: bool,
-    dockerfile: bool,
-    gitignore: bool,
-}
 
 /// Collect distinct agents for the Dockerfile scaffold (ADR-0049): CLI `--agent`
 /// values, then every `agent` on every `tiers:` candidate, else `claude`.
@@ -114,7 +106,12 @@ fn collect_scaffold_agents(cli_agents: &[String], project_home: &Path) -> Result
 }
 
 /// Run the wizard (or the non-interactive path) and scaffold the project home.
+#[cfg(test)]
 pub async fn run(opts: SetupOptions) -> Result<bool> {
+    run_themed(opts, yokai::ThemeHour::Terminal).await
+}
+
+pub async fn run_themed(opts: SetupOptions, theme: yokai::ThemeHour) -> Result<bool> {
     let project_home = opts.project_home.clone();
 
     // The existing declaration becomes the defaults, so a re-run is a reconfigure
@@ -134,10 +131,9 @@ pub async fn run(opts: SetupOptions) -> Result<bool> {
     let interactive = !opts.yes;
 
     let resolved = if interactive {
-        match crate::wizard::run_setup(&defaults, &opts.repo).await? {
+        match crate::wizard::run_setup(&defaults, &opts.repo, theme).await? {
             Some(r) => r,
             None => {
-                println!("\n… setup cancelled — nothing written.");
                 return Ok(false);
             }
         }
@@ -154,11 +150,9 @@ pub async fn run(opts: SetupOptions) -> Result<bool> {
 
     std::fs::create_dir_all(&project_home)
         .with_context(|| format!("creating {}", project_home.display()))?;
-    let wrote = Wrote {
-        sensors_readme: write_sensors_scaffold(&project_home)?,
-        dockerfile: write_sandbox_dockerfile_if_absent(&project_home, &resolved, &opts.repo)?,
-        gitignore: ensure_gitignore(&opts.repo)?,
-    };
+    write_sensors_scaffold(&project_home)?;
+    write_sandbox_dockerfile_if_absent(&project_home, &resolved, &opts.repo)?;
+    ensure_gitignore(&opts.repo)?;
     let sandbox_path = sandbox_config_path(&project_home);
     let mut value = yokai::settings::read(&sandbox_path)?
         .unwrap_or(serde_yaml::Value::Mapping(Default::default()));
@@ -172,7 +166,6 @@ pub async fn run(opts: SetupOptions) -> Result<bool> {
     yokai::settings::validate(&sandbox_path, &value)?;
     yokai::settings::write(&sandbox_path, &value)?;
 
-    report(&project_home, &resolved, &wrote, &opts.repo);
     if !crate::init::is_git_repo(&opts.repo).await {
         println!(
             "  note: not inside a git repo — `.koi/` is committed durable memory; `git init` first"
@@ -263,7 +256,7 @@ pub(crate) fn is_agentless_stock_image(image: &str) -> bool {
 pub(crate) fn render_sandbox_yml(r: &Resolved) -> String {
     if !r.sandbox_enabled {
         return "# .koi/yokai.yml sandbox: — durable sandbox declaration (ADR-0027 / ADR-0028).
-# Written by `yokai configure`; read by `yokai` / `yokai doctor`.
+# Written by `yokai`; read by `yokai` / `yokai doctor`.
 # When enabled, bare `yokai` launches into a Linux VM from the image built via
 # .koi/Dockerfile.sandbox. Use `yokai --host` to force the local supervisor.
 
@@ -286,7 +279,7 @@ enabled: false
 
     format!(
         "# .koi/yokai.yml sandbox: — durable sandbox declaration (ADR-0027 / ADR-0028).
-# Written by `yokai configure`; read by `yokai` / `yokai doctor`.
+# Written by `yokai`; read by `yokai` / `yokai doctor`.
 # Build the image from .koi/Dockerfile.sandbox, then set `image:` to that tag.
 # After rebuilding the image, recreate the named sandbox.
 # Use `yokai --host` to force the local supervisor.
@@ -396,7 +389,7 @@ fn render_sandbox_dockerfile(r: &Resolved, image_tag: &str) -> String {
 
     format!(
         "# .koi/Dockerfile.sandbox — build the sandbox OCI image (ADR-0028).\n\
-# Scaffolded by `yokai configure` for agent(s) `{agents}` / backend `{backend}`.\n\
+# Scaffolded by `yokai` for agent(s) `{agents}` / backend `{backend}`.\n\
 # Edit freely; setup will not overwrite this file.\n\
 #\n\
 #   {build_cmd}\n\
@@ -444,45 +437,6 @@ RUN echo \"Install cursor-agent into this image before yokai preflight\" >&2 && 
             format!("# Unknown agent `{other}` — install its CLI so preflight finds it on PATH.\n")
         }
     }
-}
-
-fn report(project_home: &Path, r: &Resolved, wrote: &Wrote, repo: &Path) {
-    let sensors_dir = project_home.join(SENSORS_DIR_NAME);
-    println!("✓ project settings saved in {}", project_home.display());
-    println!("  wrote {}", sandbox_config_path(project_home).display());
-    if wrote.sensors_readme {
-        println!("  wrote {}", sensors_dir.join("README.md").display());
-    }
-    if r.sandbox_enabled {
-        let df = project_home.join(SANDBOX_DOCKERFILE_NAME);
-        let tag = if r.sandbox_image.trim().is_empty() {
-            suggested_sandbox_image_tag(repo)
-        } else {
-            r.sandbox_image.clone()
-        };
-        if wrote.dockerfile {
-            println!("  wrote {}", df.display());
-        } else if df.is_file() {
-            println!("  kept  {} (already present)", df.display());
-        }
-        println!(
-            "  build: {}",
-            sandbox_build_command(r.sandbox_backend, &tag)
-        );
-        println!("  note: after rebuilding the image, recreate the named sandbox before yokai");
-        println!(
-            "  note: optional {} runs once per sandbox creation (escape hatch — not scaffolded)",
-            project_home.join(SETUP_SCRIPT_NAME).display()
-        );
-    }
-    if wrote.gitignore {
-        println!(
-            "  wrote {} (ignore coding-agent / tool droppings)",
-            repo.join(".gitignore").display()
-        );
-    }
-
-    println!("  Yokai will check the gate review next and guide any missing sensor preparation.");
 }
 
 #[cfg(test)]
@@ -570,7 +524,7 @@ mod tests {
         assert!(yml.contains("enabled: false"), "{yml}");
         assert!(yml.contains("# image: koi-myproj-sandbox"), "{yml}");
         assert!(yml.contains("Dockerfile.sandbox"), "{yml}");
-        assert!(yml.contains("yokai configure"), "{yml}");
+        assert!(yml.contains("yokai"), "{yml}");
     }
 
     #[test]

@@ -19,3 +19,5 @@ when needed. Sensor gate fingerprints and the separate human-gated phase contrac
 The TUI applies the same resolved phase overrides as the supervisor whenever it refreshes the
 backlog. Phase labels, active-tier attribution and swarm stations use those choices, rather than
 raw heading defaults. This does not rewrite method headings or hot-reload launch settings.
+
+Interactive preparation now uses the single TUI surface in [ADR-0056](0056-tui-preparation-wizard.md).

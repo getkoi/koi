@@ -124,6 +124,8 @@ pub enum Control {
     Abort,
     /// Continue after [`Control::Abort`] or an agent interrupt (fresh `LoopState`).
     Resume,
+    /// Stop at the next phase boundary so preparation can safely edit settings.
+    Prepare,
     Quit,
 }
 
@@ -1192,8 +1194,28 @@ impl Supervisor {
     /// contract halt / gated-with-`--guarded`, leaving the TUI open for inspection.
     pub async fn drive(self, mut ctrl_rx: UnboundedReceiver<Control>, tx: Sender<SupervisorEvent>) {
         let mut st = LoopState::default();
+        let mut prepare = false;
+        let mut retrying = false;
 
         loop {
+            while let Ok(control) = ctrl_rx.try_recv() {
+                match control {
+                    Control::Quit => return,
+                    Control::Prepare if !retrying => return,
+                    Control::Prepare => prepare = true,
+                    Control::Abort => {
+                        let _ = tx
+                            .send(SupervisorEvent::Stopped(
+                                "stopped at phase boundary — [r] to resume".into(),
+                            ))
+                            .await;
+                        if !park_until_resume(&mut ctrl_rx).await {
+                            return;
+                        }
+                    }
+                    Control::Resume => {}
+                }
+            }
             // Run one phase, staying responsive to abort/quit while it runs.
             // Dropping the `step` future cancels `run_turn`, whose child is spawned
             // with `kill_on_drop`, so the agent process is actually killed. The
@@ -1208,11 +1230,21 @@ impl Supervisor {
                             None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
                             Some(Control::Abort) => break None,   // same kill; then park
                             Some(Control::Resume) => {}           // ignore while a phase is live
+                            Some(Control::Prepare) => prepare = true,
                         },
                     }
                 }
             };
 
+            retrying = matches!(res, Some(Ok(StepResult::Retry)));
+            if prepare && !retrying {
+                let _ = tx
+                    .send(SupervisorEvent::Stopped(
+                        "phase finished — opening preparation".into(),
+                    ))
+                    .await;
+                return;
+            }
             let park = match res {
                 None => Some("aborted — in-flight phase killed; [r] to resume".to_string()),
                 Some(Err(e)) => {
@@ -1272,7 +1304,7 @@ impl Supervisor {
 async fn park_until_resume(ctrl_rx: &mut UnboundedReceiver<Control>) -> bool {
     loop {
         match ctrl_rx.recv().await {
-            None | Some(Control::Quit) => return false,
+            None | Some(Control::Quit | Control::Prepare) => return false,
             Some(Control::Resume) => return true,
             Some(Control::Abort) => {}
         }
@@ -2572,6 +2604,35 @@ mod tests {
                 Ok(Some(_)) => continue,
                 other => panic!("timed out waiting for supervisor event: {other:?}"),
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn preparation_waits_for_inflight_work_instead_of_aborting_it() {
+        use tokio::sync::mpsc::{channel, unbounded_channel};
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::hanging()));
+        let (ev_tx, mut ev_rx) = channel(PROGRESS_CHANNEL_CAP);
+        let (ctrl_tx, ctrl_rx) = unbounded_channel();
+        let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
+        recv_until(&mut ev_rx, |event| {
+            matches!(event, SupervisorEvent::PhaseStarted { .. })
+        })
+        .await;
+        ctrl_tx.send(Control::Prepare).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !drive.is_finished(),
+            "preparation must wait for the in-flight phase"
+        );
+        // An explicit stop reaches a safe boundary too; it must not resume another phase.
+        ctrl_tx.send(Control::Abort).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), drive)
+            .await
+            .unwrap()
+            .unwrap();
+        while let Ok(event) = ev_rx.try_recv() {
+            assert!(!matches!(event, SupervisorEvent::PhaseStarted { .. }));
         }
     }
 

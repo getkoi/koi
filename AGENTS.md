@@ -91,7 +91,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 ## Junji / Yokai ownership guidelines
 
-- Follow framework ADR-0007/0008/0009 and driver ADR-0053/0054/0055. Never reintroduce a shared setup binary or require
+- Follow framework ADR-0007/0008/0009/0010 and driver ADR-0053/0054/0055/0056. Never reintroduce a shared setup binary or require
   Yokai settings from Junji verbs. The repository-file handoff must work without installed skill files.
 - Durable settings are `.koi/yokai.yml`; `.koi/run/yokai.yml` stores reviewed phase assessments and effort differences. Merge
   nested mappings field by field, replace lists, and preserve unedited YAML fields in wizard saves.
@@ -107,9 +107,17 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   matching legacy receipts. Human-approved assessment tier/strategy/reason belongs in effort YAML,
   never plan Markdown. Complete skill-written mappings are authoritative: do not require assessment
   fingerprints, duplicate CLI approval or automatic stale-scope checks. Headless stops for missing or
-  incomplete mappings. Reconsider choices through the helper or explicit CLI when scope warrants it.
+  incomplete mappings. Reconsider choices through the helper or preparation menu when scope warrants it.
 - TUI phase labels and rail decisions must apply the same resolved YAML overrides as execution;
   raw backlog defaults are not the displayed runtime choices.
 - Backlog progress edits preserve user content and optional legacy tags. New execution overrides
   belong in effort configuration. Setup and plan import do not authorize human-gated actions.
 - Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.
+
+- Bare `yokai` owns all interactive preparation. Do not restore public `configure`, `sensors` or
+  `assess` subcommands. Keep `doctor`, `migrate`, `guidance` and helper skill operations.
+- Use explicit Generate, cancellable streamed jobs, command review before smoke, and final whole-gate
+  approval. Save approved checkpoints only. Queue cockpit preparation until the phase boundary.
+- Share version-2 environment-bound gate metadata with the helper; never duplicate approved skill
+  review. Environment changes require re-smoke, not regeneration. Rebuild invalidates smoke approval
+  before changing an image. Keep temporary jobs out of method state and execution ledgers.

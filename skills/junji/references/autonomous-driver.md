@@ -15,8 +15,8 @@ conversation. (TUI/ACP reattach of an interrupted mid-turn is ACP `session/resum
 **Onboarding.** Run interactive `yokai` on a prepared project. Missing reusable settings are saved in
 `.koi/yokai.yml`; reviewed phase assessments and effort differences live in `.koi/run/yokai.yml`. The configured agent proposes
 an executable gate from CONTEXT and project checks, then a human reviews commands, temporary smoke results and final saving. Compact fingerprints live
-in durable settings. Per-phase tier/strategy/reason is reviewed separately through `yokai assess`,
-through the helper or explicit CLI, then saved in effort YAML. Complete choices need no second
+in durable settings. Per-phase tier/strategy/reason is reviewed separately through `yokai`,
+through the helper or preparation wizard, then saved in effort YAML. Complete choices need no second
 approval or fingerprint. Missing or incomplete assessments stop headless execution. Changed bars
 or scripts require reconciliation. Headless startup only reports what is missing and writes no setup.
 Neither onboarding nor execution needs the installed Junji skill: copied METHOD and CONTEXT are binding.
@@ -121,7 +121,7 @@ concurrent worker turns write isolated scratches under `.koi/run/swarm/`, and a 
 product-tree writer. One work item skips the fan-out and uses today's single coder (or single judge).
 Cap `max_workers` (default 8) is both item count and concurrency; over the cap, bad JSON, or any worker
 error is a Build miss. Each later Build iteration splits the remaining work again. Phases assessed as `plain` stay a single coder even when swarm is enabled. This is not a junji verb. **next** in an
-interactive window stays one serial phase. `yokai configure` controls whether the project permits swarms.
+interactive window stays one serial phase. `yokai` controls whether the project permits swarms.
 
 ```yaml
 swarm:

@@ -23,3 +23,5 @@ standing directives. Noninteractive startup and sandbox re-entry are fail-fast a
 Keeping a compatibility binary or auto-migrating unattended would obscure ownership and make merely
 running Yokai change setup. Both alternatives are rejected. Source licensing and private distribution
 are unchanged by this implementation.
+
+Interactive preparation now uses the single TUI surface in [ADR-0056](0056-tui-preparation-wizard.md).

@@ -589,19 +589,19 @@ pub fn validate_tiers(file: Option<&TiersFileConfig>) -> Result<()> {
 
 fn require_tiers(file: Option<&TiersFileConfig>) -> Result<TiersConfig> {
     let Some(t) = file else {
-        anyhow::bail!("yokai.yml has no tiers: block — re-run `yokai configure`");
+        anyhow::bail!("yokai.yml has no tiers: block — re-run `yokai`");
     };
     let band = |name: &str,
                 list: &Option<Vec<crate::domain::Candidate>>|
      -> Result<Vec<crate::domain::Candidate>> {
         let Some(v) = list else {
             anyhow::bail!(
-                "yokai.yml tiers.{name} must list at least one candidate — re-run `yokai configure`"
+                "yokai.yml tiers.{name} must list at least one candidate — re-run `yokai`"
             );
         };
         if v.is_empty() || v.iter().any(|c| c.agent.trim().is_empty()) {
             anyhow::bail!(
-                "yokai.yml tiers.{name} must list at least one candidate — re-run `yokai configure`"
+                "yokai.yml tiers.{name} must list at least one candidate — re-run `yokai`"
             );
         }
         Ok(v.clone())
@@ -843,6 +843,7 @@ impl RunConfig {
 /// The per-invocation inputs [`resolve`] merges over `yokai.yml` (ADR-0007
 /// precedence: flag > file > default). Per-run choices (`allow_gated`, `run_once`)
 /// live here only — never in the committed file.
+#[derive(Clone)]
 pub struct Overrides {
     pub token_savings: Option<bool>,
     pub repo: PathBuf,

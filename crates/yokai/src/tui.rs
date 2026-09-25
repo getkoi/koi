@@ -144,42 +144,42 @@ const QUIET_AFTER: Duration = Duration::from_secs(1);
 
 /// A complete cockpit palette. `Copy` so the active theme is cheap to read.
 #[derive(Clone, Copy)]
-struct Theme {
+pub struct Theme {
     /// Shown in the Theme chip so the active hour is named.
-    name: &'static str,
+    pub name: &'static str,
     /// The whole-frame background — painted once so the theme is self-contained.
-    bg: Color,
+    pub bg: Color,
     // ── acts (the left-rail axis) ──
-    plan: Color,  // Plan act
-    build: Color, // Build act
-    seal: Color,  // Seal act
-    turn: Color,  // no act (driver) + accent (wordmark, keys)
+    pub plan: Color,  // Plan act
+    pub build: Color, // Build act
+    pub seal: Color,  // Seal act
+    pub turn: Color,  // no act (driver) + accent (wordmark, keys)
     // ── source kinds (the line axis) ──
-    agent: Color, // the agent's own prose (primary text)
-    tool: Color,  // tool calls
-    file: Color,  // file edits
-    judge: Color, // judge instrumentation
-    think: Color, // the agent's reasoning (thoughts)
+    pub agent: Color, // the agent's own prose (primary text)
+    pub tool: Color,  // tool calls
+    pub file: Color,  // file edits
+    pub judge: Color, // judge instrumentation
+    pub think: Color, // the agent's reasoning (thoughts)
     // ── status ──
-    pass: Color, // a sensor/gate green
-    fail: Color, // a sensor/gate red / halt
-    run: Color,  // the running phase row (static highlight)
-    done: Color, // a verified phase / completion
-    halt: Color, // a halt
+    pub pass: Color, // a sensor/gate green
+    pub fail: Color, // a sensor/gate red / halt
+    pub run: Color,  // the running phase row (static highlight)
+    pub done: Color, // a verified phase / completion
+    pub halt: Color, // a halt
     // ── chrome ──
-    driver: Color, // driver log lines / least-important text
-    mute: Color,   // notices / model / secondary text
-    rule: Color,   // banner rules, dim fills, the unfilled gauge track
-    border: Color, // panel borders
+    pub driver: Color, // driver log lines / least-important text
+    pub mute: Color,   // notices / model / secondary text
+    pub rule: Color,   // banner rules, dim fills, the unfilled gauge track
+    pub border: Color, // panel borders
     /// Full-row selection wash (accent-tinted charcoal).
-    select: Color,
+    pub select: Color,
     // ── the context gauge degrade (green → amber → red as it fills) ──
-    gauge_lo: (u8, u8, u8),
-    gauge_mid: (u8, u8, u8),
-    gauge_hi: (u8, u8, u8),
+    pub gauge_lo: (u8, u8, u8),
+    pub gauge_mid: (u8, u8, u8),
+    pub gauge_hi: (u8, u8, u8),
     // ── the wordmark gradient endpoints ──
-    grad_a: (u8, u8, u8),
-    grad_b: (u8, u8, u8),
+    pub grad_a: (u8, u8, u8),
+    pub grad_b: (u8, u8, u8),
 }
 
 /// yoru (夜) — deep night. Iron-cool void, sakura accent.
@@ -281,6 +281,11 @@ impl Theme {
 
 /// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
 const THEMES: &[Theme] = &[TERMINAL, YORU, HIRU];
+
+/// Shared palette for preparation and cockpit surfaces.
+pub fn preparation_theme(hour: ThemeHour) -> Theme {
+    THEMES[theme_idx_for(hour)]
+}
 
 fn theme_idx_for(hour: ThemeHour) -> usize {
     match hour {
@@ -502,6 +507,7 @@ struct HitAreas {
     footer_t: Rect,
     /// Stop or resume chip, when shown.
     footer_action: Option<Rect>,
+    footer_prepare: Rect,
     stream: Option<Rect>,
     /// Deliverable left tree (inner content) — click selects a row (ADR-0019).
     deliverable_tree: Option<Rect>,
@@ -606,6 +612,7 @@ struct UiState {
     stream_dirty: bool,
     /// Quit confirmation popup is open — `y` quits, `n`/`Esc` cancels; other keys idle.
     quit_confirm: bool,
+    preparation_queued: bool,
     /// Hit-test rects from the last draw — mouse reframes only.
     hits: HitAreas,
     last_draw: Instant,
@@ -778,6 +785,7 @@ impl UiState {
             stream_cache: None,
             stream_dirty: true,
             quit_confirm: false,
+            preparation_queued: false,
             hits: HitAreas::default(),
             // Backdate so the first paint is not rate-limited.
             last_draw: Instant::now() - Duration::from_millis(FRAME_MS),
@@ -1853,6 +1861,9 @@ impl UiState {
                 if contains(self.hits.footer_t) {
                     self.switch_theme();
                     return MouseOutcome::Consumed;
+                }
+                if contains(self.hits.footer_prepare) {
+                    return MouseOutcome::Prepare;
                 }
                 if let Some(a) = self.hits.footer_action {
                     if contains(a) {
@@ -3292,7 +3303,13 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
             Span::styled(label, fg(th.mute)),
         ]);
     }
+    let prepare_col = fspans
+        .iter()
+        .map(|span| span.content.chars().count() as u16)
+        .sum::<u16>();
     fspans.extend([
+        Span::styled(" Prepare ", chip_style(&th, th.turn)),
+        Span::styled(" p ", fg(th.think)),
         Span::styled(" Quit ", chip_style(&th, th.turn)),
         Span::styled(" q ", fg(th.think)),
     ]);
@@ -3308,6 +3325,13 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let footer_inner = Block::bordered()
         .padding(ratatui::widgets::Padding::horizontal(1))
         .inner(footer_a);
+    s.hits.footer_prepare = Rect::new(
+        footer_inner.x.saturating_add(prepare_col),
+        footer_inner.y,
+        9,
+        1,
+    )
+    .intersection(footer_inner);
     let w_start = prefix.chars().count() as u16;
     let w_width = w_chip.chars().count() as u16;
     let gap_after_w = 4u16; // " w " + "  "
@@ -3353,6 +3377,14 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     s.anims.retain(|a| !a.fx.done());
 
     // Quit confirmation sits above everything else (Clear + bordered prompt).
+    if s.preparation_queued {
+        let area = Rect::new(0, f.area().height.saturating_sub(1), f.area().width, 1);
+        f.render_widget(
+            Paragraph::new(" Preparation queued · waiting for the current phase to finish ")
+                .style(bold(th.turn).bg(th.bg)),
+            area,
+        );
+    }
     if s.quit_confirm {
         s.hits.quit = Some(render_quit_popup(f, &th));
     } else {
@@ -3936,7 +3968,7 @@ fn live_turn_label(s: &UiState) -> String {
 /// model and a coherent context bar. The running phase's rows fill in live as each
 /// turn completes, capped by the in-flight `● … (running)` row. A phase that spawned
 /// a single turn collapses to one row. `[w]` toggles it with the cockpit.
-fn highlight_palette(th: &Theme) -> HighlightPalette {
+pub fn highlight_palette(th: &Theme) -> HighlightPalette {
     let (add_bg, del_bg) = highlight_add_del_bg(th);
     HighlightPalette {
         text: th.agent,
@@ -4419,7 +4451,7 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
 }
 
 /// Spawn a blocking thread that forwards terminal events (keys, mouse, resize) to the async loop.
-fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
+fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         while !quit.load(Ordering::Relaxed) {
             match event::poll(Duration::from_millis(100)) {
@@ -4434,7 +4466,7 @@ fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
                 Err(_) => break,
             }
         }
-    });
+    })
 }
 
 /// Apply one supervisor event, then drain any further events already queued so a
@@ -4458,6 +4490,7 @@ enum InputOutcome {
 
 /// Mouse click that maps to a control (or was consumed as a reframe).
 enum MouseOutcome {
+    Prepare,
     None,
     Consumed,
     Quit,
@@ -4508,6 +4541,11 @@ fn handle_input(
                         state.quit_confirm = true;
                         state.dirty = true;
                     }
+                }
+                KeyCode::Char('p') => {
+                    state.preparation_queued = true;
+                    state.dirty = true;
+                    let _ = ctrl_tx.send(Control::Prepare);
                 }
                 KeyCode::Char('x') => {
                     if state.drive == DriveUi::Live {
@@ -4608,6 +4646,11 @@ fn handle_input(
             }
         }
         Event::Mouse(m) => match state.handle_mouse(m) {
+            MouseOutcome::Prepare => {
+                state.preparation_queued = true;
+                state.dirty = true;
+                let _ = ctrl_tx.send(Control::Prepare);
+            }
             MouseOutcome::Quit => {
                 let _ = ctrl_tx.send(Control::Quit);
                 return InputOutcome::Quit;
@@ -4628,7 +4671,14 @@ fn handle_input(
     InputOutcome::Continue
 }
 
-pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
+/// Why the cockpit closed. Preparation is requested only at a phase boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Quit,
+    Prepare,
+}
+
+pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<Exit> {
     let hour = resolve_theme_hour(cfg.theme);
     let mut cfg = cfg;
     cfg.theme = Some(hour);
@@ -4642,7 +4692,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     let (input_tx, mut input_rx) = unbounded_channel::<Event>();
     let (deliv_tx, mut deliv_rx) = unbounded_channel::<DeliverableMsg>();
     let quit = Arc::new(AtomicBool::new(false));
-    spawn_input(input_tx, quit.clone());
+    let input_thread = spawn_input(input_tx, quit.clone());
 
     let mut terminal = ratatui::init();
     // Always-on mouse capture for the TUI session (reframe-only clicks; ADR-0008).
@@ -4654,7 +4704,12 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
+    let mut outcome = Exit::Quit;
     let res: Result<()> = 'main: loop {
+        if state.preparation_queued && drive.is_finished() {
+            outcome = Exit::Prepare;
+            break Ok(());
+        }
         let frame_ms = state.frame_ms();
         // Recreate the interval when the budget changes so quiet waits don't
         // keep waking at 30 Hz.
@@ -4705,7 +4760,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
         }
 
         // ── Wait for the next wake reason ─────────────────────────────────────
-        if animating || state.quiet_waiting() {
+        if animating || state.quiet_waiting() || state.preparation_queued {
             tokio::select! {
                 _ = tick.tick() => {
                     if state.quiet_waiting() {
@@ -4743,10 +4798,11 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     };
 
     quit.store(true, Ordering::Relaxed);
+    let _ = input_thread.join();
     ratatui::restore();
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     drive.abort();
-    res
+    res.map(|()| outcome)
 }
 
 #[cfg(test)]
@@ -5678,6 +5734,17 @@ mod tests {
         assert!(s.stream_follow, "horizontal pan keeps follow");
         s.scroll_stream_x(10_000);
         assert_eq!(s.stream_scroll_x, stream_max_scroll_x(&s));
+    }
+
+    #[test]
+    fn preparation_control_queues_without_abort_or_resume() {
+        let mut state = UiState::new(test_cfg());
+        assert_eq!(press(&mut state, 'p'), vec![Control::Prepare]);
+        assert!(state.preparation_queued);
+        let frame = render_with(test_cfg(), 120, 40, |state| {
+            state.preparation_queued = true;
+        });
+        assert!(frame.contains("Preparation queued"));
     }
 
     #[test]

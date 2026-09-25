@@ -56,11 +56,17 @@ Yokai consumes repository files, so the execution machine does not need the Junj
 It requires a prepared project; it does not accept a raw goal or arbitrary plan. Headless and
 noninteractive startup never open a wizard, write defaults or author sensors.
 
-Use `yokai sensors` to reconcile checks and `yokai assess` to review changed phase scope.
-Skill-approved assessment YAML needs no second CLI approval. Missing or incomplete entries stop headless execution. The optional `/yokai` helper offers sensors,
-assess and sandbox operations; `yokai guidance <operation>` prints the same bundled guidance.
-Other commands are `yokai configure`, `yokai doctor [--probe]`, and `yokai migrate`. The normal
-workflow needs no setup/init/doctor chain. See [settings and migration](docs/yokai-settings.md).
+Bare `yokai` opens the preparation wizard when something needs attention and enters the cockpit
+when ready. The cockpit's Prepare control (`p`) queues preparation until the current phase finishes.
+Review sensor diffs, request agent revisions, edit scripts, smoke temporary copies and approve the
+whole gate. Edit phase tier/strategy/reason directly. Generation is explicit; jobs show live logs
+and Cancel. Approved checkpoints survive exit; unapproved proposals are discarded.
+
+The optional `/yokai` helper remains an alternative for sensors, assessment and sandbox preparation.
+Its approved mappings and environment-bound gate metadata need no second wizard approval.
+Other commands are `yokai doctor [--probe]`, `yokai migrate` and `yokai guidance <operation>`.
+There are no `configure`, `sensors` or `assess` CLI subcommands.
+See [preparation, settings and migration](docs/yokai-settings.md).
 The private repository move, licensing and paid distribution are separate follow-ups.
 
 ## On-disk contract

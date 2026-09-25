@@ -329,7 +329,7 @@ _Avoid_: container id, image, sandbox id (say sandbox name)
 **Sandbox Dockerfile**:
 Durable project-home recipe at `.koi/Dockerfile.sandbox` that builds the OCI image declared in
 the sandbox settings: baking the **Agent** and gate tools in. Primary provision path (ADR-0028);
-`yokai configure` scaffolds it write-if-absent when sandbox is enabled (ADR-0032). Survives consolidate.
+`yokai` scaffolds it write-if-absent when sandbox is enabled (ADR-0032). Survives consolidate.
 _Avoid_: kit, framework image, sandbox setup script (that is the optional escape hatch)
 
 **Sandbox setup script**:
@@ -518,3 +518,11 @@ un-marks the backlog so a relaunch retries that phase (ADR-0036). The Seal commi
 **Dev:** Where do I see why it stopped?
 **Expert:** The run ledger: one line per run with the gate result and cost. The tool calls scrolling by
 live were progress events; the ledger is the durable record.
+
+### Preparation wizard
+
+The interactive surface opened by bare `yokai` for missing preparation, or by the cockpit Prepare
+control at a phase boundary. It owns runtime/environment editing, sensor proposals and smoke review,
+phase assessment and final readiness. Approved checkpoints live on disk; unapproved drafts do not.
+See driver ADR-0056. The helper skill is an alternate preparation surface with the same policies
+and version-2 environment-bound gate metadata (framework ADR-0010).
