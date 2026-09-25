@@ -101,7 +101,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   missing gate: keep it intact. Changed bars/scripts require review; never silently refresh fingerprints.
 - Use the shared Yokai helper policies bundled in the executable. Sensors must identify real source
   commands and coverage. Report missing checks separately; review commands, smoke temporary copies
-  in the selected environment, then approve saving. Reviewed removals need concrete reasons.
+  in the selected environment, then approve saving. Existing sensors can be reviewed directly without
+  agent generation; missing metadata does not imply missing scripts. Reviewed removals need reasons.
 - Keep compact `gate_review` metadata in durable settings, not a separate receipt. Migrate only exact
   matching legacy receipts. Assessment tier/strategy/reason and scope fingerprints belong in effort
   YAML, never plan Markdown. Missing/stale assessments halt headless execution; status-only progress

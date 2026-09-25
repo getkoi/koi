@@ -55,66 +55,32 @@ async fn prepare_with_confirmation(
     connector: &dyn AgentConnector,
     mut confirm: impl FnMut(&str) -> Result<bool>,
 ) -> Result<bool> {
-    if !confirm("Ask the configured agent to propose repository-backed sensors? This uses a read-only agent turn.")? { return Ok(false); }
     let context = std::fs::read_to_string(cfg.context_path())?;
     let bar = gate_review::verification_bar(&context)?;
     let original = current_scripts(cfg)?;
-    let prompt = format!(
-        "{POLICY}\n\nRead {} and {} plus existing project checks in {}. Respect standing directives and human gates. Do not change files, run commands that check or modify the project, delegate work, or commit. This turn only proposes JSON. Yokai will separately obtain permission to smoke-run temporary scripts. Execution environment: sandbox={}, backend={:?}; host bash may be 3.2.\n\nReturn ONLY JSON with keys rationale, scripts, removals, gaps, exclusions. scripts is an object keyed by filename; each entry has content, source (actual source path + command), covers (verification requirement), prerequisites (array). Include EVERY retained sensor, unchanged when appropriate. removals maps existing filenames to concrete reasons; gaps lists missing required checks; exclusions lists manual/workflow/setup concerns. Never remove a check just because it fails. No hashes.\n\nVerification bar:\n{bar}\n\nExisting scripts:\n{}",
-        cfg.context_path().display(), cfg.method_path().display(), cfg.repo.display(), cfg.sandbox.enabled, cfg.sandbox.backend, serde_json::to_string(&original)?
-    );
-    let proposal: Proposal = crate::onboarding::propose(cfg, connector, prompt).await?;
-    println!(
-        "\nVerification bar:\n{bar}\n\nSensor proposal: {}",
-        proposal.rationale
-    );
-    for exclusion in &proposal.exclusions {
-        println!("  Outside executable gate: {exclusion}");
-    }
-    if !proposal.gaps.is_empty() {
-        for gap in &proposal.gaps {
-            eprintln!("  Missing required check: {gap}");
+    let reviewed = if original.is_empty() {
+        if !confirm("Ask the configured agent to propose repository-backed sensors? This uses a read-only agent turn.")? {
+            return Ok(false);
         }
-        bail!("verification coverage is incomplete; prepare the missing project checks separately — sensors unchanged");
-    }
-    for (name, reason) in &proposal.removals {
-        if !original.contains_key(name)
-            || proposal.scripts.contains_key(name)
-            || reason.trim().is_empty()
-        {
-            bail!("invalid removal for {name}: name must exist, have a reason, and not also be retained");
-        }
-        println!("\nREMOVE {name}: {reason}\n{}", original[name]);
-    }
-    for name in original.keys() {
-        if !proposal.scripts.contains_key(name) && !proposal.removals.contains_key(name) {
-            bail!(
-                "existing sensor {name} omitted without a reviewed removal reason; nothing saved"
-            );
-        }
-    }
-    let mut scripts = BTreeMap::new();
-    for (name, script) in &proposal.scripts {
-        if script.source.trim().is_empty() || script.covers.trim().is_empty() {
-            bail!("{name} needs a real command source and verification coverage; nothing saved");
-        }
-        let action = match original.get(name) {
-            Some(old) if old == &script.content => "KEEP",
-            Some(_) => "REPLACE",
-            None => "ADD",
-        };
+        propose_review(cfg, connector, bar, &original).await?
+    } else {
         println!(
-            "\n{action} {name}\n  Source: {}\n  Covers: {}\n  Prerequisites: {}\n{}",
-            script.source,
-            script.covers,
-            script.prerequisites.join(", "),
-            script.content
+            "Found {} existing sensor(s) in {}.",
+            original.len(),
+            cfg.sensors_dir().display()
         );
-        scripts.insert(name.clone(), script.content.clone());
-    }
-    let reviewed = gate_review::Review {
-        verification_bar: bar,
-        scripts,
+        if confirm("Ask the configured agent to propose changes? Choose no to review the existing scripts directly.")? {
+            propose_review(cfg, connector, bar, &original).await?
+        } else {
+            println!("\nVerification bar:\n{bar}");
+            for (name, content) in &original {
+                println!("\nKEEP {}\n{content}", cfg.sensors_dir().join(name).display());
+            }
+            if !confirm("Do these existing scripts use established project commands, cover the verification bar, and have the required prerequisites? Decline if coverage is missing or commands need repair.")? {
+                return Ok(false);
+            }
+            gate_review::Review { verification_bar: bar, scripts: original.clone() }
+        }
     };
     gate_review::validate(&reviewed).await?;
     if !confirm("Approve executing these exact commands as temporary smoke checks in the selected environment? No sensor changes have been saved.")? { return Ok(false); }
@@ -186,6 +152,71 @@ async fn prepare_with_confirmation(
         }
     );
     Ok(true)
+}
+
+async fn propose_review(
+    cfg: &RunConfig,
+    connector: &dyn AgentConnector,
+    bar: String,
+    original: &BTreeMap<String, String>,
+) -> Result<gate_review::Review> {
+    let prompt = format!(
+        "{POLICY}\n\nRead {} and {} plus existing project checks in {}. Respect standing directives and human gates. Do not change files, run commands that check or modify the project, delegate work, or commit. This turn only proposes JSON. Yokai will separately obtain permission to smoke-run temporary scripts. Execution environment: sandbox={}, backend={:?}; host bash may be 3.2.\n\nReturn ONLY JSON with keys rationale, scripts, removals, gaps, exclusions. scripts is an object keyed by filename; each entry has content, source (actual source path + command), covers (verification requirement), prerequisites (array). Include EVERY retained sensor, unchanged when appropriate. removals maps existing filenames to concrete reasons; gaps lists missing required checks; exclusions lists manual/workflow/setup concerns. Never remove a check just because it fails. No hashes.\n\nVerification bar:\n{bar}\n\nExisting scripts:\n{}",
+        cfg.context_path().display(), cfg.method_path().display(), cfg.repo.display(), cfg.sandbox.enabled, cfg.sandbox.backend, serde_json::to_string(original)?
+    );
+    let proposal: Proposal = crate::onboarding::propose(cfg, connector, prompt).await?;
+    println!(
+        "\nVerification bar:\n{bar}\n\nSensor proposal: {}",
+        proposal.rationale
+    );
+    for exclusion in &proposal.exclusions {
+        println!("  Outside executable gate: {exclusion}");
+    }
+    if !proposal.gaps.is_empty() {
+        for gap in &proposal.gaps {
+            eprintln!("  Missing required check: {gap}");
+        }
+        bail!("verification coverage is incomplete; prepare the missing project checks separately — sensors unchanged");
+    }
+    for (name, reason) in &proposal.removals {
+        if !original.contains_key(name)
+            || proposal.scripts.contains_key(name)
+            || reason.trim().is_empty()
+        {
+            bail!("invalid removal for {name}: name must exist, have a reason, and not also be retained");
+        }
+        println!("\nREMOVE {name}: {reason}\n{}", original[name]);
+    }
+    for name in original.keys() {
+        if !proposal.scripts.contains_key(name) && !proposal.removals.contains_key(name) {
+            bail!(
+                "existing sensor {name} omitted without a reviewed removal reason; nothing saved"
+            );
+        }
+    }
+    let mut scripts = BTreeMap::new();
+    for (name, script) in &proposal.scripts {
+        if script.source.trim().is_empty() || script.covers.trim().is_empty() {
+            bail!("{name} needs a real command source and verification coverage; nothing saved");
+        }
+        let action = match original.get(name) {
+            Some(old) if old == &script.content => "KEEP",
+            Some(_) => "REPLACE",
+            None => "ADD",
+        };
+        println!(
+            "\n{action} {name}\n  Source: {}\n  Covers: {}\n  Prerequisites: {}\n{}",
+            script.source,
+            script.covers,
+            script.prerequisites.join(", "),
+            script.content
+        );
+        scripts.insert(name.clone(), script.content.clone());
+    }
+    Ok(gate_review::Review {
+        verification_bar: bar,
+        scripts,
+    })
 }
 
 fn ensure_unchanged(cfg: &RunConfig, original: &BTreeMap<String, String>, bar: &str) -> Result<()> {
@@ -420,6 +451,88 @@ mod tests {
         assert_eq!(std::fs::read_to_string(backup).unwrap(), "exit 1\n");
         gate_review::check(&cfg).unwrap();
     }
+    struct NoAgent;
+    #[async_trait::async_trait]
+    impl AgentConnector for NoAgent {
+        async fn run_turn(
+            &self,
+            _: tori::TurnRequest,
+            _: tokio::sync::mpsc::Sender<tori::ProgressEvent>,
+        ) -> Result<tori::TurnSummary> {
+            bail!("existing-sensor review must not call an agent")
+        }
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            Box::new(Self)
+        }
+    }
+
+    fn existing_fixture() -> (tempfile::TempDir, RunConfig) {
+        let (dir, cfg) = fixture();
+        std::fs::create_dir_all(cfg.sensors_dir()).unwrap();
+        std::fs::write(cfg.sensors_dir().join("10-test.sh"), "bash check.sh\n").unwrap();
+        (dir, cfg)
+    }
+
+    #[tokio::test]
+    async fn existing_sensors_can_be_reviewed_without_an_agent_or_script_changes() {
+        let (_dir, cfg) = existing_fixture();
+        let original = current_scripts(&cfg).unwrap();
+        let mut questions = 0;
+        assert!(prepare_with_confirmation(&cfg, &NoAgent, |_| {
+            questions += 1;
+            Ok(questions != 1) // Decline generation; approve coverage, smoke, real failure and save.
+        })
+        .await
+        .unwrap());
+        assert_eq!(questions, 5);
+        assert_eq!(current_scripts(&cfg).unwrap(), original);
+        gate_review::check(&cfg).unwrap();
+        assert_eq!(std::fs::read_dir(cfg.sensors_dir()).unwrap().count(), 1);
+        assert!(
+            !yokai::sensors::run(&cfg.repo, &cfg.sensors_dir(), None)
+                .await
+                .unwrap()
+                .passed
+        );
+    }
+
+    #[tokio::test]
+    async fn declining_existing_coverage_smoke_or_save_keeps_review_missing() {
+        for decline_at in [2, 3, 4] {
+            let (_dir, cfg) = existing_fixture();
+            std::fs::write(cfg.repo.join("check.sh"), "exit 0\n").unwrap();
+            let original = current_scripts(&cfg).unwrap();
+            let mut questions = 0;
+            assert!(!prepare_with_confirmation(&cfg, &NoAgent, |_| {
+                questions += 1;
+                Ok(questions != 1 && questions != decline_at)
+            })
+            .await
+            .unwrap());
+            assert_eq!(current_scripts(&cfg).unwrap(), original);
+            assert!(!gate_review::path(&cfg).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn existing_sensor_changed_during_review_is_not_approved() {
+        let (_dir, cfg) = existing_fixture();
+        let mut questions = 0;
+        let result = prepare_with_confirmation(&cfg, &NoAgent, |_| {
+            questions += 1;
+            if questions == 3 {
+                std::fs::write(cfg.sensors_dir().join("10-test.sh"), "exit 0\n")?;
+            }
+            Ok(questions != 1)
+        })
+        .await;
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("changed during preparation"));
+        assert!(!gate_review::path(&cfg).exists());
+    }
+
     #[tokio::test]
     async fn smoke_reports_every_check_even_when_the_first_fails() {
         let (_dir, cfg) = fixture();

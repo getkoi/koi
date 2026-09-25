@@ -10,6 +10,11 @@ The binary includes the helper's sensor, assessment and sandbox policy reference
 `yokai guidance <operation>` exposes them without setup. Read-only connector turns produce structured
 sensor/assessment proposals; the driver owns review, execution, comparison and persistence.
 
+Existing scripts can enter command review directly without a connector turn. The human confirms
+command provenance, verification coverage and prerequisites from the displayed bar and scripts;
+smoke execution and final approval remain required. Missing metadata is not a request to regenerate
+sensors. Choosing agent-assisted changes still follows the structured proposal path.
+
 Sensor proposals carry source commands, coverage, prerequisites, exclusions and gaps. Required gaps
 stop preparation. Every existing sensor must be retained or explicitly removed with a reason.
 After command review, temporary scripts run through the normal sensor executor from the repo root,

@@ -60,6 +60,11 @@ wrong scope, duplicate, obsolete requirement or script defect, with a reason.
 Failure alone never justifies weakening a check. Omitted scripts are retained;
 removals are explicit, separately visible and require human approval.
 
+For existing scripts, interactive `yokai sensors` also offers direct review without
+an agent proposal. The human confirms command sources, coverage and prerequisites
+from the displayed bar and scripts. Missing metadata alone is no reason to
+regenerate sensors. The same smoke and final approval steps apply.
+
 Review exact proposed commands and removals before execution. Smoke-run temporary
 copies of every proposed check in the selected environment before saving; report
 results individually, even after a failure. Distinguish script defects (shell

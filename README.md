@@ -48,7 +48,8 @@ yokai
 Interactive startup guides missing runtime and sandbox settings, proposes executable checks through
 the configured agent for command review and temporary smoke checks, reviews per-phase tier/strategy
 assessments, checks readiness and offers to start. Later launches reuse the
-saved settings. `yokai --once` executes one phase. Human-gated phases halt by default; explicit
+saved settings. Existing sensors can be reviewed and smoke-tested directly without asking an agent
+to generate replacements. `yokai --once` executes one phase. Human-gated phases halt by default; explicit
 `--allow-gated` authorizes them for that invocation, subject to standing directives.
 
 Yokai consumes repository files, so the execution machine does not need the Junji skill installed.
