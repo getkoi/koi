@@ -202,7 +202,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     match crate::assessment::check(cfg) {
         Ok(()) => checks.push(Check::ok(
             "phase assessment",
-            "unfinished phases match reviewed execution choices",
+            "unfinished phases have complete execution choices",
         )),
         Err(e) => checks.push(Check::fail(
             "phase assessment",

@@ -114,8 +114,8 @@ review phase assessments before choosing whether to start. Headless execution re
 
 Yokai keeps runtime settings and compact gate fingerprints in `.koi/yokai.yml`. Reviewed per-phase
 tier/strategy assessments and effort differences belong in `.koi/run/yokai.yml`. New or changed phase
-scope needs interactive `yokai assess`; status-only progress does not. Never put runtime choices or
-assessment fingerprints in method Markdown. Junji alone does not require this mapping; ordinary headings remain unchanged
+scope can be assessed through the helper or explicit CLI. Human-approved YAML needs no second CLI
+approval or fingerprint. Never put runtime choices in method Markdown. Junji alone does not require this mapping; ordinary headings remain unchanged
 except for progress. Preserve legacy annotations when present. Approving configuration, assessments or sensors
 does not approve `[gated]` phases. Never let automation override standing directives.
 

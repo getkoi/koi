@@ -31,8 +31,8 @@ These policy references are also bundled into the executable. No installed skill
 is required for interactive `yokai`, `yokai sensors` or `yokai assess`.
 `yokai guidance sensors|assess|sandbox` prints the corresponding policy without setup.
 
-Show proposed changes before saving. A chat-approved assessment may write proposed
-`tier`, `strategy` and `reason` fields; interactive `yokai assess` reviews the mapping
-and records fingerprints. Do not fabricate `reviewed_sha256` or `gate_review`
-metadata. Gate approval belongs in `.koi/yokai.yml`; do not create gate-review.yml.
-Setup never authorizes gated phases or overrides standing directives.
+Show proposed changes before saving. A human-approved assessment saves `tier`,
+`strategy` and `reason` directly; Yokai accepts that mapping without another approval
+or fingerprints. Do not create `reviewed_sha256` fields. Sensor gate approval still
+belongs in `.koi/yokai.yml`; do not fabricate `gate_review` metadata or create
+gate-review.yml. Setup never authorizes gated phases or overrides standing directives.

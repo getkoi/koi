@@ -57,7 +57,7 @@ It requires a prepared project; it does not accept a raw goal or arbitrary plan.
 noninteractive startup never open a wizard, write defaults or author sensors.
 
 Use `yokai sensors` to reconcile checks and `yokai assess` to review changed phase scope.
-Missing or stale assessments stop headless execution. The optional `/yokai` helper offers sensors,
+Skill-approved assessment YAML needs no second CLI approval. Missing or incomplete entries stop headless execution. The optional `/yokai` helper offers sensors,
 assess and sandbox operations; `yokai guidance <operation>` prints the same bundled guidance.
 Other commands are `yokai configure`, `yokai doctor [--probe]`, and `yokai migrate`. The normal
 workflow needs no setup/init/doctor chain. See [settings and migration](docs/yokai-settings.md).

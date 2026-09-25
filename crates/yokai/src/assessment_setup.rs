@@ -210,10 +210,7 @@ mod tests {
     #[tokio::test]
     async fn assessed_choices_can_be_approved_without_an_agent() {
         let (_dir, mut cfg) = assessed_fixture();
-        assert!(assessment::check(&cfg)
-            .unwrap_err()
-            .to_string()
-            .contains("no recorded review"));
+        assessment::check(&cfg).unwrap();
         let mut questions = 0;
         assert!(prepare_with_confirmation(&mut cfg, &NoAgent, |_| {
             questions += 1;
@@ -237,7 +234,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn declining_review_never_stamps_existing_or_stale_choices() {
+    async fn declining_explicit_reassessment_preserves_existing_choices() {
         for stale in [false, true] {
             let (_dir, mut cfg) = assessed_fixture();
             if stale {
@@ -252,10 +249,7 @@ mod tests {
                     "### [todo] P1 - Game rules\nAdd networked play.\n",
                 )
                 .unwrap();
-                assert!(assessment::check(&cfg)
-                    .unwrap_err()
-                    .to_string()
-                    .contains("assessment is stale"));
+                assessment::check(&cfg).unwrap();
             }
             let file = cfg.working_folder.join("yokai.yml");
             let before = std::fs::read(&file).unwrap();
@@ -265,7 +259,7 @@ mod tests {
                     .unwrap()
             );
             assert_eq!(std::fs::read(&file).unwrap(), before);
-            assert!(assessment::check(&cfg).is_err());
+            assessment::check(&cfg).unwrap();
         }
     }
 

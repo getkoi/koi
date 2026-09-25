@@ -40,17 +40,13 @@ phases:
 Assess unfinished phases only, including human-gated phases without approving them.
 Never create IDs absent from BACKLOG. Report orphaned mapping entries for explicit
 cleanup; do not silently reassign them to another phase after renumbering.
-Show the mapping for review before saving. Yokai records `reviewed_sha256` after
-approval, binding choices to the phase's scope and verification bar. Do not invent
-hashes in an agent proposal. Phase scope changes require reassessment; status-only
-progress does not. Headless execution stops for missing or stale assessments.
-
-When saving a mapping without fingerprints, report it as **assessed, awaiting
-Yokai review**. Direct the user to interactive `yokai assess`: decline agent-proposed
-revisions to review the existing mapping, then approve it for the displayed scope.
-A complete existing mapping needs no new agent turn. Missing fingerprints mean
-review has not been recorded; a mismatched fingerprint means stale scope/choices.
-Never silently approve either state.
+Show the mapping for review before saving. After human approval through this skill,
+save tier, strategy and reason; the YAML mapping is authoritative. Do not create
+`reviewed_sha256` fields or send the user through another CLI approval step.
+Existing legacy fingerprints are ignored by Yokai. Reconsider choices when scope
+changes justify revisions, preserving existing choices otherwise. Headless execution
+accepts complete mappings and stops on missing or incomplete entries, not receipt
+or scope-hash mismatches. Never treat assessment as approval to run gated work.
 
 Junji remains independent of these settings. Do not add tier/strategy tags to
 headings or phase plans. Assessment neither approves gated actions nor edits

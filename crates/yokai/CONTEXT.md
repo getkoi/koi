@@ -24,8 +24,9 @@ _Avoid_: test success, phase approval, plan approval
 
 **Phase assessment**:
 A reviewed choice of model-capability tier and execution strategy, with a short reason, for one
-unfinished phase. It binds scope and verification requirements without treating status progress as
-a scope change. Missing or stale assessment stops unattended execution.
+unfinished phase. Human-approved YAML from the helper or CLI is authoritative without a separate
+approval receipt. Missing or incomplete entries stop unattended execution; scope changes are
+reconsidered through the assessment workflow.
 _Avoid_: method plan, phase approval, time estimate
 
 **Effort override**:

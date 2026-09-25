@@ -16,8 +16,8 @@ conversation. (TUI/ACP reattach of an interrupted mid-turn is ACP `session/resum
 `.koi/yokai.yml`; reviewed phase assessments and effort differences live in `.koi/run/yokai.yml`. The configured agent proposes
 an executable gate from CONTEXT and project checks, then a human reviews commands, temporary smoke results and final saving. Compact fingerprints live
 in durable settings. Per-phase tier/strategy/reason is reviewed separately through `yokai assess`,
-with scope fingerprints in effort YAML. New or changed scope needs review; status-only progress does
-not. Missing or stale assessments stop headless execution. Changed bars
+through the helper or explicit CLI, then saved in effort YAML. Complete choices need no second
+approval or fingerprint. Missing or incomplete assessments stop headless execution. Changed bars
 or scripts require reconciliation. Headless startup only reports what is missing and writes no setup.
 Neither onboarding nor execution needs the installed Junji skill: copied METHOD and CONTEXT are binding.
 A failed valid check is kept and reported; it is never replaced with an easier bar.

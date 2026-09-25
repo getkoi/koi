@@ -30,7 +30,7 @@ fn read(path: PathBuf) -> Result<String, Error> {
 }
 
 /// Assessment inputs exclude status-only progress, plan outcomes and carry-forward.
-/// The phase's backlog block, existing Goal & scope section and verification bar bind the choice.
+/// Capture scope for an explicit assessment review, not a durable runtime approval receipt.
 pub fn capture(cfg: &RunConfig) -> Result<BTreeMap<String, String>, Error> {
     let text = read(cfg.backlog_path())?;
     let bar = gate_review::verification_bar(&read(cfg.context_path())?)?;
@@ -90,12 +90,6 @@ pub fn capture(cfg: &RunConfig) -> Result<BTreeMap<String, String>, Error> {
     Ok(sources)
 }
 
-fn stamp(source: &str, choice: &PhaseOverride) -> Result<String, Error> {
-    let data =
-        serde_yaml::to_string(&(1_u8, source, choice.tier, choice.strategy, &choice.reason))?;
-    Ok(gate_review::fingerprint(&data))
-}
-
 fn validate_choice(id: &str, choice: &PhaseOverride) -> Result<(), Error> {
     if choice.tier.is_none()
         || choice.strategy.is_none()
@@ -109,8 +103,13 @@ fn validate_choice(id: &str, choice: &PhaseOverride) -> Result<(), Error> {
 }
 
 pub fn check(cfg: &RunConfig) -> Result<(), Error> {
-    let sources = capture(cfg)?;
     let known = backlog::parse_str(&read(cfg.backlog_path())?);
+    let mut seen = std::collections::BTreeSet::new();
+    for phase in &known {
+        if !seen.insert(&phase.id) {
+            return Err(Error::Invalid(format!("duplicate phase ID {}", phase.id)));
+        }
+    }
     for id in cfg.phases.keys() {
         if !known.iter().any(|phase| &phase.id == id) {
             return Err(Error::Invalid(format!(
@@ -118,50 +117,41 @@ pub fn check(cfg: &RunConfig) -> Result<(), Error> {
             )));
         }
     }
-    for (id, source) in sources {
-        check_choice(&cfg.phases, &id, &source)?;
+    for phase in known
+        .iter()
+        .filter(|phase| phase.status != PhaseStatus::Done)
+    {
+        check_choice(&cfg.phases, &phase.id)?;
     }
     Ok(())
 }
 
 /// Recheck the next phase before spending an agent turn, including during a long-running loop.
 pub fn check_phase(cfg: &RunConfig, id: &str) -> Result<(), Error> {
-    let sources = capture(cfg)?;
-    let source = sources
-        .get(id)
-        .ok_or_else(|| Error::Invalid(format!("phase {id} is not unfinished")))?;
-    check_choice(&cfg.phases, id, source)
+    let phases = backlog::parse_str(&read(cfg.backlog_path())?);
+    if !phases
+        .iter()
+        .any(|phase| phase.id == id && phase.status != PhaseStatus::Done)
+    {
+        return Err(Error::Invalid(format!("phase {id} is not unfinished")));
+    }
+    check_choice(&cfg.phases, id)
 }
 
-fn check_choice(
-    choices: &BTreeMap<String, PhaseOverride>,
-    id: &str,
-    source: &str,
-) -> Result<(), Error> {
+fn check_choice(choices: &BTreeMap<String, PhaseOverride>, id: &str) -> Result<(), Error> {
     let choice = choices.get(id).ok_or_else(|| {
         Error::Invalid(format!(
-            "{id} has no reviewed assessment — run interactive `yokai assess`"
+            "{id} has no phase assessment — use /yokai assess or interactive `yokai assess`"
         ))
     })?;
-    validate_choice(id, choice)?;
-    let Some(reviewed) = choice
-        .reviewed_sha256
-        .as_deref()
-        .filter(|value| !value.is_empty())
-    else {
-        return Err(Error::Invalid(format!("{id} has assessed choices but no recorded review — approve the existing mapping with interactive `yokai assess`; no new agent proposal is required")));
-    };
-    if reviewed != stamp(source, choice)? {
-        return Err(Error::Invalid(format!("{id} assessment is stale: scope or choices differ from the recorded review — reconcile with interactive `yokai assess`")));
-    }
-    Ok(())
+    validate_choice(id, choice)
 }
 
 /// Persist only after human review. Compare inputs again to avoid approving an obsolete proposal.
 pub fn record(
     cfg: &RunConfig,
     expected: &BTreeMap<String, String>,
-    mut choices: BTreeMap<String, PhaseOverride>,
+    choices: BTreeMap<String, PhaseOverride>,
 ) -> Result<(), Error> {
     if capture(cfg)? != *expected {
         return Err(Error::Invalid(
@@ -173,9 +163,8 @@ pub fn record(
             "assessment must cover exactly the unfinished phase IDs".into(),
         ));
     }
-    for (id, choice) in &mut choices {
+    for (id, choice) in &choices {
         validate_choice(id, choice)?;
-        choice.reviewed_sha256 = Some(stamp(&expected[id], choice)?);
     }
     let path = crate::config::project_config_path(&cfg.working_folder);
     let mut value =
@@ -250,10 +239,11 @@ mod tests {
     }
 
     #[test]
-    fn scope_and_assignment_changes_invalidate_but_progress_does_not() {
+    fn complete_skill_assessments_are_authoritative_without_fingerprints() {
         let (_dir, mut cfg) = fixture();
         assert!(check(&cfg).is_err());
-        approve(&mut cfg);
+        cfg.phases.insert("P0".into(), choice());
+        check(&cfg).unwrap();
         let approved = cfg.phases.clone();
         backlog::set_status(&cfg.backlog_path(), "P0", PhaseStatus::Building).unwrap();
         let text = std::fs::read_to_string(cfg.backlog_path()).unwrap();
@@ -264,18 +254,22 @@ mod tests {
         .unwrap();
         check(&cfg).unwrap();
         cfg.phases.get_mut("P0").unwrap().tier = Some(ModelTier::Low);
-        assert!(check(&cfg).is_err());
+        check(&cfg).unwrap();
         cfg.phases = approved;
         std::fs::write(
             cfg.backlog_path(),
             text.replace("empty input", "nested input"),
         )
         .unwrap();
+        check(&cfg).unwrap();
+        cfg.phases.get_mut("P0").unwrap().reviewed_sha256 = Some("legacy-stale-hash".into());
+        check(&cfg).unwrap();
+        cfg.phases.get_mut("P0").unwrap().reason = None;
         assert!(check(&cfg).is_err());
     }
 
     #[test]
-    fn added_phase_and_changed_plan_scope_require_review() {
+    fn new_phases_need_choices_but_plan_edits_do_not_invalidate_existing_choices() {
         let (_dir, mut cfg) = fixture();
         let plans = cfg.working_folder.join("phases");
         std::fs::create_dir(&plans).unwrap();
@@ -293,8 +287,7 @@ mod tests {
         .unwrap();
         check(&cfg).unwrap();
         std::fs::write(&plan, "## Goal & scope\nNested input\n").unwrap();
-        assert!(check(&cfg).is_err());
-        approve(&mut cfg);
+        check(&cfg).unwrap();
         let text = std::fs::read_to_string(cfg.backlog_path()).unwrap();
         std::fs::write(
             cfg.backlog_path(),
@@ -319,7 +312,26 @@ mod tests {
         let sources = capture(&cfg).unwrap();
         std::fs::write(cfg.context_path(), "## Verification bar\ncargo clippy\n").unwrap();
         let saved = std::fs::read(&file).unwrap();
+        assert!(!String::from_utf8_lossy(&saved).contains("reviewed_sha256"));
         assert!(record(&cfg, &sources, BTreeMap::from([("P0".into(), choice())])).is_err());
         assert_eq!(std::fs::read(&file).unwrap(), saved);
+    }
+
+    #[test]
+    fn legacy_fingerprints_are_ignored_without_startup_writes_and_omitted_on_save() {
+        let (_dir, mut cfg) = fixture();
+        let path = cfg.working_folder.join("yokai.yml");
+        let yaml = "phases:\n  P0:\n    tier: medium\n    strategy: plain\n    reason: Bounded parser change\n    reviewed_sha256: obsolete-fingerprint\n";
+        std::fs::write(&path, yaml).unwrap();
+        cfg.phases = crate::config::load_project(&cfg.working_folder)
+            .unwrap()
+            .phases
+            .unwrap();
+        check(&cfg).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), yaml);
+        record(&cfg, &capture(&cfg).unwrap(), cfg.phases.clone()).unwrap();
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("reviewed_sha256"));
     }
 }

@@ -2,6 +2,7 @@
 
 Status: accepted. Amends ADR-0053 and ADR-0030. Implements framework ADR-0008.
 
+Assessment fingerprints below are superseded by [0055](0055-authoritative-assessment-mapping.md).
 The previous inline onboarding prompt only requested atomic scripts and validated Bash syntax.
 It did not reuse the sensor helper's knowledge, expose coverage gaps, or establish that a script
 executed the intended project check. The driver also accepted implicit phase execution defaults.

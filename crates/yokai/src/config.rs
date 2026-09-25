@@ -819,6 +819,8 @@ pub fn load_sandbox(project_home: &Path) -> Result<SandboxFileConfig> {
 #[serde(deny_unknown_fields)]
 pub struct PhaseOverride {
     pub reason: Option<String>,
+    /// Accepted for compatibility with older effort files; no longer used or written.
+    #[serde(skip_serializing)]
     pub reviewed_sha256: Option<String>,
     pub strategy: Option<crate::domain::BuildStrategy>,
     pub tier: Option<crate::domain::ModelTier>,

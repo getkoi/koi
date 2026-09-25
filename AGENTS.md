@@ -91,7 +91,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 ## Junji / Yokai ownership guidelines
 
-- Follow framework ADR-0007/0008 and driver ADR-0053/0054. Never reintroduce a shared setup binary or require
+- Follow framework ADR-0007/0008/0009 and driver ADR-0053/0054/0055. Never reintroduce a shared setup binary or require
   Yokai settings from Junji verbs. The repository-file handoff must work without installed skill files.
 - Durable settings are `.koi/yokai.yml`; `.koi/run/yokai.yml` stores reviewed phase assessments and effort differences. Merge
   nested mappings field by field, replace lists, and preserve unedited YAML fields in wizard saves.
@@ -104,10 +104,10 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   in the selected environment, then approve saving. Existing sensors can be reviewed directly without
   agent generation; missing metadata does not imply missing scripts. Reviewed removals need reasons.
 - Keep compact `gate_review` metadata in durable settings, not a separate receipt. Migrate only exact
-  matching legacy receipts. Assessment tier/strategy/reason and scope fingerprints belong in effort
-  YAML, never plan Markdown. Missing/stale assessments halt headless execution; status-only progress
-  must remain valid. Complete existing assessments support direct review without agent regeneration;
-  distinguish unrecorded review from stale scope. Do not let unattended turns approve either mapping.
+  matching legacy receipts. Human-approved assessment tier/strategy/reason belongs in effort YAML,
+  never plan Markdown. Complete skill-written mappings are authoritative: do not require assessment
+  fingerprints, duplicate CLI approval or automatic stale-scope checks. Headless stops for missing or
+  incomplete mappings. Reconsider choices through the helper or explicit CLI when scope warrants it.
 - Backlog progress edits preserve user content and optional legacy tags. New execution overrides
   belong in effort configuration. Setup and plan import do not authorize human-gated actions.
 - Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.

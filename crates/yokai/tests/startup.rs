@@ -147,7 +147,7 @@ fn prepared_files_work_without_a_skill_and_do_not_authorize_human_gates() {
 }
 
 #[test]
-fn missing_or_stale_assessment_stops_before_agent_execution_without_writes() {
+fn missing_assessment_stops_but_complete_skill_mapping_needs_no_receipt() {
     let repo = tempfile::tempdir().unwrap();
     let mut cfg = yokai::RunConfig::for_tests("unavailable-agent");
     cfg.repo = repo.path().into();
@@ -170,31 +170,31 @@ fn missing_or_stale_assessment_stops_before_agent_execution_without_writes() {
     yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
     let missing = run(repo.path(), &["--headless"]);
     assert!(!missing.status.success());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("no reviewed assessment"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("no phase assessment"));
     assert!(!cfg.working_folder.join("yokai.yml").exists());
-    yokai::assessment::record(
-        &cfg,
-        &yokai::assessment::capture(&cfg).unwrap(),
-        std::collections::BTreeMap::from([(
-            "P0".into(),
-            yokai::config::PhaseOverride {
-                tier: Some(yokai::ModelTier::Medium),
-                strategy: Some(yokai::domain::BuildStrategy::Plain),
-                reason: Some("Bounded parser change".into()),
-                reviewed_sha256: None,
-            },
-        )]),
-    )
-    .unwrap();
-    let saved = std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap();
+    std::fs::write(cfg.working_folder.join("yokai.yml"), "phases:\n  P0:\n    tier: medium\n    strategy: plain\n    reason: Bounded parser change\n").unwrap();
+    let mapping = cfg.working_folder.join("yokai.yml");
+    let saved = std::fs::read(&mapping).unwrap();
+    // Reach the human gate, never an agent turn, after accepting skill-written choices.
+    assert!(Command::new("git")
+        .args(["init", "-q"])
+        .arg(repo.path())
+        .status()
+        .unwrap()
+        .success());
     std::fs::write(
         cfg.backlog_path(),
-        "### [todo] P0 - Update parser\nNested inputs.\n",
+        "### [gated] [todo] P0 - Update parser\nNested inputs.\n",
     )
     .unwrap();
-    let stale = run(repo.path(), &["--headless"]);
-    assert!(!stale.status.success());
-    assert!(String::from_utf8_lossy(&stale.stderr).contains("assessment is stale"));
+    let accepted = run(repo.path(), &["--headless"]);
+    assert_eq!(
+        accepted.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    assert!(String::from_utf8_lossy(&accepted.stderr).contains("gated"));
     assert_eq!(
         std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap(),
         saved

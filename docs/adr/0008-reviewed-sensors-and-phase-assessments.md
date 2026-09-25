@@ -2,6 +2,7 @@
 
 Status: accepted. Amends framework ADR-0007 and ADR-0005.
 
+Assessment fingerprints below are superseded by [0009](0009-authoritative-phase-assessment-yaml.md).
 Sensor generation from verification prose can invent weak assertions, turn commit conventions into
 whole-history checks, or produce scripts that parse but fail in the actual shell. Inline runtime
 annotations also mix method scope with execution choices. A standalone receipt duplicates scripts
