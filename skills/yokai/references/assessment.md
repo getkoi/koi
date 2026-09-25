@@ -45,6 +45,13 @@ approval, binding choices to the phase's scope and verification bar. Do not inve
 hashes in an agent proposal. Phase scope changes require reassessment; status-only
 progress does not. Headless execution stops for missing or stale assessments.
 
+When saving a mapping without fingerprints, report it as **assessed, awaiting
+Yokai review**. Direct the user to interactive `yokai assess`: decline agent-proposed
+revisions to review the existing mapping, then approve it for the displayed scope.
+A complete existing mapping needs no new agent turn. Missing fingerprints mean
+review has not been recorded; a mismatched fingerprint means stale scope/choices.
+Never silently approve either state.
+
 Junji remains independent of these settings. Do not add tier/strategy tags to
 headings or phase plans. Assessment neither approves gated actions nor edits
 verification criteria.

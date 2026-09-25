@@ -194,7 +194,7 @@ fn missing_or_stale_assessment_stops_before_agent_execution_without_writes() {
     .unwrap();
     let stale = run(repo.path(), &["--headless"]);
     assert!(!stale.status.success());
-    assert!(String::from_utf8_lossy(&stale.stderr).contains("assessment is missing or stale"));
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("assessment is stale"));
     assert_eq!(
         std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap(),
         saved

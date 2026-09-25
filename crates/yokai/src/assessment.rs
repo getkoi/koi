@@ -144,8 +144,15 @@ fn check_choice(
         ))
     })?;
     validate_choice(id, choice)?;
-    if choice.reviewed_sha256.as_deref() != Some(stamp(source, choice)?.as_str()) {
-        return Err(Error::Invalid(format!("{id} assessment is missing or stale — review its scope and choices with `yokai assess`")));
+    let Some(reviewed) = choice
+        .reviewed_sha256
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    else {
+        return Err(Error::Invalid(format!("{id} has assessed choices but no recorded review — approve the existing mapping with interactive `yokai assess`; no new agent proposal is required")));
+    };
+    if reviewed != stamp(source, choice)? {
+        return Err(Error::Invalid(format!("{id} assessment is stale: scope or choices differ from the recorded review — reconcile with interactive `yokai assess`")));
     }
     Ok(())
 }

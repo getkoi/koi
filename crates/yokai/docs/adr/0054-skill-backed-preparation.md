@@ -29,7 +29,10 @@ Readiness and runtime checks compare the current inputs. Explicit legacy migrati
 exact match and no conflicting compact metadata; stale receipts survive for reconciliation.
 
 Assessment proposals cover all unfinished phase IDs with tier, strategy and reason. Review shows
-existing choices and orphan cleanup. Saving checks that scope and effort settings did not change
+existing choices and orphan cleanup. Complete existing mappings can be reviewed directly without
+an agent proposal, including helper-written choices awaiting their first recorded review. Diagnostics
+distinguish absent review fingerprints from mismatched ones. Approval always binds the displayed
+current scope; declining never stamps metadata or supplies missing choices. Saving checks that scope and effort settings did not change
 while the proposal was reviewed, preserves unrelated YAML and records fingerprints. Each fingerprint
 binds the backlog phase block (excluding status), existing plan Goal & scope, verification bar and
 choices. Outcomes and carry-forward outside the phase block are excluded. Legacy tags and gated

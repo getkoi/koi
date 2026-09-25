@@ -106,7 +106,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 - Keep compact `gate_review` metadata in durable settings, not a separate receipt. Migrate only exact
   matching legacy receipts. Assessment tier/strategy/reason and scope fingerprints belong in effort
   YAML, never plan Markdown. Missing/stale assessments halt headless execution; status-only progress
-  must remain valid. Do not let unattended turns approve or refresh either mapping.
+  must remain valid. Complete existing assessments support direct review without agent regeneration;
+  distinguish unrecorded review from stale scope. Do not let unattended turns approve either mapping.
 - Backlog progress edits preserve user content and optional legacy tags. New execution overrides
   belong in effort configuration. Setup and plan import do not authorize human-gated actions.
 - Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.
