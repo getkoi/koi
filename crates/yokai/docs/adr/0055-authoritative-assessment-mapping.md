@@ -15,3 +15,7 @@ usable by interactive or headless startup without another agent turn or approval
 
 Scope changes no longer automatically invalidate mappings. The helper and user reconsider choices
 when needed. Sensor gate fingerprints and the separate human-gated phase contract are unchanged.
+
+The TUI applies the same resolved phase overrides as the supervisor whenever it refreshes the
+backlog. Phase labels, active-tier attribution and swarm stations use those choices, rather than
+raw heading defaults. This does not rewrite method headings or hot-reload launch settings.

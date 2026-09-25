@@ -1025,8 +1025,11 @@ impl UiState {
     }
 
     fn refresh_phases(&mut self) {
-        if let Ok(p) = backlog::parse(&self.cfg.backlog_path()) {
-            self.phases = p;
+        if let Ok(mut phases) = backlog::parse(&self.cfg.backlog_path()) {
+            for phase in &mut phases {
+                self.cfg.apply_phase_override(phase);
+            }
+            self.phases = phases;
         }
     }
 
@@ -6526,6 +6529,41 @@ mod tests {
                 "sessions missing {needle:?}\n{frame}"
             );
         }
+    }
+
+    #[test]
+    fn phases_pane_uses_yaml_tiers_and_strategies_after_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let backlog = "### [todo] P1 - Rules\n### [todo] P2 - Interface\n### [plain] [low] [todo] P3 - Polish";
+        write_backlog(dir.path(), backlog);
+        std::fs::write(dir.path().join("yokai.yml"), "phases:\n  P1: {tier: medium, strategy: plain, reason: Rules}\n  P2: {tier: high, strategy: plain, reason: Interface}\n  P3: {tier: high, strategy: swarm, reason: Independent polish}\n").unwrap();
+        let mut cfg = cfg_in(dir.path());
+        cfg.phases = crate::config::load_project(dir.path())
+            .unwrap()
+            .phases
+            .unwrap();
+        cfg.swarm.enabled = true;
+        let frame = render_with(cfg, 160, 40, |s| {
+            assert_eq!(s.phases[1].tier, crate::ModelTier::High);
+            write_backlog(dir.path(), &backlog.replace("[todo] P3", "[planning] P3"));
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P3".into(),
+                title: "Polish".into(),
+            });
+            s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+            assert_eq!(s.phase_tier(), crate::ModelTier::High);
+            assert!(s.swarm_rail());
+        });
+        for label in [
+            "[plain] [medium] [todo] P1",
+            "[plain] [high] [todo] P2",
+            "[swarm] [high] [planning] P3",
+        ] {
+            assert!(frame.contains(label), "missing {label}: {frame}");
+        }
+        assert!(!std::fs::read_to_string(dir.path().join("BACKLOG.md"))
+            .unwrap()
+            .contains("[high]"));
     }
 
     #[test]

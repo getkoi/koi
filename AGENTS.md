@@ -108,6 +108,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   never plan Markdown. Complete skill-written mappings are authoritative: do not require assessment
   fingerprints, duplicate CLI approval or automatic stale-scope checks. Headless stops for missing or
   incomplete mappings. Reconsider choices through the helper or explicit CLI when scope warrants it.
+- TUI phase labels and rail decisions must apply the same resolved YAML overrides as execution;
+  raw backlog defaults are not the displayed runtime choices.
 - Backlog progress edits preserve user content and optional legacy tags. New execution overrides
   belong in effort configuration. Setup and plan import do not authorize human-gated actions.
 - Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.
