@@ -357,7 +357,30 @@ mod tests {
             assert!(request
                 .prompt
                 .contains("Keep the existing unit-test command"));
-            events.send(tori::ProgressEvent::AgentText(r#"{"rationale":"Missing integration coverage","scripts":{},"removals":{},"gaps":["No integration command exists"],"exclusions":[]}"#.into())).await?;
+            events
+                .send(tori::ProgressEvent::AgentText(
+                    "I'll inspect the repository first.\n".into(),
+                ))
+                .await?;
+            events
+                .send(tori::ProgressEvent::ToolCall {
+                    name: "read".into(),
+                    detail: "package.json".into(),
+                })
+                .await?;
+            events
+                .send(tori::ProgressEvent::Thought(
+                    "Do not include this {thought} in the proposal.".into(),
+                ))
+                .await?;
+            let response = "Here is the proposal:\n```json\n{\"rationale\":\"Missing integration coverage\",\"scripts\":{},\"removals\":{},\"gaps\":[\"No integration command exists\"],\"exclusions\":[]}\n```";
+            for chunk in response.as_bytes().chunks(13) {
+                events
+                    .send(tori::ProgressEvent::AgentText(
+                        std::str::from_utf8(chunk)?.into(),
+                    ))
+                    .await?;
+            }
             Ok(tori::TurnSummary::default())
         }
         fn for_parallel(&self) -> Box<dyn AgentConnector> {

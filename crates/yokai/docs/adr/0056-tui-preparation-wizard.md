@@ -19,6 +19,11 @@ gaps and per-phase choices. Users can request a textual revision, edit individua
 external editor, or edit phase tier, strategy and reason directly. Plain is the default suggestion;
 swarm requires independently mergeable work and enabled runtime support.
 
+ACP agents can stream narration before their final proposal. Preparation accepts a single JSON
+object surrounded by narration or Markdown fences, while retaining typed schema validation.
+Malformed, nested-wrapper and multiple-object responses fail with revision/retry guidance; the
+driver never repairs JSON or chooses between competing proposals. Parsing does not approve or save.
+
 Command review authorizes only temporary smoke execution. Final approval saves the entire reviewed
 gate after results are inspected; valid product failures stay red. Edits invalidate pending smoke
 results. Missing/unsuitable images offer Dockerfile review/edit and an explicit build/rebuild action,
