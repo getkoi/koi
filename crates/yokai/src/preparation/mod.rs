@@ -390,19 +390,20 @@ impl Wizard {
                                 .generate(&cfg, connector.as_ref(), &feedback, &logs)
                                 .await?;
                             if !flow::proposal_ready(&draft.scope, &choices) {
+                                let gap = flow::assessment_gap(&draft.scope, &choices);
+                                let rejected = serde_json::to_string(&choices).unwrap_or_default();
                                 let _ = logs.send(format!(
-                                    "\n{}\nRetrying once with the same read-only permissions…\n",
-                                    flow::assessment_gap(&draft.scope, &choices)
+                                    "\n{gap}\nRetrying once with the same read-only permissions…\n"
                                 ));
+                                let retry_feedback = format!(
+                                    "{feedback}\nThe previous proposal was rejected: {gap}\nRejected JSON:\n{rejected}\nReturn ONLY the corrected JSON. Read-only: no edits, checks, delegation, or commits."
+                                );
                                 choices = draft
-                                    .generate(&cfg, connector.as_ref(), &feedback, &logs)
+                                    .generate(&cfg, connector.as_ref(), &retry_feedback, &logs)
                                     .await?;
                             }
-                            if !flow::proposal_ready(&draft.scope, &choices) {
-                                let gap = flow::assessment_gap(&draft.scope, &choices);
-                                draft.choices = choices;
-                                bail!("{gap}");
-                            }
+                            // An incomplete parse is still the draft under review. Approve
+                            // records it once the operator fills the gap; it is not a failed job.
                             draft.choices = choices;
                             Ok(())
                         }
@@ -891,12 +892,28 @@ impl Wizard {
             }
             KeyCode::Char('a') if self.step == Step::Assessment => {
                 self.reload()?;
-                self.assessment
-                    .as_ref()
-                    .context("no assessment")?
-                    .save(&self.cfg)?;
-                self.assessment = None;
-                self.next_needed()?;
+                let gap = self.assessment.as_ref().map(|draft| {
+                    if flow::proposal_ready(&draft.scope, &draft.choices) {
+                        None
+                    } else {
+                        Some(flow::assessment_gap(&draft.scope, &draft.choices))
+                    }
+                });
+                match gap {
+                    None => bail!("no assessment"),
+                    Some(Some(gap)) => {
+                        self.status = gap;
+                        return Ok(None);
+                    }
+                    Some(None) => {
+                        self.assessment
+                            .as_ref()
+                            .context("no assessment")?
+                            .save(&self.cfg)?;
+                        self.assessment = None;
+                        self.next_needed()?;
+                    }
+                }
             }
             KeyCode::Char('w') if self.step == Step::Assessment => {
                 if let Some((_, choice)) = self
@@ -1179,17 +1196,38 @@ impl Wizard {
         }
         text
     }
+    /// How many footer rows the live actions need. Compact screens stay on one
+    /// row until the measured buttons overflow, then they take another.
+    fn action_rows(&self, width: u16) -> u16 {
+        let width = width.max(1);
+        let mut x = 0u16;
+        let mut rows = 1u16;
+        for (_, label) in self.actions() {
+            let cells = action_cells(label);
+            if x > 0 && x.saturating_add(cells) > width {
+                rows = rows.saturating_add(1);
+                x = 0;
+            }
+            x = x.saturating_add(cells);
+        }
+        rows
+    }
     fn draw(&mut self, frame: &mut Frame) {
         let theme = yokai::tui::preparation_theme(self.cfg.theme.unwrap_or(ThemeHour::Terminal));
         let style = Style::default().fg(theme.agent).bg(theme.bg);
         frame.render_widget(Block::default().style(style), frame.area());
         let compact = frame.area().height < 36;
+        let action_rows = if compact {
+            self.action_rows(frame.area().width)
+        } else {
+            4
+        };
         let [header, body, status, footer] = Layout::vertical(if compact {
             [
                 Constraint::Length(1),
                 Constraint::Min(1),
                 Constraint::Length(1),
-                Constraint::Length(1),
+                Constraint::Length(action_rows),
             ]
         } else {
             [
@@ -1305,7 +1343,7 @@ impl Wizard {
         let mut y = footer.y;
         for (index, (key, label)) in self.actions().into_iter().enumerate() {
             let text = format!(" {} {label}  ", if index == self.focus { "▶" } else { " " });
-            let width = text.chars().count() as u16;
+            let width = action_cells(label);
             if x + width > footer.right() {
                 x = footer.x;
                 y += 1;
@@ -1352,6 +1390,12 @@ impl Wizard {
             );
         }
     }
+}
+
+/// `" {} {label}  "` — the focus mark is one cell either way.
+fn action_cells(label: &str) -> u16 {
+    let label_cells = u16::try_from(label.chars().count()).unwrap_or(u16::MAX);
+    label_cells.saturating_add(5)
 }
 
 fn popup(frame: &mut Frame, theme: &yokai::tui::Theme, title: &str, text: &str) {
@@ -1677,6 +1721,24 @@ mod tests {
             "80x24 keeps the focused action\n{ordinary}"
         );
         assert!(ordinary.contains("Esc"), "80x24 keeps Esc\n{ordinary}");
+    }
+
+    #[test]
+    fn assessment_details_keep_the_last_action_at_ordinary_width() {
+        let (_dir, overrides) = fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.select(Step::Assessment).unwrap();
+        wizard.expanded = true;
+        let last = wizard
+            .actions()
+            .last()
+            .map(|(_, label)| *label)
+            .expect("details actions");
+        let screen = render(&mut wizard, 80, 24);
+        assert!(
+            screen.contains(last),
+            "80x24 must show the last details action {last}\n{screen}"
+        );
     }
 
     #[tokio::test]

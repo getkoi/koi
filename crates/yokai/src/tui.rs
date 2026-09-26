@@ -3111,8 +3111,8 @@ fn chrome(area: Rect, cockpit: bool) -> Chrome {
 }
 
 /// Header line: yokai drives, junji owns the method. Borrows the live strings.
-/// Phase, status, and agent stay. Host, then model, then cost and tokens drop
-/// when the text area cannot hold them.
+/// Phase, status, and agent stay. Host, then model, then cost and tokens drop,
+/// then the role words, before those three are clipped.
 fn header_line<'a>(
     s: &'a UiState,
     th: &Theme,
@@ -3120,17 +3120,30 @@ fn header_line<'a>(
     width: u16,
     status_color: Color,
 ) -> Line<'a> {
+    Line::from(fitted_header(s, th, wordmark, width, status_color))
+}
+
+fn header_line_fits(
+    s: &UiState,
+    th: &Theme,
+    wordmark: &[Span<'static>],
+    width: u16,
+    status_color: Color,
+) -> bool {
+    span_cols(&fitted_header(s, th, wordmark, width, status_color)) <= width as usize
+}
+
+fn fitted_header<'a>(
+    s: &'a UiState,
+    th: &Theme,
+    wordmark: &[Span<'static>],
+    width: u16,
+    status_color: Color,
+) -> Vec<Span<'a>> {
     let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
     let model = s.model.as_deref().unwrap_or("—");
     let phase = s.cur_phase.as_deref().unwrap_or("backlog");
     let sep = Span::styled(" · ", fg(th.rule));
-    let mut identity = wordmark.to_vec();
-    identity.extend([
-        Span::styled(" driver", fg(th.mute)),
-        sep.clone(),
-        Span::styled("junji", bold(th.agent)),
-        Span::styled(" method", fg(th.mute)),
-    ]);
     let locus = if crate::sandbox::is_inner() {
         Span::styled(
             execution_locus_label(
@@ -3143,12 +3156,17 @@ fn header_line<'a>(
     } else {
         Span::styled("host", fg(th.mute))
     };
-    // Drop rank: a higher value is omitted first. Zero stays (phase, status, agent).
-    const DROP_HOST: u8 = 3;
-    const DROP_MODEL: u8 = 2;
-    const DROP_COST: u8 = 1;
+    // Drop rank: a higher value is omitted first. Zero stays (junji, phase, status, agent).
+    const DROP_HOST: u8 = 6;
+    const DROP_MODEL: u8 = 5;
+    const DROP_COST: u8 = 4;
+    const DROP_ROLE: u8 = 3;
+    const DROP_WORDMARK: u8 = 1;
     let mut pieces: Vec<(u8, Vec<Span<'a>>)> = vec![
-        (0, identity),
+        (DROP_WORDMARK, wordmark.to_vec()),
+        (DROP_ROLE, vec![Span::styled(" driver", fg(th.mute))]),
+        (0, vec![sep.clone(), Span::styled("junji", bold(th.agent))]),
+        (DROP_ROLE, vec![Span::styled(" method", fg(th.mute))]),
         (0, vec![sep.clone(), Span::styled(phase, fg(th.turn))]),
         (DROP_HOST, vec![sep.clone(), locus]),
         (0, vec![sep.clone(), Span::styled(agent, fg(th.turn))]),
@@ -3174,7 +3192,7 @@ fn header_line<'a>(
         ),
     ];
     let budget = width as usize;
-    while span_cols(&pieces) > budget {
+    while span_cols_pieces(&pieces) > budget {
         let Some(index) = pieces
             .iter()
             .enumerate()
@@ -3186,19 +3204,51 @@ fn header_line<'a>(
         };
         pieces.remove(index);
     }
-    Line::from(
-        pieces
-            .into_iter()
-            .flat_map(|(_, spans)| spans)
-            .collect::<Vec<_>>(),
-    )
+    let mut spans: Vec<Span<'a>> = pieces.into_iter().flat_map(|(_, spans)| spans).collect();
+    if spans.first().is_some_and(|span| span.content == " · ") {
+        spans.remove(0);
+    }
+    while span_cols(&spans) > budget && tighten_one_separator(&mut spans) {}
+    while span_cols(&spans) > budget && trim_one_leading_space(&mut spans) {}
+    spans
 }
 
-fn span_cols(pieces: &[(u8, Vec<Span>)]) -> usize {
+fn tighten_one_separator(spans: &mut [Span<'_>]) -> bool {
+    for span in spans {
+        if span.content == " · " {
+            let style = span.style;
+            *span = Span::styled(" ", style);
+            return true;
+        }
+    }
+    false
+}
+
+fn trim_one_leading_space(spans: &mut Vec<Span<'_>>) -> bool {
+    let Some(first) = spans.first() else {
+        return false;
+    };
+    let Some(rest) = first.content.strip_prefix(' ') else {
+        return false;
+    };
+    if rest.is_empty() {
+        spans.remove(0);
+        return true;
+    }
+    let style = first.style;
+    spans[0] = Span::styled(rest.to_string(), style);
+    true
+}
+
+fn span_cols(spans: &[Span]) -> usize {
+    spans.iter().map(Span::width).sum()
+}
+
+fn span_cols_pieces(pieces: &[(u8, Vec<Span>)]) -> usize {
     pieces
         .iter()
         .flat_map(|(_, spans)| spans)
-        .map(|span| span.content.chars().count())
+        .map(Span::width)
         .sum()
 }
 
@@ -3282,7 +3332,18 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         header_a
     };
     s.hits.header = header_a;
-    let show_mark = header_inner.width > KitsuneMark::WIDTH + 16 && header_inner.height > 0;
+    let wordmark = s.wordmark_spans_cached(&th).to_vec();
+    let mark_w = KitsuneMark::WIDTH + 1;
+    // The mark yields its columns when phase, status, and agent would not fit beside it.
+    let show_mark = header_inner.height > 0
+        && header_inner.width > mark_w
+        && header_line_fits(
+            s,
+            &th,
+            &wordmark,
+            header_inner.width.saturating_sub(mark_w),
+            status_color,
+        );
     let text_area = if show_mark {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
@@ -3296,7 +3357,6 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     } else {
         header_inner
     };
-    let wordmark = s.wordmark_spans_cached(&th).to_vec();
     f.render_widget(
         Paragraph::new(header_line(
             s,
@@ -5811,6 +5871,21 @@ mod tests {
                 assert!(
                     frame.contains("P1"),
                     "80x24 keeps the method phase\n{frame}"
+                );
+            }
+            if (w, h) == (40, 12) {
+                let header = frame.lines().next().unwrap_or("");
+                assert!(
+                    header.contains("claude"),
+                    "40x12 header keeps the agent\n{header}\n{frame}"
+                );
+                assert!(
+                    header.contains(" P1 ") || header.contains("· P1"),
+                    "40x12 header keeps the phase\n{header}\n{frame}"
+                );
+                assert!(
+                    header.contains("waiting on agent… (P1)"),
+                    "40x12 header keeps the status\n{header}\n{frame}"
                 );
             }
         }

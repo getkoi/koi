@@ -904,6 +904,7 @@ mod tests {
         open_assessment(&overrides);
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
+            prompts: std::sync::Mutex::new(Vec::new()),
             body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":""},"P3":{"tier":"medium","strategy":"plain","reason":"Visual contract"}}"#,
         });
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
@@ -923,6 +924,12 @@ mod tests {
             "{}",
             wizard.status
         );
+        let prompts = proposer.prompts.lock().expect("prompt log");
+        assert!(
+            prompts[1].contains("concrete assessment reason"),
+            "the retry must tell the model the reason was blank\n{}",
+            prompts[1]
+        );
     }
 
     #[tokio::test]
@@ -931,6 +938,7 @@ mod tests {
         open_assessment(&overrides);
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
+            prompts: std::sync::Mutex::new(Vec::new()),
             body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"}}"#,
         });
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
@@ -946,20 +954,86 @@ mod tests {
             wizard.status
         );
         assert!(wizard.status.contains("missing P3"), "{}", wizard.status);
+        let prompts = proposer.prompts.lock().expect("prompt log");
+        assert!(
+            prompts[1].contains("missing P3"),
+            "the retry must name the phase the model dropped\n{}",
+            prompts[1]
+        );
+    }
+
+    #[tokio::test]
+    async fn corrected_blank_reason_stays_approvable_and_then_saves() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        open_assessment(&overrides);
+        let proposer = Arc::new(GapProposer {
+            calls: AtomicUsize::new(0),
+            prompts: std::sync::Mutex::new(Vec::new()),
+            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":""},"P3":{"tier":"medium","strategy":"plain","reason":"Visual contract"}}"#,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer;
+        wizard.advance().unwrap();
+        complete(&mut wizard).await;
+        assert_eq!(
+            wizard
+                .actions()
+                .iter()
+                .map(|(_, label)| *label)
+                .collect::<Vec<_>>(),
+            ["Approve and continue", "Request changes", "Details"]
+        );
+        assert!(wizard.failed.is_none());
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        press(&mut wizard, &mut terminal, KeyCode::Char('a')).await;
+        assert_eq!(wizard.step, Step::Assessment);
+        assert!(yokai::assessment::check(&wizard.cfg).is_err());
+        assert!(wizard.assessment.is_some(), "Approve must keep the draft");
+        press(&mut wizard, &mut terminal, KeyCode::Char('h')).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('e')).await;
+        for ch in "Interface state".chars() {
+            press(&mut wizard, &mut terminal, KeyCode::Char(ch)).await;
+        }
+        press(&mut wizard, &mut terminal, KeyCode::Enter).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('h')).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('a')).await;
+        assert!(yokai::assessment::check(&wizard.cfg).is_ok());
+        assert_ne!(wizard.step, Step::Assessment);
+    }
+
+    async fn press(wizard: &mut Wizard, terminal: &mut DefaultTerminal, code: KeyCode) {
+        use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+        wizard
+            .handle(
+                Event::Key(KeyEvent::new(code, KeyModifiers::empty())),
+                terminal,
+            )
+            .await
+            .unwrap();
     }
 
     struct GapProposer {
         calls: AtomicUsize,
+        prompts: std::sync::Mutex<Vec<String>>,
         body: &'static str,
     }
     #[async_trait::async_trait]
     impl tori::AgentConnector for GapProposer {
         async fn run_turn(
             &self,
-            _request: tori::TurnRequest,
+            request: tori::TurnRequest,
             events: tokio::sync::mpsc::Sender<tori::ProgressEvent>,
         ) -> Result<tori::TurnSummary> {
+            assert!(matches!(
+                request.permission,
+                tori::PermissionMode::ApproveReads
+            ));
             self.calls.fetch_add(1, Ordering::SeqCst);
+            self.prompts
+                .lock()
+                .expect("prompt log")
+                .push(request.prompt);
             events
                 .send(tori::ProgressEvent::AgentText(self.body.into()))
                 .await?;
@@ -968,6 +1042,7 @@ mod tests {
         fn for_parallel(&self) -> Box<dyn tori::AgentConnector> {
             Box::new(Self {
                 calls: AtomicUsize::new(0),
+                prompts: std::sync::Mutex::new(Vec::new()),
                 body: self.body,
             })
         }
