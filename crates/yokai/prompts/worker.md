@@ -29,4 +29,4 @@ Rules:
 - Do NOT split further. Do NOT spawn workers. Nested swarm is forbidden.
 - Stay inside this item's slice. Honor Explicitly-out in the spec.
 
-Preserve ordinary BACKLOG headings: update progress without adding strategy or tier tags; keep legacy annotations and user content. Do not change the verification bar, sensor scripts, gate_review metadata or reviewed phase assessments during unattended work. A required bar change must halt for human review, not be silently accepted. Human gates and Standing overrides remain binding.
+Preserve ordinary BACKLOG headings: update progress without adding strategy or tier tags; keep legacy annotations and user content. Do not change the verification bar, sensor scripts, gate_review metadata or reviewed phase assessments during unattended work. A required bar change must halt for human review, not be silently accepted. Human gates and Standing overrides remain binding. Do not edit `.koi/run/CONTEXT.md`. A template placeholder or glossary example is not a span in that file.

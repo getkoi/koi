@@ -135,8 +135,9 @@ _Avoid_: DESIGN.md, research note
 **CONTEXT.md** (of a managed project):
 The stable **reference** inside a managed project's working folder: orientation, locked decisions
 (**fact-only**), optional Design contract, **Skills**, verification bar, file map, deliverable spec model, standing
-overrides. A `next` window reads this and never needs `PLAN.md`. Not this repo's own root `CONTEXT.md`.
-Verification-bar prose mirrors the durable `.koi/sensors/*.sh` scripts when any already exist.
+overrides, and the toolchain commands `begin` detected. A `next` window reads this and never needs
+`PLAN.md`. Not this repo's own root `CONTEXT.md`. The verification bar is the runnable commands in
+that file. Existing `.koi/sensors/*.sh` scripts may implement those commands.
 _Avoid_: spec, plan, config, explanation
 
 **Design contract** (CONTEXT section):
@@ -316,7 +317,7 @@ _Avoid_: runner, orchestrator, bot
 
 ## Flagged ambiguities
 
-- **"CONTEXT.md"**: distinguish this method glossary from a managed project's execution contract under `.koi/run/`. Always say which.
+- **"CONTEXT.md"**: distinguish this method glossary from a managed project's execution contract under `.koi/run/`. Always say which. An edit to `.koi/run/CONTEXT.md` uses a span from that file. This glossary and [`crates/yokai/CONTEXT.md`](../../crates/yokai/CONTEXT.md) are separate documents.
 - **"compact"**: two different operations, kept apart on purpose. *Context compaction* (`/compact`) trims
   ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Backlog
   compaction* trims `BACKLOG.md` so finished phases collapse to one line: a content edit `next` does every

@@ -69,7 +69,9 @@ below); from then on every "do the next task" runs `next`. After every phase is 
   `.koi/run/` unless a human (or an explicit `/junji consolidate` invocation) asked for that destructive
   collapse. Adding more work after that is `/junji iterate`, not this file.
 - Keep `.koi/run/CONTEXT.md` and this file stable; churn lives in `.koi/run/BACKLOG.md` (compacted) and
-  `.koi/run/phases/`.
+  `.koi/run/phases/`. When a locked decision does change CONTEXT, read `.koi/run/CONTEXT.md` first and
+  replace a span copied from that read, whitespace included. Do not search for a template placeholder
+  or a glossary example that the read does not show.
 - Follow the repo's code style and commit conventions (see `.koi/run/CONTEXT.md`). Honor **Skills** Must
   rows for this act.
 - Never weaken lint/test/typecheck or any sensor to pass. Fix root causes.
