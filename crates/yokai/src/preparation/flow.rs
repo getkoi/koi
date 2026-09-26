@@ -36,24 +36,26 @@ impl Wizard {
             }
             Step::Ready => self.check(false)?,
             _ => {
-                self.status = "Review the proposal, then approve or request changes.".into();
+                self.status = self.pace_status();
             }
         }
         Ok(())
     }
-    pub(super) async fn poll_job(&mut self) {
+    pub(super) async fn poll_job(&mut self) -> bool {
         let Some(pending) = &mut self.pending else {
-            return;
+            return false;
         };
+        let mut changed = false;
         while let Ok(chunk) = pending.logs.try_recv() {
             self.logs.push_str(&chunk);
+            changed = true;
         }
         trim_logs(&mut self.logs);
         if !pending.task.is_finished() {
-            return;
+            return changed;
         }
         let Some(mut pending) = self.pending.take() else {
-            return;
+            return true;
         };
         let kind = pending.kind;
         let result = (&mut pending.task).await;
@@ -106,7 +108,7 @@ impl Wizard {
                 self.error = true;
                 self.failed = Some(kind);
             }
-            return;
+            return true;
         }
         let next = match kind {
             JobKind::Smoke => {
@@ -125,18 +127,49 @@ impl Wizard {
             }
             JobKind::Environment | JobKind::Build => self.next_needed(),
             JobKind::Ready => {
-                self.status = "Ready. Start the run when you choose.".into();
+                if self.ready && !self.detail && !self.menu {
+                    self.start_requested = true;
+                    self.status = "Ready. Starting the run.".into();
+                } else {
+                    self.status = "Ready. Start the run when you choose.".into();
+                }
                 Ok(())
             }
-            JobKind::Generate => {
-                self.status = "Review the proposal, then approve or request changes.".into();
-                Ok(())
-            }
+            JobKind::Generate => self.after_suggestion(),
             JobKind::Dockerfile => Ok(()),
         };
         if let Err(error) = next {
             self.status = format!("{error:#}");
             self.error = true;
+        }
+        true
+    }
+    /// Flow records a complete assessment suggestion. Anything else stays on screen.
+    fn after_suggestion(&mut self) -> Result<()> {
+        if !self.detail && self.step == Step::Assessment {
+            if let Some(draft) = self.assessment.take() {
+                if assessment_suggestion_ready(&draft) {
+                    if let Err(error) = draft.save(&self.cfg) {
+                        self.assessment = Some(draft);
+                        return Err(error);
+                    }
+                    self.status = "Accepted the suggested phase assessment.".into();
+                    self.auto = true;
+                    return self.next_needed();
+                }
+                self.assessment = Some(draft);
+            }
+        }
+        self.status = self.pace_status();
+        Ok(())
+    }
+    fn pace_status(&self) -> String {
+        if self.detail {
+            "Review the proposal, then approve or request changes.".into()
+        } else if self.step == Step::Sensors {
+            "Suggested checks. Enter runs them; the gate saves only if every check passes.".into()
+        } else {
+            "Suggestion ready. Enter accepts it. d switches to detail.".into()
         }
     }
     pub(super) async fn save_gate(&mut self, failing: bool) -> Result<()> {
@@ -393,7 +426,12 @@ impl Wizard {
         let mut text = vec![];
         match self.step {
             Step::Runtime => {
-                text.push("Confirm how Yokai will run this project.".into());
+                text.push("junji owns the method (backlog and phases). yokai drives them.".into());
+                text.push(if self.detail {
+                    "Review this runtime, then continue.".into()
+                } else {
+                    "Suggested runtime. Enter accepts it. d reviews every step.".into()
+                });
                 text.push("".into());
                 text.push(format!("Agent    {}", self.runtime.agent).into());
                 text.push(
@@ -418,7 +456,12 @@ impl Wizard {
             Step::Sensors => {
                 if let Some(draft) = &self.sensors {
                     text.push(
-                        format!("Review {} repository checks", draft.proposal.scripts.len()).into(),
+                        format!(
+                            "{} {} repository checks",
+                            if self.detail { "Review" } else { "Suggested" },
+                            draft.proposal.scripts.len()
+                        )
+                        .into(),
                     );
                     text.push("Approve and test runs these exact scripts, then saves the whole gate only if all checks pass.".into());
                     for (name, script) in &draft.proposal.scripts {
@@ -508,6 +551,19 @@ impl Wizard {
         text
     }
 }
+fn assessment_suggestion_ready(draft: &assessment::Draft) -> bool {
+    !draft.choices.is_empty()
+        && draft.choices.len() == draft.scope.len()
+        && draft.choices.values().all(|choice| {
+            choice.tier.is_some()
+                && choice.strategy.is_some()
+                && choice
+                    .reason
+                    .as_deref()
+                    .is_some_and(|reason| !reason.trim().is_empty())
+        })
+}
+
 fn trim_logs(logs: &mut String) {
     if logs.len() > 128 * 1024 {
         let mut at = logs.len() - 128 * 1024;
@@ -689,5 +745,85 @@ mod tests {
         );
         wizard.expanded = true;
         assert_eq!(wizard.actions()[0].1, "Back");
+    }
+
+    #[tokio::test]
+    async fn flow_records_a_complete_assessment_suggestion_and_detail_holds() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        let cfg = Wizard::new(&overrides, false, false).unwrap().cfg;
+        yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
+        std::fs::write(
+            overrides.working_folder.join("yokai.yml"),
+            "phases:\n  P2: {tier: high, strategy: plain}\n  P3: {tier: high, strategy: plain, reason: Visual contract}\n",
+        )
+        .unwrap();
+        let proposer = Arc::new(AssessmentProposer);
+        let mut detail = Wizard::new(&overrides, false, false).unwrap();
+        detail.detail = true;
+        detail.connector = proposer.clone();
+        assert_eq!(detail.step, Step::Assessment);
+        detail.advance().unwrap();
+        complete(&mut detail).await;
+        assert_eq!(detail.step, Step::Assessment);
+        assert_eq!(detail.actions()[0].1, "Approve and continue");
+        assert!(yokai::assessment::check(&detail.cfg).is_err());
+
+        let mut flow = Wizard::new(&overrides, false, false).unwrap();
+        flow.connector = proposer;
+        flow.advance().unwrap();
+        complete(&mut flow).await;
+        assert!(yokai::assessment::check(&flow.cfg).is_ok());
+        assert_ne!(flow.step, Step::Assessment);
+    }
+
+    #[tokio::test]
+    async fn flow_starts_after_readiness_and_detail_or_menu_wait() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        let mut flow = Wizard::new(&overrides, false, false).unwrap();
+        flow.start(JobKind::Ready, |_| {
+            tokio::spawn(async { JobResult::Ready(Ok(None)) })
+        });
+        complete(&mut flow).await;
+        assert!(flow.ready);
+        assert!(flow.start_requested);
+
+        let mut detail = Wizard::new(&overrides, false, false).unwrap();
+        detail.detail = true;
+        detail.start(JobKind::Ready, |_| {
+            tokio::spawn(async { JobResult::Ready(Ok(None)) })
+        });
+        complete(&mut detail).await;
+        assert!(detail.ready);
+        assert!(!detail.start_requested);
+        detail.select(Step::Ready).unwrap();
+        assert_eq!(detail.actions()[0].1, "Start run");
+
+        let mut menu = Wizard::new(&overrides, false, true).unwrap();
+        menu.start(JobKind::Ready, |_| {
+            tokio::spawn(async { JobResult::Ready(Ok(None)) })
+        });
+        complete(&mut menu).await;
+        assert!(menu.ready);
+        assert!(!menu.start_requested, "cockpit Prepare does not auto-start");
+    }
+
+    struct AssessmentProposer;
+    #[async_trait::async_trait]
+    impl tori::AgentConnector for AssessmentProposer {
+        async fn run_turn(
+            &self,
+            _request: tori::TurnRequest,
+            events: tokio::sync::mpsc::Sender<tori::ProgressEvent>,
+        ) -> Result<tori::TurnSummary> {
+            events
+                .send(tori::ProgressEvent::AgentText(
+                    r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"},"P3":{"tier":"medium","strategy":"plain","reason":"Visual contract"}}"#.into(),
+                ))
+                .await?;
+            Ok(tori::TurnSummary::default())
+        }
+        fn for_parallel(&self) -> Box<dyn tori::AgentConnector> {
+            Box::new(Self)
+        }
     }
 }

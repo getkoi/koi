@@ -25,7 +25,7 @@ use yokai::tui;
 #[command(
     name = "yokai",
     version,
-    about = "Drive a junji project's phases (fail-fast runner)"
+    about = "Drive a junji project. junji is the method; yokai is the driver"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -94,6 +94,10 @@ struct Cli {
     /// Omit both the flag and the YAML key for unlimited.
     #[arg(global = true, long)]
     max_iters: Option<u32>,
+
+    /// Review every suggestion. The default accepts safe suggestions and starts when readiness passes.
+    #[arg(global = true, long)]
+    detail: bool,
 
     /// Cockpit theme: terminal (default) / yoru / hiru. yoi and asa alias to yoru. Overrides `YOKAI_THEME`.
     #[arg(global = true, long, value_enum, env = "YOKAI_THEME")]
@@ -284,7 +288,7 @@ async fn main() -> Result<()> {
     let mut menu = false;
     loop {
         if open_preparation {
-            if !preparation::run(&overrides, a.host, menu).await? {
+            if !preparation::run(&overrides, a.host, menu, a.detail).await? {
                 return Ok(());
             }
             cfg = preparation::resolve(&overrides, a.host)?;
@@ -467,6 +471,12 @@ fn format_progress(worker: Option<&str>, p: &ProgressEvent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detail_pace_is_opt_in() {
+        assert!(!Cli::try_parse_from(["yokai"]).unwrap().detail);
+        assert!(Cli::try_parse_from(["yokai", "--detail"]).unwrap().detail);
+    }
 
     #[test]
     fn token_savings_cli_is_opt_in() {

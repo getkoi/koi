@@ -128,6 +128,10 @@ struct Wizard {
     evidence: Option<evidence::Evidence>,
     ready_evidence: Option<evidence::Evidence>,
     connector: std::sync::Arc<dyn tori::AgentConnector>,
+    /// Opt-in review pace. Flow (the default) accepts complete suggestions.
+    detail: bool,
+    /// Opened from the cockpit Prepare control. Flow does not auto-start.
+    menu: bool,
 }
 
 pub(crate) fn resolve(overrides: &Overrides, host: bool) -> Result<RunConfig> {
@@ -144,33 +148,50 @@ pub(crate) fn needed(cfg: &RunConfig) -> bool {
         || yokai::assessment::check(cfg).is_err()
 }
 
-pub(crate) async fn run(overrides: &Overrides, host: bool, menu: bool) -> Result<bool> {
+pub(crate) async fn run(
+    overrides: &Overrides,
+    host: bool,
+    menu: bool,
+    detail: bool,
+) -> Result<bool> {
     let mut wizard = Wizard::new(overrides, host, menu)?;
+    wizard.detail = detail;
+    if detail {
+        wizard.status = "Detail pace. Review each suggestion before it continues.".into();
+    }
     let mut terminal = ratatui::init();
     let result = async {
         execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+        let mut dirty = true;
         'wizard: loop {
-            wizard.poll_job().await;
+            if wizard.poll_job().await {
+                dirty = true;
+            }
             if wizard.start_requested && wizard.ready {
                 break 'wizard Ok(true);
             }
-            if let Err(error) = wizard.advance() {
-                wizard.status = format!("{error:#}");
-                wizard.error = true;
+            if wizard.auto {
+                if let Err(error) = wizard.advance() {
+                    wizard.status = format!("{error:#}");
+                    wizard.error = true;
+                }
+                dirty = true;
             }
-            terminal.draw(|frame| wizard.draw(frame))?;
-            while event::poll(Duration::ZERO)? {
-                let event = event::read()?;
+            if dirty {
+                terminal.draw(|frame| wizard.draw(frame))?;
+                dirty = false;
+            }
+            for event in next_events(wizard.pending.is_some()).await? {
                 match wizard.handle(event, &mut terminal).await {
                     Ok(Some(start)) => break 'wizard Ok(start),
-                    Ok(None) => {}
+                    Ok(None) => dirty = true,
                     Err(error) => {
                         wizard.status = format!("{error:#}");
                         wizard.error = true;
+                        dirty = true;
                     }
                 }
             }
-            tokio::time::sleep(Duration::from_millis(40)).await;
         }
     }
     .await;
@@ -187,6 +208,35 @@ pub(crate) async fn run(overrides: &Overrides, host: bool, menu: bool) -> Result
     );
     ratatui::restore();
     result
+}
+
+/// Idle preparation parks. A running job wakes often enough to notice output
+/// without redrawing on a timer.
+fn input_wait(pending: bool) -> Duration {
+    if pending {
+        Duration::from_millis(80)
+    } else {
+        Duration::from_secs(60)
+    }
+}
+
+async fn next_events(pending: bool) -> Result<Vec<Event>> {
+    let wait = input_wait(pending);
+    let joined = tokio::task::spawn_blocking(move || -> Result<Vec<Event>> {
+        if !event::poll(wait)? {
+            return Ok(Vec::new());
+        }
+        let mut events = vec![event::read()?];
+        while event::poll(Duration::ZERO)? {
+            events.push(event::read()?);
+        }
+        Ok(events)
+    })
+    .await;
+    match joined {
+        Ok(events) => events,
+        Err(error) => bail!("input task stopped: {error}"),
+    }
 }
 
 impl Wizard {
@@ -217,7 +267,7 @@ impl Wizard {
             row: 0,
             scroll: 0,
             logs: String::new(),
-            status: "Review the proposed changes. Enter continues; Esc exits.".into(),
+            status: "Flow pace. Enter accepts the suggestion. d switches to detail.".into(),
             error: false,
             pending: None,
             confirm: None,
@@ -235,6 +285,8 @@ impl Wizard {
             evidence: None,
             ready_evidence: None,
             connector: std::sync::Arc::new(NativeAcpConnector),
+            detail: false,
+            menu,
         };
         wizard.load_step()?;
         Ok(wizard)
@@ -656,6 +708,15 @@ impl Wizard {
                 return Ok(None);
             }
             KeyCode::Esc => return Ok(Some(false)),
+            KeyCode::Char('d') => {
+                self.detail = !self.detail;
+                self.status = if self.detail {
+                    "Detail pace. Each suggestion waits for review.".into()
+                } else {
+                    "Flow pace. Suggestions continue. Smoke, sandbox builds, and failing gates still ask.".into()
+                };
+                return Ok(None);
+            }
             KeyCode::Tab | KeyCode::Right => {
                 self.focus = (self.focus + 1) % self.actions().len().max(1);
                 return Ok(None);
@@ -1057,7 +1118,18 @@ impl Wizard {
                     });
                 }
                 text.push("".into());
-                text.push(if self.ready { "✓ Readiness passed in the selected environment. Start run or Save and exit." } else { "Checking tools, project inputs and the executable gate…" }.into());
+                text.push(
+                    if self.ready {
+                        if self.detail || self.menu {
+                            "✓ Readiness passed. Start the run or save and exit."
+                        } else {
+                            "✓ Readiness passed. Starting the run."
+                        }
+                    } else {
+                        "Checking tools, project inputs and the executable gate…"
+                    }
+                    .into(),
+                );
                 text.push("A genuine failing check stays intact and blocks readiness.".into());
                 text.push("Approving preparation does not authorize human-gated phases.".into());
             }
@@ -1080,12 +1152,30 @@ impl Wizard {
             .preferred_candidate(config::RoleKind::Plan, ModelTier::Medium)
             .map(crate::init::format_candidate)
             .unwrap_or_else(|| "No candidate configured".into());
+        let [role_row, rest] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(header);
+        let [driver, method] =
+            Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)])
+                .areas(role_row);
+        let pace = if self.detail { "detail" } else { "flow" };
+        frame.render_widget(
+            Paragraph::new(Line::styled(
+                format!(" yokai driver · {pace}"),
+                Style::default().fg(theme.turn).add_modifier(Modifier::BOLD),
+            )),
+            driver,
+        );
+        frame.render_widget(
+            Paragraph::new(Line::styled(
+                " junji method",
+                Style::default()
+                    .fg(theme.agent)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            method,
+        );
         frame.render_widget(
             Paragraph::new(vec![
-                Line::styled(
-                    " 妖怪  yokai / preparation",
-                    Style::default().fg(theme.turn).add_modifier(Modifier::BOLD),
-                ),
                 Line::from(format!(" Agent: {candidate}")),
                 Line::styled(
                     format!(" {}", self.cfg.repo.display()),
@@ -1093,14 +1183,14 @@ impl Wizard {
                 ),
                 Line::styled(
                     format!(
-                        " {} / 5 · {} · Enter selects · Tab moves · Esc backs out",
+                        " {} / 5 · {} · Enter accepts · d detail · Esc exits",
                         STEPS.iter().position(|s| *s == self.step).unwrap_or(0) + 1,
                         self.step.label()
                     ),
                     Style::default().fg(theme.mute),
                 ),
             ]),
-            header,
+            rest,
         );
         let content = body;
         let [details, logs] =
@@ -1491,5 +1581,19 @@ mod tests {
         invalidate_environment(&wizard.cfg).unwrap();
         assert!(yokai::gate_review::check(&wizard.cfg).is_err());
         assert!(yokai::gate_review::check_folder(&wizard.cfg.working_folder).is_ok());
+    }
+
+    #[test]
+    fn idle_preparation_parks_and_the_header_names_both_roles() {
+        assert!(input_wait(false) >= Duration::from_secs(1));
+        assert!(input_wait(true) <= Duration::from_millis(100));
+        let (_dir, overrides) = fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        let screen = render(&mut wizard, 100, 30);
+        assert!(screen.contains("yokai driver"), "{screen}");
+        assert!(screen.contains("junji method"), "{screen}");
+        assert!(screen.contains("flow"), "{screen}");
+        render(&mut wizard, 40, 12);
+        render(&mut wizard, 80, 24);
     }
 }

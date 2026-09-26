@@ -87,11 +87,7 @@ pub fn linux_bin_dir() -> PathBuf {
 
 /// Host architecture label used in artifact filenames (matches `uname -m` linux names).
 pub fn host_linux_arch() -> &'static str {
-    match std::env::consts::ARCH {
-        "aarch64" => "aarch64",
-        "x86_64" => "x86_64",
-        other => other,
-    }
+    std::env::consts::ARCH
 }
 
 pub fn linux_artifact_path(tool: &str) -> PathBuf {
