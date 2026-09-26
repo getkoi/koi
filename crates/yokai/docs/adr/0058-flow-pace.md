@@ -8,7 +8,7 @@ Interactive preparation has two paces.
 
 **Flow** is the default. A suggestion is the decision. Enter accepts the focused action and the surface moves on. When a generated phase assessment is complete (every unfinished phase has a tier, a strategy, and a reason), flow records it and continues. When the readiness check passes and the operator did not open preparation from the cockpit, flow starts the run.
 
-**Detail** (`--detail`, or `d` while the surface is idle) keeps the sequential review: assessment waits for Approve and continue, and readiness waits for Start run.
+**Detail** (`--detail`, or `d`) keeps the sequential review: assessment waits for Approve and continue, and readiness waits for Start run. While a job is running, `d` selects detail and leaves that job running, so a suggestion that lands afterward waits. `d` changes pace only when the current step does not already use that key (sandbox details uses it to edit the Dockerfile).
 
 Approval stays mandatory where the action is not a suggestion:
 
@@ -19,7 +19,9 @@ Approval stays mandatory where the action is not a suggestion:
 
 Headless startup is unchanged: it never opens preparation and never writes defaults.
 
-The cockpit names both roles in the header. **yokai** is the driver (agent, cost, status). **junji** is the method (the live phase, or the backlog when none is running). Chrome shrinks to one line per strip when the terminal is shorter than 36 rows, and uses bordered strips when there is room. The Kitsune intro is a short, skippable beat. Preparation redraws when state changes and parks while idle.
+The cockpit names both roles in the header. **yokai** is the driver (agent, cost, status). **junji** is the method (the live phase, or the backlog when none is running). When the header text area is tight, the line keeps the phase, the status, and the agent, and drops the host locus, then the model, then cost and tokens. Chrome shrinks to one line per strip when the terminal is shorter than 36 rows, and uses bordered strips when there is room. The bordered context strip titles the block once; the gauge itself is the meter. The Kitsune intro is a short, skippable beat. Preparation redraws when state changes and parks while idle. Terminals shorter than 36 rows give preparation one role row, one status row, and one action row; the step body keeps its border.
+
+An assessment suggestion that omits a phase, or leaves tier, strategy, or reason blank, is retried once. If it is still incomplete, preparation stays on that step and names the gap. It does not offer Enter as acceptance.
 
 ## Why
 

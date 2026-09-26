@@ -2952,7 +2952,7 @@ fn short_model(m: &str) -> String {
 /// - **phase running, window unknown** — "usage at turn end" (OpenCode before the first
 ///   `usage_update` of the run);
 /// - **idle / nothing yet** — "awaiting usage".
-fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
+fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme, label: &str) {
     let shown = s.ctx_shown.clamp(0.0, 1.0);
     let size = s.effective_size();
     let live = ctx_ratio(s.ctx_used, size);
@@ -3004,8 +3004,10 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
 
     f.render_widget(
         LineGauge::default()
-            // Name the gauge even when the strip has no border title.
-            .label("context ")
+            // Compact strips have no border title, so the gauge names itself.
+            // A bordered strip already titles the block; an empty label keeps
+            // the meter from repeating that word (and from falling back to %).
+            .label(label)
             .ratio(shown)
             .filled_style(filled)
             .unfilled_style(fg(th.rule))
@@ -3109,6 +3111,8 @@ fn chrome(area: Rect, cockpit: bool) -> Chrome {
 }
 
 /// Header line: yokai drives, junji owns the method. Borrows the live strings.
+/// Phase, status, and agent stay. Host, then model, then cost and tokens drop
+/// when the text area cannot hold them.
 fn header_line<'a>(
     s: &'a UiState,
     th: &Theme,
@@ -3119,51 +3123,83 @@ fn header_line<'a>(
     let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
     let model = s.model.as_deref().unwrap_or("—");
     let phase = s.cur_phase.as_deref().unwrap_or("backlog");
-    let mut spans = Vec::with_capacity(20);
-    spans.extend(wordmark.iter().cloned());
-    let inner = crate::sandbox::is_inner();
-    spans.extend([
+    let sep = Span::styled(" · ", fg(th.rule));
+    let mut identity = wordmark.to_vec();
+    identity.extend([
         Span::styled(" driver", fg(th.mute)),
-        Span::styled(" · ", fg(th.rule)),
+        sep.clone(),
         Span::styled("junji", bold(th.agent)),
         Span::styled(" method", fg(th.mute)),
-        Span::styled(" · ", fg(th.rule)),
-        Span::styled(phase, fg(th.turn)),
-        Span::styled(" · ", fg(th.rule)),
     ]);
-    if inner {
-        spans.push(Span::styled(
+    let locus = if crate::sandbox::is_inner() {
+        Span::styled(
             execution_locus_label(
                 true,
                 s.cfg.sandbox.backend,
                 &crate::sandbox::resolved_sandbox_name(&s.cfg),
             ),
             bold(th.turn),
-        ));
+        )
     } else {
-        spans.push(Span::styled("host", fg(th.mute)));
+        Span::styled("host", fg(th.mute))
+    };
+    // Drop rank: a higher value is omitted first. Zero stays (phase, status, agent).
+    const DROP_HOST: u8 = 3;
+    const DROP_MODEL: u8 = 2;
+    const DROP_COST: u8 = 1;
+    let mut pieces: Vec<(u8, Vec<Span<'a>>)> = vec![
+        (0, identity),
+        (0, vec![sep.clone(), Span::styled(phase, fg(th.turn))]),
+        (DROP_HOST, vec![sep.clone(), locus]),
+        (0, vec![sep.clone(), Span::styled(agent, fg(th.turn))]),
+        (
+            DROP_MODEL,
+            vec![sep.clone(), Span::styled(model, fg(th.turn))],
+        ),
+        (
+            0,
+            vec![
+                sep.clone(),
+                Span::styled(s.status.as_str(), bold(status_color)),
+            ],
+        ),
+        (
+            DROP_COST,
+            vec![
+                sep.clone(),
+                Span::styled(format!("${:.4}", s.total_cost), fg(th.seal)),
+                sep,
+                Span::styled(format!("Σ {} tok", fmt_tokens(s.total_tokens)), fg(th.tool)),
+            ],
+        ),
+    ];
+    let budget = width as usize;
+    while span_cols(&pieces) > budget {
+        let Some(index) = pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, (drop, _))| *drop > 0)
+            .max_by_key(|(_, (drop, _))| *drop)
+            .map(|(index, _)| index)
+        else {
+            break;
+        };
+        pieces.remove(index);
     }
-    if width >= 72 {
-        spans.extend([
-            Span::styled(" · ", fg(th.rule)),
-            Span::styled(agent, fg(th.turn)),
-            Span::styled(" · ", fg(th.mute)),
-            Span::styled(model, fg(th.turn)),
-        ]);
-    }
-    spans.extend([
-        Span::styled(" · ", fg(th.rule)),
-        Span::styled(s.status.as_str(), bold(status_color)),
-    ]);
-    if width >= 96 {
-        spans.extend([
-            Span::styled(" · ", fg(th.rule)),
-            Span::styled(format!("${:.4}", s.total_cost), fg(th.seal)),
-            Span::styled(" · ", fg(th.rule)),
-            Span::styled(format!("Σ {} tok", fmt_tokens(s.total_tokens)), fg(th.tool)),
-        ]);
-    }
-    Line::from(spans)
+    Line::from(
+        pieces
+            .into_iter()
+            .flat_map(|(_, spans)| spans)
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn span_cols(pieces: &[(u8, Vec<Span>)]) -> usize {
+    pieces
+        .iter()
+        .flat_map(|(_, spans)| spans)
+        .map(|span| span.content.chars().count())
+        .sum()
 }
 
 fn rail_station_color(th: &Theme, station: PhaseRailStation) -> Color {
@@ -3286,7 +3322,13 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     } else {
         ctx_a
     };
-    render_context(f, ctx_inner, s, &th);
+    render_context(
+        f,
+        ctx_inner,
+        s,
+        &th,
+        if chrome.boxed { "" } else { "context " },
+    );
 
     if let Some(rail_a) = rail_a {
         let rail_inner = if chrome.boxed {
@@ -5761,7 +5803,27 @@ mod tests {
                 frame.contains("junji"),
                 "{w}x{h} still names the method\n{frame}"
             );
+            if (w, h) == (80, 24) {
+                assert!(
+                    frame.contains("claude"),
+                    "80x24 keeps the driver agent\n{frame}"
+                );
+                assert!(
+                    frame.contains("P1"),
+                    "80x24 keeps the method phase\n{frame}"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn boxed_context_gauge_does_not_repeat_its_title() {
+        let frame = render(120, 40, |_| {});
+        assert_eq!(
+            frame.matches("context").count(),
+            1,
+            "the bordered gauge is the meter; the block title already says context\n{frame}"
+        );
     }
 
     #[test]

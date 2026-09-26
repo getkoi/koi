@@ -24,13 +24,10 @@ impl Wizard {
                 self.generate(String::new())?
             }
             Step::Assessment
-                if self.assessment.as_ref().is_some_and(|d| {
-                    d.choices.values().any(|c| {
-                        c.tier.is_none()
-                            || c.strategy.is_none()
-                            || c.reason.as_deref().is_none_or(|r| r.trim().is_empty())
-                    })
-                }) =>
+                if self
+                    .assessment
+                    .as_ref()
+                    .is_some_and(|draft| !assessment_suggestion_ready(draft)) =>
             {
                 self.generate(String::new())?
             }
@@ -146,9 +143,15 @@ impl Wizard {
     }
     /// Flow records a complete assessment suggestion. Anything else stays on screen.
     fn after_suggestion(&mut self) -> Result<()> {
-        if !self.detail && self.step == Step::Assessment {
-            if let Some(draft) = self.assessment.take() {
-                if assessment_suggestion_ready(&draft) {
+        if self.step == Step::Assessment {
+            if let Some(draft) = &self.assessment {
+                if !assessment_suggestion_ready(draft) {
+                    self.status = assessment_gap(&draft.scope, &draft.choices);
+                    return Ok(());
+                }
+            }
+            if !self.detail {
+                if let Some(draft) = self.assessment.take() {
                     if let Err(error) = draft.save(&self.cfg) {
                         self.assessment = Some(draft);
                         return Err(error);
@@ -157,7 +160,6 @@ impl Wizard {
                     self.auto = true;
                     return self.next_needed();
                 }
-                self.assessment = Some(draft);
             }
         }
         self.status = self.pace_status();
@@ -552,9 +554,16 @@ impl Wizard {
     }
 }
 fn assessment_suggestion_ready(draft: &assessment::Draft) -> bool {
-    !draft.choices.is_empty()
-        && draft.choices.len() == draft.scope.len()
-        && draft.choices.values().all(|choice| {
+    proposal_ready(&draft.scope, &draft.choices)
+}
+
+pub(super) fn proposal_ready(
+    scope: &std::collections::BTreeMap<String, String>,
+    choices: &std::collections::BTreeMap<String, yokai::config::PhaseOverride>,
+) -> bool {
+    !scope.is_empty()
+        && choices.keys().eq(scope.keys())
+        && choices.values().all(|choice| {
             choice.tier.is_some()
                 && choice.strategy.is_some()
                 && choice
@@ -562,6 +571,46 @@ fn assessment_suggestion_ready(draft: &assessment::Draft) -> bool {
                     .as_deref()
                     .is_some_and(|reason| !reason.trim().is_empty())
         })
+}
+
+pub(super) fn assessment_gap(
+    scope: &std::collections::BTreeMap<String, String>,
+    choices: &std::collections::BTreeMap<String, yokai::config::PhaseOverride>,
+) -> String {
+    let missing: Vec<&str> = scope
+        .keys()
+        .filter(|id| !choices.contains_key(*id))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        return format!(
+            "Suggestion is missing {}: proposal must cover exactly the unfinished phase IDs.",
+            missing.join(", ")
+        );
+    }
+    let extra: Vec<&str> = choices
+        .keys()
+        .filter(|id| !scope.contains_key(*id))
+        .map(String::as_str)
+        .collect();
+    if !extra.is_empty() {
+        return format!(
+            "Suggestion includes {}: proposal must cover exactly the unfinished phase IDs.",
+            extra.join(", ")
+        );
+    }
+    for (id, choice) in choices {
+        if choice.tier.is_none()
+            || choice.strategy.is_none()
+            || choice
+                .reason
+                .as_deref()
+                .is_none_or(|reason| reason.trim().is_empty())
+        {
+            return format!("{id} needs tier, strategy and a concrete assessment reason.");
+        }
+    }
+    "Suggestion is incomplete.".into()
 }
 
 fn trim_logs(logs: &mut String) {
@@ -805,6 +854,123 @@ mod tests {
         complete(&mut menu).await;
         assert!(menu.ready);
         assert!(!menu.start_requested, "cockpit Prepare does not auto-start");
+    }
+
+    fn open_assessment(overrides: &Overrides) {
+        let cfg = Wizard::new(overrides, false, false).unwrap().cfg;
+        yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
+        std::fs::write(
+            overrides.working_folder.join("yokai.yml"),
+            "phases:\n  P2: {tier: high, strategy: plain}\n  P3: {tier: high, strategy: plain, reason: Visual contract}\n",
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn detail_during_an_assessment_keeps_the_job_and_holds_the_suggestion() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        open_assessment(&overrides);
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = Arc::new(AssessmentProposer);
+        assert_eq!(wizard.step, Step::Assessment);
+        wizard.advance().unwrap();
+        assert!(wizard.pending.is_some());
+        assert!(
+            wizard.status.contains("d holds detail"),
+            "the running job must mention that d keeps it\n{}",
+            wizard.status
+        );
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+        wizard
+            .handle(
+                Event::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::empty())),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        assert!(wizard.detail);
+        assert!(wizard.pending.is_some(), "d must not cancel the job");
+        complete(&mut wizard).await;
+        assert_eq!(wizard.step, Step::Assessment);
+        assert!(wizard.detail);
+        assert!(yokai::assessment::check(&wizard.cfg).is_err());
+    }
+
+    #[tokio::test]
+    async fn incomplete_assessment_omitting_a_reason_stays_open() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        open_assessment(&overrides);
+        let proposer = Arc::new(GapProposer {
+            calls: AtomicUsize::new(0),
+            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":""},"P3":{"tier":"medium","strategy":"plain","reason":"Visual contract"}}"#,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.advance().unwrap();
+        complete(&mut wizard).await;
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(wizard.step, Step::Assessment);
+        assert!(yokai::assessment::check(&wizard.cfg).is_err());
+        assert!(
+            !wizard.status.contains("Enter accepts"),
+            "an incomplete suggestion must not claim Enter accepts it\n{}",
+            wizard.status
+        );
+        assert!(
+            wizard.status.contains("concrete assessment reason"),
+            "{}",
+            wizard.status
+        );
+    }
+
+    #[tokio::test]
+    async fn incomplete_assessment_omitting_a_phase_stays_open() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        open_assessment(&overrides);
+        let proposer = Arc::new(GapProposer {
+            calls: AtomicUsize::new(0),
+            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"}}"#,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.advance().unwrap();
+        complete(&mut wizard).await;
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(wizard.step, Step::Assessment);
+        assert!(yokai::assessment::check(&wizard.cfg).is_err());
+        assert!(
+            !wizard.status.contains("Enter accepts"),
+            "{}",
+            wizard.status
+        );
+        assert!(wizard.status.contains("missing P3"), "{}", wizard.status);
+    }
+
+    struct GapProposer {
+        calls: AtomicUsize,
+        body: &'static str,
+    }
+    #[async_trait::async_trait]
+    impl tori::AgentConnector for GapProposer {
+        async fn run_turn(
+            &self,
+            _request: tori::TurnRequest,
+            events: tokio::sync::mpsc::Sender<tori::ProgressEvent>,
+        ) -> Result<tori::TurnSummary> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            events
+                .send(tori::ProgressEvent::AgentText(self.body.into()))
+                .await?;
+            Ok(tori::TurnSummary::default())
+        }
+        fn for_parallel(&self) -> Box<dyn tori::AgentConnector> {
+            Box::new(Self {
+                calls: AtomicUsize::new(0),
+                body: self.body,
+            })
+        }
     }
 
     struct AssessmentProposer;
