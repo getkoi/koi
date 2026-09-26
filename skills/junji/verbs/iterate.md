@@ -29,9 +29,11 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
 3. **Grill.** Follow **`verbs/grill.md`**. The frontier includes the slice list (how many phases, each
    phase's in/out, `depends_on`, and `[gated]`). Do **not** write phase
    files or BACKLOG headings until the frontier is empty and the user confirms shared understanding.
-4. **Crystallize.** Already happening during the grill. New terms → `CONTEXT.md › Language`. New locks →
-   CONTEXT (fact) + `PLAN.md › Key decisions` (rationale). Do not rewrite PLAN's problem/approach unless
-   the goal is reframed (standing override). Record bar changes in CONTEXT; Yokai must review its gate again before running. Visual locks → `.koi/run/DESIGN.md`.
+4. **Crystallize.** Already happening during the grill. New terms → `.koi/run/CONTEXT.md › Language`.
+   New locks → CONTEXT (fact) + `PLAN.md › Key decisions` (rationale). Read `.koi/run/CONTEXT.md`
+   before each of those edits and replace a span copied from that read. Do not rewrite PLAN's
+   problem/approach unless the goal is reframed (standing override). Record bar changes in CONTEXT;
+   Yokai must review its gate again before running. Visual locks → `.koi/run/DESIGN.md`.
 5. **Write the backlog.** Continue `P{max+1}` (yokai only parses `P<digits>`). For each settled phase:
    - Append an ordinary heading: `### [todo] PN - title` (or `### [gated] [todo] PN - title`).
      Then one-line goal, source files, `depends_on` where it isn't obvious. Runtime tags are optional;

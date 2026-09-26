@@ -79,7 +79,15 @@ already clear.
    - Under Sources: cite every reference note and link the project design doc when present. Record only
      **this-run deltas** relative to the parent when a parent exists.
    - Fill or update `.koi/run/CONTEXT.md › Design contract`: path to `.koi/run/DESIGN.md` plus one line
-     that human-facing surfaces in this run must obey that file. Create the section if missing.
+     that human-facing surfaces in this run must obey that file. Read `.koi/run/CONTEXT.md` first and
+     replace a span copied from that read. On a fresh skeleton the binding line is still:
+
+     ```context-file
+     - **Binding file:** `<.koi/run/DESIGN.md | none>`
+     - **Rule:** <e.g. "Any human-facing surface in this run must obey `.koi/run/DESIGN.md`" | "n/a — no UI">
+     ```
+
+     Create the section if the read shows it is missing.
 
 7. **Stop.** First line: `Next action:` whatever BACKLOG already says (this verb does not move it). Then
    the paths written. Do not start `plan` unless the user asked (or `plan` invoked this mid-flight and

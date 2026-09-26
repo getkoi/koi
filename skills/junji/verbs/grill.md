@@ -75,7 +75,18 @@ Treat the codebase as the source of truth for what words mean.
 
 The moment something settles, write it where it belongs.
 
-- **A term resolves →** `CONTEXT.md › Language`: `**Term**:` / definition / `_Avoid_:` aliases. Terms are
+- **A term resolves →** read `.koi/run/CONTEXT.md` and edit `## Language` there. The entry shape is
+  `**Term**:` then the definition then `_Avoid_:` aliases. Replace a span copied from that read. On a
+  fresh skeleton the placeholder is still:
+
+  ```context-file
+  **<Canonical term>**:
+  <One or two lines in the project's real domain terms — and, where it matters, how it differs from a
+  neighbouring term.>
+  _Avoid_: <the tempting-but-wrong synonyms this term replaces>
+  ```
+
+  If that placeholder is already gone, edit the candidate entry the read shows. Terms are
   the glossary; choices are locked decisions: keep the sections apart.
 - **A decision settles →** rationale (and rejected alternatives) into `PLAN.md › Key decisions`,
   **fact-only** lock into `CONTEXT.md › Locked decisions`. PLAN wins for the *why*, CONTEXT for
@@ -111,9 +122,12 @@ If any of the three is missing, a Locked-decisions line is enough.
 > Round 1 frontier might include: "Is the connector's unit a **phase** or a **turn**?" Recommended: turn,
 > one prompt→stop exchange; a phase runs as one or more turns.
 
-That resolved into two glossary entries, written to `CONTEXT.md › Language` on the spot:
+That resolved into two glossary entries. The shape below is an illustration of a filled Language
+entry. It is not text already in `.koi/run/CONTEXT.md`, and it is not a span in
+`skills/junji/CONTEXT.md` or `crates/yokai/CONTEXT.md`. Record the real term by editing a span the
+run file actually contains.
 
-```
+```text
 **Turn**:
 One prompt→stop exchange with an agent — the connector's unit of work. A phase runs as one or more turns;
 the connector knows turns, not phases.

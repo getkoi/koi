@@ -145,6 +145,10 @@ The working folder is always `.koi/run/` at the repo root. `begin` starts withou
 - Encode human gates and honest verification results. Importing a plan or configuring a driver
   does not approve gated actions.
 - Honor standing overrides in `.koi/run/CONTEXT.md` verbatim (branch, push policy, scope boundaries).
+- To edit `.koi/run/CONTEXT.md`, read that file and replace a span copied from the read, including
+  whitespace and indentation. A `context-file` block in a verb is an exact span of
+  `templates/CONTEXT.template.md` (what `begin` copies). Use it only while a read still shows that
+  span. `skills/junji/CONTEXT.md` and `crates/yokai/CONTEXT.md` are separate documents.
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
 - Honor `CONTEXT.md › Skills` Must rows for the current role (*when* matching). Do not load Available
   on `next` / coder / judge / seal. In-repo `SKILL.md` only: never user-global plugins.

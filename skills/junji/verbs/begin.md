@@ -18,21 +18,49 @@ METHOD.md or BACKLOG.md: copy them.
    - If `.koi/run/BACKLOG.md` is absent: `BACKLOG.template.md` → `.koi/run/BACKLOG.md`. **Never
      overwrite** a BACKLOG that already exists (it may hold a live phase list). The template is
      begin-ready: `Next action: /junji plan`, empty Tasks.
-   - If `.koi/run/CONTEXT.md` is missing, or is an untouched legacy `koi init` stub (title `# junji — not scaffolded
-     yet` and no user customizations, or an otherwise untouched legacy stub):
-     `CONTEXT.template.md` → `.koi/run/CONTEXT.md`. If CONTEXT is already a real skeleton, do **not**
-     recopy it.
+   - If `.koi/run/CONTEXT.md` is missing, or is an untouched legacy `koi init` stub (the title line is
+     exactly `# junji — not scaffolded yet` and the file has no project customizations): replace the
+     whole file by copying `CONTEXT.template.md` → `.koi/run/CONTEXT.md` (`cp`). That stub is not the
+     skeleton. If CONTEXT is already a real skeleton, do **not** recopy it and do **not** search for
+     the stub title.
    - Create `.koi/run/phases/` if absent.
    (`.koi/run/PLAN.md` is written by `plan`, not here.)
 3. **Survey the repo and fill only the *observable* `.koi/run/CONTEXT.md` sections**: facts you can read
-   off the codebase without choosing a strategy. Edit CONTEXT in place. Leave every `<…>` that encodes a
+   off the codebase without choosing a strategy. Read `.koi/run/CONTEXT.md` immediately before each
+   edit. Replace a span copied from that read, including whitespace and indentation. The `context-file`
+   blocks below are exact spans of the fresh template. Use one only when the read still contains it.
+   After a span has been filled, later edits use the text now in the file. Leave every `<…>` that encodes a
    *decision* for `plan`. If this is a re-run of an already-begun CONTEXT, refresh observable sections
    only: do not wipe locked decisions, the verification bar, standing overrides, or Design contract.
-   - **What this is**: one-line orientation (name, language, what the repo appears to do).
+   - **What this is**: one-line orientation (name, language, what the repo appears to do). Replace this
+     span when it is still present:
+
+     ```context-file
+     <One or two sentences for orientation — what this project builds or changes — so a fresh execution window
+     knows what it's working on without opening anything else. The full story (problem, approach, reasoning,
+     success criteria) lives in `PLAN.md`; this is just the at-a-glance.>
+     ```
+
    - **Language**: raw candidate terms from the code (core entities, types, recurring names), **marked as
-     guesses**. Don't canonicalize: that is grilling's job (`plan`/`grill`).
+     guesses**. Don't canonicalize: that is grilling's job (`plan`/`grill`). On a fresh skeleton the
+     placeholder entries are:
+
+     ```context-file
+     **<Canonical term>**:
+     <One or two lines in the project's real domain terms — and, where it matters, how it differs from a
+     neighbouring term.>
+     _Avoid_: <the tempting-but-wrong synonyms this term replaces>
+     ```
+
    - **File map**: source dirs/files that exist and obvious boundaries; mark guesses.
-   - **Toolchain**: detected build / test / lint commands (raw material for `plan`: do *not* set the bar).
+   - **Toolchain**: detected build / test / lint commands under `## Toolchain` (raw material for
+     `plan`: do *not* set the bar). On a fresh skeleton:
+
+     ```context-file
+     - **Build:** `<command, or "not found">`
+     - **Test:** `<command, or "not found">`
+     - **Lint:** `<command, or "not found">`
+     ```
    - **Deliverable spec model**: detect host convention: scan `specs/`, `docs/adr/`, `rfcs/`, note any
      authoring skill (`specification`, `rfc-writer`, `prd-writer`). Record what you **found**; `plan` pins it.
    - **Skills (Skill scout).** Facts only: copy what the repo already says; do not invent Must rows.
@@ -50,6 +78,27 @@ METHOD.md or BACKLOG.md: copy them.
         to phase numbers (the list does not exist yet).
      4. **Available.** Catalog entries not in Must. Coder/judge/seal will not load these.
      5. Write `CONTEXT.md › Skills` (Must, Available, By role). Empty Must / none-per-role is normal.
-   On a first fill, leave **verification bar**, **locked decisions**, **scope**, and **standing overrides**
-   empty. Do **not** leave Skills as the template placeholders once scout has run.
+        On a fresh skeleton, replace these placeholders (they are still in the file only until this
+        step writes the scout result):
+
+        ```context-file
+        - `<path>` (`<name>`) — <when as the docs state, or "always">. Roles: `<design | next | plan | coder | judge | seal>`. <optional: _Guess_: inferred mapping>
+        ```
+
+        ```context-file
+        - `<path>` (`<name>`) — <one line from SKILL.md description>
+        - `none`
+        ```
+
+        ```context-file
+        - **design:** `<paths or none>`
+        - **next:** `<paths or none>`
+        - **plan:** `<paths or none>`
+        - **coder:** `<paths or none>`
+        - **judge:** `<paths or none>`
+        - **seal:** `<paths or none>`
+        ```
+
+   On a first fill, leave **Verification bar**, **Locked decisions**, and **Standing overrides** as the
+   template left them. Do **not** leave Skills as the template placeholders once scout has run.
 4. **Stop.** First line: `Next action: /junji plan`. Then what you copied and surveyed. **Decide nothing.**
