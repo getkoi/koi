@@ -2,8 +2,10 @@
 //!
 //! On startup **The Kitsune** — yokai's mark ([`crate::kitsune`]) — coalesces out of
 //! the void as a title card, holds for a beat, then dissolves into the cockpit as
-//! it materializes in (any key or click skips it). That splash is the **only**
-//! tachyonfx motion; the cockpit itself stays a calm, snappy, read-only instrument.
+//! it materializes in (any key or click skips it). `YOKAI_REDUCED_MOTION=1` (also
+//! `true` or `yes`) skips that splash and both coalesces so the cockpit is immediate.
+//! That splash is the **only** tachyonfx motion; the cockpit itself stays a calm,
+//! snappy, read-only instrument.
 //! A compact Kitsune glyph stays in the header beside the wordmark for the rest of
 //! the run.
 //!
@@ -83,6 +85,26 @@ const SESSION_CAP: usize = 80;
 /// How long The Kitsune title card holds before dissolving into the cockpit.
 /// Long enough to register the guardian, short enough not to tax a tool run often.
 const SPLASH_MS: u64 = 720;
+
+/// `YOKAI_REDUCED_MOTION=1`, `true`, or `yes` skips the Kitsune splash and both coalesces.
+fn reduced_motion_setting(value: Option<&str>) -> bool {
+    matches!(value, Some("1" | "true" | "yes"))
+}
+
+fn reduced_motion_enabled() -> bool {
+    reduced_motion_setting(std::env::var("YOKAI_REDUCED_MOTION").ok().as_deref())
+}
+
+fn intro_coalesce(reduced_motion: bool) -> Vec<Anim> {
+    if reduced_motion {
+        Vec::new()
+    } else {
+        vec![Anim {
+            target: FxTarget::Full,
+            fx: fx::coalesce((400, Interpolation::QuadOut)),
+        }]
+    }
+}
 
 /// Append `chunk` into `buf`, hard-capping at `cap` bytes with a trailing `…`
 /// so a newline-free dump cannot bypass the stream ring (ADR-0025).
@@ -594,6 +616,8 @@ struct UiState {
     /// (or the first key/click). Armed by [`UiState::arm_intro`] from `run`, so the
     /// headless render paths and tests — which construct state directly — never see it.
     splash: Option<Instant>,
+    /// `YOKAI_REDUCED_MOTION` at construction. Skips the splash hold and both coalesces.
+    reduced_motion: bool,
     /// Top-line offset into the agent stream. When [`Self::stream_follow`] is set, the
     /// render path pins this to the bottom each frame; otherwise ↑/↓/PgUp/PgDn / wheel
     /// move it.
@@ -739,6 +763,7 @@ impl UiState {
     fn new(cfg: RunConfig) -> Self {
         // Prefer an already-resolved hour (from `run`); default terminal in tests / headless.
         let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Terminal));
+        let reduced_motion = reduced_motion_enabled();
         let mut s = Self {
             cfg,
             view: View::Cockpit,
@@ -773,12 +798,10 @@ impl UiState {
             cur_act: None,
             cur_recovery: None,
             cur_iter: None,
-            // Intro: full-frame coalesce over the Kitsune splash / first paint.
-            anims: vec![Anim {
-                target: FxTarget::Full,
-                fx: fx::coalesce((400, Interpolation::QuadOut)),
-            }],
+            // Intro coalesce, unless reduced motion asked for the cockpit immediately.
+            anims: intro_coalesce(reduced_motion),
             splash: None,
+            reduced_motion,
             stream_scroll: 0,
             stream_scroll_x: 0,
             stream_follow: true,
@@ -997,7 +1020,11 @@ impl UiState {
     /// Raise The Kitsune title card for the intro. Called only from `run` (the
     /// live path), so the coalesce already queued in `new` plays *over the guardian*
     /// first; when the card lifts, a fresh coalesce brings the cockpit in.
+    /// Reduced motion leaves the cockpit in place: no hold, no coalesce.
     fn arm_intro(&mut self) {
+        if self.reduced_motion {
+            return;
+        }
         self.splash = Some(Instant::now() + Duration::from_millis(SPLASH_MS));
     }
 
@@ -1014,13 +1041,17 @@ impl UiState {
     /// Dismiss the title card now (deadline reached, or a key pressed) and hand off to
     /// the cockpit with its own coalesce — the guardian recedes as the instrument wakes.
     fn end_splash(&mut self) {
-        if self.splash.take().is_some() {
-            self.anims.push(Anim {
-                target: FxTarget::Full,
-                fx: fx::coalesce((280, Interpolation::QuadOut)),
-            });
-            self.dirty = true;
+        if self.splash.take().is_none() {
+            return;
         }
+        self.dirty = true;
+        if self.reduced_motion {
+            return;
+        }
+        self.anims.push(Anim {
+            target: FxTarget::Full,
+            fx: fx::coalesce((280, Interpolation::QuadOut)),
+        });
     }
 
     fn phase_tier(&self) -> crate::domain::ModelTier {
@@ -3113,26 +3144,7 @@ fn chrome(area: Rect, cockpit: bool) -> Chrome {
 /// Header line: yokai drives, junji owns the method. Borrows the live strings.
 /// Phase, status, and agent stay. Host, then model, then cost and tokens drop,
 /// then the role words, before those three are clipped.
-fn header_line<'a>(
-    s: &'a UiState,
-    th: &Theme,
-    wordmark: &[Span<'static>],
-    width: u16,
-    status_color: Color,
-) -> Line<'a> {
-    Line::from(fitted_header(s, th, wordmark, width, status_color))
-}
-
-fn header_line_fits(
-    s: &UiState,
-    th: &Theme,
-    wordmark: &[Span<'static>],
-    width: u16,
-    status_color: Color,
-) -> bool {
-    span_cols(&fitted_header(s, th, wordmark, width, status_color)) <= width as usize
-}
-
+/// Cost spans are built only once the higher-ranked drops leave room for them.
 fn fitted_header<'a>(
     s: &'a UiState,
     th: &Theme,
@@ -3181,29 +3193,30 @@ fn fitted_header<'a>(
                 Span::styled(s.status.as_str(), bold(status_color)),
             ],
         ),
-        (
+    ];
+    let budget = width as usize;
+    let cost_text = format!("${:.4}", s.total_cost);
+    let tok_text = format!("Σ {} tok", fmt_tokens(s.total_tokens));
+    let cost_cols =
+        Span::raw(" · ").width() * 2 + Span::raw(&cost_text).width() + Span::raw(&tok_text).width();
+    // Host and model yield before cost. Build the cost spans only if they survive that.
+    while span_cols_pieces(&pieces) + cost_cols > budget {
+        if !drop_one_above(&mut pieces, DROP_COST) {
+            break;
+        }
+    }
+    if span_cols_pieces(&pieces) + cost_cols <= budget {
+        pieces.push((
             DROP_COST,
             vec![
                 sep.clone(),
-                Span::styled(format!("${:.4}", s.total_cost), fg(th.seal)),
+                Span::styled(cost_text, fg(th.seal)),
                 sep,
-                Span::styled(format!("Σ {} tok", fmt_tokens(s.total_tokens)), fg(th.tool)),
+                Span::styled(tok_text, fg(th.tool)),
             ],
-        ),
-    ];
-    let budget = width as usize;
-    while span_cols_pieces(&pieces) > budget {
-        let Some(index) = pieces
-            .iter()
-            .enumerate()
-            .filter(|(_, (drop, _))| *drop > 0)
-            .max_by_key(|(_, (drop, _))| *drop)
-            .map(|(index, _)| index)
-        else {
-            break;
-        };
-        pieces.remove(index);
+        ));
     }
+    while span_cols_pieces(&pieces) > budget && drop_one_above(&mut pieces, 0) {}
     let mut spans: Vec<Span<'a>> = pieces.into_iter().flat_map(|(_, spans)| spans).collect();
     if spans.first().is_some_and(|span| span.content == " · ") {
         spans.remove(0);
@@ -3211,6 +3224,20 @@ fn fitted_header<'a>(
     while span_cols(&spans) > budget && tighten_one_separator(&mut spans) {}
     while span_cols(&spans) > budget && trim_one_leading_space(&mut spans) {}
     spans
+}
+
+fn drop_one_above(pieces: &mut Vec<(u8, Vec<Span>)>, floor: u8) -> bool {
+    let Some(index) = pieces
+        .iter()
+        .enumerate()
+        .filter(|(_, (rank, _))| *rank > floor)
+        .max_by_key(|(_, (rank, _))| *rank)
+        .map(|(index, _)| index)
+    else {
+        return false;
+    };
+    pieces.remove(index);
+    true
 }
 
 fn tighten_one_separator(spans: &mut [Span<'_>]) -> bool {
@@ -3334,39 +3361,29 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     s.hits.header = header_a;
     let wordmark = s.wordmark_spans_cached(&th).to_vec();
     let mark_w = KitsuneMark::WIDTH + 1;
-    // The mark yields its columns when phase, status, and agent would not fit beside it.
-    let show_mark = header_inner.height > 0
-        && header_inner.width > mark_w
-        && header_line_fits(
-            s,
-            &th,
-            &wordmark,
-            header_inner.width.saturating_sub(mark_w),
-            status_color,
-        );
-    let text_area = if show_mark {
-        let cols = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([
-                Constraint::Length(KitsuneMark::WIDTH + 1),
-                Constraint::Min(0),
-            ])
-            .split(header_inner);
-        f.render_widget(KitsuneMark::new(), cols[0]);
-        cols[1]
-    } else {
-        header_inner
-    };
-    f.render_widget(
-        Paragraph::new(header_line(
-            s,
-            &th,
-            &wordmark,
-            text_area.width,
-            status_color,
-        )),
-        text_area,
-    );
+    let beside = header_inner.width.saturating_sub(mark_w);
+    // Fit once for the columns beside the mark. Reuse that line when it fits;
+    // refit at the full width only when the mark has to yield.
+    let beside_line = (header_inner.height > 0 && header_inner.width > mark_w)
+        .then(|| fitted_header(s, &th, &wordmark, beside, status_color));
+    let (text_area, line) =
+        if let Some(line) = beside_line.filter(|spans| span_cols(spans) <= usize::from(beside)) {
+            let cols = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints([
+                    Constraint::Length(KitsuneMark::WIDTH + 1),
+                    Constraint::Min(0),
+                ])
+                .split(header_inner);
+            f.render_widget(KitsuneMark::new(), cols[0]);
+            (cols[1], line)
+        } else {
+            (
+                header_inner,
+                fitted_header(s, &th, &wordmark, header_inner.width, status_color),
+            )
+        };
+    f.render_widget(Paragraph::new(Line::from(line)), text_area);
 
     let ctx_inner = if chrome.boxed {
         let ctx_model = short_model(s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—"));
@@ -6303,6 +6320,44 @@ mod tests {
         let n = s.anims.len();
         s.end_splash();
         assert_eq!(s.anims.len(), n);
+    }
+
+    #[test]
+    fn reduced_motion_setting_is_explicit() {
+        assert!(!reduced_motion_setting(None));
+        assert!(!reduced_motion_setting(Some("")));
+        assert!(!reduced_motion_setting(Some("0")));
+        assert!(reduced_motion_setting(Some("1")));
+        assert!(reduced_motion_setting(Some("true")));
+        assert!(reduced_motion_setting(Some("yes")));
+    }
+
+    #[test]
+    fn reduced_motion_skips_splash_and_coalesce() {
+        assert!(
+            intro_coalesce(true).is_empty(),
+            "reduced motion must not queue the intro coalesce"
+        );
+        assert_eq!(intro_coalesce(false).len(), 1);
+        let mut s = UiState::new(test_cfg());
+        s.reduced_motion = true;
+        s.anims = intro_coalesce(true);
+        s.arm_intro();
+        assert!(
+            s.splash.is_none(),
+            "reduced motion must not hold the cockpit behind a splash"
+        );
+        assert!(
+            !s.needs_anim(),
+            "reduced motion must not delay the cockpit for animation frames"
+        );
+        s.splash = Some(Instant::now() + Duration::from_millis(SPLASH_MS));
+        s.end_splash();
+        assert!(
+            s.anims.is_empty(),
+            "reduced motion must not coalesce over the cockpit"
+        );
+        assert!(!s.needs_anim());
     }
 
     #[test]

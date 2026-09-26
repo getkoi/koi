@@ -723,7 +723,7 @@ impl Wizard {
                         Input::Image(text) => self.runtime.image = text.trim().to_owned(),
                         Input::Reason(text) => {
                             if let Some(draft) = &mut self.assessment {
-                                if let Some((_, choice)) = draft.choices.iter_mut().nth(self.row) {
+                                if let Some(choice) = assessment_choice_mut(draft, self.row) {
                                     choice.reason = Some(text);
                                 }
                             }
@@ -838,7 +838,7 @@ impl Wizard {
                     Step::Assessment => self
                         .assessment
                         .as_ref()
-                        .map_or(0, |draft| draft.choices.len()),
+                        .map_or(0, |draft| draft.scope.len()),
                     _ => 0,
                 };
                 self.row = (self.row + 1).min(count.saturating_sub(1));
@@ -916,38 +916,33 @@ impl Wizard {
                 }
             }
             KeyCode::Char('w') if self.step == Step::Assessment => {
-                if let Some((_, choice)) = self
-                    .assessment
-                    .as_mut()
-                    .and_then(|draft| draft.choices.iter_mut().nth(self.row))
-                {
-                    choice.tier = Some(match choice.tier {
-                        None | Some(ModelTier::Ultra) => ModelTier::Low,
-                        Some(ModelTier::Low) => ModelTier::Medium,
-                        Some(ModelTier::Medium) => ModelTier::High,
-                        Some(ModelTier::High) => ModelTier::Ultra,
-                    });
+                if let Some(draft) = &mut self.assessment {
+                    if let Some(choice) = assessment_choice_mut(draft, self.row) {
+                        choice.tier = Some(match choice.tier {
+                            None | Some(ModelTier::Ultra) => ModelTier::Low,
+                            Some(ModelTier::Low) => ModelTier::Medium,
+                            Some(ModelTier::Medium) => ModelTier::High,
+                            Some(ModelTier::High) => ModelTier::Ultra,
+                        });
+                    }
                 }
             }
             KeyCode::Char('m') if self.step == Step::Assessment => {
-                if let Some((_, choice)) = self
-                    .assessment
-                    .as_mut()
-                    .and_then(|draft| draft.choices.iter_mut().nth(self.row))
-                {
-                    choice.strategy = Some(if choice.strategy == Some(BuildStrategy::Plain) {
-                        BuildStrategy::Swarm
-                    } else {
-                        BuildStrategy::Plain
-                    });
+                if let Some(draft) = &mut self.assessment {
+                    if let Some(choice) = assessment_choice_mut(draft, self.row) {
+                        choice.strategy = Some(if choice.strategy == Some(BuildStrategy::Plain) {
+                            BuildStrategy::Swarm
+                        } else {
+                            BuildStrategy::Plain
+                        });
+                    }
                 }
             }
             KeyCode::Char('e') if self.step == Step::Assessment => {
                 let reason = self
                     .assessment
                     .as_ref()
-                    .and_then(|draft| draft.choices.values().nth(self.row))
-                    .and_then(|choice| choice.reason.clone())
+                    .map(|draft| assessment_reason(draft, self.row))
                     .unwrap_or_default();
                 self.input = Some(Input::Reason(reason));
             }
@@ -969,6 +964,18 @@ impl Wizard {
             _ => {}
         }
         Ok(None)
+    }
+    /// Tall chrome names the gap while an assessment is incomplete. Enter accepts
+    /// only a suggestion that can actually be recorded.
+    fn accept_chrome(&self) -> String {
+        if self.step == Step::Assessment {
+            if let Some(draft) = &self.assessment {
+                if !flow::proposal_ready(&draft.scope, &draft.choices) {
+                    return flow::assessment_gap(&draft.scope, &draft.choices);
+                }
+            }
+        }
+        "Enter accepts".into()
     }
     fn full_details(&self, theme: &yokai::tui::Theme) -> Vec<Line<'static>> {
         let mut text = vec![];
@@ -1130,14 +1137,21 @@ impl Wizard {
                     if !self.cfg.swarm.enabled || self.cfg.token_savings {
                         text.push("Swarm currently executes as plain: enable swarm and disable token savings in Runtime.".into());
                     }
-                    for (i, (id, choice)) in draft.choices.iter().enumerate() {
+                    for (i, id) in draft.scope.keys().enumerate() {
+                        let choice = draft.choices.get(id);
                         text.push(Line::styled(
                             format!(
                                 "{} {id:<8} {:<8} {:<6} {}",
                                 if i == self.row { "▶" } else { " " },
-                                choice.tier.map_or("missing", |tier| tier.as_str()),
-                                choice.strategy.map_or("missing", |mode| mode.tag()),
-                                choice.reason.as_deref().unwrap_or("reason needed")
+                                choice
+                                    .and_then(|choice| choice.tier)
+                                    .map_or("missing", |tier| tier.as_str()),
+                                choice
+                                    .and_then(|choice| choice.strategy)
+                                    .map_or("missing", |mode| mode.tag()),
+                                choice
+                                    .and_then(|choice| choice.reason.as_deref())
+                                    .unwrap_or("reason needed")
                             ),
                             Style::default().fg(if i == self.row {
                                 theme.turn
@@ -1146,13 +1160,10 @@ impl Wizard {
                             }),
                         ));
                     }
-                    if let Some((id, _)) = draft.choices.iter().nth(self.row) {
+                    if let Some(body) = draft.scope.keys().nth(self.row).map(|id| &draft.scope[id])
+                    {
                         text.push("".into());
-                        text.extend(
-                            draft.scope[id]
-                                .lines()
-                                .map(|line| Line::from(line.to_owned())),
-                        );
+                        text.extend(body.lines().map(|line| Line::from(line.to_owned())));
                     }
                 }
             }
@@ -1285,9 +1296,10 @@ impl Wizard {
                     ),
                     Line::styled(
                         format!(
-                            " {} / 5 · {} · Enter accepts · {pace_hint}",
+                            " {} / 5 · {} · {} · {pace_hint}",
                             STEPS.iter().position(|s| *s == self.step).unwrap_or(0) + 1,
-                            self.step.label()
+                            self.step.label(),
+                            self.accept_chrome()
                         ),
                         Style::default().fg(theme.mute),
                     ),
@@ -1390,6 +1402,25 @@ impl Wizard {
             );
         }
     }
+}
+
+/// Insert a choice for a scope row that the suggestion dropped, then edit it in place.
+fn assessment_choice_mut(
+    draft: &mut assessment::Draft,
+    row: usize,
+) -> Option<&mut yokai::config::PhaseOverride> {
+    let id = draft.scope.keys().nth(row)?.clone();
+    Some(draft.choices.entry(id).or_default())
+}
+
+fn assessment_reason(draft: &assessment::Draft, row: usize) -> String {
+    draft
+        .scope
+        .keys()
+        .nth(row)
+        .and_then(|id| draft.choices.get(id))
+        .and_then(|choice| choice.reason.clone())
+        .unwrap_or_default()
 }
 
 /// `" {} {label}  "` — the focus mark is one cell either way.

@@ -535,13 +535,20 @@ impl Wizard {
                 text.push("Review phase choices. Details lets you edit individual rows.".into());
                 text.push("Phase     Tier     Mode    Reason".into());
                 if let Some(draft) = &self.assessment {
-                    for (id, choice) in &draft.choices {
+                    for id in draft.scope.keys() {
+                        let choice = draft.choices.get(id);
                         text.push(
                             format!(
                                 "{id:<9} {:<8} {:<7} {}",
-                                choice.tier.map_or("missing", |t| t.as_str()),
-                                choice.strategy.map_or("missing", |s| s.tag()),
-                                choice.reason.as_deref().unwrap_or("reason needed")
+                                choice
+                                    .and_then(|choice| choice.tier)
+                                    .map_or("missing", |tier| tier.as_str()),
+                                choice
+                                    .and_then(|choice| choice.strategy)
+                                    .map_or("missing", |mode| mode.tag()),
+                                choice
+                                    .and_then(|choice| choice.reason.as_deref())
+                                    .unwrap_or("reason needed")
                             )
                             .into(),
                         );
@@ -1000,6 +1007,101 @@ mod tests {
         press(&mut wizard, &mut terminal, KeyCode::Char('a')).await;
         assert!(yokai::assessment::check(&wizard.cfg).is_ok());
         assert_ne!(wizard.step, Step::Assessment);
+    }
+
+    #[tokio::test]
+    async fn incomplete_assessment_names_the_gap_on_compact_and_tall() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        open_assessment(&overrides);
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = Arc::new(GapProposer {
+            calls: AtomicUsize::new(0),
+            prompts: std::sync::Mutex::new(Vec::new()),
+            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"}}"#,
+        });
+        wizard.advance().unwrap();
+        complete(&mut wizard).await;
+        for (width, height) in [(80u16, 24), (100, 40)] {
+            let screen = frame_text(&mut wizard, width, height);
+            assert!(
+                screen.contains("missing P3"),
+                "{width}x{height} status must name the gap\n{screen}"
+            );
+            assert!(
+                !screen.contains("Enter accepts"),
+                "{width}x{height} must not say Enter accepts an incomplete assessment\n{screen}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn dropped_phase_can_be_added_without_discarding_a_hand_edit() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        open_assessment(&overrides);
+        let proposer = Arc::new(GapProposer {
+            calls: AtomicUsize::new(0),
+            prompts: std::sync::Mutex::new(Vec::new()),
+            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"}}"#,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.advance().unwrap();
+        complete(&mut wizard).await;
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 2);
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        press(&mut wizard, &mut terminal, KeyCode::Char('h')).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('e')).await;
+        for _ in 0.."Interface state".len() {
+            press(&mut wizard, &mut terminal, KeyCode::Backspace).await;
+        }
+        for ch in "Hand kept reason".chars() {
+            press(&mut wizard, &mut terminal, KeyCode::Char(ch)).await;
+        }
+        press(&mut wizard, &mut terminal, KeyCode::Enter).await;
+        press(&mut wizard, &mut terminal, KeyCode::Down).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('w')).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('m')).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('e')).await;
+        for ch in "Added by hand".chars() {
+            press(&mut wizard, &mut terminal, KeyCode::Char(ch)).await;
+        }
+        press(&mut wizard, &mut terminal, KeyCode::Enter).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('h')).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('a')).await;
+        assert_eq!(
+            proposer.calls.load(Ordering::SeqCst),
+            2,
+            "adding a phase must not request another suggestion"
+        );
+        assert!(yokai::assessment::check(&wizard.cfg).is_ok());
+        let saved = std::fs::read_to_string(overrides.working_folder.join("yokai.yml")).unwrap();
+        assert!(
+            saved.contains("Hand kept reason"),
+            "the hand edit must survive\n{saved}"
+        );
+        assert!(
+            saved.contains("Added by hand"),
+            "the dropped phase must be recorded\n{saved}"
+        );
+        assert!(
+            !saved.contains("Interface state"),
+            "requesting changes must not replace the hand edit\n{saved}"
+        );
+    }
+
+    fn frame_text(wizard: &mut Wizard, width: u16, height: u16) -> String {
+        let backend = ratatui::backend::TestBackend::new(width, height);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| wizard.draw(frame)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(width as usize)
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     async fn press(wizard: &mut Wizard, terminal: &mut DefaultTerminal, code: KeyCode) {
