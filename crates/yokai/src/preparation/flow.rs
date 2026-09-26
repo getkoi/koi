@@ -1031,6 +1031,16 @@ mod tests {
                 !screen.contains("Enter accepts"),
                 "{width}x{height} must not say Enter accepts an incomplete assessment\n{screen}"
             );
+            if width == 100 {
+                assert!(
+                    screen.contains("d detail"),
+                    "100 columns must keep the pace hint while the gap is open\n{screen}"
+                );
+                assert!(
+                    screen.contains("Esc"),
+                    "100 columns must keep Esc while the gap is open\n{screen}"
+                );
+            }
         }
     }
 

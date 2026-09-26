@@ -965,17 +965,19 @@ impl Wizard {
         }
         Ok(None)
     }
-    /// Tall chrome names the gap while an assessment is incomplete. Enter accepts
-    /// only a suggestion that can actually be recorded.
-    fn accept_chrome(&self) -> String {
-        if self.step == Step::Assessment {
-            if let Some(draft) = &self.assessment {
-                if !flow::proposal_ready(&draft.scope, &draft.choices) {
-                    return flow::assessment_gap(&draft.scope, &draft.choices);
-                }
-            }
+    /// Tall chrome keeps a short token while an assessment is incomplete. The
+    /// status row has the full gap sentence, so the pace hint and Esc stay visible.
+    /// Enter accepts only a suggestion that can actually be recorded.
+    fn accept_chrome(&self) -> &'static str {
+        if self.step == Step::Assessment
+            && self
+                .assessment
+                .as_ref()
+                .is_some_and(|draft| !flow::proposal_ready(&draft.scope, &draft.choices))
+        {
+            return "incomplete";
         }
-        "Enter accepts".into()
+        "Enter accepts"
     }
     fn full_details(&self, theme: &yokai::tui::Theme) -> Vec<Line<'static>> {
         let mut text = vec![];
