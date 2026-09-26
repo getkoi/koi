@@ -6,7 +6,8 @@ Status: accepted — builds on [0004](0004-autonomous-by-default.md) (the read-o
 post-splash UI snaps (no dissolves, pulse, theme cross-fade, or gauge ease). See also
 [0034](0034-adaptive-cockpit-and-timeouts.md). Amended by [0046](0046-swarm-cockpit-roster.md): during
 fan-out the agent pane splits into a swarm roster plus one focused stream; Progress is tagged with
-work-item id.
+work-item id. Amended: `YOKAI_REDUCED_MOTION=1` (also `true` or `yes`) skips the splash hold and
+both coalesces so the cockpit is immediate.
 
 ## Decision
 
@@ -24,7 +25,9 @@ and per-kind colour; shows the live context in the pane's border title (`agent �
 **Motion:** **tachyonfx** is used only for The Kitsune title-card coalesce (and the short handoff
 coalesce when the splash lifts). Phase/act banners, `[w]` view switches, verify/halt, and the
 running-row highlight are instant. `[t]` snaps the theme; the context gauge snaps to each new
-usage reading.
+usage reading. When `YOKAI_REDUCED_MOTION` is `1`, `true`, or `yes`, that splash and both
+coalesces are skipped: the cockpit is the first frame, and animation does not delay input or
+hide that state.
 
 Below the header sits a **live context-window gauge** in its own bordered strip (titled with the model it
 tracks): a colour-graded bar (green → amber → red as it fills) of the running model's occupancy —
@@ -58,5 +61,6 @@ luminance. Adding a theme is one `const Theme` plus one registry entry.
 ## Consequences
 
 - `crates/yokai` depends on tachyonfx for the splash only; cockpit `needs_anim` is splash/coalesce only.
+- Reduced motion leaves `needs_anim` false at startup: no intro coalesce, no splash deadline, no handoff coalesce.
 - Adaptive FPS (0034) no longer fights a running-row pulse or theme tween.
 - Theme and gauge tests assert snap behaviour, not eases.
