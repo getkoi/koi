@@ -524,6 +524,6 @@ live were progress events; the ledger is the durable record.
 The interactive surface opened by bare `yokai` for missing preparation, or by the cockpit Prepare
 control at a phase boundary. It owns runtime/environment editing, sensor proposals and smoke review,
 phase assessment and final readiness. Approved checkpoints live on disk; unapproved drafts do not.
-One active step advances automatically; Approve and test saves a gate only after every smoke check
-passes. Details holds advanced controls. See driver ADR-0056/0057. The helper skill is an alternate preparation surface with the same policies
+One active step advances automatically. **Flow** (the default) accepts a complete suggestion and starts the run when readiness passes; **detail** (`--detail`, or `d`) reviews each step. Approve and test still saves a gate only after every smoke check
+passes. Details holds advanced controls. See driver ADR-0056/0057/0058. The helper skill is an alternate preparation surface with the same policies
 and version-2 environment-bound gate metadata (framework ADR-0010).

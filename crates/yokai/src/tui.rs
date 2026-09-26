@@ -7,8 +7,10 @@
 //! A compact Kitsune glyph stays in the header beside the wordmark for the rest of
 //! the run.
 //!
-//! Layout: header (kitsune · yokai · agent · model · cost · status) · a live context-window
-//! gauge strip · phases | agent stream · footer. The agent pane
+//! Layout scales with the terminal. Short screens keep one line each for the header
+//! (kitsune · yokai driver · junji method · status), the context gauge, the phase rail,
+//! and the footer, so the agent stream gets the rest. Taller screens add borders.
+//! The agent pane
 //! is **attributed** (ADR-0008): every line is tied to its
 //! phase → act → iteration context by a colour-keyed left rail, act/phase banners
 //! mark transitions, and per-source glyphs separate the agent's own prose from
@@ -80,7 +82,7 @@ const SESSION_CAP: usize = 80;
 
 /// How long The Kitsune title card holds before dissolving into the cockpit.
 /// Long enough to register the guardian, short enough not to tax a tool run often.
-const SPLASH_MS: u64 = 2100;
+const SPLASH_MS: u64 = 720;
 
 /// Append `chunk` into `buf`, hard-capping at `cap` bytes with a trailing `…`
 /// so a newline-free dump cannot bypass the stream ring (ADR-0025).
@@ -774,7 +776,7 @@ impl UiState {
             // Intro: full-frame coalesce over the Kitsune splash / first paint.
             anims: vec![Anim {
                 target: FxTarget::Full,
-                fx: fx::coalesce((650, Interpolation::QuadOut)),
+                fx: fx::coalesce((400, Interpolation::QuadOut)),
             }],
             splash: None,
             stream_scroll: 0,
@@ -1015,7 +1017,7 @@ impl UiState {
         if self.splash.take().is_some() {
             self.anims.push(Anim {
                 target: FxTarget::Full,
-                fx: fx::coalesce((550, Interpolation::QuadOut)),
+                fx: fx::coalesce((280, Interpolation::QuadOut)),
             });
             self.dirty = true;
         }
@@ -2950,7 +2952,7 @@ fn short_model(m: &str) -> String {
 /// - **phase running, window unknown** — "usage at turn end" (OpenCode before the first
 ///   `usage_update` of the run);
 /// - **idle / nothing yet** — "awaiting usage".
-fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
+fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme, label: &str) {
     let shown = s.ctx_shown.clamp(0.0, 1.0);
     let size = s.effective_size();
     let live = ctx_ratio(s.ctx_used, size);
@@ -3002,9 +3004,10 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
 
     f.render_widget(
         LineGauge::default()
-            // No left label — the model lives in the panel title; the bar spans the
-            // full width. An empty label suppresses LineGauge's default percent.
-            .label("")
+            // Compact strips have no border title, so the gauge names itself.
+            // A bordered strip already titles the block; an empty label keeps
+            // the meter from repeating that word (and from falling back to %).
+            .label(label)
             .ratio(shown)
             .filled_style(filled)
             .unfilled_style(fg(th.rule))
@@ -3076,6 +3079,179 @@ fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
+/// How many rows each cockpit strip takes. Short terminals stay flat so the
+/// agent stream keeps the space; tall ones add a border around the same strips.
+struct Chrome {
+    header: u16,
+    context: u16,
+    rail: u16,
+    footer: u16,
+    boxed: bool,
+}
+
+fn chrome(area: Rect, cockpit: bool) -> Chrome {
+    let boxed = area.height >= 36 && area.width >= 72;
+    if boxed {
+        Chrome {
+            header: 3,
+            context: 3,
+            rail: if cockpit { 3 } else { 0 },
+            footer: 3,
+            boxed: true,
+        }
+    } else {
+        Chrome {
+            header: 1,
+            context: 1,
+            rail: if cockpit { 1 } else { 0 },
+            footer: 1,
+            boxed: false,
+        }
+    }
+}
+
+/// Header line: yokai drives, junji owns the method. Borrows the live strings.
+/// Phase, status, and agent stay. Host, then model, then cost and tokens drop,
+/// then the role words, before those three are clipped.
+fn header_line<'a>(
+    s: &'a UiState,
+    th: &Theme,
+    wordmark: &[Span<'static>],
+    width: u16,
+    status_color: Color,
+) -> Line<'a> {
+    Line::from(fitted_header(s, th, wordmark, width, status_color))
+}
+
+fn header_line_fits(
+    s: &UiState,
+    th: &Theme,
+    wordmark: &[Span<'static>],
+    width: u16,
+    status_color: Color,
+) -> bool {
+    span_cols(&fitted_header(s, th, wordmark, width, status_color)) <= width as usize
+}
+
+fn fitted_header<'a>(
+    s: &'a UiState,
+    th: &Theme,
+    wordmark: &[Span<'static>],
+    width: u16,
+    status_color: Color,
+) -> Vec<Span<'a>> {
+    let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
+    let model = s.model.as_deref().unwrap_or("—");
+    let phase = s.cur_phase.as_deref().unwrap_or("backlog");
+    let sep = Span::styled(" · ", fg(th.rule));
+    let locus = if crate::sandbox::is_inner() {
+        Span::styled(
+            execution_locus_label(
+                true,
+                s.cfg.sandbox.backend,
+                &crate::sandbox::resolved_sandbox_name(&s.cfg),
+            ),
+            bold(th.turn),
+        )
+    } else {
+        Span::styled("host", fg(th.mute))
+    };
+    // Drop rank: a higher value is omitted first. Zero stays (junji, phase, status, agent).
+    const DROP_HOST: u8 = 6;
+    const DROP_MODEL: u8 = 5;
+    const DROP_COST: u8 = 4;
+    const DROP_ROLE: u8 = 3;
+    const DROP_WORDMARK: u8 = 1;
+    let mut pieces: Vec<(u8, Vec<Span<'a>>)> = vec![
+        (DROP_WORDMARK, wordmark.to_vec()),
+        (DROP_ROLE, vec![Span::styled(" driver", fg(th.mute))]),
+        (0, vec![sep.clone(), Span::styled("junji", bold(th.agent))]),
+        (DROP_ROLE, vec![Span::styled(" method", fg(th.mute))]),
+        (0, vec![sep.clone(), Span::styled(phase, fg(th.turn))]),
+        (DROP_HOST, vec![sep.clone(), locus]),
+        (0, vec![sep.clone(), Span::styled(agent, fg(th.turn))]),
+        (
+            DROP_MODEL,
+            vec![sep.clone(), Span::styled(model, fg(th.turn))],
+        ),
+        (
+            0,
+            vec![
+                sep.clone(),
+                Span::styled(s.status.as_str(), bold(status_color)),
+            ],
+        ),
+        (
+            DROP_COST,
+            vec![
+                sep.clone(),
+                Span::styled(format!("${:.4}", s.total_cost), fg(th.seal)),
+                sep,
+                Span::styled(format!("Σ {} tok", fmt_tokens(s.total_tokens)), fg(th.tool)),
+            ],
+        ),
+    ];
+    let budget = width as usize;
+    while span_cols_pieces(&pieces) > budget {
+        let Some(index) = pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, (drop, _))| *drop > 0)
+            .max_by_key(|(_, (drop, _))| *drop)
+            .map(|(index, _)| index)
+        else {
+            break;
+        };
+        pieces.remove(index);
+    }
+    let mut spans: Vec<Span<'a>> = pieces.into_iter().flat_map(|(_, spans)| spans).collect();
+    if spans.first().is_some_and(|span| span.content == " · ") {
+        spans.remove(0);
+    }
+    while span_cols(&spans) > budget && tighten_one_separator(&mut spans) {}
+    while span_cols(&spans) > budget && trim_one_leading_space(&mut spans) {}
+    spans
+}
+
+fn tighten_one_separator(spans: &mut [Span<'_>]) -> bool {
+    for span in spans {
+        if span.content == " · " {
+            let style = span.style;
+            *span = Span::styled(" ", style);
+            return true;
+        }
+    }
+    false
+}
+
+fn trim_one_leading_space(spans: &mut Vec<Span<'_>>) -> bool {
+    let Some(first) = spans.first() else {
+        return false;
+    };
+    let Some(rest) = first.content.strip_prefix(' ') else {
+        return false;
+    };
+    if rest.is_empty() {
+        spans.remove(0);
+        return true;
+    }
+    let style = first.style;
+    spans[0] = Span::styled(rest.to_string(), style);
+    true
+}
+
+fn span_cols(spans: &[Span]) -> usize {
+    spans.iter().map(Span::width).sum()
+}
+
+fn span_cols_pieces(pieces: &[(u8, Vec<Span>)]) -> usize {
+    pieces
+        .iter()
+        .flat_map(|(_, spans)| spans)
+        .map(Span::width)
+        .sum()
+}
+
 fn rail_station_color(th: &Theme, station: PhaseRailStation) -> Color {
     match station {
         PhaseRailStation::Plan => th.plan,
@@ -3110,39 +3286,29 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     // legible on any terminal — light or dark — instead of inheriting the terminal's bg.
     f.render_widget(Block::default().style(Style::default().bg(th.bg)), f.area());
 
-    // Cockpit gets a phase-rail band under the context gauge (ADR-0037). Other views
-    // keep the four-band split so Sessions / Deliverable don't grow a live path strip.
+    // Cockpit keeps a phase rail under the gauge (ADR-0037). Other views omit it.
+    // Short terminals use one row per strip; tall ones box the same strips.
     let cockpit = s.view == View::Cockpit;
-    let outer = if cockpit {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3), // header
-                Constraint::Length(4), // context-window gauge
-                Constraint::Length(3), // phase rail
-                Constraint::Min(0),    // body
-                Constraint::Length(4), // footer
-            ])
-            .split(f.area())
+    let chrome = chrome(f.area(), cockpit);
+    let mut constraints = vec![
+        Constraint::Length(chrome.header),
+        Constraint::Length(chrome.context),
+    ];
+    if chrome.rail > 0 {
+        constraints.push(Constraint::Length(chrome.rail));
+    }
+    constraints.push(Constraint::Min(0));
+    constraints.push(Constraint::Length(chrome.footer));
+    let outer = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
+        .split(f.area());
+    let (header_a, ctx_a, body_a, footer_a, rail_a) = if cockpit {
+        (outer[0], outer[1], outer[3], outer[4], Some(outer[2]))
     } else {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3), // header
-                Constraint::Length(4), // context-window gauge
-                Constraint::Min(0),    // body
-                Constraint::Length(4), // footer
-            ])
-            .split(f.area())
-    };
-    let (header_a, ctx_a, body_a, footer_a) = if cockpit {
-        (outer[0], outer[1], outer[3], outer[4])
-    } else {
-        (outer[0], outer[1], outer[2], outer[3])
+        (outer[0], outer[1], outer[2], outer[3], None)
     };
 
-    // ── Header: kitsune mark + gradient wordmark + segmented status ──
-    let model = s.model.clone().unwrap_or_else(|| "—".into());
     let status_color = if s.done || s.drive == DriveUi::Complete {
         th.done
     } else if s.drive == DriveUi::Stopped
@@ -3156,69 +3322,85 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     } else {
         th.mute
     };
-    let agent = s
-        .active_agent
-        .clone()
-        .unwrap_or_else(|| s.cfg.agent.clone());
-    let total_cost = s.total_cost;
-    let total_tokens = s.total_tokens;
-    let status = s.status.clone();
-    let inner = crate::sandbox::is_inner();
-    let locus = execution_locus_label(
-        inner,
-        s.cfg.sandbox.backend,
-        &crate::sandbox::resolved_sandbox_name(&s.cfg),
-    );
-    let locus_color = if inner { th.turn } else { th.mute };
 
-    let header_block = Block::bordered().border_style(fg(th.border));
-    let header_inner = header_block.inner(header_a);
-    f.render_widget(header_block, header_a);
+    let header_inner = if chrome.boxed {
+        let header_block = Block::bordered().border_style(fg(th.border));
+        let inner = header_block.inner(header_a);
+        f.render_widget(header_block, header_a);
+        inner
+    } else {
+        header_a
+    };
     s.hits.header = header_a;
-
+    let wordmark = s.wordmark_spans_cached(&th).to_vec();
     let mark_w = KitsuneMark::WIDTH + 1;
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(mark_w), Constraint::Min(0)])
-        .split(header_inner);
-    f.render_widget(KitsuneMark::new(), cols[0]);
+    // The mark yields its columns when phase, status, and agent would not fit beside it.
+    let show_mark = header_inner.height > 0
+        && header_inner.width > mark_w
+        && header_line_fits(
+            s,
+            &th,
+            &wordmark,
+            header_inner.width.saturating_sub(mark_w),
+            status_color,
+        );
+    let text_area = if show_mark {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Length(KitsuneMark::WIDTH + 1),
+                Constraint::Min(0),
+            ])
+            .split(header_inner);
+        f.render_widget(KitsuneMark::new(), cols[0]);
+        cols[1]
+    } else {
+        header_inner
+    };
+    f.render_widget(
+        Paragraph::new(header_line(
+            s,
+            &th,
+            &wordmark,
+            text_area.width,
+            status_color,
+        )),
+        text_area,
+    );
 
-    let mut hspans = s.wordmark_spans_cached(&th).to_vec();
-    hspans.extend([
-        Span::styled(" │ ", fg(th.rule)),
-        Span::styled(format!("{agent} · {model}"), fg(th.turn)),
-        Span::styled(" │ ", fg(th.rule)),
-        Span::styled(locus, bold(locus_color)),
-        Span::styled(" │ ", fg(th.rule)),
-        Span::styled(format!("${total_cost:.4}"), fg(th.seal)),
-        Span::styled(" │ ", fg(th.rule)),
-        // Σ = cumulative tokens spent this run (the gauge below shows *live* context).
-        Span::styled(format!("Σ {} tok", fmt_tokens(total_tokens)), fg(th.tool)),
-        Span::styled(" │ ", fg(th.rule)),
-        Span::styled(status, bold(status_color)),
-    ]);
-    f.render_widget(Paragraph::new(Line::from(hspans)), cols[1]);
-
-    // ── Context-window gauge: its own padded strip, titled with the model it tracks
-    //    so the bar reads as "this model's window" and has room to breathe. ──
-    let ctx_model = short_model(s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—"));
-    let ctx_block = Block::bordered()
-        .title(Line::from(vec![
-            Span::styled(" context ", bold(th.agent)),
-            Span::styled(format!("· {ctx_model} "), fg(th.mute)),
-        ]))
-        .border_style(fg(th.border));
-    let ctx_inner = ctx_block.inner(ctx_a).inner(Margin::new(1, 0));
-    f.render_widget(ctx_block, ctx_a);
-    render_context(f, ctx_inner, s, &th);
-
-    if cockpit {
-        let rail_a = outer[2];
-        let rail_block = Block::bordered()
-            .title(Line::from(Span::styled(" rail ", bold(th.agent))))
+    let ctx_inner = if chrome.boxed {
+        let ctx_model = short_model(s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—"));
+        let ctx_block = Block::bordered()
+            .title(Line::from(vec![
+                Span::styled(" context ", bold(th.agent)),
+                Span::styled(format!("· {ctx_model} "), fg(th.mute)),
+            ]))
             .border_style(fg(th.border));
-        let rail_inner = rail_block.inner(rail_a).inner(Margin::new(1, 0));
-        f.render_widget(rail_block, rail_a);
+        let inner = ctx_block.inner(ctx_a).inner(Margin::new(1, 0));
+        f.render_widget(ctx_block, ctx_a);
+        inner
+    } else {
+        ctx_a
+    };
+    render_context(
+        f,
+        ctx_inner,
+        s,
+        &th,
+        if chrome.boxed { "" } else { "context " },
+    );
+
+    if let Some(rail_a) = rail_a {
+        let rail_inner = if chrome.boxed {
+            let rail_block = Block::bordered()
+                .title(Line::from(Span::styled(" rail ", bold(th.agent))))
+                .border_style(fg(th.border));
+            let inner = rail_block.inner(rail_a).inner(Margin::new(1, 0));
+            f.render_widget(rail_block, rail_a);
+            inner
+        } else {
+            rail_a
+        };
         render_phase_rail(f, rail_inner, s, &th);
     }
 
@@ -3313,18 +3495,24 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         Span::styled(" Quit ", chip_style(&th, th.turn)),
         Span::styled(" q ", fg(th.think)),
     ]);
-    f.render_widget(
-        Paragraph::new(Line::from(fspans)).block(
-            Block::bordered()
-                .border_style(fg(th.border))
-                .padding(ratatui::widgets::Padding::horizontal(1)),
-        ),
-        footer_a,
-    );
+    let footer_widget = Paragraph::new(Line::from(fspans));
+    let footer_inner = if chrome.boxed {
+        f.render_widget(
+            footer_widget.block(
+                Block::bordered()
+                    .border_style(fg(th.border))
+                    .padding(ratatui::widgets::Padding::horizontal(1)),
+            ),
+            footer_a,
+        );
+        Block::bordered()
+            .padding(ratatui::widgets::Padding::horizontal(1))
+            .inner(footer_a)
+    } else {
+        f.render_widget(footer_widget, footer_a);
+        footer_a
+    };
     // Hit zones cover the full View / Theme chips (not just a key glyph).
-    let footer_inner = Block::bordered()
-        .padding(ratatui::widgets::Padding::horizontal(1))
-        .inner(footer_a);
     s.hits.footer_prepare = Rect::new(
         footer_inner.x.saturating_add(prepare_col),
         footer_inner.y,
@@ -5634,6 +5822,83 @@ mod tests {
         s.anims.clear();
         s.arm_intro();
         assert!(s.needs_anim(), "armed splash needs frames");
+    }
+
+    #[test]
+    fn short_terminal_keeps_chrome_to_four_rows() {
+        let small = chrome(Rect::new(0, 0, 80, 24), true);
+        let used = small.header + small.context + small.rail + small.footer;
+        assert_eq!(used, 4, "80x24 gives the stream the rest of the rows");
+        assert!(!small.boxed);
+        let tall = chrome(Rect::new(0, 0, 100, 40), true);
+        assert!(tall.boxed);
+        assert!(tall.header + tall.context + tall.rail + tall.footer < 14);
+        let sessions = chrome(Rect::new(0, 0, 80, 24), false);
+        assert_eq!(sessions.rail, 0);
+    }
+
+    #[test]
+    fn cockpit_names_the_driver_and_the_method() {
+        let frame = render(100, 24, |s| {
+            s.cur_phase = Some("P4".into());
+            s.status = "running".into();
+        });
+        assert!(frame.contains("junji"), "method mark\n{frame}");
+        assert!(frame.contains("driver"), "driver role\n{frame}");
+        assert!(frame.contains("method"), "method role\n{frame}");
+        assert!(frame.contains("P4"), "live phase is junji's unit\n{frame}");
+        assert!(frame.contains("yokai"), "wordmark\n{frame}");
+    }
+
+    #[test]
+    fn cockpit_draws_at_narrow_ordinary_and_wide_sizes() {
+        for (w, h) in [(40u16, 12), (80, 24), (120, 40)] {
+            let frame = render(w, h, |s| {
+                s.apply_event(SupervisorEvent::PhaseStarted {
+                    id: "P1".into(),
+                    title: "scale".into(),
+                });
+            });
+            assert!(
+                frame.contains("junji"),
+                "{w}x{h} still names the method\n{frame}"
+            );
+            if (w, h) == (80, 24) {
+                assert!(
+                    frame.contains("claude"),
+                    "80x24 keeps the driver agent\n{frame}"
+                );
+                assert!(
+                    frame.contains("P1"),
+                    "80x24 keeps the method phase\n{frame}"
+                );
+            }
+            if (w, h) == (40, 12) {
+                let header = frame.lines().next().unwrap_or("");
+                assert!(
+                    header.contains("claude"),
+                    "40x12 header keeps the agent\n{header}\n{frame}"
+                );
+                assert!(
+                    header.contains(" P1 ") || header.contains("· P1"),
+                    "40x12 header keeps the phase\n{header}\n{frame}"
+                );
+                assert!(
+                    header.contains("waiting on agent… (P1)"),
+                    "40x12 header keeps the status\n{header}\n{frame}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn boxed_context_gauge_does_not_repeat_its_title() {
+        let frame = render(120, 40, |_| {});
+        assert_eq!(
+            frame.matches("context").count(),
+            1,
+            "the bordered gauge is the meter; the block title already says context\n{frame}"
+        );
     }
 
     #[test]

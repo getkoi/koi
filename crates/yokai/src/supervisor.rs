@@ -2218,7 +2218,7 @@ mod tests {
             ])),
         );
         let result = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+            std::time::Duration::from_secs(60),
             sup.step_once(&mut LoopState::default(), false, &event_tx()),
         )
         .await

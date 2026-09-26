@@ -13,11 +13,13 @@ without project setup. Sensor and assessment proposals use these references dire
 
 ## Preparation wizard
 
-The wizard shows one active step and moves forward automatically. Approved steps are skipped.
-Enter selects the highlighted button; Tab or left/right arrows move between buttons. Up/down and
+The wizard shows one active step. **Flow** is the default pace: the suggestion is the decision, and
+Enter accepts it. **Detail** (`yokai --detail`, or `d` while idle) reviews every step.
+Approved steps are skipped. Tab or left/right arrows move between buttons. Up/down and
 Page Up/Page Down scroll review content; in Details, up/down selects a script or phase. Buttons are
 also clickable. Escape closes Details first, cancels active work, or exits from an idle main screen.
-Approved checkpoints survive exit; unapproved proposals are discarded.
+Approved checkpoints survive exit; unapproved proposals are discarded. The header keeps the roles
+apart: yokai is the driver, junji is the method.
 
 - **Runtime:** confirm a short agent/model and host/sandbox summary. Use Change for these choices;
   Advanced holds model bands, permissions and limits. Existing settings are preserved. Changing the
@@ -29,12 +31,14 @@ Approved checkpoints survive exit; unapproved proposals are discarded.
   the exact scripts and sources, then choose **Approve and test**. Yokai smoke-runs temporary copies
   and saves the entire gate automatically only when every check passes. Request changes revises the
   proposal; Details includes diffs, exclusions and external editing. Failed checks remain open.
-- **Phase assessment:** missing choices are proposed automatically. Review phase, tier, strategy and
-  reason together, then **Approve and continue**. Details lets you edit individual rows.
+- **Phase assessment:** missing choices are proposed automatically. Flow records a complete
+  suggestion (tier, strategy, and reason on every unfinished phase) and continues. Detail waits for
+  **Approve and continue**. Details lets you edit individual rows.
 - **Readiness:** checks run automatically. Successful smoke results from this preparation session are
   reused only while the product tree, scripts, verification bar and environment remain unchanged.
-  Other preflight checks still run. Choose **Start run** or **Save and exit**; execution never starts
-  merely because preparation finished.
+  Other preflight checks still run. Flow starts the run when the check passes, unless preparation
+  was opened from the cockpit. Detail, and the cockpit Prepare control, wait for **Start run** or
+  **Save and exit**.
 
 The selected agent/model stays visible. Generation, builds and checks show live output and Cancel.
 A failed proposal gets one automatic read-only retry, then a specific error and recovery action.

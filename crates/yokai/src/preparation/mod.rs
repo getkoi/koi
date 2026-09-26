@@ -128,6 +128,12 @@ struct Wizard {
     evidence: Option<evidence::Evidence>,
     ready_evidence: Option<evidence::Evidence>,
     connector: std::sync::Arc<dyn tori::AgentConnector>,
+    /// Opt-in review pace. Flow (the default) accepts complete suggestions.
+    detail: bool,
+    /// Opened from the cockpit Prepare control. Flow does not auto-start.
+    menu: bool,
+    /// Program used for Dockerfile and script edits. Unset reads `$VISUAL`, then `$EDITOR`.
+    editor_program: Option<String>,
 }
 
 pub(crate) fn resolve(overrides: &Overrides, host: bool) -> Result<RunConfig> {
@@ -144,33 +150,56 @@ pub(crate) fn needed(cfg: &RunConfig) -> bool {
         || yokai::assessment::check(cfg).is_err()
 }
 
-pub(crate) async fn run(overrides: &Overrides, host: bool, menu: bool) -> Result<bool> {
+pub(crate) async fn run(
+    overrides: &Overrides,
+    host: bool,
+    menu: bool,
+    detail: bool,
+) -> Result<bool> {
     let mut wizard = Wizard::new(overrides, host, menu)?;
+    wizard.detail = detail;
+    if detail {
+        wizard.status = "Detail pace. Review each suggestion before it continues.".into();
+    }
     let mut terminal = ratatui::init();
     let result = async {
         execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+        let mut dirty = true;
         'wizard: loop {
-            wizard.poll_job().await;
+            if wizard.poll_job().await {
+                dirty = true;
+            }
             if wizard.start_requested && wizard.ready {
                 break 'wizard Ok(true);
             }
-            if let Err(error) = wizard.advance() {
-                wizard.status = format!("{error:#}");
-                wizard.error = true;
+            if wizard.auto {
+                if let Err(error) = wizard.advance() {
+                    wizard.status = format!("{error:#}");
+                    wizard.error = true;
+                }
+                dirty = true;
             }
-            terminal.draw(|frame| wizard.draw(frame))?;
-            while event::poll(Duration::ZERO)? {
-                let event = event::read()?;
+            if dirty {
+                terminal.draw(|frame| wizard.draw(frame))?;
+                dirty = false;
+            }
+            let events = next_events(wizard.pending.is_some()).await?;
+            // An idle timeout is an empty batch. Only a delivered event, including
+            // a no-op key, marks the screen dirty and draws again.
+            if !redraws_after_wait(events.len()) {
+                continue;
+            }
+            for event in events {
                 match wizard.handle(event, &mut terminal).await {
                     Ok(Some(start)) => break 'wizard Ok(start),
-                    Ok(None) => {}
+                    Ok(None) => dirty = true,
                     Err(error) => {
                         wizard.status = format!("{error:#}");
                         wizard.error = true;
+                        dirty = true;
                     }
                 }
             }
-            tokio::time::sleep(Duration::from_millis(40)).await;
         }
     }
     .await;
@@ -187,6 +216,40 @@ pub(crate) async fn run(overrides: &Overrides, host: bool, menu: bool) -> Result
     );
     ratatui::restore();
     result
+}
+
+/// Idle preparation parks. A running job wakes often enough to notice output
+/// without redrawing on a timer.
+fn input_wait(pending: bool) -> Duration {
+    if pending {
+        Duration::from_millis(80)
+    } else {
+        Duration::from_secs(60)
+    }
+}
+
+/// A delivered event is the only way back to a frame after the screen is clean.
+fn redraws_after_wait(event_count: usize) -> bool {
+    event_count > 0
+}
+
+async fn next_events(pending: bool) -> Result<Vec<Event>> {
+    let wait = input_wait(pending);
+    let joined = tokio::task::spawn_blocking(move || -> Result<Vec<Event>> {
+        if !event::poll(wait)? {
+            return Ok(Vec::new());
+        }
+        let mut events = vec![event::read()?];
+        while event::poll(Duration::ZERO)? {
+            events.push(event::read()?);
+        }
+        Ok(events)
+    })
+    .await;
+    match joined {
+        Ok(events) => events,
+        Err(error) => bail!("input task stopped: {error}"),
+    }
 }
 
 impl Wizard {
@@ -217,7 +280,7 @@ impl Wizard {
             row: 0,
             scroll: 0,
             logs: String::new(),
-            status: "Review the proposed changes. Enter continues; Esc exits.".into(),
+            status: "Flow pace. Enter accepts the suggestion. d switches to detail.".into(),
             error: false,
             pending: None,
             confirm: None,
@@ -235,6 +298,9 @@ impl Wizard {
             evidence: None,
             ready_evidence: None,
             connector: std::sync::Arc::new(NativeAcpConnector),
+            detail: false,
+            menu,
+            editor_program: None,
         };
         wizard.load_step()?;
         Ok(wizard)
@@ -285,7 +351,7 @@ impl Wizard {
         self.logs.clear();
         self.scroll = 0;
         self.error = false;
-        self.status = "Working… Esc cancels.".into();
+        self.status = "Working… Esc cancels. d holds detail and keeps this job.".into();
         self.focus = 0;
         self.failed = None;
         self.auto = false;
@@ -319,16 +385,29 @@ impl Wizard {
                 self.start(JobKind::Generate, move |logs| {
                     tokio::spawn(async move {
                         let mut draft = draft;
-                        let result = draft
-                            .generate(&cfg, connector.as_ref(), &feedback, &logs)
-                            .await;
-                        let result = result.and_then(|choices| {
-                            if choices.keys().ne(draft.scope.keys()) {
-                                bail!("proposal must cover exactly the unfinished phase IDs");
+                        let result = async {
+                            let mut choices = draft
+                                .generate(&cfg, connector.as_ref(), &feedback, &logs)
+                                .await?;
+                            if !flow::proposal_ready(&draft.scope, &choices) {
+                                let gap = flow::assessment_gap(&draft.scope, &choices);
+                                let rejected = serde_json::to_string(&choices).unwrap_or_default();
+                                let _ = logs.send(format!(
+                                    "\n{gap}\nRetrying once with the same read-only permissions…\n"
+                                ));
+                                let retry_feedback = format!(
+                                    "{feedback}\nThe previous proposal was rejected: {gap}\nRejected JSON:\n{rejected}\nReturn ONLY the corrected JSON. Read-only: no edits, checks, delegation, or commits."
+                                );
+                                choices = draft
+                                    .generate(&cfg, connector.as_ref(), &retry_feedback, &logs)
+                                    .await?;
                             }
+                            // An incomplete parse is still the draft under review. Approve
+                            // records it once the operator fills the gap; it is not a failed job.
                             draft.choices = choices;
                             Ok(())
-                        });
+                        }
+                        .await;
                         JobResult::Assessment(draft, result)
                     })
                 });
@@ -468,24 +547,34 @@ impl Wizard {
         let directory = tempfile::tempdir_in(&self.cfg.working_folder)?;
         let file = directory.path().join(&filename);
         std::fs::write(&file, &text)?;
-        let editor = std::env::var("VISUAL")
-            .or_else(|_| std::env::var("EDITOR"))
-            .ok()
+        let editor = self
+            .editor_program
+            .clone()
+            .filter(|editor| !editor.trim().is_empty())
+            .or_else(|| std::env::var("VISUAL").ok())
+            .or_else(|| std::env::var("EDITOR").ok())
             .filter(|editor| !editor.trim().is_empty())
             .unwrap_or_else(|| "vi".into());
-        let _ = execute!(
-            std::io::stdout(),
-            DisableMouseCapture,
-            DisableBracketedPaste
-        );
-        ratatui::restore();
+        // The wizard only owns the terminal when stdout is one. Tests drive a
+        // headless backend and still need the editor process to run.
+        let interactive = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        if interactive {
+            let _ = execute!(
+                std::io::stdout(),
+                DisableMouseCapture,
+                DisableBracketedPaste
+            );
+            ratatui::restore();
+        }
         let result = tokio::process::Command::new("sh")
             .args(["-c", &format!("exec {editor} \"$1\""), "yokai-editor"])
             .arg(&file)
             .status()
             .await;
-        *terminal = ratatui::init();
-        execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+        if interactive {
+            *terminal = ratatui::init();
+            execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+        }
         if !result?.success() {
             bail!("editor exited unsuccessfully; proposal unchanged");
         }
@@ -546,6 +635,13 @@ impl Wizard {
             _ => return Ok(None),
         };
         if self.pending.is_some() {
+            if key == KeyCode::Char('d') {
+                self.detail = true;
+                self.status =
+                    "Detail pace. This job continues; the suggestion waits for review. Esc cancels."
+                        .into();
+                return Ok(None);
+            }
             if matches!(
                 key,
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('c') | KeyCode::Char('q')
@@ -656,6 +752,15 @@ impl Wizard {
                 return Ok(None);
             }
             KeyCode::Esc => return Ok(Some(false)),
+            KeyCode::Char('d') if !self.actions().iter().any(|(key, _)| *key == 'd') => {
+                self.detail = !self.detail;
+                self.status = if self.detail {
+                    "Detail pace. Each suggestion waits for review.".into()
+                } else {
+                    "Flow pace. Suggestions continue. Smoke, sandbox builds, and failing gates still ask.".into()
+                };
+                return Ok(None);
+            }
             KeyCode::Tab | KeyCode::Right => {
                 self.focus = (self.focus + 1) % self.actions().len().max(1);
                 return Ok(None);
@@ -787,12 +892,28 @@ impl Wizard {
             }
             KeyCode::Char('a') if self.step == Step::Assessment => {
                 self.reload()?;
-                self.assessment
-                    .as_ref()
-                    .context("no assessment")?
-                    .save(&self.cfg)?;
-                self.assessment = None;
-                self.next_needed()?;
+                let gap = self.assessment.as_ref().map(|draft| {
+                    if flow::proposal_ready(&draft.scope, &draft.choices) {
+                        None
+                    } else {
+                        Some(flow::assessment_gap(&draft.scope, &draft.choices))
+                    }
+                });
+                match gap {
+                    None => bail!("no assessment"),
+                    Some(Some(gap)) => {
+                        self.status = gap;
+                        return Ok(None);
+                    }
+                    Some(None) => {
+                        self.assessment
+                            .as_ref()
+                            .context("no assessment")?
+                            .save(&self.cfg)?;
+                        self.assessment = None;
+                        self.next_needed()?;
+                    }
+                }
             }
             KeyCode::Char('w') if self.step == Step::Assessment => {
                 if let Some((_, choice)) = self
@@ -1057,51 +1178,123 @@ impl Wizard {
                     });
                 }
                 text.push("".into());
-                text.push(if self.ready { "✓ Readiness passed in the selected environment. Start run or Save and exit." } else { "Checking tools, project inputs and the executable gate…" }.into());
+                text.push(
+                    if self.ready {
+                        if self.detail || self.menu {
+                            "✓ Readiness passed. Start the run or save and exit."
+                        } else {
+                            "✓ Readiness passed. Starting the run."
+                        }
+                    } else {
+                        "Checking tools, project inputs and the executable gate…"
+                    }
+                    .into(),
+                );
                 text.push("A genuine failing check stays intact and blocks readiness.".into());
                 text.push("Approving preparation does not authorize human-gated phases.".into());
             }
         }
         text
     }
+    /// How many footer rows the live actions need. Compact screens stay on one
+    /// row until the measured buttons overflow, then they take another.
+    fn action_rows(&self, width: u16) -> u16 {
+        let width = width.max(1);
+        let mut x = 0u16;
+        let mut rows = 1u16;
+        for (_, label) in self.actions() {
+            let cells = action_cells(label);
+            if x > 0 && x.saturating_add(cells) > width {
+                rows = rows.saturating_add(1);
+                x = 0;
+            }
+            x = x.saturating_add(cells);
+        }
+        rows
+    }
     fn draw(&mut self, frame: &mut Frame) {
         let theme = yokai::tui::preparation_theme(self.cfg.theme.unwrap_or(ThemeHour::Terminal));
         let style = Style::default().fg(theme.agent).bg(theme.bg);
         frame.render_widget(Block::default().style(style), frame.area());
-        let [header, body, status, footer] = Layout::vertical([
-            Constraint::Length(4),
-            Constraint::Min(5),
-            Constraint::Length(3),
-            Constraint::Length(4),
-        ])
+        let compact = frame.area().height < 36;
+        let action_rows = if compact {
+            self.action_rows(frame.area().width)
+        } else {
+            4
+        };
+        let [header, body, status, footer] = Layout::vertical(if compact {
+            [
+                Constraint::Length(1),
+                Constraint::Min(1),
+                Constraint::Length(1),
+                Constraint::Length(action_rows),
+            ]
+        } else {
+            [
+                Constraint::Length(4),
+                Constraint::Min(5),
+                Constraint::Length(3),
+                Constraint::Length(4),
+            ]
+        })
         .areas(frame.area());
         let candidate = self
             .cfg
             .preferred_candidate(config::RoleKind::Plan, ModelTier::Medium)
             .map(crate::init::format_candidate)
             .unwrap_or_else(|| "No candidate configured".into());
+        let [role_row, rest] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(header);
+        let [driver, method] =
+            Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)])
+                .areas(role_row);
+        let pace = if self.detail { "detail" } else { "flow" };
         frame.render_widget(
-            Paragraph::new(vec![
-                Line::styled(
-                    " 妖怪  yokai / preparation",
-                    Style::default().fg(theme.turn).add_modifier(Modifier::BOLD),
-                ),
-                Line::from(format!(" Agent: {candidate}")),
-                Line::styled(
-                    format!(" {}", self.cfg.repo.display()),
-                    Style::default().fg(theme.mute),
-                ),
-                Line::styled(
-                    format!(
-                        " {} / 5 · {} · Enter selects · Tab moves · Esc backs out",
-                        STEPS.iter().position(|s| *s == self.step).unwrap_or(0) + 1,
-                        self.step.label()
-                    ),
-                    Style::default().fg(theme.mute),
-                ),
-            ]),
-            header,
+            Paragraph::new(Line::styled(
+                format!(" yokai driver · {pace}"),
+                Style::default().fg(theme.turn).add_modifier(Modifier::BOLD),
+            )),
+            driver,
         );
+        let method_label = if compact {
+            " Esc · junji method"
+        } else {
+            " junji method"
+        };
+        frame.render_widget(
+            Paragraph::new(Line::styled(
+                method_label,
+                Style::default()
+                    .fg(theme.agent)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            method,
+        );
+        if !compact {
+            let pace_hint = if self.actions().iter().any(|(key, _)| *key == 'd') {
+                "Esc exits"
+            } else {
+                "d detail · Esc exits"
+            };
+            frame.render_widget(
+                Paragraph::new(vec![
+                    Line::from(format!(" Agent: {candidate}")),
+                    Line::styled(
+                        format!(" {}", self.cfg.repo.display()),
+                        Style::default().fg(theme.mute),
+                    ),
+                    Line::styled(
+                        format!(
+                            " {} / 5 · {} · Enter accepts · {pace_hint}",
+                            STEPS.iter().position(|s| *s == self.step).unwrap_or(0) + 1,
+                            self.step.label()
+                        ),
+                        Style::default().fg(theme.mute),
+                    ),
+                ]),
+                rest,
+            );
+        }
         let content = body;
         let [details, logs] =
             if self.logs.is_empty() || (self.pending.is_none() && !self.expanded && !self.error) {
@@ -1150,7 +1343,7 @@ impl Wizard {
         let mut y = footer.y;
         for (index, (key, label)) in self.actions().into_iter().enumerate() {
             let text = format!(" {} {label}  ", if index == self.focus { "▶" } else { " " });
-            let width = text.chars().count() as u16;
+            let width = action_cells(label);
             if x + width > footer.right() {
                 x = footer.x;
                 y += 1;
@@ -1197,6 +1390,12 @@ impl Wizard {
             );
         }
     }
+}
+
+/// `" {} {label}  "` — the focus mark is one cell either way.
+fn action_cells(label: &str) -> u16 {
+    let label_cells = u16::try_from(label.chars().count()).unwrap_or(u16::MAX);
+    label_cells.saturating_add(5)
 }
 
 fn popup(frame: &mut Frame, theme: &yokai::tui::Theme, title: &str, text: &str) {
@@ -1491,5 +1690,123 @@ mod tests {
         invalidate_environment(&wizard.cfg).unwrap();
         assert!(yokai::gate_review::check(&wizard.cfg).is_err());
         assert!(yokai::gate_review::check_folder(&wizard.cfg.working_folder).is_ok());
+    }
+
+    #[test]
+    fn idle_preparation_parks_and_the_header_names_both_roles() {
+        assert_eq!(input_wait(false), Duration::from_secs(60));
+        assert_eq!(input_wait(true), Duration::from_millis(80));
+        assert!(
+            !redraws_after_wait(0),
+            "an idle timeout must not draw another frame"
+        );
+        assert!(
+            redraws_after_wait(1),
+            "a delivered event, including a no-op key, is what draws again"
+        );
+        let (_dir, overrides) = fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        let screen = render(&mut wizard, 100, 30);
+        assert!(screen.contains("yokai driver"), "{screen}");
+        assert!(screen.contains("junji method"), "{screen}");
+        assert!(screen.contains("flow"), "{screen}");
+        render(&mut wizard, 40, 12);
+        let ordinary = render(&mut wizard, 80, 24);
+        assert!(
+            ordinary.contains(wizard.step.label()),
+            "80x24 keeps the step title\n{ordinary}"
+        );
+        assert!(
+            ordinary.contains(wizard.actions()[wizard.focus].1),
+            "80x24 keeps the focused action\n{ordinary}"
+        );
+        assert!(ordinary.contains("Esc"), "80x24 keeps Esc\n{ordinary}");
+    }
+
+    #[test]
+    fn assessment_details_keep_the_last_action_at_ordinary_width() {
+        let (_dir, overrides) = fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.select(Step::Assessment).unwrap();
+        wizard.expanded = true;
+        let last = wizard
+            .actions()
+            .last()
+            .map(|(_, label)| *label)
+            .expect("details actions");
+        let screen = render(&mut wizard, 80, 24);
+        assert!(
+            screen.contains(last),
+            "80x24 must show the last details action {last}\n{screen}"
+        );
+    }
+
+    #[tokio::test]
+    async fn sandbox_details_d_edits_the_dockerfile_from_the_key_and_the_click() {
+        let (dir, overrides) = fixture();
+        let script = dir.path().join("mark-editor.sh");
+        std::fs::write(&script, "#!/bin/sh\nprintf 'FROM reviewed\\n' > \"$1\"\n").unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.editor_program = Some(script.display().to_string());
+        wizard.select(Step::Sandbox).unwrap();
+        wizard.expanded = true;
+        wizard.dockerfile = Some(("FROM base\n".into(), "FROM base\n".into()));
+        wizard.detail = false;
+        render(&mut wizard, 120, 32);
+        let hit = wizard
+            .actions
+            .iter()
+            .find(|(_, key)| *key == 'd')
+            .copied()
+            .expect("Edit Dockerfile hit rect");
+        assert!(hit.0.width > 0, "the edit control must be on screen");
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        use ratatui::crossterm::event::{KeyEvent, KeyModifiers, MouseEvent};
+        wizard
+            .handle(
+                Event::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::empty())),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        assert!(
+            !wizard.detail,
+            "d edits the Dockerfile and does not switch pace"
+        );
+        assert_eq!(
+            wizard.dockerfile.as_ref().map(|(_, body)| body.as_str()),
+            Some("FROM reviewed\n")
+        );
+        wizard.dockerfile = Some(("FROM base\n".into(), "FROM base\n".into()));
+        render(&mut wizard, 120, 32);
+        let hit = wizard
+            .actions
+            .iter()
+            .find(|(_, key)| *key == 'd')
+            .copied()
+            .expect("Edit Dockerfile hit rect");
+        wizard
+            .handle(
+                Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: hit.0.x,
+                    row: hit.0.y,
+                    modifiers: KeyModifiers::empty(),
+                }),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        assert!(
+            !wizard.detail,
+            "clicking Edit Dockerfile does not switch pace"
+        );
+        assert_eq!(
+            wizard.dockerfile.as_ref().map(|(_, body)| body.as_str()),
+            Some("FROM reviewed\n")
+        );
     }
 }

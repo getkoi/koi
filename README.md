@@ -45,12 +45,13 @@ Then return to your prepared project and run:
 yokai
 ```
 
-Interactive startup guides missing runtime and sandbox settings, proposes executable checks through
-the configured agent for command review and temporary smoke checks, reviews per-phase tier/strategy
-assessments, checks readiness and offers to start. Later launches reuse the
-saved settings. Existing sensors can be reviewed and smoke-tested directly without asking an agent
-to generate replacements. `yokai --once` executes one phase. Human-gated phases halt by default; explicit
-`--allow-gated` authorizes them for that invocation, subject to standing directives.
+Interactive startup shows suggested runtime and sandbox settings, proposes executable checks, and
+moves on when the suggestion is complete. Smoke still needs **Approve and test**. A complete phase
+assessment is recorded and the run starts when readiness passes. `--detail` reviews each step
+instead. Later launches reuse the saved settings. Existing sensors can be smoke-tested directly
+without asking an agent to generate replacements. `yokai --once` executes one phase. Human-gated
+phases halt by default; explicit `--allow-gated` authorizes them for that invocation, subject to
+standing directives.
 
 Yokai consumes repository files, so the execution machine does not need the Junji skill installed.
 It requires a prepared project; it does not accept a raw goal or arbitrary plan. Headless and
@@ -58,11 +59,12 @@ noninteractive startup never open a wizard, write defaults or author sensors.
 
 Bare `yokai` opens the preparation wizard when something needs attention and enters the cockpit
 when ready. The cockpit's Prepare control (`p`) queues preparation until the current phase finishes.
-Preparation shows one active step and advances automatically. Review generated or existing sensors,
-then choose **Approve and test**: passing checks save the whole gate without a second confirmation.
-Review phase choices together; Details provides manual editing and diffs. Missing proposals are
-generated automatically, with one read-only retry on failure. Jobs show live logs and cancellation.
-Enter selects; Tab/arrows move between buttons. Finish with **Start run** or **Save and exit**.
+Preparation shows one active step. **Flow** is the default: Enter accepts the suggestion, a complete
+phase assessment is recorded, and a passing readiness check starts the run. **Detail** (`--detail`
+or `d`) waits at assessment and at Start run. **Approve and test** still runs the exact scripts and
+saves the gate only when every check passes. Sandbox builds and failing gates still ask. Details
+holds diffs and editing. Missing proposals are generated automatically, with one read-only retry on
+failure. The header names yokai as the driver and junji as the method.
 
 The optional `/yokai` helper remains an alternative for sensors, assessment and sandbox preparation.
 Its approved mappings and environment-bound gate metadata need no second wizard approval.
