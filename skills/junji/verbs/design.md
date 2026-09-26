@@ -80,7 +80,8 @@ already clear.
      **this-run deltas** relative to the parent when a parent exists.
    - Fill or update `.koi/run/CONTEXT.md › Design contract`: path to `.koi/run/DESIGN.md` plus one line
      that human-facing surfaces in this run must obey that file. Read `.koi/run/CONTEXT.md` first and
-     replace a span copied from that read. On a fresh skeleton the binding line is still:
+     replace a span copied from that read. On a fresh skeleton the binding lines are still the block
+     below. A fence inside this list is indented with the list; that indent is not in the file.
 
      ```context-file
      - **Binding file:** `<.koi/run/DESIGN.md | none>`

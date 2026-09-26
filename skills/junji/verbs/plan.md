@@ -40,8 +40,9 @@ Chat like `references/chat.md`. Write `PLAN.md` as **explanation** and `CONTEXT.
    deliverable spec model, standing overrides, code style. **Keep `CONTEXT.md › Skills`** from Skill
    scout unless grilling settled a different Must / role assignment (then edit Skills to match the
    lock). CONTEXT must be self-sufficient for execution.
-   These spans are in a fresh skeleton until an earlier edit replaced them. Use one only when the
-   read still shows it:
+   These spans are in a fresh skeleton until an earlier edit replaced them. A fence inside this list
+   is indented with the list; that indent is not in the file. Use one only when the read still shows
+   the span:
 
    ```context-file
    - **<Area, e.g. Architecture>:** <the decision, stated as a fact>.
@@ -59,6 +60,30 @@ Chat like `references/chat.md`. Write `PLAN.md` as **explanation** and `CONTEXT.
    ```context-file
    - **Branch:** `<the single branch all phases commit to>`.
    - **Push policy:** <e.g. "commit locally, never push" | "push after each phase">.
+   ```
+
+   ```context-file
+   - **Port / change from:** `<exact source files and dirs the work reads and mirrors>`.
+   - **Mirror (shape only):** `<schemas/types to reproduce without changing>`.
+   - **Leave untouched:** `<what stays as-is — the boundary the project must not cross>`.
+   - **Corpus / fixtures:** `<the example inputs the verification bar runs over>`.
+   ```
+
+   ```context-file
+   - **Format:** <model name + source, e.g. "SDD — the repo's `specification` skill" | "ADR" | "RFC" |
+     "matches exemplar `<path>`" | "narrative default (no house style found)">.
+   - **Section outline (authoritative: `consolidate` follows THIS verbatim, even if the referenced
+     skill/exemplar isn't loaded):**
+     1. `<Section>` — <what belongs here>.
+     2. `<Section>` — <what belongs here>.
+     3. `<…>`
+   - **Location:** `<the repo's native spec home if it has one, e.g. docs/adr/ or rfcs/; else specs/>`.
+   - **Filename:** `<naming convention resolved to the deliverable, e.g. NNNN-<slug>.md | <slug>.md>` —
+     represents what was delivered; **never `SPECIFICATION.md`**.
+   ```
+
+   ```context-file
+   <Point to the repo's style guide and commit convention; the few rules that matter most for generated code.>
    ```
    If the bar changes, record the actual required commands. Yokai must reconcile its executable gate
    through human review before unattended execution; Junji does not edit its configuration or receipt.
