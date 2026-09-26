@@ -35,6 +35,16 @@ pub struct TextQuote {
     pub suffix: String,
 }
 
+/// How the reviewer pointed at the target.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentOrigin {
+    /// A text range inside a component.
+    Selection,
+    /// The component or rendered block itself.
+    Element,
+}
+
 /// Historical source identity for a comment.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Target {
@@ -43,9 +53,12 @@ pub struct Target {
     /// Original source location hint.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_span: Option<SourceSpan>,
-    /// Quote evidence for text selections.
+    /// Quote evidence for text selections, or a display excerpt for element comments.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_quote: Option<TextQuote>,
+    /// Whether the reviewer selected text or marked a block. Missing means selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<CommentOrigin>,
     /// Source revision when the comment was authored.
     pub revision: SourceRevision,
 }

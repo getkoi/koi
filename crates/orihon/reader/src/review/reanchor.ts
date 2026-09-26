@@ -25,7 +25,7 @@ export const reanchor = (
 ): PresentationAnchor => {
   const components = collectComponentText(document);
   const original = components.find(({ id }) => id === target.component_id);
-  if (original && !target.text_quote) {
+  if (original && (target.origin === "element" || !target.text_quote)) {
     return resolved(original, "component_id");
   }
   const quote = target.text_quote;

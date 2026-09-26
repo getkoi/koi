@@ -52,6 +52,22 @@ export const quoteRects = (
     }));
 };
 
+export const elementRect = (root: HTMLElement, componentId: string): HighlightRect | undefined => {
+  const component =
+    root.querySelector<HTMLElement>(`[data-component-id="${cssEscape(componentId)}"]`) ??
+    (root.dataset.componentId === componentId ? root : null);
+  if (!component) return;
+  const rect = component.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const rootRect = root.getBoundingClientRect();
+  return {
+    top: rect.top - rootRect.top + root.scrollTop,
+    left: rect.left - rootRect.left + root.scrollLeft,
+    width: rect.width,
+    height: rect.height,
+  };
+};
+
 const nodeAt = (
   nodes: Array<{ node: Text; start: number }>,
   length: number,

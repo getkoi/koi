@@ -7,7 +7,7 @@ use orihon::artifact::{
 use orihon::catalog::CatalogManifest;
 use orihon::diagnostic::Diagnostic;
 use orihon::feedback::{
-    BatchSubmitted, FeedbackEvent, FeedbackItem, SourceSpan, Target, TextQuote,
+    BatchSubmitted, CommentOrigin, FeedbackEvent, FeedbackItem, SourceSpan, Target, TextQuote,
 };
 use orihon::fixtures::load_fixture_index;
 use uuid::Uuid;
@@ -147,6 +147,7 @@ fn submitted_batch_serializes_as_one_jsonl_object() {
                     prefix: "The recommendation is simple. ".into(),
                     suffix: " It also supports incremental reads.".into(),
                 }),
+                origin: None,
                 revision: SourceRevision::from_bytes(b"source"),
             },
         }],
@@ -160,6 +161,33 @@ fn submitted_batch_serializes_as_one_jsonl_object() {
         serde_json::from_str::<serde_json::Value>(line.trim()).expect("valid JSON")["type"],
         "batch_submitted"
     );
+}
+
+#[test]
+fn element_origin_round_trips_on_a_historical_target() {
+    let target = Target {
+        component_id: "storage".into(),
+        source_span: None,
+        text_quote: Some(TextQuote {
+            exact: "Where should state live?".into(),
+            prefix: String::new(),
+            suffix: String::new(),
+        }),
+        origin: Some(CommentOrigin::Element),
+        revision: SourceRevision::from_bytes(b"source"),
+    };
+
+    let json = serde_json::to_value(&target).expect("serializable target");
+    assert_eq!(json["origin"], "element");
+
+    let restored: Target = serde_json::from_value(json).expect("deserializable target");
+    assert_eq!(restored.origin, Some(CommentOrigin::Element));
+
+    let missing: Target = serde_json::from_str(
+        r#"{"component_id":"storage","revision":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+    )
+    .expect("origin is optional");
+    assert_eq!(missing.origin, None);
 }
 
 #[test]

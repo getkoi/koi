@@ -1,14 +1,19 @@
-import { Popover } from "@base-ui/react/popover";
 import {
   useEffect,
   useLayoutEffect,
-  useMemo,
+  useRef,
   useState,
-  type MouseEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 
-import { quoteRects, type HighlightRect } from "../review/highlights";
+import { elementRect, quoteRects, type HighlightRect } from "../review/highlights";
 import type { PresentationAnchor } from "../review/reanchor";
+import {
+  captureCommentTarget,
+  captureElementTarget,
+  inspectHit,
+  selectedQuoteIn,
+} from "../review/selection";
 import type { CommentTarget, SubmittedComment } from "../review/types";
 import { Button } from "../ui";
 
@@ -23,122 +28,129 @@ export type PresentedComment = {
   anchor: PresentationAnchor;
 };
 
-type PendingComposer = {
+export type PendingComposer = {
   target: CommentTarget;
-  range: Range;
-  rect: DOMRect;
-  stage: "chip" | "compose";
+  quote: string;
+};
+
+const formatTime = (iso?: string): string => {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 16).replace("T", " ");
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 };
 
 export function SelectionComposer({
   pending,
   value,
   onChange,
-  onOpen,
   onCancel,
   onAdd,
 }: {
   pending: PendingComposer | undefined;
   value: string;
   onChange: (value: string) => void;
-  onOpen: () => void;
   onCancel: () => void;
   onAdd: () => void;
 }) {
-  const [anchorVersion, setAnchorVersion] = useState(0);
-  useEffect(() => {
-    if (!pending) return;
-    const refresh = () => setAnchorVersion((version) => version + 1);
-    window.addEventListener("scroll", refresh, true);
-    window.addEventListener("resize", refresh);
-    return () => {
-      window.removeEventListener("scroll", refresh, true);
-      window.removeEventListener("resize", refresh);
-    };
-  }, [pending]);
-  const anchor = useMemo(() => {
-    if (!pending) return null;
-    return {
-      getBoundingClientRect: () => {
-        if (pending.stage === "compose") return pending.rect;
-        if (typeof pending.range.getClientRects === "function") {
-          const rects = pending.range.getClientRects();
-          const last = rects.item(rects.length - 1);
-          if (last && last.width > 1 && last.height > 0) return last;
-        }
-        return pending.rect;
-      },
-      contextElement:
-        pending.range.commonAncestorContainer instanceof Element
-          ? pending.range.commonAncestorContainer
-          : pending.range.commonAncestorContainer.parentElement ?? undefined,
-    };
-  }, [pending, anchorVersion]);
-  const quote = pending?.target.text_quote?.exact.trim() ?? "";
-
+  const quote = pending?.quote || pending?.target.text_quote?.exact.trim() || "";
+  if (!pending) return null;
   return (
-    <Popover.Root
-      open={Boolean(pending)}
-      onOpenChange={(open) => {
-        if (!open) onCancel();
+    <div
+      className="composer"
+      role="dialog"
+      aria-labelledby="composer-title"
+      data-comment-ui=""
+    >
+      <label className="composer-title" id="composer-title" htmlFor="composer-body">
+        New comment
+      </label>
+      {quote ? <blockquote className="quote">{quote}</blockquote> : null}
+      <textarea
+        id="composer-body"
+        aria-label="Comment"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="Name the required change"
+        autoFocus
+      />
+      <div className="row">
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button variant="primary" disabled={!value.trim()} onClick={onAdd}>
+          Add draft
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function CommentInspect({
+  root,
+  enabled,
+  revision,
+  onElement,
+}: {
+  root: HTMLElement | null;
+  enabled: boolean;
+  revision: string;
+  onElement: (target: CommentTarget, quote: string) => void;
+}) {
+  const [hover, setHover] = useState<HTMLElement | null>(null);
+  const hoverRef = useRef<HTMLElement | null>(null);
+  hoverRef.current = hover;
+
+  useEffect(() => {
+    if (!enabled || !root) {
+      hoverRef.current?.classList.remove("is-inspect");
+      setHover(null);
+      return;
+    }
+    const setInspect = (el: HTMLElement | null) => {
+      if (hoverRef.current === el) return;
+      hoverRef.current?.classList.remove("is-inspect");
+      hoverRef.current = el;
+      setHover(el);
+      if (el) el.classList.add("is-inspect");
+    };
+    const onMove = (event: PointerEvent) => {
+      setInspect(inspectHit(root, event.target));
+    };
+    const onLeave = () => setInspect(null);
+    const onClick = (event: MouseEvent) => {
+      if (selectedQuoteIn(root).length >= 2) return;
+      const hit = inspectHit(root, event.target);
+      if (!hit) return;
+      const captured = captureElementTarget(root, hit, revision);
+      if (!captured) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onElement(captured.target, captured.target.text_quote?.exact ?? "");
+    };
+    root.addEventListener("pointermove", onMove);
+    root.addEventListener("pointerleave", onLeave);
+    root.addEventListener("click", onClick, true);
+    return () => {
+      root.removeEventListener("pointermove", onMove);
+      root.removeEventListener("pointerleave", onLeave);
+      root.removeEventListener("click", onClick, true);
+      hoverRef.current?.classList.remove("is-inspect");
+    };
+  }, [enabled, root, revision, onElement]);
+
+  if (!enabled || !hover) return null;
+  const box = hover.getBoundingClientRect();
+  return (
+    <div
+      className="inspect-tag"
+      style={{
+        left: `${Math.max(8, box.left)}px`,
+        top: `${Math.max(8, box.top - 24)}px`,
       }}
     >
-      <Popover.Portal>
-        <Popover.Positioner
-          anchor={anchor}
-          side={pending?.stage === "compose" ? "right" : "bottom"}
-          align="start"
-          sideOffset={8}
-          positionMethod="fixed"
-        >
-          <Popover.Popup
-            className="comment-composer"
-            data-comment-ui=""
-            data-stage={pending?.stage}
-          >
-            {pending?.stage === "chip" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="accent"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={onOpen}
-              >
-                Comment
-              </Button>
-            ) : (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  onAdd();
-                }}
-              >
-                <Popover.Title className="chrome-label">New comment</Popover.Title>
-                {quote ? <blockquote className="selection-quote">“{quote}”</blockquote> : null}
-                <label data-slot="field">
-                  <span data-slot="field-label">Comment</span>
-                  <textarea
-                    data-slot="input"
-                    value={value}
-                    onChange={(event) => onChange(event.target.value)}
-                    placeholder="Name the required change"
-                    autoFocus
-                  />
-                </label>
-                <div className="comment-composer-actions">
-                  <Button type="submit" size="sm" variant="accent" disabled={!value.trim()}>
-                    Add
-                  </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            )}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+      Comment
+    </div>
   );
 }
 
@@ -154,13 +166,14 @@ export function CommentHighlights({
     componentId: string;
     exact?: string;
     draft?: boolean;
+    origin?: "selection" | "element";
   }>;
   activeId?: string;
   onSelect: (id: string) => void;
 }) {
-  const [rects, setRects] = useState<Array<HighlightRect & { id: string; draft?: boolean }>>(
-    [],
-  );
+  const [rects, setRects] = useState<
+    Array<HighlightRect & { id: string; draft?: boolean; origin?: string }>
+  >([]);
   useLayoutEffect(() => {
     if (!root) {
       setRects([]);
@@ -169,11 +182,15 @@ export function CommentHighlights({
     const measure = () => {
       setRects(
         marks.flatMap((mark) => {
-          if (!mark.exact) return [];
+          if (mark.origin === "element" || !mark.exact) {
+            const rect = elementRect(root, mark.componentId);
+            return rect ? [{ ...rect, id: mark.id, draft: mark.draft, origin: "element" }] : [];
+          }
           return quoteRects(root, mark.componentId, mark.exact).map((rect) => ({
             ...rect,
             id: mark.id,
             draft: mark.draft,
+            origin: "selection",
           }));
         }),
       );
@@ -191,7 +208,7 @@ export function CommentHighlights({
     };
   }, [root, marks]);
 
-  const select = (event: MouseEvent<HTMLButtonElement>, id: string) => {
+  const select = (event: ReactMouseEvent<HTMLButtonElement>, id: string) => {
     event.preventDefault();
     event.stopPropagation();
     onSelect(id);
@@ -206,6 +223,7 @@ export function CommentHighlights({
           className="comment-highlight"
           data-active={activeId === rect.id ? "" : undefined}
           data-draft={rect.draft ? "" : undefined}
+          data-origin={rect.origin}
           style={{
             top: rect.top,
             left: rect.left,
@@ -227,176 +245,190 @@ export function CommentRail({
   replies,
   activeId,
   sendState,
+  draftCount,
   onSelect,
   onDiscard,
   onResolve,
-  onSend,
+  onReply,
 }: {
   drafts: DraftComment[];
   threads: PresentedComment[];
   replies: Map<string, PresentedComment[]>;
   activeId?: string;
   sendState: "idle" | "sending" | "sent" | "error";
+  draftCount: number;
   onSelect: (id: string) => void;
   onDiscard: (localId: string) => void;
   onResolve?: (feedbackId: string) => void;
-  onSend: () => void;
+  onReply: (target: CommentTarget, quote: string) => void;
 }) {
   return (
-    <aside className="reader-action" aria-label="Review comments">
-      <p className="chrome-label">Comments</p>
-      <p className="comment-hint">Select text in the artifact to comment.</p>
-      <Button type="button" variant="accent" surface="notch" onClick={onSend}>
-        {sendState === "sending" ? "Sending…" : "Send batch"}
-      </Button>
-      <p aria-live="polite">
-        {sendState === "sent"
-          ? "Batch submitted."
-          : sendState === "error"
-            ? "Batch could not be submitted."
-            : drafts.length > 0
-              ? `${drafts.length} draft${drafts.length === 1 ? "" : "s"} stay in this browser until Send batch.`
-              : "Drafts stay in this browser until Send batch."}
-      </p>
-      {drafts.length > 0 ? (
-        <ul className="comment-list">
-          {drafts.map((draft) => (
-            <li
-              key={draft.localId}
-              className="comment-card"
-              data-slot="panel"
-              data-active={activeId === draft.localId ? "" : undefined}
+    <aside className="rail" aria-label="Review comments">
+      <div className="rail-sticky">
+        <h2>Review</h2>
+        <p className="hint">
+          {sendState === "sent"
+            ? "On disk. No drafts."
+            : sendState === "error"
+              ? "Batch could not be submitted."
+              : draftCount > 0
+                ? `${draftCount} draft${draftCount === 1 ? " stays" : "s stay"} in this browser until Send batch.`
+                : "Drafts stay in this browser until Send batch. Submitted lines are already on disk."}
+        </p>
+      </div>
+      <div className="thread">
+        {drafts.map((draft) => (
+          <div
+            key={draft.localId}
+            className="comment"
+            data-active={activeId === draft.localId ? "" : undefined}
+          >
+            <div className="author">
+              <span className="who">You</span>
+              <span className="pill draft">draft</span>
+            </div>
+            {draft.target.text_quote ? (
+              <blockquote className="quote">{draft.target.text_quote.exact}</blockquote>
+            ) : null}
+            <button
+              type="button"
+              className="comment-focus"
+              aria-label="Focus this draft"
+              onClick={() => onSelect(draft.localId)}
             >
-              <div className="comment-meta">
-                <span data-slot="badge" data-status="amber">
-                  Draft
-                </span>
-              </div>
-              <button
-                type="button"
-                className="comment-focus"
-                aria-label="Focus this draft"
-                onClick={() => onSelect(draft.localId)}
-              >
-                <p>{draft.body}</p>
-                {draft.target.text_quote ? (
-                  <blockquote>{draft.target.text_quote.exact}</blockquote>
-                ) : null}
-              </button>
-              <div className="comment-actions">
-                <Button type="button" size="sm" variant="ghost" onClick={() => onDiscard(draft.localId)}>
-                  Discard
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {threads.length > 0 ? (
-        <section className="submitted-comments" aria-labelledby="submitted-comments-title">
-          <h2 id="submitted-comments-title">Submitted</h2>
-          <ul className="comment-list">
-            {threads.map(({ comment, anchor }) => (
-              <CommentCard
-                key={comment.feedback_id}
-                comment={comment}
-                status={
-                  anchor.status === "stale"
-                    ? "Stale anchor"
-                    : `Anchored · ${anchor.component_id}`
-                }
-                stale={anchor.status === "stale"}
-                active={activeId === comment.feedback_id}
-                replies={replies.get(comment.feedback_id) ?? []}
-                onSelect={() => onSelect(comment.feedback_id)}
-                onResolve={onResolve}
-              />
-            ))}
-          </ul>
-        </section>
-      ) : null}
+              <p className="text">{draft.body}</p>
+            </button>
+            <button type="button" className="discard" onClick={() => onDiscard(draft.localId)}>
+              Discard
+            </button>
+          </div>
+        ))}
+        {threads.map(({ comment, anchor }) => (
+          <CommentCard
+            key={comment.feedback_id}
+            comment={comment}
+            stale={anchor.status === "stale"}
+            active={activeId === comment.feedback_id}
+            replies={replies.get(comment.feedback_id) ?? []}
+            onSelect={() => onSelect(comment.feedback_id)}
+            onResolve={onResolve}
+            onReply={onReply}
+          />
+        ))}
+      </div>
     </aside>
   );
 }
 
 function CommentCard({
   comment,
-  status,
   stale,
   active,
   replies,
+  nested = false,
   onSelect,
   onResolve,
+  onReply,
 }: {
   comment: SubmittedComment;
-  status: string;
   stale: boolean;
   active: boolean;
   replies: PresentedComment[];
+  nested?: boolean;
   onSelect: () => void;
   onResolve?: (feedbackId: string) => void;
+  onReply: (target: CommentTarget, quote: string) => void;
 }) {
   const author = comment.author === "agent" ? "Agent" : "You";
+  const pill =
+    comment.author === "agent" ? "on disk" : stale ? "stale target" : "submitted";
   return (
-    <li className="comment-card" data-slot="panel" data-active={active ? "" : undefined}>
-      <div className="comment-meta">
-        <span
-          data-slot="badge"
-          data-status={comment.author === "agent" ? "jade" : "accent"}
-        >
-          {author}
-        </span>
-        {comment.at ? (
-          <time className="comment-time" dateTime={comment.at}>
-            {comment.at.slice(0, 16).replace("T", " ")}
-          </time>
-        ) : null}
-        <span className="anchor-status" data-stale={stale ? "" : undefined}>
-          {status}
-        </span>
-      </div>
-      <button
-        type="button"
-        className="comment-focus"
-        aria-label={comment.author === "agent" ? "Focus this agent reply" : "Focus this comment"}
-        onClick={onSelect}
-      >
-        <p>{comment.body}</p>
-        {comment.target.text_quote ? (
-          <blockquote>{comment.target.text_quote.exact}</blockquote>
-        ) : null}
-      </button>
-      {onResolve && !comment.in_reply_to ? (
-        <div className="comment-actions">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => onResolve(comment.feedback_id)}
-          >
-            Resolve
-          </Button>
+    <>
+      <div className={nested ? "comment nested" : "comment"} data-active={active ? "" : undefined}>
+        <div className="author">
+          <span className="who">{author}</span>
+          {comment.at ? <time dateTime={comment.at}>{formatTime(comment.at)}</time> : null}
+          <span className={stale ? "pill stale" : "pill"}>{pill}</span>
         </div>
-      ) : null}
-      {replies.length > 0 ? (
-        <ul className="thread-replies">
-          {replies.map((reply) => (
-            <CommentCard
-              key={reply.comment.feedback_id}
-              comment={reply.comment}
-              status={
-                reply.anchor.status === "stale"
-                  ? "Stale anchor"
-                  : `Anchored · ${reply.anchor.component_id}`
-              }
-              stale={reply.anchor.status === "stale"}
-              active={false}
-              replies={[]}
-              onSelect={onSelect}
-            />
-          ))}
-        </ul>
-      ) : null}
-    </li>
+        {comment.author !== "agent" && comment.target.text_quote ? (
+          <blockquote className="quote">{comment.target.text_quote.exact}</blockquote>
+        ) : null}
+        <button
+          type="button"
+          className="comment-focus"
+          aria-label={comment.author === "agent" ? "Focus this agent reply" : "Focus this comment"}
+          onClick={onSelect}
+        >
+          <p className="text">{comment.body}</p>
+        </button>
+        {comment.author !== "agent" && !comment.in_reply_to ? (
+          <button
+            type="button"
+            className="reply"
+            onClick={() =>
+              onReply(comment.target, comment.target.text_quote?.exact ?? "")
+            }
+          >
+            Reply
+          </button>
+        ) : null}
+        {onResolve && !comment.in_reply_to ? (
+          <button type="button" className="discard" onClick={() => onResolve(comment.feedback_id)}>
+            Resolve
+          </button>
+        ) : null}
+      </div>
+      {replies.map((reply) => (
+        <CommentCard
+          key={reply.comment.feedback_id}
+          comment={reply.comment}
+          stale={reply.anchor.status === "stale"}
+          active={false}
+          replies={[]}
+          nested
+          onSelect={onSelect}
+          onReply={onReply}
+        />
+      ))}
+    </>
   );
+}
+
+export function useCommentCapture(
+  root: HTMLElement | null,
+  revision: string,
+  enabled: boolean,
+  composing: boolean,
+  onCapture: (target: CommentTarget, quote: string) => void,
+) {
+  useEffect(() => {
+    if (!enabled || composing) return;
+    const apply = () => {
+      if (!root) return;
+      const captured = captureCommentTarget(root, revision);
+      if (!captured) return;
+      onCapture(captured.target, captured.target.text_quote?.exact.trim() ?? "");
+    };
+    let timer = 0;
+    const schedule = (delay: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(apply, delay);
+    };
+    const onMouseUp = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest("[data-comment-ui]")) return;
+      if (selectedQuoteIn(root ?? document.body).length < 2) return;
+      apply();
+    };
+    const onSelectionChange = () => {
+      if (selectedQuoteIn(root ?? document.body).length < 2) return;
+      schedule(120);
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    root?.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      root?.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [enabled, composing, root, revision, onCapture]);
 }

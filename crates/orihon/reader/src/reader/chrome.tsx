@@ -1,28 +1,9 @@
-import { Menu } from "@base-ui/react/menu";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { isEditableTarget } from "../review/selection";
 
-export type Hour = "yoru" | "yoi" | "asa" | "hiru";
-
-const HOURS: Array<{ id: Hour; label: string }> = [
-  { id: "yoru", label: "yoru · night" },
-  { id: "yoi", label: "yoi · evening" },
-  { id: "asa", label: "asa · morning" },
-  { id: "hiru", label: "hiru · day" },
-];
-
-export const readStoredHour = (): Hour => {
-  const stored = localStorage.getItem("orihon-hour");
-  if (stored === "yoru" || stored === "yoi" || stored === "asa" || stored === "hiru") {
-    return stored;
-  }
-  return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "hiru" : "yoru";
-};
-
-export function applyHour(hour: Hour) {
-  window.document.documentElement.dataset.theme = hour;
-  localStorage.setItem("orihon-hour", hour);
+export function applyLightTheme() {
+  window.document.documentElement.dataset.theme = "light";
 }
 
 export function applyZen(zen: boolean) {
@@ -30,121 +11,95 @@ export function applyZen(zen: boolean) {
   sessionStorage.setItem("orihon-zen", zen ? "1" : "0");
 }
 
-export const readStoredZen = (): boolean => sessionStorage.getItem("orihon-zen") === "1";
-
-const zenShortcut = (): string =>
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/u.test(navigator.platform)
-    ? "⌘Z"
-    : "Ctrl+Z";
-
-export function ViewMenu({
-  zen,
-  onChange,
-}: {
-  zen: boolean;
-  onChange: (zen: boolean) => void;
-}) {
-  return (
-    <div className="hour-picker">
-      <Menu.Root>
-        <Menu.Trigger
-          data-slot="icon-button"
-          data-variant="ghost"
-          data-size="sm"
-          aria-label="View"
-        >
-          見
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Positioner sideOffset={6} align="end">
-            <Menu.Popup className="hour-menu">
-              <Menu.CheckboxItem
-                className="hour-item view-item"
-                checked={zen}
-                closeOnClick
-                onCheckedChange={onChange}
-              >
-                Zen mode
-                <kbd data-slot="kbd">{zenShortcut()}</kbd>
-              </Menu.CheckboxItem>
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-    </div>
-  );
+export function applyCommentMode(on: boolean) {
+  window.document.documentElement.toggleAttribute("data-comment", on);
+  sessionStorage.setItem("orihon-comment", on ? "1" : "0");
 }
 
-export function HourMenu({ hour, onChange }: { hour: Hour; onChange: (hour: Hour) => void }) {
+export const readStoredZen = (): boolean => sessionStorage.getItem("orihon-zen") === "1";
+
+export const readStoredCommentMode = (): boolean =>
+  sessionStorage.getItem("orihon-comment") === "1";
+
+export const isMacPlatform = (): boolean =>
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/u.test(navigator.platform);
+
+const ShortcutKeys = ({ keycap }: { keycap: string }) => (
+  <span className="keys" aria-hidden="true">
+    <kbd>{isMacPlatform() ? "⌘" : "Ctrl"}</kbd>
+    <kbd>{keycap}</kbd>
+  </span>
+);
+
+export function Statusline({
+  copy,
+  commentMode,
+  onCommentMode,
+  zen,
+  onZen,
+}: {
+  copy: string;
+  commentMode: boolean;
+  onCommentMode: (on: boolean) => void;
+  zen: boolean;
+  onZen: (on: boolean) => void;
+}) {
+  const commentShortcut = isMacPlatform() ? "Meta+I" : "Control+I";
+  const zenShortcut = isMacPlatform() ? "Meta+Z" : "Control+Z";
   return (
-    <div className="hour-picker">
-      <Menu.Root>
-        <Menu.Trigger
-          data-slot="icon-button"
-          data-variant="ghost"
-          data-size="sm"
-          aria-label="Hour"
+    <footer className="statusline" aria-label="Reader status">
+      <p className="status-copy">{copy}</p>
+      <div className="status-tools">
+        <button
+          className="zen-toggle"
+          type="button"
+          aria-pressed={commentMode}
+          aria-keyshortcuts={commentShortcut}
+          onClick={() => onCommentMode(!commentMode)}
         >
-          時
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Positioner sideOffset={6} align="end">
-            <Menu.Popup className="hour-menu">
-              {HOURS.map((entry) => (
-                <Menu.Item
-                  key={entry.id}
-                  className="hour-item"
-                  onClick={() => onChange(entry.id)}
-                  data-selected={hour === entry.id ? "" : undefined}
-                >
-                  {entry.label}
-                </Menu.Item>
-              ))}
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-    </div>
+          Comment
+          <ShortcutKeys keycap="I" />
+        </button>
+        <button
+          className="zen-toggle"
+          type="button"
+          aria-pressed={zen}
+          aria-keyshortcuts={zenShortcut}
+          onClick={() => onZen(!zen)}
+        >
+          Zen
+          <ShortcutKeys keycap="Z" />
+        </button>
+      </div>
+    </footer>
   );
 }
 
 export function ReaderChrome({
   identity,
-  hour,
-  onHour,
-  zen,
-  onZen,
   extra,
 }: {
   identity?: ReactNode;
-  hour: Hour;
-  onHour: (hour: Hour) => void;
-  zen?: boolean;
-  onZen?: (zen: boolean) => void;
   extra?: ReactNode;
 }) {
   return (
-    <header className="reader-chrome">
-      <a className="orihon-mark" href="#artifact-content" aria-label="Orihon artifact reader">
-        <span aria-hidden="true">折</span>
-        <span>orihon</span>
+    <header className="chrome">
+      <a className="mark" href="#artifact-content" aria-label="Orihon artifact reader">
+        <svg viewBox="0 0 18 18" aria-hidden="true">
+          <path fill="currentColor" d="M2 3h14v2H2V3zm0 5h14v2H2V8zm0 5h9v2H2v-2z" />
+        </svg>
+        orihon
       </a>
-      <div className="reader-identity">{identity}</div>
-      <div className="chrome-tools">
-        {extra}
-        {onZen ? <ViewMenu zen={Boolean(zen)} onChange={onZen} /> : null}
-        <HourMenu hour={hour} onChange={onHour} />
-      </div>
+      <div className="identity">{identity}</div>
+      <div className="chrome-tools">{extra}</div>
     </header>
   );
 }
 
-export function useHour() {
-  const [hour, setHour] = useState<Hour>(readStoredHour);
+export function useLightTheme() {
   useEffect(() => {
-    applyHour(hour);
-  }, [hour]);
-  return [hour, setHour] as const;
+    applyLightTheme();
+  }, []);
 }
 
 export function useZen() {
@@ -164,4 +119,23 @@ export function useZen() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return [zen, setZen] as const;
+}
+
+export function useCommentMode() {
+  const [commentMode, setCommentMode] = useState<boolean>(readStoredCommentMode);
+  useEffect(() => {
+    applyCommentMode(commentMode);
+  }, [commentMode]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      if (event.key !== "i" && event.key !== "I") return;
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      setCommentMode((current) => !current);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return [commentMode, setCommentMode] as const;
 }

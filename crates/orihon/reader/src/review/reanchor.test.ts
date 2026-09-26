@@ -78,6 +78,22 @@ Use the loopback server for local review.
     expect(anchor.via).toBe("component_quote");
     expect(anchor.component_id).toBe("server");
   });
+
+  it("resolves an element comment by component id even when a display quote moved", () => {
+    const anchor = reanchor(
+      {
+        component_id: "current",
+        revision: "sha256:original",
+        origin: "element",
+        text_quote: { exact: "text that no longer exists", prefix: "", suffix: "" },
+      },
+      document,
+    );
+
+    expect(anchor.status).toBe("resolved");
+    if (anchor.status !== "resolved") throw new Error("anchor must resolve");
+    expect(anchor.via).toBe("component_id");
+  });
 });
 
 const commentTarget = (component_id: string, exact: string): CommentTarget => ({

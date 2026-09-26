@@ -1,7 +1,7 @@
 import { catalog } from "../catalog/catalog";
 import { parseArtifact } from "../mdx/parse";
 import type { RenderNode } from "../mdx/types";
-import { HourMenu, useHour } from "../reader/chrome";
+import { ReaderChrome, useLightTheme } from "../reader/chrome";
 import { renderNodes } from "../reader/render";
 
 type Story = { id: string; title: string; note: string; source: string };
@@ -20,7 +20,7 @@ const stories: Story[] = [
     source: `<Summary>
 Keep the closed catalog. Enrich the blocks, not the authoring language.
 <Stat label="Catalog" value="30" hint="semantic blocks" />
-<Stat label="Hours" value="4" hint="yoru to hiru" />
+<Stat label="Theme" value="1" hint="light paper" />
 <Chip label="Recommended" tone="decision" />
 </Summary>`,
   },
@@ -64,7 +64,7 @@ Keep the closed catalog. Enrich the blocks, not the authoring language.
   {
     id: "tree-diagram",
     title: "File tree and diagram",
-    note: "Structure as a tree; relations as labelled arrows.",
+    note: "Structure as a labelled list; relations as nodes on a course.",
     source: `<FileTree root="artifact/">artifact.json
 artifact.mdx
 feedback.jsonl
@@ -137,33 +137,30 @@ export const storyChildren = (source: string): RenderNode[] => {
 };
 
 export function Gallery({ artifactId }: { artifactId?: string | null }) {
-  const [hour, setHour] = useHour();
+  useLightTheme();
   const artifactHref =
     artifactId && artifactId !== "unknown"
       ? `/?artifact=${encodeURIComponent(artifactId)}`
       : undefined;
   return (
     <div className="reader-shell">
-      <header className="reader-chrome">
-        <a className="orihon-mark" href="/gallery" aria-label="Orihon catalog gallery">
-          <span aria-hidden="true">折</span>
-          <span>orihon</span>
-        </a>
-        <div className="reader-identity">
-          <span>catalog gallery</span>
-        </div>
-        <div className="chrome-tools">
-          {artifactHref ? <a href={artifactHref}>Back to artifact</a> : null}
-          <HourMenu hour={hour} onChange={setHour} />
-        </div>
-      </header>
+      <ReaderChrome
+        identity={<span>catalog gallery</span>}
+        extra={
+          artifactHref ? (
+            <a className="btn ghost" href={artifactHref}>
+              Back to artifact
+            </a>
+          ) : null
+        }
+      />
       <main id="artifact-content" className="gallery-shell">
         <header className="gallery-intro">
-          <p className="artifact-kind">catalog</p>
+          <p className="kind">catalog</p>
           <h1>Building blocks</h1>
           <p className="reader-goal">
-            Every semantic block the closed catalog can paint, in the current Dotto hour.
-            This is the fine-tune surface — not a second design system.
+            Every semantic block the closed catalog can paint, on light paper. This is the
+            fine-tune surface — not a second design system.
           </p>
         </header>
         <div className="gallery-grid">
@@ -171,7 +168,7 @@ export function Gallery({ artifactId }: { artifactId?: string | null }) {
             <section key={story.id} className="gallery-story" aria-labelledby={story.id}>
               <h2 id={story.id}>{story.title}</h2>
               <p>{story.note}</p>
-              <div className="reading-column">{renderNodes(storyChildren(story.source))}</div>
+              <div className="column">{renderNodes(storyChildren(story.source))}</div>
             </section>
           ))}
         </div>

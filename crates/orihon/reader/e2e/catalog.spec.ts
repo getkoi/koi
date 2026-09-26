@@ -53,23 +53,18 @@ assets/</FileTree>
   </Question>
 </Section>`;
 
-for (const hour of ["yoru", "yoi", "asa", "hiru"] as const) {
-  test(`${hour} renders the complete catalog accessibly`, async ({ page }) => {
-    await mockArtifact(page);
-    await page.goto("/?artifact=showcase");
-    await expect(page.getByRole("heading", { name: "Orihon catalog", level: 1 })).toBeVisible();
-    await page.getByLabel("Hour").click();
-    await page.getByRole("menuitem", { name: new RegExp(`^${hour}`) }).click();
-    await page.waitForTimeout(220);
+test("light paper renders the complete catalog accessibly", async ({ page }) => {
+  await mockArtifact(page);
+  await page.goto("/?artifact=showcase");
+  await expect(page.getByRole("heading", { name: "Orihon catalog", level: 1 })).toBeVisible();
 
-    const accessibility = await new AxeBuilder({ page }).analyze();
-    expect(accessibility.violations).toEqual([]);
-    await expect(page).toHaveScreenshot(`catalog-${hour}.png`, {
-      fullPage: true,
-      animations: "disabled",
-    });
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations).toEqual([]);
+  await expect(page).toHaveScreenshot("catalog-light.png", {
+    fullPage: true,
+    animations: "disabled",
   });
-}
+});
 
 test("narrow and increased-spacing reading keeps controls available", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -106,6 +101,46 @@ test("reduced motion makes interaction feedback immediate", async ({ page }) => 
     .evaluate((element) => getComputedStyle(element).transitionDuration);
 
   expect(Number.parseFloat(duration)).toBeLessThanOrEqual(0.00001);
+});
+
+test("comment mode is off until toggled, then marks a block and a quote", async ({ page }) => {
+  await mockArtifact(page);
+  const posts: string[] = [];
+  await page.route("**/v1/artifacts/showcase/batches", async (route) => {
+    posts.push(route.request().postData() ?? "");
+    await route.fulfill({
+      status: 200,
+      json: { ok: true },
+    });
+  });
+  await page.goto("/?artifact=showcase");
+
+  await expect(page.getByRole("dialog", { name: "New comment" })).toHaveCount(0);
+  await page.getByRole("heading", { name: "Does the catalog support deliberate review?" }).click();
+  await expect(page.getByRole("dialog", { name: "New comment" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^Comment/ }).click();
+  await expect(page.getByText("Comment · hover a block, or select text")).toBeVisible();
+  await page.getByRole("heading", { name: "Does the catalog support deliberate review?" }).click();
+  await expect(page.getByRole("dialog", { name: "New comment" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Comment" }).fill("Mark the decision.");
+  await page.getByRole("button", { name: "Add draft" }).click();
+
+  const quote = page.getByText("Authors trade arbitrary layout for a stable reader.");
+  await quote.selectText();
+  await page.locator("#artifact-content").dispatchEvent("mouseup");
+  await expect(page.getByRole("dialog", { name: "New comment" })).toContainText(
+    "Authors trade arbitrary layout for a stable reader.",
+  );
+  await page.getByRole("textbox", { name: "Comment" }).fill("Tighten this note.");
+  await page.getByRole("button", { name: "Add draft" }).click();
+  await page.getByRole("button", { name: "Send 2 drafts" }).click();
+
+  expect(posts).toHaveLength(1);
+  const body = JSON.parse(posts[0] ?? "{}") as {
+    items: Array<{ target?: { origin?: string } }>;
+  };
+  expect(body.items.map((item) => item.target?.origin)).toEqual(["element", "selection"]);
 });
 
 test("question radios become the selected choice", async ({ page }) => {
@@ -153,10 +188,9 @@ test("gallery shows every catalog story", async ({ page }) => {
   expect(accessibility.violations).toEqual([]);
 });
 
-test("blocks returns to the open artifact without reopening the reader", async ({ page }) => {
+test("gallery returns to the open artifact", async ({ page }) => {
   await mockArtifact(page);
-  await page.goto("/?artifact=showcase");
-  await page.getByRole("link", { name: "blocks" }).click();
+  await page.goto("/gallery?artifact=showcase");
   await expect(page.getByRole("heading", { name: "Building blocks", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Back to artifact" }).click();
   await expect(page.getByRole("heading", { name: "Orihon catalog", level: 1 })).toBeVisible();

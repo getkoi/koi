@@ -30,7 +30,8 @@ describe("Orihon reader", () => {
   beforeEach(() => {
     sessionStorage.clear();
     window.document.documentElement.removeAttribute("data-zen");
-    window.document.documentElement.removeAttribute("data-theme");
+    window.document.documentElement.removeAttribute("data-comment");
+    window.document.documentElement.dataset.theme = "light";
   });
 
   it("keeps the decision, short answer, and reader action visible", () => {
@@ -49,7 +50,7 @@ describe("Orihon reader", () => {
       }),
     ).toBeVisible();
     expect(
-      screen.getByText("A JSONL event log keeps review batches inspectable."),
+      screen.getAllByText("A JSONL event log keeps review batches inspectable.")[0],
     ).toBeVisible();
     expect(
       screen.getByRole("group", { name: "Choose the storage format" }),
@@ -66,20 +67,15 @@ describe("Orihon reader", () => {
       />,
     );
 
-    const disclosure = screen.getByRole("button", {
-      name: "Evidence behind this recommendation",
-    });
-    disclosure.focus();
-    await user.keyboard("{Enter}");
-
-    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    const disclosure = screen.getByText("Evidence behind this recommendation");
+    await user.click(disclosure);
+    expect(disclosure.closest("details")).toHaveAttribute("open");
     expect(
       screen.getByText("The filesystem survives browser and agent sessions."),
     ).toBeVisible();
   });
 
-  it("persists an explicit hour choice", async () => {
-    const user = userEvent.setup();
+  it("paints the locked light paper theme", () => {
     render(
       <Reader
         document={document}
@@ -88,11 +84,8 @@ describe("Orihon reader", () => {
       />,
     );
 
-    await user.click(screen.getByLabelText("Hour"));
-    await user.click(await screen.findByRole("menuitem", { name: "asa · morning" }));
-
-    expect(documentElementTheme()).toBe("asa");
-    expect(localStorage.getItem("orihon-hour")).toBe("asa");
+    expect(window.document.documentElement.dataset.theme).toBe("light");
+    expect(screen.queryByLabelText("Hour")).not.toBeInTheDocument();
   });
 
   it("has no detectable accessibility violations", async () => {
@@ -124,6 +117,7 @@ describe("Orihon reader", () => {
     );
 
     await addSelectionComment(user, "Use the artifact bundle.", "Show the crash-recovery case.");
+    await user.click(screen.getByRole("button", { name: /^Comment/ }));
     const jsonl = screen.getByRole("radio", { name: "JSONL" });
     const sqlite = screen.getByRole("radio", { name: "SQLite" });
     await user.click(jsonl);
@@ -134,7 +128,7 @@ describe("Orihon reader", () => {
     expect(sqlite).toHaveAttribute("aria-checked", "false");
     expect(onSubmit).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Send batch" }));
+    await user.click(screen.getByRole("button", { name: "Send 1 draft" }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toEqual(
@@ -165,7 +159,7 @@ describe("Orihon reader", () => {
     expect(onSubmit).not.toHaveBeenCalled();
 
     await addSelectionComment(user, "Use the artifact bundle.", "Comment only.");
-    await user.click(screen.getByRole("button", { name: "Send batch" }));
+    await user.click(screen.getByRole("button", { name: "Send 1 draft" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toEqual([
       expect.objectContaining({ kind: "comment" }),
@@ -185,13 +179,13 @@ describe("Orihon reader", () => {
     );
 
     await addSelectionComment(user, "Use the artifact bundle.", "First draft.");
-    await user.click(screen.getByRole("button", { name: "Send batch" }));
+    await user.click(screen.getByRole("button", { name: "Send 1 draft" }));
     expect(screen.getByText("Batch submitted.")).toBeVisible();
 
     await addSelectionComment(user, "Use the artifact bundle.", "Second draft.");
     expect(screen.queryByText("Batch submitted.")).not.toBeInTheDocument();
     expect(
-      screen.getByText("1 draft stay in this browser until Send batch."),
+      screen.getByText("1 draft stays in this browser until Send batch."),
     ).toBeVisible();
   });
 
@@ -208,13 +202,14 @@ describe("Orihon reader", () => {
     );
 
     await addSelectionComment(user, "Use the artifact bundle.", "Keep this claim.");
-    await user.click(screen.getByRole("button", { name: "Send batch" }));
+    await user.click(screen.getByRole("button", { name: "Send 1 draft" }));
     expect(onSubmit.mock.calls[0]?.[0]?.[0]).toEqual(
       expect.objectContaining({
         kind: "comment",
         target: expect.objectContaining({
           component_id: "storage",
           revision: "sha256:test",
+          origin: "selection",
           text_quote: expect.objectContaining({
             exact: "Use the artifact bundle.",
           }),
@@ -223,22 +218,7 @@ describe("Orihon reader", () => {
     );
   });
 
-  it("opens the comment chip from a selectionchange, as on a phone", async () => {
-    render(
-      <Reader
-        document={document}
-        artifactId="review-storage"
-        revision="sha256:test"
-      />,
-    );
-
-    selectQuote("Use the artifact bundle.");
-    fireEvent(window.document, new Event("selectionchange"));
-
-    expect(await screen.findByRole("button", { name: "Comment" })).toBeInTheDocument();
-  });
-
-  it("opens an inline composer beside the selected quote", async () => {
+  it("opens the composer from a selectionchange once Comment mode is on", async () => {
     const user = userEvent.setup();
     render(
       <Reader
@@ -248,17 +228,64 @@ describe("Orihon reader", () => {
       />,
     );
 
+    await user.click(screen.getByRole("button", { name: /^Comment/ }));
+    selectQuote("Use the artifact bundle.");
+    fireEvent(window.document, new Event("selectionchange"));
+
+    expect(await screen.findByRole("dialog", { name: "New comment" })).toHaveTextContent(
+      "Use the artifact bundle.",
+    );
+  });
+
+  it("opens the composer on the selected quote", async () => {
+    const user = userEvent.setup();
+    render(
+      <Reader
+        document={document}
+        artifactId="review-storage"
+        revision="sha256:test"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Comment/ }));
     selectQuote("Use the artifact bundle.");
     fireEvent.mouseUp(screen.getByRole("main"));
-    await user.click(screen.getByRole("button", { name: "Comment" }));
-
     expect(screen.getByRole("dialog", { name: "New comment" })).toHaveTextContent(
       "Use the artifact bundle.",
     );
     expect(screen.getByRole("textbox", { name: "Comment" })).toBeInTheDocument();
   });
 
-  it("hides comments in zen mode from the view menu and Cmd/Ctrl+Z", async () => {
+  it("comments on a hovered block as an element target", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Reader
+        document={document}
+        artifactId="review-storage"
+        revision="sha256:test"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Comment/ }));
+    fireEvent.click(screen.getByRole("heading", { name: "Where should state live?" }));
+    await user.type(screen.getByRole("textbox", { name: "Comment" }), "Mark the decision.");
+    await user.click(screen.getByRole("button", { name: "Add draft" }));
+    await user.click(screen.getByRole("button", { name: "Send 1 draft" }));
+
+    expect(onSubmit.mock.calls[0]?.[0]?.[0]).toEqual(
+      expect.objectContaining({
+        kind: "comment",
+        target: expect.objectContaining({
+          component_id: "storage",
+          origin: "element",
+        }),
+      }),
+    );
+  });
+
+  it("hides comments in zen mode from the statusline and Cmd/Ctrl+Z", async () => {
     const user = userEvent.setup();
     render(
       <Reader
@@ -284,11 +311,11 @@ describe("Orihon reader", () => {
     );
 
     expect(screen.getByText("Show the crash-recovery case.")).toBeVisible();
-    await user.click(screen.getByLabelText("View"));
-    await user.click(await screen.findByRole("menuitemcheckbox", { name: /Zen mode/ }));
+    await user.click(screen.getByRole("button", { name: /^Zen/ }));
 
     expect(screen.queryByText("Show the crash-recovery case.")).not.toBeInTheDocument();
     expect(window.document.documentElement).toHaveAttribute("data-zen");
+    expect(screen.getByText("Reading")).toBeVisible();
 
     fireEvent.keyDown(window, { key: "z", ctrlKey: true });
     expect(screen.getByText("Show the crash-recovery case.")).toBeVisible();
@@ -351,7 +378,7 @@ describe("Orihon reader", () => {
       />,
     );
 
-    expect(screen.getByText("Stale anchor")).toBeVisible();
+    expect(screen.getByText("stale target")).toBeVisible();
     expect(screen.getByText("This referred to removed text.")).toBeVisible();
   });
 
@@ -381,9 +408,6 @@ describe("Orihon reader", () => {
   });
 });
 
-const documentElementTheme = (): string | null =>
-  window.document.documentElement.getAttribute("data-theme");
-
 const selectQuote = (text: string) => {
   const node = screen.getByText(text).firstChild;
   if (!node) throw new Error("selection text node is missing");
@@ -398,9 +422,12 @@ const addSelectionComment = async (
   quote: string,
   body: string,
 ) => {
+  const commentToggle = screen.getByRole("button", { name: /^Comment/ });
+  if (commentToggle.getAttribute("aria-pressed") !== "true") {
+    await user.click(commentToggle);
+  }
   selectQuote(quote);
   fireEvent.mouseUp(screen.getByRole("main"));
-    await user.click(screen.getByRole("button", { name: "Comment" }));
-    await user.type(screen.getByRole("textbox", { name: "Comment" }), body);
-  await user.click(screen.getByRole("button", { name: "Add" }));
+  await user.type(await screen.findByRole("textbox", { name: "Comment" }), body);
+  await user.click(screen.getByRole("button", { name: "Add draft" }));
 };

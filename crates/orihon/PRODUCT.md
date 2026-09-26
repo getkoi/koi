@@ -62,8 +62,10 @@ binaries embed the reader.
 
 This crate lives in the koi monorepo. Root `PRODUCT.md` / `DESIGN.md` describe
 the koi marketing site and **dotto**. They are not Orihon's product record or
-visual authority. Orihon's reader UI is scheduled for a full refactor; its
-visual world is deliberately unset until that work.
+visual authority. The reader's visual world is **overlay B / light paper**,
+recorded in [`DESIGN.md`](DESIGN.md). Hours (yoru / yoi / asa / hiru) are out of
+reader chrome. Keyboard-complete review includes Comment mode (Ctrl/⌘I) and Zen
+(Ctrl/⌘Z), ignored inside fields.
 
 ## Capabilities and Constraints
 
@@ -81,17 +83,17 @@ Confirmed:
 - Historical comment targets are immutable; the reader derives a presentation
   anchor or marks stale.
 - Promotion moves the complete bundle and never overwrites an existing path.
-- Built-in `artifact.json` `theme` value today is `dotto`. Hours remap tokens
-  inside that language; `koi` is a rejected theme name. A custom design language
-  replaces `@getkoi/dotto`, not the catalog. The upcoming UI refactor may change
-  the built-in language; the catalog contract stays.
+- Built-in `artifact.json` `theme` value today is `dotto`. The reader paints
+  overlay B / light paper and does not remap hours. `koi` is a rejected theme
+  name. A later `data-theme` token map attaches without forking layout. The
+  catalog contract stays.
 
 Undecided (do not invent):
 
-- The reader's visual world, palette, type, chrome, and motion after the
-  refactor.
 - Whether promotion-as-kept-document is a primary success metric (it is a
   supported action, not the job this record optimizes for).
+- Outline as a third column at wide width, duplicate Send, and a dedicated
+  mobile review rail.
 
 Terminology: use [`CONTEXT.md`](CONTEXT.md) — artifact, draft, reader, catalog,
 submitted batch, source revision, historical target, presentation anchor, agent

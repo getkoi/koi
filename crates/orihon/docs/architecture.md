@@ -57,10 +57,11 @@ The process binds `127.0.0.1` and `::1` only. A second `open` reuses the
 descriptor after `GET /v1/health` matches pid and instance id. There is no idle
 timeout and no takeover flag. `orihon stop <id>` is the explicit shutdown.
 
-A reader can comment on any selected text. The stored **historical target** is
-component id, source span, optional text quote, and the source revision at
-submit time. The reader later derives a **presentation anchor**, or marks the
-comment stale. It never rewrites the JSONL line.
+A reader can comment on a selected quote or on a rendered block. Comment mode
+is off until Ctrl/⌘I. The stored **historical target** is component id, source
+span, optional text quote, optional `origin` (`selection` | `element`), and the
+source revision at submit time. The reader later derives a **presentation
+anchor**, or marks the comment stale. It never rewrites the JSONL line.
 
 Comments and answers stay in the browser until **Send batch**. That click
 appends one `batch_submitted` line to `feedback.jsonl`. `orihon reply` appends
@@ -82,13 +83,13 @@ diagnostics.
 
 | Layer | Owner | Lives in |
 |---|---|---|
-| Hours, tokens, open-box CSS | Dotto | `packages/dotto/` |
+| Overlay paper tokens and reader CSS | Orihon | `reader/src/theme.css`, [`DESIGN.md`](../DESIGN.md) |
 | Reader React primitives | Orihon | `reader/src/ui/` |
 | Catalog building blocks | Orihon | `render.tsx` + `theme.css` |
 
-Body type is Geist at 17px, line-height 1.7, measure 72ch. Geist Pixel Square
-is chrome only. Hours remap tokens inside `dotto`; `koi` is a rejected theme
-name.
+Body type is system sans at ~15.5px, line-height 1.65, measure 68ch. Titles are
+Georgia / `ui-serif`. Mono is chrome, paths, code, and quotes. Hours are out of
+chrome. `koi` is a rejected theme name.
 
 ## Crate layout
 
@@ -148,6 +149,8 @@ asks for a destination before moving a bundle.
 | [0004](adr/0004-runtime-descriptors-in-user-cache.md) | Descriptors in user cache |
 | [0005](adr/0005-no-server-idle-timeout-in-v1.md) | No idle timeout |
 | [0006](adr/0006-no-explicit-server-takeover.md) | No takeover flag |
-| [0007](adr/0007-dotto-first-class-design-language.md) | Built-in language is `dotto` |
+| [0007](adr/0007-dotto-first-class-design-language.md) | Built-in language identifier is `dotto` |
 | [0008](adr/0008-selection-comments-and-derived-anchors.md) | Select any text; derive presentation anchors |
 | [0009](adr/0009-agent-replies-on-the-same-jsonl.md) | `orihon reply` appends `agent_replied` |
+| [0010](adr/0010-overlay-paper-reader.md) | Reader paints overlay B / light paper |
+| [0011](adr/0011-comment-mode-element-targets.md) | Comment mode; element and selection origins |

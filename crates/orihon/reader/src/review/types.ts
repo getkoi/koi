@@ -13,10 +13,13 @@ export type TextQuote = {
   suffix: string;
 };
 
+export type CommentOrigin = "selection" | "element";
+
 export type CommentTarget = {
   component_id: string;
   source_span?: SourceSpan;
   text_quote?: TextQuote;
+  origin?: CommentOrigin;
   revision: SourceRevision;
 };
 

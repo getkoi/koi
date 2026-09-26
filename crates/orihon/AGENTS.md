@@ -10,9 +10,10 @@ Do not create or open an artifact unless the user invoked Orihon.
    handoff sketches.
 3. [`docs/adr/`](docs/adr/) — why the crate behaves this way.
 
-Root [`AGENTS.md`](../../AGENTS.md) covers the workspace. Root
-[`DESIGN.md`](../../DESIGN.md) and [`PRODUCT.md`](../../PRODUCT.md) apply
-before reader UI work. The helper skill is [`skills/orihon/SKILL.md`](../../skills/orihon/SKILL.md).
+Root [`AGENTS.md`](../../AGENTS.md) covers the workspace. Reader visual law is
+[`DESIGN.md`](DESIGN.md); crate product record is [`PRODUCT.md`](PRODUCT.md).
+Root site DESIGN/PRODUCT do not apply to the reader. The helper skill is
+[`skills/orihon/SKILL.md`](../../skills/orihon/SKILL.md).
 
 ## Layout
 
@@ -64,5 +65,6 @@ Catalog changes must regenerate `generated/catalog.json` and
   rewrite the event.
 - Drafts under `.koi/orihon/artifacts/drafts/` are disposable. Do not commit
   them. Do not silently delete or overwrite a bundle.
-- A custom design language replaces `@getkoi/dotto`, not the catalog.
+- A custom design language replaces `@getkoi/dotto` CSS, not the catalog.
+  The reader paints overlay B / light paper ([`DESIGN.md`](DESIGN.md)).
 - Record a behavior change as an ADR under `docs/adr/`.

@@ -15,7 +15,7 @@ but never silently deleted or replaced.
 _Avoid_: temporary file, run artifact
 
 **Design language**:
-The visual package an artifact records in `artifact.json` `theme`. Built-in value is `dotto`. Hours (yoru / yoi / asa / hiru) remap tokens inside that language.
+The visual package an artifact records in `artifact.json` `theme`. Built-in value is `dotto`. The reader paints overlay B / light paper; hours are out of chrome.
 _Avoid_: koi (as a theme name), dark mode
 
 **Reader**:
@@ -39,8 +39,8 @@ referenced.
 _Avoid_: version number, mutable metadata
 
 **Historical target**:
-The immutable component ID, source span, quote context, and source revision recorded by
-a comment.
+The immutable component ID, source span, quote context, optional `origin`
+(`selection` or `element`), and source revision recorded by a comment.
 _Avoid_: current anchor
 
 **Presentation anchor**:

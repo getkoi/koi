@@ -3,11 +3,9 @@ import { Fragment, type ReactNode, useId, useState } from "react";
 
 import type { RenderNode, SourcePosition } from "../mdx/types";
 import { componentAnchorId } from "../review/anchors";
-import { useCommented } from "../review/marks";
-import { Button, Checkbox, Collapsible, Field, Input } from "../ui";
+import { Button } from "../ui";
 import { FlowDiagram, parseDiagramRelations } from "./diagram";
 import { highlightSource } from "./highlight";
-import { parseFileTree, type TreeNode } from "./tree";
 
 type ComponentProps = Record<string, string | number | boolean>;
 
@@ -65,14 +63,14 @@ const renderNode = (
       return node.value;
     case "code":
       return (
-        <CodeBlock
-          key={key}
-          language={node.language ?? "text"}
-          source={node.value}
-        />
+        <CodeBlock key={key} language={node.language ?? "text"} source={node.value} />
       );
     case "inlineCode":
-      return <code key={key}>{node.value}</code>;
+      return (
+        <code key={key} className="inline">
+          {node.value}
+        </code>
+      );
     case "link":
       return (
         <a key={key} href={node.url} title={node.title}>
@@ -90,8 +88,8 @@ const renderNode = (
       );
     case "table":
       return (
-        <div key={key} className="orihon-table-scroll" tabIndex={0} data-slot="table">
-          <table>{renderNodes(node.children, assetVersion)}</table>
+        <div key={key} className="orihon-table-scroll" tabIndex={0}>
+          <table className="md-table">{renderNodes(node.children, assetVersion)}</table>
         </div>
       );
     case "tableRow":
@@ -122,65 +120,77 @@ const renderComponent = (
   const id = componentAnchorId(name, props.id);
   const target = targetAttributes(id, position);
   const children = renderNodes(childNodes, assetVersion);
-  const mark = <CommentMark id={id} />;
   switch (name) {
     case "ArtifactHeader":
       return (
         <header key={key} className="artifact-header" {...target}>
-          <p className="artifact-kind">{stringProp(props, "kind")}</p>
+          <p className="kind">{stringProp(props, "kind")}</p>
           <h1>{stringProp(props, "title")}</h1>
           {props.readerGoal ? (
             <p className="reader-goal">{stringProp(props, "readerGoal")}</p>
           ) : null}
         </header>
       );
-    case "Summary":
+    case "Summary": {
+      const nodes = flattenRoots(childNodes);
+      const stats = named(nodes, "Stat");
+      const chips = named(nodes, "Chip");
+      const rest = nodes.filter(
+        (node) =>
+          !(node.type === "component" && (node.name === "Stat" || node.name === "Chip")),
+      );
       return (
-        <div key={key} className="summary" data-slot="panel" {...target}>
+        <div key={key} className="summary" {...target}>
           <h2>Short answer</h2>
-          {children}
+          {renderNodes(rest, assetVersion)}
+          {stats.length > 0 ? (
+            <div className="stat-row">{renderNodes(stats, assetVersion)}</div>
+          ) : null}
+          {chips.length > 0 ? (
+            <div className="chip-row">{renderNodes(chips, assetVersion)}</div>
+          ) : null}
         </div>
       );
+    }
     case "Section":
       return (
-        <section key={key} id={id} className="artifact-section" {...target}>
-          {mark}
-          <h2>{stringProp(props, "title")}</h2>
+        <section key={key} id={id} {...target}>
+          <h2 className="sec">{stringProp(props, "title")}</h2>
           {children}
         </section>
       );
-    case "Callout": {
-      const tone = stringProp(props, "tone");
-      const status = tone === "warning" ? "blood" : "accent";
+    case "Callout":
       return (
         <aside
           key={key}
-          className="callout"
-          data-slot="alert"
-          data-status={status}
-          data-tone={tone}
+          className="note"
+          data-kind="callout"
+          data-tone={stringProp(props, "tone")}
         >
-          <p className="component-label">{tone}</p>
+          <div className="note-head">
+            <span className="note-kicker">{stringProp(props, "tone")}</span>
+          </div>
           {children}
         </aside>
       );
-    }
-    case "Decision":
+    case "Decision": {
+      const nodes = flattenRoots(childNodes);
+      const options = named(nodes, "Option");
+      const rest = nodes.filter((node) => !(node.type === "component" && node.name === "Option"));
+      const status = stringProp(props, "status");
       return (
         <section
           key={key}
           id={id}
           className="decision"
-          data-slot="panel"
           data-layout={stringProp(props, "layout") || "stack"}
           aria-labelledby={`${id}-title`}
           {...target}
         >
-          {mark}
           <div className="component-heading">
             <h2 id={`${id}-title`}>{stringProp(props, "question")}</h2>
-            <span className="status-label" data-slot="badge" data-status={decisionStatus(stringProp(props, "status"))}>
-              {stringProp(props, "status")}
+            <span className="status-label" data-status={status}>
+              {status}
             </span>
           </div>
           <div
@@ -188,40 +198,36 @@ const renderComponent = (
               stringProp(props, "layout") === "columns" ? "option-columns" : "option-stack"
             }
           >
-            {children}
+            {renderNodes(options, assetVersion)}
           </div>
+          {renderNodes(rest, assetVersion)}
         </section>
       );
+    }
     case "Option":
       return (
         <article
           key={key}
           id={id}
           className="option"
-          data-slot="panel"
           data-recommended={props.recommended ? "" : undefined}
           {...target}
         >
-          {mark}
           <div className="option-head">
             <h3>{stringProp(props, "title")}</h3>
-            {props.recommended ? (
-              <span className="reco-mark" data-slot="badge" data-status="accent">
-                Recommended
-              </span>
-            ) : null}
+            {props.recommended ? <span className="reco-mark">Recommended</span> : null}
           </div>
           {children}
         </article>
       );
     case "Tradeoff":
       return (
-        <div
-          key={key}
-          className="tradeoff"
-          data-kind={stringProp(props, "kind") || undefined}
-        >
-          <h4>{stringProp(props, "title")}</h4>
+        <div key={key} className="tradeoff" data-kind={stringProp(props, "kind") || undefined}>
+          <h4>
+            {stringProp(props, "kind") === "con" ? "Con" : stringProp(props, "kind") === "pro" ? "Pro" : null}
+            {stringProp(props, "kind") ? " · " : null}
+            {stringProp(props, "title")}
+          </h4>
           {children}
         </div>
       );
@@ -231,16 +237,14 @@ const renderComponent = (
         <aside
           key={key}
           id={id}
-          className="risk"
-          data-slot="alert"
-          data-status={riskStatus(severity)}
+          className="note"
+          data-kind="risk"
           data-severity={severity}
           {...target}
         >
-          {mark}
-          <p className="component-label">
-            Risk · {severity} severity
-          </p>
+          <div className="note-head">
+            <span className="note-kicker">Risk · {severity}</span>
+          </div>
           {children}
         </aside>
       );
@@ -263,9 +267,9 @@ const renderComponent = (
       );
     case "FileTree":
       return (
-        <figure key={key} className="file-tree" data-slot="panel">
+        <figure key={key} className="file-tree">
           <figcaption>{stringProp(props, "root")}</figcaption>
-          <FileTreeView tree={parseFileTree(stringProp(props, "root"), textOf(childNodes))} />
+          <pre>{textOf(childNodes)}</pre>
         </figure>
       );
     case "Diff":
@@ -288,8 +292,8 @@ const renderComponent = (
       return (
         <li key={key} id={id} className="timeline-step" {...target}>
           <div className="step-meta">
-            {props.when ? <span className="step-when">{stringProp(props, "when")}</span> : null}
-            {props.owner ? <span className="step-owner">{stringProp(props, "owner")}</span> : null}
+            {props.when ? <span>{stringProp(props, "when")}</span> : null}
+            {props.owner ? <span>{stringProp(props, "owner")}</span> : null}
           </div>
           <h3>{stringProp(props, "title")}</h3>
           {children}
@@ -300,23 +304,16 @@ const renderComponent = (
       return (
         <figure key={key} id={id} className="diagram" {...target}>
           <figcaption>{summary}</figcaption>
-          <div className="diagram-body">
-            <FlowDiagram summary={summary} edges={parseDiagramRelations(textOf(childNodes))} />
-          </div>
+          <FlowDiagram summary={summary} edges={parseDiagramRelations(textOf(childNodes))} />
         </figure>
       );
     }
     case "Details":
       return (
-        <Collapsible.Root key={key} className="details" defaultOpen={false}>
-          <Collapsible.Trigger>
-            <span>{stringProp(props, "summary")}</span>
-            <span aria-hidden="true">＋</span>
-          </Collapsible.Trigger>
-          <Collapsible.Panel hiddenUntilFound>
-            <div>{children}</div>
-          </Collapsible.Panel>
-        </Collapsible.Root>
+        <details key={key} className="details">
+          <summary>{stringProp(props, "summary")}</summary>
+          <div className="inner">{children}</div>
+        </details>
       );
     case "Question":
       return (
@@ -326,7 +323,6 @@ const renderComponent = (
           prompt={stringProp(props, "prompt")}
           why={stringProp(props, "why")}
           target={target}
-          mark={mark}
           childNodes={childNodes}
           assetVersion={assetVersion}
         />
@@ -336,33 +332,31 @@ const renderComponent = (
     case "MultiChoice": {
       const label = hasVisibleChildren(childNodes) ? children : stringProp(props, "value");
       return (
-        <div key={key} id={id} className="choice" {...target}>
-          <Checkbox.Root value={stringProp(props, "value")} className="choice-radio">
-            <span aria-hidden="true">
-              <Checkbox.Indicator />
-            </span>
-            <span>{label}</span>
-          </Checkbox.Root>
-        </div>
+        <label key={key} id={id} className="q-opt" {...target}>
+          <input type="checkbox" value={stringProp(props, "value")} />
+          <span>{label}</span>
+        </label>
       );
     }
     case "FreeResponse":
       return (
-        <Field.Root key={key} name={id} className="free-response" {...target}>
-          <Field.Label>{stringProp(props, "label")}</Field.Label>
-          <Input placeholder={stringProp(props, "placeholder")} />
-        </Field.Root>
+        <div key={key} id={id} className="q-set q-free" {...target}>
+          <label className="q-free-label" htmlFor={`${id}-input`}>
+            {stringProp(props, "label")}
+          </label>
+          <input
+            id={`${id}-input`}
+            type="text"
+            placeholder={stringProp(props, "placeholder")}
+          />
+        </div>
       );
     case "Approval":
       return (
-        <div key={key} id={id} className="choice approval" {...target}>
-          <Checkbox.Root className="choice-radio">
-            <span aria-hidden="true">
-              <Checkbox.Indicator />
-            </span>
-            <span>{stringProp(props, "label")}</span>
-          </Checkbox.Root>
-        </div>
+        <label key={key} id={id} className="q-approve" {...target}>
+          <input type="checkbox" />
+          <span>{stringProp(props, "label")}</span>
+        </label>
       );
     case "Stat":
       return (
@@ -375,22 +369,13 @@ const renderComponent = (
     case "Chip": {
       const tone = stringProp(props, "tone") || "note";
       return (
-        <span
-          key={key}
-          className="chip"
-          data-slot="badge"
-          data-status={chipStatus(tone)}
-          data-tone={tone}
-        >
+        <span key={key} className="chip" data-tone={tone}>
           {stringProp(props, "label")}
         </span>
       );
     }
     case "Tabs": {
-      const tabs = childNodes.filter(
-        (node): node is Extract<RenderNode, { type: "component" }> =>
-          node.type === "component" && node.name === "Tab",
-      );
+      const tabs = named(flattenRoots(childNodes), "Tab");
       const first = stringProp(tabs[0]?.props ?? {}, "id");
       return (
         <Tabs.Root key={key} className="code-tabs" defaultValue={first}>
@@ -400,7 +385,6 @@ const renderComponent = (
                 key={stringProp(tab.props, "id")}
                 value={stringProp(tab.props, "id")}
                 className="tab"
-                data-slot="nav-link"
               >
                 {stringProp(tab.props, "label")}
               </Tabs.Tab>
@@ -428,7 +412,7 @@ const renderComponent = (
     case "Glossary":
       return (
         <aside key={key} className="glossary">
-          <p className="chrome-label">{stringProp(props, "title") || "Glossary"}</p>
+          <span className="chrome-label">{stringProp(props, "title") || "Glossary"}</span>
           <dl>{children}</dl>
         </aside>
       );
@@ -441,34 +425,29 @@ const renderComponent = (
       );
     case "FileCard": {
       const attention = stringProp(props, "attention") || "medium";
-      const card = (
-        <article
-          id={id}
-          className="file-card"
-          data-slot="panel"
-          data-attention={attention}
-          {...target}
-        >
-          {mark}
-          <header className="file-card-head">
-            <h3>{stringProp(props, "path")}</h3>
-            <span className="file-attention" data-slot="badge" data-status={fileStatus(attention)}>
-              {attention}
-            </span>
-            {props.stats ? <span className="file-stats">{stringProp(props, "stats")}</span> : null}
-          </header>
-          {children}
-        </article>
+      const head = (
+        <>
+          <span className="file-path">{stringProp(props, "path")}</span>
+          <span className="file-attention" data-status={attention}>
+            {attention}
+          </span>
+          {props.stats ? <span className="file-stats">{stringProp(props, "stats")}</span> : null}
+        </>
       );
       if (attention === "safe") {
         return (
-          <Collapsible.Root key={key} defaultOpen={false}>
-            <Collapsible.Trigger>{stringProp(props, "path")} · safe</Collapsible.Trigger>
-            <Collapsible.Panel>{card}</Collapsible.Panel>
-          </Collapsible.Root>
+          <details key={key} id={id} className="file-card" data-attention={attention} {...target}>
+            <summary className="file-card-head">{head}</summary>
+            {hasVisibleChildren(childNodes) ? <div className="file-note">{children}</div> : null}
+          </details>
         );
       }
-      return <Fragment key={key}>{card}</Fragment>;
+      return (
+        <article key={key} id={id} className="file-card" data-attention={attention} {...target}>
+          <header className="file-card-head">{head}</header>
+          {children}
+        </article>
+      );
     }
     case "Mockup": {
       const src = stringProp(props, "src");
@@ -490,9 +469,17 @@ const renderComponent = (
     }
     case "OpenQuestion":
       return (
-        <aside key={key} id={id} className="open-question" {...target}>
-          <p className="component-label">Open question</p>
-          {props.owner ? <p className="step-owner">{stringProp(props, "owner")}</p> : null}
+        <aside
+          key={key}
+          id={id}
+          className="note"
+          data-kind="open-question"
+          {...target}
+        >
+          <div className="note-head">
+            <span className="note-kicker">Open question</span>
+            {props.owner ? <span className="note-kicker">{stringProp(props, "owner")}</span> : null}
+          </div>
           {children}
         </aside>
       );
@@ -517,20 +504,20 @@ const CodeBlock = ({
     window.setTimeout(() => setCopied(false), 1200);
   };
   return (
-    <figure className="catalog-code" data-slot="code-block" data-language={language}>
+    <figure className="catalog-code" data-language={language}>
       <figcaption>
-        <span>{filename || language}</span>
-        <Button type="button" size="sm" variant="ghost" onClick={() => void copy()}>
+        <span>{filename ? `${filename} · ${language}` : language}</span>
+        <Button variant="ghost" onClick={() => void copy()}>
           {copied ? "Copied" : "Copy"}
         </Button>
       </figcaption>
-      <pre>
+      <pre className="code">
         <code>
           {highlightSource(source, language).map((token, index) =>
             token.kind === "plain" ? (
               token.value
             ) : (
-              <span key={index} className={`tok-${token.kind}`}>
+              <span key={index} className={token.kind}>
                 {token.value}
               </span>
             ),
@@ -553,35 +540,38 @@ const DiffView = ({
   filename?: string;
 }) => (
   <figure className="diff" data-language={language}>
-    <figcaption>{filename || "Before and after"}</figcaption>
-    <div>
-      <div>
-        <p className="component-label">Before</p>
-        <pre className="diff-pane diff-before">
-          {before.split("\n").map((line, index) => (
-            <span key={index} className="diff-line del">
-              − {line}
-            </span>
-          ))}
-        </pre>
-      </div>
-      <div>
-        <p className="component-label">After</p>
-        <pre className="diff-pane diff-after">
-          {after.split("\n").map((line, index) => (
-            <span key={index} className="diff-line add">
-              + {line}
-            </span>
-          ))}
-        </pre>
-      </div>
+    <figcaption>{filename ? `${filename} · Before and after` : "Before and after"}</figcaption>
+    <div className="diff-grid">
+      <pre className="diff-pane">
+        <span className="lbl">Before</span>
+        {before.split("\n").map((line, index) => (
+          <span key={index} className="diff-line del">
+            − {line}
+          </span>
+        ))}
+      </pre>
+      <pre className="diff-pane">
+        <span className="lbl">After</span>
+        {after.split("\n").map((line, index) => (
+          <span key={index} className="diff-line add">
+            + {line}
+          </span>
+        ))}
+      </pre>
     </div>
   </figure>
 );
 
 const flattenRoots = (nodes: RenderNode[]): RenderNode[] =>
-  nodes.flatMap((node) =>
-    node.type === "root" ? flattenRoots(node.children) : [node],
+  nodes.flatMap((node) => (node.type === "root" ? flattenRoots(node.children) : [node]));
+
+const named = (
+  nodes: RenderNode[],
+  name: string,
+): Array<Extract<RenderNode, { type: "component" }>> =>
+  nodes.filter(
+    (node): node is Extract<RenderNode, { type: "component" }> =>
+      node.type === "component" && node.name === name,
   );
 
 const QuestionBlock = ({
@@ -589,7 +579,6 @@ const QuestionBlock = ({
   prompt,
   why,
   target,
-  mark,
   childNodes,
   assetVersion,
 }: {
@@ -597,7 +586,6 @@ const QuestionBlock = ({
   prompt: string;
   why: string;
   target: ReturnType<typeof targetAttributes>;
-  mark: ReactNode;
   childNodes: RenderNode[];
   assetVersion: string;
 }) => {
@@ -605,20 +593,17 @@ const QuestionBlock = ({
   const groupName = id || generatedName;
   const [selected, setSelected] = useState("");
   const nodes = flattenRoots(childNodes);
-  const choices = nodes.filter(
-    (node): node is Extract<RenderNode, { type: "component" }> =>
-      node.type === "component" && node.name === "Choice",
-  );
-  const rest = nodes.filter(
-    (node) => !(node.type === "component" && node.name === "Choice"),
-  );
+  const choices = named(nodes, "Choice");
+  const rest = nodes.filter((node) => !(node.type === "component" && node.name === "Choice"));
   return (
-    <fieldset id={id} className="question" {...target}>
-      {mark}
-      <legend>{prompt}</legend>
-      <p className="question-why">{why}</p>
+    <fieldset id={id} className="question" aria-label={prompt} {...target}>
+      <header className="q-head">
+        <h2>{prompt}</h2>
+        <p className="why">{why}</p>
+      </header>
       {choices.length > 0 ? (
-        <div role="radiogroup" aria-label={prompt} className="choice-set">
+        <fieldset className="q-set">
+          <legend>Choice</legend>
           {choices.map((choice, index) => {
             const choiceId = componentAnchorId(choice.name, choice.props.id);
             const value = stringProp(choice.props, "value");
@@ -628,59 +613,26 @@ const QuestionBlock = ({
               : value;
             const inputId = `${groupName}-${choiceId || index}`;
             return (
-              <div key={choiceId || index} id={choiceId} className="choice" {...choiceTarget}>
-                <label className="choice-radio" htmlFor={inputId}>
-                  <input
-                    id={inputId}
-                    type="radio"
-                    name={groupName}
-                    value={value}
-                    checked={selected === value}
-                    aria-checked={selected === value ? "true" : "false"}
-                    onChange={() => setSelected(value)}
-                  />
-                  <span className="radio-control" data-slot="checkbox-control" aria-hidden="true">
-                    <span className="radio-indicator" />
-                  </span>
-                  <span>{label}</span>
-                </label>
-              </div>
+              <label key={choiceId || index} id={choiceId} className="q-opt" {...choiceTarget}>
+                <input
+                  id={inputId}
+                  type="radio"
+                  name={groupName}
+                  value={value}
+                  checked={selected === value}
+                  aria-checked={selected === value ? "true" : "false"}
+                  onChange={() => setSelected(value)}
+                />
+                <span>{label}</span>
+              </label>
             );
           })}
-        </div>
+        </fieldset>
       ) : null}
       {renderNodes(rest, assetVersion)}
     </fieldset>
   );
 };
-
-const FileTreeView = ({ tree }: { tree: TreeNode }) => (
-  <ul className="tree-list">
-    {tree.children.length === 0 ? (
-      <li>{tree.name}</li>
-    ) : (
-      tree.children.map((child) => <TreeItem key={child.name} node={child} />)
-    )}
-  </ul>
-);
-
-const TreeItem = ({ node }: { node: TreeNode }) =>
-  node.children.length > 0 ? (
-    <li>
-      <details>
-        <summary className="tree-name">{node.name}</summary>
-        <ul>
-          {node.children.map((child) => (
-            <TreeItem key={`${node.name}/${child.name}`} node={child} />
-          ))}
-        </ul>
-      </details>
-    </li>
-  ) : (
-    <li>
-      <span className="tree-name">{node.name}</span>
-    </li>
-  );
 
 const evidenceSource = (source: string): ReactNode => {
   try {
@@ -710,37 +662,7 @@ const textOf = (nodes: RenderNode[]): string =>
 
 const hasVisibleChildren = (nodes: RenderNode[]): boolean => textOf(nodes).trim() !== "";
 
-const CommentMark = ({ id }: { id: string }) => {
-  const commented = useCommented(id);
-  return commented ? <span className="inline-mark" title="Has comments" /> : null;
-};
-
-const decisionStatus = (status: string) => {
-  if (status === "decided") return "jade";
-  if (status === "recommended") return "accent";
-  return "neutral";
-};
-
-const riskStatus = (severity: string) => {
-  if (severity === "low") return "neutral";
-  if (severity === "medium") return "amber";
-  return "blood";
-};
-
-const chipStatus = (tone: string) => {
-  if (tone === "warning") return "blood";
-  if (tone === "muted") return "neutral";
-  return "accent";
-};
-
-const fileStatus = (attention: string) => {
-  if (attention === "safe") return "jade";
-  if (attention === "medium") return "amber";
-  return "blood";
-};
-
-const stringProp = (props: ComponentProps, name: string): string =>
-  String(props[name] ?? "");
+const stringProp = (props: ComponentProps, name: string): string => String(props[name] ?? "");
 
 const targetAttributes = (id: string, position?: SourcePosition) =>
   id

@@ -1,6 +1,6 @@
 # Dotto is Orihon’s built-in design language
 
-- **Status**: Accepted
+- **Status**: Superseded by [0010](0010-overlay-paper-reader.md) for reader CSS; `theme: "dotto"` metadata still applies
 - **Date**: 2026-09-11
 
 ## Context

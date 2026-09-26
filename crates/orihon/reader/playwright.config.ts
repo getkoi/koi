@@ -6,7 +6,7 @@ export default defineConfig({
   retries: 0,
   use: {
     baseURL: "http://127.0.0.1:4178",
-    colorScheme: "dark",
+    colorScheme: "light",
     locale: "en-US",
   },
   webServer: {

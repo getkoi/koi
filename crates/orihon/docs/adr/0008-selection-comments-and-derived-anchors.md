@@ -1,6 +1,6 @@
 # 0008 — Selection comments and derived presentation anchors
 
-- **Status**: Accepted
+- **Status**: Accepted (extended by [0011](0011-comment-mode-element-targets.md))
 - **Date**: 2026-09-12
 
 ## Context

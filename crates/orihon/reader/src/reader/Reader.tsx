@@ -1,5 +1,6 @@
 import {
   type FormEvent,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -7,19 +8,27 @@ import {
 } from "react";
 
 import type { Diagnostic, RenderNode } from "../mdx/types";
-import { ReviewMarks } from "../review/marks";
 import { reanchor } from "../review/reanchor";
-import { captureCommentTarget, isEditableTarget } from "../review/selection";
-import type { DraftFeedbackItem, SubmittedComment } from "../review/types";
+import type { CommentTarget, DraftFeedbackItem, SubmittedComment } from "../review/types";
 import { Button } from "../ui";
-import { HourMenu, useHour, useZen, ViewMenu } from "./chrome";
+import {
+  ReaderChrome,
+  Statusline,
+  useCommentMode,
+  useLightTheme,
+  useZen,
+} from "./chrome";
 import {
   CommentHighlights,
+  CommentInspect,
   CommentRail,
   SelectionComposer,
+  useCommentCapture,
   type DraftComment,
+  type PendingComposer,
 } from "./comments";
 import { renderNodes } from "./render";
+import { CourseMap, type OutlineItem } from "./toc";
 
 type Props = {
   document: RenderNode | undefined;
@@ -32,12 +41,11 @@ type Props = {
   onResolve?: (feedbackId: string) => Promise<void>;
 };
 
-type PendingComposer = {
-  target: NonNullable<ReturnType<typeof captureCommentTarget>>["target"];
-  range: Range;
-  rect: DOMRect;
-  stage: "chip" | "compose";
-};
+function shortRevision(revision: string): string {
+  const digest = /^sha256:([0-9a-f]+)$/i.exec(revision)?.[1];
+  if (!digest || digest.length < 16) return revision;
+  return `sha256:${digest.slice(0, 4)}…${digest.slice(-4)}`;
+}
 
 export function Reader({
   document: artifactDocument,
@@ -49,8 +57,9 @@ export function Reader({
   onSubmit,
   onResolve,
 }: Props) {
-  const [hour, setHour] = useHour();
+  useLightTheme();
   const [zen, setZen] = useZen();
+  const [commentMode, setCommentMode] = useCommentMode();
   const form = useRef<HTMLFormElement>(null);
   const column = useRef<HTMLElement>(null);
   const [columnEl, setColumnEl] = useState<HTMLElement | null>(null);
@@ -88,18 +97,6 @@ export function Reader({
     }
     return { roots, replies };
   }, [presentedComments]);
-  const commentedIds = useMemo(
-    () =>
-      new Set(
-        [
-          ...presentedComments.flatMap(({ comment, anchor }) =>
-            anchor.status === "resolved" ? [anchor.component_id] : [],
-          ),
-          ...drafts.map((draft) => draft.target.component_id),
-        ].filter(Boolean),
-      ),
-    [drafts, presentedComments],
-  );
   const highlightMarks = useMemo(
     () => [
       ...drafts.map((draft) => ({
@@ -107,94 +104,36 @@ export function Reader({
         componentId: draft.target.component_id,
         exact: draft.target.text_quote?.exact,
         draft: true,
+        origin: draft.target.origin,
       })),
-      ...commentThreads.roots.map(({ comment, anchor }) => ({
-        id: comment.feedback_id,
+      ...commentThreads.roots.map(({ comment: entry, anchor }) => ({
+        id: entry.feedback_id,
         componentId:
-          anchor.status === "resolved" ? anchor.component_id : comment.target.component_id,
-        exact: comment.target.text_quote?.exact,
+          anchor.status === "resolved" ? anchor.component_id : entry.target.component_id,
+        exact: entry.target.text_quote?.exact,
+        origin: entry.target.origin,
       })),
     ],
     [commentThreads.roots, drafts],
   );
 
-  useEffect(() => {
-    if (zen) {
-      setPending(undefined);
-      setComment("");
-    }
-  }, [zen]);
-
-  const pendingRef = useRef(pending);
-  pendingRef.current = pending;
-
-  const applySelection = () => {
-    if (zen) return;
-    if (pendingRef.current?.stage === "compose") return;
-    if (
-      document.activeElement instanceof Element &&
-      document.activeElement.closest("[data-comment-ui]")
-    ) {
-      return;
-    }
-    const captured = column.current
-      ? captureCommentTarget(column.current, revision)
-      : undefined;
-    if (!captured) {
-      setPending((current) => (current?.stage === "chip" ? undefined : current));
-      return;
-    }
-    setPending({
-      target: captured.target,
-      range: captured.range,
-      rect: captured.rect,
-      stage: "chip",
-    });
+  const openComposer = useCallback((target: CommentTarget, quote: string) => {
+    setPending({ target, quote });
     setComment("");
-  };
+    setSendState("idle");
+  }, []);
 
-  useEffect(() => {
-    if (zen) return;
-    let timer = 0;
-    const schedule = (delay: number) => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(applySelection, delay);
-    };
-    const onSelectionChange = () => schedule(120);
-    const onTouchEnd = (event: TouchEvent) => {
-      if (event.target instanceof Element && event.target.closest("[data-comment-ui]")) {
-        return;
-      }
-      schedule(180);
-    };
-    document.addEventListener("selectionchange", onSelectionChange);
-    document.addEventListener("touchend", onTouchEnd, { passive: true });
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("selectionchange", onSelectionChange);
-      document.removeEventListener("touchend", onTouchEnd);
-    };
-  }, [zen, revision]);
+  useCommentCapture(columnEl, revision, commentMode, Boolean(pending), openComposer);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (zen || isEditableTarget(event.target)) return;
-      if (event.key === "c" && pending?.stage === "chip") {
-        event.preventDefault();
-        setPending({ ...pending, stage: "compose" });
-      }
-      if (event.key === "Escape") {
-        setPending(undefined);
-        setComment("");
-      }
+      if (event.key !== "Escape") return;
+      setPending(undefined);
+      setComment("");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pending, zen]);
-
-  const selectText = () => {
-    applySelection();
-  };
+  }, []);
 
   const addComment = () => {
     if (!pending || !comment.trim()) return;
@@ -235,61 +174,63 @@ export function Reader({
     if (activeId === feedbackId) setActiveId(undefined);
   };
 
+  const sendLabel =
+    drafts.length > 0
+      ? `Send ${drafts.length} draft${drafts.length === 1 ? "" : "s"}`
+      : "Send batch";
+
+  const statusCopy = zen
+    ? "Reading"
+    : commentMode
+      ? "Comment · hover a block, or select text"
+      : sendState === "sent" && drafts.length === 0
+        ? "On disk. No drafts."
+        : drafts.length > 0
+          ? `${drafts.length} draft${drafts.length === 1 ? "" : "s"} until Send batch`
+          : "Ready";
+
+  const liveCopy =
+    sendState === "sending"
+      ? "Sending…"
+      : sendState === "sent"
+        ? "Batch submitted."
+        : sendState === "error"
+          ? "Batch could not be submitted."
+          : "";
+
   return (
     <div className="reader-shell">
       <a className="skip-link" href="#artifact-content">
         Skip to artifact
       </a>
-      <header className="reader-chrome">
-        <a className="orihon-mark" href="#artifact-content" aria-label="Orihon artifact reader">
-          <span aria-hidden="true">折</span>
-          <span>orihon</span>
-        </a>
-        <div className="reader-identity">
-          <span>{artifactId}</span>
-          <span aria-hidden="true">·</span>
-          <span>{revision}</span>
-        </div>
-        <div className="chrome-tools">
-          {drafts.length > 0 ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="accent"
-              onClick={() => form.current?.requestSubmit()}
-            >
-              Send {drafts.length} draft{drafts.length === 1 ? "" : "s"}
-            </Button>
-          ) : null}
-          <a href={`/gallery?artifact=${encodeURIComponent(artifactId)}`}>blocks</a>
-          <ViewMenu zen={zen} onChange={setZen} />
-          <HourMenu hour={hour} onChange={setHour} />
-        </div>
-      </header>
+      <ReaderChrome
+        identity={
+          <>
+            <span>{artifactId}</span>
+            <span aria-hidden="true"> · </span>
+            <span title={revision}>{shortRevision(revision)}</span>
+          </>
+        }
+        extra={
+          <Button
+            variant="primary"
+            onClick={() => form.current?.requestSubmit()}
+            disabled={sendState === "sending" || sendState === "sent"}
+          >
+            {sendState === "sending" ? "Sending…" : sendLabel}
+          </Button>
+        }
+      />
 
-      <div className="reader-layout">
-        <aside className="reader-outline" aria-label="Artifact outline">
-          <p className="chrome-label">On this page</p>
-          <nav>
-            <ol>
-              {outline.map(({ id, title }) => (
-                <li key={id}>
-                  <a href={`#${id}`}>{title}</a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-        </aside>
-
+      <div className="layout">
         <main
           id="artifact-content"
           ref={(node) => {
             column.current = node;
             setColumnEl(node);
           }}
-          className="reading-column"
+          className="column"
           data-component-id="artifact"
-          onMouseUp={selectText}
         >
           {diagnostics.length > 0 ? (
             <section className="source-diagnostics" role="status">
@@ -305,21 +246,18 @@ export function Reader({
             </section>
           ) : null}
           <form ref={form} onSubmit={submit}>
-            <ReviewMarks.Provider value={commentedIds}>
-              {artifactDocument ? (
-                renderNodes(
-                  artifactDocument.type === "root"
-                    ? artifactDocument.children
-                    : [artifactDocument],
-                  assetVersion,
-                )
-              ) : (
-                <section className="reader-error" role="alert">
-                  <h1>This artifact could not be rendered</h1>
-                  <p>Run orihon check for source diagnostics.</p>
-                </section>
-              )}
-            </ReviewMarks.Provider>
+            {artifactDocument ? (
+              <>
+                {renderLeading(bodyNodes(artifactDocument), assetVersion)}
+                <CourseMap items={outline} />
+                {renderRest(bodyNodes(artifactDocument), assetVersion)}
+              </>
+            ) : (
+              <section className="reader-error" role="alert">
+                <h1>This artifact could not be rendered</h1>
+                <p>Run orihon check for source diagnostics.</p>
+              </section>
+            )}
           </form>
           {zen ? null : (
             <CommentHighlights
@@ -329,6 +267,12 @@ export function Reader({
               onSelect={setActiveId}
             />
           )}
+          <CommentInspect
+            root={columnEl}
+            enabled={commentMode}
+            revision={revision}
+            onElement={openComposer}
+          />
         </main>
 
         {zen ? null : (
@@ -338,21 +282,28 @@ export function Reader({
             replies={commentThreads.replies}
             activeId={activeId}
             sendState={sendState}
+            draftCount={drafts.length}
             onSelect={setActiveId}
             onDiscard={(localId) =>
               setDrafts((current) => current.filter((draft) => draft.localId !== localId))
             }
             onResolve={onResolve ? resolve : undefined}
-            onSend={() => form.current?.requestSubmit()}
+            onReply={openComposer}
           />
         )}
       </div>
-      {zen ? null : (
+      <Statusline
+        copy={statusCopy}
+        commentMode={commentMode}
+        onCommentMode={setCommentMode}
+        zen={zen}
+        onZen={setZen}
+      />
+      {zen && !commentMode ? null : (
         <SelectionComposer
           pending={pending}
           value={comment}
           onChange={setComment}
-          onOpen={() => pending && setPending({ ...pending, stage: "compose" })}
           onCancel={() => {
             setPending(undefined);
             setComment("");
@@ -360,69 +311,74 @@ export function Reader({
           onAdd={addComment}
         />
       )}
+      <p className="live" role="status">
+        {liveCopy}
+      </p>
     </div>
   );
 }
 
-const collectResponses = (form: HTMLFormElement): DraftFeedbackItem[] =>
-  [...form.querySelectorAll<HTMLFieldSetElement>("fieldset.question")].flatMap(
-    (question) => {
-      const values: Record<string, unknown> = {};
-      for (const target of question.querySelectorAll<HTMLElement>("[data-component-id]")) {
-        const id = target.dataset.componentId;
-        if (!id || target === question) continue;
-        const radioInput = target.querySelector<HTMLInputElement>('input[type="radio"]');
-        const radio = target.querySelector<HTMLElement>('[role="radio"]');
-        const checkbox = target.querySelector<HTMLElement>('[role="checkbox"]');
-        const input = target.querySelector<HTMLInputElement>("input, textarea");
-        if (radioInput || radio) {
-          const checked =
-            Boolean(radioInput?.checked) || radio?.getAttribute("aria-checked") === "true";
-          if (checked) {
-            values[id] = radioInput?.value || (radio ? stringAttr(radio, "value") : undefined) || true;
-          }
-          continue;
-        }
-        if (checkbox) {
-          const checked =
-            checkbox.getAttribute("aria-checked") === "true" ||
-            (input?.type === "checkbox" && input.checked);
-          if (checked) values[id] = input?.value || true;
-          continue;
-        }
-        if (!input || input.type === "hidden" || input.type === "radio") continue;
-        if (input.type === "checkbox") {
-          if (input.checked) values[id] = true;
-          continue;
-        }
-        const text = input.value.trim();
-        if (text) values[id] = text;
-      }
-      return Object.keys(values).length === 0
-        ? []
-        : [
-            {
-              kind: "response" as const,
-              question_id: question.id,
-              value: values,
-            },
-          ];
-    },
+const isLeading = (node: RenderNode): boolean =>
+  node.type === "component" && (node.name === "ArtifactHeader" || node.name === "Summary");
+
+const bodyNodes = (root: RenderNode): RenderNode[] => {
+  const nodes = root.type === "root" ? root.children : [root];
+  return nodes.flatMap((node) =>
+    node.type === "root" ? node.children : [node],
   );
+};
 
-const stringAttr = (element: HTMLElement, name: string): string | undefined =>
-  element.getAttribute(name) || undefined;
+const renderLeading = (nodes: RenderNode[], assetVersion: string) =>
+  renderNodes(nodes.filter(isLeading), assetVersion);
 
-const collectOutline = (root: RenderNode): Array<{ id: string; title: string }> => {
-  const items: Array<{ id: string; title: string }> = [];
+const renderRest = (nodes: RenderNode[], assetVersion: string) =>
+  renderNodes(nodes.filter((node) => !isLeading(node)), assetVersion);
+
+const collectResponses = (form: HTMLFormElement): DraftFeedbackItem[] =>
+  [...form.querySelectorAll<HTMLFieldSetElement>("fieldset.question")].flatMap((question) => {
+    const values: Record<string, unknown> = {};
+    for (const target of question.querySelectorAll<HTMLElement>("[data-component-id]")) {
+      const id = target.dataset.componentId;
+      if (!id || target === question) continue;
+      const radioInput = target.querySelector<HTMLInputElement>('input[type="radio"]');
+      const checkbox = target.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      const input = target.querySelector<HTMLInputElement>("input, textarea");
+      if (radioInput) {
+        if (radioInput.checked) values[id] = radioInput.value || true;
+        continue;
+      }
+      if (checkbox) {
+        if (checkbox.checked) values[id] = checkbox.value || true;
+        continue;
+      }
+      if (!input || input.type === "hidden") continue;
+      const text = input.value.trim();
+      if (text) values[id] = text;
+    }
+    return Object.keys(values).length === 0
+      ? []
+      : [
+          {
+            kind: "response" as const,
+            question_id: question.id,
+            value: values,
+          },
+        ];
+  });
+
+const collectOutline = (root: RenderNode): OutlineItem[] => {
+  const items: OutlineItem[] = [];
   const visit = (node: RenderNode): void => {
-    if (
-      node.type === "component" &&
-      (node.name === "Section" || node.name === "Decision")
-    ) {
-      const id = String(node.props.id ?? "");
-      const title = String(node.props.title ?? node.props.question ?? "");
-      if (id && title) items.push({ id, title });
+    if (node.type === "component") {
+      if (node.name === "Section" || node.name === "Decision" || node.name === "Question") {
+        const id = String(node.props.id ?? "");
+        const title = String(
+          node.props.title ?? node.props.question ?? node.props.prompt ?? "",
+        );
+        const kind =
+          node.name === "Decision" ? "decision" : node.name === "Question" ? "question" : "section";
+        if (id && title) items.push({ id, title, kind });
+      }
     }
     if ("children" in node) node.children.forEach(visit);
   };
