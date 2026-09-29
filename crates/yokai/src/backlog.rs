@@ -391,16 +391,4 @@ GATED: human only.
         let phases = parse_str("### [weird] [todo] P0 - nope\n");
         assert!(phases.is_empty());
     }
-
-    #[test]
-    fn parse_str_returns_no_phases_for_skill_backlog_template() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../skills/junji/templates/BACKLOG.template.md");
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
-        assert!(
-            parse_str(&text).is_empty(),
-            "BACKLOG.template.md must not contain ### headings yokai would parse as phases"
-        );
-    }
 }

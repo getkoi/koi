@@ -1,6 +1,6 @@
 # Context Map
 
-**koi** is a multi-context repository. The product ships the **junji** method (exported skill) plus
+**koi** is a multi-context repository. The product ships the **junji** method (exported skill in [getkoi/junji](https://github.com/getkoi/junji)) plus
 runtime components that can drive it: **yokai** (setup, diagnostics and the fail-fast driver), a shared
 **tori** crate (the ACP connector port), and a marketing **site**. Each context below keeps its own
 ubiquitous language; this map ties them together.
@@ -9,7 +9,7 @@ ubiquitous language; this map ties them together.
 
 ## Contexts
 
-- [Method (junji)](./skills/junji/CONTEXT.md): the project-agnostic skill: the ten verbs, the `.koi/`
+- [Method (junji)](https://github.com/getkoi/junji/blob/main/CONTEXT.md): the project-agnostic skill: the ten verbs, the `.koi/`
   project home and `.koi/run/` working folder, and phases as the agent runs them. Everything
   project-specific lives under `.koi/`, never in the skill.
 - [Driver (yokai)](./crates/yokai/CONTEXT.md): the Rust supervisor that runs a junji project
@@ -67,7 +67,7 @@ decisions under the context they belong to:
 
 - [`docs/adr/`](./docs/adr/): **system-wide** ADRs: the shared skill + driver on-disk convention
   (project home vs working folder under `.koi/`).
-- [`skills/junji/docs/adr/`](./skills/junji/docs/adr/): **Method (junji)** ADRs (skill packaging /
+- [getkoi/junji `docs/adr`](https://github.com/getkoi/junji/tree/main/docs/adr): **Method (junji)** ADRs (skill packaging /
   progressive disclosure).
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/): **Driver** context ADRs: the Build loop and
   recovery, Yokai-owned onboarding and reviewed gate, repo-owned sandbox images, and related

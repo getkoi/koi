@@ -8,7 +8,7 @@ Orientation for AI coding agents working in this repository. Humans: start with 
 **koi** — the project: a framework for driving long, multi-session engineering projects across
 disposable context windows. It ships as method + runtimes:
 
-- **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the only *method* skill.
+- **junji** (method): the agent skill in [getkoi/junji](https://github.com/getkoi/junji) — the only *method* skill.
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
   (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
 - **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images; not a second method beside junji.
@@ -26,16 +26,16 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
-- [`skills/junji/`](skills/junji/) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
-  disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
+- [getkoi/junji](https://github.com/getkoi/junji) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
+  disclosure), method glossary ([`CONTEXT.md`](https://github.com/getkoi/junji/blob/main/CONTEXT.md)), `templates/`, thin `references/`
   (autonomous-driver), human guide (MDX in the separate `getkoi/site` repository). Method ADRs under
-  `skills/junji/docs/adr/`.
+  [`docs/adr/`](https://github.com/getkoi/junji/tree/main/docs/adr).
 - [`docs/`](docs/) — **system-wide** decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
 - [`getkoi/site`](https://github.com/getkoi/site) — the separate marketing site (Next.js App Router + Bun; product brand **koi**). See **Design context** below.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
-  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md).
+  [`CONTEXT.md`](https://github.com/getkoi/junji/blob/main/CONTEXT.md).
 
 ## Build, test, lint
 
@@ -77,13 +77,13 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 ## Conventions
 
 - **Skills.** **junji** is the only exported *method* skill (ten verbs via progressive disclosure under
-  `verbs/`). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`) — not a second
-  method. Keep `skills/junji/`, `skills/yokai/`, the `skills` array in
+  `verbs/` in [getkoi/junji](https://github.com/getkoi/junji)). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`) — not a second
+  method. Keep `skills/yokai/`, the `skills` array in
   [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), and the README in sync. Run
-  `bash scripts/link-skills.sh` to symlink them into `~/.claude/skills` for local testing.
+  `bash scripts/link-skills.sh` to symlink the helper into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`; a method-skill
-  packaging decision → `skills/junji/docs/adr/`; a **dotto** (site design system) decision →
+  packaging decision → [getkoi/junji `docs/adr`](https://github.com/getkoi/junji/tree/main/docs/adr); a **dotto** (site design system) decision →
   `site/src/dotto/docs/adr/`.
 - **The working folder.** `.koi/run/` holds volatile junji/driver scaffolding; `.koi/` project home
   (`sensors/`, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.
@@ -112,7 +112,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   raw backlog defaults are not the displayed runtime choices.
 - Backlog progress edits preserve user content and optional legacy tags. New execution overrides
   belong in effort configuration. Setup and plan import do not authorize human-gated actions.
-- Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.
+- Keep method templates in getkoi/junji, public guides in `getkoi/site`, diagnostics and installers in agreement.
 
 - Bare `yokai`, `yokai setup`, and the cockpit Setup control share interactive preparation (ADR-0059).
   Every preparation visit ends at a timeline summary with explicit Start run (ADR-0061); already

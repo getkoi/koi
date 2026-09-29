@@ -69,3 +69,4 @@ defeating the very stop it was meant to enforce. The wanted workflow is launch-a
   await-gated becomes a plain halt (or proceeds under `--allow-gated`).
 - Docs updated in lockstep: `references/autonomous-driver.md`, `skills/junji/SKILL.md`, and
   `crates/yokai/CONTEXT.md` (the *Gated phase* term + the example dialogue).
+  The method files now live in [getkoi/junji](https://github.com/getkoi/junji).
