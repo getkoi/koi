@@ -80,18 +80,14 @@ fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// Host-side Linux binary directory (`yokai-linux-<arch>`, `koi-linux-<arch>`).
+/// Host-side Linux binary directory (`yokai-linux-<arch>`).
 pub fn linux_bin_dir() -> PathBuf {
     dirs_data_koi().join("bin")
 }
 
 /// Host architecture label used in artifact filenames (matches `uname -m` linux names).
 pub fn host_linux_arch() -> &'static str {
-    match std::env::consts::ARCH {
-        "aarch64" => "aarch64",
-        "x86_64" => "x86_64",
-        other => other,
-    }
+    std::env::consts::ARCH
 }
 
 pub fn linux_artifact_path(tool: &str) -> PathBuf {
@@ -202,7 +198,6 @@ fn launch_docker(cfg: &RunConfig, argv: &[String]) -> Result<()> {
 fn ensure_linux_binaries_docker(sandbox: &str) -> Result<()> {
     ensure_host_linux_artifacts()?;
     let yokai_src = linux_artifact_path("yokai");
-    let koi_src = linux_artifact_path("koi");
     let mkdir = Command::new("sbx")
         .args(["exec", sandbox, "--", "mkdir", "-p", IN_VM_BIN_DIR])
         .status()
@@ -212,9 +207,6 @@ fn ensure_linux_binaries_docker(sandbox: &str) -> Result<()> {
     }
 
     cp_into_docker(sandbox, &yokai_src, &format!("{IN_VM_BIN_DIR}/yokai"))?;
-    if koi_src.is_file() {
-        cp_into_docker(sandbox, &koi_src, &format!("{IN_VM_BIN_DIR}/koi"))?;
-    }
     let chmod = Command::new("sbx")
         .args([
             "exec",
@@ -228,18 +220,6 @@ fn ensure_linux_binaries_docker(sandbox: &str) -> Result<()> {
         .context("chmod yokai in sandbox")?;
     if !chmod.success() {
         bail!("chmod +x failed for in-sandbox yokai");
-    }
-    if koi_src.is_file() {
-        let _ = Command::new("sbx")
-            .args([
-                "exec",
-                sandbox,
-                "--",
-                "chmod",
-                "+x",
-                &format!("{IN_VM_BIN_DIR}/koi"),
-            ])
-            .status();
     }
     Ok(())
 }
@@ -763,17 +743,10 @@ fn container_exec_bash_ok(sandbox: &str, script: &str) -> Result<()> {
 fn ensure_linux_binaries_apple(sandbox: &str) -> Result<()> {
     ensure_host_linux_artifacts()?;
     let yokai_src = linux_artifact_path("yokai");
-    let koi_src = linux_artifact_path("koi");
     container_exec_bash_ok(sandbox, &format!("mkdir -p {APPLE_IN_VM_BIN_DIR}"))?;
 
     cp_into_apple(sandbox, &yokai_src, &format!("{APPLE_IN_VM_BIN_DIR}/yokai"))?;
-    if koi_src.is_file() {
-        cp_into_apple(sandbox, &koi_src, &format!("{APPLE_IN_VM_BIN_DIR}/koi"))?;
-    }
     container_exec_bash_ok(sandbox, &format!("chmod +x {APPLE_IN_VM_BIN_DIR}/yokai"))?;
-    if koi_src.is_file() {
-        let _ = container_exec_bash_ok(sandbox, &format!("chmod +x {APPLE_IN_VM_BIN_DIR}/koi"));
-    }
     Ok(())
 }
 

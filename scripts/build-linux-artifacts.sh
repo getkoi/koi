@@ -4,7 +4,6 @@
 #
 # Writes:
 #   ${KOI_DATA_DIR:-$HOME/.local/share/koi}/bin/yokai-linux-<arch>
-#   ${KOI_DATA_DIR:-$HOME/.local/share/koi}/bin/koi-linux-<arch>
 #
 # On Linux hosts, builds natively.
 # On macOS (and other non-Linux): a running Docker daemon wins. If the `docker`
@@ -48,9 +47,8 @@ install_one() {
 os="$(uname -s)"
 if [ "$os" = "Linux" ]; then
   echo "▸ building linux artifacts natively …"
-  cargo build -p yokai -p koi --release --manifest-path "$repo/Cargo.toml"
+  cargo build -p yokai --release --manifest-path "$repo/Cargo.toml"
   install_one yokai "$repo/target/release/yokai"
-  install_one koi "$repo/target/release/koi"
   exit 0
 fi
 
@@ -81,10 +79,9 @@ build_via_docker() {
       apt-get update -qq
       apt-get install -y -qq build-essential pkg-config >/dev/null
       export CARGO_TARGET_DIR=/tmp/koi-target
-      cargo build -p yokai -p koi --release
+      cargo build -p yokai --release
       cp /tmp/koi-target/release/yokai "/out/yokai-linux-${ARCH}"
-      cp /tmp/koi-target/release/koi "/out/koi-linux-${ARCH}"
-      chmod +x "/out/yokai-linux-${ARCH}" "/out/koi-linux-${ARCH}"
+      chmod +x "/out/yokai-linux-${ARCH}"
     '
 }
 
@@ -119,12 +116,11 @@ build_via_sbx() {
     source \"\$HOME/.cargo/env\"
     export CARGO_TARGET_DIR=/tmp/koi-target
     cd $(printf '%q' "$repo")
-    cargo build -p yokai -p koi --release
+    cargo build -p yokai --release
   " || return 1
 
   sbx cp "$name:/tmp/koi-target/release/yokai" "$bin_dst/yokai-linux-${arch}" || return 1
-  sbx cp "$name:/tmp/koi-target/release/koi" "$bin_dst/koi-linux-${arch}" || return 1
-  chmod +x "$bin_dst/yokai-linux-${arch}" "$bin_dst/koi-linux-${arch}" || return 1
+  chmod +x "$bin_dst/yokai-linux-${arch}" || return 1
   trap - EXIT
   cleanup
   return 0
@@ -167,11 +163,10 @@ build_via_container() {
     apt-get update -qq
     apt-get install -y -qq build-essential pkg-config >/dev/null
     cd /src
-    echo "▸ cargo build -p yokai -p koi --release …"
-    cargo build -p yokai -p koi --release
+    echo "▸ cargo build -p yokai --release …"
+    cargo build -p yokai --release
     cp "$CARGO_TARGET_DIR/release/yokai" "/out/yokai-linux-'"${arch}"'"
-    cp "$CARGO_TARGET_DIR/release/koi" "/out/koi-linux-'"${arch}"'"
-    chmod +x "/out/yokai-linux-'"${arch}"'" "/out/koi-linux-'"${arch}"'"
+    chmod +x "/out/yokai-linux-'"${arch}"'"
   ' || return 1
 
   trap - EXIT
@@ -244,7 +239,7 @@ EOF
     built=1
   else
     cat >&2 <<EOF
-✗ Docker build of Linux yokai/koi failed.
+✗ Docker build of Linux yokai failed.
   Fix the error above, then re-run ./scripts/build-linux-artifacts.sh
 EOF
     force_backend_hint
@@ -262,7 +257,7 @@ fi
 
 if [ "$built" -eq 0 ]; then
   cat >&2 <<EOF
-✗ could not build Linux yokai/koi on ${os}.
+✗ could not build Linux yokai on ${os}.
   Need a working Docker daemon, \`sbx\`, or Apple \`container\`. Re-run:
     ./scripts/build-linux-artifacts.sh
   Or force one backend: KOI_LINUX_BUILD_BACKEND=container ./scripts/build-linux-artifacts.sh
@@ -271,4 +266,4 @@ EOF
 fi
 
 echo "✓ linux artifacts in $bin_dst"
-ls -la "$bin_dst"/yokai-linux-"$arch" "$bin_dst"/koi-linux-"$arch"
+ls -la "$bin_dst"/yokai-linux-"$arch"

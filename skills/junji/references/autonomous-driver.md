@@ -4,13 +4,23 @@ The `junji` skill is the **per-phase intelligence**. To run a project unattended
 supervisor (e.g. a small Rust CLI, a shell loop, a CI job) replaces the human who types "do the next
 task" and `/compact`. The supervisor carries **no work-intelligence**: it only enforces the objective
 contract that the `next` verb already guarantees on disk. The shipped implementation is the
-**yokai driver**: see [yokai run](https://koi.deno.dev/docs/yokai/run) for launch flags, TUI, and ledger.
+**yokai driver**: see [yokai run](https://koi.deno.dev/yokai/docs/run) for launch flags, TUI, and ledger.
 
 This works because of the central insight: a fresh process *is* a clean context window. There is nothing
 to compact between phases: state transfers through `.koi/run/`, not through a resumed
 conversation. (TUI/ACP reattach of an interrupted mid-turn is ACP `session/resume`, not Claude CLI
 `--resume`, and is not how the loop transfers state.) So the driver only has to *spawn*, then
 *verify the contract held*.
+
+**Onboarding.** Run interactive `yokai` on a prepared project. Missing reusable settings are saved in
+`.koi/yokai.yml`; reviewed phase assessments and effort differences live in `.koi/run/yokai.yml`. The configured agent proposes
+an executable gate from CONTEXT and project checks, then a human reviews commands, temporary smoke results and final saving. Compact fingerprints live
+in durable settings. Per-phase tier/strategy/reason is reviewed separately through `yokai`,
+through the helper or preparation wizard, then saved in effort YAML. Complete choices need no second
+approval or fingerprint. Missing or incomplete assessments stop headless execution. Changed bars
+or scripts require reconciliation. Headless startup only reports what is missing and writes no setup.
+Neither onboarding nor execution needs the installed Junji skill: copied METHOD and CONTEXT are binding.
+A failed valid check is kept and reported; it is never replaced with an easier bar.
 
 **Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran
 `begin` → `plan` → `refine` (and later `/junji iterate` if they wanted more work after the backlog emptied),
@@ -23,8 +33,8 @@ This is a minimal custom-driver example. The shipped Yokai driver uses ACP and e
 
 1. Parse `.koi/run/BACKLOG.md`; find first_runnable (`[planning]`/`[building]`/`[sealing]`, else first `[todo]`). None left → go to step 4.
 2. If it's `[gated]`, **halt for a human**: never auto-run an irreversible/terminal phase *unless a human
-   pre-authorized it up front* (bare `yokai` does this by default and tells the agent so in the prompt;
-   `yokai --guarded` restores the halt). Without that pre-authorization, stop here.
+   explicitly pre-authorized it*, such as `yokai --allow-gated`. Bare Yokai halts at human gates.
+   Standing directives remain binding even with that flag.
 3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
 
    ```bash
@@ -48,7 +58,7 @@ This is a minimal custom-driver example. The shipped Yokai driver uses ACP and e
 
 The supervisor never decides *what the code should be*: it only checks that the same objective gate a
 human would check (**phase marked done + commit exists + gate green**) passed on disk. The
-verification bar defined in `plan` (ordinary stack sensors) is doing the real quality assurance; the
+verification bar defined in `plan` (runnable stack checks) is doing the real quality assurance; the
 driver just refuses to advance until it's green. That is why wiring a strong, stable verification bar in
 `plan` is the single highest-leverage decision for unattended runs.
 
@@ -56,8 +66,8 @@ driver just refuses to advance until it's green. That is why wiring a strong, st
 
 - **Complete:** no runnable phases remain → surface consolidate (or iterate), exit 0. Never auto-run
   `consolidate`.
-- **Halt for human (not a failure):** the next phase is `[gated]` and the run was launched with
-  `--guarded` (safer mode). Bare `yokai` pre-authorizes gated phases.
+- **Halt for human (not a failure):** the next phase is `[gated]` and the run was launched
+  without explicit `--allow-gated`. Importing a plan never grants approval.
 - **Halt on broken contract:** phase didn't mark itself `[done]`; or the gate re-run is red; or the work is left
   uncommitted / the tree is dirty. Never paper over a violated on-disk invariant. *Exception:* when
   **recovery** is on (default), yokai intercepts the miss: repair (green-gate bookkeeping, including
@@ -78,7 +88,7 @@ session id, turns, cost, gate result) so a human can audit the whole unattended 
 
 Every phase runs **Plan → Build → Seal**: the only implementation path
 ([ADR-0039](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0039-yokai-owns-build-and-recovery.md);
-[Build](https://koi.deno.dev/docs/yokai/build) in the reading room). Yokai splits the `next` protocol across three acts, leaving the on-disk contract (and this safety
+[Build](https://koi.deno.dev/yokai/docs/build) in the reading room). Yokai splits the `next` protocol across three acts, leaving the on-disk contract (and this safety
 envelope) unchanged:
 
 With `token_savings: true`, yokai reuses two conversations per phase: Plan, coder and Seal
@@ -105,14 +115,13 @@ plan in as its spec and the verification bar in as its authoritative sensors. Se
 
 ## Swarm (optional yokai knob)
 
-Yokai fans out **inside one Build act** only when `swarm.enabled` is on **and** the live phase is tagged
-`[swarm]` (`refine` and `iterate` write `[plain]` or `[swarm]` on every heading). A split turn writes work items,
+Yokai fans out **inside one Build act** only when `swarm.enabled` is on **and** the reviewed phase mapping
+selects `phases.PN.strategy: swarm` in the effort file. A split turn writes work items,
 concurrent worker turns write isolated scratches under `.koi/run/swarm/`, and a merge turn is the only
 product-tree writer. One work item skips the fan-out and uses today's single coder (or single judge).
 Cap `max_workers` (default 8) is both item count and concurrency; over the cap, bad JSON, or any worker
-error is a Build miss. Each later Build iteration splits the remaining work again. `[plain]` phases, and headings with no
-strategy tag, stay a single coder even when swarm is enabled. This is not a junji verb. **next** in an
-interactive window stays one serial phase. `koi init` asks whether this run may honor `[swarm]` phases.
+error is a Build miss. Each later Build iteration splits the remaining work again. Phases assessed as `plain` stay a single coder even when swarm is enabled. This is not a junji verb. **next** in an
+interactive window stays one serial phase. `yokai` controls whether the project permits swarms.
 
 ```yaml
 swarm:
@@ -128,7 +137,7 @@ re-entry (transcription of `[done]` or a full-Budget Build). Diagnose cannot Hal
 grants Build. Cycles and **saves** (`.koi/run/saves/NNNN.md`; `RECOVERY.md` is the index) are
 unlimited. `--max-cost` / `--max-tokens` (if set), user abort, and `--guarded` still Halt.
 
-Config in `.koi/run/config.yml`:
+Reusable settings in `.koi/yokai.yml` (optional differences in `.koi/run/yokai.yml`):
 
 ```yaml
 recovery: true    # default when omitted; false = halt immediately

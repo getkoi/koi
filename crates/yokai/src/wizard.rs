@@ -1,4 +1,4 @@
-//! OpenCode-style ratatui step strip for interactive `koi init` and `koi setup`
+//! OpenCode-style ratatui step strip for interactive `yokai` and `yokai sandbox`
 //! (ADR-0030 / ADR-0032) — one strip, two flows.
 //!
 //! Full-terminal panel: banner, horizontal step tabs, select / custom-text body,
@@ -27,13 +27,6 @@ use std::process::{Command as StdCommand, Stdio};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use yokai::config::{PermissionChoice, RoleOverride, RolesFileConfig, SandboxBackend};
-
-/// Sakura mauve — DESIGN.md `--accent` (dark hours).
-const ACCENT: Color = Color::Rgb(0xcb, 0xa6, 0xf7);
-const BONE: Color = Color::Rgb(0xc0, 0xca, 0xf5);
-const MUTED: Color = Color::Rgb(0x56, 0x5f, 0x89);
-const STEEL: Color = Color::Rgb(0x41, 0x48, 0x68);
-const CANVAS: Color = Color::Rgb(0x1a, 0x1b, 0x26);
 
 const TYPE_YOUR_OWN: &str = "Type your own…";
 
@@ -241,6 +234,7 @@ enum BandEdit {
 }
 
 struct Wizard {
+    theme: yokai::tui::Theme,
     flow: WizardFlow,
     draft: Resolved,
     repo: PathBuf,
@@ -301,17 +295,30 @@ struct ModelMsg {
     session_options: Result<tori::SessionOptionsMenu, String>,
 }
 
-/// Run the interactive stepper for `koi init`. `None` = user cancelled (Esc).
-pub async fn run_init(defaults: &Resolved, repo: &Path) -> Result<Option<Resolved>> {
-    run_flow(WizardFlow::Init, defaults, repo).await
+/// Run the interactive stepper for `yokai`. `None` = user cancelled (Esc).
+pub async fn run_init(
+    defaults: &Resolved,
+    repo: &Path,
+    theme: yokai::ThemeHour,
+) -> Result<Option<Resolved>> {
+    run_flow(WizardFlow::Init, defaults, repo, theme).await
 }
 
-/// Run the interactive stepper for `koi setup`. `None` = user cancelled (Esc).
-pub async fn run_setup(defaults: &Resolved, repo: &Path) -> Result<Option<Resolved>> {
-    run_flow(WizardFlow::Setup, defaults, repo).await
+/// Run the interactive stepper for `yokai sandbox`. `None` = user cancelled (Esc).
+pub async fn run_setup(
+    defaults: &Resolved,
+    repo: &Path,
+    theme: yokai::ThemeHour,
+) -> Result<Option<Resolved>> {
+    run_flow(WizardFlow::Setup, defaults, repo, theme).await
 }
 
-async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<Option<Resolved>> {
+async fn run_flow(
+    flow: WizardFlow,
+    defaults: &Resolved,
+    repo: &Path,
+    theme: yokai::ThemeHour,
+) -> Result<Option<Resolved>> {
     let mut draft = defaults.clone();
     if draft.sandbox_enabled && draft.sandbox_image.trim().is_empty() {
         draft.sandbox_image = suggested_sandbox_image_tag(repo);
@@ -325,6 +332,7 @@ async fn run_flow(flow: WizardFlow, defaults: &Resolved, repo: &Path) -> Result<
         [false; 4]
     };
     let mut w = Wizard {
+        theme: yokai::tui::preparation_theme(theme),
         flow,
         draft,
         repo: repo.to_path_buf(),
@@ -1711,7 +1719,7 @@ impl Wizard {
         let area = f.area();
         f.render_widget(Clear, area);
         f.render_widget(
-            Block::default().style(Style::default().bg(CANVAS).fg(BONE)),
+            Block::default().style(Style::default().bg(self.theme.bg).fg(self.theme.agent)),
             area,
         );
 
@@ -1734,53 +1742,57 @@ impl Wizard {
     fn draw_banner(&self, f: &mut Frame<'_>, area: Rect) {
         let (title, here, here_detail) = match self.flow {
             WizardFlow::Init => (
-                " koi init ",
-                "init",
-                " — set how the driver runs this effort",
+                " yokai ",
+                "runtime",
+                " — reusable preferences for this project",
             ),
             WizardFlow::Setup => (
-                " koi setup ",
-                "setup",
-                " — scaffold the durable project home (once per repo)",
+                " yokai · sandbox ",
+                "sandbox",
+                " — choose the execution environment",
             ),
         };
         let lines = vec![
             Line::from(vec![
                 Span::styled(
-                    " koi",
-                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                    " yokai",
+                    Style::default()
+                        .fg(self.theme.turn)
+                        .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    " — durable memory for long engineering projects",
-                    Style::default().fg(BONE),
+                    " — setup and execution for prepared Junji projects",
+                    Style::default().fg(self.theme.agent),
                 ),
             ]),
             Line::from(Span::styled(
                 " the filesystem is memory; the context window is cache",
-                Style::default().fg(MUTED),
+                Style::default().fg(self.theme.mute),
             )),
             Line::from(""),
             Line::from(vec![
-                Span::styled(" pipeline  ", Style::default().fg(MUTED)),
-                Span::raw("setup → init → begin → plan → refine → next ↺ → (iterate → next ↺)* → consolidate"),
+                Span::styled(" setup  ", Style::default().fg(self.theme.mute)),
+                Span::raw("runtime → sandbox → review checks → assess phases → readiness"),
             ]),
             Line::from(vec![
-                Span::styled(" you are here  ", Style::default().fg(MUTED)),
+                Span::styled(" you are here  ", Style::default().fg(self.theme.mute)),
                 Span::styled(
                     here,
-                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(self.theme.turn)
+                        .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(here_detail, Style::default().fg(BONE)),
+                Span::styled(here_detail, Style::default().fg(self.theme.agent)),
             ]),
         ];
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(STEEL))
-            .title(Span::styled(title, Style::default().fg(ACCENT)));
+            .border_style(Style::default().fg(self.theme.border))
+            .title(Span::styled(title, Style::default().fg(self.theme.turn)));
         f.render_widget(
             Paragraph::new(lines)
                 .block(block)
-                .style(Style::default().fg(BONE)),
+                .style(Style::default().fg(self.theme.agent)),
             area,
         );
     }
@@ -1788,7 +1800,7 @@ impl Wizard {
     fn draw_tabs(&mut self, f: &mut Frame<'_>, area: Rect) {
         let block = Block::default()
             .borders(Borders::LEFT | Borders::RIGHT | Borders::TOP)
-            .border_style(Style::default().fg(STEEL));
+            .border_style(Style::default().fg(self.theme.border));
         let inner = block.inner(area);
         f.render_widget(block, area);
         self.hits.tabs = inner;
@@ -1829,7 +1841,7 @@ impl Wizard {
         for (i, ((label, active), w)) in labels.into_iter().zip(widths).enumerate() {
             if i > 0 {
                 if col >= start_col && col < start_col + view_w {
-                    spans.push(Span::styled(" ", Style::default().fg(MUTED)));
+                    spans.push(Span::styled(" ", Style::default().fg(self.theme.mute)));
                 }
                 col += 1;
             }
@@ -1854,12 +1866,12 @@ impl Wizard {
                 spans.push(Span::styled(
                     clipped,
                     Style::default()
-                        .bg(ACCENT)
+                        .bg(self.theme.turn)
                         .fg(Color::Black)
                         .add_modifier(Modifier::BOLD),
                 ));
             } else {
-                spans.push(Span::styled(clipped, Style::default().fg(MUTED)));
+                spans.push(Span::styled(clipped, Style::default().fg(self.theme.mute)));
             }
         }
         f.render_widget(Paragraph::new(Line::from(spans)), inner);
@@ -1870,10 +1882,12 @@ impl Wizard {
         let (question, help) = self.question_for(step);
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(STEEL))
+            .border_style(Style::default().fg(self.theme.border))
             .title(Span::styled(
                 format!(" {question} "),
-                Style::default().fg(BONE).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(self.theme.agent)
+                    .add_modifier(Modifier::BOLD),
             ));
 
         let inner = block.inner(area);
@@ -1918,30 +1932,34 @@ impl Wizard {
             };
             let input_line = if buffer.is_empty() {
                 Line::from(vec![
-                    Span::styled("> ", Style::default().fg(ACCENT)),
+                    Span::styled("> ", Style::default().fg(self.theme.turn)),
                     Span::styled(
                         format!("{placeholder} "),
-                        Style::default().fg(MUTED).add_modifier(Modifier::ITALIC),
+                        Style::default()
+                            .fg(self.theme.mute)
+                            .add_modifier(Modifier::ITALIC),
                     ),
-                    Span::styled("█", Style::default().fg(ACCENT)),
+                    Span::styled("█", Style::default().fg(self.theme.turn)),
                 ])
             } else {
                 Line::from(vec![
-                    Span::styled("> ", Style::default().fg(ACCENT)),
-                    Span::styled(buffer.clone(), Style::default().fg(BONE)),
-                    Span::styled("█", Style::default().fg(ACCENT)),
+                    Span::styled("> ", Style::default().fg(self.theme.turn)),
+                    Span::styled(buffer.clone(), Style::default().fg(self.theme.agent)),
+                    Span::styled("█", Style::default().fg(self.theme.turn)),
                 ])
             };
             let lines = vec![
                 Line::from(Span::styled(
                     "Type your own answer",
-                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(self.theme.turn)
+                        .add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled(help, Style::default().fg(MUTED))),
+                Line::from(Span::styled(help, Style::default().fg(self.theme.mute))),
                 Line::from(""),
                 input_line,
                 Line::from(""),
-                Line::from(Span::styled(hint, Style::default().fg(MUTED))),
+                Line::from(Span::styled(hint, Style::default().fg(self.theme.mute))),
             ];
             f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
             return;
@@ -1953,7 +1971,7 @@ impl Wizard {
         }
 
         let mut lines: Vec<Line<'_>> = vec![
-            Line::from(Span::styled(help, Style::default().fg(MUTED))),
+            Line::from(Span::styled(help, Style::default().fg(self.theme.mute))),
             Line::from(""),
         ];
         if let ModelFetch::Failed(msg) = &self.model_fetch {
@@ -1997,16 +2015,18 @@ impl Wizard {
                 let mark = if selected { "✔ " } else { "  " };
                 let title_style = if selected {
                     Style::default()
-                        .bg(ACCENT)
+                        .bg(self.theme.turn)
                         .fg(Color::Black)
                         .add_modifier(Modifier::BOLD)
                 } else {
-                    Style::default().fg(BONE)
+                    Style::default().fg(self.theme.agent)
                 };
                 let detail_style = if selected {
-                    Style::default().bg(ACCENT).fg(Color::Rgb(0x30, 0x28, 0x40))
+                    Style::default()
+                        .bg(self.theme.turn)
+                        .fg(Color::Rgb(0x30, 0x28, 0x40))
                 } else {
-                    Style::default().fg(MUTED)
+                    Style::default().fg(self.theme.mute)
                 };
                 let mut text_lines = vec![Line::from(Span::styled(
                     format!("{mark}{}. {}", i + 1, row.label),
@@ -2029,7 +2049,7 @@ impl Wizard {
             String::new()
         };
         let list = List::new(items)
-            .style(Style::default().bg(CANVAS))
+            .style(Style::default().bg(self.theme.bg))
             .highlight_symbol(""); // we paint selection ourselves
         f.render_stateful_widget(list, list_area[1], &mut self.list_state);
 
@@ -2046,7 +2066,10 @@ impl Wizard {
                 height: 1,
             };
             f.render_widget(
-                Paragraph::new(Span::styled(scroll_hint, Style::default().fg(MUTED))),
+                Paragraph::new(Span::styled(
+                    scroll_hint,
+                    Style::default().fg(self.theme.mute),
+                )),
                 hint_area,
             );
         }
@@ -2055,7 +2078,7 @@ impl Wizard {
     fn draw_confirm(&mut self, f: &mut Frame<'_>, area: Rect, help: &str) {
         let r = &self.draft;
         let mut lines = vec![
-            Line::from(Span::styled(help, Style::default().fg(MUTED))),
+            Line::from(Span::styled(help, Style::default().fg(self.theme.mute))),
             Line::from(""),
         ];
         match self.flow {
@@ -2082,10 +2105,15 @@ impl Wizard {
                             .collect::<Vec<_>>()
                             .join(" → ")
                     };
-                    lines.push(review_line(name, &summary));
+                    lines.push(review_line(&self.theme, name, &summary));
                 }
-                lines.push(review_line("permission", perm_kebab(r.permission)));
                 lines.push(review_line(
+                    &self.theme,
+                    "permission",
+                    perm_kebab(r.permission),
+                ));
+                lines.push(review_line(
+                    &self.theme,
                     "token savings",
                     if r.token_savings {
                         "on — two reusable sessions; no delegation"
@@ -2093,8 +2121,9 @@ impl Wizard {
                         "off"
                     },
                 ));
-                lines.push(review_line("build", &build));
+                lines.push(review_line(&self.theme, "build", &build));
                 lines.push(review_line(
+                    &self.theme,
                     "recovery",
                     if r.recovery { "on" } else { "off" },
                 ));
@@ -2103,11 +2132,15 @@ impl Wizard {
                 } else {
                     "off".into()
                 };
-                lines.push(review_line("swarm", &swarm));
+                lines.push(review_line(&self.theme, "swarm", &swarm));
                 if r.role_overrides_enabled && roles_any_set(&r.roles) {
-                    lines.push(review_line("roles", &format_roles_summary(&r.roles)));
+                    lines.push(review_line(
+                        &self.theme,
+                        "roles",
+                        &format_roles_summary(&r.roles),
+                    ));
                 } else {
-                    lines.push(review_line("roles", "(inherit defaults)"));
+                    lines.push(review_line(&self.theme, "roles", "(inherit defaults)"));
                 }
             }
             WizardFlow::Setup => {
@@ -2120,12 +2153,14 @@ impl Wizard {
                 } else {
                     "disabled (host)".into()
                 };
-                lines.push(review_line("sandbox", &sandbox));
+                lines.push(review_line(&self.theme, "sandbox", &sandbox));
                 lines.push(review_line(
+                    &self.theme,
                     "sensors",
                     "scaffold folder + README (authoring: yokai skill / junji plan)",
                 ));
                 lines.push(review_line(
+                    &self.theme,
                     "gitignore",
                     "ensure the tool-droppings block at the repo root",
                 ));
@@ -2167,16 +2202,19 @@ impl Wizard {
             " click / ↑↓ select  ·  click again next  ·  wheel scroll  ·  esc dismiss"
         };
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled(text, Style::default().fg(MUTED)))),
+            Paragraph::new(Line::from(Span::styled(
+                text,
+                Style::default().fg(self.theme.mute),
+            ))),
             area,
         );
     }
 }
 
-fn review_line(key: &str, value: &str) -> Line<'static> {
+fn review_line(theme: &yokai::tui::Theme, key: &str, value: &str) -> Line<'static> {
     Line::from(vec![
-        Span::styled(format!("  {key:<12}"), Style::default().fg(MUTED)),
-        Span::styled(value.to_string(), Style::default().fg(BONE)),
+        Span::styled(format!("  {key:<12}"), Style::default().fg(theme.mute)),
+        Span::styled(value.to_string(), Style::default().fg(theme.agent)),
     ])
 }
 

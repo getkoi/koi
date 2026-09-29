@@ -69,7 +69,7 @@ impl RoleKind {
     }
 }
 
-/// Optional per-role tier lift in `config.yml` `roles:` (ADR-0049).
+/// Optional per-role tier lift in `yokai.yml` `roles:` (ADR-0049).
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoleOverride {
@@ -179,6 +179,8 @@ pub struct TiersFileConfig {
 
 #[derive(Debug, Clone)]
 pub struct RunConfig {
+    /// Effort-specific execution choices, keyed by backlog phase ID.
+    pub phases: std::collections::BTreeMap<String, PhaseOverride>,
     /// Reuse implementation, review, and seal conversations within each phase.
     pub token_savings: bool,
     /// Git repo the agent works in (cwd for the connector). Default: current dir.
@@ -204,14 +206,13 @@ pub struct RunConfig {
     /// Wall-clock budget per computational sensor; `None` ⇒ tori default (15m).
     pub sensor_timeout: Option<std::time::Duration>,
     /// Proceed through `[gated]` phases instead of halting at them — the human
-    /// go-ahead for an unattended run. On by default for bare `yokai`; off with
-    /// `--guarded`.
+    /// go-ahead for an unattended run. Requires explicit `--allow-gated`; off by default.
     pub allow_gated: bool,
     /// Run exactly one phase then stop (`--once`) instead of looping until a halt.
     pub run_once: bool,
     /// How much the agent may do without a human.
     pub permission: PermissionMode,
-    /// Build loop tuning (`build:` in config.yml): max_iters, judge, guides.
+    /// Build loop tuning (`build:` in yokai.yml): max_iters, judge, guides.
     pub build: BuildConfig,
     /// Optional inside-phase fan-out (ADR-0045). Off when omitted.
     pub swarm: SwarmConfig,
@@ -263,7 +264,7 @@ pub const APPLE_DEFAULT_MEMORY: &str = "8g";
 /// Default VM CPUs for Apple Container creates (ADR-0026). Matches Apple's CLI default.
 pub const APPLE_DEFAULT_CPUS: u32 = 4;
 
-/// Resolved sandbox settings from `.koi/sandbox.yml` (ADR-0027). `enabled` defaults
+/// Resolved sandbox settings from `.koi/yokai.yml sandbox:` (ADR-0027). `enabled` defaults
 /// off; `name` is derived from the repo basename when unset. `image` is required when
 /// enabled (both backends).
 #[derive(Debug, Clone, Default)]
@@ -311,7 +312,7 @@ impl SandboxConfig {
             let img = self.resolved_image();
             if img.is_empty() {
                 anyhow::bail!(
-                    "sandbox.enabled requires `image` in .koi/sandbox.yml \
+                    "sandbox.enabled requires `image` in .koi/yokai.yml sandbox: \
                      (repo-owned OCI image — ADR-0027)"
                 );
             }
@@ -362,7 +363,7 @@ pub fn parse_memory_bytes(s: &str) -> Result<u64> {
 }
 
 /// Cockpit theme — yoru / hiru plus **terminal** inherit (ADR-0042).
-/// yoi and asa are CLI aliases for yoru. A launch preference only; never written to `config.yml`.
+/// yoi and asa are CLI aliases for yoru. A launch preference only; never written to `yokai.yml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeHour {
     Yoru,
@@ -536,6 +537,7 @@ impl RunConfig {
     /// Fixture used by unit tests that construct a `RunConfig` by hand.
     pub fn for_tests(agent: &str) -> Self {
         Self {
+            phases: Default::default(),
             token_savings: false,
             repo: PathBuf::from("."),
             working_folder: PathBuf::from(DEFAULT_WORKING_FOLDER),
@@ -587,19 +589,19 @@ pub fn validate_tiers(file: Option<&TiersFileConfig>) -> Result<()> {
 
 fn require_tiers(file: Option<&TiersFileConfig>) -> Result<TiersConfig> {
     let Some(t) = file else {
-        anyhow::bail!("config.yml has no tiers: block — re-run `koi init`");
+        anyhow::bail!("yokai.yml has no tiers: block — re-run `yokai`");
     };
     let band = |name: &str,
                 list: &Option<Vec<crate::domain::Candidate>>|
      -> Result<Vec<crate::domain::Candidate>> {
         let Some(v) = list else {
             anyhow::bail!(
-                "config.yml tiers.{name} must list at least one candidate — re-run `koi init`"
+                "yokai.yml tiers.{name} must list at least one candidate — re-run `yokai`"
             );
         };
         if v.is_empty() || v.iter().any(|c| c.agent.trim().is_empty()) {
             anyhow::bail!(
-                "config.yml tiers.{name} must list at least one candidate — re-run `koi init`"
+                "yokai.yml tiers.{name} must list at least one candidate — re-run `yokai`"
             );
         }
         Ok(v.clone())
@@ -668,11 +670,24 @@ impl From<PermissionChoice> for PermissionMode {
     }
 }
 
-/// `.koi/run/config.yml` — the driver's per-run settings (ADR-0007 / ADR-0004).
+/// Setup's model-selection style; candidate lists still determine execution.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ModelMode {
+    Single,
+    Tiers,
+}
+
+/// Shared schema for durable `.koi/yokai.yml` and optional effort overrides.
 /// Every field is optional; a missing file or field falls back through [`resolve`].
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
+    /// Setup presentation preference. Candidate lists remain authoritative for execution.
+    pub model_mode: Option<ModelMode>,
+    pub gate_review: Option<crate::gate_review::Metadata>,
+    pub sandbox: Option<SandboxFileConfig>,
+    pub phases: Option<std::collections::BTreeMap<String, PhaseOverride>>,
     pub token_savings: Option<bool>,
     pub agent: Option<String>,
     pub model: Option<String>,
@@ -696,7 +711,7 @@ pub struct ProjectConfig {
     pub swarm: Option<SwarmFileConfig>,
 }
 
-/// `.koi/sandbox.yml` — durable sandbox declaration (ADR-0027). Flat keys (not nested).
+/// Fields within the `sandbox` mapping of Yokai settings.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SandboxFileConfig {
@@ -711,7 +726,7 @@ pub struct SandboxFileConfig {
     pub cpus: Option<u32>,
 }
 
-/// `recovery:` in `config.yml` (ADR-0044) — a boolean, or a legacy 0010 mapping.
+/// `recovery:` in `yokai.yml` (ADR-0044) — a boolean, or a legacy 0010 mapping.
 #[derive(Debug, Clone)]
 pub struct RecoveryFileConfig {
     pub enabled: bool,
@@ -758,7 +773,7 @@ impl<'de> Deserialize<'de> for RecoveryFileConfig {
     }
 }
 
-/// The `build:` block in `config.yml`. The gate and the judge's advisory-only
+/// The `build:` block in `yokai.yml`. The gate and the judge's advisory-only
 /// authority are junji's contract, not here.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -769,7 +784,7 @@ pub struct BuildFileConfig {
     pub guides: Option<Vec<PathBuf>>,
 }
 
-/// The `swarm:` block in `config.yml` (ADR-0045, ADR-0047, ADR-0048).
+/// The `swarm:` block in `yokai.yml` (ADR-0045, ADR-0047, ADR-0048).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SwarmFileConfig {
@@ -777,43 +792,70 @@ pub struct SwarmFileConfig {
     pub max_workers: Option<u32>,
 }
 
+/// Optional effort overrides; most runs need no file here.
 pub fn project_config_path(working_folder: &Path) -> PathBuf {
-    working_folder.join("config.yml")
+    working_folder.join("yokai.yml")
 }
 
-/// Leftover path from before `build:` lived in config.yml. Doctor warns; yokai
-/// does not read this file.
+/// Leftover pre-Build configuration, reported by diagnostics.
 pub fn leftover_tengu_yml(working_folder: &Path) -> PathBuf {
     working_folder.join("tengu.yml")
 }
 
+/// Durable Yokai settings, including the nested `sandbox:` mapping.
 pub fn sandbox_config_path(project_home: &Path) -> PathBuf {
-    project_home.join("sandbox.yml")
+    project_home.join("yokai.yml")
 }
 
-/// Read `config.yml` if present; a missing file is the empty config (all defaults).
+/// Read and merge durable settings and optional effort overrides.
 pub fn load_project(working_folder: &Path) -> Result<ProjectConfig> {
-    let path = project_config_path(working_folder);
-    match std::fs::read_to_string(&path) {
-        Ok(s) => serde_yaml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
-        Err(_) => Ok(ProjectConfig::default()),
-    }
+    Ok(serde_yaml::from_value(crate::settings::load(
+        working_folder,
+    )?)?)
 }
 
-/// Read `.koi/sandbox.yml` if present; a missing file is the empty config (disabled).
+/// Read the durable sandbox declaration without swallowing unreadable files.
 pub fn load_sandbox(project_home: &Path) -> Result<SandboxFileConfig> {
     let path = sandbox_config_path(project_home);
-    match std::fs::read_to_string(&path) {
-        Ok(s) => serde_yaml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
-        Err(_) => Ok(SandboxFileConfig::default()),
+    let value =
+        crate::settings::read(&path)?.unwrap_or(serde_yaml::Value::Mapping(Default::default()));
+    crate::settings::validate(&path, &value)?;
+    let proj: ProjectConfig = serde_yaml::from_value(value)?;
+    Ok(proj.sandbox.unwrap_or_default())
+}
+
+/// Runtime choices override legacy heading annotations without rewriting user content.
+#[derive(Debug, Default, Clone, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseOverride {
+    pub reason: Option<String>,
+    /// Accepted for compatibility with older effort files; no longer used or written.
+    #[serde(skip_serializing)]
+    pub reviewed_sha256: Option<String>,
+    pub strategy: Option<crate::domain::BuildStrategy>,
+    pub tier: Option<crate::domain::ModelTier>,
+}
+
+impl RunConfig {
+    /// Apply the effort's runtime choices after parsing a legacy or ordinary heading.
+    pub fn apply_phase_override(&self, phase: &mut crate::domain::Phase) {
+        if let Some(overrides) = self.phases.get(&phase.id) {
+            if let Some(strategy) = overrides.strategy {
+                phase.strategy = strategy;
+            }
+            if let Some(tier) = overrides.tier {
+                phase.tier = tier;
+            }
+        }
     }
 }
 
-/// The per-invocation inputs [`resolve`] merges over `config.yml` (ADR-0007
+/// The per-invocation inputs [`resolve`] merges over `yokai.yml` (ADR-0007
 /// precedence: flag > file > default). Per-run choices (`allow_gated`, `run_once`)
 /// live here only — never in the committed file.
+#[derive(Clone)]
 pub struct Overrides {
-    pub token_savings: bool,
+    pub token_savings: Option<bool>,
     pub repo: PathBuf,
     pub working_folder: PathBuf,
     pub agent: Option<String>,
@@ -831,12 +873,11 @@ pub struct Overrides {
     pub theme: Option<ThemeHour>,
 }
 
-/// Build a [`RunConfig`] by merging CLI overrides over `config.yml` /
+/// Build a [`RunConfig`] by merging CLI overrides over `yokai.yml` /
 /// `sandbox.yml` over built-in defaults.
 pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let proj = load_project(&cli.working_folder)?;
-    let token_savings = cli.token_savings || proj.token_savings.unwrap_or(false);
-    let home = project_home_of(&cli.working_folder);
+    let token_savings = cli.token_savings.or(proj.token_savings).unwrap_or(false);
     let bf = proj.build.unwrap_or_default();
     let build = BuildConfig {
         max_iters: cli.max_iters.or(bf.max_iters),
@@ -854,7 +895,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let _ = recovery_file
         .as_ref()
         .and_then(|r| r.legacy_model.as_deref());
-    let sf = load_sandbox(&home)?;
+    let sf = proj.sandbox.unwrap_or_default();
     let backend = sf.backend.unwrap_or_default();
     let image = sf.image.filter(|s| !s.is_empty());
     let memory = sf.memory.filter(|s| !s.is_empty());
@@ -867,7 +908,17 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         cpus: sf.cpus,
     };
     sandbox.validate()?;
-    let tiers = require_tiers(proj.tiers.as_ref())?;
+    let default_agent = proj.agent.as_deref().unwrap_or("claude");
+    let defaults = TiersConfig::uniform(default_agent, proj.model.clone(), proj.effort.clone());
+    let tiers = if let Some(mut tiers) = proj.tiers {
+        tiers.low.get_or_insert(defaults.low);
+        tiers.medium.get_or_insert(defaults.medium);
+        tiers.high.get_or_insert(defaults.high);
+        tiers.ultra.get_or_insert(defaults.ultra);
+        require_tiers(Some(&tiers))?
+    } else {
+        defaults
+    };
     let pin = if cli.agent.is_some() || cli.model.is_some() || cli.effort.is_some() {
         Some(compose_pin(&cli, &tiers))
     } else {
@@ -881,6 +932,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let effort = pin.as_ref().and_then(|c| c.effort.clone());
     let roles = resolve_role_tiers(proj.roles.as_ref());
     Ok(RunConfig {
+        phases: proj.phases.unwrap_or_default(),
         token_savings,
         repo: cli.repo,
         working_folder: cli.working_folder,
@@ -918,7 +970,7 @@ mod tests {
 
     fn overrides_in(working_folder: PathBuf) -> Overrides {
         Overrides {
-            token_savings: false,
+            token_savings: None,
             repo: PathBuf::from("."),
             working_folder,
             agent: None,
@@ -947,16 +999,48 @@ tiers:
 ";
 
     fn write_cfg(dir: &std::path::Path, extra: &str) {
-        std::fs::write(dir.join("config.yml"), format!("{MIN_TIERS}{extra}")).unwrap();
+        std::fs::write(dir.join("yokai.yml"), format!("{MIN_TIERS}{extra}")).unwrap();
     }
 
     #[test]
-    fn resolve_halts_without_tiers() {
+    fn resolve_defaults_without_writing_settings() {
         let dir = tempfile::tempdir().unwrap();
-        let err = resolve(overrides_in(dir.path().to_path_buf())).unwrap_err();
-        let msg = err.to_string();
-        assert!(msg.contains("tiers"), "{msg}");
-        assert!(msg.contains("koi init"), "{msg}");
+        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+        assert_eq!(cfg.tiers.medium[0].agent, "claude");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn runtime_layers_preserve_nested_defaults_and_apply_launch_and_phase_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join(".koi/run");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(crate::settings::durable_path(&run),
+            "agent: codex\nagent_timeout_secs: 77\ntoken_savings: true\nbuild:\n  max_iters: 8\n  guides: [docs/style.md]\nroles:\n  plan: {tier: high}\nsession_options:\n  Mode: agent\ntiers:\n  retry_after_secs: 90\n  medium: [{agent: claude}, {agent: codex}]\nsandbox:\n  backend: apple\n  memory: 16g\n").unwrap();
+        std::fs::write(run.join("yokai.yml"),
+            "build: {max_iters: 3}\nsession_options: {fast: 'true'}\ntiers:\n  medium: [{agent: cursor}]\nsandbox: {cpus: 6}\nphases:\n  P0: {strategy: swarm, tier: ultra}\n").unwrap();
+        let mut cli = overrides_in(run);
+        cli.max_iters = Some(2);
+        cli.token_savings = Some(false);
+        let cfg = resolve(cli).unwrap();
+        assert_eq!(cfg.build.max_iters, Some(2));
+        assert_eq!(cfg.build.guides, [PathBuf::from("docs/style.md")]);
+        assert!(!cfg.token_savings);
+        assert_eq!(cfg.agent_timeout, Some(std::time::Duration::from_secs(77)));
+        assert_eq!(cfg.session_options["Mode"], "agent");
+        assert_eq!(cfg.session_options["fast"], "true");
+        assert_eq!(cfg.tiers.medium.len(), 1);
+        assert_eq!(cfg.tiers.medium[0].agent, "cursor");
+        assert_eq!(cfg.tiers.low[0].agent, "codex");
+        assert_eq!(cfg.tiers.retry_after_secs, 90);
+        assert_eq!(cfg.sandbox.memory.as_deref(), Some("16g"));
+        assert_eq!(cfg.sandbox.cpus, Some(6));
+        let mut phase = crate::backlog::parse_str("### [gated] [todo] P0 - Keep this\n").remove(0);
+        cfg.apply_phase_override(&mut phase);
+        assert_eq!(phase.strategy, crate::domain::BuildStrategy::Swarm);
+        assert_eq!(phase.tier, crate::domain::ModelTier::Ultra);
+        assert!(phase.gated);
+        assert_eq!(phase.title, "Keep this");
     }
 
     #[test]
@@ -994,7 +1078,7 @@ tiers:
         let dir = tempfile::tempdir().unwrap();
         write_cfg(dir.path(), "token_savings: false\n");
         let mut cli = overrides_in(dir.path().to_path_buf());
-        cli.token_savings = true;
+        cli.token_savings = Some(true);
         assert!(resolve(cli).unwrap().token_savings);
     }
 
@@ -1096,8 +1180,8 @@ tiers:
         std::fs::create_dir_all(&run).unwrap();
         write_cfg(&run, "");
         std::fs::write(
-            home.join("sandbox.yml"),
-            "enabled: true\nbackend: apple\nimage: ubuntu:24.04\n",
+            home.join("yokai.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  image: ubuntu:24.04\n",
         )
         .unwrap();
         let cfg = resolve(overrides_in(run)).unwrap();
@@ -1114,7 +1198,11 @@ tiers:
         let run = home.join("run");
         std::fs::create_dir_all(&run).unwrap();
         write_cfg(&run, "");
-        std::fs::write(home.join("sandbox.yml"), "enabled: true\nbackend: docker\n").unwrap();
+        std::fs::write(
+            home.join("yokai.yml"),
+            "sandbox:\n  enabled: true\n  backend: docker\n",
+        )
+        .unwrap();
         assert!(resolve(overrides_in(run)).is_err());
     }
 
@@ -1126,8 +1214,8 @@ tiers:
         std::fs::create_dir_all(&run).unwrap();
         write_cfg(&run, "");
         std::fs::write(
-            home.join("sandbox.yml"),
-            "enabled: true\nbackend: apple\nimage: node:22\nmemory: 16g\ncpus: 6\n",
+            home.join("yokai.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  image: node:22\n  memory: 16g\n  cpus: 6\n",
         )
         .unwrap();
         let cfg = resolve(overrides_in(run)).unwrap();
@@ -1143,15 +1231,15 @@ tiers:
         std::fs::create_dir_all(&run).unwrap();
         write_cfg(&run, "");
         std::fs::write(
-            home.join("sandbox.yml"),
-            "enabled: true\nbackend: apple\nimage: node:22\nmemory: lots\n",
+            home.join("yokai.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  image: node:22\n  memory: lots\n",
         )
         .unwrap();
         assert!(resolve(overrides_in(run.clone())).is_err());
 
         std::fs::write(
-            home.join("sandbox.yml"),
-            "enabled: true\nbackend: apple\nimage: node:22\ncpus: 0\n",
+            home.join("yokai.yml"),
+            "sandbox:\n  enabled: true\n  backend: apple\n  image: node:22\n  cpus: 0\n",
         )
         .unwrap();
         assert!(resolve(overrides_in(run)).is_err());
@@ -1246,7 +1334,7 @@ tiers:
     fn pin_flags_skip_walk_and_compose_from_list() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            dir.path().join("config.yml"),
+            dir.path().join("yokai.yml"),
             "tiers:\n  low:\n    - agent: claude\n      model: haiku\n  medium:\n    - agent: claude\n      model: sonnet\n      effort: high\n  high:\n    - agent: claude\n      model: opus\n  ultra:\n    - agent: claude\n      model: opus\n",
         )
         .unwrap();
@@ -1263,7 +1351,7 @@ tiers:
     fn empty_tier_list_halts() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            dir.path().join("config.yml"),
+            dir.path().join("yokai.yml"),
             "tiers:\n  low:\n    - agent: claude\n  medium: []\n  high:\n    - agent: claude\n  ultra:\n    - agent: claude\n",
         )
         .unwrap();
@@ -1275,7 +1363,7 @@ tiers:
     fn agents_in_use_lists_distinct_candidate_agents() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            dir.path().join("config.yml"),
+            dir.path().join("yokai.yml"),
             "tiers:\n  low:\n    - agent: claude\n  medium:\n    - agent: claude\n    - agent: cursor\n  high:\n    - agent: opencode\n  ultra:\n    - agent: claude\n",
         )
         .unwrap();

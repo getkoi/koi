@@ -96,7 +96,7 @@ pub(crate) async fn run_fresh_turn(
     let candidates = candidates_to_try(ctx, role);
     if candidates.is_empty() {
         anyhow::bail!(
-            "no candidates in the {} band for {} — re-run `koi init`",
+            "no candidates in the {} band for {} — re-run `yokai`",
             ctx.resolved_tier(role).as_str(),
             role.as_str()
         );
@@ -181,7 +181,7 @@ pub(crate) async fn run_fresh_turn(
     }
     if attempted == 0 {
         anyhow::bail!(
-            "every candidate in the {} band is in cooldown — wait or re-run `koi init`",
+            "every candidate in the {} band is in cooldown — wait or re-run `yokai`",
             ctx.resolved_tier(role).as_str()
         );
     }

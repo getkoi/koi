@@ -1,6 +1,6 @@
 # 0004 — Project home vs run working folder under `.koi/`
 
-Status: accepted
+Status: accepted; configuration ownership amended by [ADR-0007](0007-independent-junji-and-yokai-setup.md)
 
 > Framework-level ADR. The single fixed `.koi/` path at the repo root holds; `.koi/` is not wholly disposable.
 

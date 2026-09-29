@@ -1,134 +1,122 @@
-<p align="center">
-  <img src="site/public/koi-brand.png" alt="koi" width="160" />
-</p>
-
 # koi
 
-Use koi to carry a large engineering project across coding-agent sessions. It keeps the plan and progress in your repository, breaks the work into phases, and verifies each phase with scripts and a commit.
+Koi is a framework for carrying engineering work across coding-agent sessions. The **Junji** method
+keeps plans, decisions and progress in your repository. **Yokai** optionally automates execution and
+verifies the results. Koi is the product umbrella and `.koi/` convention; there is no Koi executable.
 
-Start with the [first-run guide](https://koi.deno.dev/docs/start-here/quickstart). It takes you from installation to one verified phase.
+## Start with Junji
 
-## What ships
-
-| Piece | Role |
-|-------|------|
-| **junji** | Method skill — ten verbs; teaches an agent to run a phased effort from `.koi/run/` |
-| **yokai skill** | Helper skill — wire `.koi/sensors/` and related project-home setup; not a second method |
-| **koi** (CLI) | Setup — `koi setup` scaffolds the durable project home (`.koi/`: sensors, sandbox); `koi init` writes run prefs under `.koi/run/`; `koi doctor` preflights |
-| **yokai** (driver) | Fail-fast supervisor — runs phases through a coding agent (Plan → Build → Seal, optional recovery); verifies the on-disk **contract** after each |
-| **tori** | Shared ACP connector port used by yokai |
-
-Human docs live in the [reading room](https://koi.deno.dev/docs/start-here) (MDX under
-`site/src/content/docs/`). Driver mechanics, sandbox, and config detail are there, not
-in this README.
-
-## On-disk contract
-
-```
-.koi/                         project home — survives consolidate
-  sensors/*.sh                  atomic checks; aggregate exit 0 ⇒ gate green
-  sandbox.yml                   optional isolation (durable)
-  run/                          working folder — consolidate removes only this
-    config.yml                  driver prefs (agent, model, recovery, …)
-    CONTEXT.md · PLAN.md · METHOD.md · BACKLOG.md · phases/
-    FEEDBACK.md                 Build loop findings (when non-converged)
-```
-
-**Project home** (`.koi/`) holds the verification bar and sandbox declaration.
-**Working folder** (`.koi/run/`) holds plans, the backlog, and volatile driver scaffolding.
-The junji skill owns the markdown convention; the **yokai driver** owns `config.yml`, the ledger,
-and artifacts like `FEEDBACK.md`.
-
-## Two paths
-
-**Manual junji**: you (or your agent) drive verbs in chat: `begin → (research*|design*) → plan → refine`,
-then loop `next` until every phase is `[done]`, optionally `/junji iterate` (then `next` again), then
-`consolidate`. Install the method:
-`npx skills add getkoi/koi`. Guide:
-[docs/junji/guide](https://koi.deno.dev/docs/junji/guide).
-
-**Autonomous yokai**: after planning, the **yokai driver** loops phases unattended: Plan → Build →
-Seal per phase, contract check, optional recovery. Same gate, same commits.
-Setup and run:
-[docs/yokai](https://koi.deno.dev/docs/yokai).
-
-## Quick start
-
-Install the skill in your coding agent:
+Install the free method skill in your coding agent:
 
 ```bash
-npx skills add getkoi/koi
+npx skills add getkoi/koi --skill junji
 ```
 
-Run `./install.sh` from a clone of this repository. Then, in the project you want to work on:
-
-```bash
-koi setup --yes --sandbox off
-koi init
-```
-
-Prepare the work in your coding agent:
+In the project you want to work on:
 
 ```text
 /junji begin
 /junji plan
 /junji refine
+/junji next
 ```
 
-Return to your project terminal:
+`begin` creates the working folder and surveys the repository. `plan` defines the work and runnable
+verification commands. `refine` decomposes it into phases. Repeat `next` to implement, verify and commit
+one phase at a time. When all phases are done, use `consolidate` to produce the durable deliverable;
+use `iterate <request>` first if there is more work to add.
+
+Junji requires no executable, sensor scripts, model tiers or sandbox settings. It runs every
+command in its documented verification bar and respects human gates and standing directives.
+See the [Junji guide](https://koi.deno.dev/junji/docs/guide).
+
+## Add Yokai automation
+
+Prepare the project with Junji, install and authenticate a supported coding agent, and install Yokai
+from this checkout:
 
 ```bash
-koi doctor --probe
-yokai --once
+./install.sh
 ```
 
-Full walkthrough: [docs/start-here/quickstart](https://koi.deno.dev/docs/start-here/quickstart).
-
-## Verification vocabulary
-
-| Term | Meaning |
-|------|---------|
-| **Sensor** | One `*.sh` under `.koi/sensors/` — exit 0 ⇒ pass |
-| **Gate** | Aggregate verdict — green iff every sensor passes (fail-fast by filename order) |
-| **Contract** | After a phase: marked `[done]` in `BACKLOG.md`, new commit, gate green, clean tree |
-| **Gated phase** | `[gated]` prefix — needs human pre-authorization unless you run bare `yokai` (default pre-authorizes) |
-
-Sensor recipes and wiring: [docs/sensors](https://koi.deno.dev/docs/sensors) ·
-[cheatsheet](https://koi.deno.dev/docs/reference/cheatsheet).
-
-## Docs (reading room)
-
-| Topic | URL |
-|-------|-----|
-| Start here | https://koi.deno.dev/docs/start-here |
-| Quickstart | https://koi.deno.dev/docs/start-here/quickstart |
-| junji method | https://koi.deno.dev/docs/junji/guide |
-| yokai driver | https://koi.deno.dev/docs/yokai |
-| Build loop | https://koi.deno.dev/docs/yokai/build |
-| Recovery | https://koi.deno.dev/docs/yokai/recovery |
-| Sensors | https://koi.deno.dev/docs/sensors |
-| Sandbox | https://koi.deno.dev/docs/sandbox/overview |
-
-## Repo layout
-
-- `skills/junji/`: junji method skill (+ `skills/yokai/` helper)
-- `crates/koi/`: setup CLI (`init`, `doctor`)
-- `crates/yokai/`: driver binary (Build loop + recovery), glossary, ADRs
-- `crates/tori/`: ACP connector port
-- `site/`: marketing site + docs MDX (product brand **koi**)
-- `docs/adr/`: system-wide ADRs (`.koi/` convention)
-
-Terminology entry point: [`CONTEXT-MAP.md`](./CONTEXT-MAP.md).
-
-## Build and test
+Then return to your prepared project and run:
 
 ```bash
-cargo build
-cargo test
-cargo fmt --all
-cargo clippy --all-targets -- -D warnings
+yokai setup --once
 ```
 
-`./install.sh` release-builds `koi` and `yokai` into `~/.cargo/bin`.
+Setup first asks **One model** or **Use tiers**, then opens configuration. The model picker uses the
+agent's searchable menu. **Tiers** opens the four model bands. Review proposed checks with **Approve and test**
+and phase choices with **Approve and continue**. Choose **Start run** or **Save and exit** when ready.
+`--once` executes one phase. Human-gated
+phases halt by default; explicit `--allow-gated` authorizes them for that invocation, subject to
+standing directives.
 
-Site (Next.js + Bun): `cd site && bun install && bun run dev` / `bun run build`.
+Yokai consumes repository files, so the execution machine does not need the Junji skill installed.
+Execution requires a prepared project. `yokai setup` can save runtime settings in a new Git
+repository before a Junji plan exists, then shows the next Junji commands. Headless and
+noninteractive startup never open a wizard, write defaults or author sensors.
+
+Bare `yokai` opens preparation when something needs attention; already prepared projects enter the
+cockpit directly. `yokai setup` always opens configuration. The cockpit's Setup control (`p`) queues it
+until the current phase finishes.
+Preparation shows a clickable vertical timeline, one active step, and nearby actions. New or edited
+phase assessments wait for **Approve and continue**. Every preparation visit ends with a summary and
+**Start run**, **Back**, or **Save and exit**. **Approve and test** runs the exact scripts and
+saves the gate only when every check passes. Sandbox builds and failing gates still ask. Details
+holds diffs and editing. Missing proposals are generated automatically, with one read-only retry on
+failure. A compact animated Kitsune and elapsed time keep quiet jobs visibly active; raw output is
+under Details. Sensor and phase rows open an inspector. Use up/down to move through configuration,
+left/right to change simple choices, and Enter to select. Mouse, Tab, and lowercase or uppercase
+`a`, `m`, and `e` also work. Details holds permissions, limits, and theme.
+
+The optional `/yokai` helper remains an alternative for sensors, assessment and sandbox preparation.
+Its approved mappings and environment-bound gate metadata need no second wizard approval.
+Other commands are `yokai doctor [--probe]`, `yokai migrate` and `yokai guidance <operation>`.
+There are no `configure`, `sensors` or `assess` CLI subcommands.
+See [preparation, settings and migration](docs/yokai-settings.md).
+The site has a [greenfield walkthrough](https://koi.deno.dev/koi/docs/greenfield) and
+[model recommendations](https://koi.deno.dev/yokai/docs/models).
+The private repository move, licensing and paid distribution are separate follow-ups.
+
+## On-disk contract
+
+```text
+.koi/                         project home — survives consolidation
+  yokai.yml?                    reusable settings, sandbox and compact gate fingerprints
+  sensors/*.sh                  optional for Junji; Yokai's reviewed executable gate
+  Dockerfile.sandbox?            separate repo-owned image recipe
+  run/                          working folder — consolidation removes all of this
+    CONTEXT.md · PLAN.md · METHOD.md · BACKLOG.md · phases/
+    yokai.yml?                    reviewed phase assessments and effort differences
+    ledger.jsonl · sessions.jsonl · FEEDBACK.md · RECOVERY.md · saves/ …
+```
+
+Junji owns the method documents and runnable verification bar. Yokai owns its settings, executable
+gate, review metadata and runtime state. Configuration layers are defaults → durable settings → effort
+overrides → explicit CLI flags. Consolidation keeps reusable settings and sensors and removes effort
+sessions, recovery and accounting. Both paths require verified work and commits.
+
+## Repository
+
+- `skills/junji/`: standalone method skill, templates and public handoff convention.
+- `skills/yokai/`: optional project-home helper for sensor, phase assessment and sandbox work.
+- `crates/yokai/`: onboarding, diagnostics, supervisor, TUI, Build loop and recovery.
+- `crates/tori/`: shared ACP connector.
+- `docs/adr/`: framework decisions; context-specific ADRs live with their context.
+- [getkoi/site](https://github.com/getkoi/site): website and human guides.
+
+Terminology starts at [CONTEXT-MAP.md](CONTEXT-MAP.md). The shared ownership decision is
+[ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md), amended by
+[ADR-0008](docs/adr/0008-reviewed-sensors-and-phase-assessments.md).
+
+## Build and check
+
+```bash
+cargo build --locked
+cargo test --locked
+cargo fmt --all --check
+cargo clippy --all-targets --all-features --locked -- -D warnings
+```
+
+`./install.sh` installs only Yokai. Linux sandbox artifacts also contain only Yokai.

@@ -8,10 +8,9 @@ See `.koi/run/CONTEXT.md` (facts / bar), `.koi/run/PLAN.md` (why), and `.koi/run
 "do the next task" protocol).
 
 Status tags (exactly one per heading): `[todo]` `[planning]` `[building]` `[sealing]` `[done]`.
-Heading order: optional `[gated]`, then strategy `[plain]` or `[swarm]`, then tier
-`[low]` `[medium]` `[high]` `[ultra]`, then status. `refine` and `iterate` always name strategy and
-tier. Missing tier is `[medium]`. Optional `[gated]` prefix for a phase that must not auto-run
-(destructive, irreversible, or needs a human decision).
+Ordinary heading: `### [todo] P0 - Title`. Optional `[gated]` comes before status for destructive,
+irreversible, or human-decision phases. Legacy strategy/tier annotations remain supported and must
+be preserved when present; they are not required. Runtime execution choices belong to Yokai.
 
 ## Carry-forward decisions
 

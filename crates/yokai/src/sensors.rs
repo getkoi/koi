@@ -115,7 +115,7 @@ pub async fn run(
 }
 
 /// Run a single sensor script with `bash`.
-async fn run_one(
+pub async fn run_one(
     repo: &Path,
     script: &Path,
     timeout: Option<std::time::Duration>,

@@ -22,9 +22,10 @@ Chat like `references/chat.md`. Write `PLAN.md` as **explanation** and `CONTEXT.
 4. **Define the verification bar (load-bearing).** Objective, automatable gate that proves a phase correct
    (see CONTEXT template › Verification bar). Commands that exit 0: never a judgment call. Wire the
    project's real stack gates (fmt/lint/typecheck/tests); do not invent a bespoke growing assertion script.
-   Record the bar in two synced places at step 7: prose in
-   `.koi/run/CONTEXT.md › Verification bar`, and atomic scripts under `.koi/sensors/`: **only if
-   that folder has no `*.sh`**; if scripts exist, mirror them into CONTEXT prose (no silent overwrite).
+   Record runnable commands, their working directory (normally repo root), and prerequisites in
+   `.koi/run/CONTEXT.md › Verification bar`. `begin` may already have listed detected commands under
+   `## Toolchain`; choose from those. Existing sensors may supply those commands; read them
+   when relevant, but do not require, create, or overwrite scripts during ordinary planning.
 5. **Pin the deliverable spec model.** Decide what `consolidate` will produce. Detect host convention
    (`specs/`, `docs/`, `rfcs/`, `adr/`, authoring skills). Propose to the user; if none, narrative default.
    Record in `.koi/run/CONTEXT.md › Deliverable spec model` **as data**: section outline inlined, native
@@ -32,17 +33,60 @@ Chat like `references/chat.md`. Write `PLAN.md` as **explanation** and `CONTEXT.
 6. **Write `.koi/run/PLAN.md`** from `templates/PLAN.template.md` as **explanation**: problem/request,
    chosen approach, reasoning & alternatives, key decisions **with rationale**, success criteria. Do not
    put execution recipes here.
-7. **Promote into `.koi/run/CONTEXT.md`, and materialize sensors.** Fill the skeleton `begin` left:
+7. **Promote into `.koi/run/CONTEXT.md`.** Read the file immediately before each edit and replace a
+   span copied from that read, including whitespace and indentation. Fill what `begin` left:
    orientation, **Language** (canonicalize begin's candidates: pick terms, `_Avoid_` aliases, resolve
    conflicts), locked decisions (**fact-only**: the decision, not why), verification bar, file map,
    deliverable spec model, standing overrides, code style. **Keep `CONTEXT.md › Skills`** from Skill
    scout unless grilling settled a different Must / role assignment (then edit Skills to match the
    lock). CONTEXT must be self-sufficient for execution.
-   Then, **if `.koi/sensors/` has no `*.sh`**, create the folder and write one atomic script per bar
-   concern from `templates/sensors/sensor.template.sh` (filename = concern, e.g. `cargo-test.sh`). **If
-   scripts exist**, derive CONTEXT › Verification bar from them: do not overwrite. **CONTEXT ›
-   Verification bar and `.koi/sensors/*.sh` stay in lockstep.** Prefer the yokai wire-sensors skill /
-   site docs examples for stack-specific atomics. Never scaffold a monolithic multi-concern script.
+   These spans are in a fresh skeleton until an earlier edit replaced them. A fence inside this list
+   is indented with the list; that indent is not in the file. Use one only when the read still shows
+   the span:
+
+   ```context-file
+   - **<Area, e.g. Architecture>:** <the decision, stated as a fact>.
+   - **<Dependencies / tooling>:** <pinned crates/libraries/versions; anything explicitly NOT used>.
+   - **<Scope boundary>:** <what stays out of scope / stays in the old system forever>.
+   - **<Integration boundary>:** <how the new thing plugs in; what the boundary contract is>.
+   ```
+
+   ```context-file
+   - **Language gates:** `<formatter --check>`, `<linter -D warnings>`, `<unit tests>`.
+   - **Repo gates:** `<lint>`, `<test>`, `<typecheck>` — all exit 0.
+   - **Commit hygiene:** `<conventional-commit format / any hooks>`.
+   ```
+
+   ```context-file
+   - **Branch:** `<the single branch all phases commit to>`.
+   - **Push policy:** <e.g. "commit locally, never push" | "push after each phase">.
+   ```
+
+   ```context-file
+   - **Port / change from:** `<exact source files and dirs the work reads and mirrors>`.
+   - **Mirror (shape only):** `<schemas/types to reproduce without changing>`.
+   - **Leave untouched:** `<what stays as-is — the boundary the project must not cross>`.
+   - **Corpus / fixtures:** `<the example inputs the verification bar runs over>`.
+   ```
+
+   ```context-file
+   - **Format:** <model name + source, e.g. "SDD — the repo's `specification` skill" | "ADR" | "RFC" |
+     "matches exemplar `<path>`" | "narrative default (no house style found)">.
+   - **Section outline (authoritative: `consolidate` follows THIS verbatim, even if the referenced
+     skill/exemplar isn't loaded):**
+     1. `<Section>` — <what belongs here>.
+     2. `<Section>` — <what belongs here>.
+     3. `<…>`
+   - **Location:** `<the repo's native spec home if it has one, e.g. docs/adr/ or rfcs/; else specs/>`.
+   - **Filename:** `<naming convention resolved to the deliverable, e.g. NNNN-<slug>.md | <slug>.md>` —
+     represents what was delivered; **never `SPECIFICATION.md`**.
+   ```
+
+   ```context-file
+   <Point to the repo's style guide and commit convention; the few rules that matter most for generated code.>
+   ```
+   If the bar changes, record the actual required commands. Yokai must reconcile its executable gate
+   through human review before unattended execution; Junji does not edit its configuration or receipt.
 8. **Advance the pointer & stop.** Set `.koi/run/BACKLOG.md › Next action` to `/junji refine`. First line:
-   `Next action: /junji refine`. Then the bar, and whether sensors were written or mirrored. **Do not
+   `Next action: /junji refine`. Then the runnable verification commands. **Do not
    decompose into phases: that's `refine`.**

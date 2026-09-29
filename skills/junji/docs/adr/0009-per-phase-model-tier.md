@@ -1,6 +1,6 @@
 # Per-phase model tier
 
-Status: accepted. Driver pairing: yokai ADR-0049. Amends refine / iterate heading
+Status: amended by [framework ADR-0007](../../../../docs/adr/0007-independent-junji-and-yokai-setup.md): fresh method headings no longer require tiers; legacy tags remain supported.. Driver pairing: yokai ADR-0049. Amends refine / iterate heading
 contract (ADR-0005) and the BACKLOG grammar.
 
 `refine` and `iterate` write exactly one **tier** tag on every phase heading:

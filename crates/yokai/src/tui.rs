@@ -2,13 +2,17 @@
 //!
 //! On startup **The Kitsune** — yokai's mark ([`crate::kitsune`]) — coalesces out of
 //! the void as a title card, holds for a beat, then dissolves into the cockpit as
-//! it materializes in (any key or click skips it). That splash is the **only**
-//! tachyonfx motion; the cockpit itself stays a calm, snappy, read-only instrument.
+//! it materializes in (any key or click skips it). `YOKAI_REDUCED_MOTION=1` (also
+//! `true` or `yes`) skips that splash and both coalesces so the cockpit is immediate.
+//! That splash is the **only** tachyonfx motion; the cockpit itself stays a calm,
+//! snappy, read-only instrument.
 //! A compact Kitsune glyph stays in the header beside the wordmark for the rest of
 //! the run.
 //!
-//! Layout: header (kitsune · yokai · agent · model · cost · status) · a live context-window
-//! gauge strip · phases | agent stream · footer. The agent pane
+//! Layout scales with the terminal. Short screens keep one line each for the header
+//! (kitsune · yokai driver · junji method · status), the context gauge, the phase rail,
+//! and the footer, so the agent stream gets the rest. Taller screens add borders.
+//! The agent pane
 //! is **attributed** (ADR-0008): every line is tied to its
 //! phase → act → iteration context by a colour-keyed left rail, act/phase banners
 //! mark transitions, and per-source glyphs separate the agent's own prose from
@@ -61,11 +65,12 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         Block, Clear, LineGauge, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState,
+        ScrollbarState, Wrap,
     },
     Frame,
 };
 use tachyonfx::{fx, Duration as FxDuration, Effect, Interpolation};
+mod process;
 use tokio::sync::mpsc::{unbounded_channel, Receiver, UnboundedSender};
 use tokio::time::MissedTickBehavior;
 
@@ -80,7 +85,27 @@ const SESSION_CAP: usize = 80;
 
 /// How long The Kitsune title card holds before dissolving into the cockpit.
 /// Long enough to register the guardian, short enough not to tax a tool run often.
-const SPLASH_MS: u64 = 2100;
+const SPLASH_MS: u64 = 720;
+
+/// `YOKAI_REDUCED_MOTION=1`, `true`, or `yes` skips the Kitsune splash and both coalesces.
+fn reduced_motion_setting(value: Option<&str>) -> bool {
+    matches!(value, Some("1" | "true" | "yes"))
+}
+
+fn reduced_motion_enabled() -> bool {
+    reduced_motion_setting(std::env::var("YOKAI_REDUCED_MOTION").ok().as_deref())
+}
+
+fn intro_coalesce(reduced_motion: bool) -> Vec<Anim> {
+    if reduced_motion {
+        Vec::new()
+    } else {
+        vec![Anim {
+            target: FxTarget::Full,
+            fx: fx::coalesce((400, Interpolation::QuadOut)),
+        }]
+    }
+}
 
 /// Append `chunk` into `buf`, hard-capping at `cap` bytes with a trailing `…`
 /// so a newline-free dump cannot bypass the stream ring (ADR-0025).
@@ -144,42 +169,42 @@ const QUIET_AFTER: Duration = Duration::from_secs(1);
 
 /// A complete cockpit palette. `Copy` so the active theme is cheap to read.
 #[derive(Clone, Copy)]
-struct Theme {
+pub struct Theme {
     /// Shown in the Theme chip so the active hour is named.
-    name: &'static str,
+    pub name: &'static str,
     /// The whole-frame background — painted once so the theme is self-contained.
-    bg: Color,
+    pub bg: Color,
     // ── acts (the left-rail axis) ──
-    plan: Color,  // Plan act
-    build: Color, // Build act
-    seal: Color,  // Seal act
-    turn: Color,  // no act (driver) + accent (wordmark, keys)
+    pub plan: Color,  // Plan act
+    pub build: Color, // Build act
+    pub seal: Color,  // Seal act
+    pub turn: Color,  // no act (driver) + accent (wordmark, keys)
     // ── source kinds (the line axis) ──
-    agent: Color, // the agent's own prose (primary text)
-    tool: Color,  // tool calls
-    file: Color,  // file edits
-    judge: Color, // judge instrumentation
-    think: Color, // the agent's reasoning (thoughts)
+    pub agent: Color, // the agent's own prose (primary text)
+    pub tool: Color,  // tool calls
+    pub file: Color,  // file edits
+    pub judge: Color, // judge instrumentation
+    pub think: Color, // the agent's reasoning (thoughts)
     // ── status ──
-    pass: Color, // a sensor/gate green
-    fail: Color, // a sensor/gate red / halt
-    run: Color,  // the running phase row (static highlight)
-    done: Color, // a verified phase / completion
-    halt: Color, // a halt
+    pub pass: Color, // a sensor/gate green
+    pub fail: Color, // a sensor/gate red / halt
+    pub run: Color,  // the running phase row (static highlight)
+    pub done: Color, // a verified phase / completion
+    pub halt: Color, // a halt
     // ── chrome ──
-    driver: Color, // driver log lines / least-important text
-    mute: Color,   // notices / model / secondary text
-    rule: Color,   // banner rules, dim fills, the unfilled gauge track
-    border: Color, // panel borders
+    pub driver: Color, // driver log lines / least-important text
+    pub mute: Color,   // notices / model / secondary text
+    pub rule: Color,   // banner rules, dim fills, the unfilled gauge track
+    pub border: Color, // panel borders
     /// Full-row selection wash (accent-tinted charcoal).
-    select: Color,
+    pub select: Color,
     // ── the context gauge degrade (green → amber → red as it fills) ──
-    gauge_lo: (u8, u8, u8),
-    gauge_mid: (u8, u8, u8),
-    gauge_hi: (u8, u8, u8),
+    pub gauge_lo: (u8, u8, u8),
+    pub gauge_mid: (u8, u8, u8),
+    pub gauge_hi: (u8, u8, u8),
     // ── the wordmark gradient endpoints ──
-    grad_a: (u8, u8, u8),
-    grad_b: (u8, u8, u8),
+    pub grad_a: (u8, u8, u8),
+    pub grad_b: (u8, u8, u8),
 }
 
 /// yoru (夜) — deep night. Iron-cool void, sakura accent.
@@ -281,6 +306,11 @@ impl Theme {
 
 /// The theme registry `[t]` cycles. Append to add a theme; index 0 is the default.
 const THEMES: &[Theme] = &[TERMINAL, YORU, HIRU];
+
+/// Shared palette for preparation and cockpit surfaces.
+pub fn preparation_theme(hour: ThemeHour) -> Theme {
+    THEMES[theme_idx_for(hour)]
+}
 
 fn theme_idx_for(hour: ThemeHour) -> usize {
     match hour {
@@ -502,6 +532,8 @@ struct HitAreas {
     footer_t: Rect,
     /// Stop or resume chip, when shown.
     footer_action: Option<Rect>,
+    footer_prepare: Rect,
+    footer_quit: Rect,
     stream: Option<Rect>,
     /// Deliverable left tree (inner content) — click selects a row (ADR-0019).
     deliverable_tree: Option<Rect>,
@@ -530,6 +562,9 @@ struct UiState {
     /// Every recorded session (turn) — seeded from `sessions.jsonl`, appended live on
     /// `SessionRecorded`. The sessions view groups these under their phase (ADR-0009).
     sessions: Vec<SessionRecord>,
+    sessions_scroll: u16,
+    sessions_selected: Option<usize>,
+    sessions_last_max: Option<u16>,
     session_contexts: std::collections::HashMap<(String, String), (Option<u64>, Option<u64>)>,
     /// None is the sequential turn; Some is a swarm work-item ID.
     live_sessions: std::collections::HashMap<Option<String>, (String, String)>,
@@ -586,6 +621,8 @@ struct UiState {
     /// (or the first key/click). Armed by [`UiState::arm_intro`] from `run`, so the
     /// headless render paths and tests — which construct state directly — never see it.
     splash: Option<Instant>,
+    /// `YOKAI_REDUCED_MOTION` at construction. Skips the splash hold and both coalesces.
+    reduced_motion: bool,
     /// Top-line offset into the agent stream. When [`Self::stream_follow`] is set, the
     /// render path pins this to the bottom each frame; otherwise ↑/↓/PgUp/PgDn / wheel
     /// move it.
@@ -606,6 +643,7 @@ struct UiState {
     stream_dirty: bool,
     /// Quit confirmation popup is open — `y` quits, `n`/`Esc` cancels; other keys idle.
     quit_confirm: bool,
+    preparation_queued: bool,
     /// Hit-test rects from the last draw — mouse reframes only.
     hits: HitAreas,
     last_draw: Instant,
@@ -614,6 +652,7 @@ struct UiState {
     dirty: bool,
     /// Last time agent/stream progress arrived — drives adaptive FPS (ADR-0034).
     last_progress: Instant,
+    run_started: Instant,
     /// What the cockpit is waiting on while a phase runs (`agent` / `sensors` / none).
     wait_kind: WaitKind,
     /// Cached wordmark spans for the current theme gradient endpoints.
@@ -730,6 +769,7 @@ impl UiState {
     fn new(cfg: RunConfig) -> Self {
         // Prefer an already-resolved hour (from `run`); default terminal in tests / headless.
         let theme_idx = theme_idx_for(cfg.theme.unwrap_or(ThemeHour::Terminal));
+        let reduced_motion = reduced_motion_enabled();
         let mut s = Self {
             cfg,
             view: View::Cockpit,
@@ -737,6 +777,9 @@ impl UiState {
             phases: Vec::new(),
             ledger: Vec::new(),
             sessions: Vec::new(),
+            sessions_scroll: 0,
+            sessions_selected: None,
+            sessions_last_max: None,
             session_contexts: Default::default(),
             live_sessions: Default::default(),
             log: VecDeque::new(),
@@ -764,12 +807,10 @@ impl UiState {
             cur_act: None,
             cur_recovery: None,
             cur_iter: None,
-            // Intro: full-frame coalesce over the Kitsune splash / first paint.
-            anims: vec![Anim {
-                target: FxTarget::Full,
-                fx: fx::coalesce((650, Interpolation::QuadOut)),
-            }],
+            // Intro coalesce, unless reduced motion asked for the cockpit immediately.
+            anims: intro_coalesce(reduced_motion),
             splash: None,
+            reduced_motion,
             stream_scroll: 0,
             stream_scroll_x: 0,
             stream_follow: true,
@@ -778,11 +819,13 @@ impl UiState {
             stream_cache: None,
             stream_dirty: true,
             quit_confirm: false,
+            preparation_queued: false,
             hits: HitAreas::default(),
             // Backdate so the first paint is not rate-limited.
             last_draw: Instant::now() - Duration::from_millis(FRAME_MS),
             dirty: true,
             last_progress: Instant::now(),
+            run_started: Instant::now(),
             wait_kind: WaitKind::None,
             wordmark: None,
             deliverable: DeliverableState::default(),
@@ -987,7 +1030,11 @@ impl UiState {
     /// Raise The Kitsune title card for the intro. Called only from `run` (the
     /// live path), so the coalesce already queued in `new` plays *over the guardian*
     /// first; when the card lifts, a fresh coalesce brings the cockpit in.
+    /// Reduced motion leaves the cockpit in place: no hold, no coalesce.
     fn arm_intro(&mut self) {
+        if self.reduced_motion {
+            return;
+        }
         self.splash = Some(Instant::now() + Duration::from_millis(SPLASH_MS));
     }
 
@@ -1004,13 +1051,17 @@ impl UiState {
     /// Dismiss the title card now (deadline reached, or a key pressed) and hand off to
     /// the cockpit with its own coalesce — the guardian recedes as the instrument wakes.
     fn end_splash(&mut self) {
-        if self.splash.take().is_some() {
-            self.anims.push(Anim {
-                target: FxTarget::Full,
-                fx: fx::coalesce((550, Interpolation::QuadOut)),
-            });
-            self.dirty = true;
+        if self.splash.take().is_none() {
+            return;
         }
+        self.dirty = true;
+        if self.reduced_motion {
+            return;
+        }
+        self.anims.push(Anim {
+            target: FxTarget::Full,
+            fx: fx::coalesce((280, Interpolation::QuadOut)),
+        });
     }
 
     fn phase_tier(&self) -> crate::domain::ModelTier {
@@ -1025,8 +1076,11 @@ impl UiState {
     }
 
     fn refresh_phases(&mut self) {
-        if let Ok(p) = backlog::parse(&self.cfg.backlog_path()) {
-            self.phases = p;
+        if let Ok(mut phases) = backlog::parse(&self.cfg.backlog_path()) {
+            for phase in &mut phases {
+                self.cfg.apply_phase_override(phase);
+            }
+            self.phases = phases;
         }
     }
 
@@ -1060,6 +1114,7 @@ impl UiState {
         self.sessions.push(rec);
         while self.sessions.len() > SESSION_CAP {
             self.sessions.remove(0);
+            self.sessions_selected = self.sessions_selected.map(|index| index.saturating_sub(1));
         }
         self.session_contexts.retain(|key, _| {
             self.live_sessions.values().any(|live| live == key)
@@ -1851,6 +1906,14 @@ impl UiState {
                     self.switch_theme();
                     return MouseOutcome::Consumed;
                 }
+                if contains(self.hits.footer_prepare) {
+                    return MouseOutcome::Prepare;
+                }
+                if contains(self.hits.footer_quit) {
+                    self.quit_confirm = true;
+                    self.dirty = true;
+                    return MouseOutcome::Consumed;
+                }
                 if let Some(a) = self.hits.footer_action {
                     if contains(a) {
                         return match self.drive {
@@ -2251,6 +2314,22 @@ impl UiState {
                 if !side_band {
                     self.set_wait(WaitKind::Agent);
                     self.note_progress();
+                    match &p {
+                        ProgressEvent::SessionOpened { .. } => {
+                            self.status = "session connected · awaiting response".into()
+                        }
+                        ProgressEvent::AgentText(_) => {
+                            self.status = "receiving agent output".into()
+                        }
+                        ProgressEvent::Thought(_) => self.status = "receiving reasoning".into(),
+                        ProgressEvent::ToolCall { name, .. } => {
+                            self.status = format!("latest tool · {name}")
+                        }
+                        ProgressEvent::FileEdit { path } => {
+                            self.status = format!("file updated · {path}")
+                        }
+                        _ => {}
+                    }
                     if let Some(id) = worker.as_deref() {
                         self.touch_row_emit(id);
                     }
@@ -2492,7 +2571,7 @@ fn bold(c: Color) -> Style {
 
 /// Full-row selection chrome: heat-tinted background + bold foreground.
 /// `terminal` uses reverse video so we don't invent a gray wash.
-fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
+pub fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
     if th.is_terminal() {
         Style::default()
             .fg(fg_color)
@@ -2506,7 +2585,7 @@ fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
 }
 
 /// Footer / action chip: branded wash on hours, reverse video on `terminal`.
-fn chip_style(th: &Theme, fg: Color) -> Style {
+pub fn chip_style(th: &Theme, fg: Color) -> Style {
     if th.is_terminal() {
         bold(fg).add_modifier(Modifier::REVERSED)
     } else {
@@ -2936,7 +3015,7 @@ fn short_model(m: &str) -> String {
 /// - **phase running, window unknown** — "usage at turn end" (OpenCode before the first
 ///   `usage_update` of the run);
 /// - **idle / nothing yet** — "awaiting usage".
-fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
+fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme, label: &str) {
     let shown = s.ctx_shown.clamp(0.0, 1.0);
     let size = s.effective_size();
     let live = ctx_ratio(s.ctx_used, size);
@@ -2988,9 +3067,10 @@ fn render_context(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
 
     f.render_widget(
         LineGauge::default()
-            // No left label — the model lives in the panel title; the bar spans the
-            // full width. An empty label suppresses LineGauge's default percent.
-            .label("")
+            // Compact strips have no border title, so the gauge names itself.
+            // A bordered strip already titles the block; an empty label keeps
+            // the meter from repeating that word (and from falling back to %).
+            .label(label)
             .ratio(shown)
             .filled_style(filled)
             .unfilled_style(fg(th.rule))
@@ -3062,6 +3142,185 @@ fn render_phase_rail(f: &mut Frame, area: Rect, s: &UiState, th: &Theme) {
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
+/// How many rows each cockpit strip takes. Short terminals stay flat so the
+/// agent stream keeps the space; tall ones add a border around the same strips.
+struct Chrome {
+    header: u16,
+    context: u16,
+    rail: u16,
+    footer: u16,
+    boxed: bool,
+}
+
+fn chrome(area: Rect, cockpit: bool) -> Chrome {
+    let boxed = area.height >= 36 && area.width >= 72;
+    if boxed {
+        Chrome {
+            header: 3,
+            context: 3,
+            rail: if cockpit { 3 } else { 0 },
+            footer: 3,
+            boxed: true,
+        }
+    } else {
+        Chrome {
+            header: 1,
+            context: 1,
+            rail: if cockpit { 1 } else { 0 },
+            footer: 1,
+            boxed: false,
+        }
+    }
+}
+
+/// Header line: yokai drives, junji owns the method. Borrows the live strings.
+/// Phase, status, and agent stay. Host, then model, then cost and tokens drop,
+/// then the role words, before those three are clipped.
+/// Cost spans are built only once the higher-ranked drops leave room for them.
+fn fitted_header<'a>(
+    s: &'a UiState,
+    th: &Theme,
+    wordmark: &[Span<'static>],
+    width: u16,
+    status_color: Color,
+) -> Vec<Span<'a>> {
+    let agent = s.active_agent.as_deref().unwrap_or(s.cfg.agent.as_str());
+    let model = s.model.as_deref().unwrap_or("—");
+    let phase = s.cur_phase.as_deref().unwrap_or("backlog");
+    let sep = Span::styled(" · ", fg(th.rule));
+    let locus = if crate::sandbox::is_inner() {
+        Span::styled(
+            execution_locus_label(
+                true,
+                s.cfg.sandbox.backend,
+                &crate::sandbox::resolved_sandbox_name(&s.cfg),
+            ),
+            bold(th.turn),
+        )
+    } else {
+        Span::styled("host", fg(th.mute))
+    };
+    // Drop rank: a higher value is omitted first. Zero stays (junji, phase, status, agent).
+    const DROP_HOST: u8 = 6;
+    const DROP_MODEL: u8 = 5;
+    const DROP_COST: u8 = 4;
+    const DROP_ROLE: u8 = 3;
+    const DROP_WORDMARK: u8 = 1;
+    let mut pieces: Vec<(u8, Vec<Span<'a>>)> = vec![
+        (DROP_WORDMARK, wordmark.to_vec()),
+        (DROP_ROLE, vec![Span::styled(" driver", fg(th.mute))]),
+        (0, vec![sep.clone(), Span::styled("junji", bold(th.agent))]),
+        (DROP_ROLE, vec![Span::styled(" method", fg(th.mute))]),
+        (0, vec![sep.clone(), Span::styled(phase, fg(th.turn))]),
+        (DROP_HOST, vec![sep.clone(), locus]),
+        (0, vec![sep.clone(), Span::styled(agent, fg(th.turn))]),
+        (
+            DROP_MODEL,
+            vec![sep.clone(), Span::styled(model, fg(th.turn))],
+        ),
+        (
+            0,
+            vec![
+                sep.clone(),
+                Span::styled(s.status.as_str(), chip_style(th, status_color)),
+            ],
+        ),
+    ];
+    let budget = width as usize;
+    let cost_text =
+        if s.total_cost > 0.0 || s.sessions.iter().any(|record| record.cost_usd.is_some()) {
+            format!("${:.4}", s.total_cost)
+        } else {
+            "cost —".into()
+        };
+    let tok_text = if s.total_tokens > 0 || s.sessions.iter().any(|record| record.tokens.is_some())
+    {
+        format!("Σ {} tok", fmt_tokens(s.total_tokens))
+    } else {
+        "tokens —".into()
+    };
+    let cost_cols =
+        Span::raw(" · ").width() * 2 + Span::raw(&cost_text).width() + Span::raw(&tok_text).width();
+    // Host and model yield before cost. Build the cost spans only if they survive that.
+    while span_cols_pieces(&pieces) + cost_cols > budget {
+        if !drop_one_above(&mut pieces, DROP_COST) {
+            break;
+        }
+    }
+    if span_cols_pieces(&pieces) + cost_cols <= budget {
+        pieces.push((
+            DROP_COST,
+            vec![
+                sep.clone(),
+                Span::styled(cost_text, fg(th.seal)),
+                sep,
+                Span::styled(tok_text, fg(th.tool)),
+            ],
+        ));
+    }
+    while span_cols_pieces(&pieces) > budget && drop_one_above(&mut pieces, 0) {}
+    let mut spans: Vec<Span<'a>> = pieces.into_iter().flat_map(|(_, spans)| spans).collect();
+    if spans.first().is_some_and(|span| span.content == " · ") {
+        spans.remove(0);
+    }
+    while span_cols(&spans) > budget && tighten_one_separator(&mut spans) {}
+    while span_cols(&spans) > budget && trim_one_leading_space(&mut spans) {}
+    spans
+}
+
+fn drop_one_above(pieces: &mut Vec<(u8, Vec<Span>)>, floor: u8) -> bool {
+    let Some(index) = pieces
+        .iter()
+        .enumerate()
+        .filter(|(_, (rank, _))| *rank > floor)
+        .max_by_key(|(_, (rank, _))| *rank)
+        .map(|(index, _)| index)
+    else {
+        return false;
+    };
+    pieces.remove(index);
+    true
+}
+
+fn tighten_one_separator(spans: &mut [Span<'_>]) -> bool {
+    for span in spans {
+        if span.content == " · " {
+            let style = span.style;
+            *span = Span::styled(" ", style);
+            return true;
+        }
+    }
+    false
+}
+
+fn trim_one_leading_space(spans: &mut Vec<Span<'_>>) -> bool {
+    let Some(first) = spans.first() else {
+        return false;
+    };
+    let Some(rest) = first.content.strip_prefix(' ') else {
+        return false;
+    };
+    if rest.is_empty() {
+        spans.remove(0);
+        return true;
+    }
+    let style = first.style;
+    spans[0] = Span::styled(rest.to_string(), style);
+    true
+}
+
+fn span_cols(spans: &[Span]) -> usize {
+    spans.iter().map(Span::width).sum()
+}
+
+fn span_cols_pieces(pieces: &[(u8, Vec<Span>)]) -> usize {
+    pieces
+        .iter()
+        .flat_map(|(_, spans)| spans)
+        .map(Span::width)
+        .sum()
+}
+
 fn rail_station_color(th: &Theme, station: PhaseRailStation) -> Color {
     match station {
         PhaseRailStation::Plan => th.plan,
@@ -3096,39 +3355,29 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     // legible on any terminal — light or dark — instead of inheriting the terminal's bg.
     f.render_widget(Block::default().style(Style::default().bg(th.bg)), f.area());
 
-    // Cockpit gets a phase-rail band under the context gauge (ADR-0037). Other views
-    // keep the four-band split so Sessions / Deliverable don't grow a live path strip.
+    // Cockpit keeps a phase rail under the gauge (ADR-0037). Other views omit it.
+    // Short terminals use one row per strip; tall ones box the same strips.
     let cockpit = s.view == View::Cockpit;
-    let outer = if cockpit {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3), // header
-                Constraint::Length(4), // context-window gauge
-                Constraint::Length(3), // phase rail
-                Constraint::Min(0),    // body
-                Constraint::Length(4), // footer
-            ])
-            .split(f.area())
+    let chrome = chrome(f.area(), cockpit);
+    let mut constraints = vec![
+        Constraint::Length(chrome.header),
+        Constraint::Length(chrome.context),
+    ];
+    if chrome.rail > 0 {
+        constraints.push(Constraint::Length(chrome.rail));
+    }
+    constraints.push(Constraint::Min(0));
+    constraints.push(Constraint::Length(chrome.footer));
+    let outer = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
+        .split(f.area());
+    let (header_a, ctx_a, body_a, footer_a, rail_a) = if cockpit {
+        (outer[0], outer[1], outer[3], outer[4], Some(outer[2]))
     } else {
-        Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3), // header
-                Constraint::Length(4), // context-window gauge
-                Constraint::Min(0),    // body
-                Constraint::Length(4), // footer
-            ])
-            .split(f.area())
-    };
-    let (header_a, ctx_a, body_a, footer_a) = if cockpit {
-        (outer[0], outer[1], outer[3], outer[4])
-    } else {
-        (outer[0], outer[1], outer[2], outer[3])
+        (outer[0], outer[1], outer[2], outer[3], None)
     };
 
-    // ── Header: kitsune mark + gradient wordmark + segmented status ──
-    let model = s.model.clone().unwrap_or_else(|| "—".into());
     let status_color = if s.done || s.drive == DriveUi::Complete {
         th.done
     } else if s.drive == DriveUi::Stopped
@@ -3142,69 +3391,84 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     } else {
         th.mute
     };
-    let agent = s
-        .active_agent
-        .clone()
-        .unwrap_or_else(|| s.cfg.agent.clone());
-    let total_cost = s.total_cost;
-    let total_tokens = s.total_tokens;
-    let status = s.status.clone();
-    let inner = crate::sandbox::is_inner();
-    let locus = execution_locus_label(
-        inner,
-        s.cfg.sandbox.backend,
-        &crate::sandbox::resolved_sandbox_name(&s.cfg),
-    );
-    let locus_color = if inner { th.turn } else { th.mute };
 
-    let header_block = Block::bordered().border_style(fg(th.border));
-    let header_inner = header_block.inner(header_a);
-    f.render_widget(header_block, header_a);
+    let header_inner = if chrome.boxed {
+        let header_block = Block::bordered().border_style(fg(th.border));
+        let inner = header_block.inner(header_a);
+        f.render_widget(header_block, header_a);
+        inner
+    } else {
+        header_a
+    };
     s.hits.header = header_a;
-
+    let wordmark = s.wordmark_spans_cached(&th).to_vec();
     let mark_w = KitsuneMark::WIDTH + 1;
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(mark_w), Constraint::Min(0)])
-        .split(header_inner);
-    f.render_widget(KitsuneMark::new(), cols[0]);
+    let beside = header_inner.width.saturating_sub(mark_w);
+    // Fit once for the columns beside the mark. Reuse that line when it fits;
+    // refit at the full width only when the mark has to yield.
+    let beside_line = (header_inner.height > 0 && header_inner.width > mark_w)
+        .then(|| fitted_header(s, &th, &wordmark, beside, status_color));
+    let (text_area, line) =
+        if let Some(line) = beside_line.filter(|spans| span_cols(spans) <= usize::from(beside)) {
+            let cols = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints([
+                    Constraint::Length(KitsuneMark::WIDTH + 1),
+                    Constraint::Min(0),
+                ])
+                .split(header_inner);
+            if s.running.is_some() && s.drive == DriveUi::Live && !s.reduced_motion {
+                f.render_widget(
+                    crate::kitsune::KitsuneLoader {
+                        frame: Some(s.run_started.elapsed().as_millis() / 250),
+                    },
+                    cols[0],
+                );
+            } else {
+                f.render_widget(KitsuneMark::new(), cols[0]);
+            }
+            (cols[1], line)
+        } else {
+            (
+                header_inner,
+                fitted_header(s, &th, &wordmark, header_inner.width, status_color),
+            )
+        };
+    f.render_widget(Paragraph::new(Line::from(line)), text_area);
 
-    let mut hspans = s.wordmark_spans_cached(&th).to_vec();
-    hspans.extend([
-        Span::styled(" │ ", fg(th.rule)),
-        Span::styled(format!("{agent} · {model}"), fg(th.turn)),
-        Span::styled(" │ ", fg(th.rule)),
-        Span::styled(locus, bold(locus_color)),
-        Span::styled(" │ ", fg(th.rule)),
-        Span::styled(format!("${total_cost:.4}"), fg(th.seal)),
-        Span::styled(" │ ", fg(th.rule)),
-        // Σ = cumulative tokens spent this run (the gauge below shows *live* context).
-        Span::styled(format!("Σ {} tok", fmt_tokens(total_tokens)), fg(th.tool)),
-        Span::styled(" │ ", fg(th.rule)),
-        Span::styled(status, bold(status_color)),
-    ]);
-    f.render_widget(Paragraph::new(Line::from(hspans)), cols[1]);
-
-    // ── Context-window gauge: its own padded strip, titled with the model it tracks
-    //    so the bar reads as "this model's window" and has room to breathe. ──
-    let ctx_model = short_model(s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—"));
-    let ctx_block = Block::bordered()
-        .title(Line::from(vec![
-            Span::styled(" context ", bold(th.agent)),
-            Span::styled(format!("· {ctx_model} "), fg(th.mute)),
-        ]))
-        .border_style(fg(th.border));
-    let ctx_inner = ctx_block.inner(ctx_a).inner(Margin::new(1, 0));
-    f.render_widget(ctx_block, ctx_a);
-    render_context(f, ctx_inner, s, &th);
-
-    if cockpit {
-        let rail_a = outer[2];
-        let rail_block = Block::bordered()
-            .title(Line::from(Span::styled(" rail ", bold(th.agent))))
+    let ctx_inner = if chrome.boxed {
+        let ctx_model = short_model(s.ctx_model.as_deref().or(s.model.as_deref()).unwrap_or("—"));
+        let ctx_block = Block::bordered()
+            .title(Line::from(vec![
+                Span::styled(" context ", bold(th.agent)),
+                Span::styled(format!("· {ctx_model} "), fg(th.mute)),
+            ]))
             .border_style(fg(th.border));
-        let rail_inner = rail_block.inner(rail_a).inner(Margin::new(1, 0));
-        f.render_widget(rail_block, rail_a);
+        let inner = ctx_block.inner(ctx_a).inner(Margin::new(1, 0));
+        f.render_widget(ctx_block, ctx_a);
+        inner
+    } else {
+        ctx_a
+    };
+    render_context(
+        f,
+        ctx_inner,
+        s,
+        &th,
+        if chrome.boxed { "" } else { "context " },
+    );
+
+    if let Some(rail_a) = rail_a {
+        let rail_inner = if chrome.boxed {
+            let rail_block = Block::bordered()
+                .title(Line::from(Span::styled(" rail ", bold(th.agent))))
+                .border_style(fg(th.border));
+            let inner = rail_block.inner(rail_a).inner(Margin::new(1, 0));
+            f.render_widget(rail_block, rail_a);
+            inner
+        } else {
+            rail_a
+        };
         render_phase_rail(f, rail_inner, s, &th);
     }
 
@@ -3231,113 +3495,70 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         s.hits.swarm_roster_scroll = 0;
     }
 
-    // ── Footer: mouse-first chips (View / Theme) with dim key hints; escape hatches. ──
+    // Setup is available only after execution stops.
     let other_view = match s.view {
         View::Cockpit => "sessions",
         View::Sessions => "deliverable",
         View::Deliverable => "cockpit",
     };
-    let active_theme = th.name;
     let prefix = if s.drive == DriveUi::Complete || s.done {
-        " done — "
+        " done "
     } else if s.drive == DriveUi::Stopped {
-        " stopped — "
+        " stopped "
+    } else if s.drive == DriveUi::Halted {
+        " halted "
     } else {
-        " autonomous — "
+        " live "
     };
-    // Chip labels include padding so hit targets feel roomy.
-    let w_chip = format!(" View {other_view} ");
-    let t_chip = format!(" Theme {active_theme} ");
-    let mut fspans = vec![Span::styled(prefix, fg(th.mute))];
-    fspans.extend([
-        Span::styled(w_chip.clone(), chip_style(&th, th.turn)),
-        Span::styled(" w ", fg(th.think)),
-        Span::styled("  ", fg(th.mute)),
-        Span::styled(t_chip.clone(), chip_style(&th, th.turn)),
-        Span::styled(" t ", fg(th.think)),
-        Span::styled("  ", fg(th.mute)),
-    ]);
-    if s.view == View::Cockpit {
-        fspans.extend([
-            Span::styled("wheel", bold(th.turn)),
-            Span::styled(" scroll  ", fg(th.mute)),
-        ]);
-    }
-    if s.view == View::Deliverable {
-        fspans.extend([
-            Span::styled("click", bold(th.turn)),
-            Span::styled(" tree  ", fg(th.mute)),
-            Span::styled("wheel", bold(th.turn)),
-            Span::styled(" patch  ", fg(th.mute)),
-            Span::styled("Tab", fg(th.think)),
-            Span::styled(" pane  ", fg(th.mute)),
-        ]);
-    }
-    let action_chip = match s.drive {
-        DriveUi::Live => Some((" x ", "stop  ")),
-        DriveUi::Stopped => Some((" r ", "resume  ")),
+    let footer_inner = if chrome.boxed {
+        let block = Block::bordered()
+            .border_style(fg(th.border))
+            .padding(ratatui::widgets::Padding::horizontal(1));
+        let inner = block.inner(footer_a);
+        f.render_widget(block, footer_a);
+        inner
+    } else {
+        footer_a
+    };
+    let mut x = footer_inner.x;
+    let mut paint = |text: &str, style: Style| {
+        let width = Span::raw(text).width().min(u16::MAX as usize) as u16;
+        let area = Rect::new(x, footer_inner.y, width, 1).intersection(footer_inner);
+        f.render_widget(Paragraph::new(text).style(style), area);
+        x = x.saturating_add(width + 1);
+        area
+    };
+    s.hits.footer_prepare = if s.drive == DriveUi::Stopped {
+        paint(" p Setup ", chip_style(&th, th.turn))
+    } else {
+        Rect::default()
+    };
+    s.hits.footer_action = match s.drive {
+        DriveUi::Live => Some(paint(" x stop ", chip_style(&th, th.halt))),
+        DriveUi::Stopped => Some(paint(" r resume ", chip_style(&th, th.done))),
         DriveUi::Halted | DriveUi::Complete => None,
     };
-    if let Some((key, label)) = action_chip {
-        let key_style = if s.drive == DriveUi::Stopped {
-            chip_style(&th, th.done)
-        } else {
-            chip_style(&th, th.halt)
-        };
-        fspans.extend([
-            Span::styled(key, key_style),
-            Span::styled(label, fg(th.mute)),
-        ]);
-    }
-    fspans.extend([
-        Span::styled(" Quit ", chip_style(&th, th.turn)),
-        Span::styled(" q ", fg(th.think)),
-    ]);
-    f.render_widget(
-        Paragraph::new(Line::from(fspans)).block(
-            Block::bordered()
-                .border_style(fg(th.border))
-                .padding(ratatui::widgets::Padding::horizontal(1)),
-        ),
-        footer_a,
-    );
-    // Hit zones cover the full View / Theme chips (not just a key glyph).
-    let footer_inner = Block::bordered()
-        .padding(ratatui::widgets::Padding::horizontal(1))
-        .inner(footer_a);
-    let w_start = prefix.chars().count() as u16;
-    let w_width = w_chip.chars().count() as u16;
-    let gap_after_w = 4u16; // " w " + "  "
-    let t_start = w_start + w_width + gap_after_w;
-    let t_width = t_chip.chars().count() as u16;
-    s.hits.footer_w = Rect {
-        x: footer_inner.x.saturating_add(w_start),
-        y: footer_inner.y,
-        width: w_width.min(footer_inner.width.saturating_sub(w_start)),
-        height: footer_inner.height.max(1),
+    let view_label = if footer_inner.width >= 100 {
+        format!(" w View {other_view} ")
+    } else {
+        " w View ".into()
     };
-    s.hits.footer_t = Rect {
-        x: footer_inner.x.saturating_add(t_start),
-        y: footer_inner.y,
-        width: t_width.min(footer_inner.width.saturating_sub(t_start)),
-        height: footer_inner.height.max(1),
-    };
-    let mut action_col = t_start + t_width + 4; // " t " + "  "
-    if s.view == View::Cockpit {
-        action_col = action_col.saturating_add(5 + 9); // "wheel" + " scroll  "
+    s.hits.footer_w = paint(&view_label, chip_style(&th, th.turn));
+    s.hits.footer_t = paint(&format!(" t {} ", th.name), chip_style(&th, th.turn));
+    s.hits.footer_quit = paint(" q Quit ", chip_style(&th, th.turn));
+    paint(prefix, fg(th.mute));
+    if footer_inner.width >= 120 {
+        paint(
+            if s.view == View::Deliverable {
+                "click tree · wheel patch · Tab pane"
+            } else if s.view == View::Sessions {
+                "↑↓ history · ←→ turn · End live"
+            } else {
+                "wheel scroll"
+            },
+            fg(th.mute),
+        );
     }
-    if s.view == View::Deliverable {
-        action_col = action_col.saturating_add(5 + 7 + 5 + 8 + 3 + 7); // click tree wheel patch Tab pane
-    }
-    s.hits.footer_action = action_chip.map(|(key, label)| {
-        let w = (key.chars().count() + label.chars().count()) as u16;
-        Rect {
-            x: footer_inner.x.saturating_add(action_col),
-            y: footer_inner.y,
-            width: w.min(footer_inner.width.saturating_sub(action_col)),
-            height: footer_inner.height.max(1),
-        }
-    });
     s.hits.stream = stream_area;
 
     // ── Splash effects only (full-frame coalesce). ──
@@ -3350,6 +3571,14 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     s.anims.retain(|a| !a.fx.done());
 
     // Quit confirmation sits above everything else (Clear + bordered prompt).
+    if s.preparation_queued {
+        let area = Rect::new(0, f.area().height.saturating_sub(1), f.area().width, 1);
+        f.render_widget(
+            Paragraph::new(" Setup queued · waiting for the current phase to finish ")
+                .style(bold(th.turn).bg(th.bg)),
+            area,
+        );
+    }
     if s.quit_confirm {
         s.hits.quit = Some(render_quit_popup(f, &th));
     } else {
@@ -3443,8 +3672,16 @@ fn render_kitsune_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
 /// (right) — into `area`. Returns the stream rect for mouse hit-testing.
 fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -> Rect {
     let body = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
+        .direction(if area.width >= 100 {
+            Direction::Horizontal
+        } else {
+            Direction::Vertical
+        })
+        .constraints(if area.width >= 100 {
+            [Constraint::Length(42), Constraint::Min(1)]
+        } else {
+            [Constraint::Length(8), Constraint::Min(1)]
+        })
         .split(area);
 
     let left = Layout::default()
@@ -3472,13 +3709,19 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
             )]))
         })
         .collect();
-    f.render_widget(
+    let mut phase_state = ratatui::widgets::ListState::default().with_selected(
+        s.phases
+            .iter()
+            .position(|phase| Some(phase.id.as_str()) == s.running.as_deref()),
+    );
+    f.render_stateful_widget(
         List::new(items).block(
             Block::bordered()
                 .title(Span::styled(" phases ", bold(th.agent)))
                 .border_style(fg(th.border)),
         ),
         left[0],
+        &mut phase_state,
     );
 
     // Recent runs (ledger), newest last, scrolled to the bottom.
@@ -3505,15 +3748,23 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     // bottom; otherwise the user's scroll offset is clamped to the content.
     s.hits.swarm_roster = None;
     s.hits.swarm_roster_scroll = 0;
+    let activity = if body[1].width >= 72 && body[1].height >= 22 {
+        let [map, activity] =
+            Layout::vertical([Constraint::Length(6), Constraint::Min(1)]).areas(body[1]);
+        process::render(f, s, map, th);
+        activity
+    } else {
+        body[1]
+    };
     let stream_rect = if s.swarm.is_some() {
         let split = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
-            .split(body[1]);
+            .split(activity);
         render_swarm_roster(f, s, split[0], th);
         split[1]
     } else {
-        body[1]
+        activity
     };
     let stream_w = stream_rect.width.saturating_sub(2) as usize;
     ensure_stream_cache(th, s, stream_w);
@@ -3933,7 +4184,7 @@ fn live_turn_label(s: &UiState) -> String {
 /// model and a coherent context bar. The running phase's rows fill in live as each
 /// turn completes, capped by the in-flight `● … (running)` row. A phase that spawned
 /// a single turn collapses to one row. `[w]` toggles it with the cockpit.
-fn highlight_palette(th: &Theme) -> HighlightPalette {
+pub fn highlight_palette(th: &Theme) -> HighlightPalette {
     let (add_bg, del_bg) = highlight_add_del_bg(th);
     HighlightPalette {
         text: th.agent,
@@ -3964,10 +4215,15 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     let mut tree_lines: Vec<Line<'static>> = Vec::new();
 
     if proving.is_empty() {
-        tree_lines.push(Line::from(Span::styled(
-            "  no proving commits yet".to_string(),
-            Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
-        )));
+        for text in [
+            "",
+            "  No committed deliverables yet.",
+            "",
+            "  Follow the current work in the cockpit.",
+            "  Phase commits appear here when recorded.",
+        ] {
+            tree_lines.push(Line::styled(text, fg(th.mute)));
+        }
     } else {
         for (i, row) in rows.iter().enumerate() {
             let selected =
@@ -3987,7 +4243,12 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
                     } else {
                         "·"
                     };
-                    let text = format!("{marker}{mark} {} · {title}", r.phase);
+                    let verification = if r.gate_passed {
+                        "verified"
+                    } else {
+                        "gate not passed"
+                    };
+                    let text = format!("{marker}{mark} {} · {title} · {verification}", r.phase);
                     let style = if selected {
                         selected_row_style(th, th.agent)
                     } else {
@@ -4105,14 +4366,18 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     let scroll_y = s.deliverable.patch_scroll;
     let scroll_x = s.deliverable.patch_scroll_x;
     let (n_patch, max_w, patch_visible) = match &s.deliverable.patch {
-        LoadState::Idle => (
-            1usize,
-            0usize,
-            vec![Line::from(Span::styled(
-                "  select a file to read its patch".to_string(),
-                Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
-            ))],
-        ),
+        LoadState::Idle => {
+            let text = if s.ledger.iter().any(|record| record.commit_made) {
+                "Select a committed file\nto inspect its patch."
+            } else {
+                "Waiting for the first commit.\n\nUse w for live activity.\nVerification is recorded\nwith each phase."
+            };
+            let lines: Vec<_> = text
+                .lines()
+                .map(|line| Line::styled(line.to_owned(), fg(th.mute)))
+                .collect();
+            (lines.len(), 0, lines)
+        }
         LoadState::Loading => (
             1usize,
             0usize,
@@ -4178,8 +4443,35 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     s.hits.deliverable_patch = Some(cols[1]);
 }
 
-fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
+fn render_sessions(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     use std::collections::HashSet;
+
+    let area = if area.height >= 18 && !s.sessions.is_empty() {
+        let [history, inspector] =
+            Layout::vertical([Constraint::Min(8), Constraint::Length(8)]).areas(area);
+        let index = s
+            .sessions_selected
+            .unwrap_or(s.sessions.len() - 1)
+            .min(s.sessions.len() - 1);
+        let record = &s.sessions[index];
+        let details = format!("{}  ·  {}  ·  {}\nAgent  {}     Model  {}\nSession  {}\nOutcome  {}     Cost  {}\n← → select recorded turn     ↑ ↓ scroll history     End follow live",
+            record.phase, record.turn_label(), record.work_title.as_deref().unwrap_or("main session"),
+            record.agent, record.model.as_deref().unwrap_or("not reported"),
+            record.session_id.as_deref().unwrap_or("not reported"),
+            if record.is_error { "error" } else { "turn completed" },
+            record.cost_usd.map(|cost| format!("${cost:.4}")).unwrap_or_else(|| "not reported".into()));
+        f.render_widget(
+            Paragraph::new(details).wrap(Wrap { trim: false }).block(
+                Block::bordered()
+                    .title(format!(" Turn {} / {} ", index + 1, s.sessions.len()))
+                    .border_style(fg(th.turn)),
+            ),
+            inspector,
+        );
+        history
+    } else {
+        area
+    };
 
     const BAR_W: usize = 14;
     let now = ledger::now_unix();
@@ -4399,7 +4691,18 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
     }
 
     let inner_h = area.height.saturating_sub(2);
-    let scroll = (lines.len() as u16).saturating_sub(inner_h);
+    let maximum = (lines.len() as u16).saturating_sub(inner_h);
+    if s.sessions_scroll > 0 {
+        if let Some(previous) = s.sessions_last_max {
+            s.sessions_scroll = (i32::from(s.sessions_scroll) + i32::from(maximum)
+                - i32::from(previous))
+            .clamp(0, i32::from(maximum)) as u16;
+        }
+    }
+    s.sessions_last_max = Some(maximum);
+    s.sessions_scroll = s.sessions_scroll.min(maximum);
+    let scroll = maximum.saturating_sub(s.sessions_scroll);
+    let content_len = lines.len();
     f.render_widget(
         Paragraph::new(lines)
             .block(
@@ -4413,10 +4716,16 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             .scroll((scroll, 0)),
         area,
     );
+    let mut scrollbar = ratatui::widgets::ScrollbarState::new(content_len)
+        .position(scroll as usize)
+        .viewport_content_length(inner_h as usize);
+    if maximum > 0 {
+        f.render_stateful_widget(ratatui::widgets::Scrollbar::default(), area, &mut scrollbar);
+    }
 }
 
 /// Spawn a blocking thread that forwards terminal events (keys, mouse, resize) to the async loop.
-fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
+fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         while !quit.load(Ordering::Relaxed) {
             match event::poll(Duration::from_millis(100)) {
@@ -4431,7 +4740,7 @@ fn spawn_input(tx: UnboundedSender<Event>, quit: Arc<AtomicBool>) {
                 Err(_) => break,
             }
         }
-    });
+    })
 }
 
 /// Apply one supervisor event, then drain any further events already queued so a
@@ -4455,6 +4764,7 @@ enum InputOutcome {
 
 /// Mouse click that maps to a control (or was consumed as a reframe).
 enum MouseOutcome {
+    Prepare,
     None,
     Consumed,
     Quit,
@@ -4468,6 +4778,41 @@ fn handle_input(
     ctrl_tx: &UnboundedSender<Control>,
     ev: Event,
 ) -> InputOutcome {
+    if state.view == View::Sessions && !state.quit_confirm && state.splash.is_none() {
+        let delta = match &ev {
+            Event::Key(k) if k.kind == KeyEventKind::Press => match k.code {
+                KeyCode::Left | KeyCode::Right if !state.sessions.is_empty() => {
+                    let index = state.sessions_selected.unwrap_or(state.sessions.len() - 1);
+                    state.sessions_selected = Some(if k.code == KeyCode::Left {
+                        index.saturating_sub(1)
+                    } else {
+                        (index + 1).min(state.sessions.len() - 1)
+                    });
+                    Some(0)
+                }
+                KeyCode::Up => Some(1),
+                KeyCode::Down => Some(-1),
+                KeyCode::PageUp => Some(10),
+                KeyCode::PageDown => Some(-10),
+                KeyCode::End => {
+                    state.sessions_scroll = 0;
+                    Some(0)
+                }
+                _ => None,
+            },
+            Event::Mouse(m) => match m.kind {
+                MouseEventKind::ScrollUp => Some(3),
+                MouseEventKind::ScrollDown => Some(-3),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(delta) = delta {
+            state.sessions_scroll = state.sessions_scroll.saturating_add_signed(delta);
+            state.dirty = true;
+            return InputOutcome::Continue;
+        }
+    }
     match ev {
         Event::Key(k) if k.kind == KeyEventKind::Press => {
             // During the intro, any key but quit skips the kitsune to the cockpit.
@@ -4505,6 +4850,11 @@ fn handle_input(
                         state.quit_confirm = true;
                         state.dirty = true;
                     }
+                }
+                KeyCode::Char('p') if state.drive == DriveUi::Stopped => {
+                    state.preparation_queued = true;
+                    state.dirty = true;
+                    let _ = ctrl_tx.send(Control::Prepare);
                 }
                 KeyCode::Char('x') => {
                     if state.drive == DriveUi::Live {
@@ -4605,6 +4955,11 @@ fn handle_input(
             }
         }
         Event::Mouse(m) => match state.handle_mouse(m) {
+            MouseOutcome::Prepare => {
+                state.preparation_queued = true;
+                state.dirty = true;
+                let _ = ctrl_tx.send(Control::Prepare);
+            }
             MouseOutcome::Quit => {
                 let _ = ctrl_tx.send(Control::Quit);
                 return InputOutcome::Quit;
@@ -4625,7 +4980,14 @@ fn handle_input(
     InputOutcome::Continue
 }
 
-pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
+/// Why the cockpit closed. Preparation is requested only at a phase boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Quit,
+    Prepare,
+}
+
+pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<Exit> {
     let hour = resolve_theme_hour(cfg.theme);
     let mut cfg = cfg;
     cfg.theme = Some(hour);
@@ -4639,7 +5001,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     let (input_tx, mut input_rx) = unbounded_channel::<Event>();
     let (deliv_tx, mut deliv_rx) = unbounded_channel::<DeliverableMsg>();
     let quit = Arc::new(AtomicBool::new(false));
-    spawn_input(input_tx, quit.clone());
+    let input_thread = spawn_input(input_tx, quit.clone());
 
     let mut terminal = ratatui::init();
     // Always-on mouse capture for the TUI session (reframe-only clicks; ADR-0008).
@@ -4651,7 +5013,12 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     let mut tick = tokio::time::interval(Duration::from_millis(FRAME_MS));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
+    let mut outcome = Exit::Quit;
     let res: Result<()> = 'main: loop {
+        if state.preparation_queued && drive.is_finished() {
+            outcome = Exit::Prepare;
+            break Ok(());
+        }
         let frame_ms = state.frame_ms();
         // Recreate the interval when the budget changes so quiet waits don't
         // keep waking at 30 Hz.
@@ -4702,7 +5069,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
         }
 
         // ── Wait for the next wake reason ─────────────────────────────────────
-        if animating || state.quiet_waiting() {
+        if animating || state.quiet_waiting() || state.preparation_queued {
             tokio::select! {
                 _ = tick.tick() => {
                     if state.quiet_waiting() {
@@ -4740,10 +5107,11 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<(
     };
 
     quit.store(true, Ordering::Relaxed);
+    let _ = input_thread.join();
     ratatui::restore();
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     drive.abort();
-    res
+    res.map(|()| outcome)
 }
 
 #[cfg(test)]
@@ -5578,6 +5946,83 @@ mod tests {
     }
 
     #[test]
+    fn short_terminal_keeps_chrome_to_four_rows() {
+        let small = chrome(Rect::new(0, 0, 80, 24), true);
+        let used = small.header + small.context + small.rail + small.footer;
+        assert_eq!(used, 4, "80x24 gives the stream the rest of the rows");
+        assert!(!small.boxed);
+        let tall = chrome(Rect::new(0, 0, 100, 40), true);
+        assert!(tall.boxed);
+        assert!(tall.header + tall.context + tall.rail + tall.footer < 14);
+        let sessions = chrome(Rect::new(0, 0, 80, 24), false);
+        assert_eq!(sessions.rail, 0);
+    }
+
+    #[test]
+    fn cockpit_names_the_driver_and_the_method() {
+        let frame = render(100, 24, |s| {
+            s.cur_phase = Some("P4".into());
+            s.status = "running".into();
+        });
+        assert!(frame.contains("junji"), "method mark\n{frame}");
+        assert!(frame.contains("driver"), "driver role\n{frame}");
+        assert!(frame.contains("method"), "method role\n{frame}");
+        assert!(frame.contains("P4"), "live phase is junji's unit\n{frame}");
+        assert!(frame.contains("yokai"), "wordmark\n{frame}");
+    }
+
+    #[test]
+    fn cockpit_draws_at_narrow_ordinary_and_wide_sizes() {
+        for (w, h) in [(40u16, 12), (80, 24), (120, 40)] {
+            let frame = render(w, h, |s| {
+                s.apply_event(SupervisorEvent::PhaseStarted {
+                    id: "P1".into(),
+                    title: "scale".into(),
+                });
+            });
+            assert!(
+                frame.contains("junji"),
+                "{w}x{h} still names the method\n{frame}"
+            );
+            if (w, h) == (80, 24) {
+                assert!(
+                    frame.contains("claude"),
+                    "80x24 keeps the driver agent\n{frame}"
+                );
+                assert!(
+                    frame.contains("P1"),
+                    "80x24 keeps the method phase\n{frame}"
+                );
+            }
+            if (w, h) == (40, 12) {
+                let header = frame.lines().next().unwrap_or("");
+                assert!(
+                    header.contains("claude"),
+                    "40x12 header keeps the agent\n{header}\n{frame}"
+                );
+                assert!(
+                    header.contains(" P1 ") || header.contains("· P1"),
+                    "40x12 header keeps the phase\n{header}\n{frame}"
+                );
+                assert!(
+                    header.contains("waiting on agent… (P1)"),
+                    "40x12 header keeps the status\n{header}\n{frame}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn boxed_context_gauge_does_not_repeat_its_title() {
+        let frame = render(120, 40, |_| {});
+        assert_eq!(
+            frame.matches("context").count(),
+            1,
+            "the bordered gauge is the meter; the block title already says context\n{frame}"
+        );
+    }
+
+    #[test]
     fn usage_snaps_context_gauge() {
         let mut s = UiState::new(test_cfg());
         s.anims.clear();
@@ -5675,6 +6120,83 @@ mod tests {
         assert!(s.stream_follow, "horizontal pan keeps follow");
         s.scroll_stream_x(10_000);
         assert_eq!(s.stream_scroll_x, stream_max_scroll_x(&s));
+    }
+
+    #[test]
+    fn preparation_control_queues_without_abort_or_resume() {
+        let mut state = UiState::new(test_cfg());
+        assert!(press(&mut state, 'p').is_empty());
+        assert!(!state.preparation_queued);
+        state.apply_event(SupervisorEvent::Stopped("aborted".into()));
+        assert_eq!(press(&mut state, 'p'), vec![Control::Prepare]);
+        assert!(state.preparation_queued);
+        let frame = render_with(test_cfg(), 120, 40, |state| {
+            state.preparation_queued = true;
+        });
+        assert!(frame.contains("Setup queued"));
+    }
+
+    #[test]
+    fn observed_tool_activity_replaces_the_waiting_label() {
+        let mut state = UiState::new(test_cfg());
+        state.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "Interface".into(),
+        });
+        state.apply_event(SupervisorEvent::Progress {
+            worker: None,
+            event: ProgressEvent::ToolCall {
+                name: "read".into(),
+                detail: "src/main.rs".into(),
+            },
+        });
+        assert_eq!(state.status, "latest tool · read");
+        state.apply_event(SupervisorEvent::Progress {
+            worker: None,
+            event: ProgressEvent::AgentText("Reviewing the result".into()),
+        });
+        assert_eq!(state.status, "receiving agent output");
+    }
+
+    #[test]
+    fn spacious_cockpit_shows_the_run_map_and_unknown_usage() {
+        let frame = render_with(test_cfg(), 160, 42, |state| {
+            state.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P1".into(),
+                title: "Interface".into(),
+            });
+            state.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+        });
+        for label in [
+            "Scope and approach",
+            "Implement and verify",
+            "Record the deliverable",
+            "● active",
+            "cost —",
+            "tokens —",
+        ] {
+            assert!(frame.contains(label), "missing {label}: {frame}");
+        }
+    }
+
+    #[test]
+    fn session_history_navigation_does_not_scroll_the_agent_stream() {
+        let mut state = UiState::new(test_cfg());
+        state.view = View::Sessions;
+        let (tx, _rx) = unbounded_channel();
+        handle_input(
+            &mut state,
+            &tx,
+            Event::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.sessions_scroll, 10);
+        assert_eq!(state.stream_scroll, 0);
+        handle_input(
+            &mut state,
+            &tx,
+            Event::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.sessions_scroll, 0);
     }
 
     #[test]
@@ -5928,6 +6450,22 @@ mod tests {
     }
 
     #[test]
+    fn setup_and_quit_controls_remain_visible_and_clickable_at_eighty_columns() {
+        let mut s = UiState::new(test_cfg());
+        populate_hits(&mut s, 80, 24);
+        assert_eq!(s.hits.footer_prepare, Rect::default());
+        s.apply_event(SupervisorEvent::Stopped("aborted".into()));
+        populate_hits(&mut s, 80, 24);
+        let setup = s.hits.footer_prepare;
+        assert!(setup.width >= 8);
+        assert_eq!(click_rect(&mut s, setup), vec![Control::Prepare]);
+        let quit = s.hits.footer_quit;
+        assert!(quit.width >= 7);
+        click_rect(&mut s, quit);
+        assert!(s.quit_confirm);
+    }
+
+    #[test]
     fn footer_resume_chip_is_clickable_while_stopped() {
         let mut s = UiState::new(test_cfg());
         s.apply_event(SupervisorEvent::Stopped("aborted".into()));
@@ -5968,6 +6506,44 @@ mod tests {
         let n = s.anims.len();
         s.end_splash();
         assert_eq!(s.anims.len(), n);
+    }
+
+    #[test]
+    fn reduced_motion_setting_is_explicit() {
+        assert!(!reduced_motion_setting(None));
+        assert!(!reduced_motion_setting(Some("")));
+        assert!(!reduced_motion_setting(Some("0")));
+        assert!(reduced_motion_setting(Some("1")));
+        assert!(reduced_motion_setting(Some("true")));
+        assert!(reduced_motion_setting(Some("yes")));
+    }
+
+    #[test]
+    fn reduced_motion_skips_splash_and_coalesce() {
+        assert!(
+            intro_coalesce(true).is_empty(),
+            "reduced motion must not queue the intro coalesce"
+        );
+        assert_eq!(intro_coalesce(false).len(), 1);
+        let mut s = UiState::new(test_cfg());
+        s.reduced_motion = true;
+        s.anims = intro_coalesce(true);
+        s.arm_intro();
+        assert!(
+            s.splash.is_none(),
+            "reduced motion must not hold the cockpit behind a splash"
+        );
+        assert!(
+            !s.needs_anim(),
+            "reduced motion must not delay the cockpit for animation frames"
+        );
+        s.splash = Some(Instant::now() + Duration::from_millis(SPLASH_MS));
+        s.end_splash();
+        assert!(
+            s.anims.is_empty(),
+            "reduced motion must not coalesce over the cockpit"
+        );
+        assert!(!s.needs_anim());
     }
 
     #[test]
@@ -6526,6 +7102,41 @@ mod tests {
                 "sessions missing {needle:?}\n{frame}"
             );
         }
+    }
+
+    #[test]
+    fn phases_pane_uses_yaml_tiers_and_strategies_after_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let backlog = "### [todo] P1 - Rules\n### [todo] P2 - Interface\n### [plain] [low] [todo] P3 - Polish";
+        write_backlog(dir.path(), backlog);
+        std::fs::write(dir.path().join("yokai.yml"), "phases:\n  P1: {tier: medium, strategy: plain, reason: Rules}\n  P2: {tier: high, strategy: plain, reason: Interface}\n  P3: {tier: high, strategy: swarm, reason: Independent polish}\n").unwrap();
+        let mut cfg = cfg_in(dir.path());
+        cfg.phases = crate::config::load_project(dir.path())
+            .unwrap()
+            .phases
+            .unwrap();
+        cfg.swarm.enabled = true;
+        let frame = render_with(cfg, 160, 40, |s| {
+            assert_eq!(s.phases[1].tier, crate::ModelTier::High);
+            write_backlog(dir.path(), &backlog.replace("[todo] P3", "[planning] P3"));
+            s.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P3".into(),
+                title: "Polish".into(),
+            });
+            s.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+            assert_eq!(s.phase_tier(), crate::ModelTier::High);
+            assert!(s.swarm_rail());
+        });
+        for label in [
+            "[plain] [medium] [todo] P1",
+            "[plain] [high] [todo] P2",
+            "[swarm] [high] [planning] P3",
+        ] {
+            assert!(frame.contains(label), "missing {label}: {frame}");
+        }
+        assert!(!std::fs::read_to_string(dir.path().join("BACKLOG.md"))
+            .unwrap()
+            .contains("[high]"));
     }
 
     #[test]

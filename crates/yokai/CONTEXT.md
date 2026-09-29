@@ -16,6 +16,24 @@ driver.
 The whole application: TUI, supervisor, and connectors together.
 _Avoid_: tool, runner
 
+**Gate review**:
+A human’s approval that the proposed executable checks implement the method’s verification bar.
+It follows command review and a smoke run in the chosen environment. Compact fingerprints bind
+the reviewed bar and scripts. Changed inputs invalidate review; a failed valid check does not.
+_Avoid_: test success, phase approval, plan approval
+
+**Phase assessment**:
+A reviewed choice of model-capability tier and execution strategy, with a short reason, for one
+unfinished phase. Human-approved YAML from the helper or CLI is authoritative without a separate
+approval receipt. Missing or incomplete entries stop unattended execution; scope changes are
+reconsidered through the assessment workflow.
+_Avoid_: method plan, phase approval, time estimate
+
+**Effort override**:
+A runtime preference that differs for one effort and disappears when that effort is consolidated.
+It does not carry reusable project choices or historical budget accounting into the next effort.
+_Avoid_: project default, method directive, backlog annotation
+
 **The Kitsune**:
 yokai's mark: a three-quarter kitsune mask in pixel art (TUI intro splash, cockpit header glyph,
 `/yokai` page). Pale face and blood-lacquer markings from the shared theme tokens; eyes stay
@@ -62,7 +80,7 @@ _Avoid_: session log, sessions.jsonl, Claude CLI `--resume`
 **Stopped** (run chrome):
 TUI state after user abort (`[x]`) or an agent interrupt the cockpit can still see (timeout, adapter
 death, connection drop). Footer `[r]` continues the same on-disk run. Distinct from **HALT** (cost
-ceiling, `--guarded` gated-pending, `recovery: false` contract miss, pre-turn driver errors: no `[r]`).
+ceiling, unauthorized gated-pending, `recovery: false` contract miss, pre-turn driver errors: no `[r]`).
 With **recovery** on, a classified contract miss is Recovering, not Halt. Power-off is not this chrome:
 the next `yokai` launch auto-continues.
 _Avoid_: halted (contract), paused session, stepped
@@ -76,7 +94,7 @@ _Avoid_: session log, log, scrollback, transcript, history
 **Phase rail**:
 The Cockpit-only strip under the context gauge that shows where the live phase is on the flattened
 path `plan → coder → sensors → judge → seal → gate`. When the live phase actually fans out
-(`swarm.enabled` and `[swarm]`), the rail adds split / workers / merge (and
+(`swarm.enabled` and reviewed swarm strategy), the rail adds split / workers / merge (and
 judge-split / judge-workers / judge-merge). Later iterations replay those swarm stations
 in place; recovery leaves the rail muted (ADR-0037, ADR-0045, ADR-0047, ADR-0048).
 _Avoid_: step map, progress bar, act banner (those live in the agent stream)
@@ -108,7 +126,7 @@ A **candidate** pairs a Model with an Agent, Effort, and speed; a **tier** is th
 _Avoid_: agent, harness, LLM, tier, candidate
 
 **Role profile**:
-The **tier** selected for a turn kind through `roles.<slot>.tier` in `config.yml` (ADR-0038, ADR-0049). Slots are plan, coder, judge, seal, triage, repair, and fix. Plan / coder / judge / seal:
+The **tier** selected for a turn kind through `roles.<slot>.tier` in Yokai settings (ADR-0038, ADR-0049). Slots are plan, coder, judge, seal, triage, repair, and fix. Plan / coder / judge / seal:
 omit ⇒ the phase **tier**. Repair / Fix / Diagnose (triage): omit ⇒ **ultra**. Swarm adds no slots:
 split uses **plan**; implement worker and merge use **coder**; judge workers and judge merge use
 **judge**. The cockpit shows the **active** candidate for the live turn.
@@ -127,7 +145,7 @@ _Avoid_: reasoning (one of several session options), temperature, max-tokens
 An opaque ACP session-config override keyed by category name, option id, or
 display name (e.g. `ThoughtLevel`, `Mode`, `reasoning`, `fast`). Discovered from
 the agent at `session/new` / `list_session_options`; applied before the prompt.
-Boolean values are the strings `true` / `false`. Stored in `config.yml` as
+Boolean values are the strings `true` / `false`. Stored in Yokai settings as
 `session_options`.
 _Avoid_: effort (the ThoughtLevel alias only), model (separate axis)
 
@@ -137,15 +155,13 @@ reasons about.
 _Avoid_: task, step, job, ticket
 
 **Gated phase**:
-A phase flagged `[gated]` that must not auto-run: destructive, irreversible, or needing a human decision. Bare
-`yokai` pre-authorizes gated phases (the unattended default). `yokai --guarded` restores the halt-before-
-gated behavior (a non-interactive stop, like a red gate) when the human wants a safer run.
+A phase requiring explicit human authorization before execution. Starting or configuring Yokai
+does not grant that authorization; standing directives always apply.
 _Avoid_: blocked, locked, paused
 
 **Strategy**:
-The BACKLOG heading tag that names how yokai should Build this phase: `[plain]` (single coder) or
-`[swarm]` (partition-and-merge each Build iteration). `refine` always writes one; a missing tag is `[plain]`.
-Yokai fans out only when this is `[swarm]` **and** `swarm.enabled` is on (ADR-0047).
+The driver’s execution choice for a phase: serial implementation or partition-and-merge work.
+Effort overrides take precedence over optional legacy annotations; omitted choices stay serial.
 _Avoid_: triage (Diagnose's role profile), mode, workflow, task
 
 **Gate**:
@@ -173,8 +189,8 @@ judge) with split → workers → merge.
 _Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are `[done]`)
 
 **Swarm**:
-Optional Build fan-out. `swarm.enabled` in `config.yml` is the run kill-switch (off when omitted).
-The live phase must also be tagged `[swarm]`. When both hold, **each Build iteration**
+Optional Build fan-out. `swarm.enabled` in Yokai settings is the run kill-switch (off when omitted).
+The live phase assessment must also select `swarm`. When both hold, **each Build iteration**
 runs a **split turn**, then concurrent **worker turns**, then a **merge turn**. Partition-and-merge
 inside one phase: not parallel phases, not two yokai processes. The same pair also fans out the
 judge by aspect after sensors are green on that iteration.
@@ -261,8 +277,8 @@ ADR-0004). Sibling durable files live in the **project home**.
 _Avoid_: project home, workspace, project dir
 
 **Project home**:
-The `.koi/` directory at the repo root: durable repo infrastructure (`sensors/`, `sandbox.yml`,
-optional `sandbox-setup.sh`) that survives consolidate. The working folder is `.koi/run/` under it.
+The durable home for reusable settings and reviewed verification infrastructure. It survives the
+end of an effort and is shared with the method’s repository convention.
 _Avoid_: working folder (say project home for the durable root)
 
 **Sensor** (project-home script):
@@ -275,23 +291,17 @@ Green iff every discovered sensor passed. Not a single on-disk script.
 _Avoid_: gated phase, sensor (one script)
 
 **Config file**:
-The driver's per-run settings inside the working folder: `config.yml` (**tiers** candidate lists,
-optional **role** tier lifts, session options, timeouts, permission, **recovery** as a boolean,
-**build** knobs: max_iters, judge, guides, and optional **swarm** as a kill-switch).
-Written by `koi init`, read by `yokai`/`koi doctor`. Driver-owned: the skill never reads them, and
-`consolidate` removes them with the rest of `run/`. Per-run choices (`--once`, `--headless`, `--guarded`,
-`--host`) stay launch flags. There is no `--swarm` flag. `swarm.enabled` does not fan out a `[plain]`
-phase. `--agent` / `--model` / `--effort` pin this launch and skip the candidate walk.
-_Avoid_: settings, rc-file, preferences, sandbox config (that is `sandbox.yml`), tengu.yml
+Yokai’s reusable project settings, with optional effort-specific differences. Junji does not
+interpret them; settings are separate from effort accounting and method documents.
+_Avoid_: settings, rc-file, preferences, sandbox config (that is the sandbox settings), tengu.yml
 
 **Sandbox config**:
-Durable isolation declaration at `.koi/sandbox.yml` in the project home (ADR-0027): `enabled`,
-`backend`, required `image` when enabled, optional `name` / apple `memory`/`cpus`. Written by
-`koi setup` (ADR-0032); repo-owned; survives consolidate. Distinct from the volatile **config file**.
-_Avoid_: config file, sandbox block in config.yml
+The isolation settings within Yokai’s reusable preferences, optionally overridden for an effort.
+The image recipe and sensor scripts remain separate project artifacts.
+_Avoid_: separate sandbox file, legacy sandbox.yml
 
 **Sandbox mode**:
-When `sandbox.yml` has `enabled: true`, bare `yokai` runs the supervisor **inside** a Linux VM sandbox
+When the sandbox settings have `enabled: true`, bare `yokai` runs the supervisor **inside** a Linux VM sandbox
 (co-located with the agent) rather than on the host (ADR-0024, ADR-0027). Direct workspace
 mount. Which engine runs the VM is the **sandbox backend**. Distinct from the **Connector** (ACP port)
 and the **Agent** (coding tool): the sandbox is where both run.
@@ -318,8 +328,8 @@ _Avoid_: container id, image, sandbox id (say sandbox name)
 
 **Sandbox Dockerfile**:
 Durable project-home recipe at `.koi/Dockerfile.sandbox` that builds the OCI image declared in
-`sandbox.yml`: baking the **Agent** and gate tools in. Primary provision path (ADR-0028);
-`koi setup` scaffolds it write-if-absent when sandbox is enabled (ADR-0032). Survives consolidate.
+the sandbox settings: baking the **Agent** and gate tools in. Primary provision path (ADR-0028);
+`yokai` scaffolds it write-if-absent when sandbox is enabled (ADR-0032). Survives consolidate.
 _Avoid_: kit, framework image, sandbox setup script (that is the optional escape hatch)
 
 **Sandbox setup script**:
@@ -330,8 +340,8 @@ _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Backlog**:
 The living `BACKLOG.md` inside the working folder: the ordered phase list with **status tags**
-(`[todo]` `[planning]` `[building]` `[sealing]` `[done]`), a **strategy** tag (`[plain]` or
-`[swarm]`), and carry-forward decisions. Optional `[gated]` prefixes a heading that must not auto-run.
+(`[todo]` `[planning]` `[building]` `[sealing]` `[done]`) and carry-forward decisions. Legacy
+strategy and tier annotations remain optional. Optional `[gated]` prefixes a heading that must not auto-run.
 The supervisor's source of truth for "what's next" (ADR-0040, ADR-0047).
 _Avoid_: worklog (old name), pending (the old name for todo), log
 
@@ -343,7 +353,7 @@ _Avoid_: pending, in progress, station, iteration, plain, swarm (those two are s
 
 **Gated**:
 The `[gated]` prefix on a backlog heading: must not auto-run unless the run pre-authorizes it.
-Bare `yokai` pre-authorizes gated phases; `yokai --guarded` restores the halt. Distinct from the
+Bare `yokai` halts at gated phases; explicit `--allow-gated` authorizes them subject to standing directives. Distinct from the
 **gate** (sensor aggregate).
 _Avoid_: blocked, locked, paused
 
@@ -356,10 +366,9 @@ the **session log** (`sessions.jsonl`, one line per turn: ADR-0009, ADR-0050).
 _Avoid_: log, history, session log (its finer-grained per-turn sibling, not the ledger)
 
 **Tier**:
-A per-phase capability band (`low`, `medium`, `high`, or `ultra`) written as a BACKLOG heading tag
-after strategy and before status. Names how demanding the phase is. Missing tag is `medium`. Yokai
-walks that band's **candidate** list at turn open. Interactive `/junji next` does not switch Agent
-or Model.
+A per-phase capability band (`low`, `medium`, `high`, or `ultra`). Effort overrides take precedence
+over optional legacy BACKLOG annotations; the default is `medium`. Yokai walks that band’s
+candidate list at turn open. Interactive `/junji next` does not switch Agent or Model.
 _Avoid_: model, candidate, role profile, strategy, task
 
 **Candidate**:
@@ -391,7 +400,7 @@ second is a stall. With **recovery** on, a stall enters the recovery cycle; with
 _Avoid_: hang, deadlock, retry-loop
 
 **Recovery**:
-The on/off capability (`recovery:` in `config.yml`, default on) that intercepts a classified contract
+The on/off capability (`recovery:` in Yokai settings, default on) that intercepts a classified contract
 or Build miss instead of Halting. Repair is the cheap green-gate arm; otherwise Diagnose (read-only)
 may Fix the run, then the supervisor re-enters Build or transcribes `[done]`. Never declares "done".
 Off is fail-fast Halt on the miss. Cost ceiling, abort, and `--guarded` still Halt.
@@ -475,8 +484,8 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   → Deliverable (ADR-0019). The **swarm roster** is Cockpit chrome during fan-out, not a fourth View (ADR-0046).
 - **"Swarm" vs "Supervisor" vs "Strategy"**: the **supervisor** waits and fans out; it does not invent
   the partition. Never call it an orchestrator. **Swarm** is the optional Build fan-out (kill-switch plus
-  `[swarm]` tag), not a junji verb and not a second yokai process. **Strategy** is the heading tag
-  (`[plain]` / `[swarm]`) `refine` writes. Worker turns must not split again. Never call the selector
+  reviewed swarm strategy), not a junji verb and not a second yokai process. **Strategy** is the reviewed execution choice in effort YAML
+  (`plain` / `swarm`); optional legacy heading tags remain readable. Worker turns must not split again. Never call the selector
   **triage**.
 - **"Agent stream" vs "session log"**: the **agent stream** is the ephemeral cockpit pane (current phase,
   bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
@@ -500,8 +509,7 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
 ## Example dialogue
 
 **Dev:** The supervisor picked phase 7 but it's gated: what happens?
-**Expert:** Bare `yokai` pre-authorizes gated phases and runs phase 7 like any other. If you launched with
-`--guarded`, it halts instead: a non-interactive stop so a human can decide. There's no per-phase prompt;
+**Expert:** Without explicit `--allow-gated`, Yokai halts so a human can decide. There's no per-phase prompt;
 `--guarded` is the safer mode when you want that halt.
 **Dev:** And once the agent says it's finished?
 **Expert:** Doesn't matter what the agent says. The supervisor checks the contract: phase marked `[done]`, a new
@@ -510,3 +518,14 @@ un-marks the backlog so a relaunch retries that phase (ADR-0036). The Seal commi
 **Dev:** Where do I see why it stopped?
 **Expert:** The run ledger: one line per run with the gate result and cost. The tool calls scrolling by
 live were progress events; the ledger is the durable record.
+
+### Preparation wizard
+
+The shared interactive surface for project configuration and run preparation, reached through
+startup, explicit setup, or the cockpit at a phase boundary. Runtime preferences can precede a
+method plan; execution readiness requires the complete method handoff and reviewed checks.
+
+**Setup review**:
+The final summary of configuration, environment, checks, and phase choices before the operator starts
+execution or leaves preparation. It is distinct from gate review and phase-assessment approval.
+_Avoid_: phase approval, automatic start

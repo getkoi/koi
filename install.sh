@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh — build and install the `koi` and `yokai` CLIs globally.
+# install.sh — build and install the `yokai` CLI globally.
 #
 # Uses `cargo install`, which compiles a release build and drops the binaries in
 # cargo's bin dir (~/.cargo/bin, normally already on your PATH). Re-run any time
@@ -21,8 +21,6 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 # 2. Build + install. --force makes re-runs upgrade rather than error out.
-echo "▸ installing koi from ${here} (release build) …"
-cargo install --path "$here/crates/koi" --force
 echo "▸ installing yokai from ${here} (release build) …"
 cargo install --path "$here/crates/yokai" --force
 
@@ -39,7 +37,7 @@ mkdir -p "$bin_dst"
 echo "▸ ensuring Linux sandbox artifacts …"
 if ! bash "$here/scripts/build-linux-artifacts.sh" "$here"; then
   cat >&2 <<EOF
-⚠ could not build Linux yokai/koi artifacts — sandbox mode needs them at
+⚠ could not build Linux yokai artifacts — sandbox mode needs them at
   ~/.local/share/koi/bin/. Fix the error above, then re-run ./install.sh
   (or ./scripts/build-linux-artifacts.sh). Host \`yokai\` without sandbox still works.
 EOF
@@ -47,10 +45,8 @@ fi
 
 # 3. Is cargo's bin dir on PATH? If not, the CLIs won't be callable by name.
 missing=()
-command -v koi >/dev/null 2>&1 || missing+=(koi)
 command -v yokai >/dev/null 2>&1 || missing+=(yokai)
 if [ ${#missing[@]} -eq 0 ]; then
-  echo "✓ installed: $(command -v koi)"
   echo "✓ installed: $(command -v yokai)"
 else
   cat >&2 <<EOF
@@ -69,11 +65,10 @@ command -v git >/dev/null 2>&1 || echo "⚠ git not found — needed at runtime 
 cat <<EOF
 
 Next — from your repo root (where .koi/ lives):
-  koi setup            # once per repo → .koi/ (sensors/, sandbox.yml)
-  koi init             # per effort   → .koi/run/config.yml + tengu.yml
   /junji begin           # scaffold working files under .koi/run/ (in Claude Code)
-  koi doctor --probe   # verify tools + login
-  yokai                  # drive the project (gated phases allowed)
+  /junji plan → /junji refine  # prepare the method files
+  yokai                  # guided setup, review checks, then start
+  yokai doctor --probe   # optional diagnostics
 EOF
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -81,7 +76,6 @@ EOF
 # release binaries yourself:
 #
 #   cargo build --release
-#   sudo install -m 0755 target/release/koi /usr/local/bin/koi
 #   sudo install -m 0755 target/release/yokai /usr/local/bin/yokai
 #
-# Remove later:  cargo uninstall koi && cargo uninstall yokai
+# Remove later:  cargo uninstall yokai

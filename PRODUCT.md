@@ -50,18 +50,19 @@ supply SaaS furniture: no trust bars, feature cards, social proof, FAQ, urgency,
   becomes `.koi/` files and four independently verified phase stones. A context window fills
   mid-phase; a sensor later rejects one confident done claim; a fresh session reads disk, fixes the
   mismatch, and produces the proving commit. The finished pond becomes the assembled system map.
-  Adoption has one recommended route: junji prepares, then yokai drives the user's coding agent.
-  Junji-only and an already-prepared folder remain smaller branches. Install is one complete first
-  run that ends with `koi doctor --probe` and `yokai --once`. The setup CLI name collision and tori
-  remain a footnote after install, not a chapter.
+  Adoption offers two clear entry points. Junji is a free standalone skill; its first run ends with
+  `/junji next` and needs no executable or sensor files. Optional Yokai installation leads to
+  `yokai setup`: choose a runtime, review proposed sensors, check readiness, and offer to start.
+  Runtime preferences can precede a plan; bare `yokai` keeps the fast path for execution. tori remains
+  an implementation footnote.
 - **`/junji` (chapter 2).** How the memory is written. The folder is the handoff: the next window
   reads `.koi/`; compact, summarize, and chat-handoff are already done. A new agent, a new day, or a
   crash picks up the same position. Does not retell compaction. Does not steal yokai's wound.
 - **`/yokai` (chapter 3).** Sitting through `/junji next`, phase after phase, is too manual. yokai
-  runs that loop through your agent (ACP, bring-your-own), checks disk, optional `--guarded` and
-  sandbox. Does not retell chapter 1 or junji's verbs.
+  runs that loop through your agent (ACP, bring-your-own), checks disk, honors human gates by default, and optionally runs in a
+  sandbox. Explicit `--allow-gated` applies only to that invocation. Does not retell chapter 1 or junji's verbs.
 - **`/recipes` (workshop utility).** Not a fourth chapter. It is the practical shelf reached when a
-  user needs project-home artifacts: one atomic sensor at a time, or a matched `sandbox.yml` and
+  user needs project-home artifacts: one atomic sensor at a time, or a matched `yokai.yml` sandbox mapping and
   `Dockerfile.sandbox` pair. It optimizes for finding, copying, and smoke-running a known recipe;
   sensor and sandbox concepts remain documented in the reading room.
 - **`/blog` (field notes).** Editorial working patterns that sit beside the reading room rather than

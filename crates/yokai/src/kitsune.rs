@@ -140,6 +140,58 @@ impl Widget for KitsuneMark {
     }
 }
 
+/// A stationary Kitsune with staggered blinking pixels while a job runs.
+/// Short slots use the same effect on the header glyph. `None` disables blinking.
+pub struct KitsuneLoader {
+    pub frame: Option<u128>,
+}
+
+impl KitsuneLoader {
+    pub const WIDTH: u16 = 19;
+    pub const HEIGHT: u16 = 9;
+    pub const COMPACT_WIDTH: u16 = KitsuneMark::WIDTH;
+}
+
+impl Widget for KitsuneLoader {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let (rows, scale, width) = if area.width >= Self::WIDTH && area.height >= Self::HEIGHT {
+            (ART_ROWS.as_slice(), 3, Self::WIDTH)
+        } else {
+            (MARK_ROWS.as_slice(), 1, KitsuneMark::WIDTH)
+        };
+        // Blink a scattered group every half second; keep the outline steady.
+        let blinking = self.frame.map(|frame| (frame / 2 % 16) as u16);
+        for cy in 0..area.height.min(Self::HEIGHT) {
+            for cx in 0..area.width.min(width) {
+                let pixel = |row: u16| {
+                    let role = *rows
+                        .get((row * scale) as usize)?
+                        .as_bytes()
+                        .get((cx * scale) as usize)? as char;
+                    if role != '.' && blinking == Some((cx * 13 + row * 7) % 16) {
+                        None
+                    } else {
+                        color_for(role)
+                    }
+                };
+                let cell = &mut buf[(area.x + cx, area.y + cy)];
+                match (pixel(cy * 2), pixel(cy * 2 + 1)) {
+                    (Some(top), Some(bottom)) => {
+                        cell.set_char('▀').set_fg(top).set_bg(bottom);
+                    }
+                    (Some(top), None) => {
+                        cell.set_char('▀').set_fg(top);
+                    }
+                    (None, Some(bottom)) => {
+                        cell.set_char('▄').set_fg(bottom);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

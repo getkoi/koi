@@ -1,7 +1,7 @@
 # Context Map
 
 **koi** is a multi-context repository. The product ships the **junji** method (exported skill) plus
-runtime components that can drive it: **koi** (setup CLI), **yokai** (the fail-fast driver), a shared
+runtime components that can drive it: **yokai** (setup, diagnostics and the fail-fast driver), a shared
 **tori** crate (the ACP connector port), and a marketing **site**. Each context below keeps its own
 ubiquitous language; this map ties them together.
 
@@ -20,7 +20,7 @@ ubiquitous language; this map ties them together.
   agent-facing ACP port yokai uses. Its vocabulary (Connector, Turn, Session, ACP adapter, Agent,
   Model, Effort, Progress event) is defined in the **Driver** glossary and shared from there. It is
   not duplicated into a separate file.
-- **Site** (supporting): [`site/`](./site/), the Next.js marketing page for **koi** plus
+- **Site** (supporting): [getkoi/site](https://github.com/getkoi/site), the Next.js marketing page for **koi** plus
   the `/docs` reading room (MDX under `site/src/content/docs/`; glossaries index at
   `/docs/reference/glossaries`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
   The pixel design system is **[dotto](./site/src/dotto/CONTEXT.md)**: hours, tokens, and an
@@ -37,11 +37,11 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 ## Relationships
 
 - **Method → Driver**: the junji method defines the `.koi/` contract: durable project home
-  (`sensors/`, `sandbox.yml`) plus volatile working folder `.koi/run/` (`PLAN.md`, `CONTEXT.md`,
-  `METHOD.md`, `BACKLOG.md`, `phases/`, driver `config.yml`). yokai reads and verifies it.
+  (`sensors/`, `yokai.yml`) plus volatile working folder `.koi/run/` (`PLAN.md`, `CONTEXT.md`,
+  `METHOD.md`, `BACKLOG.md`, `phases/`, optional driver assessments in `yokai.yml`). yokai reads and verifies it.
   yokai is a concrete implementation of the method's *autonomous driver*.
 - **Driver → Build loop**: every phase runs Plan → Build → Seal. Neither replaces the driver's
-  **contract**. Cheap path = `config.yml` `build:` knobs (`judge`, `max_iters`), not a second runtime.
+  **contract**. Cheap path = Yokai `build:` knobs (`judge`, `max_iters`), not a second runtime.
 - **Driver → Recovery**: on a classified contract miss, yokai may run repair or Diagnose (then Fix
   or a granted Build); yokai still re-checks the contract and owns Build re-entry.
 - **Driver ↔ tori**: yokai reaches coding agents through the `tori` port, one **turn** at a time.
@@ -54,8 +54,8 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 
 - **Phase** means the same thing in the Method and the Driver: one coherent, independently-verifiable
   unit of work.
-- **The gate** is one bar in two vocabularies: the method's *verification bar* (durable
-  `.koi/sensors/*.sh`) and the driver's aggregate *Gate* are the same commands-that-exit-0 check.
+- **The gate** is one bar in two vocabularies: the method's *verification bar* is runnable commands in CONTEXT;
+  the driver's aggregate *Gate* is their reviewed executable form. Sensors are optional for Junji.
 - **Spec** spans contexts: the method's *deliverable spec* (what `consolidate` produces) and the
   Build loop's *spec* (which, when junji is the caller, *is* the phase plan). Each glossary flags
   this overload.
@@ -70,7 +70,12 @@ decisions under the context they belong to:
 - [`skills/junji/docs/adr/`](./skills/junji/docs/adr/): **Method (junji)** ADRs (skill packaging /
   progressive disclosure).
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/): **Driver** context ADRs: the Build loop and
-  recovery, the `koi` setup / fail-fast `yokai` split, repo-owned sandbox images, and related
+  recovery, Yokai-owned onboarding and reviewed gate, repo-owned sandbox images, and related
   driver behavior.
 - [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/): **dotto** (site design system): Astryx
   theme, hours, extraction boundary.
+
+The ownership boundary is [framework ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md).
+Koi is the umbrella, with no executable. Junji prepares the method documents independently. Yokai
+consumes them without an installed skill and owns its durable settings, optional effort overrides,
+reviewed sensors and diagnostics. Consolidation removes effort state but preserves project settings.

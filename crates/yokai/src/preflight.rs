@@ -1,4 +1,4 @@
-//! Environment preflight for `koi doctor` (and yokai's fail-fast startup). Checks
+//! Environment preflight for `yokai doctor` (and yokai's fail-fast startup). Checks
 //! the things a run needs *before* spending a single agent turn: the external agent
 //! tool, git, that the repo is a git repo, that the working folder has its files,
 //! and that the gate exists. Auth is the one thing that can't be proven structurally
@@ -117,43 +117,27 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::fail(
             "working folder",
             format!(
-                "{} not found — create it with `koi init`, then scaffold with `/junji begin`",
+                "{} not found — prepare it with `/junji begin → plan → refine`",
                 cfg.working_folder.display()
             ),
         ));
     }
 
-    // Driver config. Four non-empty bands required (ADR-0049).
-    let cfg_path = crate::config::project_config_path(&cfg.working_folder);
-    if cfg_path.is_file() {
-        match crate::config::load_project(&cfg.working_folder) {
-            Ok(proj) => match crate::config::validate_tiers(proj.tiers.as_ref()) {
-                Ok(()) => checks.push(Check::ok(
-                    "config",
-                    format!(
-                        "{} (agents={})",
-                        cfg_path.display(),
-                        cfg.agents_in_use().join(",")
-                    ),
-                )),
-                Err(e) => checks.push(Check::fail(
-                    "config",
-                    format!("{}: {e}", cfg_path.display()),
-                )),
-            },
-            Err(e) => checks.push(Check::fail(
+    match crate::settings::load(&cfg.working_folder) {
+        Ok(_)
+            if crate::settings::durable_path(&cfg.working_folder).is_file()
+                || crate::config::project_config_path(&cfg.working_folder).is_file() =>
+        {
+            checks.push(Check::ok(
                 "config",
-                format!("{} unparseable: {e}", cfg_path.display()),
-            )),
+                "durable settings + optional effort overrides",
+            ))
         }
-    } else {
-        checks.push(Check::fail(
+        Ok(_) => checks.push(Check::fail(
             "config",
-            format!(
-                "{} not found — `koi init` writes tiers; yokai Halts without a tiers: block",
-                cfg_path.display()
-            ),
-        ));
+            "no saved settings — run interactive `yokai`",
+        )),
+        Err(e) => checks.push(Check::fail("config", e.to_string())),
     }
 
     let leftover = crate::config::leftover_tengu_yml(&cfg.working_folder);
@@ -161,7 +145,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         checks.push(Check::warn(
             "tengu.yml",
             format!(
-                "{} is ignored; fold max_iters/judge/guides into config.yml `build:` and delete the file",
+                "{} is ignored; fold max_iters/judge/guides into yokai.yml `build:` and delete the file",
                 leftover.display()
             ),
         ));
@@ -170,6 +154,10 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     let backlog = cfg.backlog_path();
     if backlog.is_file() {
         match crate::backlog::parse(&backlog) {
+            Ok(ph) if ph.is_empty() => checks.push(Check::fail(
+                "backlog",
+                "no phases — prepare the project with /junji plan → refine",
+            )),
             Ok(ph) => {
                 let runnable = ph
                     .iter()
@@ -194,30 +182,32 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     if hww.is_file() {
         checks.push(Check::ok("method", hww.display().to_string()));
     } else {
-        checks.push(Check::warn(
+        checks.push(Check::fail(
             "method",
             format!("{} not found — the per-phase prompt points here; runs will be low-quality without it", hww.display()),
         ));
     }
 
-    // The gate fails closed when no sensors exist, so flag that loudly.
-    let sensors_dir = cfg.sensors_dir();
-    if crate::sensors::has_sensors(&sensors_dir) {
-        let n = crate::sensors::discover(&sensors_dir)
-            .map(|s| s.len())
-            .unwrap_or(0);
-        checks.push(Check::ok(
-            "sensors",
-            format!("{} ({} script(s))", sensors_dir.display(), n),
-        ));
-    } else {
-        checks.push(Check::warn(
-            "sensors",
-            format!(
-                "{} has no *.sh — the gate fails closed, so every phase halts red until you add sensors (exit 0 ⇒ pass); `koi setup` scaffolds the folder, the yokai skill / `/junji plan` author them",
-                sensors_dir.display()
-            ),
-        ));
+    match crate::gate_review::check(cfg) {
+        Ok(()) => checks.push(Check::ok(
+            "gate review",
+            "verification bar and sensors match the human-reviewed gate",
+        )),
+        Err(e) => checks.push(Check::fail(
+            "gate review",
+            format!("{e}; run interactive `yokai` to prepare/review"),
+        )),
+    }
+
+    match crate::assessment::check(cfg) {
+        Ok(()) => checks.push(Check::ok(
+            "phase assessment",
+            "unfinished phases have complete execution choices",
+        )),
+        Err(e) => checks.push(Check::fail(
+            "phase assessment",
+            format!("{e}; run interactive `yokai`"),
+        )),
     }
 
     // Sandbox mode (ADR-0024 / ADR-0027): only required when enabled on the host launcher path.
@@ -226,7 +216,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         if image.is_empty() {
             checks.push(Check::fail(
                 "sandbox image",
-                "sandbox.enabled requires `image` in .koi/sandbox.yml (ADR-0027)",
+                "sandbox.enabled requires `image` in .koi/yokai.yml sandbox: (ADR-0027)",
             ));
         } else {
             checks.push(Check::ok("sandbox image", image.to_string()));
@@ -246,7 +236,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
                     }
                     _ => checks.push(Check::fail(
                         "sbx",
-                        "not found — install Docker Sandboxes and `sbx login`, or set enabled: false in sandbox.yml / pass `--host`",
+                        "not found — install Docker Sandboxes and `sbx login`, or set enabled: false in .koi/yokai.yml sandbox: / pass `--host`",
                     )),
                 }
             }
@@ -318,7 +308,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
             checks.push(Check::warn(
                 "sandbox Dockerfile",
                 format!(
-                    "{} missing — `koi setup` scaffolds it; build your agent into an image \
+                    "{} missing — `yokai` scaffolds it; build your agent into an image \
                      (ADR-0028) or ensure `image:` already includes the agent CLI",
                     dockerfile.display()
                 ),
@@ -329,7 +319,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     checks
 }
 
-/// In-VM probes for `koi doctor --probe` (ADR-0027).
+/// In-VM probes for `yokai doctor --probe` (ADR-0027).
 /// Verifies the named sandbox exists and the configured agent binary is on PATH.
 pub async fn sandbox_probe(cfg: &RunConfig) -> Vec<Check> {
     if !cfg.sandbox.enabled || crate::sandbox::is_inner() {
@@ -360,7 +350,7 @@ fn sandbox_agent_probe(cfg: &RunConfig) -> Vec<Check> {
         Ok(false) => {
             checks.push(Check::warn(
                 label,
-                format!("sandbox `{name}` not created yet — run `yokai` once to create from sandbox.yml image"),
+                format!("sandbox `{name}` not created yet — run `yokai` once to create from the configured sandbox image"),
             ));
             return checks;
         }
@@ -442,11 +432,11 @@ fn auth_hint_for(agent: &str) -> Check {
         ),
         "claude" => Check::warn(
             "auth",
-            "no ANTHROPIC_API_KEY — log in with `claude auth login`. Confirm end-to-end with `koi doctor --probe`",
+            "no ANTHROPIC_API_KEY — log in with `claude auth login`. Confirm end-to-end with `yokai doctor --probe`",
         ),
         "opencode" => Check::warn(
             "auth",
-            "configure an OpenCode provider with `opencode` then `/connect`. Confirm end-to-end with `koi doctor --probe`",
+            "configure an OpenCode provider with `opencode` then `/connect`. Confirm end-to-end with `yokai doctor --probe`",
         ),
         "codex" if env_nonempty("CODEX_API_KEY") || env_nonempty("OPENAI_API_KEY") => Check::ok(
             "auth",
@@ -454,12 +444,12 @@ fn auth_hint_for(agent: &str) -> Check {
         ),
         "codex" => Check::warn(
             "auth",
-            "no CODEX_API_KEY / OPENAI_API_KEY — log in with Codex ChatGPT or set an API key. Confirm end-to-end with `koi doctor --probe`",
+            "no CODEX_API_KEY / OPENAI_API_KEY — log in with Codex ChatGPT or set an API key. Confirm end-to-end with `yokai doctor --probe`",
         ),
         agent => Check::warn(
             "auth",
             format!(
-                "the connector reuses {agent}'s own login. Confirm end-to-end with `koi doctor --probe`"
+                "the connector reuses {agent}'s own login. Confirm end-to-end with `yokai doctor --probe`"
             ),
         ),
     }

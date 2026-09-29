@@ -1,6 +1,8 @@
 # 0032 — `koi setup` owns the durable project home; `init` is volatile-only
 
-Status: accepted (amends ADR-0015, ADR-0030; supersedes the scaffold owner in ADR-0028)
+Status: superseded by [ADR-0053](0053-owned-onboarding-and-reviewed-gate.md).
+
+Historical decision below; current ownership and commands are in ADR-0053.
 
 ## Decision
 

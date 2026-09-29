@@ -124,6 +124,8 @@ pub enum Control {
     Abort,
     /// Continue after [`Control::Abort`] or an agent interrupt (fresh `LoopState`).
     Resume,
+    /// Stop at the next phase boundary so preparation can safely edit settings.
+    Prepare,
     Quit,
 }
 
@@ -266,9 +268,11 @@ impl Supervisor {
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phases = backlog::parse(&self.cfg.backlog_path())?;
-        let Some(next) = backlog::first_runnable(&phases)?.cloned() else {
+        let Some(mut next) = backlog::first_runnable(&phases)?.cloned() else {
             return Ok(StepResult::Complete);
         };
+
+        self.cfg.apply_phase_override(&mut next);
 
         if next.gated && !allow_gated {
             return Ok(StepResult::GatedPending { id: next.id });
@@ -281,6 +285,11 @@ impl Supervisor {
         // than discovering it after. Mirrors `doctor`'s sensors check.
         if let Some(reason) = missing_gate_halt(&self.cfg) {
             return Ok(StepResult::Halt(reason));
+        }
+        if let Err(reason) = crate::assessment::check_phase(&self.cfg, &next.id) {
+            return Ok(StepResult::Halt(format!(
+                "phase assessment required: {reason}"
+            )));
         }
 
         // The run-wide cost ceiling (ADR-0010), enforced *before* spending a turn:
@@ -328,6 +337,7 @@ impl Supervisor {
                 // cost (often several turns) would vanish. The contract is broken
                 // by definition — not advanced, no commit, gate not green — and
                 // re-running the gate here would only repeat tengu's own sense.
+                crate::gate_review::check(&self.cfg)?;
                 let after = backlog::parse(&self.cfg.backlog_path())?;
                 let advanced = backlog::is_done(&after, &next.id);
                 let head_after = vcs::head(&self.cfg.repo).await?;
@@ -994,7 +1004,12 @@ impl Supervisor {
     fn phase_tier(&self, phase_id: &str) -> crate::domain::ModelTier {
         crate::backlog::parse(&self.cfg.backlog_path())
             .ok()
-            .and_then(|ph| ph.into_iter().find(|p| p.id == phase_id).map(|p| p.tier))
+            .and_then(|ph| {
+                ph.into_iter().find(|p| p.id == phase_id).map(|mut p| {
+                    self.cfg.apply_phase_override(&mut p);
+                    p.tier
+                })
+            })
             .unwrap_or_default()
     }
 
@@ -1016,6 +1031,7 @@ impl Supervisor {
         _head_after: &Option<String>,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<GateOutcome> {
+        crate::gate_review::check(&self.cfg)?;
         if let Some(cache) = build_gate {
             if cache.gate.passed {
                 let wf_rel = self.wf_rel.clone().unwrap_or_else(|| ".koi/run".into());
@@ -1150,7 +1166,7 @@ impl Supervisor {
                 }
                 StepResult::GatedPending { id } => {
                     let msg =
-                        format!("phase {id} is [gated] — relaunch without --guarded to run it");
+                        format!("phase {id} is [gated] — explicitly authorize with --allow-gated to run it (standing directives still apply)");
                     let _ = tx.send(SupervisorEvent::Halted(msg.clone())).await;
                     return Ok(Outcome::Halt(msg));
                 }
@@ -1178,8 +1194,28 @@ impl Supervisor {
     /// contract halt / gated-with-`--guarded`, leaving the TUI open for inspection.
     pub async fn drive(self, mut ctrl_rx: UnboundedReceiver<Control>, tx: Sender<SupervisorEvent>) {
         let mut st = LoopState::default();
+        let mut prepare = false;
+        let mut retrying = false;
 
         loop {
+            while let Ok(control) = ctrl_rx.try_recv() {
+                match control {
+                    Control::Quit => return,
+                    Control::Prepare if !retrying => return,
+                    Control::Prepare => prepare = true,
+                    Control::Abort => {
+                        let _ = tx
+                            .send(SupervisorEvent::Stopped(
+                                "stopped at phase boundary — [r] to resume".into(),
+                            ))
+                            .await;
+                        if !park_until_resume(&mut ctrl_rx).await {
+                            return;
+                        }
+                    }
+                    Control::Resume => {}
+                }
+            }
             // Run one phase, staying responsive to abort/quit while it runs.
             // Dropping the `step` future cancels `run_turn`, whose child is spawned
             // with `kill_on_drop`, so the agent process is actually killed. The
@@ -1194,11 +1230,21 @@ impl Supervisor {
                             None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
                             Some(Control::Abort) => break None,   // same kill; then park
                             Some(Control::Resume) => {}           // ignore while a phase is live
+                            Some(Control::Prepare) => prepare = true,
                         },
                     }
                 }
             };
 
+            retrying = matches!(res, Some(Ok(StepResult::Retry)));
+            if prepare && !retrying {
+                let _ = tx
+                    .send(SupervisorEvent::Stopped(
+                        "phase finished — opening preparation".into(),
+                    ))
+                    .await;
+                return;
+            }
             let park = match res {
                 None => Some("aborted — in-flight phase killed; [r] to resume".to_string()),
                 Some(Err(e)) => {
@@ -1222,7 +1268,7 @@ impl Supervisor {
                 Some(Ok(StepResult::GatedPending { id })) => {
                     let _ = tx
                         .send(SupervisorEvent::Halted(format!(
-                            "phase {id} is [gated] — relaunch without --guarded to run it"
+                            "phase {id} is [gated] — explicitly authorize with --allow-gated to run it (standing directives still apply)"
                         )))
                         .await;
                     return;
@@ -1258,7 +1304,7 @@ impl Supervisor {
 async fn park_until_resume(ctrl_rx: &mut UnboundedReceiver<Control>) -> bool {
     loop {
         match ctrl_rx.recv().await {
-            None | Some(Control::Quit) => return false,
+            None | Some(Control::Quit | Control::Prepare) => return false,
             Some(Control::Resume) => return true,
             Some(Control::Abort) => {}
         }
@@ -1272,7 +1318,9 @@ async fn park_until_resume(ctrl_rx: &mut UnboundedReceiver<Control>) -> bool {
 fn missing_gate_halt(cfg: &RunConfig) -> Option<String> {
     let dir = cfg.sensors_dir();
     if crate::sensors::has_sensors(&dir) {
-        return None;
+        return crate::gate_review::check(cfg)
+            .err()
+            .map(|e| format!("gate review required: {e}"));
     }
     let reason = format!(
         "no sensors at {} — create at least one *.sh before running: each is an atomic \
@@ -1451,7 +1499,14 @@ mod tests {
         let sensors = dir.path().join("sensors");
         std::fs::create_dir_all(&sensors).unwrap();
         std::fs::write(sensors.join("ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
-        assert!(missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf())).is_none());
+        let cfg = cfg_with_working_folder(dir.path().to_path_buf());
+        std::fs::write(
+            cfg.context_path(),
+            "## Verification bar\nbash sensors/ok.sh\n",
+        )
+        .unwrap();
+        crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
+        assert!(missing_gate_halt(&cfg).is_none());
     }
 
     #[test]
@@ -1718,7 +1773,11 @@ mod tests {
         std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
         // METHOD / CONTEXT are referenced by tengu guides; content unused by the fake agent.
         std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
-        std::fs::write(wf.join("CONTEXT.md"), "# context\n").unwrap();
+        std::fs::write(
+            wf.join("CONTEXT.md"),
+            "# context\n## Verification bar\nbash .koi/sensors/ok.sh\n",
+        )
+        .unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);
         dir
@@ -1729,6 +1788,40 @@ mod tests {
         cfg.repo = repo.to_path_buf();
         cfg.working_folder = repo.join(".koi");
         cfg.build = default_build();
+        crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
+        let sources = crate::assessment::capture(&cfg).unwrap();
+        let choices = sources
+            .keys()
+            .map(|id| {
+                (
+                    id.clone(),
+                    crate::config::PhaseOverride {
+                        tier: Some(crate::ModelTier::Medium),
+                        strategy: Some(crate::domain::BuildStrategy::Plain),
+                        reason: Some("Fixture phase".into()),
+                        reviewed_sha256: None,
+                    },
+                )
+            })
+            .collect();
+        crate::assessment::record(&cfg, &sources, choices).unwrap();
+        cfg.phases = crate::config::load_project(&cfg.working_folder)
+            .unwrap()
+            .phases
+            .unwrap_or_default();
+        git(repo, &["add", ".koi/yokai.yml"]);
+        git(
+            repo,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "review gate",
+                "--",
+                ".koi/yokai.yml",
+            ],
+        );
         cfg
     }
 
@@ -1786,6 +1879,13 @@ mod tests {
     async fn step_once_unmarks_backlog_when_gate_red_after_seal() {
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
+        std::fs::write(
+            repo.join(".koi/sensors/ok.sh"),
+            "#!/usr/bin/env bash\nif [ -e broken ]; then echo boom; exit 1; fi\n",
+        )
+        .unwrap();
+        git(&repo, &["add", ".koi/sensors/ok.sh"]);
+        git(&repo, &["commit", "-q", "-m", "conditional gate"]);
         let mut cfg = cfg_in_repo(&repo);
         cfg.recovery = false;
         // Build leaves sensors green; Seal marks [done], commits product, then
@@ -1807,11 +1907,7 @@ mod tests {
                     std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 work"]);
-                    std::fs::write(
-                        repo.join(".koi/sensors/ok.sh"),
-                        "#!/usr/bin/env bash\necho boom\nexit 1\n",
-                    )
-                    .unwrap();
+                    std::fs::write(repo.join("broken"), "failure introduced after Seal\n").unwrap();
                 }),
             ])),
         );
@@ -2122,7 +2218,7 @@ mod tests {
             ])),
         );
         let result = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+            std::time::Duration::from_secs(60),
             sup.step_once(&mut LoopState::default(), false, &event_tx()),
         )
         .await
@@ -2371,6 +2467,11 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
         std::fs::write(wf.join("sensors/ok.sh"), gate_body).unwrap();
+        std::fs::write(
+            wf.join("CONTEXT.md"),
+            "## Verification bar\nbash .koi/sensors/ok.sh\n",
+        )
+        .unwrap();
         std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);
@@ -2503,6 +2604,35 @@ mod tests {
                 Ok(Some(_)) => continue,
                 other => panic!("timed out waiting for supervisor event: {other:?}"),
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn preparation_waits_for_inflight_work_instead_of_aborting_it() {
+        use tokio::sync::mpsc::{channel, unbounded_channel};
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::hanging()));
+        let (ev_tx, mut ev_rx) = channel(PROGRESS_CHANNEL_CAP);
+        let (ctrl_tx, ctrl_rx) = unbounded_channel();
+        let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
+        recv_until(&mut ev_rx, |event| {
+            matches!(event, SupervisorEvent::PhaseStarted { .. })
+        })
+        .await;
+        ctrl_tx.send(Control::Prepare).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !drive.is_finished(),
+            "preparation must wait for the in-flight phase"
+        );
+        // An explicit stop reaches a safe boundary too; it must not resume another phase.
+        ctrl_tx.send(Control::Abort).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), drive)
+            .await
+            .unwrap()
+            .unwrap();
+        while let Ok(event) = ev_rx.try_recv() {
+            assert!(!matches!(event, SupervisorEvent::PhaseStarted { .. }));
         }
     }
 

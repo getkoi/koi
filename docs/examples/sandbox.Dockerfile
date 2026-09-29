@@ -1,5 +1,5 @@
 # Sample / reference for `.koi/Dockerfile.sandbox` (ADR-0028 / ADR-0038).
-# `koi setup` scaffolds an agent-aware copy into the project home (union of agents
+# `yokai` scaffolds an agent-aware copy into the project home (union of agents
 # from --agent flags and config.yml roles when present).
 # Bake your coding agent(s) + gate tools into THIS image — the repository owns the
 # OCI tag; koi does not publish a stock catalog.

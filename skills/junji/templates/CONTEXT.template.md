@@ -64,11 +64,21 @@ In-repo `SKILL.md` files this run must follow. Filled by `begin` **Skill scout**
 - **judge:** `<paths or none>`
 - **seal:** `<paths or none>`
 
+## Toolchain
+
+Detected build, test, and lint commands. `begin` records what it found. `plan` chooses which of
+these become the verification bar. This section is not the bar.
+
+- **Build:** `<command, or "not found">`
+- **Test:** `<command, or "not found">`
+- **Lint:** `<command, or "not found">`
+
 ## Verification bar (load-bearing — this is how "done" is decided)
 
-"Done" is commands that exit 0, never a judgment call. Run all of these in step 5 of every phase. `plan`
-also materializes this bar as atomic `.koi/sensors/*.sh` scripts (the runnable form the driver and `next`
-execute): keep prose and scripts in lockstep. One concern per script.
+"Done" is commands that exit 0, never a judgment call. Run all of these in step 5 of every phase.
+Record runnable commands and working directories here. Sensor scripts are optional for Junji;
+existing sensors may be reused. Yokai separately prepares a reviewed executable gate from these
+commands.
 
 - **Language gates:** `<formatter --check>`, `<linter -D warnings>`, `<unit tests>`.
 - **Repo gates:** `<lint>`, `<test>`, `<typecheck>` — all exit 0.

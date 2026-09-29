@@ -16,7 +16,7 @@ matching steps below.
    `.koi/run/METHOD.md`. If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it),
    **read it**: binding for any human-facing output in this phase. Pick `first_runnable`.
    **If it is `[gated]`, stop and ask the human: do not proceed** (unless this run pre-authorized gated
-   phases: e.g. bare `yokai` states so in the prompt; `yokai --guarded` restores the halt).
+   phases explicitly, e.g. `yokai --allow-gated`; standing directives still apply).
 2. **Phase research.** Read the exact source files the phase names. Study idiomatic patterns for the slice.
    Bar: faithful to current behavior **and** idiomatic, clean, lint-passing. (Distinct from the optional
    `research` verb: that writes cited notes under `.koi/run/researches/` for plan/grill.)
@@ -31,18 +31,18 @@ matching steps below.
    follow those `SKILL.md` files while writing the phase plan. Never write under repo-root
    `phases/`. The phase-plan `Status:` line points at the BACKLOG heading; do not mirror tags there.
 4. **Implement.** If status is `[sealing]`, skip to step 6. Otherwise set the heading to `[building]`
-   (keep `[gated]`, `[plain]` / `[swarm]`, and the tier tag; never leave a reused plan as `[planning]`). On the project's fixed branch (from
+   (keep `[gated]`, `[plain]` / `[swarm]`, and any existing tier tag; never leave a reused plan as `[planning]`). On the project's fixed branch (from
    `.koi/run/CONTEXT.md › Standing overrides`), scoped strictly to this phase. When shipping
    human-facing UI, obey `.koi/run/DESIGN.md` with the same weight as Locked decisions. Follow
    **Skills** Must rows for `next` whose *when* matches this phase (read those `SKILL.md` files and the
    files they say to load). Do not load Available. Resist adjacent improvements: record them as
    follow-ups in the phase plan.
-5. **Verify.** Run the full gate: every `.koi/sensors/*.sh` in filename order (runnable form of
-   `.koi/run/CONTEXT.md › Verification bar`; keep the two in sync). Every command exits 0.
-   **Never weaken a gate to pass**: fix the root cause or halt. Build non-convergence stays
-   `[building]` (leave `FEEDBACK.md` if a driver wrote one).
+5. **Verify.** Run every documented command in `.koi/run/CONTEXT.md › Verification bar`, from
+   its documented working directory. Existing `.koi/sensors/*.sh` may be reused when they implement
+   that bar; scripts are optional for manual Junji. Every command must exit 0. Never weaken the bar
+   to pass: fix the root cause or halt. Preserve failing checks and leave the phase `[building]`.
 6. **Compact the backlog.** Set `[sealing]`, then mark the phase `[done]` with a 1-2 line summary
-   (keep `[gated]`, `[plain]` / `[swarm]`, and the tier tag).
+   (keep `[gated]`, `[plain]` / `[swarm]`, and any existing tier tag).
    Move any decision or discovered fact later phases depend on into **"Carry-forward decisions"**.
    Trim the finished phase; keep the next one detailed. Add an **Outcome** section to the phase plan.
    Update `Next action` (`/junji next` while `[todo]` or in-flight phases remain, else
