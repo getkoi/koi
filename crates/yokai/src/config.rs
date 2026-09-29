@@ -670,11 +670,21 @@ impl From<PermissionChoice> for PermissionMode {
     }
 }
 
+/// Setup's model-selection style; candidate lists still determine execution.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ModelMode {
+    Single,
+    Tiers,
+}
+
 /// Shared schema for durable `.koi/yokai.yml` and optional effort overrides.
 /// Every field is optional; a missing file or field falls back through [`resolve`].
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
+    /// Setup presentation preference. Candidate lists remain authoritative for execution.
+    pub model_mode: Option<ModelMode>,
     pub gate_review: Option<crate::gate_review::Metadata>,
     pub sandbox: Option<SandboxFileConfig>,
     pub phases: Option<std::collections::BTreeMap<String, PhaseOverride>>,

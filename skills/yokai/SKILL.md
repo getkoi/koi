@@ -27,9 +27,10 @@ choices. Read only the reference for the requested operation:
 - **sandbox**: [Sandbox recipes](references/sandbox.md). Match the execution
   environment to the selected backend and the actual sensor prerequisites.
 
-These policy references are also bundled into the executable. No installed skill
-is required for the preparation wizard opened by bare `yokai`.
-The cockpit Prepare menu reopens it. There are no separate interactive preparation subcommands.
+These policy references are also bundled into the executable. `yokai setup` opens
+the shared preparation wizard without an installed skill, as does the cockpit's Setup control.
+It can save runtime preferences before a Junji plan exists. Bare `yokai` prepares missing inputs
+and starts when ready; explicit setup waits for Start run or Save and exit.
 `yokai guidance sensors|assess|sandbox` prints the corresponding policy without setup.
 
 Show proposed changes before saving. A human-approved assessment saves `tier`,

@@ -95,7 +95,7 @@ struct Cli {
     #[arg(global = true, long)]
     max_iters: Option<u32>,
 
-    /// Review every suggestion. The default accepts safe suggestions and starts when readiness passes.
+    /// Compatibility flag. Preparation always ends with review and Start run.
     #[arg(global = true, long)]
     detail: bool,
 
@@ -127,6 +127,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Configure this project, review preparation, then choose Start run or Save and exit.
+    Setup,
     /// Print bundled helper guidance without project setup or installed skills.
     Guidance {
         #[arg(value_enum)]
@@ -206,7 +208,14 @@ async fn main() -> Result<()> {
         && !yokai::sandbox::is_inner();
     let headless =
         a.headless || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal();
+    let setup = matches!(a.command, Some(Command::Setup));
+    if setup && !interactive {
+        bail!("`yokai setup` needs an interactive terminal on the host; no setup changes made");
+    }
     let repo = std::fs::canonicalize(&a.repo)?;
+    if setup && !init::is_git_repo(&repo).await {
+        bail!("run `git init` in your project before `yokai setup`; no setup changes made");
+    }
     let working_folder = if a.working_folder.is_absolute() {
         a.working_folder.clone()
     } else {
@@ -271,7 +280,9 @@ async fn main() -> Result<()> {
     if let Some(Command::Doctor { probe }) = a.command {
         return onboarding::doctor(&cfg, probe).await;
     }
-    onboarding::require_prepared(&cfg.working_folder)?;
+    if !setup {
+        onboarding::require_prepared(&cfg.working_folder)?;
+    }
     if !interactive && preparation::needed(&cfg) {
         if let Err(reason) = yokai::gate_review::check(&cfg) {
             bail!("gate is not ready: {reason}; no setup changes made");
@@ -279,13 +290,13 @@ async fn main() -> Result<()> {
         if let Err(reason) = yokai::assessment::check(&cfg) {
             bail!("phase assessment is not ready: {reason}; no setup changes made");
         }
-        bail!("settings are missing — run interactive `yokai`; no setup changes made");
+        bail!("settings are missing — run `yokai setup` in a terminal; no setup changes made");
     }
     if a.check_gate {
         return onboarding::check_readiness(&cfg).await;
     }
-    let mut open_preparation = interactive && preparation::needed(&cfg);
-    let mut menu = false;
+    let mut open_preparation = interactive && (setup || preparation::needed(&cfg));
+    let mut menu = setup;
     loop {
         if open_preparation {
             if !preparation::run(&overrides, a.host, menu, a.detail).await? {
@@ -293,12 +304,13 @@ async fn main() -> Result<()> {
             }
             cfg = preparation::resolve(&overrides, a.host)?;
         }
+        onboarding::require_prepared(&cfg.working_folder)?;
         if yokai::sandbox::should_launch_sandbox(
             cfg.sandbox.enabled,
             a.host,
             yokai::sandbox::is_inner(),
         ) {
-            let mut argv: Vec<String> = std::env::args().collect();
+            let mut argv = supervisor_args(&a);
             // The inner cockpit can return to its host's preparation surface at a phase boundary.
             let handoff = tempfile::Builder::new()
                 .prefix(".yokai-preparation-")
@@ -319,13 +331,13 @@ async fn main() -> Result<()> {
         if !fails.is_empty() {
             if interactive {
                 open_preparation = true;
-                menu = false;
+                menu = setup;
                 continue;
             }
             for check in fails {
                 eprintln!("✗ {}: {}", check.label, check.detail);
             }
-            bail!("preflight failed — use `yokai` preparation or `yokai doctor --probe`");
+            bail!("preflight failed — use `yokai setup` or `yokai doctor --probe`");
         }
         let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
         if headless {
@@ -346,6 +358,56 @@ async fn main() -> Result<()> {
             }
         }
     }
+}
+
+/// Forward launch options, never the host-only setup command, into a sandbox.
+fn supervisor_args(a: &Cli) -> Vec<String> {
+    let mut args = vec![
+        "yokai".into(),
+        "--repo".into(),
+        a.repo.display().to_string(),
+        "--working-folder".into(),
+        a.working_folder.display().to_string(),
+    ];
+    for (flag, value) in [
+        ("--agent", a.agent.clone()),
+        ("--model", a.model.clone()),
+        ("--effort", a.effort.clone()),
+        ("--max-cost", a.max_cost.map(|v| v.to_string())),
+        ("--max-tokens", a.max_tokens.map(|v| v.to_string())),
+        ("--max-iters", a.max_iters.map(|v| v.to_string())),
+        (
+            "--permission",
+            a.permission
+                .and_then(|v| v.to_possible_value())
+                .map(|v| v.get_name().to_owned()),
+        ),
+        (
+            "--theme",
+            a.theme
+                .and_then(|v| v.to_possible_value())
+                .map(|v| v.get_name().to_owned()),
+        ),
+    ] {
+        if let Some(value) = value {
+            args.extend([flag.into(), value]);
+        }
+    }
+    for (flag, enabled) in [
+        ("--guarded", a.guarded),
+        ("--allow-gated", a.allow_gated),
+        ("--once", a.once),
+        ("--token-savings", a.token_savings),
+        ("--no-token-savings", a.no_token_savings),
+        ("--headless", a.headless),
+        ("--detail", a.detail),
+        ("--host", a.host),
+    ] {
+        if enabled {
+            args.push(flag.into());
+        }
+    }
+    args
 }
 
 async fn run_headless(cfg: config::RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
@@ -473,7 +535,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detail_pace_is_opt_in() {
+    fn setup_launch_keeps_flags_and_path_values_without_forwarding_the_command() {
+        let cli = Cli::try_parse_from([
+            "yokai",
+            "--repo",
+            "setup",
+            "setup",
+            "--once",
+            "--detail",
+            "--model",
+            "setup",
+            "--agent",
+            "opencode",
+            "--max-cost",
+            "4.5",
+            "--max-tokens",
+            "12000",
+            "--permission",
+            "approve-reads",
+            "--theme",
+            "hiru",
+            "--allow-gated",
+        ])
+        .unwrap();
+        assert!(matches!(cli.command, Some(Command::Setup)));
+        let launch = Cli::try_parse_from(supervisor_args(&cli)).unwrap();
+        assert!(launch.command.is_none());
+        assert_eq!(launch.repo, PathBuf::from("setup"));
+        assert_eq!(launch.model.as_deref(), Some("setup"));
+        assert!(launch.once && launch.detail && launch.allow_gated);
+        assert_eq!(launch.max_cost, Some(4.5));
+        assert_eq!(launch.max_tokens, Some(12000));
+        assert!(matches!(
+            launch.permission,
+            Some(PermissionArg::ApproveReads)
+        ));
+        assert!(matches!(launch.theme, Some(ThemeArg::Hiru)));
+    }
+
+    #[test]
+    fn detail_compatibility_flag_is_accepted() {
         assert!(!Cli::try_parse_from(["yokai"]).unwrap().detail);
         assert!(Cli::try_parse_from(["yokai", "--detail"]).unwrap().detail);
     }

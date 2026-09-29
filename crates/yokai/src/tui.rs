@@ -532,6 +532,7 @@ struct HitAreas {
     /// Stop or resume chip, when shown.
     footer_action: Option<Rect>,
     footer_prepare: Rect,
+    footer_quit: Rect,
     stream: Option<Rect>,
     /// Deliverable left tree (inner content) — click selects a row (ADR-0019).
     deliverable_tree: Option<Rect>,
@@ -1898,6 +1899,11 @@ impl UiState {
                 if contains(self.hits.footer_prepare) {
                     return MouseOutcome::Prepare;
                 }
+                if contains(self.hits.footer_quit) {
+                    self.quit_confirm = true;
+                    self.dirty = true;
+                    return MouseOutcome::Consumed;
+                }
                 if let Some(a) = self.hits.footer_action {
                     if contains(a) {
                         return match self.drive {
@@ -2539,7 +2545,7 @@ fn bold(c: Color) -> Style {
 
 /// Full-row selection chrome: heat-tinted background + bold foreground.
 /// `terminal` uses reverse video so we don't invent a gray wash.
-fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
+pub fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
     if th.is_terminal() {
         Style::default()
             .fg(fg_color)
@@ -2553,7 +2559,7 @@ fn selected_row_style(th: &Theme, fg_color: Color) -> Style {
 }
 
 /// Footer / action chip: branded wash on hours, reverse video on `terminal`.
-fn chip_style(th: &Theme, fg: Color) -> Style {
+pub fn chip_style(th: &Theme, fg: Color) -> Style {
     if th.is_terminal() {
         bold(fg).add_modifier(Modifier::REVERSED)
     } else {
@@ -3190,7 +3196,7 @@ fn fitted_header<'a>(
             0,
             vec![
                 sep.clone(),
-                Span::styled(s.status.as_str(), bold(status_color)),
+                Span::styled(s.status.as_str(), chip_style(th, status_color)),
             ],
         ),
     ];
@@ -3444,132 +3450,64 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         s.hits.swarm_roster_scroll = 0;
     }
 
-    // ── Footer: mouse-first chips (View / Theme) with dim key hints; escape hatches. ──
+    // ── Footer: setup stays visible before secondary view controls. ──
     let other_view = match s.view {
         View::Cockpit => "sessions",
         View::Sessions => "deliverable",
         View::Deliverable => "cockpit",
     };
-    let active_theme = th.name;
     let prefix = if s.drive == DriveUi::Complete || s.done {
-        " done — "
+        " done "
     } else if s.drive == DriveUi::Stopped {
-        " stopped — "
+        " stopped "
+    } else if s.drive == DriveUi::Halted {
+        " halted "
     } else {
-        " autonomous — "
+        " live "
     };
-    // Chip labels include padding so hit targets feel roomy.
-    let w_chip = format!(" View {other_view} ");
-    let t_chip = format!(" Theme {active_theme} ");
-    let mut fspans = vec![Span::styled(prefix, fg(th.mute))];
-    fspans.extend([
-        Span::styled(w_chip.clone(), chip_style(&th, th.turn)),
-        Span::styled(" w ", fg(th.think)),
-        Span::styled("  ", fg(th.mute)),
-        Span::styled(t_chip.clone(), chip_style(&th, th.turn)),
-        Span::styled(" t ", fg(th.think)),
-        Span::styled("  ", fg(th.mute)),
-    ]);
-    if s.view == View::Cockpit {
-        fspans.extend([
-            Span::styled("wheel", bold(th.turn)),
-            Span::styled(" scroll  ", fg(th.mute)),
-        ]);
-    }
-    if s.view == View::Deliverable {
-        fspans.extend([
-            Span::styled("click", bold(th.turn)),
-            Span::styled(" tree  ", fg(th.mute)),
-            Span::styled("wheel", bold(th.turn)),
-            Span::styled(" patch  ", fg(th.mute)),
-            Span::styled("Tab", fg(th.think)),
-            Span::styled(" pane  ", fg(th.mute)),
-        ]);
-    }
-    let action_chip = match s.drive {
-        DriveUi::Live => Some((" x ", "stop  ")),
-        DriveUi::Stopped => Some((" r ", "resume  ")),
-        DriveUi::Halted | DriveUi::Complete => None,
-    };
-    if let Some((key, label)) = action_chip {
-        let key_style = if s.drive == DriveUi::Stopped {
-            chip_style(&th, th.done)
-        } else {
-            chip_style(&th, th.halt)
-        };
-        fspans.extend([
-            Span::styled(key, key_style),
-            Span::styled(label, fg(th.mute)),
-        ]);
-    }
-    let prepare_col = fspans
-        .iter()
-        .map(|span| span.content.chars().count() as u16)
-        .sum::<u16>();
-    fspans.extend([
-        Span::styled(" Prepare ", chip_style(&th, th.turn)),
-        Span::styled(" p ", fg(th.think)),
-        Span::styled(" Quit ", chip_style(&th, th.turn)),
-        Span::styled(" q ", fg(th.think)),
-    ]);
-    let footer_widget = Paragraph::new(Line::from(fspans));
     let footer_inner = if chrome.boxed {
-        f.render_widget(
-            footer_widget.block(
-                Block::bordered()
-                    .border_style(fg(th.border))
-                    .padding(ratatui::widgets::Padding::horizontal(1)),
-            ),
-            footer_a,
-        );
-        Block::bordered()
-            .padding(ratatui::widgets::Padding::horizontal(1))
-            .inner(footer_a)
+        let block = Block::bordered()
+            .border_style(fg(th.border))
+            .padding(ratatui::widgets::Padding::horizontal(1));
+        let inner = block.inner(footer_a);
+        f.render_widget(block, footer_a);
+        inner
     } else {
-        f.render_widget(footer_widget, footer_a);
         footer_a
     };
-    // Hit zones cover the full View / Theme chips (not just a key glyph).
-    s.hits.footer_prepare = Rect::new(
-        footer_inner.x.saturating_add(prepare_col),
-        footer_inner.y,
-        9,
-        1,
-    )
-    .intersection(footer_inner);
-    let w_start = prefix.chars().count() as u16;
-    let w_width = w_chip.chars().count() as u16;
-    let gap_after_w = 4u16; // " w " + "  "
-    let t_start = w_start + w_width + gap_after_w;
-    let t_width = t_chip.chars().count() as u16;
-    s.hits.footer_w = Rect {
-        x: footer_inner.x.saturating_add(w_start),
-        y: footer_inner.y,
-        width: w_width.min(footer_inner.width.saturating_sub(w_start)),
-        height: footer_inner.height.max(1),
+    let mut x = footer_inner.x;
+    let mut paint = |text: &str, style: Style| {
+        let width = Span::raw(text).width().min(u16::MAX as usize) as u16;
+        let area = Rect::new(x, footer_inner.y, width, 1).intersection(footer_inner);
+        f.render_widget(Paragraph::new(text).style(style), area);
+        x = x.saturating_add(width + 1);
+        area
     };
-    s.hits.footer_t = Rect {
-        x: footer_inner.x.saturating_add(t_start),
-        y: footer_inner.y,
-        width: t_width.min(footer_inner.width.saturating_sub(t_start)),
-        height: footer_inner.height.max(1),
+    s.hits.footer_prepare = paint(" p Setup ", chip_style(&th, th.turn));
+    s.hits.footer_action = match s.drive {
+        DriveUi::Live => Some(paint(" x stop ", chip_style(&th, th.halt))),
+        DriveUi::Stopped => Some(paint(" r resume ", chip_style(&th, th.done))),
+        DriveUi::Halted | DriveUi::Complete => None,
     };
-    let mut action_col = t_start + t_width + 4; // " t " + "  "
-    if s.view == View::Cockpit {
-        action_col = action_col.saturating_add(5 + 9); // "wheel" + " scroll  "
+    let view_label = if footer_inner.width >= 100 {
+        format!(" w View {other_view} ")
+    } else {
+        " w View ".into()
+    };
+    s.hits.footer_w = paint(&view_label, chip_style(&th, th.turn));
+    s.hits.footer_t = paint(&format!(" t {} ", th.name), chip_style(&th, th.turn));
+    s.hits.footer_quit = paint(" q Quit ", chip_style(&th, th.turn));
+    paint(prefix, fg(th.mute));
+    if footer_inner.width >= 120 {
+        paint(
+            if s.view == View::Deliverable {
+                "click tree · wheel patch · Tab pane"
+            } else {
+                "wheel scroll"
+            },
+            fg(th.mute),
+        );
     }
-    if s.view == View::Deliverable {
-        action_col = action_col.saturating_add(5 + 7 + 5 + 8 + 3 + 7); // click tree wheel patch Tab pane
-    }
-    s.hits.footer_action = action_chip.map(|(key, label)| {
-        let w = (key.chars().count() + label.chars().count()) as u16;
-        Rect {
-            x: footer_inner.x.saturating_add(action_col),
-            y: footer_inner.y,
-            width: w.min(footer_inner.width.saturating_sub(action_col)),
-            height: footer_inner.height.max(1),
-        }
-    });
     s.hits.stream = stream_area;
 
     // ── Splash effects only (full-frame coalesce). ──
@@ -3585,7 +3523,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     if s.preparation_queued {
         let area = Rect::new(0, f.area().height.saturating_sub(1), f.area().width, 1);
         f.render_widget(
-            Paragraph::new(" Preparation queued · waiting for the current phase to finish ")
+            Paragraph::new(" Setup queued · waiting for the current phase to finish ")
                 .style(bold(th.turn).bg(th.bg)),
             area,
         );
@@ -6026,7 +5964,7 @@ mod tests {
         let frame = render_with(test_cfg(), 120, 40, |state| {
             state.preparation_queued = true;
         });
-        assert!(frame.contains("Preparation queued"));
+        assert!(frame.contains("Setup queued"));
     }
 
     #[test]
@@ -6277,6 +6215,19 @@ mod tests {
         populate_hits(&mut s, 120, 18);
         let chip = s.hits.footer_action.expect("live footer shows stop");
         assert_eq!(click_rect(&mut s, chip), vec![Control::Abort]);
+    }
+
+    #[test]
+    fn setup_and_quit_controls_remain_visible_and_clickable_at_eighty_columns() {
+        let mut s = UiState::new(test_cfg());
+        populate_hits(&mut s, 80, 24);
+        let setup = s.hits.footer_prepare;
+        assert!(setup.width >= 8);
+        assert_eq!(click_rect(&mut s, setup), vec![Control::Prepare]);
+        let quit = s.hits.footer_quit;
+        assert!(quit.width >= 7);
+        click_rect(&mut s, quit);
+        assert!(s.quit_confirm);
     }
 
     #[test]

@@ -114,7 +114,11 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   belong in effort configuration. Setup and plan import do not authorize human-gated actions.
 - Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.
 
-- Bare `yokai` owns all interactive preparation. Do not restore public `configure`, `sensors` or
+- Bare `yokai`, `yokai setup`, and the cockpit Setup control share interactive preparation (ADR-0059).
+  Every preparation visit ends at a timeline summary with explicit Start run (ADR-0061); already
+  prepared bare launches still execute directly. Configuration first asks One model or Use tiers.
+  Explicit setup waits for Start run or Save and exit and can save runtime settings before a method plan.
+  Do not restore public `configure`, `sensors` or
   `assess` subcommands. Keep `doctor`, `migrate`, `guidance` and helper skill operations.
 - Use one active preparation step with automatic generation/checks and contextual confirmation buttons.
   Approve and test authorizes smoke plus whole-gate saving only if every check passes; failures need review.

@@ -259,18 +259,24 @@ pub(crate) fn build_model_choices(
 /// Run the wizard (or the non-interactive path) and write the config.
 #[cfg(test)]
 pub async fn run(opts: InitOptions) -> Result<bool> {
-    run_themed(opts, yokai::ThemeHour::Terminal).await
+    run_draft(opts, yokai::ThemeHour::Terminal, None).await
 }
 
-pub async fn run_themed(opts: InitOptions, theme: yokai::ThemeHour) -> Result<bool> {
+/// Carry the preparation form into advanced editing without saving it first.
+pub(crate) async fn run_draft(
+    opts: InitOptions,
+    theme: yokai::ThemeHour,
+    draft: Option<serde_yaml::Value>,
+) -> Result<bool> {
     let working_folder = opts.working_folder.clone();
     let cfg_path = yokai::settings::durable_path(&working_folder);
     let original = yokai::settings::read(&cfg_path)?;
+    let proposed = draft.or_else(|| original.clone());
 
     // Existing config becomes the defaults, so a re-run is a reconfigure rather than
     // a reset.
     let proj: config::ProjectConfig = serde_yaml::from_value(
-        original
+        proposed
             .clone()
             .unwrap_or(serde_yaml::Value::Mapping(Default::default())),
     )?;
@@ -337,7 +343,10 @@ pub async fn run_themed(opts: InitOptions, theme: yokai::ThemeHour) -> Result<bo
         defaults.clone()
     };
 
-    write_config(&working_folder, original, &defaults, &resolved)?;
+    if yokai::settings::read(&cfg_path)? != original {
+        anyhow::bail!("settings changed during review; reload before continuing");
+    }
+    write_config(&working_folder, proposed, &defaults, &resolved)?;
     crate::setup::ensure_gitignore(&opts.repo)?;
     Ok(true)
 }

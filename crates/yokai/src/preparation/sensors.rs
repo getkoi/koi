@@ -26,11 +26,20 @@ pub(super) struct Smoke {
 }
 
 impl Draft {
+    pub fn unsmoked_copy(&self) -> Self {
+        Self {
+            original: self.original.clone(),
+            bar: self.bar.clone(),
+            environment: self.environment.clone(),
+            proposal: self.proposal.clone(),
+            smoke: None,
+        }
+    }
     pub fn load(cfg: &RunConfig) -> Result<Self> {
         let original = sensor_setup::current_scripts(cfg)?;
         let scripts = original.iter().map(|(name, body)| (name.clone(), ScriptProposal {
             content: body.clone(), source: "Existing repository sensor — confirm its commands and prerequisites in review".into(),
-            covers: "Confirm coverage against the verification bar below".into(), prerequisites: vec![],
+            covers: "Confirm coverage against the verification bar in Review notes".into(), prerequisites: vec![],
         })).collect();
         Ok(Self {
             bar: gate_review::verification_bar(&std::fs::read_to_string(cfg.context_path())?)?,
@@ -186,8 +195,14 @@ pub(super) async fn smoke_host(
     logs: &Logs,
 ) -> Result<Vec<SmokeResult>> {
     let mut results = Vec::new();
-    for script in yokai::sensors::discover(directory)? {
-        let _ = logs.send(format!("\n── {} ──\n", script.name));
+    let scripts = yokai::sensors::discover(directory)?;
+    for (index, script) in scripts.iter().enumerate() {
+        let _ = logs.send(format!(
+            "\nRunning {} · check {} of {}\n",
+            script.name,
+            index + 1,
+            scripts.len()
+        ));
         let result = jobs::command(
             Path::new("bash"),
             &[script.path.display().to_string()],

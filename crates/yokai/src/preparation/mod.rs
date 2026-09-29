@@ -1,11 +1,16 @@
 //! One resumable preparation surface. Approved checkpoints live on disk; drafts do not.
 mod assessment;
+mod chrome;
 mod evidence;
 mod flow;
 mod jobs;
+mod loading;
+mod models;
 mod runtime;
 mod sandbox_proposal;
 mod sensors;
+mod timeline;
+mod view;
 
 use anyhow::{bail, Context, Result};
 use ratatui::{
@@ -22,7 +27,10 @@ use ratatui::{
     widgets::{Block, Clear, Paragraph, Wrap},
     DefaultTerminal, Frame,
 };
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 use tokio::{
     sync::mpsc::{unbounded_channel, UnboundedReceiver},
     task::JoinHandle,
@@ -42,21 +50,27 @@ enum Step {
     Assessment,
     Ready,
 }
-const STEPS: [Step; 5] = [
-    Step::Runtime,
-    Step::Sandbox,
-    Step::Sensors,
-    Step::Assessment,
-    Step::Ready,
-];
 impl Step {
+    const ALL: [Self; 5] = [
+        Self::Runtime,
+        Self::Sandbox,
+        Self::Sensors,
+        Self::Assessment,
+        Self::Ready,
+    ];
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|step| *step == self).unwrap_or(0)
+    }
+    fn key(self) -> char {
+        (b'1' + self.index() as u8) as char
+    }
     fn label(self) -> &'static str {
         match self {
-            Self::Runtime => "Runtime",
-            Self::Sandbox => "Environment",
-            Self::Sensors => "Sensors",
-            Self::Assessment => "Phase assessment",
-            Self::Ready => "Readiness",
+            Self::Runtime => "Configure runtime",
+            Self::Sandbox => "Prepare environment",
+            Self::Sensors => "Review checks",
+            Self::Assessment => "Review phases",
+            Self::Ready => "Review and start",
         }
     }
 }
@@ -91,6 +105,9 @@ struct Pending {
     kind: JobKind,
     task: JoinHandle<JobResult>,
     logs: UnboundedReceiver<String>,
+    started: Instant,
+    activity: loading::Activity,
+    frame: u128,
 }
 impl Drop for Pending {
     fn drop(&mut self) {
@@ -120,18 +137,21 @@ struct Wizard {
     environment_ready: bool,
     actions: Vec<(Rect, char)>,
     focus: usize,
+    focus_moved: bool,
     expanded: bool,
-    runtime_edit: bool,
     auto: bool,
     failed: Option<JobKind>,
     runtime: runtime::Draft,
+    choosing_style: bool,
+    editing_tier: Option<ModelTier>,
+    trail: timeline::Trail,
+    reduced_motion: bool,
+    models: Option<models::Picker>,
+    method_issue: Option<String>,
+    rows: Vec<(Rect, usize)>,
     evidence: Option<evidence::Evidence>,
     ready_evidence: Option<evidence::Evidence>,
     connector: std::sync::Arc<dyn tori::AgentConnector>,
-    /// Opt-in review pace. Flow (the default) accepts complete suggestions.
-    detail: bool,
-    /// Opened from the cockpit Prepare control. Flow does not auto-start.
-    menu: bool,
     /// Program used for Dockerfile and script edits. Unset reads `$VISUAL`, then `$EDITOR`.
     editor_program: Option<String>,
 }
@@ -154,18 +174,19 @@ pub(crate) async fn run(
     overrides: &Overrides,
     host: bool,
     menu: bool,
-    detail: bool,
+    _detail: bool,
 ) -> Result<bool> {
     let mut wizard = Wizard::new(overrides, host, menu)?;
-    wizard.detail = detail;
-    if detail {
-        wizard.status = "Detail pace. Review each suggestion before it continues.".into();
-    }
     let mut terminal = ratatui::init();
     let result = async {
         execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
         let mut dirty = true;
         'wizard: loop {
+            if let Some(picker) = &mut wizard.models {
+                if picker.poll().await {
+                    dirty = true;
+                }
+            }
             if wizard.poll_job().await {
                 dirty = true;
             }
@@ -176,6 +197,8 @@ pub(crate) async fn run(
                 if let Err(error) = wizard.advance() {
                     wizard.status = format!("{error:#}");
                     wizard.error = true;
+                    wizard.trail.states[wizard.step.index()] = timeline::State::Failed;
+                    wizard.auto = false;
                 }
                 dirty = true;
             }
@@ -183,9 +206,12 @@ pub(crate) async fn run(
                 terminal.draw(|frame| wizard.draw(frame))?;
                 dirty = false;
             }
-            let events = next_events(wizard.pending.is_some()).await?;
-            // An idle timeout is an empty batch. Only a delivered event, including
-            // a no-op key, marks the screen dirty and draws again.
+            let events = next_events(
+                wizard.pending.is_some()
+                    || wizard.models.as_ref().is_some_and(models::Picker::loading),
+            )
+            .await?;
+            // Jobs also redraw on their bounded animation clock; idle screens park.
             if !redraws_after_wait(events.len()) {
                 continue;
             }
@@ -196,6 +222,8 @@ pub(crate) async fn run(
                     Err(error) => {
                         wizard.status = format!("{error:#}");
                         wizard.error = true;
+                        wizard.trail.states[wizard.step.index()] = timeline::State::Failed;
+                        wizard.start_requested = false;
                         dirty = true;
                     }
                 }
@@ -209,6 +237,9 @@ pub(crate) async fn run(
         let mut pending = pending;
         let _ = (&mut pending.task).await;
     }
+    if let Some(mut picker) = wizard.models.take() {
+        picker.close().await;
+    }
     let _ = execute!(
         std::io::stdout(),
         DisableMouseCapture,
@@ -218,8 +249,7 @@ pub(crate) async fn run(
     result
 }
 
-/// Idle preparation parks. A running job wakes often enough to notice output
-/// without redrawing on a timer.
+/// Idle preparation parks. Active jobs wake for output and a bounded loading animation.
 fn input_wait(pending: bool) -> Duration {
     if pending {
         Duration::from_millis(80)
@@ -228,7 +258,7 @@ fn input_wait(pending: bool) -> Duration {
     }
 }
 
-/// A delivered event is the only way back to a frame after the screen is clean.
+/// Events redraw idle screens; active jobs also own a bounded animation clock.
 fn redraws_after_wait(event_count: usize) -> bool {
     event_count > 0
 }
@@ -268,6 +298,10 @@ impl Wizard {
         };
         let environment_ready = !cfg.sandbox.enabled || yokai::gate_review::check(&cfg).is_ok();
         let runtime = runtime::Draft::load(&cfg)?;
+        let method_issue = crate::onboarding::require_prepared(&cfg.working_folder)
+            .err()
+            .map(|error| format!("{error:#}"));
+        let trail = timeline::Trail::new(&cfg, step, method_issue.is_some());
         let mut wizard = Self {
             cfg,
             overrides: overrides.clone(),
@@ -280,7 +314,7 @@ impl Wizard {
             row: 0,
             scroll: 0,
             logs: String::new(),
-            status: "Flow pace. Enter accepts the suggestion. d switches to detail.".into(),
+            status: String::new(),
             error: false,
             pending: None,
             confirm: None,
@@ -290,26 +324,86 @@ impl Wizard {
             environment_ready,
             actions: vec![],
             focus: 0,
+            focus_moved: false,
             expanded: false,
-            runtime_edit: false,
             auto: true,
             failed: None,
+            choosing_style: step == Step::Runtime,
+            editing_tier: None,
+            trail,
+            reduced_motion: matches!(
+                std::env::var("YOKAI_REDUCED_MOTION").ok().as_deref(),
+                Some("1" | "true" | "yes")
+            ),
             runtime,
+            models: None,
+            method_issue,
+            rows: vec![],
             evidence: None,
             ready_evidence: None,
             connector: std::sync::Arc::new(NativeAcpConnector),
-            detail: false,
-            menu,
             editor_program: None,
         };
         wizard.load_step()?;
+        wizard.reset_focus();
         Ok(wizard)
     }
 
     fn reload(&mut self) -> Result<()> {
         self.cfg = resolve(&self.overrides, self.host)?;
+        self.method_issue = crate::onboarding::require_prepared(&self.cfg.working_folder)
+            .err()
+            .map(|error| format!("{error:#}"));
         self.ready = false;
         Ok(())
+    }
+    fn runtime_saved(&mut self) -> Result<()> {
+        let environment = yokai::gate_review::environment_fingerprint(&self.cfg)?;
+        let agents: Vec<_> = self
+            .cfg
+            .tiers
+            .all_candidates()
+            .map(|candidate| candidate.agent.clone())
+            .collect();
+        self.reload()?;
+        let changed_environment =
+            environment != yokai::gate_review::environment_fingerprint(&self.cfg)?;
+        let changed_agents = agents.iter().map(String::as_str).ne(self
+            .cfg
+            .tiers
+            .all_candidates()
+            .map(|candidate| candidate.agent.as_str()));
+        if changed_environment
+            || changed_agents
+            || self.trail.states[Step::Sandbox.index()] != timeline::State::Complete
+        {
+            self.environment_ready = false;
+            self.trail.states[Step::Sandbox.index()] = timeline::State::Pending;
+        }
+        if changed_environment {
+            self.evidence = None;
+            self.changed(Step::Sensors);
+            if let Some(draft) = &mut self.sensors {
+                draft.environment = yokai::gate_review::environment_fingerprint(&self.cfg)?;
+                draft.smoke = None;
+            }
+        }
+        self.runtime = runtime::Draft::load(&self.cfg)?;
+        self.complete_step(Step::Runtime);
+        Ok(())
+    }
+    async fn cancel_job(&mut self) {
+        if let Some(mut pending) = self.pending.take() {
+            pending.task.abort();
+            let _ = (&mut pending.task).await;
+            self.failed = Some(pending.kind);
+        }
+        self.auto = false;
+        self.changed(self.step);
+        self.error = false;
+        self.expanded = false;
+        self.status = "Cancelled. Your draft and saved checkpoints are preserved.".into();
+        self.reset_focus();
     }
     fn load_step(&mut self) -> Result<()> {
         self.row = 0;
@@ -321,13 +415,24 @@ impl Wizard {
         if self.step == Step::Assessment && self.assessment.is_none() {
             self.assessment = Some(assessment::Draft::load(&self.cfg)?);
         }
+        if matches!(self.step, Step::Sensors | Step::Assessment)
+            && self.trail.states[self.step.index()] == timeline::State::Pending
+        {
+            self.trail.states[self.step.index()] = timeline::State::Review;
+        }
         Ok(())
     }
     fn select(&mut self, step: Step) -> Result<()> {
+        self.stash_view();
+        if self.step != step {
+            self.editing_tier = None;
+            self.choosing_style = false;
+        }
         self.step = step;
-        self.focus = 0;
+        self.trail.visited[step.index()] = true;
         self.expanded = false;
-        self.runtime_edit = false;
+        self.reset_focus();
+        self.status.clear();
         self.auto = true;
         self.failed = None;
         self.error = false;
@@ -335,11 +440,26 @@ impl Wizard {
     }
     fn next_needed(&mut self) -> Result<()> {
         self.reload()?;
-        let next = if !self.environment_ready {
+        let next = if matches!(
+            self.trail.states[Step::Runtime.index()],
+            timeline::State::Review | timeline::State::Failed
+        ) {
+            Step::Runtime
+        } else if self.method_issue.is_some() {
+            Step::Ready
+        } else if !self.environment_ready {
             Step::Sandbox
-        } else if yokai::gate_review::check(&self.cfg).is_err() {
+        } else if matches!(
+            self.trail.states[Step::Sensors.index()],
+            timeline::State::Review | timeline::State::Failed
+        ) || yokai::gate_review::check(&self.cfg).is_err()
+        {
             Step::Sensors
-        } else if yokai::assessment::check(&self.cfg).is_err() {
+        } else if matches!(
+            self.trail.states[Step::Assessment.index()],
+            timeline::State::Review | timeline::State::Failed
+        ) || yokai::assessment::check(&self.cfg).is_err()
+        {
             Step::Assessment
         } else {
             Step::Ready
@@ -351,23 +471,29 @@ impl Wizard {
         self.logs.clear();
         self.scroll = 0;
         self.error = false;
-        self.status = "Working… Esc cancels. d holds detail and keeps this job.".into();
+        self.status.clear();
         self.focus = 0;
         self.failed = None;
         self.auto = false;
+        self.trail.states[self.step.index()] = timeline::State::Working;
         self.pending = Some(Pending {
             kind,
             task: make(tx),
             logs: rx,
+            started: Instant::now(),
+            activity: loading::Activity::default(),
+            frame: 0,
         });
     }
     fn generate(&mut self, feedback: String) -> Result<()> {
         self.reload()?;
+        self.changed(self.step);
         let cfg = self.cfg.clone();
         let connector = self.connector.clone();
         match self.step {
             Step::Sensors => {
                 let draft = self.sensors.take().context("no sensor draft")?;
+                self.sensors = Some(draft.unsmoked_copy());
                 self.start(JobKind::Generate, move |logs| {
                     tokio::spawn(async move {
                         let mut draft = draft;
@@ -382,6 +508,7 @@ impl Wizard {
             }
             Step::Assessment => {
                 let draft = self.assessment.take().context("no assessment draft")?;
+                self.assessment = Some(draft.clone());
                 self.start(JobKind::Generate, move |logs| {
                     tokio::spawn(async move {
                         let mut draft = draft;
@@ -422,6 +549,7 @@ impl Wizard {
         let cfg = self.cfg.clone();
         self.sensors.as_ref().context("no sensor draft")?.review()?;
         let draft = self.sensors.take().context("no sensor draft")?;
+        self.sensors = Some(draft.unsmoked_copy());
         self.evidence = None;
         self.start(JobKind::Smoke, move |logs| {
             tokio::spawn(async move {
@@ -442,9 +570,14 @@ impl Wizard {
             bail!("select sandbox mode in Environment settings first");
         }
         invalidate_environment(&self.cfg)?;
+        self.runtime.accept_gate_metadata(&self.cfg)?;
         let cfg = self.cfg.clone();
-        self.sensors = None;
+        if let Some(draft) = &mut self.sensors {
+            draft.environment = yokai::gate_review::environment_fingerprint(&self.cfg)?;
+            draft.smoke = None;
+        }
         self.environment_ready = false;
+        self.changed(Step::Sensors);
         self.start(JobKind::Build, move |logs| tokio::spawn(async move {
             let result = async {
                 let backend = match cfg.sandbox.backend { SandboxBackend::Docker => "docker", SandboxBackend::Apple => "container" };
@@ -474,6 +607,11 @@ impl Wizard {
         Ok(())
     }
     async fn settings(&mut self, terminal: &mut DefaultTerminal, sandbox: bool) -> Result<()> {
+        let draft = if sandbox {
+            None
+        } else {
+            Some(self.runtime.reviewed_value(&self.cfg)?)
+        };
         let _ = execute!(
             std::io::stdout(),
             DisableMouseCapture,
@@ -495,7 +633,7 @@ impl Wizard {
             )
             .await
         } else {
-            crate::init::run_themed(
+            crate::init::run_draft(
                 crate::init::InitOptions {
                     repo: self.cfg.repo.clone(),
                     working_folder: self.cfg.working_folder.clone(),
@@ -507,17 +645,16 @@ impl Wizard {
                     max_iters: None,
                 },
                 self.cfg.theme.unwrap_or(ThemeHour::Terminal),
+                draft,
             )
             .await
         };
         *terminal = ratatui::init();
         execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
         if result? {
-            self.reload()?;
-            self.sensors = None;
-            self.environment_ready = false;
+            self.runtime_saved()?;
             self.status = "Approved settings saved.".into();
-            self.select(Step::Sandbox)?;
+            self.next_needed()?;
         }
         Ok(())
     }
@@ -579,6 +716,7 @@ impl Wizard {
             bail!("editor exited unsuccessfully; proposal unchanged");
         }
         let edited = std::fs::read_to_string(file)?;
+        self.changed(self.step);
         if self.step == Step::Sensors {
             let draft = self.sensors.as_mut().context("no sensor proposal")?;
             if let Some(script) = draft.proposal.scripts.get_mut(&filename) {
@@ -603,6 +741,26 @@ impl Wizard {
         event: Event,
         terminal: &mut DefaultTerminal,
     ) -> Result<Option<bool>> {
+        if let Some(picker) = &mut self.models {
+            if let Some(selection) = picker.handle(event) {
+                picker.close().await;
+                self.models = None;
+                match selection {
+                    models::Selection::Model(model) => {
+                        self.runtime
+                            .set_model(self.editing_tier, model.unwrap_or_default());
+                        self.changed(Step::Runtime);
+                    }
+                    models::Selection::Custom => {
+                        self.input = Some(Input::Model(
+                            self.runtime.model_for(self.editing_tier).to_owned(),
+                        ))
+                    }
+                    models::Selection::Cancel => {}
+                }
+            }
+            return Ok(None);
+        }
         let key = match event {
             Event::Paste(text) => {
                 if let Some(input) = &mut self.input {
@@ -619,6 +777,32 @@ impl Wizard {
             Event::Key(key) if key.kind == KeyEventKind::Press => key.code,
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => {
+                    if self.input.is_some() {
+                        return Ok(None);
+                    }
+                    if self.confirm.is_none() {
+                        if let Some((_, step)) = self
+                            .trail
+                            .hits
+                            .iter()
+                            .find(|(area, _)| area.contains((mouse.column, mouse.row).into()))
+                            .copied()
+                        {
+                            self.visit(step)?;
+                            return Ok(None);
+                        }
+                    }
+                    if self.pending.is_none() && self.input.is_none() && self.confirm.is_none() {
+                        if let Some((_, row)) = self
+                            .rows
+                            .iter()
+                            .find(|(area, _)| area.contains((mouse.column, mouse.row).into()))
+                        {
+                            self.row = *row;
+                            self.scroll = 0;
+                            return Ok(None);
+                        }
+                    }
                     match self
                         .actions
                         .iter()
@@ -634,51 +818,61 @@ impl Wizard {
             },
             _ => return Ok(None),
         };
-        if self.pending.is_some() {
-            if key == KeyCode::Char('d') {
-                self.detail = true;
-                self.status =
-                    "Detail pace. This job continues; the suggestion waits for review. Esc cancels."
-                        .into();
+        if self.input.is_none() && self.confirm.is_none() {
+            let target = match key {
+                KeyCode::Char(ch @ '1'..='5') => Some(ch as usize - '1' as usize),
+                KeyCode::F(n @ 1..=5) => Some(n as usize - 1),
+                _ => None,
+            };
+            if let Some(index) = target {
+                self.visit(Step::ALL[index])?;
                 return Ok(None);
             }
-            if matches!(
-                key,
-                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('c') | KeyCode::Char('q')
-            ) {
-                let pending_kind = self
-                    .pending
-                    .as_ref()
-                    .map(|p| p.kind)
-                    .unwrap_or(JobKind::Generate);
-                if let Some(mut pending) = self.pending.take() {
-                    pending.task.abort();
-                    let _ = (&mut pending.task).await;
+        }
+        if self.pending.is_some() {
+            let key = match key {
+                KeyCode::Tab | KeyCode::Right | KeyCode::Down => {
+                    self.focus = (self.focus + 1) % self.controls().len().max(1);
+                    return Ok(None);
                 }
-                self.auto = false;
-                self.start_requested = false;
-                self.failed = Some(pending_kind);
-                self.load_step()?;
-                if self.step == Step::Sensors {
-                    self.failed = if self
-                        .sensors
-                        .as_ref()
-                        .is_some_and(|d| d.proposal.scripts.is_empty())
-                    {
-                        Some(JobKind::Generate)
-                    } else {
-                        None
-                    };
+                KeyCode::BackTab | KeyCode::Left | KeyCode::Up => {
+                    self.focus = (self.focus + self.controls().len().max(1) - 1)
+                        % self.controls().len().max(1);
+                    return Ok(None);
                 }
-                if self.step == Step::Assessment {
-                    self.failed = Some(JobKind::Generate);
+                KeyCode::Enter => self.focused_key().map(KeyCode::Char).unwrap_or(key),
+                key => key,
+            };
+            match key {
+                KeyCode::Char('v') | KeyCode::Esc if self.trail.preview.is_some() => {
+                    self.trail.preview = None
                 }
-                self.status =
-                    "Cancelled. Saved checkpoints are intact; unsaved job drafts were discarded."
-                        .into();
-                if key == KeyCode::Char('q') {
-                    return Ok(Some(false));
+                KeyCode::Char('e') if self.trail.preview.is_some() => {
+                    let target = self.displayed_step();
+                    self.trail.preview = None;
+                    self.cancel_job().await;
+                    self.visit(target)?;
                 }
+                KeyCode::Char('h' | 'd') => {
+                    self.expanded = !self.expanded;
+                    self.scroll = 0;
+                }
+                KeyCode::PageUp if self.trail.preview.is_some() => {
+                    self.scroll = self.scroll.saturating_sub(10)
+                }
+                KeyCode::PageDown if self.trail.preview.is_some() => {
+                    self.scroll = self.scroll.saturating_add(10)
+                }
+                KeyCode::PageUp => self.scroll = self.scroll.saturating_add(10),
+                KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(10),
+                KeyCode::Esc | KeyCode::Char('c' | 'q') => {
+                    self.trail.preview = None;
+                    self.cancel_job().await;
+                    if key == KeyCode::Char('q') {
+                        return Ok(Some(false));
+                    }
+                }
+                _ => {}
             }
             return Ok(None);
         }
@@ -719,14 +913,22 @@ impl Wizard {
                 KeyCode::Enter => {
                     match input {
                         Input::Revision(text) => self.generate(text)?,
-                        Input::Model(text) => self.runtime.model = text.trim().to_owned(),
-                        Input::Image(text) => self.runtime.image = text.trim().to_owned(),
+                        Input::Model(text) => {
+                            self.runtime
+                                .set_model(self.editing_tier, text.trim().to_owned());
+                            self.changed(Step::Runtime);
+                        }
+                        Input::Image(text) => {
+                            self.runtime.image = text.trim().to_owned();
+                            self.changed(Step::Runtime);
+                        }
                         Input::Reason(text) => {
                             if let Some(draft) = &mut self.assessment {
                                 if let Some(choice) = assessment_choice_mut(draft, self.row) {
                                     choice.reason = Some(text);
                                 }
                             }
+                            self.after_suggestion();
                         }
                     }
                     return Ok(None);
@@ -740,73 +942,139 @@ impl Wizard {
             self.input = Some(input);
             return Ok(None);
         }
+        // Normalize only form commands, after text entry and the model picker.
         let key = match key {
-            KeyCode::Esc if self.runtime_edit => {
-                self.runtime_edit = false;
-                self.focus = 0;
+            KeyCode::Left | KeyCode::Right
+                if self.runtime_form() && matches!(self.focused_key(), Some('A' | 'E')) =>
+            {
+                let direction = if key == KeyCode::Left { -1 } else { 1 };
+                if self.focused_key() == Some('A') {
+                    self.runtime.cycle_agent_for(self.editing_tier, direction);
+                } else {
+                    self.runtime.cycle_environment_by(&self.cfg.repo, direction);
+                }
+                self.changed(Step::Runtime);
                 return Ok(None);
             }
+            KeyCode::Up | KeyCode::Down if self.step == Step::Runtime && !self.expanded => {
+                let count = self.controls().len().max(1);
+                self.focus = (self.focus + if key == KeyCode::Up { count - 1 } else { 1 }) % count;
+                self.focus_moved = true;
+                return Ok(None);
+            }
+            KeyCode::Esc if self.editing_tier.is_some() && !self.expanded => {
+                self.editing_tier = None;
+                self.reset_focus();
+                return Ok(None);
+            }
+            KeyCode::Char(ch @ ('a' | 'm' | 'e' | 'i')) if self.runtime_form() => {
+                KeyCode::Char(ch.to_ascii_uppercase())
+            }
+            key => key,
+        };
+        let key = match key {
             KeyCode::Esc if self.expanded => {
                 self.expanded = false;
-                self.focus = 0;
+                self.reset_focus();
+                self.scroll = 0;
                 return Ok(None);
             }
             KeyCode::Esc => return Ok(Some(false)),
-            KeyCode::Char('d') if !self.actions().iter().any(|(key, _)| *key == 'd') => {
-                self.detail = !self.detail;
-                self.status = if self.detail {
-                    "Detail pace. Each suggestion waits for review.".into()
-                } else {
-                    "Flow pace. Suggestions continue. Smoke, sandbox builds, and failing gates still ask.".into()
-                };
-                return Ok(None);
-            }
             KeyCode::Tab | KeyCode::Right => {
-                self.focus = (self.focus + 1) % self.actions().len().max(1);
+                self.focus = (self.focus + 1) % self.controls().len().max(1);
+                self.focus_moved = true;
                 return Ok(None);
             }
             KeyCode::BackTab | KeyCode::Left => {
                 self.focus =
-                    (self.focus + self.actions().len().max(1) - 1) % self.actions().len().max(1);
+                    (self.focus + self.controls().len().max(1) - 1) % self.controls().len().max(1);
+                self.focus_moved = true;
                 return Ok(None);
             }
-            KeyCode::Enter => match self.actions().get(self.focus) {
+            KeyCode::Enter => match self.controls().get(self.focus) {
                 Some((key, _)) => KeyCode::Char(*key),
                 None => return Ok(None),
             },
             key => key,
         };
         if let KeyCode::Char(ch) = key {
-            if !self.actions().iter().any(|(key, _)| *key == ch) {
+            if !matches!(ch, 'R' | 't' | 'j' | 'k' | 'd')
+                && !self.controls().iter().any(|(key, _)| *key == ch)
+            {
                 return Ok(None);
+            }
+            if let Some(index) = self.controls().iter().position(|(key, _)| *key == ch) {
+                self.focus = index;
+                self.focus_moved = true;
             }
         }
         match key {
             KeyCode::Char('q') => return Ok(Some(false)),
             KeyCode::Char('h') => {
                 self.expanded = !self.expanded;
-                self.focus = 0;
+                self.reset_focus();
                 self.scroll = 0;
             }
-            KeyCode::Char('o') => {
-                self.runtime_edit = !self.runtime_edit;
-                self.focus = 0;
+            KeyCode::Char('o' | 'u') if self.choosing_style => {
+                self.runtime.use_tiers = key == KeyCode::Char('u');
+                self.runtime.mode_selected = true;
+                self.choosing_style = false;
+                self.changed(Step::Runtime);
+                self.reset_focus();
             }
-            KeyCode::Char('A') => self.runtime.cycle_agent(),
-            KeyCode::Char('M') => self.input = Some(Input::Model(self.runtime.model.clone())),
-            KeyCode::Char('E') => self.runtime.cycle_environment(&self.cfg.repo),
+            KeyCode::Char('6'..='9') if self.runtime_form() && self.runtime.use_tiers => {
+                if let KeyCode::Char(ch) = key {
+                    self.editing_tier = Some(
+                        [
+                            ModelTier::Low,
+                            ModelTier::Medium,
+                            ModelTier::High,
+                            ModelTier::Ultra,
+                        ][ch as usize - '6' as usize],
+                    );
+                }
+                self.reset_focus();
+                self.scroll = 0;
+            }
+            KeyCode::Char('T') => {
+                self.runtime.use_tiers = true;
+                self.runtime.mode_selected = true;
+                self.changed(Step::Runtime);
+                self.reset_focus();
+            }
+            KeyCode::Char('C') => {
+                self.choosing_style = true;
+                self.reset_focus();
+            }
+            KeyCode::Char('B') => {
+                if let Some(step) = self.previous_step() {
+                    self.visit(step)?;
+                }
+            }
+            KeyCode::Char('A') => {
+                self.runtime.cycle_agent_for(self.editing_tier, 1);
+                self.changed(Step::Runtime);
+            }
+            KeyCode::Char('M') => {
+                self.models = Some(models::Picker::new(
+                    self.runtime.agent_for(self.editing_tier),
+                    &self.cfg.repo,
+                    self.runtime.model_for(self.editing_tier),
+                ))
+            }
+            KeyCode::Char('E') => {
+                self.runtime.cycle_environment_by(&self.cfg.repo, 1);
+                self.changed(Step::Runtime);
+            }
             KeyCode::Char('I') => self.input = Some(Input::Image(self.runtime.image.clone())),
             KeyCode::Char('R') => {
-                self.runtime = runtime::Draft::load(&self.cfg)?;
-                self.select(Step::Runtime)?;
+                self.visit(Step::Runtime)?;
             }
             KeyCode::Char('S') => {
-                self.sensors = None;
-                self.select(Step::Sensors)?;
+                self.visit(Step::Sensors)?;
             }
             KeyCode::Char('P') => {
-                self.assessment = None;
-                self.select(Step::Assessment)?;
+                self.visit(Step::Assessment)?;
             }
             KeyCode::Char('x') => self.retry()?,
             KeyCode::Char('t') => {
@@ -818,7 +1086,7 @@ impl Wizard {
                 self.overrides.theme = self.cfg.theme;
             }
             KeyCode::Up | KeyCode::Char('k') => {
-                if !self.expanded {
+                if !matches!(self.step, Step::Sensors | Step::Assessment) {
                     self.scroll = self.scroll.saturating_sub(1);
                     return Ok(None);
                 }
@@ -826,15 +1094,14 @@ impl Wizard {
                 self.scroll = 0;
             }
             KeyCode::Down | KeyCode::Char('j') => {
-                if !self.expanded {
+                if !matches!(self.step, Step::Sensors | Step::Assessment) {
                     self.scroll = self.scroll.saturating_add(1);
                     return Ok(None);
                 }
                 let count = match self.step {
-                    Step::Sensors => self
-                        .sensors
-                        .as_ref()
-                        .map_or(0, |draft| draft.proposal.scripts.len()),
+                    Step::Sensors => self.sensors.as_ref().map_or(0, |draft| {
+                        draft.proposal.scripts.len() + draft.proposal.removals.len() + 1
+                    }),
                     Step::Assessment => self
                         .assessment
                         .as_ref()
@@ -848,6 +1115,9 @@ impl Wizard {
             KeyCode::PageDown => self.scroll = self.scroll.saturating_add(10),
             KeyCode::Char('l') => {
                 self.reload()?;
+                self.runtime = runtime::Draft::load(&self.cfg)?;
+                self.trail =
+                    timeline::Trail::new(&self.cfg, self.step, self.method_issue.is_some());
                 self.sensors = None;
                 self.assessment = None;
                 self.dockerfile = None;
@@ -860,13 +1130,13 @@ impl Wizard {
                 self.focus = 0;
             }
             KeyCode::Char('n') => {
-                if self.step == Step::Runtime {
+                if self.step == Step::Runtime && self.editing_tier.take().is_some() {
+                    self.reset_focus();
+                    self.scroll = 0;
+                } else if self.step == Step::Runtime {
                     self.runtime.save(&self.cfg)?;
-                    self.reload()?;
-                    self.environment_ready = false;
-                    self.sensors = None;
-                    self.evidence = None;
-                    self.select(Step::Sandbox)?;
+                    self.runtime_saved()?;
+                    self.next_needed()?;
                 } else {
                     self.next_needed()?;
                 }
@@ -883,7 +1153,9 @@ impl Wizard {
                 self.settings(terminal, true).await?
             }
             KeyCode::Char('e') if self.step == Step::Sensors => self.edit(terminal).await?,
-            KeyCode::Char('d') if self.step == Step::Sandbox => self.edit(terminal).await?,
+            KeyCode::Char('d') if self.step == Step::Sandbox && self.expanded => {
+                self.edit(terminal).await?
+            }
             KeyCode::Char('b') if self.step == Step::Sandbox => self.approve_build()?,
             KeyCode::Char('s') if self.step == Step::Sensors => self.smoke()?,
             KeyCode::Char('a') if self.step == Step::Sensors => {
@@ -911,6 +1183,7 @@ impl Wizard {
                             .context("no assessment")?
                             .save(&self.cfg)?;
                         self.assessment = None;
+                        self.complete_step(Step::Assessment);
                         self.next_needed()?;
                     }
                 }
@@ -926,6 +1199,7 @@ impl Wizard {
                         });
                     }
                 }
+                self.after_suggestion();
             }
             KeyCode::Char('m') if self.step == Step::Assessment => {
                 if let Some(draft) = &mut self.assessment {
@@ -937,6 +1211,7 @@ impl Wizard {
                         });
                     }
                 }
+                self.after_suggestion();
             }
             KeyCode::Char('e') if self.step == Step::Assessment => {
                 let reason = self
@@ -947,6 +1222,13 @@ impl Wizard {
                 self.input = Some(Input::Reason(reason));
             }
             KeyCode::Char('s') if self.step == Step::Ready && self.ready => {
+                if self.trail.states[..4]
+                    .iter()
+                    .any(|state| *state != timeline::State::Complete)
+                {
+                    self.next_needed()?;
+                    return Ok(None);
+                }
                 self.reload()?;
                 yokai::gate_review::check(&self.cfg)?;
                 yokai::assessment::check(&self.cfg)?;
@@ -965,48 +1247,50 @@ impl Wizard {
         }
         Ok(None)
     }
-    /// Tall chrome keeps a short token while an assessment is incomplete. The
-    /// status row has the full gap sentence, so the pace hint and Esc stay visible.
-    /// Enter accepts only a suggestion that can actually be recorded.
-    fn accept_chrome(&self) -> &'static str {
-        if self.step == Step::Assessment
-            && self
-                .assessment
-                .as_ref()
-                .is_some_and(|draft| !flow::proposal_ready(&draft.scope, &draft.choices))
-        {
-            return "incomplete";
-        }
-        "Enter accepts"
-    }
     fn full_details(&self, theme: &yokai::tui::Theme) -> Vec<Line<'static>> {
         let mut text = vec![];
         match self.step {
             Step::Runtime => {
+                text.push(format!("Project: {}", self.cfg.repo.display()).into());
                 text.push(
-                    "Choose the agents, model tiers, permissions and execution limits.".into(),
+                    format!(
+                        "Settings: {}",
+                        yokai::settings::durable_path(&self.cfg.working_folder).display()
+                    )
+                    .into(),
                 );
-                text.push("Approve the settings screen to save this checkpoint.".into());
                 text.push("".into());
-                for tier in [
-                    ModelTier::Low,
-                    ModelTier::Medium,
-                    ModelTier::High,
-                    ModelTier::Ultra,
-                ] {
-                    if let Some(candidate) =
-                        self.cfg.preferred_candidate(config::RoleKind::Plan, tier)
-                    {
-                        text.push(
-                            format!(
-                                "{}  {}",
-                                tier.as_str(),
-                                crate::init::format_candidate(candidate)
-                            )
-                            .into(),
-                        );
+                if !self.runtime.use_tiers {
+                    text.push(
+                        format!(
+                            "One model for all tiers: {} / {}",
+                            self.runtime.agent,
+                            if self.runtime.model.is_empty() {
+                                "(default)"
+                            } else {
+                                &self.runtime.model
+                            }
+                        )
+                        .into(),
+                    );
+                } else {
+                    text.push("Draft model tiers".into());
+                    for (index, band) in self.runtime.bands.iter().enumerate() {
+                        for candidate in band {
+                            text.push(
+                                format!(
+                                    "{}  {}",
+                                    ["low", "medium", "high", "ultra"][index],
+                                    crate::init::format_candidate(candidate)
+                                )
+                                .into(),
+                            );
+                        }
                     }
                 }
+                text.push("".into());
+                text.push("More settings opens the full editor with your draft, including fallback candidates, permissions, and limits.".into());
+                text.push("Setup ends with a final review and Start run.".into());
             }
             Step::Sandbox => {
                 text.push(
@@ -1036,139 +1320,8 @@ impl Wizard {
                 let dockerfile = self.dockerfile.as_ref().map(|(_, edited)| edited.clone()).or_else(|| std::fs::read_to_string(self.cfg.sandbox_dockerfile()).ok()).unwrap_or_else(|| "No Dockerfile yet. Open Environment settings to scaffold one if sandbox is selected.".into());
                 text.extend(dockerfile.lines().map(|line| Line::from(line.to_owned())));
             }
-            Step::Sensors => {
-                if let Some(draft) = &self.sensors {
-                    text.push(draft.proposal.rationale.clone().into());
-                    text.extend(draft.bar.lines().map(|line| Line::from(line.to_owned())));
-                    for gap in &draft.proposal.gaps {
-                        text.push(Line::styled(
-                            format!("Missing check: {gap}"),
-                            Style::default().fg(theme.fail),
-                        ));
-                    }
-                    for item in &draft.proposal.exclusions {
-                        text.push(format!("Outside executable gate: {item}").into());
-                    }
-                    for (name, reason) in &draft.proposal.removals {
-                        text.push(Line::styled(
-                            format!("REMOVE {name}: {reason}"),
-                            Style::default().fg(theme.fail),
-                        ));
-                    }
-                    text.push("".into());
-                    for (i, (name, script)) in draft.proposal.scripts.iter().enumerate() {
-                        let action = if !draft.original.contains_key(name) {
-                            "ADD"
-                        } else if draft.original.get(name) == Some(&script.content) {
-                            "KEEP"
-                        } else {
-                            "REPLACE"
-                        };
-                        text.push(Line::styled(
-                            format!("{} {action} {name}", if i == self.row { "▶" } else { " " }),
-                            Style::default().fg(if i == self.row {
-                                theme.turn
-                            } else {
-                                theme.mute
-                            }),
-                        ));
-                    }
-                    if let Some((name, script)) = draft.proposal.scripts.iter().nth(self.row) {
-                        text.push(format!("Source: {}", script.source).into());
-                        text.push(format!("Coverage: {}", script.covers).into());
-                        text.push(
-                            format!("Prerequisites: {}", script.prerequisites.join(", ")).into(),
-                        );
-                        let old = draft.original.get(name).map(String::as_str).unwrap_or("");
-                        let diff = if old == script.content {
-                            script
-                                .content
-                                .lines()
-                                .map(|line| format!(" {line}\n"))
-                                .collect::<String>()
-                        } else {
-                            format!(
-                                "@@ -1,{} +1,{} @@\n{}{}",
-                                old.lines().count(),
-                                script.content.lines().count(),
-                                old.lines()
-                                    .map(|line| format!("-{line}\n"))
-                                    .collect::<String>(),
-                                script
-                                    .content
-                                    .lines()
-                                    .map(|line| format!("+{line}\n"))
-                                    .collect::<String>()
-                            )
-                        };
-                        text.extend(yokai::highlight::highlight_diff(
-                            name,
-                            &diff,
-                            &yokai::tui::highlight_palette(theme),
-                        ));
-                    }
-                    if let Some(smoke) = &draft.smoke {
-                        text.push("".into());
-                        for result in &smoke.results {
-                            text.push(Line::styled(
-                                format!(
-                                    "{} {} · exit {:?}{}",
-                                    if result.passed { "PASS" } else { "FAIL" },
-                                    result.name,
-                                    result.code,
-                                    if crate::sensor_setup::script_defect(result) {
-                                        " · script/environment defect: repair before saving"
-                                    } else {
-                                        ""
-                                    }
-                                ),
-                                Style::default().fg(if result.passed {
-                                    theme.pass
-                                } else {
-                                    theme.fail
-                                }),
-                            ));
-                        }
-                    }
-                }
-            }
-            Step::Assessment => {
-                if let Some(draft) = &self.assessment {
-                    text.push("Select a phase to edit its choices.".into());
-                    text.push("Plain by default. Swarm needs independently mergeable work.".into());
-                    if !self.cfg.swarm.enabled || self.cfg.token_savings {
-                        text.push("Swarm currently executes as plain: enable swarm and disable token savings in Runtime.".into());
-                    }
-                    for (i, id) in draft.scope.keys().enumerate() {
-                        let choice = draft.choices.get(id);
-                        text.push(Line::styled(
-                            format!(
-                                "{} {id:<8} {:<8} {:<6} {}",
-                                if i == self.row { "▶" } else { " " },
-                                choice
-                                    .and_then(|choice| choice.tier)
-                                    .map_or("missing", |tier| tier.as_str()),
-                                choice
-                                    .and_then(|choice| choice.strategy)
-                                    .map_or("missing", |mode| mode.tag()),
-                                choice
-                                    .and_then(|choice| choice.reason.as_deref())
-                                    .unwrap_or("reason needed")
-                            ),
-                            Style::default().fg(if i == self.row {
-                                theme.turn
-                            } else {
-                                theme.agent
-                            }),
-                        ));
-                    }
-                    if let Some(body) = draft.scope.keys().nth(self.row).map(|id| &draft.scope[id])
-                    {
-                        text.push("".into());
-                        text.extend(body.lines().map(|line| Line::from(line.to_owned())));
-                    }
-                }
-            }
+            Step::Sensors => text = self.sensor_detail(theme),
+            Step::Assessment => text = self.phase_detail(theme),
             Step::Ready => {
                 for (label, result) in [
                     (
@@ -1193,11 +1346,7 @@ impl Wizard {
                 text.push("".into());
                 text.push(
                     if self.ready {
-                        if self.detail || self.menu {
-                            "✓ Readiness passed. Start the run or save and exit."
-                        } else {
-                            "✓ Readiness passed. Starting the run."
-                        }
+                        "✓ Readiness passed. Start the run or save and exit."
                     } else {
                         "Checking tools, project inputs and the executable gate…"
                     }
@@ -1226,167 +1375,23 @@ impl Wizard {
         rows
     }
     fn draw(&mut self, frame: &mut Frame) {
-        let theme = yokai::tui::preparation_theme(self.cfg.theme.unwrap_or(ThemeHour::Terminal));
-        let style = Style::default().fg(theme.agent).bg(theme.bg);
-        frame.render_widget(Block::default().style(style), frame.area());
-        let compact = frame.area().height < 36;
-        let action_rows = if compact {
-            self.action_rows(frame.area().width)
-        } else {
-            4
-        };
-        let [header, body, status, footer] = Layout::vertical(if compact {
-            [
-                Constraint::Length(1),
-                Constraint::Min(1),
-                Constraint::Length(1),
-                Constraint::Length(action_rows),
-            ]
-        } else {
-            [
-                Constraint::Length(4),
-                Constraint::Min(5),
-                Constraint::Length(3),
-                Constraint::Length(4),
-            ]
-        })
-        .areas(frame.area());
-        let candidate = self
-            .cfg
-            .preferred_candidate(config::RoleKind::Plan, ModelTier::Medium)
-            .map(crate::init::format_candidate)
-            .unwrap_or_else(|| "No candidate configured".into());
-        let [role_row, rest] =
-            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(header);
-        let [driver, method] =
-            Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)])
-                .areas(role_row);
-        let pace = if self.detail { "detail" } else { "flow" };
-        frame.render_widget(
-            Paragraph::new(Line::styled(
-                format!(" yokai driver · {pace}"),
-                Style::default().fg(theme.turn).add_modifier(Modifier::BOLD),
-            )),
-            driver,
-        );
-        let method_label = if compact {
-            " Esc · junji method"
-        } else {
-            " junji method"
-        };
-        frame.render_widget(
-            Paragraph::new(Line::styled(
-                method_label,
-                Style::default()
-                    .fg(theme.agent)
-                    .add_modifier(Modifier::BOLD),
-            )),
-            method,
-        );
-        if !compact {
-            let pace_hint = if self.actions().iter().any(|(key, _)| *key == 'd') {
-                "Esc exits"
-            } else {
-                "d detail · Esc exits"
-            };
-            frame.render_widget(
-                Paragraph::new(vec![
-                    Line::from(format!(" Agent: {candidate}")),
-                    Line::styled(
-                        format!(" {}", self.cfg.repo.display()),
-                        Style::default().fg(theme.mute),
-                    ),
-                    Line::styled(
-                        format!(
-                            " {} / 5 · {} · {} · {pace_hint}",
-                            STEPS.iter().position(|s| *s == self.step).unwrap_or(0) + 1,
-                            self.step.label(),
-                            self.accept_chrome()
-                        ),
-                        Style::default().fg(theme.mute),
-                    ),
-                ]),
-                rest,
-            );
-        }
-        let content = body;
-        let [details, logs] =
-            if self.logs.is_empty() || (self.pending.is_none() && !self.expanded && !self.error) {
-                [content, Rect::default()]
-            } else {
-                Layout::vertical([Constraint::Percentage(65), Constraint::Percentage(35)])
-                    .areas(content)
-            };
-        frame.render_widget(
-            Paragraph::new(self.review_text(&theme))
-                .block(
-                    Block::bordered()
-                        .title(format!(" {} ", self.step.label()))
-                        .border_style(Style::default().fg(theme.border)),
-                )
-                .wrap(Wrap { trim: false })
-                .scroll((self.scroll, 0)),
-            details,
-        );
-        if logs.height > 0 {
-            let lines = self.logs.lines().count();
-            frame.render_widget(
-                Paragraph::new(self.logs.as_str())
-                    .block(
-                        Block::bordered()
-                            .title(" Live output ")
-                            .border_style(Style::default().fg(theme.border)),
-                    )
-                    .scroll((
-                        lines
-                            .saturating_sub(logs.height.saturating_sub(2) as usize)
-                            .min(u16::MAX as usize) as u16,
-                        0,
-                    )),
-                logs,
-            );
-        }
-        frame.render_widget(
-            Paragraph::new(self.status.as_str())
-                .style(Style::default().fg(if self.error { theme.fail } else { theme.mute }))
-                .wrap(Wrap { trim: false }),
-            status,
-        );
-        self.actions.clear();
-        let mut x = footer.x;
-        let mut y = footer.y;
-        for (index, (key, label)) in self.actions().into_iter().enumerate() {
-            let text = format!(" {} {label}  ", if index == self.focus { "▶" } else { " " });
-            let width = action_cells(label);
-            if x + width > footer.right() {
-                x = footer.x;
-                y += 1;
-            }
-            let area = Rect::new(x, y, width.min(footer.width), 1).intersection(footer);
-            frame.render_widget(
-                Paragraph::new(text).style(if index == self.focus {
-                    Style::default()
-                        .fg(theme.turn)
-                        .bg(theme.select)
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(theme.mute)
-                }),
-                area,
-            );
-            self.actions.push((area, key));
-            x += width;
-        }
+        let theme = self.draw_setup(frame);
         if let Some(confirm) = self.confirm {
             let message = match confirm {
                 Confirm::SaveFailingGate => "Some checks failed. Confirm they are genuine product failures and the intended commands execute correctly. Approve the complete gate while keeping those failures intact? Script or environment defects cannot be approved.",
 
             };
-            popup(
+            let inner = popup(
                 frame,
                 &theme,
                 " Review and confirm ",
-                &format!("{message}\n\nEnter selects · Tab moves · Esc returns"),
+                &format!("{message}\n\nTab moves · Enter selects · Esc returns"),
+            );
+            self.actions.clear();
+            self.draw_actions(
+                frame,
+                Rect::new(inner.x, inner.bottom().saturating_sub(1), inner.width, 1),
+                &theme,
             );
         }
         if let Some(input) = &self.input {
@@ -1402,6 +1407,9 @@ impl Wizard {
                 title,
                 &format!("{value}▏\n\nEnter submits · Esc cancels"),
             );
+        }
+        if let Some(picker) = &mut self.models {
+            picker.draw(frame, &theme);
         }
     }
 }
@@ -1431,7 +1439,7 @@ fn action_cells(label: &str) -> u16 {
     label_cells.saturating_add(5)
 }
 
-fn popup(frame: &mut Frame, theme: &yokai::tui::Theme, title: &str, text: &str) {
+fn popup(frame: &mut Frame, theme: &yokai::tui::Theme, title: &str, text: &str) -> Rect {
     let area = frame.area();
     let width = area.width.saturating_sub(4).min(80);
     let height = area.height.saturating_sub(2).min(12);
@@ -1453,6 +1461,7 @@ fn popup(frame: &mut Frame, theme: &yokai::tui::Theme, title: &str, text: &str) 
             .wrap(Wrap { trim: false }),
         rect,
     );
+    Block::bordered().inner(rect)
 }
 
 fn child_args(cfg: &RunConfig, host: bool, operation: &str) -> Vec<String> {
@@ -1624,6 +1633,11 @@ mod tests {
         std::fs::create_dir_all(&working_folder).unwrap();
         std::fs::create_dir_all(dir.path().join(".koi/sensors")).unwrap();
         std::fs::write(
+            working_folder.join("METHOD.md"),
+            "# Project method\nVerify and commit each phase.\n",
+        )
+        .unwrap();
+        std::fs::write(
             working_folder.join("CONTEXT.md"),
             "## Verification bar\nbash check.sh\n",
         )
@@ -1657,7 +1671,7 @@ mod tests {
         };
         (dir, overrides)
     }
-    fn render(wizard: &mut Wizard, width: u16, height: u16) -> String {
+    pub(super) fn render(wizard: &mut Wizard, width: u16, height: u16) -> String {
         let backend = ratatui::backend::TestBackend::new(width, height);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         terminal.draw(|frame| wizard.draw(frame)).unwrap();
@@ -1678,19 +1692,133 @@ mod tests {
         assert_eq!(wizard.step, Step::Sensors);
         assert!(wizard.pending.is_none());
         let screen = render(&mut wizard, 120, 38);
-        assert!(screen.contains("Agent: unavailable"));
+        assert!(screen.contains("Review checks"));
         assert!(screen.contains("10-check.sh"));
         assert!(screen.contains("Approve and test"));
         wizard.select(Step::Assessment).unwrap();
         let screen = render(&mut wizard, 120, 38);
         assert!(
-            screen.contains("P2        high") && screen.contains("P3        high"),
+            screen
+                .lines()
+                .any(|line| line.contains("P2") && line.contains("high") && line.contains("plain"))
+                && screen.lines().any(|line| line.contains("P3")
+                    && line.contains("high")
+                    && line.contains("plain")),
             "{screen}"
         );
         assert_eq!(
             std::fs::read(overrides.working_folder.join("yokai.yml")).unwrap(),
             original
         );
+    }
+    #[tokio::test]
+    async fn early_setup_saves_runtime_without_creating_method_state_or_starting_jobs() {
+        let (_dir, overrides) = fixture();
+        std::fs::remove_dir_all(overrides.repo.join(".koi")).unwrap();
+        let mut wizard = Wizard::new(&overrides, false, true).unwrap();
+        wizard.choosing_style = false;
+        wizard.runtime.mode_selected = true;
+        wizard.runtime.agent = "opencode".into();
+        wizard.runtime.model = "example/model".into();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))
+                .unwrap();
+        wizard
+            .handle(
+                Event::Key(event::KeyEvent::new(
+                    KeyCode::Char('n'),
+                    event::KeyModifiers::NONE,
+                )),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        wizard.advance().unwrap();
+        assert!(yokai::settings::durable_path(&overrides.working_folder).is_file());
+        assert!(!overrides.working_folder.exists());
+        assert!(wizard.pending.is_none() && !wizard.start_requested && !wizard.ready);
+        assert!(!wizard
+            .actions()
+            .iter()
+            .any(|(_, label)| *label == "Start run"));
+        assert!(render(&mut wizard, 100, 32).contains("/junji begin"));
+        wizard.expanded = true;
+        assert!(wizard
+            .actions()
+            .iter()
+            .all(|(key, _)| matches!(key, 'h' | 'R')));
+        let reopened = Wizard::new(&overrides, false, true).unwrap();
+        assert_eq!(reopened.runtime.model, "example/model");
+    }
+
+    #[tokio::test]
+    async fn review_rows_select_with_keyboard_and_mouse_and_inspector_scroll_is_bounded() {
+        let (_dir, overrides) = fixture();
+        let mut wizard = Wizard::new(&overrides, false, true).unwrap();
+        wizard.select(Step::Assessment).unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))
+                .unwrap();
+        wizard
+            .handle(
+                Event::Key(event::KeyEvent::new(
+                    KeyCode::Down,
+                    event::KeyModifiers::NONE,
+                )),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        assert_eq!(wizard.row, 1);
+        for (width, height) in [(80, 24), (120, 40), (160, 50)] {
+            wizard.scroll = u16::MAX;
+            let screen = render(&mut wizard, width, height);
+            assert!(screen.contains("Continue"), "{screen}");
+            assert!(wizard.scroll < u16::MAX);
+            let hit = wizard.rows.iter().find(|(_, row)| *row == 0).unwrap().0;
+            wizard
+                .handle(
+                    Event::Mouse(event::MouseEvent {
+                        kind: MouseEventKind::Down(MouseButton::Left),
+                        column: hit.x,
+                        row: hit.y,
+                        modifiers: event::KeyModifiers::NONE,
+                    }),
+                    &mut terminal,
+                )
+                .await
+                .unwrap();
+            assert_eq!(wizard.row, 0);
+            assert!(render(&mut wizard, width, height).contains("P2"));
+        }
+    }
+
+    #[test]
+    fn sensor_notes_and_removal_reasons_remain_reviewable() {
+        let (_dir, overrides) = fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        let draft = wizard.sensors.as_mut().unwrap();
+        draft
+            .proposal
+            .removals
+            .insert("old.sh".into(), "Duplicate lint command".into());
+        draft
+            .proposal
+            .gaps
+            .push("No integration test command".into());
+        draft.proposal.exclusions.push("Human visual review".into());
+        wizard.row = 1;
+        assert!(render(&mut wizard, 120, 40).contains("Duplicate lint command"));
+        wizard.row = 2;
+        let notes = render(&mut wizard, 120, 40);
+        assert!(
+            notes.contains("No integration test command") && notes.contains("Human visual review"),
+            "{notes}"
+        );
+        assert!(!wizard
+            .actions()
+            .iter()
+            .any(|(_, label)| *label == "Approve and test"));
     }
     #[test]
     fn approved_skill_metadata_skips_preparation_and_all_themes_render_at_small_sizes() {
@@ -1726,7 +1854,7 @@ mod tests {
     }
 
     #[test]
-    fn idle_preparation_parks_and_the_header_names_both_roles() {
+    fn idle_preparation_parks_and_keeps_the_current_step_and_action_visible() {
         assert_eq!(input_wait(false), Duration::from_secs(60));
         assert_eq!(input_wait(true), Duration::from_millis(80));
         assert!(
@@ -1740,9 +1868,8 @@ mod tests {
         let (_dir, overrides) = fixture();
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         let screen = render(&mut wizard, 100, 30);
-        assert!(screen.contains("yokai driver"), "{screen}");
-        assert!(screen.contains("junji method"), "{screen}");
-        assert!(screen.contains("flow"), "{screen}");
+        assert!(screen.contains("yokai / setup"), "{screen}");
+        assert!(screen.contains("3/5  Review checks"), "{screen}");
         render(&mut wizard, 40, 12);
         let ordinary = render(&mut wizard, 80, 24);
         assert!(
@@ -1786,7 +1913,6 @@ mod tests {
         wizard.select(Step::Sandbox).unwrap();
         wizard.expanded = true;
         wizard.dockerfile = Some(("FROM base\n".into(), "FROM base\n".into()));
-        wizard.detail = false;
         render(&mut wizard, 120, 32);
         let hit = wizard
             .actions
@@ -1805,10 +1931,6 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(
-            !wizard.detail,
-            "d edits the Dockerfile and does not switch pace"
-        );
         assert_eq!(
             wizard.dockerfile.as_ref().map(|(_, body)| body.as_str()),
             Some("FROM reviewed\n")
@@ -1833,10 +1955,6 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(
-            !wizard.detail,
-            "clicking Edit Dockerfile does not switch pace"
-        );
         assert_eq!(
             wizard.dockerfile.as_ref().map(|(_, body)| body.as_str()),
             Some("FROM reviewed\n")

@@ -27,14 +27,24 @@ impl Wizard {
                 if self
                     .assessment
                     .as_ref()
+                    .is_some_and(|draft| draft.scope.is_empty()) =>
+            {
+                self.complete_step(Step::Assessment);
+                self.next_needed()?;
+            }
+            Step::Assessment
+                if self
+                    .assessment
+                    .as_ref()
                     .is_some_and(|draft| !assessment_suggestion_ready(draft)) =>
             {
                 self.generate(String::new())?
             }
-            Step::Ready => self.check(false)?,
-            _ => {
-                self.status = self.pace_status();
+            Step::Ready if self.method_issue.is_some() => {
+                self.status.clear();
             }
+            Step::Ready => self.check(false)?,
+            _ => self.status.clear(),
         }
         Ok(())
     }
@@ -42,8 +52,9 @@ impl Wizard {
         let Some(pending) = &mut self.pending else {
             return false;
         };
-        let mut changed = false;
+        let mut changed = pending.tick(self.reduced_motion);
         while let Ok(chunk) = pending.logs.try_recv() {
+            pending.activity.observe(&chunk);
             self.logs.push_str(&chunk);
             changed = true;
         }
@@ -55,6 +66,7 @@ impl Wizard {
             return true;
         };
         let kind = pending.kind;
+        let preview = self.trail.preview.take();
         let result = (&mut pending.task).await;
         while let Ok(chunk) = pending.logs.try_recv() {
             self.logs.push_str(&chunk);
@@ -105,6 +117,12 @@ impl Wizard {
                 self.error = true;
                 self.failed = Some(kind);
             }
+            if self.pending.is_none() {
+                self.trail.states[self.step.index()] = timeline::State::Failed;
+            }
+            if let Some(step) = preview {
+                let _ = self.visit(step);
+            }
             return true;
         }
         let next = match kind {
@@ -119,59 +137,49 @@ impl Wizard {
                 } else {
                     self.status = "Checks failed. Review their output; repair script/environment defects or acknowledge genuine product failures.".into();
                     self.error = true;
+                    self.trail.states[Step::Sensors.index()] = timeline::State::Failed;
                     Ok(())
                 }
             }
-            JobKind::Environment | JobKind::Build => self.next_needed(),
+            JobKind::Environment | JobKind::Build => {
+                self.complete_step(Step::Sandbox);
+                self.next_needed()
+            }
             JobKind::Ready => {
-                if self.ready && !self.detail && !self.menu {
-                    self.start_requested = true;
-                    self.status = "Ready. Starting the run.".into();
-                } else {
-                    self.status = "Ready. Start the run when you choose.".into();
-                }
+                self.complete_step(Step::Ready);
+                self.status.clear();
                 Ok(())
             }
-            JobKind::Generate => self.after_suggestion(),
-            JobKind::Dockerfile => Ok(()),
+            JobKind::Generate => {
+                self.after_suggestion();
+                Ok(())
+            }
+            JobKind::Dockerfile => {
+                self.changed(Step::Sandbox);
+                Ok(())
+            }
         };
         if let Err(error) = next {
             self.status = format!("{error:#}");
             self.error = true;
+            self.trail.states[self.step.index()] = timeline::State::Failed;
+        }
+        if let Some(step) = preview {
+            let _ = self.visit(step);
         }
         true
     }
-    /// Flow records a complete assessment suggestion. Anything else stays on screen.
-    fn after_suggestion(&mut self) -> Result<()> {
+    /// Generated choices are drafts in both paces. Only approval records them.
+    pub(super) fn after_suggestion(&mut self) {
+        self.changed(self.step);
+        self.auto = false;
+        self.status.clear();
         if self.step == Step::Assessment {
             if let Some(draft) = &self.assessment {
                 if !assessment_suggestion_ready(draft) {
                     self.status = assessment_gap(&draft.scope, &draft.choices);
-                    return Ok(());
                 }
             }
-            if !self.detail {
-                if let Some(draft) = self.assessment.take() {
-                    if let Err(error) = draft.save(&self.cfg) {
-                        self.assessment = Some(draft);
-                        return Err(error);
-                    }
-                    self.status = "Accepted the suggested phase assessment.".into();
-                    self.auto = true;
-                    return self.next_needed();
-                }
-            }
-        }
-        self.status = self.pace_status();
-        Ok(())
-    }
-    fn pace_status(&self) -> String {
-        if self.detail {
-            "Review the proposal, then approve or request changes.".into()
-        } else if self.step == Step::Sensors {
-            "Suggested checks. Enter runs them; the gate saves only if every check passes.".into()
-        } else {
-            "Suggestion ready. Enter accepts it. d switches to detail.".into()
         }
     }
     pub(super) async fn save_gate(&mut self, failing: bool) -> Result<()> {
@@ -187,13 +195,29 @@ impl Wizard {
         } else {
             None
         };
-        self.sensors = None;
+        if let Some(draft) = &mut self.sensors {
+            draft.original = draft.review()?.scripts;
+            draft.proposal.removals.clear();
+        }
         self.environment_ready = true;
+        self.runtime.accept_gate_metadata(&self.cfg)?;
+        self.complete_step(Step::Sensors);
+        self.complete_step(Step::Sandbox);
         self.status = "Reviewed gate saved.".into();
         self.next_needed()
     }
     pub(super) fn check(&mut self, environment: bool) -> Result<()> {
         self.reload()?;
+        if !environment {
+            if self.trail.states[..4]
+                .iter()
+                .any(|state| matches!(state, timeline::State::Review | timeline::State::Failed))
+            {
+                return self.next_needed();
+            }
+            yokai::gate_review::check(&self.cfg)?;
+            yokai::assessment::check(&self.cfg)?;
+        }
         let cfg = self.cfg.clone();
         let host = self.host;
         let evidence = self.evidence.clone();
@@ -325,8 +349,35 @@ impl Wizard {
         }
     }
     pub(super) fn actions(&self) -> Vec<(char, &'static str)> {
+        let mut actions = self.step_actions();
+        if self.pending.is_none()
+            && self.confirm.is_none()
+            && self.input.is_none()
+            && !self.expanded
+            && self.step != Step::Runtime
+            && self.previous_step().is_some()
+        {
+            actions.push(('B', "Back"));
+        }
+        actions
+    }
+    fn step_actions(&self) -> Vec<(char, &'static str)> {
         if self.pending.is_some() {
-            return vec![('c', "Cancel")];
+            return if self.trail.preview.is_some() {
+                vec![('v', "Back to work"), ('e', "Edit (cancel work)")]
+            } else {
+                vec![
+                    (
+                        'h',
+                        if self.expanded {
+                            "Hide details"
+                        } else {
+                            "Details"
+                        },
+                    ),
+                    ('c', "Cancel"),
+                ]
+            };
         }
         if self.confirm.is_some() {
             return vec![('y', "Confirm"), ('n', "Back")];
@@ -334,38 +385,43 @@ impl Wizard {
         if self.input.is_some() {
             return vec![];
         }
-        if self.runtime_edit {
-            let mut actions = vec![
-                ('o', "Done"),
-                ('A', "Change agent"),
-                ('M', "Set model"),
-                ('E', "Change environment"),
-            ];
-            if self.runtime.environment != 0 {
-                actions.push(('I', "Set image"));
-            }
-            return actions;
+        if self.step == Step::Runtime && self.choosing_style {
+            return vec![('o', "One model"), ('u', "Use tiers")];
         }
         if self.expanded {
             let mut actions = vec![('h', "Back")];
             match self.step {
-                Step::Runtime => actions.extend([('e', "Advanced runtime"), ('t', "Theme")]),
+                Step::Runtime => {
+                    actions.extend([
+                        ('e', "More settings"),
+                        ('t', "Change theme"),
+                        ('l', "Reload"),
+                    ]);
+                }
                 Step::Sandbox => actions.extend([
                     ('d', "Edit Dockerfile"),
                     ('R', "Runtime settings"),
                     ('l', "Reload"),
                 ]),
-                Step::Sensors => actions.extend([
-                    ('e', "Edit selected script"),
-                    ('R', "Runtime settings"),
-                    ('l', "Reload"),
-                ]),
+                Step::Sensors => {
+                    if self
+                        .sensors
+                        .as_ref()
+                        .is_some_and(|draft| self.row < draft.proposal.scripts.len())
+                    {
+                        actions.push(('e', "Edit selected script"));
+                    }
+                    actions.extend([('R', "Runtime settings"), ('l', "Reload")]);
+                }
                 Step::Assessment => actions.extend([
                     ('w', "Change tier"),
                     ('m', "Change strategy"),
                     ('e', "Edit reason"),
                     ('R', "Runtime settings"),
                 ]),
+                Step::Ready if self.method_issue.is_some() => {
+                    actions.push(('R', "Runtime settings"))
+                }
                 Step::Ready => actions.extend([
                     ('R', "Runtime settings"),
                     ('S', "Review sensors"),
@@ -382,7 +438,25 @@ impl Wizard {
             };
         }
         match self.step {
-            Step::Runtime => vec![('n', "Continue"), ('o', "Change"), ('h', "Advanced")],
+            Step::Runtime if self.editing_tier.is_some() => vec![('n', "Done"), ('h', "Details")],
+            Step::Runtime => {
+                vec![
+                    (
+                        'n',
+                        if self.method_issue.is_some() {
+                            "Save settings"
+                        } else {
+                            "Save and continue"
+                        },
+                    ),
+                    ('T', "Tiers"),
+                    ('C', "Model style"),
+                    ('h', "Details"),
+                ]
+            }
+            Step::Sandbox if self.environment_ready && self.build_review.is_none() => {
+                vec![('n', "Continue"), ('h', "Details")]
+            }
             Step::Sandbox if self.build_review.is_some() => vec![
                 ('b', "Approve and build"),
                 ('r', "Request changes"),
@@ -394,7 +468,9 @@ impl Wizard {
                     return vec![('x', "Retry"), ('h', "Details")];
                 };
                 let mut actions = vec![];
-                if draft.review().is_ok() && !draft.proposal.scripts.is_empty() {
+                if self.trail.states[Step::Sensors.index()] == timeline::State::Complete {
+                    actions.push(('n', "Continue"));
+                } else if draft.review().is_ok() && !draft.proposal.scripts.is_empty() {
                     if let Some(smoke) = &draft.smoke {
                         if smoke.results.iter().any(|r| !r.passed)
                             && !smoke.results.iter().any(crate::sensor_setup::script_defect)
@@ -411,14 +487,25 @@ impl Wizard {
                 actions
             }
             Step::Assessment => vec![
-                ('a', "Approve and continue"),
+                if self.trail.states[Step::Assessment.index()] == timeline::State::Complete {
+                    ('n', "Continue")
+                } else {
+                    ('a', "Approve and continue")
+                },
                 ('r', "Request changes"),
                 ('h', "Details"),
             ],
+            Step::Ready if self.method_issue.is_some() => {
+                vec![('q', "Save and exit"), ('R', "Setup"), ('h', "Details")]
+            }
             Step::Ready if self.ready => {
                 vec![('s', "Start run"), ('q', "Save and exit"), ('h', "Details")]
             }
-            Step::Ready => vec![('x', "Retry"), ('h', "Details")],
+            Step::Ready => vec![
+                ('n', "Check readiness"),
+                ('q', "Save and exit"),
+                ('h', "Details"),
+            ],
         }
     }
     pub(super) fn review_text(&self, theme: &yokai::tui::Theme) -> Vec<Line<'static>> {
@@ -427,85 +514,8 @@ impl Wizard {
         }
         let mut text = vec![];
         match self.step {
-            Step::Runtime => {
-                text.push("junji owns the method (backlog and phases). yokai drives them.".into());
-                text.push(if self.detail {
-                    "Review this runtime, then continue.".into()
-                } else {
-                    "Suggested runtime. Enter accepts it. d reviews every step.".into()
-                });
-                text.push("".into());
-                text.push(format!("Agent    {}", self.runtime.agent).into());
-                text.push(
-                    format!(
-                        "Model    {}",
-                        if self.runtime.model.is_empty() {
-                            "agent default"
-                        } else {
-                            &self.runtime.model
-                        }
-                    )
-                    .into(),
-                );
-                text.push(format!("Run in   {}", self.runtime.environment_label()).into());
-                if self.runtime.environment != 0 {
-                    text.push(format!("Image    {}", self.runtime.image).into());
-                }
-                text.push("".into());
-                text.push("Existing tier and role settings are preserved. Changing agent/model applies to all four tier lists; Advanced edits them individually.".into());
-                text.push("Preparation uses read-only agent turns. Execution uses the configured permission policy.".into());
-            }
-            Step::Sensors => {
-                if let Some(draft) = &self.sensors {
-                    text.push(
-                        format!(
-                            "{} {} repository checks",
-                            if self.detail { "Review" } else { "Suggested" },
-                            draft.proposal.scripts.len()
-                        )
-                        .into(),
-                    );
-                    text.push("Approve and test runs these exact scripts, then saves the whole gate only if all checks pass.".into());
-                    for (name, script) in &draft.proposal.scripts {
-                        text.push("".into());
-                        text.push(Line::styled(name.clone(), Style::default().fg(theme.turn)));
-                        text.push(
-                            format!("Source: {} · Coverage: {}", script.source, script.covers)
-                                .into(),
-                        );
-                        text.push(format!("Requires: {}", script.prerequisites.join(", ")).into());
-                        text.extend(
-                            script
-                                .content
-                                .lines()
-                                .map(|line| Line::from(format!("  {line}"))),
-                        );
-                    }
-                    for (name, reason) in &draft.proposal.removals {
-                        text.push(Line::styled(
-                            format!("Remove {name}: {reason}"),
-                            Style::default().fg(theme.fail),
-                        ));
-                    }
-                    for gap in &draft.proposal.gaps {
-                        text.push(Line::styled(
-                            format!("Missing check: {gap}"),
-                            Style::default().fg(theme.fail),
-                        ));
-                    }
-                    if !draft.proposal.exclusions.is_empty() {
-                        text.push(
-                            format!(
-                                "{} exclusions explained in Details; human gates remain human.",
-                                draft.proposal.exclusions.len()
-                            )
-                            .into(),
-                        );
-                    }
-                } else {
-                    text.push("Preparing repository-backed checks…".into());
-                }
-            }
+            Step::Runtime => text = self.full_details(theme),
+            Step::Sensors => text = self.sensor_detail(theme),
             Step::Sandbox => {
                 text.push(
                     format!(
@@ -531,30 +541,7 @@ impl Wizard {
                     text.push("Checking the selected environment…".into());
                 }
             }
-            Step::Assessment => {
-                text.push("Review phase choices. Details lets you edit individual rows.".into());
-                text.push("Phase     Tier     Mode    Reason".into());
-                if let Some(draft) = &self.assessment {
-                    for id in draft.scope.keys() {
-                        let choice = draft.choices.get(id);
-                        text.push(
-                            format!(
-                                "{id:<9} {:<8} {:<7} {}",
-                                choice
-                                    .and_then(|choice| choice.tier)
-                                    .map_or("missing", |tier| tier.as_str()),
-                                choice
-                                    .and_then(|choice| choice.strategy)
-                                    .map_or("missing", |mode| mode.tag()),
-                                choice
-                                    .and_then(|choice| choice.reason.as_deref())
-                                    .unwrap_or("reason needed")
-                            )
-                            .into(),
-                        );
-                    }
-                }
-            }
+            Step::Assessment => text = self.phase_detail(theme),
             Step::Ready => text = self.full_details(theme),
         }
         text
@@ -797,70 +784,177 @@ mod tests {
                 .iter()
                 .map(|(_, label)| *label)
                 .collect::<Vec<_>>(),
-            ["Approve and test", "Request changes", "Details"]
+            ["Approve and test", "Request changes", "Details", "Back"]
         );
         wizard.expanded = true;
         assert_eq!(wizard.actions()[0].1, "Back");
     }
 
     #[tokio::test]
-    async fn flow_records_a_complete_assessment_suggestion_and_detail_holds() {
-        let (_dir, overrides) = super::super::tests::fixture();
-        let cfg = Wizard::new(&overrides, false, false).unwrap().cfg;
-        yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
-        std::fs::write(
-            overrides.working_folder.join("yokai.yml"),
-            "phases:\n  P2: {tier: high, strategy: plain}\n  P3: {tier: high, strategy: plain, reason: Visual contract}\n",
-        )
-        .unwrap();
-        let proposer = Arc::new(AssessmentProposer);
-        let mut detail = Wizard::new(&overrides, false, false).unwrap();
-        detail.detail = true;
-        detail.connector = proposer.clone();
-        assert_eq!(detail.step, Step::Assessment);
-        detail.advance().unwrap();
-        complete(&mut detail).await;
-        assert_eq!(detail.step, Step::Assessment);
-        assert_eq!(detail.actions()[0].1, "Approve and continue");
-        assert!(yokai::assessment::check(&detail.cfg).is_err());
-
-        let mut flow = Wizard::new(&overrides, false, false).unwrap();
-        flow.connector = proposer;
-        flow.advance().unwrap();
-        complete(&mut flow).await;
-        assert!(yokai::assessment::check(&flow.cfg).is_ok());
-        assert_ne!(flow.step, Step::Assessment);
+    async fn complete_assessments_wait_for_approval_in_both_paces() {
+        for detail in [false, true] {
+            let (_dir, overrides) = super::super::tests::fixture();
+            open_assessment(&overrides);
+            let path = overrides.working_folder.join("yokai.yml");
+            let original = std::fs::read(&path).unwrap();
+            let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+            wizard.connector = Arc::new(AssessmentProposer);
+            wizard.advance().unwrap();
+            complete(&mut wizard).await;
+            wizard.advance().unwrap();
+            assert_eq!(wizard.step, Step::Assessment);
+            assert_eq!(wizard.actions()[0].1, "Approve and continue");
+            assert!(!wizard.auto && !wizard.ready && !wizard.start_requested);
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            press(&mut wizard, &mut terminal, KeyCode::Char('d')).await;
+            wizard.advance().unwrap();
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                original,
+                "changing pace is not approval"
+            );
+            if detail {
+                frame_text(&mut wizard, 80, 24);
+                let hit = wizard
+                    .actions
+                    .iter()
+                    .find(|(_, key)| *key == 'a')
+                    .unwrap()
+                    .0;
+                wizard
+                    .handle(
+                        Event::Mouse(event::MouseEvent {
+                            kind: MouseEventKind::Down(MouseButton::Left),
+                            column: hit.x,
+                            row: hit.y,
+                            modifiers: event::KeyModifiers::NONE,
+                        }),
+                        &mut terminal,
+                    )
+                    .await
+                    .unwrap();
+            } else {
+                press(&mut wizard, &mut terminal, KeyCode::Enter).await;
+            }
+            assert!(yokai::assessment::check(&wizard.cfg).is_ok());
+            assert_eq!(wizard.step, Step::Ready);
+        }
     }
 
     #[tokio::test]
-    async fn flow_starts_after_readiness_and_detail_or_menu_wait() {
+    async fn editing_an_approved_assessment_requires_new_approval_and_cancel_preserves_disk() {
         let (_dir, overrides) = super::super::tests::fixture();
-        let mut flow = Wizard::new(&overrides, false, false).unwrap();
-        flow.start(JobKind::Ready, |_| {
-            tokio::spawn(async { JobResult::Ready(Ok(None)) })
-        });
-        complete(&mut flow).await;
-        assert!(flow.ready);
-        assert!(flow.start_requested);
+        let path = overrides.working_folder.join("yokai.yml");
+        let original = std::fs::read(&path).unwrap();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.select(Step::Assessment).unwrap();
+        wizard.advance().unwrap();
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        press(&mut wizard, &mut terminal, KeyCode::Char('h')).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('w')).await;
+        press(&mut wizard, &mut terminal, KeyCode::Char('m')).await;
+        assert_eq!(
+            wizard.assessment.as_ref().unwrap().choices["P2"].strategy,
+            Some(BuildStrategy::Swarm)
+        );
+        press(&mut wizard, &mut terminal, KeyCode::Esc).await;
+        wizard.advance().unwrap();
+        assert_eq!(wizard.step, Step::Assessment);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        let exit = wizard
+            .handle(
+                Event::Key(event::KeyEvent::new(
+                    KeyCode::Esc,
+                    event::KeyModifiers::NONE,
+                )),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        assert_eq!(exit, Some(false));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
 
-        let mut detail = Wizard::new(&overrides, false, false).unwrap();
-        detail.detail = true;
-        detail.start(JobKind::Ready, |_| {
-            tokio::spawn(async { JobResult::Ready(Ok(None)) })
-        });
-        complete(&mut detail).await;
-        assert!(detail.ready);
-        assert!(!detail.start_requested);
-        detail.select(Step::Ready).unwrap();
-        assert_eq!(detail.actions()[0].1, "Start run");
+    #[tokio::test]
+    async fn every_setup_entry_waits_after_readiness() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        for menu in [false, true] {
+            let mut wizard = Wizard::new(&overrides, false, menu).unwrap();
+            wizard.select(Step::Ready).unwrap();
+            wizard.start(JobKind::Ready, |_| {
+                tokio::spawn(async { JobResult::Ready(Ok(None)) })
+            });
+            complete(&mut wizard).await;
+            assert!(wizard.ready && !wizard.start_requested);
+            assert_eq!(wizard.actions()[0].1, "Start run");
+        }
+    }
 
-        let mut menu = Wizard::new(&overrides, false, true).unwrap();
-        menu.start(JobKind::Ready, |_| {
-            tokio::spawn(async { JobResult::Ready(Ok(None)) })
+    #[tokio::test]
+    async fn final_review_links_back_and_only_start_run_releases_execution() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        std::fs::write(dir.path().join("check.sh"), "exit 0\n").unwrap();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.smoke().unwrap();
+        complete(&mut wizard).await;
+        // A gate checkpoint must not make the runtime draft look concurrently edited.
+        wizard.runtime.reviewed_value(&wizard.cfg).unwrap();
+        let evidence = evidence::Evidence::capture(&wizard.cfg).await;
+        assert!(evidence.is_some());
+        wizard.start(JobKind::Ready, |_| {
+            tokio::spawn(async { JobResult::Ready(Ok(evidence)) })
         });
-        complete(&mut menu).await;
-        assert!(menu.ready);
-        assert!(!menu.start_requested, "cockpit Prepare does not auto-start");
+        complete(&mut wizard).await;
+        assert!(!wizard.start_requested);
+        let screen = frame_text(&mut wizard, 100, 32);
+        assert!(
+            screen.contains("P2: high") && screen.contains("passed"),
+            "{screen}"
+        );
+        let hit = wizard
+            .actions
+            .iter()
+            .find(|(_, key)| *key == '4')
+            .unwrap()
+            .0;
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))
+                .unwrap();
+        wizard
+            .handle(
+                Event::Mouse(event::MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: hit.x,
+                    row: hit.y,
+                    modifiers: event::KeyModifiers::NONE,
+                }),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        wizard.advance().unwrap();
+        assert_eq!(wizard.step, Step::Assessment);
+        assert!(wizard.pending.is_none());
+        wizard.visit(Step::Ready).unwrap();
+        let result = wizard
+            .handle(
+                Event::Key(event::KeyEvent::new(
+                    KeyCode::Char('s'),
+                    event::KeyModifiers::NONE,
+                )),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result, Some(true));
     }
 
     fn open_assessment(overrides: &Overrides) {
@@ -874,7 +968,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn detail_during_an_assessment_keeps_the_job_and_holds_the_suggestion() {
+    async fn detail_during_an_assessment_keeps_the_job_running() {
         let (_dir, overrides) = super::super::tests::fixture();
         open_assessment(&overrides);
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
@@ -882,11 +976,7 @@ mod tests {
         assert_eq!(wizard.step, Step::Assessment);
         wizard.advance().unwrap();
         assert!(wizard.pending.is_some());
-        assert!(
-            wizard.status.contains("d holds detail"),
-            "the running job must mention that d keeps it\n{}",
-            wizard.status
-        );
+        assert!(frame_text(&mut wizard, 80, 24).contains("review and approve"));
         let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
@@ -897,11 +987,11 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(wizard.detail);
+        assert!(wizard.expanded);
         assert!(wizard.pending.is_some(), "d must not cancel the job");
         complete(&mut wizard).await;
         assert_eq!(wizard.step, Step::Assessment);
-        assert!(wizard.detail);
+        assert!(wizard.expanded);
         assert!(yokai::assessment::check(&wizard.cfg).is_err());
     }
 
@@ -988,7 +1078,7 @@ mod tests {
                 .iter()
                 .map(|(_, label)| *label)
                 .collect::<Vec<_>>(),
-            ["Approve and continue", "Request changes", "Details"]
+            ["Approve and continue", "Request changes", "Details", "Back"]
         );
         assert!(wizard.failed.is_none());
         let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
@@ -1031,16 +1121,9 @@ mod tests {
                 !screen.contains("Enter accepts"),
                 "{width}x{height} must not say Enter accepts an incomplete assessment\n{screen}"
             );
-            if width == 100 {
-                assert!(
-                    screen.contains("d detail"),
-                    "100 columns must keep the pace hint while the gap is open\n{screen}"
-                );
-                assert!(
-                    screen.contains("Esc"),
-                    "100 columns must keep Esc while the gap is open\n{screen}"
-                );
-            }
+            assert!(screen.contains("Review phases"), "{screen}");
+            assert!(screen.contains("Approve and continue"), "{screen}");
+            assert!(screen.contains("Esc"), "{screen}");
         }
     }
 

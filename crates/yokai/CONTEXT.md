@@ -521,9 +521,11 @@ live were progress events; the ledger is the durable record.
 
 ### Preparation wizard
 
-The interactive surface opened by bare `yokai` for missing preparation, or by the cockpit Prepare
-control at a phase boundary. It owns runtime/environment editing, sensor proposals and smoke review,
-phase assessment and final readiness. Approved checkpoints live on disk; unapproved drafts do not.
-One active step advances automatically. **Flow** (the default) records only a complete assessment and starts the run when readiness passes; smoke and sandbox builds still ask. **Detail** (`--detail`, or `d`) reviews each step. Approve and test still saves a gate only after every smoke check
-passes. Details holds advanced controls. See driver ADR-0056/0057/0058. The helper skill is an alternate preparation surface with the same policies
-and version-2 environment-bound gate metadata (framework ADR-0010).
+The shared interactive surface for project configuration and run preparation, reached through
+startup, explicit setup, or the cockpit at a phase boundary. Runtime preferences can precede a
+method plan; execution readiness requires the complete method handoff and reviewed checks.
+
+**Setup review**:
+The final summary of configuration, environment, checks, and phase choices before the operator starts
+execution or leaves preparation. It is distinct from gate review and phase-assessment approval.
+_Avoid_: phase approval, automatic start

@@ -1,11 +1,11 @@
 # Yokai settings and migration
 
-Run `yokai` from a Junji-prepared repository. Missing preparation opens a TUI wizard;
-a ready project enters the cockpit. Use its **Prepare** control (`p`) to reopen preparation.
+Run `yokai setup` to configure a project at any time. Bare `yokai` opens preparation for missing
+inputs or enters the cockpit directly when already prepared. Use **Setup** (`p`) to reopen preparation.
 If a phase is running, the request stays queued until that phase finishes.
 `yokai doctor` is read-only (`--probe` also contacts configured agents to verify authentication).
 No installed skill is required on the execution machine. Public `configure`, `sensors` and
-`assess` subcommands have been removed; preparation lives under bare `yokai`.
+`assess` subcommands have been removed; startup and explicit setup share one wizard.
 
 The optional helper skill offers `/yokai sensors`, `/yokai assess` and `/yokai sandbox`.
 The binary bundles the same policy references; `yokai guidance sensors|assess|sandbox` prints them
@@ -13,34 +13,50 @@ without project setup. Sensor and assessment proposals use these references dire
 
 ## Preparation wizard
 
-The wizard shows one active step. **Flow** is the default pace: the suggestion is the decision, and
-Enter accepts it. **Detail** (`yokai --detail`, or `d` while idle) reviews every step.
-Approved steps are skipped. Tab or left/right arrows move between buttons. Up/down and
-Page Up/Page Down scroll review content; in Details, up/down selects a script or phase. Buttons are
-also clickable. Escape closes Details first, cancels active work, or exits from an idle main screen.
-Approved checkpoints survive exit; unapproved proposals are discarded. The header keeps the roles
-apart: yokai is the driver, junji is the method.
+The wizard shows five steps in a clickable vertical timeline: Configuration, Environment, Checks,
+Phases, and Review and start. Each step shows pending, working, needs approval, complete, or failed
+status. Click a visited or completed step, or press its number (`1`–`5`), to reopen it. Viewing a step
+preserves drafts and does not restart work. Back returns to the previous available step.
 
-- **Runtime:** confirm a short agent/model and host/sandbox summary. Use Change for these choices;
-  Advanced holds model bands, permissions and limits. Existing settings are preserved. Changing the
-  summary's agent/model replaces all four candidate lists; use Advanced for individual bands.
+Up/down moves through configuration fields and actions. Left/right changes simple agent and
+environment choices; Enter opens a picker or activates a button. Tab also moves focus. In review,
+up/down selects a script or phase; Page Up/Page Down scrolls the inspector. Rows, fields, and buttons
+are clickable. Wide screens place the inspector beside the list; compact screens stack them.
+Escape closes Details first, returns from a tier editor or job preview, cancels active work, or exits
+from an idle main screen. Approved checkpoints survive exit; unapproved drafts belong to the visit.
+
+- **Configuration:** first choose **One model** or **Use tiers**, prefilled from saved settings.
+  One model uses the same agent/model for all four bands. Tiers opens Low, Medium, High, and Ultra;
+  select a band to edit its agent/model. Choose an agent (`a`), model (`m`), and environment (`e`). Uppercase keys
+  also work; `i` edits a sandbox image. Fields show the current draft. The searchable ACP model menu
+  includes the agent default, custom IDs, and retry. **Tiers** reopens band configuration; **Model style**
+  returns to the first choice. **Details → More settings** holds permissions, limits, and fallback
+  candidate lists, carrying unsaved form edits with it. Unedited settings are preserved.
 - **Environment:** readiness is inspected automatically. If a sandbox needs repair, Yokai proposes a
   repository-backed Dockerfile. Review it, then choose **Approve and build** to save it, build the
   image and replace the named sandbox. Builds never start without that approval.
 - **Sensors:** existing scripts open for review; missing scripts are generated automatically. Review
   the exact scripts and sources, then choose **Approve and test**. Yokai smoke-runs temporary copies
   and saves the entire gate automatically only when every check passes. Request changes revises the
-  proposal; Details includes diffs, exclusions and external editing. Failed checks remain open.
-- **Phase assessment:** missing choices are proposed automatically. Flow records a complete
-  suggestion (tier, strategy, and reason on every unfinished phase) and continues. Detail waits for
-  **Approve and continue**. Details lets you edit individual rows.
-- **Readiness:** checks run automatically. Successful smoke results from this preparation session are
+  proposal; Details includes diffs and external editing. Review notes holds the bar, gaps, and
+  exclusions. Failed checks remain open with per-script output.
+- **Phase assessment:** missing choices are proposed automatically. **Review phases** waits for
+  **Approve and continue** before saving new or edited choices. Every unfinished
+  phase needs a tier, strategy, and reason. Details lets you edit individual rows. Previously
+  approved, complete mappings need no second approval.
+- **Review and start:** readiness checks run automatically. Successful smoke results from this preparation session are
   reused only while the product tree, scripts, verification bar and environment remain unchanged.
-  Other preflight checks still run. Flow starts the run when the check passes, unless preparation
-  was opened from the cockpit. Detail, and the cockpit Prepare control, wait for **Start run** or
-  **Save and exit**.
+  Other preflight checks still run. The final summary links back to configuration, environment,
+  checks, and approved phase choices. Choose **Start run**, **Back**, or **Save and exit**. Every
+  preparation visit waits here, including preparation opened by bare `yokai`. Later bare launches
+  of an already prepared project still execute directly. `--detail` remains a compatibility flag.
 
-The selected agent/model stays visible. Generation, builds and checks show live output and Cancel.
+Generation, builds, and checks show a small animated Kitsune, elapsed time, and a task-specific
+message. Smoke progress names the current check and its position. Details exposes captured output.
+`YOKAI_REDUCED_MOTION=1` keeps the Kitsune static while time and messages update. You can inspect
+another timeline step while a job runs; **Edit (cancel work)** stops it before opening that step.
+Cancellation preserves the pre-job draft. Environment changes require fresh smoke, preserving check
+commands and phase choices.
 A failed proposal gets one automatic read-only retry, then a specific error and recovery action.
 Script defects and coverage gaps block saving; genuine product failures require explicit review to
 save a failing gate and still block readiness. They are never automatically repaired or weakened.
@@ -48,7 +64,10 @@ Edits invalidate smoke results. Cancellation stops local process groups and remo
 scripts; sandbox jobs detect removed shared leases. Completed backend changes are not rolled back.
 An external editor temporarily owns the terminal; other preparation stays in the TUI.
 
-For a greenfield project, first use Junji to prepare scope, phases and runnable verification commands.
+In a new Git repository, `yokai setup` can save runtime preferences before method files exist.
+It then shows the Junji handoff and Save and exit. Environment jobs, sensors, assessments, and
+execution wait for the method handoff. Use Junji to prepare scope and phases; run `/junji next`
+for the bootstrap phase when real verification commands need to be established.
 If the repository lacks a required check, Yokai reports the gap. Add that real project check as
 separate work, then return to Sensors. It never invents a passing script to finish the wizard.
 
@@ -104,6 +123,9 @@ Optional `tiers` defines `low`, `medium`, `high` and `ultra` ordered candidate l
 can lift a role's tier; roles are plan, coder, judge, seal, triage, repair and fix.
 Opaque ACP settings live under `session_options`. Recovery accepts a boolean or its legacy mapping.
 Accepted legacy fields survive migration and wizard edits.
+
+`model_mode: single|tiers` remembers the setup choice. Candidate lists remain authoritative for
+execution. Older settings infer the choice from their existing bands.
 
 The nested `sandbox` mapping accepts `enabled`, `backend` (`docker` or `apple`), `image`, `name`,
 `memory` and `cpus`. Enabled sandboxes require a repo-owned image. The Dockerfile and optional
@@ -165,9 +187,9 @@ does not request a second approval, agent proposal or assessment fingerprint. Ju
 require the mapping. YAML choices override optional legacy heading tags and stay out of plan Markdown.
 
 Interactive setup proposes missing or incomplete assessments. Existing complete choices remain in
-use after status, plan or scope edits. Reconsider them with `/yokai assess` or the cockpit’s Prepare menu
+use after status, plan or scope edits. Reconsider them with `/yokai assess` or Review phases in setup
 when scope changes warrant different choices; Yokai does not infer staleness from hashes. Explicit
-CLI assessment can review existing values without an agent and preserves unrelated settings.
+setup review can inspect existing values without an agent and preserves unrelated settings.
 New phases need complete entries; removed or renumbered IDs require mapping cleanup.
 
 Headless startup and sandbox re-entry stop only for invalid, missing or incomplete mappings, never

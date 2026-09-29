@@ -58,7 +58,7 @@ pub(crate) async fn doctor(cfg: &RunConfig, probe: bool) -> Result<()> {
         println!("{mark} {}: {}", check.label, check.detail);
     }
     if checks.iter().any(|c| c.level == preflight::Level::Fail) {
-        bail!("not ready — fix the reported issues; run interactive `yokai` for setup");
+        bail!("not ready — fix the reported issues; run `yokai setup` in a terminal");
     }
     Ok(())
 }

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use tori::AgentConnector;
 use yokai::{assessment, config::PhaseOverride, RunConfig};
 
+#[derive(Clone)]
 pub(super) struct Draft {
     pub scope: BTreeMap<String, String>,
     pub choices: BTreeMap<String, PhaseOverride>,

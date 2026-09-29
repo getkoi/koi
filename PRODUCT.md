@@ -51,9 +51,9 @@ supply SaaS furniture: no trust bars, feature cards, social proof, FAQ, urgency,
   mid-phase; a sensor later rejects one confident done claim; a fresh session reads disk, fixes the
   mismatch, and produces the proving commit. The finished pond becomes the assembled system map.
   Adoption offers two clear entry points. Junji is a free standalone skill; its first run ends with
-  `/junji next` and needs no executable or sensor files. Optional Yokai installation leads to bare
-  `yokai` in an already-prepared project: configure missing runtime settings, review proposed sensors,
-  check readiness and offer to start. There is no Koi executable or setup-command chain. tori remains
+  `/junji next` and needs no executable or sensor files. Optional Yokai installation leads to
+  `yokai setup`: choose a runtime, review proposed sensors, check readiness, and offer to start.
+  Runtime preferences can precede a plan; bare `yokai` keeps the fast path for execution. tori remains
   an implementation footnote.
 - **`/junji` (chapter 2).** How the memory is written. The folder is the handoff: the next window
   reads `.koi/`; compact, summarize, and chat-handoff are already done. A new agent, a new day, or a

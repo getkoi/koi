@@ -20,6 +20,8 @@ fn noninteractive_and_headless_missing_setup_do_not_write_defaults() {
         vec![],
         vec!["--headless"],
         vec!["configure"],
+        vec!["setup"],
+        vec!["setup", "--headless"],
         vec!["doctor"],
     ] {
         let repo = tempfile::tempdir().unwrap();
@@ -27,6 +29,21 @@ fn noninteractive_and_headless_missing_setup_do_not_write_defaults() {
         assert!(!result.status.success());
         assert!(!repo.path().join(".koi").exists());
     }
+}
+
+#[test]
+fn sandbox_reentry_rejects_explicit_setup_without_writing() {
+    let repo = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_yokai"))
+        .args(["setup", "--repo"])
+        .arg(repo.path())
+        .env("YOKAI_SANDBOX_INNER", "1")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("interactive terminal on the host"));
+    assert!(!repo.path().join(".koi").exists());
 }
 
 #[test]

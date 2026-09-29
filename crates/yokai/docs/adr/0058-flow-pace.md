@@ -2,6 +2,10 @@
 
 Status: accepted. Amends the readiness hold in [ADR-0056](0056-tui-preparation-wizard.md) and the "never starts automatically" sentence in [ADR-0057](0057-sequential-preparation.md).
 
+Amended by [ADR-0060](0060-explicit-assessment-review.md): assessments now require explicit approval
+in both paces, and setup uses a compact current-step layout. [ADR-0061](0061-setup-timeline-and-final-review.md)
+supersedes the automatic readiness start: every preparation visit now ends at final review.
+
 ## Decision
 
 Interactive preparation has two paces.

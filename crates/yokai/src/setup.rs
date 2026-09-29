@@ -390,7 +390,7 @@ fn render_sandbox_dockerfile(r: &Resolved, image_tag: &str) -> String {
     format!(
         "# .koi/Dockerfile.sandbox — build the sandbox OCI image (ADR-0028).\n\
 # Scaffolded by `yokai` for agent(s) `{agents}` / backend `{backend}`.\n\
-# Edit freely; setup will not overwrite this file.\n\
+# Repository-owned; review proposed changes in setup before approving a build.\n\
 #\n\
 #   {build_cmd}\n\
 #   # then ensure .koi/yokai.yml sandbox: has: image: {tag}\n\
