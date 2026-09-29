@@ -126,6 +126,12 @@ struct Wizard {
     build_review: Option<String>,
     row: usize,
     scroll: u16,
+    output_scroll: u16,
+    output_area: Rect,
+    detail_area: Rect,
+    detail_max: u16,
+    output_max: u16,
+    output_focused: bool,
     logs: String,
     status: String,
     error: bool,
@@ -313,6 +319,12 @@ impl Wizard {
             build_review: None,
             row: 0,
             scroll: 0,
+            output_scroll: 0,
+            output_area: Rect::default(),
+            detail_area: Rect::default(),
+            detail_max: 0,
+            output_max: 0,
+            output_focused: false,
             logs: String::new(),
             status: String::new(),
             error: false,
@@ -761,6 +773,71 @@ impl Wizard {
             }
             return Ok(None);
         }
+        if self.input.is_none() && self.confirm.is_none() {
+            if let Event::Mouse(mouse) = &event {
+                let point = (mouse.column, mouse.row).into();
+                let output = self.output_area.contains(point);
+                let detail = self.detail_area.contains(point);
+                if output || detail {
+                    self.output_focused = output;
+                    let area = if output {
+                        self.output_area
+                    } else {
+                        self.detail_area
+                    };
+                    if matches!(
+                        mouse.kind,
+                        MouseEventKind::Down(MouseButton::Left)
+                            | MouseEventKind::Drag(MouseButton::Left)
+                    ) && mouse.column == area.right().saturating_sub(1)
+                    {
+                        let maximum = if output {
+                            self.output_max
+                        } else {
+                            self.detail_max
+                        };
+                        let position = (u32::from(mouse.row.saturating_sub(area.y))
+                            * u32::from(maximum)
+                            / u32::from(area.height.saturating_sub(1).max(1)))
+                            as u16;
+                        if output {
+                            self.output_scroll = maximum.saturating_sub(position);
+                        } else {
+                            self.scroll = position;
+                        }
+                        return Ok(None);
+                    }
+                }
+            }
+            if let Event::Key(key) = &event {
+                if key.kind == KeyEventKind::Press {
+                    if key.code == KeyCode::F(6) && self.output_area.height > 0 {
+                        self.output_focused = !self.output_focused;
+                        return Ok(None);
+                    }
+                    if self.output_focused && self.output_area.height > 0 {
+                        match key.code {
+                            KeyCode::PageUp => {
+                                self.output_scroll = self.output_scroll.saturating_add(10)
+                            }
+                            KeyCode::PageDown => {
+                                self.output_scroll = self.output_scroll.saturating_sub(10)
+                            }
+                            _ => return self.handle_output_passthrough(event, terminal).await,
+                        }
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        self.handle_output_passthrough(event, terminal).await
+    }
+
+    async fn handle_output_passthrough(
+        &mut self,
+        event: Event,
+        terminal: &mut DefaultTerminal,
+    ) -> Result<Option<bool>> {
         let key = match event {
             Event::Paste(text) => {
                 if let Some(input) = &mut self.input {
@@ -811,6 +888,16 @@ impl Wizard {
                         Some((_, key)) => KeyCode::Char(*key),
                         None => return Ok(None),
                     }
+                }
+                MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                    if self.output_area.contains((mouse.column, mouse.row).into()) =>
+                {
+                    self.output_scroll = if mouse.kind == MouseEventKind::ScrollUp {
+                        self.output_scroll.saturating_add(3)
+                    } else {
+                        self.output_scroll.saturating_sub(3)
+                    };
+                    return Ok(None);
                 }
                 MouseEventKind::ScrollUp => KeyCode::PageUp,
                 MouseEventKind::ScrollDown => KeyCode::PageDown,
@@ -863,8 +950,8 @@ impl Wizard {
                 KeyCode::PageDown if self.trail.preview.is_some() => {
                     self.scroll = self.scroll.saturating_add(10)
                 }
-                KeyCode::PageUp => self.scroll = self.scroll.saturating_add(10),
-                KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(10),
+                KeyCode::PageUp => self.output_scroll = self.output_scroll.saturating_add(10),
+                KeyCode::PageDown => self.output_scroll = self.output_scroll.saturating_sub(10),
                 KeyCode::Esc | KeyCode::Char('c' | 'q') => {
                     self.trail.preview = None;
                     self.cancel_job().await;
@@ -1868,7 +1955,7 @@ mod tests {
         let (_dir, overrides) = fixture();
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         let screen = render(&mut wizard, 100, 30);
-        assert!(screen.contains("yokai / setup"), "{screen}");
+        assert!(screen.contains("yokai  /  prepare your run"), "{screen}");
         assert!(screen.contains("3/5  Review checks"), "{screen}");
         render(&mut wizard, 40, 12);
         let ordinary = render(&mut wizard, 80, 24);

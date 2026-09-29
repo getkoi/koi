@@ -21,3 +21,15 @@ Quiet jobs redraw on a bounded clock with a small Kitsune, elapsed time, and tas
 Detailed output stays available under Details. Reduced-motion mode uses a static mark and updates
 status text. Idle screens stop redrawing. The timeline ends with a summary linked to each step;
 readiness alone never releases execution after setup.
+
+## Workspace refinement
+
+Review panels use the available terminal height. Wide tier configuration uses selectable cards;
+the inspector and Output own separate scroll positions and scrollbar hit targets. F6 switches the
+keyboard scroll target. The running cockpit emphasizes live activity beside a compact phase list,
+with connected Plan/Build/Seal cards on spacious terminals. Activity labels name observed events,
+not an inferred tool lifecycle. Sessions supports independent history scrolling and recorded-turn
+inspection. Deliverables label verification separately from commit existence.
+
+The cockpit exposes Setup only while stopped. The supervisor's existing preparation handoff remains
+phase-boundary-safe; live execution does not advertise or accept the setup shortcut.

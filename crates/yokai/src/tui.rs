@@ -65,11 +65,12 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         Block, Clear, LineGauge, List, ListItem, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState,
+        ScrollbarState, Wrap,
     },
     Frame,
 };
 use tachyonfx::{fx, Duration as FxDuration, Effect, Interpolation};
+mod process;
 use tokio::sync::mpsc::{unbounded_channel, Receiver, UnboundedSender};
 use tokio::time::MissedTickBehavior;
 
@@ -561,6 +562,9 @@ struct UiState {
     /// Every recorded session (turn) — seeded from `sessions.jsonl`, appended live on
     /// `SessionRecorded`. The sessions view groups these under their phase (ADR-0009).
     sessions: Vec<SessionRecord>,
+    sessions_scroll: u16,
+    sessions_selected: Option<usize>,
+    sessions_last_max: Option<u16>,
     session_contexts: std::collections::HashMap<(String, String), (Option<u64>, Option<u64>)>,
     /// None is the sequential turn; Some is a swarm work-item ID.
     live_sessions: std::collections::HashMap<Option<String>, (String, String)>,
@@ -648,6 +652,7 @@ struct UiState {
     dirty: bool,
     /// Last time agent/stream progress arrived — drives adaptive FPS (ADR-0034).
     last_progress: Instant,
+    run_started: Instant,
     /// What the cockpit is waiting on while a phase runs (`agent` / `sensors` / none).
     wait_kind: WaitKind,
     /// Cached wordmark spans for the current theme gradient endpoints.
@@ -772,6 +777,9 @@ impl UiState {
             phases: Vec::new(),
             ledger: Vec::new(),
             sessions: Vec::new(),
+            sessions_scroll: 0,
+            sessions_selected: None,
+            sessions_last_max: None,
             session_contexts: Default::default(),
             live_sessions: Default::default(),
             log: VecDeque::new(),
@@ -817,6 +825,7 @@ impl UiState {
             last_draw: Instant::now() - Duration::from_millis(FRAME_MS),
             dirty: true,
             last_progress: Instant::now(),
+            run_started: Instant::now(),
             wait_kind: WaitKind::None,
             wordmark: None,
             deliverable: DeliverableState::default(),
@@ -1105,6 +1114,7 @@ impl UiState {
         self.sessions.push(rec);
         while self.sessions.len() > SESSION_CAP {
             self.sessions.remove(0);
+            self.sessions_selected = self.sessions_selected.map(|index| index.saturating_sub(1));
         }
         self.session_contexts.retain(|key, _| {
             self.live_sessions.values().any(|live| live == key)
@@ -2304,6 +2314,22 @@ impl UiState {
                 if !side_band {
                     self.set_wait(WaitKind::Agent);
                     self.note_progress();
+                    match &p {
+                        ProgressEvent::SessionOpened { .. } => {
+                            self.status = "session connected · awaiting response".into()
+                        }
+                        ProgressEvent::AgentText(_) => {
+                            self.status = "receiving agent output".into()
+                        }
+                        ProgressEvent::Thought(_) => self.status = "receiving reasoning".into(),
+                        ProgressEvent::ToolCall { name, .. } => {
+                            self.status = format!("latest tool · {name}")
+                        }
+                        ProgressEvent::FileEdit { path } => {
+                            self.status = format!("file updated · {path}")
+                        }
+                        _ => {}
+                    }
                     if let Some(id) = worker.as_deref() {
                         self.touch_row_emit(id);
                     }
@@ -3201,8 +3227,18 @@ fn fitted_header<'a>(
         ),
     ];
     let budget = width as usize;
-    let cost_text = format!("${:.4}", s.total_cost);
-    let tok_text = format!("Σ {} tok", fmt_tokens(s.total_tokens));
+    let cost_text =
+        if s.total_cost > 0.0 || s.sessions.iter().any(|record| record.cost_usd.is_some()) {
+            format!("${:.4}", s.total_cost)
+        } else {
+            "cost —".into()
+        };
+    let tok_text = if s.total_tokens > 0 || s.sessions.iter().any(|record| record.tokens.is_some())
+    {
+        format!("Σ {} tok", fmt_tokens(s.total_tokens))
+    } else {
+        "tokens —".into()
+    };
     let cost_cols =
         Span::raw(" · ").width() * 2 + Span::raw(&cost_text).width() + Span::raw(&tok_text).width();
     // Host and model yield before cost. Build the cost spans only if they survive that.
@@ -3381,7 +3417,16 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
                     Constraint::Min(0),
                 ])
                 .split(header_inner);
-            f.render_widget(KitsuneMark::new(), cols[0]);
+            if s.running.is_some() && s.drive == DriveUi::Live && !s.reduced_motion {
+                f.render_widget(
+                    crate::kitsune::KitsuneLoader {
+                        frame: Some(s.run_started.elapsed().as_millis() / 250),
+                    },
+                    cols[0],
+                );
+            } else {
+                f.render_widget(KitsuneMark::new(), cols[0]);
+            }
             (cols[1], line)
         } else {
             (
@@ -3450,7 +3495,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         s.hits.swarm_roster_scroll = 0;
     }
 
-    // ── Footer: setup stays visible before secondary view controls. ──
+    // Setup is available only after execution stops.
     let other_view = match s.view {
         View::Cockpit => "sessions",
         View::Sessions => "deliverable",
@@ -3483,7 +3528,11 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         x = x.saturating_add(width + 1);
         area
     };
-    s.hits.footer_prepare = paint(" p Setup ", chip_style(&th, th.turn));
+    s.hits.footer_prepare = if s.drive == DriveUi::Stopped {
+        paint(" p Setup ", chip_style(&th, th.turn))
+    } else {
+        Rect::default()
+    };
     s.hits.footer_action = match s.drive {
         DriveUi::Live => Some(paint(" x stop ", chip_style(&th, th.halt))),
         DriveUi::Stopped => Some(paint(" r resume ", chip_style(&th, th.done))),
@@ -3502,6 +3551,8 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         paint(
             if s.view == View::Deliverable {
                 "click tree · wheel patch · Tab pane"
+            } else if s.view == View::Sessions {
+                "↑↓ history · ←→ turn · End live"
             } else {
                 "wheel scroll"
             },
@@ -3621,8 +3672,16 @@ fn render_kitsune_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
 /// (right) — into `area`. Returns the stream rect for mouse hit-testing.
 fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -> Rect {
     let body = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
+        .direction(if area.width >= 100 {
+            Direction::Horizontal
+        } else {
+            Direction::Vertical
+        })
+        .constraints(if area.width >= 100 {
+            [Constraint::Length(42), Constraint::Min(1)]
+        } else {
+            [Constraint::Length(8), Constraint::Min(1)]
+        })
         .split(area);
 
     let left = Layout::default()
@@ -3650,13 +3709,19 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
             )]))
         })
         .collect();
-    f.render_widget(
+    let mut phase_state = ratatui::widgets::ListState::default().with_selected(
+        s.phases
+            .iter()
+            .position(|phase| Some(phase.id.as_str()) == s.running.as_deref()),
+    );
+    f.render_stateful_widget(
         List::new(items).block(
             Block::bordered()
                 .title(Span::styled(" phases ", bold(th.agent)))
                 .border_style(fg(th.border)),
         ),
         left[0],
+        &mut phase_state,
     );
 
     // Recent runs (ledger), newest last, scrolled to the bottom.
@@ -3683,15 +3748,23 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     // bottom; otherwise the user's scroll offset is clamped to the content.
     s.hits.swarm_roster = None;
     s.hits.swarm_roster_scroll = 0;
+    let activity = if body[1].width >= 72 && body[1].height >= 22 {
+        let [map, activity] =
+            Layout::vertical([Constraint::Length(6), Constraint::Min(1)]).areas(body[1]);
+        process::render(f, s, map, th);
+        activity
+    } else {
+        body[1]
+    };
     let stream_rect = if s.swarm.is_some() {
         let split = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
-            .split(body[1]);
+            .split(activity);
         render_swarm_roster(f, s, split[0], th);
         split[1]
     } else {
-        body[1]
+        activity
     };
     let stream_w = stream_rect.width.saturating_sub(2) as usize;
     ensure_stream_cache(th, s, stream_w);
@@ -4142,10 +4215,15 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     let mut tree_lines: Vec<Line<'static>> = Vec::new();
 
     if proving.is_empty() {
-        tree_lines.push(Line::from(Span::styled(
-            "  no proving commits yet".to_string(),
-            Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
-        )));
+        for text in [
+            "",
+            "  No committed deliverables yet.",
+            "",
+            "  Follow the current work in the cockpit.",
+            "  Phase commits appear here when recorded.",
+        ] {
+            tree_lines.push(Line::styled(text, fg(th.mute)));
+        }
     } else {
         for (i, row) in rows.iter().enumerate() {
             let selected =
@@ -4165,7 +4243,12 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
                     } else {
                         "·"
                     };
-                    let text = format!("{marker}{mark} {} · {title}", r.phase);
+                    let verification = if r.gate_passed {
+                        "verified"
+                    } else {
+                        "gate not passed"
+                    };
+                    let text = format!("{marker}{mark} {} · {title} · {verification}", r.phase);
                     let style = if selected {
                         selected_row_style(th, th.agent)
                     } else {
@@ -4283,14 +4366,18 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     let scroll_y = s.deliverable.patch_scroll;
     let scroll_x = s.deliverable.patch_scroll_x;
     let (n_patch, max_w, patch_visible) = match &s.deliverable.patch {
-        LoadState::Idle => (
-            1usize,
-            0usize,
-            vec![Line::from(Span::styled(
-                "  select a file to read its patch".to_string(),
-                Style::default().fg(th.mute).add_modifier(Modifier::ITALIC),
-            ))],
-        ),
+        LoadState::Idle => {
+            let text = if s.ledger.iter().any(|record| record.commit_made) {
+                "Select a committed file\nto inspect its patch."
+            } else {
+                "Waiting for the first commit.\n\nUse w for live activity.\nVerification is recorded\nwith each phase."
+            };
+            let lines: Vec<_> = text
+                .lines()
+                .map(|line| Line::styled(line.to_owned(), fg(th.mute)))
+                .collect();
+            (lines.len(), 0, lines)
+        }
         LoadState::Loading => (
             1usize,
             0usize,
@@ -4356,8 +4443,35 @@ fn render_deliverable(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     s.hits.deliverable_patch = Some(cols[1]);
 }
 
-fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
+fn render_sessions(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) {
     use std::collections::HashSet;
+
+    let area = if area.height >= 18 && !s.sessions.is_empty() {
+        let [history, inspector] =
+            Layout::vertical([Constraint::Min(8), Constraint::Length(8)]).areas(area);
+        let index = s
+            .sessions_selected
+            .unwrap_or(s.sessions.len() - 1)
+            .min(s.sessions.len() - 1);
+        let record = &s.sessions[index];
+        let details = format!("{}  ·  {}  ·  {}\nAgent  {}     Model  {}\nSession  {}\nOutcome  {}     Cost  {}\n← → select recorded turn     ↑ ↓ scroll history     End follow live",
+            record.phase, record.turn_label(), record.work_title.as_deref().unwrap_or("main session"),
+            record.agent, record.model.as_deref().unwrap_or("not reported"),
+            record.session_id.as_deref().unwrap_or("not reported"),
+            if record.is_error { "error" } else { "turn completed" },
+            record.cost_usd.map(|cost| format!("${cost:.4}")).unwrap_or_else(|| "not reported".into()));
+        f.render_widget(
+            Paragraph::new(details).wrap(Wrap { trim: false }).block(
+                Block::bordered()
+                    .title(format!(" Turn {} / {} ", index + 1, s.sessions.len()))
+                    .border_style(fg(th.turn)),
+            ),
+            inspector,
+        );
+        history
+    } else {
+        area
+    };
 
     const BAR_W: usize = 14;
     let now = ledger::now_unix();
@@ -4577,7 +4691,18 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
     }
 
     let inner_h = area.height.saturating_sub(2);
-    let scroll = (lines.len() as u16).saturating_sub(inner_h);
+    let maximum = (lines.len() as u16).saturating_sub(inner_h);
+    if s.sessions_scroll > 0 {
+        if let Some(previous) = s.sessions_last_max {
+            s.sessions_scroll = (i32::from(s.sessions_scroll) + i32::from(maximum)
+                - i32::from(previous))
+            .clamp(0, i32::from(maximum)) as u16;
+        }
+    }
+    s.sessions_last_max = Some(maximum);
+    s.sessions_scroll = s.sessions_scroll.min(maximum);
+    let scroll = maximum.saturating_sub(s.sessions_scroll);
+    let content_len = lines.len();
     f.render_widget(
         Paragraph::new(lines)
             .block(
@@ -4591,6 +4716,12 @@ fn render_sessions(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
             .scroll((scroll, 0)),
         area,
     );
+    let mut scrollbar = ratatui::widgets::ScrollbarState::new(content_len)
+        .position(scroll as usize)
+        .viewport_content_length(inner_h as usize);
+    if maximum > 0 {
+        f.render_stateful_widget(ratatui::widgets::Scrollbar::default(), area, &mut scrollbar);
+    }
 }
 
 /// Spawn a blocking thread that forwards terminal events (keys, mouse, resize) to the async loop.
@@ -4647,6 +4778,41 @@ fn handle_input(
     ctrl_tx: &UnboundedSender<Control>,
     ev: Event,
 ) -> InputOutcome {
+    if state.view == View::Sessions && !state.quit_confirm && state.splash.is_none() {
+        let delta = match &ev {
+            Event::Key(k) if k.kind == KeyEventKind::Press => match k.code {
+                KeyCode::Left | KeyCode::Right if !state.sessions.is_empty() => {
+                    let index = state.sessions_selected.unwrap_or(state.sessions.len() - 1);
+                    state.sessions_selected = Some(if k.code == KeyCode::Left {
+                        index.saturating_sub(1)
+                    } else {
+                        (index + 1).min(state.sessions.len() - 1)
+                    });
+                    Some(0)
+                }
+                KeyCode::Up => Some(1),
+                KeyCode::Down => Some(-1),
+                KeyCode::PageUp => Some(10),
+                KeyCode::PageDown => Some(-10),
+                KeyCode::End => {
+                    state.sessions_scroll = 0;
+                    Some(0)
+                }
+                _ => None,
+            },
+            Event::Mouse(m) => match m.kind {
+                MouseEventKind::ScrollUp => Some(3),
+                MouseEventKind::ScrollDown => Some(-3),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(delta) = delta {
+            state.sessions_scroll = state.sessions_scroll.saturating_add_signed(delta);
+            state.dirty = true;
+            return InputOutcome::Continue;
+        }
+    }
     match ev {
         Event::Key(k) if k.kind == KeyEventKind::Press => {
             // During the intro, any key but quit skips the kitsune to the cockpit.
@@ -4685,7 +4851,7 @@ fn handle_input(
                         state.dirty = true;
                     }
                 }
-                KeyCode::Char('p') => {
+                KeyCode::Char('p') if state.drive == DriveUi::Stopped => {
                     state.preparation_queued = true;
                     state.dirty = true;
                     let _ = ctrl_tx.send(Control::Prepare);
@@ -5959,12 +6125,78 @@ mod tests {
     #[test]
     fn preparation_control_queues_without_abort_or_resume() {
         let mut state = UiState::new(test_cfg());
+        assert!(press(&mut state, 'p').is_empty());
+        assert!(!state.preparation_queued);
+        state.apply_event(SupervisorEvent::Stopped("aborted".into()));
         assert_eq!(press(&mut state, 'p'), vec![Control::Prepare]);
         assert!(state.preparation_queued);
         let frame = render_with(test_cfg(), 120, 40, |state| {
             state.preparation_queued = true;
         });
         assert!(frame.contains("Setup queued"));
+    }
+
+    #[test]
+    fn observed_tool_activity_replaces_the_waiting_label() {
+        let mut state = UiState::new(test_cfg());
+        state.apply_event(SupervisorEvent::PhaseStarted {
+            id: "P1".into(),
+            title: "Interface".into(),
+        });
+        state.apply_event(SupervisorEvent::Progress {
+            worker: None,
+            event: ProgressEvent::ToolCall {
+                name: "read".into(),
+                detail: "src/main.rs".into(),
+            },
+        });
+        assert_eq!(state.status, "latest tool · read");
+        state.apply_event(SupervisorEvent::Progress {
+            worker: None,
+            event: ProgressEvent::AgentText("Reviewing the result".into()),
+        });
+        assert_eq!(state.status, "receiving agent output");
+    }
+
+    #[test]
+    fn spacious_cockpit_shows_the_run_map_and_unknown_usage() {
+        let frame = render_with(test_cfg(), 160, 42, |state| {
+            state.apply_event(SupervisorEvent::PhaseStarted {
+                id: "P1".into(),
+                title: "Interface".into(),
+            });
+            state.apply_event(SupervisorEvent::ActStarted { act: Act::Plan });
+        });
+        for label in [
+            "Scope and approach",
+            "Implement and verify",
+            "Record the deliverable",
+            "● active",
+            "cost —",
+            "tokens —",
+        ] {
+            assert!(frame.contains(label), "missing {label}: {frame}");
+        }
+    }
+
+    #[test]
+    fn session_history_navigation_does_not_scroll_the_agent_stream() {
+        let mut state = UiState::new(test_cfg());
+        state.view = View::Sessions;
+        let (tx, _rx) = unbounded_channel();
+        handle_input(
+            &mut state,
+            &tx,
+            Event::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.sessions_scroll, 10);
+        assert_eq!(state.stream_scroll, 0);
+        handle_input(
+            &mut state,
+            &tx,
+            Event::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+        );
+        assert_eq!(state.sessions_scroll, 0);
     }
 
     #[test]
@@ -6220,6 +6452,9 @@ mod tests {
     #[test]
     fn setup_and_quit_controls_remain_visible_and_clickable_at_eighty_columns() {
         let mut s = UiState::new(test_cfg());
+        populate_hits(&mut s, 80, 24);
+        assert_eq!(s.hits.footer_prepare, Rect::default());
+        s.apply_event(SupervisorEvent::Stopped("aborted".into()));
         populate_hits(&mut s, 80, 24);
         let setup = s.hits.footer_prepare;
         assert!(setup.width >= 8);

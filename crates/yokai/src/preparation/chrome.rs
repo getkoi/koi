@@ -140,7 +140,7 @@ impl Wizard {
         let review = matches!(self.displayed_step(), Step::Sensors | Step::Assessment);
         let mut area = frame
             .area()
-            .centered(Constraint::Max(146), Constraint::Percentage(100));
+            .centered(Constraint::Percentage(96), Constraint::Percentage(100));
         let top = if area.height >= 30 { 2 } else { 0 };
         area.y += top;
         area.height = area.height.saturating_sub(top);
@@ -173,7 +173,9 @@ impl Wizard {
             wrapped_height(&self.status, area.width).min(3)
         };
         let action_rows = self.action_rows(area.width);
-        let body_height = if self.trail.preview.is_some() {
+        let body_height = if self.runtime_form() && self.runtime.use_tiers && area.width >= 70 {
+            16
+        } else if self.trail.preview.is_some() {
             18
         } else if self.pending.is_some() {
             if self.expanded {
@@ -186,7 +188,11 @@ impl Wizard {
         };
         let overhead =
             1 + gap * 3 + title_height + instruction_height + notice_height + action_rows + 1;
-        area.height = area.height.min(body_height.saturating_add(overhead));
+        self.output_area = Rect::default();
+        self.detail_area = Rect::default();
+        if !self.expanded && !review {
+            area.height = area.height.min(body_height.saturating_add(overhead));
+        }
         let [brand, _, heading, instruction_area, _, notice, body, _, footer, help] =
             Layout::vertical([
                 Constraint::Length(1),
@@ -203,7 +209,7 @@ impl Wizard {
             .areas(area);
 
         frame.render_widget(
-            Paragraph::new("yokai / setup").style(Style::default().fg(theme.mute)),
+            Paragraph::new("yokai  /  prepare your run").style(Style::default().fg(theme.mute)),
             brand,
         );
         frame.render_widget(
@@ -253,7 +259,8 @@ impl Wizard {
         } else {
             let show_logs = !self.logs.is_empty() && self.expanded;
             let [details, logs] = if show_logs {
-                Layout::vertical([Constraint::Min(4), Constraint::Length(6)]).areas(body)
+                Layout::vertical([Constraint::Percentage(70), Constraint::Percentage(30)])
+                    .areas(body)
             } else {
                 [body, Rect::default()]
             };
@@ -277,7 +284,7 @@ impl Wizard {
         } else if area.width < 70 {
             "↑↓ rows · Tab actions · Enter select · Esc back"
         } else if review {
-            "↑↓ rows · PgUp/PgDn scroll · Tab actions · Enter select · Esc back"
+            "↑↓ rows · PgUp/PgDn scroll · F6 pane · Tab actions · Enter select · Esc back"
         } else {
             "↑↓ scroll · Tab actions · Enter select · Esc back"
         };
@@ -314,7 +321,8 @@ impl Wizard {
         }
     }
 
-    fn draw_output(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
+    fn draw_output(&mut self, frame: &mut Frame, area: Rect, theme: &Theme) {
+        self.output_area = area;
         let text = if self.logs.is_empty() {
             "Waiting for output…"
         } else {
@@ -323,15 +331,49 @@ impl Wizard {
         let paragraph = Paragraph::new(text).wrap(Wrap { trim: false });
         let block = Block::bordered()
             .title(" Output ")
-            .border_style(Style::default().fg(theme.border));
+            .border_style(Style::default().fg(if self.output_focused {
+                theme.turn
+            } else {
+                theme.border
+            }));
         let inner = block.inner(area);
         let scroll = paragraph
             .line_count(inner.width)
             .saturating_sub(inner.height as usize)
             .min(u16::MAX as usize) as u16;
-        let scroll = scroll.saturating_sub(self.scroll);
+        self.output_max = scroll;
+        self.output_scroll = self.output_scroll.min(scroll);
+        let scroll = scroll.saturating_sub(self.output_scroll);
         frame.render_widget(paragraph.scroll((scroll, 0)).block(block), area);
+        draw_scrollbar(
+            frame,
+            area,
+            scroll as usize,
+            scroll as usize + self.output_scroll as usize,
+            theme,
+        );
     }
+}
+
+pub(super) fn draw_scrollbar(
+    frame: &mut Frame,
+    area: Rect,
+    position: usize,
+    maximum: usize,
+    theme: &Theme,
+) {
+    use ratatui::widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState};
+    if maximum == 0 || area.height < 3 {
+        return;
+    }
+    let mut state = ScrollbarState::new(maximum + 1).position(position);
+    frame.render_stateful_widget(
+        Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .thumb_style(Style::default().fg(theme.turn))
+            .track_style(Style::default().fg(theme.border)),
+        area,
+        &mut state,
+    );
 }
 
 fn wrapped_height(text: &str, width: u16) -> u16 {
@@ -374,6 +416,39 @@ mod tests {
             )
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn output_focus_and_scrollbar_do_not_move_the_inspector() {
+        let (_dir, overrides) = fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.expanded = true;
+        wizard.logs = (0..200).map(|n| format!("output {n}\n")).collect();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))
+                .unwrap();
+        render(&mut wizard, 120, 40);
+        let details = wizard.scroll;
+        press(&mut wizard, &mut terminal, KeyCode::F(6)).await;
+        press(&mut wizard, &mut terminal, KeyCode::PageUp).await;
+        assert_eq!(wizard.output_scroll, 10);
+        assert_eq!(wizard.scroll, details);
+        render(&mut wizard, 120, 40);
+        let area = wizard.output_area;
+        wizard
+            .handle(
+                Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column: area.right() - 1,
+                    row: area.bottom() - 1,
+                    modifiers: KeyModifiers::NONE,
+                }),
+                &mut terminal,
+            )
+            .await
+            .unwrap();
+        assert_eq!(wizard.output_scroll, 0);
+        assert_eq!(wizard.scroll, details);
     }
 
     #[tokio::test]

@@ -118,6 +118,88 @@ impl Wizard {
 
     pub(super) fn draw_review(&mut self, frame: &mut Frame, area: Rect, theme: &Theme) {
         self.rows.clear();
+        if self.runtime_form()
+            && self.runtime.use_tiers
+            && self.editing_tier.is_none()
+            && area.width >= 70
+            && area.height >= 14
+        {
+            let [top, bottom, environment] = Layout::vertical([
+                Constraint::Length(6),
+                Constraint::Length(6),
+                Constraint::Min(2),
+            ])
+            .areas(area);
+            for (index, band) in self.runtime.bands.iter().enumerate() {
+                let pair =
+                    Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
+                        .split(if index < 2 { top } else { bottom });
+                let slot = pair[index % 2];
+                let key = ['6', '7', '8', '9'][index];
+                let selected = self.focused_key() == Some(key);
+                let title = format!(" {}  {} ", key, ["Low", "Medium", "High", "Ultra"][index]);
+                let text = band
+                    .iter()
+                    .map(crate::init::format_candidate)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                frame.render_widget(
+                    Paragraph::new(text).wrap(Wrap { trim: false }).block(
+                        Block::bordered()
+                            .title(title)
+                            .padding(ratatui::widgets::Padding::horizontal(1))
+                            .border_style(Style::default().fg(if selected {
+                                theme.turn
+                            } else {
+                                theme.border
+                            })),
+                    ),
+                    slot,
+                );
+                self.actions.push((slot, key));
+            }
+            let label = if self.runtime.environment == 0 {
+                "Host"
+            } else {
+                "Sandbox"
+            };
+            frame.render_widget(
+                Paragraph::new(format!(
+                    " e  Environment  {label}     Enter a tier to choose its agent and model"
+                ))
+                .style(Style::default().fg(if self.focused_key() == Some('E') {
+                    theme.turn
+                } else {
+                    theme.mute
+                }))
+                .wrap(Wrap { trim: false }),
+                environment,
+            );
+            self.actions.push((
+                Rect::new(environment.x, environment.y, environment.width, 1),
+                'E',
+            ));
+            if self.runtime.environment != 0 && environment.height > 1 {
+                let image = Rect::new(
+                    environment.x,
+                    environment.y + 1,
+                    environment.width,
+                    environment.height - 1,
+                );
+                frame.render_widget(
+                    Paragraph::new(format!(" i  Image  {}", self.runtime.image)).style(
+                        Style::default().fg(if self.focused_key() == Some('I') {
+                            theme.turn
+                        } else {
+                            theme.mute
+                        }),
+                    ),
+                    image,
+                );
+                self.actions.push((image, 'I'));
+            }
+            return;
+        }
         if !matches!(self.step, Step::Sensors | Step::Assessment) {
             let text = self.summary_text(theme);
             let inner = self.text_block(self.step.label(), theme).inner(area);
@@ -209,8 +291,8 @@ impl Wizard {
         };
         let count = rows.len();
         self.row = self.row.min(count.saturating_sub(1));
-        let [list, detail] = if area.width >= 112 && area.height >= 12 {
-            Layout::horizontal([Constraint::Percentage(43), Constraint::Percentage(57)]).areas(area)
+        let [list, detail] = if area.width >= 84 && area.height >= 12 {
+            Layout::horizontal([Constraint::Percentage(38), Constraint::Percentage(62)]).areas(area)
         } else {
             let list_height = (count as u16 + 4).min(9).min(area.height / 2);
             Layout::vertical([Constraint::Length(list_height), Constraint::Min(0)]).areas(area)
@@ -300,14 +382,23 @@ impl Wizard {
         text: Vec<Line<'static>>,
         theme: &Theme,
     ) {
-        let block = self.text_block(title, theme);
+        let block = self
+            .text_block(title, theme)
+            .border_style(Style::default().fg(if !self.output_focused {
+                theme.turn
+            } else {
+                theme.border
+            }));
         let inner = block.inner(area);
         let paragraph = Paragraph::new(text).wrap(Wrap { trim: false });
         let max_scroll = paragraph
             .line_count(inner.width)
             .saturating_sub(inner.height as usize);
         self.scroll = self.scroll.min(max_scroll.min(u16::MAX as usize) as u16);
+        self.detail_area = area;
+        self.detail_max = max_scroll.min(u16::MAX as usize) as u16;
         frame.render_widget(paragraph.scroll((self.scroll, 0)).block(block), area);
+        super::chrome::draw_scrollbar(frame, area, self.scroll as usize, max_scroll, theme);
     }
 
     fn runtime_text(&self, theme: &Theme) -> Vec<Line<'static>> {

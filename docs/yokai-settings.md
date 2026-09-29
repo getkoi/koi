@@ -1,8 +1,8 @@
 # Yokai settings and migration
 
 Run `yokai setup` to configure a project at any time. Bare `yokai` opens preparation for missing
-inputs or enters the cockpit directly when already prepared. Use **Setup** (`p`) to reopen preparation.
-If a phase is running, the request stays queued until that phase finishes.
+inputs or enters the cockpit directly when already prepared. **Setup** (`p`) is available when the run
+is stopped. Active execution shows run controls instead.
 `yokai doctor` is read-only (`--probe` also contacts configured agents to verify authentication).
 No installed skill is required on the execution machine. Public `configure`, `sensors` and
 `assess` subcommands have been removed; startup and explicit setup share one wizard.
@@ -22,6 +22,9 @@ Up/down moves through configuration fields and actions. Left/right changes simpl
 environment choices; Enter opens a picker or activates a button. Tab also moves focus. In review,
 up/down selects a script or phase; Page Up/Page Down scrolls the inspector. Rows, fields, and buttons
 are clickable. Wide screens place the inspector beside the list; compact screens stack them.
+Details and Output scroll independently. Use the wheel over a pane, or F6 to switch the target
+for Page Up/Page Down. Click or drag either scrollbar to change its position.
+Review screens use the available height; wide tier configuration uses four selectable cards.
 Escape closes Details first, returns from a tier editor or job preview, cancels active work, or exits
 from an idle main screen. Approved checkpoints survive exit; unapproved drafts belong to the visit.
 
