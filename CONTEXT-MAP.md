@@ -1,15 +1,15 @@
 # Context Map
 
-**koi** is a multi-context repository. The product ships the **junji** method (exported skill) plus
-runtime components that can drive it: **yokai** (setup, diagnostics and the fail-fast driver), a shared
-**tori** crate (the ACP connector port), and a marketing **site**. Each context below keeps its own
-ubiquitous language; this map ties them together.
+**koi** is a multi-context repository. The product ships the **junji** method (the skill in
+[getkoi/junji](https://github.com/getkoi/junji)) plus runtime components that can drive it: **yokai**
+(setup, diagnostics and the fail-fast driver), a shared **tori** crate (the ACP connector port), and a
+marketing **site**. Each context below keeps its own ubiquitous language; this map ties them together.
 
 > Start here for terminology, then open the glossary for the context you're working in.
 
 ## Contexts
 
-- [Method (junji)](./skills/junji/CONTEXT.md): the project-agnostic skill: the ten verbs, the `.koi/`
+- [Method (junji)](https://github.com/getkoi/junji/blob/main/skills/junji/CONTEXT.md): the project-agnostic skill: the ten verbs, the `.koi/`
   project home and `.koi/run/` working folder, and phases as the agent runs them. Everything
   project-specific lives under `.koi/`, never in the skill.
 - [Driver (yokai)](./crates/yokai/CONTEXT.md): the Rust supervisor that runs a junji project
@@ -67,8 +67,8 @@ decisions under the context they belong to:
 
 - [`docs/adr/`](./docs/adr/): **system-wide** ADRs: the shared skill + driver on-disk convention
   (project home vs working folder under `.koi/`).
-- [`skills/junji/docs/adr/`](./skills/junji/docs/adr/): **Method (junji)** ADRs (skill packaging /
-  progressive disclosure).
+- [`skills/junji/docs/adr/`](https://github.com/getkoi/junji/tree/main/skills/junji/docs/adr): **Method (junji)** ADRs (skill packaging /
+  progressive disclosure), in the Junji repository.
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/): **Driver** context ADRs: the Build loop and
   recovery, Yokai-owned onboarding and reviewed gate, repo-owned sandbox images, and related
   driver behavior.
@@ -76,6 +76,7 @@ decisions under the context they belong to:
   theme, hours, extraction boundary.
 
 The ownership boundary is [framework ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md).
+The method source repository is [ADR-0011](docs/adr/0011-junji-repository.md).
 Koi is the umbrella, with no executable. Junji prepares the method documents independently. Yokai
 consumes them without an installed skill and owns its durable settings, optional effort overrides,
 reviewed sensors and diagnostics. Consolidation removes effort state but preserves project settings.
