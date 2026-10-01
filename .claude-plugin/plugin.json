@@ -1,8 +1,7 @@
 {
   "name": "getkoi-koi",
   "skills": [
-    "./skills/junji",
     "./skills/yokai"
   ],
-  "description": "Free standalone Junji method, plus optional helpers for Yokai-owned verification, phase assessment and sandbox setup."
+  "description": "Optional helpers for Yokai-owned verification, phase assessment and sandbox setup. The Junji method skill lives in getkoi/junji."
 }

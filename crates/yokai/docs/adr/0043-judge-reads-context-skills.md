@@ -1,6 +1,6 @@
 # 0043 — Judge (and thin coder/seal) read CONTEXT › Skills
 
-Status: accepted — method [ADR-0006](../../../../skills/junji/docs/adr/0006-skill-scout-and-context-skills.md)
+Status: accepted — method [ADR-0006](https://github.com/getkoi/junji/blob/main/skills/junji/docs/adr/0006-skill-scout-and-context-skills.md)
 puts the map on disk; this ADR is how yokai turns see it.
 
 ## Decision

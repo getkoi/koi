@@ -59,7 +59,7 @@ defeating the very stop it was meant to enforce. The wanted workflow is launch-a
 - **Agent-side authorization:** `--allow-gated` also appends a line to the agent prompt. The agent's own
   `next` protocol (METHOD.md) stops at a `[gated]` phase, so without telling the agent the phase is
   pre-authorized, the driver's go-ahead would simply stall on the agent's refusal. `METHOD.template.md`,
-  `skills/junji/SKILL.md`, and `references/autonomous-driver.md` note the override.
+  [`SKILL.md`](https://github.com/getkoi/junji/blob/main/skills/junji/SKILL.md), and `references/autonomous-driver.md` note the override.
 - The TUI is a monitor plus escape hatches. `[x]` **parks** the run (STOPPED chrome) so a human can
   inspect and `[r]` continue; it is not a contract halt. There is still no pacing to re-release a
   phase. A contract halt (gate red, stall, cost ceiling, gated-pending) stays HALT with no `[r]`
@@ -67,5 +67,5 @@ defeating the very stop it was meant to enforce. The wanted workflow is launch-a
 - **Verification and the contract are unchanged:** "done" is still phase `[done]` + a new commit + gate green,
   decided by git and the gate, never the agent's self-report. Halt conditions are unchanged except that
   await-gated becomes a plain halt (or proceeds under `--allow-gated`).
-- Docs updated in lockstep: `references/autonomous-driver.md`, `skills/junji/SKILL.md`, and
+- Docs updated in lockstep: `references/autonomous-driver.md`, [`skills/junji/SKILL.md`](https://github.com/getkoi/junji/blob/main/skills/junji/SKILL.md), and
   `crates/yokai/CONTEXT.md` (the *Gated phase* term + the example dialogue).

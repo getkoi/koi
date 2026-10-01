@@ -9,7 +9,7 @@ verifies the results. Koi is the product umbrella and `.koi/` convention; there 
 Install the free method skill in your coding agent:
 
 ```bash
-npx skills add getkoi/koi --skill junji
+npx skills add getkoi/junji
 ```
 
 In the project you want to work on:
@@ -77,7 +77,7 @@ There are no `configure`, `sensors` or `assess` CLI subcommands.
 See [preparation, settings and migration](docs/yokai-settings.md).
 The site has a [greenfield walkthrough](https://koi.deno.dev/koi/docs/greenfield) and
 [model recommendations](https://koi.deno.dev/yokai/docs/models).
-The private repository move, licensing and paid distribution are separate follow-ups.
+Junji's source is [getkoi/junji](https://github.com/getkoi/junji). Licensing and paid Yokai distribution remain separate follow-ups.
 
 ## On-disk contract
 
@@ -99,7 +99,7 @@ sessions, recovery and accounting. Both paths require verified work and commits.
 
 ## Repository
 
-- `skills/junji/`: standalone method skill, templates and public handoff convention.
+- [getkoi/junji](https://github.com/getkoi/junji): standalone method skill, templates and public handoff convention.
 - `skills/yokai/`: optional project-home helper for sensor, phase assessment and sandbox work.
 - `crates/yokai/`: onboarding, diagnostics, supervisor, TUI, Build loop and recovery.
 - `crates/tori/`: shared ACP connector.

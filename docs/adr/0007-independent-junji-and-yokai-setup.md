@@ -44,6 +44,7 @@ a different backup is never overwritten. Wizard edits preserve unexposed setting
 regenerates the active effort, copied method, backlog, plans or sensors.
 
 There is no Koi compatibility wrapper, generic bootstrap/configuration layer, or replacement installer.
-Private repository separation, licensing and paid Yokai distribution remain follow-ups (#29), as do
+The method skill's source repository is [getkoi/junji](https://github.com/getkoi/junji)
+([ADR-0011](0011-junji-repository.md)). Licensing and paid Yokai distribution remain follow-ups (#29), as do
 external Yokai APIs (#57). Existing method copies are upgraded by reviewed template merges, never by
 re-running begin over customizations. See [migration and settings](../yokai-settings.md).
