@@ -62,8 +62,9 @@ pub async fn login(
     let mut value =
         json!({"auth_method":"api_token", "site_url":site_url,"cloud_id":cloud_id,"email":email});
     let selected = site(&value)?;
+    println!("Choose Create API token with scopes for MCP v2, selecting:");
     println!(
-        "Use a scoped personal API token with Jira read, write and search agent-interface scopes."
+        "  read:jira:agent-interface, write:jira:agent-interface, search:jira:agent-interface"
     );
     println!("Your organization must allow API-token authentication for the Rovo MCP server.");
     value["api_token"] = rpassword::prompt_password("API token (hidden): ")?.into();

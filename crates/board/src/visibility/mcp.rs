@@ -54,10 +54,18 @@ impl Transport {
         id: Option<&Value>,
         write: bool,
     ) -> Result<(Value, HeaderMap)> {
-        let response = request
-            .send()
-            .await
-            .map_err(|_| RemoteError::new("MCP transport unavailable", write))?;
+        let response = request.send().await.map_err(|error| {
+            let reason = if error.is_timeout() {
+                "MCP request timed out"
+            } else if error.is_connect() {
+                "MCP connection failed (network, proxy or TLS)"
+            } else if error.is_request() {
+                "MCP request could not be sent"
+            } else {
+                "MCP transport unavailable"
+            };
+            RemoteError::new(reason, write)
+        })?;
         let status = response.status();
         let headers = response.headers().clone();
         if !status.is_success() {
@@ -145,7 +153,7 @@ pub struct Mcp {
     transport: Transport,
     sequence: u64,
     session: Option<String>,
-    temporary_credentials: Option<Value>,
+    cached_credentials: Option<Value>,
 }
 impl Mcp {
     pub fn new(store: Credentials) -> Result<Self> {
@@ -155,19 +163,32 @@ impl Mcp {
             transport: Transport::new()?,
             sequence: 0,
             session: None,
-            temporary_credentials: None,
+            cached_credentials: None,
         })
     }
     pub(super) fn with_credentials(store: Credentials, value: Value) -> Result<Self> {
         let mut client = Self::new(store)?;
-        client.temporary_credentials = Some(value);
+        client.cached_credentials = Some(value);
         Ok(client)
     }
-    async fn authorization(&self, method: &str, params: &Value) -> Result<HeaderValue> {
-        let mut value = match &self.temporary_credentials {
-            Some(value) => value.clone(),
-            None => self.store.get().await?,
-        };
+    async fn credentials(&mut self) -> Result<&Value> {
+        if self.cached_credentials.is_none() {
+            self.cached_credentials = Some(self.store.get().await?);
+        }
+        self.cached_credentials
+            .as_ref()
+            .context("missing Jira credentials")
+    }
+    pub(super) async fn api_site(&mut self) -> Result<Option<Value>> {
+        let value = self.credentials().await?;
+        if value["auth_method"] == "api_token" {
+            Ok(Some(super::api_token::site(value)?))
+        } else {
+            Ok(None)
+        }
+    }
+    async fn authorization(&mut self, method: &str, params: &Value) -> Result<HeaderValue> {
+        let mut value = self.credentials().await?.clone();
         match value.get("auth_method").and_then(Value::as_str) {
             Some("api_token") => {
                 let site = super::api_token::site(&value)?;
@@ -208,6 +229,7 @@ impl Mcp {
                 );
             value["expires_at"] = expiry.into();
             self.store.put(&value).await?;
+            self.cached_credentials = Some(value.clone());
         }
         let mut header: HeaderValue =
             format!("Bearer {}", required(&value, "access_token")?).parse()?;
@@ -236,7 +258,8 @@ impl Mcp {
         let (response, incoming) = self
             .transport
             .post(&format!("{ENDPOINT}?tools=all"), &payload, headers)
-            .await?;
+            .await
+            .with_context(|| format!("MCP {method} request failed"))?;
         if let Some(id) = incoming.get("mcp-session-id") {
             self.session = Some(id.to_str()?.into());
         }
@@ -430,7 +453,7 @@ mod tests {
     #[tokio::test]
     async fn api_token_auth_never_refreshes_or_reads_the_os_store_and_pins_cloud() {
         let cloud = "e0b2f2e7-2422-47a6-a828-0d5f1ba4121a";
-        let mcp = Mcp::with_credentials(
+        let mut mcp = Mcp::with_credentials(
             Credentials::new("unused-test-store"),
             json!({
                 "auth_method":"api_token", "email":"test@example.com", "api_token":"test-token",
@@ -453,11 +476,13 @@ mod tests {
             .authorization("tools/call", &json!({"arguments":{"cloudId":"other"}}))
             .await
             .is_err());
+        // Site discovery shares the same cached credential instead of reopening Keychain.
+        assert_eq!(mcp.api_site().await.unwrap().unwrap()["id"], cloud);
     }
 
     #[tokio::test]
     async fn existing_oauth_credentials_remain_compatible_and_redacted() {
-        let mcp = Mcp::with_credentials(
+        let mut mcp = Mcp::with_credentials(
             Credentials::new("unused-test-store"),
             json!({
                 "access_token":"test-oauth-token", "expires_at":super::super::now() + 3600
@@ -471,7 +496,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_authentication_method_fails_before_refresh() {
-        let mcp = Mcp::with_credentials(
+        let mut mcp = Mcp::with_credentials(
             Credentials::new("unused-test-store"),
             json!({"auth_method":"other"}),
         )

@@ -128,6 +128,21 @@ fn id(value: &Value) -> Result<String> {
         _ => bail!("missing metadata identity"),
     }
 }
+fn board_statuses(statuses: &Value, board_ids: &BTreeSet<String>) -> BTreeMap<String, Value> {
+    // Project results group statuses by issue type. Their IDs can overlap.
+    objects(statuses)
+        .into_iter()
+        .filter_map(|group| group["statuses"].as_array())
+        .flatten()
+        .filter(|status| status["name"].is_string())
+        .filter_map(|status| {
+            id(&status["id"])
+                .ok()
+                .filter(|id| board_ids.contains(id))
+                .map(|id| (id, status.clone()))
+        })
+        .collect()
+}
 fn input_value(args: &Args) -> Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(
         args.input.as_ref().context("--input is required")?,
@@ -208,11 +223,10 @@ async fn login(store: &Credentials, args: &Args) -> Result<()> {
     }
 }
 
-async fn sites(mcp: &mut Mcp, store: &Credentials) -> Result<Value> {
-    let credentials = store.get().await?;
-    if credentials["auth_method"] == "api_token" {
+async fn sites(mcp: &mut Mcp) -> Result<Value> {
+    if let Some(site) = mcp.api_site().await? {
         // API tokens are not cloud-bound and cannot enumerate OAuth grants.
-        Ok(json!([api_token::site(&credentials)?]))
+        Ok(json!([site]))
     } else {
         mcp.call("getAccessibleAtlassianResources", json!({})).await
     }
@@ -223,12 +237,21 @@ async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result
     if effort.cards.is_empty() {
         bail!("refine the effort into executable cards before reviewing publication");
     }
-    if args.auth_method.is_some() || store.get().await.is_err() {
+    let credentials = if args.auth_method.is_some() {
         login(store, args).await?;
-    }
-    let mut mcp = Mcp::new(store.clone())?;
+        store.get().await?
+    } else {
+        match store.get().await {
+            Ok(value) => value,
+            Err(_) => {
+                login(store, args).await?;
+                store.get().await?
+            }
+        }
+    };
+    let mut mcp = Mcp::with_credentials(store.clone(), credentials)?;
     mcp.initialize().await?;
-    let sites = sites(&mut mcp, store).await?;
+    let sites = sites(&mut mcp).await?;
     let site = choose(
         "Atlassian site",
         &list(&sites, |o| o["id"].is_string() && o["url"].is_string()),
@@ -379,17 +402,13 @@ async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result
         .flatten()
         .filter_map(|o| id(&o["id"]).ok())
         .collect();
-    let statuses = adapter.call("listJiraStatuses", json!({})).await?;
-    let by_id: BTreeMap<_, _> = objects(&statuses)
-        .into_iter()
-        .filter(|o| o["name"].is_string())
-        .filter_map(|o| {
-            id(&o["id"])
-                .ok()
-                .filter(|id| status_ids.contains(id))
-                .map(|id| (id, o.clone()))
-        })
-        .collect();
+    let statuses = adapter
+        .call(
+            "listJiraStatuses",
+            json!({"mode":"project","projectKey":adapter.profile.project_key}),
+        )
+        .await?;
+    let by_id = board_statuses(&statuses, &status_ids);
     for state in ["todo", "active", "done"] {
         let target = choose(
             &format!("Remote status for {state}"),
@@ -566,7 +585,7 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
     let mut mcp = Mcp::new(store.clone())?;
     mcp.initialize().await?;
     if matches!(args.action, Action::Discover) {
-        let sites = sites(&mut mcp, &store).await?;
+        let sites = sites(&mut mcp).await?;
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({"tools":mcp.tools,"sites":sites}))?
@@ -588,7 +607,10 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
                 "listJiraProjectIssueTypesMetadata",
                 json!({"projectIdOrKey":profile.project_key}),
             ),
-            ("listJiraStatuses", json!({})),
+            (
+                "listJiraStatuses",
+                json!({"mode":"project","projectKey":profile.project_key}),
+            ),
         ] {
             discoveries.insert(name.to_owned(), adapter.call(name, args).await?);
         }
@@ -803,4 +825,35 @@ pub fn resolve(
     }
     receipts.creation.remove(identity);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn board_status_choices_exclude_issue_types_with_overlapping_ids() {
+        let statuses = json!([
+            {"id":"10001","name":"Task","statuses":[
+                {"id":"10000","name":"To Do"},
+                {"id":"10001","name":"In Progress"},
+                {"id":"10002","name":"In Review"},
+                {"id":"10003","name":"Done"},
+                {"id":"10004","name":"Not on this board"}
+            ]},
+            {"id":"10002","name":"Epic","statuses":[
+                {"id":"10000","name":"To Do"},
+                {"id":"10003","name":"Done"}
+            ]}
+        ]);
+        let board_ids = ["10000", "10001", "10002", "10003"]
+            .map(String::from)
+            .into();
+        let choices = board_statuses(&statuses, &board_ids);
+        let names: Vec<_> = choices
+            .values()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["To Do", "In Progress", "In Review", "Done"]);
+    }
 }

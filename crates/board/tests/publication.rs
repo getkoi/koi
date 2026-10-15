@@ -191,6 +191,113 @@ struct Client {
     calls: Vec<(String, Value)>,
     repeat_cursor: bool,
 }
+
+#[derive(Default)]
+struct LiveSchemaClient {
+    compact_transitions: bool,
+    duplicate_status_name: bool,
+    transitioned: bool,
+}
+#[async_trait]
+impl ToolClient for LiveSchemaClient {
+    async fn call(&mut self, name: &str, args: Value) -> Result<Value> {
+        assert_eq!(args["cloudId"], "site");
+        Ok(match name {
+            "searchJiraIssuesUsingJql" => json!({"issues":[]}),
+            "createJiraIssue" => {
+                assert_eq!(args["issueType"], "Task");
+                assert!(args.get("issueTypeName").is_none());
+                assert!(args["additional_fields"]["labels"].as_array().unwrap()[0]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("koi-"));
+                json!({"key":"APP-1"})
+            }
+            "getJiraIssue" => {
+                assert_eq!(args["view"], "full");
+                assert_eq!(args["fields"], json!(["status"]));
+                json!({"data":{"fields":{"status":{"id":if self.transitioned { "2" } else { "1" }}}}})
+            }
+            "listJiraIssueTransitions" if self.compact_transitions => {
+                json!({"data":{"transitions":[{"id":"11","isAvailable":true,"to":{"name":"In Progress"}}]}})
+            }
+            "listJiraIssueTransitions" => json!({"transitions":[{"id":"11","to":{"id":"2"}}]}),
+            "listJiraStatuses" => {
+                assert_eq!(args["mode"], "project");
+                assert_eq!(args["projectKey"], "APP");
+                assert_eq!(args["issueType"], "Task");
+                let mut statuses = vec![json!({"id":"2","name":"In Progress"})];
+                if self.duplicate_status_name {
+                    statuses.push(json!({"id":"9","name":"In Progress"}));
+                }
+                json!({"data":[{"id":"2","name":"Task","statuses":statuses}]})
+            }
+            "transitionJiraIssue" => {
+                assert_eq!(args["transitionId"], "11");
+                assert!(args.get("transition").is_none());
+                self.transitioned = true;
+                json!({"ok":true})
+            }
+            "listJiraIssueComments" => {
+                assert_eq!(args["view"], "full");
+                assert_eq!(args["maxResults"], 20);
+                json!({"comments":[{"body":"Existing publication event-marker"}],"startAt":0,"total":1})
+            }
+            _ => panic!("unexpected tool or duplicate comment: {name}"),
+        })
+    }
+}
+
+#[tokio::test]
+async fn jira_creation_and_transitions_match_live_schemas_and_read_full_comment_markers() {
+    for compact_transitions in [false, true] {
+        let (_, profile) = fixture();
+        let mut jira = Jira::new(
+            LiveSchemaClient {
+                compact_transitions,
+                ..Default::default()
+            },
+            profile,
+        );
+        let binding = jira
+            .ensure("local-card", "Scope", "Description", None, true)
+            .await
+            .unwrap();
+        assert_eq!(binding.key, "APP-1");
+        assert_eq!(
+            jira.progress(&binding, "active", "Started", "event-marker")
+                .await
+                .unwrap(),
+            "delivered"
+        );
+        assert!(jira.client.transitioned);
+    }
+}
+
+#[tokio::test]
+async fn name_only_transitions_cannot_select_an_ambiguous_status() {
+    let (_, profile) = fixture();
+    let mut jira = Jira::new(
+        LiveSchemaClient {
+            compact_transitions: true,
+            duplicate_status_name: true,
+            ..Default::default()
+        },
+        profile,
+    );
+    let binding = Binding {
+        key: "APP-1".into(),
+        kind: "parent".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        jira.progress(&binding, "active", "Started", "event-marker")
+            .await
+            .unwrap(),
+        "review"
+    );
+    assert!(!jira.client.transitioned);
+}
 #[async_trait]
 impl ToolClient for Client {
     async fn call(&mut self, name: &str, args: Value) -> Result<Value> {

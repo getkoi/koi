@@ -75,6 +75,72 @@ impl<C: ToolClient> Jira<C> {
         }
         Ok(matches.first().map(|o| (*o).clone()))
     }
+    async fn transition_id(
+        &mut self,
+        transitions: &Value,
+        target: &str,
+        kind: &str,
+    ) -> Result<Option<String>> {
+        let candidates: Vec<_> = objects(transitions)
+            .into_iter()
+            .filter(|o| o["id"].is_string() && o["to"].is_object() && o["isAvailable"] != false)
+            .collect();
+        let direct: Vec<_> = candidates
+            .iter()
+            .filter(|o| o["to"]["id"].as_str() == Some(target))
+            .collect();
+        if !direct.is_empty() {
+            return Ok(
+                (direct.len() == 1).then(|| direct[0]["id"].as_str().unwrap_or_default().into())
+            );
+        }
+        if !candidates
+            .iter()
+            .any(|o| o["to"]["id"].is_null() && o["to"]["name"].is_string())
+        {
+            return Ok(None);
+        }
+        // MCP may omit destination IDs. Resolve names within this issue type's
+        // project workflow, and refuse names that identify more than one status.
+        let issue_type = if kind == "parent" {
+            &self.profile.parent_type
+        } else {
+            &self.profile.child_type
+        };
+        let metadata = self
+            .call(
+                "listJiraStatuses",
+                json!({
+                    "mode":"project", "projectKey":self.profile.project_key, "issueType":issue_type
+                }),
+            )
+            .await?;
+        let statuses: Vec<_> = objects(&metadata)
+            .into_iter()
+            .filter_map(|o| o["statuses"].as_array())
+            .flatten()
+            .collect();
+        let Some(name) = statuses
+            .iter()
+            .find(|o| o["id"].as_str() == Some(target))
+            .and_then(|o| o["name"].as_str())
+        else {
+            return Ok(None);
+        };
+        let same_name: BTreeSet<_> = statuses
+            .iter()
+            .filter(|o| o["name"] == name)
+            .filter_map(|o| o["id"].as_str())
+            .collect();
+        if same_name.len() != 1 {
+            return Ok(None);
+        }
+        let matching: Vec<_> = candidates
+            .iter()
+            .filter(|o| o["to"]["id"].is_null() && o["to"]["name"] == name)
+            .collect();
+        Ok((matching.len() == 1).then(|| matching[0]["id"].as_str().unwrap_or_default().into()))
+    }
 }
 #[async_trait]
 impl<C: ToolClient> Adapter for Jira<C> {
@@ -127,7 +193,7 @@ impl<C: ToolClient> Adapter for Jira<C> {
         } else {
             &self.profile.parent_type
         };
-        let mut args = json!({"projectKey":self.profile.project_key,"issueTypeName":issue_type,"summary":title,"description":format!("{description}\n\nLocal identity: {marker}"),"additional_fields":fields});
+        let mut args = json!({"projectKey":self.profile.project_key,"issueType":issue_type,"summary":title,"description":format!("{description}\n\nLocal identity: {marker}"),"additional_fields":fields});
         if let Some(parent) = parent {
             args["parent"] = parent.key.clone().into();
         }
@@ -156,7 +222,10 @@ impl<C: ToolClient> Adapter for Jira<C> {
         marker: &str,
     ) -> Result<String> {
         let issue = self
-            .call("getJiraIssue", json!({"issueIdOrKey":binding.key}))
+            .call(
+                "getJiraIssue",
+                json!({"issueIdOrKey":binding.key,"view":"full","fields":["status"]}),
+            )
             .await?;
         let current = objects(&issue).into_iter().find_map(|o| {
             o.get("status")
@@ -187,18 +256,29 @@ impl<C: ToolClient> Adapter for Jira<C> {
                             json!({"issueIdOrKey":binding.key}),
                         )
                         .await?;
-                    let transition = objects(&transitions)
-                        .into_iter()
-                        .find(|o| {
-                            o["to"]["id"].as_str() == Some(&rule.target) && o["id"].is_string()
-                        })
-                        .and_then(|o| o["id"].as_str());
+                    let transition = self
+                        .transition_id(&transitions, &rule.target, &binding.kind)
+                        .await?;
                     if let Some(id) = transition {
                         self.call(
                             "transitionJiraIssue",
-                            json!({"issueIdOrKey":binding.key,"transition":{"id":id}}),
+                            json!({"issueIdOrKey":binding.key,"transitionId":id}),
                         )
                         .await?;
+                        let updated = self
+                            .call(
+                                "getJiraIssue",
+                                json!({
+                                    "issueIdOrKey":binding.key,"view":"full","fields":["status"]
+                                }),
+                            )
+                            .await?;
+                        if !objects(&updated)
+                            .iter()
+                            .any(|o| o["status"]["id"].as_str() == Some(&rule.target))
+                        {
+                            transition_message = "\nTransition did not reach the reviewed status; transition needs review.";
+                        }
                     } else {
                         transition_message =
                             "\nReviewed transition unavailable; transition needs review.";
@@ -209,7 +289,7 @@ impl<C: ToolClient> Adapter for Jira<C> {
         let comments = self
             .pages(
                 "listJiraIssueComments",
-                json!({"issueIdOrKey":binding.key,"maxResults":100}),
+                json!({"issueIdOrKey":binding.key,"maxResults":20,"view":"full"}),
             )
             .await?;
         if !serde_json::to_string(&comments)?.contains(marker) {

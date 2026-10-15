@@ -94,7 +94,7 @@ conditions are comments, not automatic workflow transitions.
 
 Personal scoped API tokens are also supported through the same MCP endpoint. An organization
 admin must first enable **Allow API token authentication** in the Rovo MCP server's Authentication
-settings. Create a personal token with only `read:jira:agent-interface`,
+settings. Choose **Create API token with scopes** for **MCP v2**, with only `read:jira:agent-interface`,
 `write:jira:agent-interface` and `search:jira:agent-interface` scopes, then run:
 
 ```sh
@@ -120,7 +120,9 @@ verification/commit contract succeeds; the publisher requires a matching verific
 
 Profiles live in `.koi/adapters/jira.json`. Bindings, pending operations and delivery receipts live
 in `.koi/visibility/`. Credentials live in macOS Keychain or Linux Secret Service (`secret-tool`),
-never in repository files or the sandbox. A headless process can reuse existing credentials; it
+never in repository files or the sandbox. Each process reuses its approved credential read across
+MCP calls and sync reconnects; successful login/refresh replaces that in-memory copy. macOS may
+ask again when you run a newly rebuilt binary or approved access only once. A headless process can reuse existing credentials; it
 never starts sign-in. Browser sign-in may require a pre-registered OAuth client if dynamic
 registration is unavailable (`yokai visibility login --client-id ID`).
 
