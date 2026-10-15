@@ -103,6 +103,18 @@ never in repository files or the sandbox. A headless process can reuse existing 
 never starts sign-in. Browser sign-in may require a pre-registered OAuth client if dynamic
 registration is unavailable (`yokai visibility login --client-id ID`).
 
+Sign-in requests Jira read/write/search permissions and the advertised `offline_access` scope
+for refresh tokens, with explicit consent. If Atlassian displays `invalid_request` after you click
+Accept, authorization has not returned to the local callback and no credential has been saved.
+Start a fresh `junji-board visibility login` (or `yokai visibility login`) and keep that terminal
+running, then rerun setup. Reopening an old sign-in tab does not restart the listener.
+If a fresh attempt fails at the same point, record Atlassian's error/request ID for support.
+An organization administrator can check the
+[MCP domain settings](https://support.atlassian.com/security-and-access-policies/docs/available-atlassian-mcp-server-domains/)
+for the loopback redirect; a specific domain/consent block is covered by
+[Atlassian's troubleshooting guide](https://support.atlassian.com/rovo/kb/fix-oauth-consent-block-for-atlassian-rovo-mcp-server-in-atlassian-cloud/).
+The generic `invalid_request` page alone does not establish a domain-policy failure.
+
 Yokai runs one native host-side publisher while either local or sandboxed execution runs. A final bounded
 sync attempts completion delivery before exit. Pending publication never changes the engineering
 verdict. `sync` explicitly retries pending/review operations; uncertain issue creation is searched
