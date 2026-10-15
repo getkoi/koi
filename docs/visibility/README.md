@@ -104,7 +104,9 @@ never starts sign-in. Browser sign-in may require a pre-registered OAuth client 
 registration is unavailable (`yokai visibility login --client-id ID`).
 
 Sign-in requests Jira read/write/search permissions and the advertised `offline_access` scope
-for refresh tokens, with explicit consent. If Atlassian displays `invalid_request` after you click
+for refresh tokens, with explicit consent. Dynamic registration declares a public native client
+with its loopback callback and the same scopes used in the authorization request.
+If Atlassian displays `invalid_request` after you click
 Accept, authorization has not returned to the local callback and no credential has been saved.
 Start a fresh `junji-board visibility login` (or `yokai visibility login`) and keep that terminal
 running, then rerun setup. Reopening an old sign-in tab does not restart the listener.

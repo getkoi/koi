@@ -90,6 +90,24 @@ fn scopes(resource: &Value, config: &Value) -> Vec<&'static str> {
     scopes
 }
 
+fn registration_metadata(resource: &Value, config: &Value, redirect: &str) -> Value {
+    let mut metadata = json!({
+        "client_name": "Koi board visibility",
+        "application_type": "native",
+        "redirect_uris": [redirect],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    });
+    // Register the same permissions that will be presented for consent. Leaving
+    // scope absent delegates registration defaults to the authorization server.
+    let requested = scopes(resource, config);
+    if !requested.is_empty() {
+        metadata["scope"] = requested.join(" ").into();
+    }
+    metadata
+}
+
 fn authorization_url(
     config: &Value,
     resource: &Value,
@@ -203,7 +221,13 @@ pub async fn login(store: &Credentials, client_id: Option<&str>, port: u16) -> R
     } else {
         let registration = required(&config, "registration_endpoint")
             .context("OAuth server requires a registered client: supply --client-id")?;
-        let (value,_)=http.post(registration,&json!({"client_name":"Koi board visibility","redirect_uris":[redirect],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}),HeaderMap::new()).await?;
+        let (value, _) = http
+            .post(
+                registration,
+                &registration_metadata(&resource, &config, &redirect),
+                HeaderMap::new(),
+            )
+            .await?;
         required(&value, "client_id")?.to_owned()
     };
     let verifier = random_token();
@@ -280,6 +304,39 @@ mod tests {
                 &json!({"scopes_supported": ["read:jira:agent-interface"]})
             ),
             vec!["read:jira:agent-interface"]
+        );
+    }
+
+    #[test]
+    fn loopback_client_registers_as_public_native_application() {
+        let redirect = "http://127.0.0.1:43871/callback";
+        let metadata = registration_metadata(&resource_metadata(), &json!({}), redirect);
+        assert_eq!(metadata["application_type"], "native");
+        assert_eq!(metadata["token_endpoint_auth_method"], "none");
+        assert_eq!(metadata["redirect_uris"], json!([redirect]));
+    }
+
+    #[test]
+    fn registered_scopes_match_consent_even_when_registration_response_omits_scope() {
+        let resource = resource_metadata();
+        let config = json!({"authorization_endpoint": "https://auth.atlassian.com/authorize"});
+        let redirect = "http://127.0.0.1:43871/callback";
+        let metadata = registration_metadata(&resource, &config, redirect);
+        // Atlassian's DCR response returns the client identity without scope.
+        let registration_response = json!({"client_id": "registered-client"});
+        let url = authorization_url(
+            &config,
+            &resource,
+            required(&registration_response, "client_id").unwrap(),
+            redirect,
+            "test-state",
+            "test-challenge",
+        )
+        .unwrap();
+        let consent: BTreeMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(
+            metadata["scope"].as_str(),
+            consent.get("scope").map(String::as_str)
         );
     }
 
