@@ -71,16 +71,41 @@ pub async fn login(
     let mut mcp = Mcp::with_credentials(store.clone(), value.clone())?;
     // Validate without replacing any working credential or creating Jira issues.
     mcp.initialize().await.context("API-token connection failed; check the token, scopes and organization authentication setting")?;
-    mcp.call("listJiraBoards", json!({"cloudId":selected["id"]})).await
-        .context("API token cannot read Jira boards for this cloud ID; existing credentials were preserved")?;
+    verify_access(&mut mcp, required(&selected, "id")?).await?;
     store.put(&value).await?;
     println!("Jira API-token sign-in verified and saved in the OS credential store.");
+    Ok(())
+}
+
+async fn verify_access(client: &mut impl ToolClient, cloud_id: &str) -> Result<()> {
+    // Authentication must also work with catalogs that defer board-discovery tools.
+    client.call("searchJiraIssuesUsingJql", json!({"cloudId":cloud_id,"jql":"created >= -1d ORDER BY created DESC","maxResults":1,"fields":["summary"]})).await
+        .context("API token cannot search Jira for this cloud ID; existing credentials were preserved")?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct PrimaryCatalog;
+    #[async_trait::async_trait]
+    impl ToolClient for PrimaryCatalog {
+        async fn call(&mut self, name: &str, args: Value) -> Result<Value> {
+            assert_eq!(name, "searchJiraIssuesUsingJql");
+            assert_eq!(args["cloudId"], "selected-cloud");
+            assert_eq!(args["maxResults"], 1);
+            assert!(args["jql"].as_str().unwrap().contains("created >="));
+            Ok(json!({"issues":[]}))
+        }
+    }
+
+    #[tokio::test]
+    async fn login_verifies_empty_sites_without_deferred_board_tools() {
+        verify_access(&mut PrimaryCatalog, "selected-cloud")
+            .await
+            .unwrap();
+    }
 
     #[test]
     fn basic_auth_encodes_the_email_and_token_and_redacts_debug() {

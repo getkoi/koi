@@ -106,7 +106,7 @@ junji-board visibility sync
 
 The same options work with `yokai visibility`. Login prompts for your account email and the token
 with input hidden. Never put the token in a command argument, chat, repository file or shell history.
-The client checks MCP access and reads the selected site's boards before replacing stored credentials.
+The client checks MCP access and searches the selected site's issues before replacing stored credentials.
 API tokens require an explicit cloud UUID; setup/discovery reuse that site instead of enumerating
 OAuth grants, and tool calls are restricted to that cloud. Renew expired/revoked tokens with the
 same login command. OAuth remains the default; `visibility login --auth-method oauth` switches back.

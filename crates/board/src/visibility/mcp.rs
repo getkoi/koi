@@ -2,6 +2,7 @@
 use super::{credentials::Credentials, RemoteError, ENDPOINT, PROTOCOL};
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use futures_util::StreamExt;
 use reqwest::{
     header::{HeaderMap, HeaderValue},
@@ -226,7 +227,7 @@ impl Mcp {
             payload["id"] = self.sequence.into();
         }
         let mut headers = HeaderMap::new();
-        headers.insert("authorization", authorization);
+        headers.insert("authorization", authorization.clone());
         headers.insert("accept", "application/json, text/event-stream".parse()?);
         headers.insert("mcp-protocol-version", PROTOCOL.parse()?);
         if let Some(id) = &self.session {
@@ -245,9 +246,30 @@ impl Mcp {
             return Err(RemoteError::new(
                 format!(
                     "MCP RPC rejected: {}",
-                    error["message"].as_str().unwrap_or("unknown error")
+                    safe_error(
+                        error["message"].as_str().unwrap_or("unknown error"),
+                        &authorization
+                    )
                 ),
                 ambiguous,
+            )
+            .into());
+        }
+        if response["result"]["isError"] == true {
+            let detail = response["result"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|block| block["text"].as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Err(RemoteError::new(
+                format!(
+                    "Jira tool rejected {}: {}",
+                    payload["params"]["name"].as_str().unwrap_or("request"),
+                    safe_error(&detail, &authorization)
+                ),
+                true,
             )
             .into());
         }
@@ -286,6 +308,30 @@ impl Mcp {
         }
         Ok(())
     }
+}
+fn safe_error(text: &str, authorization: &HeaderValue) -> String {
+    let mut text = text.to_owned();
+    if let Ok(header) = authorization.to_str() {
+        text = text.replace(header, "[redacted]");
+        if let Some((scheme, encoded)) = header.split_once(' ') {
+            text = text.replace(encoded, "[redacted]");
+            if scheme == "Basic" {
+                if let Ok(decoded) = STANDARD.decode(encoded) {
+                    if let Ok(pair) = std::str::from_utf8(&decoded) {
+                        if let Some((_, token)) = pair.split_once(':') {
+                            if !token.is_empty() {
+                                text = text.replace(token, "[redacted]");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(1200)
+        .collect()
 }
 #[async_trait]
 impl ToolClient for Mcp {
@@ -364,6 +410,23 @@ pub fn secure_url(url: &str) -> Result<Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn server_diagnostics_redact_basic_and_bearer_credentials() {
+        let basic = super::super::api_token::authorization(
+            &json!({"email":"test@example.com","api_token":"private-token"}),
+        )
+        .unwrap();
+        let message = format!("Invalid JQL; private-token; {}", basic.to_str().unwrap());
+        let safe = safe_error(&message, &basic);
+        assert!(safe.contains("Invalid JQL"));
+        assert!(!safe.contains("private-token"));
+        assert!(!safe.contains(basic.to_str().unwrap()));
+        let bearer = HeaderValue::from_static("Bearer private-token");
+        assert_eq!(
+            safe_error("private-token denied", &bearer),
+            "[redacted] denied"
+        );
+    }
     #[tokio::test]
     async fn api_token_auth_never_refreshes_or_reads_the_os_store_and_pins_cloud() {
         let cloud = "e0b2f2e7-2422-47a6-a828-0d5f1ba4121a";
