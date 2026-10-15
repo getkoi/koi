@@ -670,6 +670,40 @@ impl Wizard {
         }
         Ok(())
     }
+    async fn visibility(&mut self, terminal: &mut DefaultTerminal, action: &str) -> Result<()> {
+        if !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+            bail!("Jira connection review requires an interactive host terminal");
+        }
+        yokai::board::read(&self.cfg.board_path())?;
+        let _ = execute!(
+            std::io::stdout(),
+            DisableMouseCapture,
+            DisableBracketedPaste
+        );
+        ratatui::restore();
+        let mut command = std::process::Command::new(std::env::current_exe()?);
+        command
+            .arg("--working-folder")
+            .arg(&self.cfg.working_folder)
+            .arg("visibility");
+        command.arg(action).current_dir(&self.cfg.repo);
+        let mut command = tokio::process::Command::from(command);
+        command.kill_on_drop(true);
+        let result = command.status().await;
+        *terminal = ratatui::init();
+        execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+        self.status = if result.is_ok_and(|status| status.success()) {
+            format!(
+                "{} — local readiness unchanged; choose Start run or Save and exit.",
+                yokai::visibility::status(&self.cfg)
+            )
+        } else {
+            "Jira action cancelled or pending. Local execution remains available; review connection details or retry later.".into()
+        };
+        self.error = false;
+        Ok(())
+    }
+
     async fn edit(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         let (filename, text) = match self.step {
             Step::Sensors => {
@@ -1096,6 +1130,12 @@ impl Wizard {
             }
         }
         match key {
+            KeyCode::Char('J') if self.step == Step::Ready && self.expanded => {
+                self.visibility(terminal, "setup").await?;
+            }
+            KeyCode::Char('V') if self.step == Step::Ready && self.expanded => {
+                self.visibility(terminal, "sync").await?;
+            }
             KeyCode::Char('q') => return Ok(Some(false)),
             KeyCode::Char('h') => {
                 self.expanded = !self.expanded;
@@ -1719,28 +1759,28 @@ mod tests {
         let working_folder = dir.path().join(".koi/run");
         std::fs::create_dir_all(&working_folder).unwrap();
         std::fs::create_dir_all(dir.path().join(".koi/sensors")).unwrap();
-        std::fs::write(
+        crate::write_board_fixture(
             working_folder.join("METHOD.md"),
             "# Project method\nVerify and commit each phase.\n",
         )
         .unwrap();
-        std::fs::write(
+        crate::write_board_fixture(
             working_folder.join("CONTEXT.md"),
             "## Verification bar\nbash check.sh\n",
         )
         .unwrap();
-        std::fs::write(working_folder.join("BACKLOG.md"), "### [todo] P2 - Build interface\nAccessibility and state.\n### [todo] P3 - Apply design\nVisual contract.\n").unwrap();
-        std::fs::write(
+        crate::write_board_fixture(working_folder.join("BACKLOG.md"), "### [todo] P2 - Build interface\nAccessibility and state.\n### [todo] P3 - Apply design\nVisual contract.\n").unwrap();
+        crate::write_board_fixture(
             dir.path().join(".koi/yokai.yml"),
             "agent: unavailable\nsandbox: {enabled: false}\n",
         )
         .unwrap();
-        std::fs::write(
+        crate::write_board_fixture(
             dir.path().join(".koi/sensors/10-check.sh"),
             "bash check.sh\n",
         )
         .unwrap();
-        std::fs::write(working_folder.join("yokai.yml"), "phases:\n  P2: {tier: high, strategy: plain, reason: Shared state and accessibility}\n  P3: {tier: high, strategy: plain, reason: Cross-cutting visual contract}\n").unwrap();
+        crate::write_board_fixture(working_folder.join("yokai.yml"), "phases:\n  P2: {tier: high, strategy: plain, reason: Shared state and accessibility}\n  P3: {tier: high, strategy: plain, reason: Cross-cutting visual contract}\n").unwrap();
         let overrides = Overrides {
             repo: dir.path().into(),
             working_folder,
@@ -1992,7 +2032,8 @@ mod tests {
     async fn sandbox_details_d_edits_the_dockerfile_from_the_key_and_the_click() {
         let (dir, overrides) = fixture();
         let script = dir.path().join("mark-editor.sh");
-        std::fs::write(&script, "#!/bin/sh\nprintf 'FROM reviewed\\n' > \"$1\"\n").unwrap();
+        crate::write_board_fixture(&script, "#!/bin/sh\nprintf 'FROM reviewed\\n' > \"$1\"\n")
+            .unwrap();
         std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();

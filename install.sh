@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install.sh — build and install the `yokai` CLI globally.
+# install.sh — build and install `yokai` and the standalone `junji-board` CLI.
 #
 # Uses `cargo install`, which compiles a release build and drops the binaries in
 # cargo's bin dir (~/.cargo/bin, normally already on your PATH). Re-run any time
@@ -20,9 +20,21 @@ if ! command -v cargo >/dev/null 2>&1; then
   exit 1
 fi
 
+# Standalone installation has no dependency on the Yokai executable or sandbox artifacts.
+case "${1:-}" in
+  ""|--board-only) ;;
+  *) echo "usage: ./install.sh [--board-only]" >&2; exit 2 ;;
+esac
+echo "▸ installing junji-board from ${here} (release build) …"
+cargo install --path "$here/crates/board" --bin junji-board --locked --force
+if [ "${1:-}" = "--board-only" ]; then
+  echo "✓ junji-board installed to ${CARGO_HOME:-$HOME/.cargo}/bin"
+  exit 0
+fi
+
 # 2. Build + install. --force makes re-runs upgrade rather than error out.
 echo "▸ installing yokai from ${here} (release build) …"
-cargo install --path "$here/crates/yokai" --force
+cargo install --path "$here/crates/yokai" --locked --force
 
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
 
@@ -46,8 +58,9 @@ fi
 # 3. Is cargo's bin dir on PATH? If not, the CLIs won't be callable by name.
 missing=()
 command -v yokai >/dev/null 2>&1 || missing+=(yokai)
+command -v junji-board >/dev/null 2>&1 || missing+=(junji-board)
 if [ ${#missing[@]} -eq 0 ]; then
-  echo "✓ installed: $(command -v yokai)"
+  echo "✓ installed: $(command -v yokai), $(command -v junji-board)"
 else
   cat >&2 <<EOF
 ⚠ binaries were installed to ${bindir}, but that directory isn't on your PATH

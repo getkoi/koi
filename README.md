@@ -73,6 +73,9 @@ left/right to change simple choices, and Enter to select. Mouse, Tab, and lowerc
 The optional `/yokai` helper remains an alternative for sensors, assessment and sandbox preparation.
 Its approved mappings and environment-bound gate metadata need no second wizard approval.
 Other commands are `yokai doctor [--probe]`, `yokai migrate` and `yokai guidance <operation>`.
+Local board operations use the standalone `junji-board` binary or `yokai board` over the same Rust library.
+Install only the standalone binary with `./install.sh --board-only`.
+Optional Jira publication starts with `yokai visibility setup`; use `visibility sync` to retry.
 There are no `configure`, `sensors` or `assess` CLI subcommands.
 See [preparation, settings and migration](docs/yokai-settings.md).
 The site has a [greenfield walkthrough](https://koi.deno.dev/koi/docs/greenfield) and
@@ -83,19 +86,25 @@ Junji's source is [getkoi/junji](https://github.com/getkoi/junji). Licensing and
 
 ```text
 .koi/                         project home — survives consolidation
+  board.json                    mandatory execution board, grouped by effort
+  adapters/jira.json?            reviewed optional connection profile; credentials stay on host
+  visibility/?                  remote bindings and sync/verification receipts
   yokai.yml?                    reusable settings, sandbox and compact gate fingerprints
   sensors/*.sh                  optional for Junji; Yokai's reviewed executable gate
   Dockerfile.sandbox?            separate repo-owned image recipe
   run/                          working folder — consolidation removes all of this
-    CONTEXT.md · PLAN.md · METHOD.md · BACKLOG.md · phases/
+    CONTEXT.md · PLAN.md · METHOD.md · phases/
+    BACKLOG.md                    generated read-only summary; never execution input
     yokai.yml?                    reviewed phase assessments and effort differences
     ledger.jsonl · sessions.jsonl · FEEDBACK.md · RECOVERY.md · saves/ …
 ```
 
-Junji owns the method documents and runnable verification bar. Yokai owns its settings, executable
+Junji owns the board contract, method documents and runnable verification bar. Yokai owns its settings, executable
 gate, review metadata and runtime state. Configuration layers are defaults → durable settings → effort
 overrides → explicit CLI flags. Consolidation keeps reusable settings and sensors and removes effort
 sessions, recovery and accounting. Both paths require verified work and commits.
+The board retains completed efforts. Existing Markdown backlogs require explicit migration;
+startup never falls back to their generated summaries. See [board and Jira operations](docs/visibility/README.md).
 
 ## Repository
 

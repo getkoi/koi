@@ -3717,7 +3717,14 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     f.render_stateful_widget(
         List::new(items).block(
             Block::bordered()
-                .title(Span::styled(" phases ", bold(th.agent)))
+                .title(Span::styled(
+                    if crate::visibility::enabled(&s.cfg) {
+                        format!(" phases · {} ", crate::visibility::status(&s.cfg))
+                    } else {
+                        " phases ".to_owned()
+                    },
+                    bold(th.agent),
+                ))
                 .border_style(fg(th.border)),
         ),
         left[0],
@@ -5131,7 +5138,7 @@ mod tests {
     }
 
     fn write_backlog(dir: &std::path::Path, heading: &str) {
-        std::fs::write(dir.join("BACKLOG.md"), format!("{heading}\n")).unwrap();
+        crate::board::test_write(dir.join("BACKLOG.md"), format!("{heading}\n")).unwrap();
     }
 
     fn cfg_for(agent: &str) -> RunConfig {
@@ -7109,7 +7116,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let backlog = "### [todo] P1 - Rules\n### [todo] P2 - Interface\n### [plain] [low] [todo] P3 - Polish";
         write_backlog(dir.path(), backlog);
-        std::fs::write(dir.path().join("yokai.yml"), "phases:\n  P1: {tier: medium, strategy: plain, reason: Rules}\n  P2: {tier: high, strategy: plain, reason: Interface}\n  P3: {tier: high, strategy: swarm, reason: Independent polish}\n").unwrap();
+        crate::board::test_write(dir.path().join("yokai.yml"), "phases:\n  P1: {tier: medium, strategy: plain, reason: Rules}\n  P2: {tier: high, strategy: plain, reason: Interface}\n  P3: {tier: high, strategy: swarm, reason: Independent polish}\n").unwrap();
         let mut cfg = cfg_in(dir.path());
         cfg.phases = crate::config::load_project(dir.path())
             .unwrap()

@@ -1,111 +1,16 @@
-//! Parse `BACKLOG.md` into a phase list. The backlog is the supervisor's source
-//! of truth for "what's next" and "did the last phase land".
+//! Board-backed execution access, plus the explicit legacy Markdown importer.
 
-use crate::domain::{BuildStrategy, Phase, PhaseStatus};
+#[cfg(test)]
+use crate::domain::BuildStrategy;
+use crate::domain::{Phase, PhaseStatus};
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
 pub fn parse(path: &Path) -> Result<Vec<Phase>> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading backlog {}", path.display()))?;
-    Ok(parse_str(&text))
+    crate::board::phases(path.parent().context("summary has no working folder")?)
 }
 
-/// A phase is any `###` heading with a status tag and a `P<digits>` id:
-///   `### [todo] P0 - Port the CLI entrypoint`
-///   `### [plain] [todo] P0 - Port the CLI entrypoint`
-///   `### [gated] [swarm] [todo] P9 - Delete old compiler`
-///   `### [done] P0 - Port the CLI entrypoint (2026-01-01)`
-pub fn parse_str(text: &str) -> Vec<Phase> {
-    let mut phases = Vec::new();
-    for line in text.lines() {
-        if let Some(phase) = parse_heading(line) {
-            phases.push(phase);
-        }
-    }
-    phases
-}
-
-fn parse_heading(line: &str) -> Option<Phase> {
-    let trimmed = line.trim_start();
-    let rest = trimmed.strip_prefix("###")?.trim_start();
-    let (gated, rest) = if let Some(rest) = rest.strip_prefix("[gated]") {
-        (true, rest.trim_start())
-    } else {
-        (false, rest)
-    };
-    let (strategy, rest) = take_strategy_tag(rest);
-    let (tier, rest) = take_tier_tag(rest.trim_start());
-    let (status, rest) = take_status_tag(rest.trim_start())?;
-    let rest = rest.trim_start();
-    let (id, rest) = take_phase_id(rest)?;
-    let title = rest
-        .trim_start()
-        .strip_prefix('-')
-        .unwrap_or(rest)
-        .trim()
-        .to_string();
-    Some(Phase {
-        id,
-        title,
-        status,
-        gated,
-        strategy,
-        tier,
-    })
-}
-
-fn take_strategy_tag(s: &str) -> (BuildStrategy, &str) {
-    let Some(rest) = s.strip_prefix('[') else {
-        return (BuildStrategy::Plain, s);
-    };
-    let Some(close) = rest.find(']') else {
-        return (BuildStrategy::Plain, s);
-    };
-    let tag = format!("[{}]", &rest[..close]);
-    match BuildStrategy::from_tag(&tag) {
-        Some(strategy) => (strategy, &rest[close + 1..]),
-        None => (BuildStrategy::Plain, s),
-    }
-}
-
-fn take_tier_tag(s: &str) -> (crate::domain::ModelTier, &str) {
-    let Some(rest) = s.strip_prefix('[') else {
-        return (crate::domain::ModelTier::Medium, s);
-    };
-    let Some(close) = rest.find(']') else {
-        return (crate::domain::ModelTier::Medium, s);
-    };
-    let tag = format!("[{}]", &rest[..close]);
-    match crate::domain::ModelTier::from_tag(&tag) {
-        Some(tier) => (tier, &rest[close + 1..]),
-        None => (crate::domain::ModelTier::Medium, s),
-    }
-}
-
-fn take_status_tag(s: &str) -> Option<(PhaseStatus, &str)> {
-    let rest = s.strip_prefix('[')?;
-    let close = rest.find(']')?;
-    let tag = format!("[{}]", &rest[..close]);
-    let status = PhaseStatus::from_tag(&tag)?;
-    Some((status, &rest[close + 1..]))
-}
-
-/// First `P<digits>` token at the start of `s`.
-fn take_phase_id(s: &str) -> Option<(String, &str)> {
-    let s = s.trim_start();
-    if !s.starts_with('P') {
-        return None;
-    }
-    let digits_end = s[1..]
-        .find(|c: char| !c.is_ascii_digit())
-        .map(|i| i + 1)
-        .unwrap_or(s.len());
-    if digits_end == 1 {
-        return None;
-    }
-    Some((s[..digits_end].to_string(), &s[digits_end..]))
-}
+pub use koi_board::legacy::parse_str;
 
 /// First in-flight phase, else first `[todo]`. Two in-flight phases fail closed.
 pub fn first_runnable(phases: &[Phase]) -> Result<Option<&Phase>> {
@@ -134,43 +39,20 @@ pub fn is_done(phases: &[Phase], id: &str) -> bool {
 /// user text, including any trailing date. Returns whether a heading
 /// was rewritten.
 pub fn set_status(path: &Path, id: &str, status: PhaseStatus) -> Result<bool> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading backlog {}", path.display()))?;
-    let mut changed = false;
-    let mut out = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        match parse_heading(line) {
-            Some(phase) if phase.id == id => {
-                // Replace only the status token before the phase ID. Preserve all
-                // annotations, punctuation, dates, indentation and line endings.
-                let prefix_end = line.find(&phase.id).unwrap_or(line.len());
-                if let Some(start) = line[..prefix_end].find(phase.status.tag()) {
-                    out.push_str(&line[..start]);
-                    out.push_str(status.tag());
-                    out.push_str(&line[start + phase.status.tag().len()..]);
-                    changed = true;
-                } else {
-                    out.push_str(line);
-                }
-            }
-            _ => out.push_str(line),
-        }
-    }
-    if changed {
-        std::fs::write(path, out).with_context(|| format!("writing backlog {}", path.display()))?;
-    }
-    Ok(changed)
+    crate::board::set_status(
+        path.parent().context("summary has no working folder")?,
+        id,
+        status,
+    )
 }
 
-/// Turn a done phase heading back to `[todo]` (ADR-0036). Leaves the file dirty —
-/// no commit. Returns whether a heading was rewritten.
+/// Reset provisional completion after a failed supervisor contract.
 pub fn unmark_done(path: &Path, id: &str) -> Result<bool> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading backlog {}", path.display()))?;
-    let Some(phase) = parse_str(&text).into_iter().find(|p| p.id == id) else {
-        return Ok(false);
-    };
-    if phase.status != PhaseStatus::Done {
+    let phases = parse(path)?;
+    if !phases
+        .iter()
+        .any(|p| p.id == id && p.status == PhaseStatus::Done)
+    {
         return Ok(false);
     }
     set_status(path, id, PhaseStatus::Todo)
@@ -263,7 +145,7 @@ GATED: human only.
     fn unmark_done_restores_todo_and_preserves_date() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
-        std::fs::write(
+        crate::board::test_write(
             &path,
             "### [done] P5 - Generate-path clone churn (2026-07-23)\n\nnotes\n",
         )
@@ -285,11 +167,12 @@ GATED: human only.
     fn unmark_done_preserves_gated_prefix() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
-        std::fs::write(&path, "### [gated] [done] P9 - Delete old (2026-01-01)\n").unwrap();
+        crate::board::test_write(&path, "### [gated] [done] P9 - Delete old (2026-01-01)\n")
+            .unwrap();
         assert!(unmark_done(&path, "P9").unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            text.starts_with("### [gated] [todo] P9 - Delete old"),
+            text.contains("### [gated] [todo] P9 - Delete old"),
             "{text}"
         );
     }
@@ -298,7 +181,7 @@ GATED: human only.
     fn unmark_done_noop_when_not_done() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
-        std::fs::write(&path, "### [todo] P0 - pending\n").unwrap();
+        crate::board::test_write(&path, "### [todo] P0 - pending\n").unwrap();
         assert!(!unmark_done(&path, "P0").unwrap());
     }
 
@@ -306,33 +189,37 @@ GATED: human only.
     fn set_status_rewrites_act_tag() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
-        std::fs::write(&path, "### [todo] P0 - Port CLI\n").unwrap();
+        crate::board::test_write(&path, "### [todo] P0 - Port CLI\n").unwrap();
         assert!(set_status(&path, "P0", PhaseStatus::Planning).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text, "### [planning] P0 - Port CLI\n");
+        assert!(text.contains("### [planning] P0 - Port CLI"));
     }
 
     #[test]
     fn status_changes_preserve_whitespace_annotations_and_user_prose() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
-        let source = "# Work\r\n\r\n  ###  [gated] [swarm] [high]   [todo]  P0 — Keep [todo] in title\r\ndepends_on: P9.\r\nCustom text without final newline";
-        std::fs::write(&path, source).unwrap();
+        let source = "# Work\r\n\r\n  ###  [gated] [swarm] [high]   [todo]  P0 — Keep [todo] in title\r\nCustom text without final newline";
+        crate::board::test_write(&path, source).unwrap();
         assert!(set_status(&path, "P0", PhaseStatus::Building).unwrap());
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            source.replacen("[todo]", "[building]", 1)
-        );
+        let board = crate::board::read(&crate::board::path(dir.path())).unwrap();
+        let card = &board.active().unwrap().cards[0];
+        assert_eq!(card.status, PhaseStatus::Building);
+        assert!(card.gated);
+        assert_eq!(board.active().unwrap().extra["legacy_markdown"], source);
+        assert!(card
+            .description
+            .contains("Custom text without final newline"));
     }
 
     #[test]
     fn set_status_keeps_gated_prefix() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
-        std::fs::write(&path, "### [gated] [todo] P9 - Delete old\n").unwrap();
+        crate::board::test_write(&path, "### [gated] [todo] P9 - Delete old\n").unwrap();
         assert!(set_status(&path, "P9", PhaseStatus::Sealing).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text, "### [gated] [sealing] P9 - Delete old\n");
+        assert!(text.contains("### [gated] [sealing] P9 - Delete old"));
     }
 
     #[test]
@@ -363,10 +250,10 @@ GATED: human only.
     fn set_status_preserves_swarm_without_materializing_tier() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("BACKLOG.md");
-        std::fs::write(&path, "### [swarm] [todo] P3 - Migrate\n").unwrap();
+        crate::board::test_write(&path, "### [swarm] [todo] P3 - Migrate\n").unwrap();
         assert!(set_status(&path, "P3", PhaseStatus::Building).unwrap());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text, "### [swarm] [building] P3 - Migrate\n");
+        assert!(text.contains("### [swarm] [building] P3 - Migrate"));
     }
 
     #[test]

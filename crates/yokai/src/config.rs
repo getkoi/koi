@@ -20,15 +20,7 @@ pub const SANDBOX_DOCKERFILE_NAME: &str = "Dockerfile.sandbox";
 /// Derive the project home from a working-folder path.
 ///
 /// `.koi/run` → `.koi`. Any other path is treated as its own project home.
-pub fn project_home_of(working_folder: &Path) -> PathBuf {
-    match working_folder.file_name().and_then(|s| s.to_str()) {
-        Some("run") => working_folder
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| working_folder.to_path_buf()),
-        _ => working_folder.to_path_buf(),
-    }
-}
+pub use koi_board::project_home_of;
 
 /// Which turn role a profile applies to (ADR-0038 / ADR-0049). Sensors are non-agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -421,6 +413,11 @@ impl RunConfig {
 
     pub fn backlog_path(&self) -> PathBuf {
         self.working_folder.join("BACKLOG.md")
+    }
+
+    /// Mandatory execution contract, independent of the generated summary.
+    pub fn board_path(&self) -> PathBuf {
+        self.project_home().join("board.json")
     }
 
     pub fn method_path(&self) -> PathBuf {

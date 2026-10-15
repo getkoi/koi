@@ -179,7 +179,7 @@ after smoke and human approval; never fabricate approval or refresh fingerprints
 ## Phase assessment
 
 `/yokai assess` and the wizard’s Phase assessment screen propose a model-capability tier and Build strategy for
-each unfinished BACKLOG phase. Low fits mechanical edits; medium fits bounded implementation;
+each unfinished board card. Low fits mechanical edits; medium fits bounded implementation;
 high fits substantial cross-module reasoning; ultra is for unusually difficult, tightly coupled work.
 Use plain by default. Swarm needs independently mergeable work with clear ownership and integration
 checks; a long task alone is not enough. `swarm.enabled: false` or token savings still forces plain.
@@ -245,3 +245,5 @@ and this convention do not depend on private Yokai implementation code; licensin
 Legacy gate migration retains exact content-review evidence but cannot prove the smoke environment.
 Version-1 metadata therefore requires one environment smoke review in the wizard or helper.
 It never silently approves changed checks or upgrades unproven environment metadata.
+
+The mandatory board and optional Jira publishing commands are documented in [Board and visibility](visibility/README.md). BACKLOG.md is generated and never execution input.

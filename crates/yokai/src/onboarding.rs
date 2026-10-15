@@ -5,7 +5,7 @@ use std::path::Path;
 use yokai::{config::RunConfig, gate_review, preflight};
 
 pub(crate) fn require_prepared(working_folder: &Path) -> Result<()> {
-    for name in ["CONTEXT.md", "METHOD.md", "BACKLOG.md"] {
+    for name in ["CONTEXT.md", "METHOD.md"] {
         let text = std::fs::read_to_string(working_folder.join(name))
             .with_context(|| format!("missing or unreadable {name} — prepare the project with /junji begin → plan → refine first"))?;
         if text.trim().is_empty() {
@@ -14,14 +14,12 @@ pub(crate) fn require_prepared(working_folder: &Path) -> Result<()> {
         if name == "CONTEXT.md" {
             gate_review::verification_bar(&text)?;
         }
-        if name == "BACKLOG.md" {
-            let phases = yokai::backlog::parse_str(&text);
-            if phases.is_empty() {
-                bail!("BACKLOG.md has no phases — use /junji plan and /junji refine first");
-            }
-            yokai::backlog::first_runnable(&phases)?;
-        }
     }
+    let phases = yokai::board::phases(working_folder)?;
+    if phases.is_empty() {
+        bail!("board has no cards — use /junji plan and /junji refine first");
+    }
+    yokai::board::next(working_folder)?;
     Ok(())
 }
 
@@ -70,15 +68,16 @@ mod tests {
     #[test]
     fn raw_goals_and_unpopulated_backlogs_are_not_prepared_projects() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("METHOD.md"), "Human gates remain binding").unwrap();
-        std::fs::write(
+        crate::write_board_fixture(dir.path().join("METHOD.md"), "Human gates remain binding")
+            .unwrap();
+        crate::write_board_fixture(
             dir.path().join("CONTEXT.md"),
             "## Verification bar\nbash check.sh\n",
         )
         .unwrap();
-        std::fs::write(dir.path().join("BACKLOG.md"), "Build my app\n").unwrap();
+        crate::write_board_fixture(dir.path().join("BACKLOG.md"), "Build my app\n").unwrap();
         assert!(require_prepared(dir.path()).is_err());
-        std::fs::write(
+        crate::write_board_fixture(
             dir.path().join("BACKLOG.md"),
             "### [gated] [todo] P0 - Human decision\n",
         )

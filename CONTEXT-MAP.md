@@ -9,6 +9,11 @@ marketing **site**. Each context below keeps its own ubiquitous language; this m
 
 ## Contexts
 
+- [Board and visibility](./docs/visibility/CONTEXT.md): the agreed design for a mandatory local
+  execution board shared by Junji and Yokai, with optional adapters to external work services.
+  The board owns phase execution state; BACKLOG.md is a generated summary. Shared ownership is recorded in
+  [ADR-0012](./docs/adr/0012-local-board-and-visibility-adapters.md).
+
 - [Method (junji)](https://github.com/getkoi/junji/blob/main/skills/junji/CONTEXT.md): the project-agnostic skill: the ten verbs, the `.koi/`
   project home and `.koi/run/` working folder, and phases as the agent runs them. Everything
   project-specific lives under `.koi/`, never in the skill.
@@ -37,7 +42,7 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
 ## Relationships
 
 - **Method → Driver**: the junji method defines the `.koi/` contract: durable project home
-  (`sensors/`, `yokai.yml`) plus volatile working folder `.koi/run/` (`PLAN.md`, `CONTEXT.md`,
+  (`board.json`, `sensors/`, `yokai.yml`) plus volatile working folder `.koi/run/` (`PLAN.md`, `CONTEXT.md`,
   `METHOD.md`, `BACKLOG.md`, `phases/`, optional driver assessments in `yokai.yml`). yokai reads and verifies it.
   yokai is a concrete implementation of the method's *autonomous driver*.
 - **Driver → Build loop**: every phase runs Plan → Build → Seal. Neither replaces the driver's

@@ -151,11 +151,11 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         ));
     }
 
-    let backlog = cfg.backlog_path();
+    let backlog = cfg.board_path();
     if backlog.is_file() {
-        match crate::backlog::parse(&backlog) {
+        match crate::board::phases(&cfg.working_folder) {
             Ok(ph) if ph.is_empty() => checks.push(Check::fail(
-                "backlog",
+                "board",
                 "no phases — prepare the project with /junji plan → refine",
             )),
             Ok(ph) => {
@@ -164,15 +164,15 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
                     .filter(|p| p.status.is_inflight() || p.status == PhaseStatus::Todo)
                     .count();
                 checks.push(Check::ok(
-                    "backlog",
+                    "board",
                     format!("{} phases, {runnable} runnable", ph.len()),
                 ));
             }
-            Err(e) => checks.push(Check::fail("backlog", format!("unreadable: {e}"))),
+            Err(e) => checks.push(Check::fail("board", format!("unreadable: {e}"))),
         }
     } else {
         checks.push(Check::fail(
-            "backlog",
+            "board",
             format!("{} not found", backlog.display()),
         ));
     }

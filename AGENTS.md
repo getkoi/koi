@@ -10,10 +10,10 @@ disposable context windows. It ships as method + runtimes:
 
 - **junji** (method): the agent skill in [getkoi/junji](https://github.com/getkoi/junji) — the only *method* skill.
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
-  (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
+  (`board.json`, `sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
 - **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images; not a second method beside junji.
 - **koi** is the product umbrella and `.koi/` convention; there is no Koi executable.
-- **Junji alone** creates its folders and copies templates without a CLI. It requires runnable
+- **Junji alone** creates its folders and copies templates without Yokai; validated board operations use the standalone `junji-board` binary. It requires runnable
   verification commands, human gates and commits; sensor scripts and runtime tags are optional.
 - **yokai** (driver): the setup/diagnostics owner and a fail-fast supervisor that runs a junji project's phases through a coding
   agent (Plan → Build → Seal, optional recovery) and verifies each on disk, never trusting the agent's
@@ -25,6 +25,7 @@ disposable context windows. It ships as method + runtimes:
 - [`crates/`](crates/) — the Rust workspace:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
+  - `crates/board/` — the shared `koi-board` library and standalone `junji-board` binary (storage and adapters, no method or driver setup).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
 - [getkoi/junji](https://github.com/getkoi/junji) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
   disclosure), method glossary ([`CONTEXT.md`](https://github.com/getkoi/junji/blob/main/skills/junji/CONTEXT.md)), `templates/`, thin `references/`
@@ -48,7 +49,7 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
-`./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
+`./install.sh` release-builds and installs the `yokai` and `junji-board` binaries into `~/.cargo/bin`. Use `./install.sh --board-only` for standalone Junji tooling.
 
 The landing page in the separate [`getkoi/site`](https://github.com/getkoi/site) repository is a Next.js 16 App Router project
 run with Bun: `bun install` from its checkout, then `bun run dev` / `bun run build` /
@@ -86,7 +87,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   packaging decision → `skills/junji/docs/adr/` in [getkoi/junji](https://github.com/getkoi/junji); a **dotto** (site design system) decision →
   `site/src/dotto/docs/adr/`.
 - **The working folder.** `.koi/run/` holds volatile junji/driver scaffolding; `.koi/` project home
-  (`sensors/`, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.
+  (`board.json`, sensors, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.
   Method documents live in the working folder; yokai reads and verifies those repository files (ADR-0013, ADR-0004).
 
 ## Junji / Yokai ownership guidelines
@@ -110,7 +111,9 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   incomplete mappings. Reconsider choices through the helper or preparation menu when scope warrants it.
 - TUI phase labels and rail decisions must apply the same resolved YAML overrides as execution;
   raw backlog defaults are not the displayed runtime choices.
-- Backlog progress edits preserve user content and optional legacy tags. New execution overrides
+- Board operations validate revisions and preserve user content and optional legacy tags. BACKLOG.md
+  is a generated read-only summary, never authoritative execution input (framework ADR-0012).
+  New execution overrides
   belong in effort configuration. Setup and plan import do not authorize human-gated actions.
 - Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.
 

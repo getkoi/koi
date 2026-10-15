@@ -1,0 +1,25 @@
+[package]
+name = "koi-board"
+version = "0.1.0"
+edition = "2021"
+description = "Validated local execution boards and optional visibility adapters for Junji and Yokai"
+license = "MIT"
+
+[[bin]]
+name = "junji-board"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }

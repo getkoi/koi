@@ -184,6 +184,32 @@ fn mark_status(cfg: &RunConfig, phase: &Phase, status: PhaseStatus) -> Result<()
     Ok(())
 }
 
+fn link_plan(cfg: &RunConfig, phase: &Phase, path: &Path) -> Result<()> {
+    let relative = path.strip_prefix(&cfg.repo)?.to_string_lossy().into_owned();
+    let board = crate::board::read(&cfg.board_path())?;
+    if board
+        .active()?
+        .cards
+        .iter()
+        .find(|c| c.phase_id == phase.id)
+        .and_then(|c| c.plan.as_deref())
+        == Some(relative.as_str())
+    {
+        return Ok(());
+    }
+    crate::board::update(&cfg.working_folder, board.revision, |b| {
+        let card = b
+            .active_mut()?
+            .cards
+            .iter_mut()
+            .find(|c| c.phase_id == phase.id)
+            .context("missing card")?;
+        card.plan = Some(relative);
+        Ok(())
+    })?;
+    Ok(())
+}
+
 /// Seal only (resume from `[sealing]`). Requires the phase plan on disk.
 async fn seal_only(
     cfg: &RunConfig,
@@ -191,6 +217,8 @@ async fn seal_only(
     phase: &Phase,
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
+    let plan_path = locate_phase_plan(cfg, phase)?;
+    link_plan(cfg, phase, &plan_path)?;
     mark_status(cfg, phase, PhaseStatus::Sealing)?;
     let _ = tx
         .send(SupervisorEvent::ActStarted { act: Act::Seal })
@@ -263,6 +291,7 @@ async fn build_and_seal(
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     let plan_path = locate_phase_plan(cfg, phase)?;
+    link_plan(cfg, phase, &plan_path)?;
 
     // ── Act 2: Build ──
     let _ = tx
@@ -987,7 +1016,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let wf = dir.path().join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
-        std::fs::write(wf.join("phases/phase-01-foo.md"), "# wrong number\n").unwrap();
+        crate::board::test_write(wf.join("phases/phase-01-foo.md"), "# wrong number\n").unwrap();
         let cfg = cfg_with_wf(dir.path(), wf);
         let err = locate_phase_plan(&cfg, &phase_p0())
             .unwrap_err()
@@ -1028,7 +1057,7 @@ mod tests {
         let wf = dir.path().join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
         let plan = wf.join("phases/phase-00-test.md");
-        std::fs::write(&plan, "# plan\n").unwrap();
+        crate::board::test_write(&plan, "# plan\n").unwrap();
         let cfg = cfg_with_wf(dir.path(), wf);
         let got = existing_phase_plan(&cfg, &phase_p0()).unwrap().unwrap();
         assert_eq!(got, plan);
@@ -1039,8 +1068,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let wf = dir.path().join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
-        std::fs::write(wf.join("phases/phase-00-a.md"), "# a\n").unwrap();
-        std::fs::write(wf.join("phases/phase-00-b.md"), "# b\n").unwrap();
+        crate::board::test_write(wf.join("phases/phase-00-a.md"), "# a\n").unwrap();
+        crate::board::test_write(wf.join("phases/phase-00-b.md"), "# b\n").unwrap();
         let cfg = cfg_with_wf(dir.path(), wf);
         let err = existing_phase_plan(&cfg, &phase_p0())
             .unwrap_err()
@@ -1055,18 +1084,19 @@ mod tests {
         let wf = repo.join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
-        std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
-        std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
-        std::fs::write(
+        crate::board::test_write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n")
+            .unwrap();
+        crate::board::test_write(wf.join("METHOD.md"), "# how\n").unwrap();
+        crate::board::test_write(
             wf.join("CONTEXT.md"),
             "## Verification bar\nbash .koi/sensors/ok.sh\n",
         )
         .unwrap();
         let cfg = cfg_with_wf(repo, wf.clone());
         crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
-        std::fs::write(wf.join("BACKLOG.md"), "### [todo] P0 - Test\n").unwrap();
+        crate::board::test_write(wf.join("BACKLOG.md"), "### [todo] P0 - Test\n").unwrap();
         if with_plan {
-            std::fs::write(wf.join("phases/phase-00-test.md"), "# Phase 00\n").unwrap();
+            crate::board::test_write(wf.join("phases/phase-00-test.md"), "# Phase 00\n").unwrap();
         }
         // git init so Build's product fingerprint / Seal paths don't trip
         let _ = std::process::Command::new("git")
@@ -1122,7 +1152,7 @@ mod tests {
                 (id, count)
             };
             if req.prompt.contains("PLANNING steps only") {
-                std::fs::write(
+                crate::board::test_write(
                     req.repo.join(".koi/phases/phase-00-test.md"),
                     "# Phase 00\nImplement the marker.\n",
                 )?;
@@ -1137,7 +1167,7 @@ mod tests {
                 let _ = events.send(ProgressEvent::AgentText(response.into())).await;
             } else if req.prompt.contains("Make the necessary code changes now") {
                 assert!(matches!(req.permission, tori::PermissionMode::ApproveAll));
-                std::fs::write(req.repo.join("marker"), count.to_string())?;
+                crate::board::test_write(req.repo.join("marker"), count.to_string())?;
             }
             Ok(TurnSummary {
                 session_id: Some(id),
@@ -1198,7 +1228,7 @@ mod tests {
         let legacy_dir = coder_path.parent().unwrap().parent().unwrap().join("seal");
         std::fs::create_dir_all(&legacy_dir).unwrap();
         let legacy_path = legacy_dir.join("live-session.json");
-        std::fs::write(&legacy_path, "legacy seal state must remain untouched").unwrap();
+        crate::board::test_write(&legacy_path, "legacy seal state must remain untouched").unwrap();
         phase.status = PhaseStatus::Sealing;
         let resumed = run(&cfg, &connector, &phase, &cfg.build, &event_tx())
             .await
@@ -1252,7 +1282,7 @@ mod tests {
             (
                 Some(Box::new(move |repo: &Path| {
                     let p = repo.join(".koi/phases/phase-00-late.md");
-                    std::fs::write(p, "# Phase 00 — late write\n").unwrap();
+                    crate::board::test_write(p, "# Phase 00 — late write\n").unwrap();
                 })),
                 TurnSummary {
                     is_error: true,

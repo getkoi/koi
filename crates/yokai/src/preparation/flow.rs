@@ -422,11 +422,17 @@ impl Wizard {
                 Step::Ready if self.method_issue.is_some() => {
                     actions.push(('R', "Runtime settings"))
                 }
-                Step::Ready => actions.extend([
-                    ('R', "Runtime settings"),
-                    ('S', "Review sensors"),
-                    ('P', "Review assessments"),
-                ]),
+                Step::Ready => {
+                    actions.extend([
+                        ('R', "Runtime settings"),
+                        ('S', "Review sensors"),
+                        ('P', "Review assessments"),
+                        ('J', "Jira setup"),
+                    ]);
+                    if yokai::visibility::enabled(&self.cfg) {
+                        actions.push(('V', "Sync Jira"));
+                    }
+                }
             }
             return actions;
         }

@@ -357,11 +357,22 @@ pub async fn product_tree_fingerprint(
         }
     }
 
-    // Drop volatile working-folder paths (ignore if absent).
+    // Execution metadata and publication bookkeeping are not product changes.
+    let project_home = exclude.strip_suffix("/run").unwrap_or(exclude);
     let _ = run_git_indexed(
         repo,
         &index_env,
-        &["rm", "-r", "--cached", "-q", "--ignore-unmatch", exclude],
+        &[
+            "rm",
+            "-r",
+            "--cached",
+            "-q",
+            "--ignore-unmatch",
+            exclude,
+            &format!("{project_home}/board.json"),
+            &format!("{project_home}/.board.lock"),
+            &format!("{project_home}/visibility"),
+        ],
     )
     .await;
 

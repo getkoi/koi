@@ -127,6 +127,13 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Validated board operations, shared with the standalone junji-board binary.
+    Board {
+        #[command(subcommand)]
+        command: koi_board::cli::Command,
+    },
+    /// Optional Jira MCP connection and publication; engineering runs work offline.
+    Visibility(koi_board::visibility::commands::Args),
     /// Configure this project, review preparation, then choose Start run or Save and exit.
     Setup,
     /// Print bundled helper guidance without project setup or installed skills.
@@ -221,6 +228,22 @@ async fn main() -> Result<()> {
     } else {
         repo.join(&a.working_folder)
     };
+    if let Some(Command::Board { command }) = a.command {
+        return koi_board::cli::run_at(
+            koi_board::cli::Cli {
+                working_folder,
+                command,
+            },
+            &repo,
+        )
+        .await;
+    }
+    if let Some(Command::Visibility(args)) = a.command {
+        if yokai::sandbox::is_inner() {
+            bail!("visibility connections are managed on the host");
+        }
+        return koi_board::visibility::commands::run_at(&working_folder, args, &repo).await;
+    }
     let migrate = matches!(a.command, Some(Command::Migrate { .. }));
     if let Some(Command::Migrate { prefer }) = a.command {
         let preference = prefer.map(|p| match p {
@@ -228,6 +251,11 @@ async fn main() -> Result<()> {
             MigrationPreference::New => yokai::settings::Preference::New,
         });
         let conflicts = yokai::settings::migrate(&working_folder, preference)?;
+        if working_folder.join("BACKLOG.md").exists()
+            || yokai::board::path(&working_folder).exists()
+        {
+            yokai::board::migrate(&working_folder)?;
+        }
         println!("✓ migration complete; recoverable originals have .legacy suffixes");
         for conflict in conflicts {
             println!("  resolved {conflict}");
@@ -305,11 +333,22 @@ async fn main() -> Result<()> {
             cfg = preparation::resolve(&overrides, a.host)?;
         }
         onboarding::require_prepared(&cfg.working_folder)?;
+        let _publisher = match yokai::visibility::start(&cfg) {
+            Ok(worker) => worker,
+            Err(e) => {
+                eprintln!("Jira sync pending: {e}");
+                None
+            }
+        };
         if yokai::sandbox::should_launch_sandbox(
             cfg.sandbox.enabled,
             a.host,
             yokai::sandbox::is_inner(),
         ) {
+            // These runtime inodes/directories must belong to the host so a
+            // container can atomically replace metadata without stranding it.
+            drop(yokai::board::lock(&cfg.project_home())?);
+            std::fs::create_dir_all(cfg.project_home().join("visibility"))?;
             let mut argv = supervisor_args(&a);
             // The inner cockpit can return to its host's preparation surface at a phase boundary.
             let handoff = tempfile::Builder::new()
@@ -320,6 +359,8 @@ async fn main() -> Result<()> {
                 argv.extend(["--preparation-return".into(), request.display().to_string()]);
             }
             yokai::sandbox::launch(&cfg, &argv)?;
+            drop(_publisher);
+            yokai::visibility::flush(&cfg).await;
             if request.is_file() && interactive {
                 open_preparation = true;
                 menu = true;
@@ -341,10 +382,19 @@ async fn main() -> Result<()> {
         }
         let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
         if headless {
-            return run_headless(cfg, connector).await;
+            let result = run_headless(cfg.clone(), connector).await;
+            drop(_publisher);
+            yokai::visibility::flush(&cfg).await;
+            return result;
         }
         match tui::run(cfg.clone(), connector).await? {
-            tui::Exit::Quit => return Ok(()),
+            tui::Exit::Quit => {
+                drop(_publisher);
+                if matches!(yokai::board::next(&cfg.working_folder), Ok(None)) {
+                    yokai::visibility::flush(&cfg).await;
+                }
+                return Ok(());
+            }
             tui::Exit::Prepare => {
                 if yokai::sandbox::is_inner() {
                     let request = a.preparation_return.as_ref().ok_or_else(|| {
@@ -527,6 +577,29 @@ fn format_progress(worker: Option<&str>, p: &ProgressEvent) -> String {
         ProgressEvent::TurnRestarted => {
             format!("{pfx}  ↻ replacing session; discarding partial output\n")
         }
+    }
+}
+
+#[cfg(test)]
+fn write_board_fixture<P: AsRef<std::path::Path>, C: AsRef<[u8]>>(
+    path: P,
+    content: C,
+) -> std::io::Result<()> {
+    let path = path.as_ref();
+    if path.file_name().is_some_and(|n| n == "BACKLOG.md") {
+        let wf = path
+            .parent()
+            .ok_or_else(|| std::io::Error::other("no working folder"))?;
+        let text = std::str::from_utf8(content.as_ref()).map_err(std::io::Error::other)?;
+        let board = yokai::board::from_markdown(text).map_err(std::io::Error::other)?;
+        yokai::board::atomic_write(
+            &yokai::board::path(wf),
+            &serde_json::to_vec(&board).map_err(std::io::Error::other)?,
+        )
+        .map_err(std::io::Error::other)?;
+        yokai::board::render(&board, wf).map_err(std::io::Error::other)
+    } else {
+        std::fs::write(path, content)
     }
 }
 

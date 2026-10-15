@@ -14,6 +14,7 @@ name = "yokai"
 path = "src/main.rs"
 
 [dependencies]
+koi-board = { path = "../board" }
 tori = { path = "../tori" }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }

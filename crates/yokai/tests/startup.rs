@@ -15,6 +15,64 @@ fn run(repo: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
+fn visibility_status_does_not_install_helpers_or_create_connection_defaults() {
+    let repo = tempfile::tempdir().unwrap();
+    let wf = repo.path().join(".koi/run");
+    let board = yokai::board::from_markdown("### [todo] P0 - Work\n").unwrap();
+    yokai::board::atomic_write(
+        &yokai::board::path(&wf),
+        &serde_json::to_vec(&board).unwrap(),
+    )
+    .unwrap();
+    let result = run(repo.path(), &["visibility", "status"]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!repo.path().join(".koi/board.py").exists());
+    assert!(!repo.path().join(".koi/visibility.py").exists());
+    assert!(!repo.path().join(".koi/adapters").exists());
+    assert!(!repo.path().join(".koi/visibility").exists());
+}
+
+#[test]
+fn embedded_board_commands_use_the_selected_repo_without_driver_setup() {
+    let repo = tempfile::tempdir().unwrap();
+    let initialized = run(repo.path(), &["board", "init", "--title", "Native board"]);
+    assert!(
+        initialized.status.success(),
+        "{}",
+        String::from_utf8_lossy(&initialized.stderr)
+    );
+    let b = yokai::board::read(&repo.path().join(".koi/board.json")).unwrap();
+    assert_eq!(b.active().unwrap().title, "Native board");
+    assert!(!repo.path().join(".koi/yokai.yml").exists());
+    for args in [
+        vec!["visibility", "status"],
+        vec!["board", "visibility", "status"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_yokai"))
+            .args(args)
+            .arg("--repo")
+            .arg(repo.path())
+            .env("YOKAI_SANDBOX_INNER", "1")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("managed on the host"));
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_yokai"))
+        .args(["board", "show", "--repo"])
+        .arg(repo.path())
+        .env("YOKAI_SANDBOX_INNER", "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+}
+
+#[test]
 fn noninteractive_and_headless_missing_setup_do_not_write_defaults() {
     for args in [
         vec![],
@@ -52,7 +110,7 @@ fn unattended_legacy_configuration_is_left_byte_identical() {
     let run_dir = repo.path().join(".koi/run");
     std::fs::create_dir_all(&run_dir).unwrap();
     let legacy = "agent: codex\nagent_timeout_secs: 27\n";
-    std::fs::write(run_dir.join("config.yml"), legacy).unwrap();
+    write_fixture(run_dir.join("config.yml"), legacy).unwrap();
     let result = run(repo.path(), &["--headless"]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("yokai migrate"));
@@ -68,18 +126,18 @@ fn prepared_project_without_review_exits_before_agent_execution() {
     let repo = tempfile::tempdir().unwrap();
     let run_dir = repo.path().join(".koi/run");
     std::fs::create_dir_all(&run_dir).unwrap();
-    std::fs::write(
+    write_fixture(
         repo.path().join(".koi/yokai.yml"),
         "agent: unavailable-agent\n",
     )
     .unwrap();
-    std::fs::write(
+    write_fixture(
         run_dir.join("CONTEXT.md"),
         "## Verification bar\nbash checks.sh\n",
     )
     .unwrap();
-    std::fs::write(run_dir.join("METHOD.md"), "Customized method\n").unwrap();
-    std::fs::write(run_dir.join("BACKLOG.md"), "### [todo] P0 - Work\n").unwrap();
+    write_fixture(run_dir.join("METHOD.md"), "Customized method\n").unwrap();
+    write_fixture(run_dir.join("BACKLOG.md"), "### [todo] P0 - Work\n").unwrap();
     let result = run(repo.path(), &["--headless"]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("gate is not ready"));
@@ -92,7 +150,7 @@ fn migration_is_an_explicit_noninteractive_operation_and_does_not_create_an_effo
     let repo = tempfile::tempdir().unwrap();
     let run_dir = repo.path().join(".koi/run");
     std::fs::create_dir_all(&run_dir).unwrap();
-    std::fs::write(run_dir.join("config.yml"), "agent: codex\n").unwrap();
+    write_fixture(run_dir.join("config.yml"), "agent: codex\n").unwrap();
     assert!(run(repo.path(), &["migrate"]).status.success());
     assert!(repo.path().join(".koi/yokai.yml").is_file());
     assert!(run_dir.join("config.yml.legacy").is_file());
@@ -113,20 +171,20 @@ fn prepared_files_work_without_a_skill_and_do_not_authorize_human_gates() {
     cfg.working_folder = repo.path().join(".koi/run");
     std::fs::create_dir_all(&cfg.working_folder).unwrap();
     std::fs::create_dir_all(cfg.sensors_dir()).unwrap();
-    std::fs::write(
+    write_fixture(
         yokai::settings::durable_path(&cfg.working_folder),
         "agent: unavailable-agent\n",
     )
     .unwrap();
-    std::fs::write(cfg.method_path(), "# Customized project method\n").unwrap();
-    std::fs::write(
+    write_fixture(cfg.method_path(), "# Customized project method\n").unwrap();
+    write_fixture(
         cfg.context_path(),
         "## Verification bar\nbash .koi/sensors/check.sh\n",
     )
     .unwrap();
-    std::fs::write(cfg.sensors_dir().join("check.sh"), "exit 0\n").unwrap();
+    write_fixture(cfg.sensors_dir().join("check.sh"), "exit 0\n").unwrap();
     yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
-    std::fs::write(cfg.backlog_path(), "### [done] P0 - Finished\n").unwrap();
+    write_fixture(cfg.backlog_path(), "### [done] P0 - Finished\n").unwrap();
     let completed = run(repo.path(), &["--headless"]);
     assert!(
         completed.status.success(),
@@ -135,7 +193,7 @@ fn prepared_files_work_without_a_skill_and_do_not_authorize_human_gates() {
     );
     assert!(String::from_utf8_lossy(&completed.stdout).contains("complete"));
     let source = "### [gated] [todo] P0 - Human decision\n";
-    std::fs::write(cfg.backlog_path(), source).unwrap();
+    write_fixture(cfg.backlog_path(), source).unwrap();
     let sources = yokai::assessment::capture(&cfg).unwrap();
     yokai::assessment::record(
         &cfg,
@@ -155,7 +213,9 @@ fn prepared_files_work_without_a_skill_and_do_not_authorize_human_gates() {
     let gated = run(repo.path(), &["--headless"]);
     assert_eq!(gated.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&gated.stderr).contains("gated"));
-    assert_eq!(std::fs::read_to_string(cfg.backlog_path()).unwrap(), source);
+    assert!(std::fs::read_to_string(cfg.backlog_path())
+        .unwrap()
+        .contains(source.trim()));
     assert_eq!(
         std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap(),
         mapping
@@ -171,25 +231,25 @@ fn missing_assessment_stops_but_complete_skill_mapping_needs_no_receipt() {
     cfg.working_folder = repo.path().join(".koi/run");
     std::fs::create_dir_all(&cfg.working_folder).unwrap();
     std::fs::create_dir_all(cfg.sensors_dir()).unwrap();
-    std::fs::write(
+    write_fixture(
         yokai::settings::durable_path(&cfg.working_folder),
         "agent: unavailable-agent\n",
     )
     .unwrap();
-    std::fs::write(cfg.context_path(), "## Verification bar\nbash check.sh\n").unwrap();
-    std::fs::write(cfg.method_path(), "Prepared method\n").unwrap();
-    std::fs::write(
+    write_fixture(cfg.context_path(), "## Verification bar\nbash check.sh\n").unwrap();
+    write_fixture(cfg.method_path(), "Prepared method\n").unwrap();
+    write_fixture(
         cfg.backlog_path(),
         "### [todo] P0 - Update parser\nEmpty inputs.\n",
     )
     .unwrap();
-    std::fs::write(cfg.sensors_dir().join("check.sh"), "exit 0\n").unwrap();
+    write_fixture(cfg.sensors_dir().join("check.sh"), "exit 0\n").unwrap();
     yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
     let missing = run(repo.path(), &["--headless"]);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("no phase assessment"));
     assert!(!cfg.working_folder.join("yokai.yml").exists());
-    std::fs::write(cfg.working_folder.join("yokai.yml"), "phases:\n  P0:\n    tier: medium\n    strategy: plain\n    reason: Bounded parser change\n").unwrap();
+    write_fixture(cfg.working_folder.join("yokai.yml"), "phases:\n  P0:\n    tier: medium\n    strategy: plain\n    reason: Bounded parser change\n").unwrap();
     let mapping = cfg.working_folder.join("yokai.yml");
     let saved = std::fs::read(&mapping).unwrap();
     // Reach the human gate, never an agent turn, after accepting skill-written choices.
@@ -199,7 +259,7 @@ fn missing_assessment_stops_but_complete_skill_mapping_needs_no_receipt() {
         .status()
         .unwrap()
         .success());
-    std::fs::write(
+    write_fixture(
         cfg.backlog_path(),
         "### [gated] [todo] P0 - Update parser\nNested inputs.\n",
     )
@@ -238,10 +298,10 @@ fn sandbox_smoke_entry_only_runs_staged_checks_and_never_prepares_a_project() {
     let scripts = stage.join("scripts");
     std::fs::create_dir_all(&scripts).unwrap();
     let settings = "agent: unavailable-agent\n";
-    std::fs::write(repo.path().join(".koi/yokai.yml"), settings).unwrap();
-    std::fs::write(repo.path().join("check.sh"), "exit 1\n").unwrap();
-    std::fs::write(scripts.join("10-test.sh"), "bash check.sh\n").unwrap();
-    std::fs::write(scripts.join("20-test.sh"), "exit 0\n").unwrap();
+    write_fixture(repo.path().join(".koi/yokai.yml"), settings).unwrap();
+    write_fixture(repo.path().join("check.sh"), "exit 1\n").unwrap();
+    write_fixture(scripts.join("10-test.sh"), "bash check.sh\n").unwrap();
+    write_fixture(scripts.join("20-test.sh"), "exit 0\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_yokai"))
         .arg("--repo")
         .arg(repo.path())
@@ -290,13 +350,13 @@ fn skill_metadata_matches_runtime_for_host_and_both_sandbox_backends() {
     cfg.working_folder = repo.path().join(".koi/run");
     std::fs::create_dir_all(&cfg.working_folder).unwrap();
     std::fs::create_dir_all(cfg.sensors_dir()).unwrap();
-    std::fs::write(
+    write_fixture(
         cfg.context_path(),
         "## Verification bar\nbash checks.sh\n\n## Other\nKeep me.\n",
     )
     .unwrap();
-    std::fs::write(cfg.sensors_dir().join("10-check.sh"), "bash checks.sh\n").unwrap();
-    std::fs::write(cfg.sandbox_dockerfile(), "FROM project-base\n").unwrap();
+    write_fixture(cfg.sensors_dir().join("10-check.sh"), "bash checks.sh\n").unwrap();
+    write_fixture(cfg.sandbox_dockerfile(), "FROM project-base\n").unwrap();
     let script =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/yokai/scripts/gate_metadata.py");
     for (environment, backend) in [
@@ -332,9 +392,26 @@ fn skill_metadata_matches_runtime_for_host_and_both_sandbox_backends() {
         yokai::settings::write(&yokai::gate_review::path(&cfg), &settings).unwrap();
         yokai::gate_review::check(&cfg).unwrap();
         if cfg.sandbox.enabled {
-            std::fs::write(cfg.sandbox_dockerfile(), "FROM changed-base\n").unwrap();
+            write_fixture(cfg.sandbox_dockerfile(), "FROM changed-base\n").unwrap();
             assert!(yokai::gate_review::check(&cfg).is_err());
-            std::fs::write(cfg.sandbox_dockerfile(), "FROM project-base\n").unwrap();
+            write_fixture(cfg.sandbox_dockerfile(), "FROM project-base\n").unwrap();
         }
+    }
+}
+
+fn write_fixture<P: AsRef<Path>, C: AsRef<[u8]>>(path: P, content: C) -> std::io::Result<()> {
+    let path = path.as_ref();
+    if path.file_name().is_some_and(|n| n == "BACKLOG.md") {
+        let wf = path.parent().unwrap();
+        let board = yokai::board::from_markdown(std::str::from_utf8(content.as_ref()).unwrap())
+            .map_err(std::io::Error::other)?;
+        yokai::board::atomic_write(
+            &yokai::board::path(wf),
+            &serde_json::to_vec(&board).unwrap(),
+        )
+        .map_err(std::io::Error::other)?;
+        yokai::board::render(&board, wf).map_err(std::io::Error::other)
+    } else {
+        std::fs::write(path, content)
     }
 }

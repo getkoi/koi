@@ -34,7 +34,7 @@ commit), never trusted from the agent's self-report.
 
 The product home (`/`) answers what and why first. The hero names the job. The lede says what koi
 is (plug-in tools, plot on disk). Names enter only when they act in the sample campaign: the
-**junji** method skill writes the working position under `.koi/run/`, the user's coding agent
+**junji** method skill writes execution position in `.koi/board.json` and documents under `.koi/run/`, the user's coding agent
 implements a phase, and the **yokai** driver CLI runs and verifies repeated phases (Plan → Build →
 Seal, plus recovery). The user keeps the calls that need a human (plan, grill, gated, sensors).
 The **tori** ACP port is an implementation detail of yokai, not a first-fold name.
@@ -51,7 +51,7 @@ supply SaaS furniture: no trust bars, feature cards, social proof, FAQ, urgency,
   mid-phase; a sensor later rejects one confident done claim; a fresh session reads disk, fixes the
   mismatch, and produces the proving commit. The finished pond becomes the assembled system map.
   Adoption offers two clear entry points. Junji is a free standalone skill; its first run ends with
-  `/junji next` and needs no executable or sensor files. Optional Yokai installation leads to
+  `/junji next` and needs no driver installation or sensor files. Optional Yokai installation leads to
   `yokai setup`: choose a runtime, review proposed sensors, check readiness, and offer to start.
   Runtime preferences can precede a plan; bare `yokai` keeps the fast path for execution. tori remains
   an implementation footnote.
@@ -142,7 +142,7 @@ filter slapped over stock UI, never illegible pixel type in body copy.
 4. **One idea per fold, deliberate pacing.** Mirror the tool: junji runs one phase to completion, then
    stops. The page reveals one concept per screen in a long, composed scroll: never a feature dump.
 5. **Earn every element.** Nothing on the page that isn't doing work, echoing *"only `next` writes
-   code; everything before it is cheap, redoable markdown."* No decorative filler, no slop, no element
+   code; everything before it is cheap, redoable method artifacts."* No decorative filler, no slop, no element
    that can't justify its place.
 
 ## Accessibility & Inclusion

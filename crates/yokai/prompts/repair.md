@@ -19,4 +19,4 @@ Rules that always apply:
 Then emit a single-line JSON object describing what you did, and nothing after it:
 {"decision": "<what you committed, ignored/untracked, or transcribed>", "why": "<why it was safe>", "pointer": "<the new commit SHA, or null>"}
 
-Preserve ordinary BACKLOG headings: update progress without adding strategy or tier tags; keep legacy annotations and user content. Do not change the verification bar, sensor scripts, gate_review metadata or reviewed phase assessments during unattended work. A required bar change must halt for human review, not be silently accepted. Human gates and Standing overrides remain binding.
+Use validated board operations for authorized progress edits; preserve stable identities, legacy annotations and unrelated fields. BACKLOG.md is generated and read-only. Do not change the verification bar, sensor scripts, gate_review metadata or reviewed phase assessments during unattended work. A required bar change must halt for human review, not be silently accepted. Human gates and Standing overrides remain binding.

@@ -267,8 +267,30 @@ impl Supervisor {
         allow_gated: bool,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
-        let phases = backlog::parse(&self.cfg.backlog_path())?;
-        let Some(mut next) = backlog::first_runnable(&phases)?.cloned() else {
+        let result = self.step_once_inner(st, allow_gated, tx).await;
+        let receipt = match &result {
+            Ok(verdict) => crate::visibility::record(&self.cfg, verdict).await,
+            Err(error) => {
+                crate::visibility::record(&self.cfg, &StepResult::Halt(error.to_string())).await
+            }
+        };
+        if let Err(e) = receipt {
+            let _ = tx
+                .send(SupervisorEvent::Log(format!(
+                    "visibility receipt pending: {e}"
+                )))
+                .await;
+        }
+        result
+    }
+
+    async fn step_once_inner(
+        &self,
+        st: &mut LoopState,
+        allow_gated: bool,
+        tx: &Sender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        let Some(mut next) = crate::board::next(&self.cfg.working_folder)? else {
             return Ok(StepResult::Complete);
         };
 
@@ -309,6 +331,7 @@ impl Supervisor {
             return Ok(StepResult::Halt(reason));
         }
 
+        crate::visibility::invalidate(&self.cfg, &next.id)?;
         let head_before = vcs::head(&self.cfg.repo).await?;
         let _ = tx
             .send(SupervisorEvent::PhaseStarted {
@@ -1431,6 +1454,10 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
     let Some(wf) = working_folder_rel else {
         return false;
     };
+    let home = wf.strip_suffix("/run").unwrap_or(wf);
+    if path == format!("{home}/.board.lock") || path.starts_with(&format!("{home}/visibility/")) {
+        return true;
+    }
     match path
         .strip_prefix(wf)
         .and_then(|rest| rest.strip_prefix('/'))
@@ -1448,6 +1475,7 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
             }
             !name.contains('/')
                 && (name.ends_with(".jsonl")
+                    || name == "BACKLOG.md"
                     || name == "RECOVERY.md"
                     || name == "live-session.json")
         }
@@ -1498,9 +1526,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sensors = dir.path().join("sensors");
         std::fs::create_dir_all(&sensors).unwrap();
-        std::fs::write(sensors.join("ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+        crate::board::test_write(sensors.join("ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
         let cfg = cfg_with_working_folder(dir.path().to_path_buf());
-        std::fs::write(
+        crate::board::test_write(
             cfg.context_path(),
             "## Verification bar\nbash sensors/ok.sh\n",
         )
@@ -1624,7 +1652,7 @@ mod tests {
         assert!(is_driver_audit_log(".koi/swarm/judge/items.json", wf));
         // Still dirty: a non-audit working file, a nested file, a source file, bare
         // root files, a nested save, and the case where the working folder can't be resolved.
-        assert!(!is_driver_audit_log(".koi/BACKLOG.md", wf));
+        assert!(is_driver_audit_log(".koi/BACKLOG.md", wf));
         assert!(!is_driver_audit_log(".koi/phases/p.jsonl", wf));
         assert!(!is_driver_audit_log(".koi/phases/RECOVERY.md", wf));
         assert!(!is_driver_audit_log(".koi/saves/nested/0001.md", wf));
@@ -1763,17 +1791,18 @@ mod tests {
         git(repo, &["init", "-q"]);
         let wf = repo.join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
-        std::fs::write(wf.join("BACKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
-        std::fs::write(
+        crate::board::test_write(wf.join("BACKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
+        crate::board::test_write(
             wf.join("phases/phase-00-test.md"),
             "# Phase 00 — Test\n\nImplement P0.\n",
         )
         .unwrap();
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
-        std::fs::write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+        crate::board::test_write(wf.join("sensors/ok.sh"), "#!/usr/bin/env bash\nexit 0\n")
+            .unwrap();
         // METHOD / CONTEXT are referenced by tengu guides; content unused by the fake agent.
-        std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
-        std::fs::write(
+        crate::board::test_write(wf.join("METHOD.md"), "# how\n").unwrap();
+        crate::board::test_write(
             wf.join("CONTEXT.md"),
             "# context\n## Verification bar\nbash .koi/sensors/ok.sh\n",
         )
@@ -1863,7 +1892,7 @@ mod tests {
                     .replace("[planning]", "[done]")
                     .replace("[building]", "[done]")
                     .replace("[sealing]", "[done]");
-                std::fs::write(&wl, done).unwrap();
+                crate::board::test_write(&wl, done).unwrap();
             })),
         );
         let tx = event_tx();
@@ -1879,7 +1908,7 @@ mod tests {
     async fn step_once_unmarks_backlog_when_gate_red_after_seal() {
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
-        std::fs::write(
+        crate::board::test_write(
             repo.join(".koi/sensors/ok.sh"),
             "#!/usr/bin/env bash\nif [ -e broken ]; then echo boom; exit 1; fi\n",
         )
@@ -1903,11 +1932,15 @@ mod tests {
                         .replace("[planning]", "[done]")
                         .replace("[building]", "[done]")
                         .replace("[sealing]", "[done]");
-                    std::fs::write(&wl, done).unwrap();
-                    std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                    crate::board::test_write(&wl, done).unwrap();
+                    crate::board::test_write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 work"]);
-                    std::fs::write(repo.join("broken"), "failure introduced after Seal\n").unwrap();
+                    crate::board::test_write(
+                        repo.join("broken"),
+                        "failure introduced after Seal\n",
+                    )
+                    .unwrap();
                 }),
             ])),
         );
@@ -1947,8 +1980,8 @@ mod tests {
                     .replace("[planning]", "[done]")
                     .replace("[building]", "[done]")
                     .replace("[sealing]", "[done]");
-                std::fs::write(&wl, done).unwrap();
-                std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                crate::board::test_write(&wl, done).unwrap();
+                crate::board::test_write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                 git(repo, &["add", "-A"]);
                 git(repo, &["commit", "-q", "-m", "P0 work"]);
             })),
@@ -1977,7 +2010,44 @@ mod tests {
         );
         assert_eq!(session_rows[0].turn_label(), "Build · iter 1 · coder");
         assert_eq!(session_rows[1].turn_label(), "Seal");
-        let _ledger_rows = ledger::read(&repo.join(".koi/ledger.jsonl"));
+        let ledger_rows = ledger::read(&repo.join(".koi/ledger.jsonl"));
+        let proof_path = std::fs::read_dir(repo.join(".koi/visibility"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("verified-")
+            })
+            .expect("a verified advance must persist publication evidence");
+        let proof: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&proof_path).unwrap()).unwrap();
+        assert_eq!(
+            proof["commit"],
+            ledger_rows
+                .last()
+                .unwrap()
+                .head_after
+                .as_ref()
+                .unwrap()
+                .as_str()
+        );
+
+        // A later local edit must never become part of the earlier completion proof.
+        let board = crate::board::read(&sup.cfg.board_path()).unwrap();
+        crate::board::update(&sup.cfg.working_folder, board.revision, |board| {
+            board.active_mut()?.cards[0].description = "new, unverified scope".into();
+            Ok(())
+        })
+        .unwrap();
+        crate::visibility::record(&sup.cfg, &StepResult::Advanced("P0".into()))
+            .await
+            .unwrap();
+        let repeated: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(proof_path).unwrap()).unwrap();
+        assert_eq!(proof, repeated);
     }
 
     // --- Repair (ADR-0010 P3): the green-gate bookkeeping recovery, end to end ---
@@ -1986,10 +2056,10 @@ mod tests {
     /// Seal (the next scripted turn) marks `[done]`.
     fn phase_leaves_an_uncommitted_deliverable() -> TurnBehavior {
         TurnBehavior::effect(|repo| {
-            std::fs::write(repo.join("committed.txt"), "shipped\n").unwrap();
+            crate::board::test_write(repo.join("committed.txt"), "shipped\n").unwrap();
             git(repo, &["add", "committed.txt"]);
             git(repo, &["commit", "-q", "-m", "P0 work"]);
-            std::fs::write(repo.join("leftover.txt"), "forgot to commit me\n").unwrap();
+            crate::board::test_write(repo.join("leftover.txt"), "forgot to commit me\n").unwrap();
         })
     }
 
@@ -2002,8 +2072,8 @@ mod tests {
                 .replace("[planning]", "[done]")
                 .replace("[building]", "[done]")
                 .replace("[sealing]", "[done]");
-            std::fs::write(&wl, done).unwrap();
-            git(repo, &["add", ".koi/BACKLOG.md"]);
+            crate::board::test_write(&wl, done).unwrap();
+            git(repo, &["add", ".koi/board.json", ".koi/BACKLOG.md"]);
             git(repo, &["commit", "-q", "-m", "seal P0"]);
         })
     }
@@ -2072,9 +2142,9 @@ mod tests {
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
         // Tracked cache the supervisor gate will rewrite after a clean Seal.
-        std::fs::write(repo.join("cache.txt"), "v1\n").unwrap();
+        crate::board::test_write(repo.join("cache.txt"), "v1\n").unwrap();
         std::fs::create_dir_all(repo.join(".koi/sensors")).unwrap();
-        std::fs::write(
+        crate::board::test_write(
             repo.join(".koi/sensors/cache.sh"),
             "#!/usr/bin/env bash\necho gate >> cache.txt\nexit 0\n",
         )
@@ -2101,8 +2171,8 @@ mod tests {
                         .replace("[planning]", "[done]")
                         .replace("[building]", "[done]")
                         .replace("[sealing]", "[done]");
-                    std::fs::write(&wl, done).unwrap();
-                    std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                    crate::board::test_write(&wl, done).unwrap();
+                    crate::board::test_write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 work"]);
                 }),
@@ -2132,9 +2202,9 @@ mod tests {
         let dir = setup_repo();
         let repo = dir.path().to_path_buf();
         std::fs::create_dir_all(repo.join("node_modules/.cache")).unwrap();
-        std::fs::write(repo.join("node_modules/.cache/results.json"), "old\n").unwrap();
+        crate::board::test_write(repo.join("node_modules/.cache/results.json"), "old\n").unwrap();
         std::fs::create_dir_all(repo.join(".koi/sensors")).unwrap();
-        std::fs::write(
+        crate::board::test_write(
             repo.join(".koi/sensors/cache.sh"),
             "#!/usr/bin/env bash\nprintf 'gate\\n' >> node_modules/.cache/results.json\nexit 0\n",
         )
@@ -2146,11 +2216,11 @@ mod tests {
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
                 TurnBehavior::effect(|repo| {
-                    std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                    crate::board::test_write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                     git(repo, &["add", "deliverable.txt"]);
                     git(repo, &["commit", "-q", "-m", "P0 work"]);
                     // Regenerable noise left dirty (Seal slip) — also what the gate rewrites.
-                    std::fs::write(repo.join("node_modules/.cache/results.json"), "mid\n").unwrap();
+                    crate::board::test_write(repo.join("node_modules/.cache/results.json"), "mid\n").unwrap();
                 }),
                 seal_marks_done(),
                 TurnBehavior::effect(|repo| {
@@ -2161,7 +2231,7 @@ mod tests {
                             gi.push('\n');
                         }
                         gi.push_str("node_modules/\n");
-                        std::fs::write(repo.join(".gitignore"), gi).unwrap();
+                        crate::board::test_write(repo.join(".gitignore"), gi).unwrap();
                     }
                     git(repo, &["rm", "-r", "--cached", "node_modules"]);
                     git(repo, &["add", ".gitignore"]);
@@ -2261,7 +2331,7 @@ mod tests {
                         .replace("[planning]", "[done]")
                         .replace("[building]", "[done]")
                         .replace("[sealing]", "[done]");
-                    std::fs::write(&wl, done).unwrap();
+                    crate::board::test_write(&wl, done).unwrap();
                     git(repo, &["add", "-A"]);
                     let porcelain = std::process::Command::new("git")
                         .args(["status", "--porcelain"])
@@ -2305,7 +2375,7 @@ mod tests {
             cfg_in_repo(&repo),
             Box::new(FakeConnector::scripted(vec![
                 TurnBehavior::effect(|repo| {
-                    std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                    crate::board::test_write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                     git(repo, &["add", "deliverable.txt"]);
                     git(repo, &["commit", "-q", "-m", "P0 work"]);
                 }),
@@ -2318,8 +2388,8 @@ mod tests {
                         .replace("[planning]", "[done]")
                         .replace("[building]", "[done]")
                         .replace("[sealing]", "[done]");
-                    std::fs::write(&wl, done).unwrap();
-                    git(repo, &["add", ".koi/BACKLOG.md"]);
+                    crate::board::test_write(&wl, done).unwrap();
+                    git(repo, &["add", ".koi/board.json", ".koi/BACKLOG.md"]);
                     git(repo, &["commit", "-q", "-m", "transcribe [done]"]);
                 })
                 .with_text(
@@ -2422,8 +2492,8 @@ mod tests {
                     .replace("[planning]", "[done]")
                     .replace("[building]", "[done]")
                     .replace("[sealing]", "[done]");
-                std::fs::write(&wl, done).unwrap();
-                std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                crate::board::test_write(&wl, done).unwrap();
+                crate::board::test_write(repo.join("deliverable.txt"), "shipped\n").unwrap();
                 git(repo, &["add", "-A"]);
                 git(repo, &["commit", "-q", "-m", "P0 work"]);
             })),
@@ -2459,20 +2529,20 @@ mod tests {
         git(repo, &["init", "-q"]);
         let wf = repo.join(".koi");
         std::fs::create_dir_all(wf.join("phases")).unwrap();
-        std::fs::write(wf.join("BACKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
-        std::fs::write(
+        crate::board::test_write(wf.join("BACKLOG.md"), "### [todo] P0 - Test phase\n").unwrap();
+        crate::board::test_write(
             wf.join("phases/phase-00-test.md"),
             "# Phase 00 — Test\n\nImplement P0.\n",
         )
         .unwrap();
         std::fs::create_dir_all(wf.join("sensors")).unwrap();
-        std::fs::write(wf.join("sensors/ok.sh"), gate_body).unwrap();
-        std::fs::write(
+        crate::board::test_write(wf.join("sensors/ok.sh"), gate_body).unwrap();
+        crate::board::test_write(
             wf.join("CONTEXT.md"),
             "## Verification bar\nbash .koi/sensors/ok.sh\n",
         )
         .unwrap();
-        std::fs::write(wf.join("METHOD.md"), "# how\n").unwrap();
+        crate::board::test_write(wf.join("METHOD.md"), "# how\n").unwrap();
         git(repo, &["add", "-A"]);
         git(repo, &["commit", "-q", "-m", "init"]);
         dir
@@ -2518,12 +2588,12 @@ mod tests {
                     "{\"next\":\"grant_build\",\"diagnosis\":\"the coder never created the marker\",\"guide\":\"create the marker file\"}",
                 ),
                 TurnBehavior::effect(|repo| {
-                    std::fs::write(repo.join("marker"), "x\n").unwrap();
+                    crate::board::test_write(repo.join("marker"), "x\n").unwrap();
                 }),
                 TurnBehavior::effect(|repo| {
                     let wl = repo.join(".koi/BACKLOG.md");
                     let done = std::fs::read_to_string(&wl).unwrap().replace("[todo]", "[done]").replace("[planning]", "[done]").replace("[building]", "[done]").replace("[sealing]", "[done]");
-                    std::fs::write(&wl, done).unwrap();
+                    crate::board::test_write(&wl, done).unwrap();
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 via diagnose"]);
                 }),
@@ -2556,7 +2626,7 @@ mod tests {
                 TurnBehavior::effect(|_| {}),
                 TurnBehavior::effect(|_| {}).with_text("no json here"),
                 TurnBehavior::effect(|repo| {
-                    std::fs::write(repo.join("marker"), "x\n").unwrap();
+                    crate::board::test_write(repo.join("marker"), "x\n").unwrap();
                 }),
                 TurnBehavior::effect(|repo| {
                     let wl = repo.join(".koi/BACKLOG.md");
@@ -2566,7 +2636,7 @@ mod tests {
                         .replace("[planning]", "[done]")
                         .replace("[building]", "[done]")
                         .replace("[sealing]", "[done]");
-                    std::fs::write(&wl, done).unwrap();
+                    crate::board::test_write(&wl, done).unwrap();
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 via unreadable diagnose"]);
                 }),

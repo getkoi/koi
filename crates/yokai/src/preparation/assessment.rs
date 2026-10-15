@@ -51,13 +51,14 @@ mod tests {
         cfg.repo = dir.path().into();
         cfg.working_folder = dir.path().join(".koi/run");
         std::fs::create_dir_all(&cfg.working_folder).unwrap();
-        std::fs::write(cfg.context_path(), "## Verification bar\nbash check.sh\n").unwrap();
-        std::fs::write(
+        crate::write_board_fixture(cfg.context_path(), "## Verification bar\nbash check.sh\n")
+            .unwrap();
+        crate::write_board_fixture(
             cfg.backlog_path(),
             "### [todo] P2 - State machine\nKeep invariants.\n",
         )
         .unwrap();
-        std::fs::write(
+        crate::write_board_fixture(
             cfg.working_folder.join("yokai.yml"),
             "build: {max_iters: 3}\n",
         )
@@ -85,7 +86,7 @@ mod tests {
             .unwrap();
         yokai::assessment::check(&cfg).unwrap();
         let draft = Draft::load(&cfg).unwrap();
-        std::fs::write(
+        crate::write_board_fixture(
             cfg.backlog_path(),
             "### [todo] P2 - Networking\nAdd synchronization.\n",
         )

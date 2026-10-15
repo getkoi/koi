@@ -47,9 +47,22 @@ impl Wizard {
                 }
                 .into(),
             );
+            if self.expanded {
+                lines.push(Line::from(yokai::visibility::status(&self.cfg)));
+                lines.push(Line::from(
+                    "Optional Jira: yokai visibility setup; retry with yokai visibility sync",
+                ));
+            }
             lines
         } else {
-            self.review_text(theme)
+            let mut lines = self.review_text(theme);
+            if self.step == Step::Ready {
+                lines.push(Line::from(yokai::visibility::status(&self.cfg)));
+                lines.push(Line::from(
+                    "Optional Jira: yokai visibility setup; retry with yokai visibility sync",
+                ));
+            }
+            lines
         };
         self.issue_details(text, theme)
     }

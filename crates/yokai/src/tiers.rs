@@ -77,9 +77,18 @@ pub async fn run_turn(
     connector: &dyn AgentConnector,
     ctx: &WalkCtx,
     role: RoleKind,
-    req: TurnRequest,
+    mut req: TurnRequest,
     events: Sender<ProgressEvent>,
 ) -> Result<TurnSummary> {
+    if let Some(wf) = ctx.ledger_path.parent() {
+        let home = crate::config::project_home_of(wf);
+        let instructions = format!("\n\nExecution storage: {} is authoritative. BACKLOG.md is a generated read-only summary, never execution input. For authorized method changes, use yokai --working-folder {} board show, then apply/status with the exact current --revision. This does not authorize additional writes for read-only roles. Preserve unrelated board fields and human gates. During Yokai execution never publish external progress from agent turns; the supervisor owns verified publication.", home.join("board.json").display(), wf.display());
+        req.prompt.push_str(&instructions);
+        if let Some(prompt) = &mut req.continuation_prompt {
+            prompt.push_str(&instructions);
+        }
+    }
+
     if ctx.token_savings {
         return crate::session_reuse::run_turn(connector, ctx, role, req, events).await;
     }

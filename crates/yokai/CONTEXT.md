@@ -264,7 +264,7 @@ _Avoid_: result, outcome, done, pass/fail.
 **Contract**:
 The on-disk invariant the supervisor checks after a phase: the phase is marked `[done]`, a new
 commit exists, the gate is green, and contract-attributed paths are clean. Verification trusts the
-contract, never the agent's self-report. Seal's BACKLOG `[done]` is provisional until the gate is
+contract, never the agent's self-report. Seal's board completion claim is provisional until the gate is
 green: on gate red the supervisor un-marks the phase (ADR-0036) so a relaunch re-enters the phase
 instead of skipping.
 _Avoid_: result, assertion
@@ -277,7 +277,7 @@ ADR-0004). Sibling durable files live in the **project home**.
 _Avoid_: project home, workspace, project dir
 
 **Project home**:
-The durable home for reusable settings and reviewed verification infrastructure. It survives the
+The durable home for execution history, reusable settings and reviewed verification infrastructure. It survives the
 end of an effort and is shared with the method’s repository convention.
 _Avoid_: working folder (say project home for the durable root)
 
@@ -339,14 +339,13 @@ once per sandbox after create (ADR-0027, ADR-0028).
 _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Backlog**:
-The living `BACKLOG.md` inside the working folder: the ordered phase list with **status tags**
-(`[todo]` `[planning]` `[building]` `[sealing]` `[done]`) and carry-forward decisions. Legacy
-strategy and tier annotations remain optional. Optional `[gated]` prefixes a heading that must not auto-run.
-The supervisor's source of truth for "what's next" (ADR-0040, ADR-0047).
+The generated, read-only Markdown summary of the active board effort: ordered phases, displayed
+status tags and carry-forward decisions. It is a browsing view, never the supervisor's execution
+input; the shared Board vocabulary is defined in the board and visibility context (framework ADR-0012).
 _Avoid_: worklog (old name), pending (the old name for todo), log
 
 **Status tag**:
-The bracket token on a backlog heading that records which act is live: `[todo]` (not started),
+The bracket token on a generated backlog heading that displays which act is live: `[todo]` (not started),
 `[planning]` (Plan), `[building]` (Build), `[sealing]` (Seal), `[done]` (compacted). Distinct from
 `[gated]`, from **strategy**, from Build **iteration**, and from rail **stations**.
 _Avoid_: pending, in progress, station, iteration, plain, swarm (those two are strategy)

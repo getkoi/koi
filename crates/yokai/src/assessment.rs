@@ -32,34 +32,24 @@ fn read(path: PathBuf) -> Result<String, Error> {
 /// Assessment inputs exclude status-only progress, plan outcomes and carry-forward.
 /// Capture scope for an explicit assessment review, not a durable runtime approval receipt.
 pub fn capture(cfg: &RunConfig) -> Result<BTreeMap<String, String>, Error> {
-    let text = read(cfg.backlog_path())?;
+    let board = crate::board::read(&cfg.board_path()).map_err(|e| Error::Invalid(e.to_string()))?;
     let bar = gate_review::verification_bar(&read(cfg.context_path())?)?;
-    let phases = backlog::parse_str(&text);
-    let mut blocks = BTreeMap::<String, String>::new();
-    let mut current = None;
-    for line in text.lines() {
-        if let Some(phase) = backlog::parse_str(line).first() {
-            if blocks.contains_key(&phase.id) {
-                return Err(Error::Invalid(format!("duplicate phase ID {}", phase.id)));
-            }
-            blocks.insert(
-                phase.id.clone(),
+    let effort = board.active().map_err(|e| Error::Invalid(e.to_string()))?;
+    let phases: Vec<_> = effort.cards.iter().map(crate::board::Card::phase).collect();
+    let blocks: BTreeMap<_, _> = effort
+        .cards
+        .iter()
+        .map(|card| {
+            let phase = card.phase();
+            (
+                phase.id,
                 format!(
-                    "{}\ngated={}\n{:?}/{:?}\n",
-                    phase.title, phase.gated, phase.strategy, phase.tier
+                    "{}\ngated={}\n{:?}/{:?}\n{}\n",
+                    phase.title, phase.gated, phase.strategy, phase.tier, card.description
                 ),
-            );
-            current = Some(phase.id.clone());
-        } else if line.trim_start().starts_with("# ")
-            || line.trim_start().starts_with("## ")
-            || line.trim_start().starts_with("### ")
-        {
-            current = None;
-        } else if let Some(block) = current.as_ref().and_then(|id| blocks.get_mut(id)) {
-            block.push_str(line.trim_end());
-            block.push('\n');
-        }
-    }
+            )
+        })
+        .collect();
     let mut sources = BTreeMap::new();
     for phase in phases
         .iter()
@@ -103,7 +93,7 @@ fn validate_choice(id: &str, choice: &PhaseOverride) -> Result<(), Error> {
 }
 
 pub fn check(cfg: &RunConfig) -> Result<(), Error> {
-    let known = backlog::parse_str(&read(cfg.backlog_path())?);
+    let known = backlog::parse(&cfg.backlog_path()).map_err(|e| Error::Invalid(e.to_string()))?;
     let mut seen = std::collections::BTreeSet::new();
     for phase in &known {
         if !seen.insert(&phase.id) {
@@ -128,7 +118,7 @@ pub fn check(cfg: &RunConfig) -> Result<(), Error> {
 
 /// Recheck the next phase before spending an agent turn, including during a long-running loop.
 pub fn check_phase(cfg: &RunConfig, id: &str) -> Result<(), Error> {
-    let phases = backlog::parse_str(&read(cfg.backlog_path())?);
+    let phases = backlog::parse(&cfg.backlog_path()).map_err(|e| Error::Invalid(e.to_string()))?;
     if !phases
         .iter()
         .any(|phase| phase.id == id && phase.status != PhaseStatus::Done)
@@ -170,7 +160,7 @@ pub fn record(
     let mut value =
         settings::read(&path)?.unwrap_or(serde_yaml::Value::Mapping(Default::default()));
     settings::validate(&path, &value)?;
-    let known = backlog::parse_str(&read(cfg.backlog_path())?);
+    let known = backlog::parse(&cfg.backlog_path()).map_err(|e| Error::Invalid(e.to_string()))?;
     let mut entries = value
         .get("phases")
         .and_then(serde_yaml::Value::as_mapping)
@@ -203,12 +193,12 @@ mod tests {
         cfg.repo = dir.path().into();
         cfg.working_folder = dir.path().join(".koi/run");
         std::fs::create_dir_all(&cfg.working_folder).unwrap();
-        std::fs::write(
+        crate::board::test_write(
             cfg.backlog_path(),
             "### [todo] P0 - Change parser\nHandle empty input.\n\n## Carry-forward\nOld note\n",
         )
         .unwrap();
-        std::fs::write(
+        crate::board::test_write(
             cfg.context_path(),
             "## Verification bar\ncargo test\n## Notes\nOld note\n",
         )
@@ -247,7 +237,7 @@ mod tests {
         let approved = cfg.phases.clone();
         backlog::set_status(&cfg.backlog_path(), "P0", PhaseStatus::Building).unwrap();
         let text = std::fs::read_to_string(cfg.backlog_path()).unwrap();
-        std::fs::write(
+        crate::board::test_write(
             cfg.backlog_path(),
             text.replace("Old note", "New carry-forward"),
         )
@@ -256,7 +246,7 @@ mod tests {
         cfg.phases.get_mut("P0").unwrap().tier = Some(ModelTier::Low);
         check(&cfg).unwrap();
         cfg.phases = approved;
-        std::fs::write(
+        crate::board::test_write(
             cfg.backlog_path(),
             text.replace("empty input", "nested input"),
         )
@@ -274,22 +264,22 @@ mod tests {
         let plans = cfg.working_folder.join("phases");
         std::fs::create_dir(&plans).unwrap();
         let plan = plans.join("phase-00-parser.md");
-        std::fs::write(
+        crate::board::test_write(
             &plan,
             "## Outcome\nPending\n## Goal & scope\nEmpty input\n## Approach\nUse parser\n",
         )
         .unwrap();
         approve(&mut cfg);
-        std::fs::write(
+        crate::board::test_write(
             &plan,
             "## Outcome\nDone\n## Goal & scope\nEmpty input\n## Approach\nUse parser\n",
         )
         .unwrap();
         check(&cfg).unwrap();
-        std::fs::write(&plan, "## Goal & scope\nNested input\n").unwrap();
+        crate::board::test_write(&plan, "## Goal & scope\nNested input\n").unwrap();
         check(&cfg).unwrap();
         let text = std::fs::read_to_string(cfg.backlog_path()).unwrap();
-        std::fs::write(
+        crate::board::test_write(
             cfg.backlog_path(),
             format!("{text}\n### [todo] P1 - Add API\n"),
         )
@@ -301,7 +291,8 @@ mod tests {
     fn save_preserves_other_settings_and_rejects_stale_proposals() {
         let (_dir, mut cfg) = fixture();
         let file = cfg.working_folder.join("yokai.yml");
-        std::fs::write(&file, "build: {max_iters: 7, guides: [docs/style.md]}\n").unwrap();
+        crate::board::test_write(&file, "build: {max_iters: 7, guides: [docs/style.md]}\n")
+            .unwrap();
         let before = std::fs::read_to_string(cfg.backlog_path()).unwrap();
         approve(&mut cfg);
         assert_eq!(
@@ -310,7 +301,8 @@ mod tests {
         );
         assert_eq!(std::fs::read_to_string(cfg.backlog_path()).unwrap(), before);
         let sources = capture(&cfg).unwrap();
-        std::fs::write(cfg.context_path(), "## Verification bar\ncargo clippy\n").unwrap();
+        crate::board::test_write(cfg.context_path(), "## Verification bar\ncargo clippy\n")
+            .unwrap();
         let saved = std::fs::read(&file).unwrap();
         assert!(!String::from_utf8_lossy(&saved).contains("reviewed_sha256"));
         assert!(record(&cfg, &sources, BTreeMap::from([("P0".into(), choice())])).is_err());
@@ -322,7 +314,7 @@ mod tests {
         let (_dir, mut cfg) = fixture();
         let path = cfg.working_folder.join("yokai.yml");
         let yaml = "phases:\n  P0:\n    tier: medium\n    strategy: plain\n    reason: Bounded parser change\n    reviewed_sha256: obsolete-fingerprint\n";
-        std::fs::write(&path, yaml).unwrap();
+        crate::board::test_write(&path, yaml).unwrap();
         cfg.phases = crate::config::load_project(&cfg.working_folder)
             .unwrap()
             .phases
