@@ -1,4 +1,5 @@
 //! Optional publication. Network failures never alter engineering state.
+mod api_token;
 pub mod commands;
 pub mod credentials;
 pub mod jira;

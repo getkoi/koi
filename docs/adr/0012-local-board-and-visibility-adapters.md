@@ -77,3 +77,9 @@ Accepted scope splits/merges explicitly retire replaced unstarted cards with acc
 complete original content, then allocate fresh identities. Wording-only corrections keep identity.
 Started/completed history and external bindings remain intact. PLAN retains strategy/rationale, and
 BACKLOG.md remains the read-only view of accepted work rather than a draft authoring surface.
+
+The Jira adapter supports browser OAuth by default and an explicitly selected scoped personal
+API token when the organization enables that authentication method. Both use the same MCP
+transport and host OS credential store. API-token login verifies read access before replacing
+credentials and pins tool calls to an explicit cloud ID because these tokens are not site-bound.
+Authentication never changes the reviewed publication destination or authorizes execution.

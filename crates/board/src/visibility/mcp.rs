@@ -3,7 +3,10 @@ use super::{credentials::Credentials, RemoteError, ENDPOINT, PROTOCOL};
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use reqwest::{header::HeaderMap, Client, Url};
+use reqwest::{
+    header::{HeaderMap, HeaderValue},
+    Client, Url,
+};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, time::Duration};
 
@@ -141,6 +144,7 @@ pub struct Mcp {
     transport: Transport,
     sequence: u64,
     session: Option<String>,
+    temporary_credentials: Option<Value>,
 }
 impl Mcp {
     pub fn new(store: Credentials) -> Result<Self> {
@@ -150,10 +154,30 @@ impl Mcp {
             transport: Transport::new()?,
             sequence: 0,
             session: None,
+            temporary_credentials: None,
         })
     }
-    async fn token(&self) -> Result<String> {
-        let mut value = self.store.get().await?;
+    pub(super) fn with_credentials(store: Credentials, value: Value) -> Result<Self> {
+        let mut client = Self::new(store)?;
+        client.temporary_credentials = Some(value);
+        Ok(client)
+    }
+    async fn authorization(&self, method: &str, params: &Value) -> Result<HeaderValue> {
+        let mut value = match &self.temporary_credentials {
+            Some(value) => value.clone(),
+            None => self.store.get().await?,
+        };
+        match value.get("auth_method").and_then(Value::as_str) {
+            Some("api_token") => {
+                let site = super::api_token::site(&value)?;
+                if method == "tools/call" && params["arguments"]["cloudId"] != site["id"] {
+                    bail!("API-token tool calls require the cloud ID selected during login");
+                }
+                return super::api_token::authorization(&value);
+            }
+            None | Some("oauth") => {}
+            Some(_) => bail!("unsupported stored Jira authentication method; sign in again"),
+        }
         if value["expires_at"].as_f64().unwrap_or(0.0) < (super::now() + 30) as f64 {
             let refresh = value["refresh_token"]
                 .as_str()
@@ -184,7 +208,10 @@ impl Mcp {
             value["expires_at"] = expiry.into();
             self.store.put(&value).await?;
         }
-        Ok(required(&value, "access_token")?.into())
+        let mut header: HeaderValue =
+            format!("Bearer {}", required(&value, "access_token")?).parse()?;
+        header.set_sensitive(true);
+        Ok(header)
     }
     pub async fn request(
         &mut self,
@@ -193,15 +220,13 @@ impl Mcp {
         notification: bool,
     ) -> Result<Value> {
         self.sequence += 1;
+        let authorization = self.authorization(method, &params).await?;
         let mut payload = json!({"jsonrpc":"2.0","method":method,"params":params});
         if !notification {
             payload["id"] = self.sequence.into();
         }
         let mut headers = HeaderMap::new();
-        headers.insert(
-            "authorization",
-            format!("Bearer {}", self.token().await?).parse()?,
-        );
+        headers.insert("authorization", authorization);
         headers.insert("accept", "application/json, text/event-stream".parse()?);
         headers.insert("mcp-protocol-version", PROTOCOL.parse()?);
         if let Some(id) = &self.session {
@@ -339,6 +364,63 @@ pub fn secure_url(url: &str) -> Result<Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn api_token_auth_never_refreshes_or_reads_the_os_store_and_pins_cloud() {
+        let cloud = "e0b2f2e7-2422-47a6-a828-0d5f1ba4121a";
+        let mcp = Mcp::with_credentials(
+            Credentials::new("unused-test-store"),
+            json!({
+                "auth_method":"api_token", "email":"test@example.com", "api_token":"test-token",
+                "site_url":"https://example.atlassian.net", "cloud_id":cloud
+            }),
+        )
+        .unwrap();
+        assert!(mcp
+            .authorization("initialize", &json!({}))
+            .await
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("Basic "));
+        assert!(mcp
+            .authorization("tools/call", &json!({"arguments":{"cloudId":cloud}}))
+            .await
+            .is_ok());
+        assert!(mcp
+            .authorization("tools/call", &json!({"arguments":{"cloudId":"other"}}))
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn existing_oauth_credentials_remain_compatible_and_redacted() {
+        let mcp = Mcp::with_credentials(
+            Credentials::new("unused-test-store"),
+            json!({
+                "access_token":"test-oauth-token", "expires_at":super::super::now() + 3600
+            }),
+        )
+        .unwrap();
+        let header = mcp.authorization("initialize", &json!({})).await.unwrap();
+        assert_eq!(header.to_str().unwrap(), "Bearer test-oauth-token");
+        assert!(header.is_sensitive());
+    }
+
+    #[tokio::test]
+    async fn unknown_authentication_method_fails_before_refresh() {
+        let mcp = Mcp::with_credentials(
+            Credentials::new("unused-test-store"),
+            json!({"auth_method":"other"}),
+        )
+        .unwrap();
+        assert!(mcp
+            .authorization("initialize", &json!({}))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("unsupported"));
+    }
+
     #[test]
     fn sse_returns_matching_response_before_stream_close() {
         let mut parser = Sse::default();

@@ -31,6 +31,11 @@ pub enum Action {
     Verified,
     Watch,
 }
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum AuthMethod {
+    Oauth,
+    ApiToken,
+}
 #[derive(Clone, Debug, ClapArgs)]
 pub struct Args {
     #[arg(value_enum)]
@@ -39,6 +44,15 @@ pub struct Args {
     pub input: Option<PathBuf>,
     #[arg(long)]
     pub client_id: Option<String>,
+    /// Login method. Setup reuses existing credentials unless explicitly selected.
+    #[arg(long, value_enum)]
+    pub auth_method: Option<AuthMethod>,
+    /// Jira site root for API-token login (prompted when omitted).
+    #[arg(long, requires = "auth_method")]
+    pub site: Option<String>,
+    /// Jira cloud UUID for API-token login (prompted when omitted).
+    #[arg(long, requires = "auth_method")]
+    pub cloud_id: Option<String>,
     #[arg(long, default_value_t = 0)]
     pub redirect_port: u16,
     #[arg(long)]
@@ -54,6 +68,9 @@ impl Args {
             action,
             input: None,
             client_id: None,
+            auth_method: None,
+            site: None,
+            cloud_id: None,
             redirect_port: 0,
             phase: None,
             commit: None,
@@ -165,19 +182,53 @@ fn save_profile(wf: &Path, b: &Board, profile: &Profile) -> Result<()> {
     }
     board::atomic_write(&path, &serde_json::to_vec_pretty(profile)?)
 }
-async fn setup(wf: &Path, b: &Board, store: &Credentials) -> Result<()> {
+async fn login(store: &Credentials, args: &Args) -> Result<()> {
+    match args.auth_method.unwrap_or(AuthMethod::Oauth) {
+        AuthMethod::Oauth => {
+            if args.site.is_some() || args.cloud_id.is_some() {
+                bail!("--site and --cloud-id require --auth-method api-token");
+            }
+            oauth::login(store, args.client_id.as_deref(), args.redirect_port).await
+        }
+        AuthMethod::ApiToken => {
+            if args.client_id.is_some() || args.redirect_port != 0 {
+                bail!("OAuth client/callback options do not apply to API-token login");
+            }
+            let site = match &args.site {
+                Some(site) => site.clone(),
+                None => prompt("Jira site URL (https://example.atlassian.net): ")?,
+            };
+            let cloud = match &args.cloud_id {
+                Some(cloud) => cloud.clone(),
+                None => prompt("Jira cloud ID (UUID): ")?,
+            };
+            let email = prompt("Atlassian account email: ")?;
+            api_token::login(store, site, cloud, email).await
+        }
+    }
+}
+
+async fn sites(mcp: &mut Mcp, store: &Credentials) -> Result<Value> {
+    let credentials = store.get().await?;
+    if credentials["auth_method"] == "api_token" {
+        // API tokens are not cloud-bound and cannot enumerate OAuth grants.
+        Ok(json!([api_token::site(&credentials)?]))
+    } else {
+        mcp.call("getAccessibleAtlassianResources", json!({})).await
+    }
+}
+
+async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result<()> {
     let effort = b.active()?;
     if effort.cards.is_empty() {
         bail!("refine the effort into executable cards before reviewing publication");
     }
-    if store.get().await.is_err() {
-        oauth::login(store, None, 0).await?;
+    if args.auth_method.is_some() || store.get().await.is_err() {
+        login(store, args).await?;
     }
     let mut mcp = Mcp::new(store.clone())?;
     mcp.initialize().await?;
-    let sites = mcp
-        .call("getAccessibleAtlassianResources", json!({}))
-        .await?;
+    let sites = sites(&mut mcp, store).await?;
     let site = choose(
         "Atlassian site",
         &list(&sites, |o| o["id"].is_string() && o["url"].is_string()),
@@ -472,10 +523,8 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
             };
             return Ok(());
         }
-        Action::Setup => return setup(wf, &b, &store).await,
-        Action::Login => {
-            return oauth::login(&store, args.client_id.as_deref(), args.redirect_port).await
-        }
+        Action::Setup => return setup(wf, &b, &store, &args).await,
+        Action::Login => return login(&store, &args).await,
         Action::Verified => {
             return standalone_verified(
                 wf,
@@ -517,9 +566,7 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
     let mut mcp = Mcp::new(store.clone())?;
     mcp.initialize().await?;
     if matches!(args.action, Action::Discover) {
-        let sites = mcp
-            .call("getAccessibleAtlassianResources", json!({}))
-            .await?;
+        let sites = sites(&mut mcp, &store).await?;
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({"tools":mcp.tools,"sites":sites}))?

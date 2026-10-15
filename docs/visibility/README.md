@@ -92,6 +92,27 @@ Several remote statuses may be equivalent to one local state. Active and done tr
 reviewed source statuses; unexpected human workflow edits require review. Blocking and halt
 conditions are comments, not automatic workflow transitions.
 
+Personal scoped API tokens are also supported through the same MCP endpoint. An organization
+admin must first enable **Allow API token authentication** in the Rovo MCP server's Authentication
+settings. Create a personal token with only `read:jira:agent-interface`,
+`write:jira:agent-interface` and `search:jira:agent-interface` scopes, then run:
+
+```sh
+junji-board visibility login --auth-method api-token \
+  --site https://example.atlassian.net --cloud-id YOUR_CLOUD_UUID
+junji-board visibility setup
+junji-board visibility sync
+```
+
+The same options work with `yokai visibility`. Login prompts for your account email and the token
+with input hidden. Never put the token in a command argument, chat, repository file or shell history.
+The client checks MCP access and reads the selected site's boards before replacing stored credentials.
+API tokens require an explicit cloud UUID; setup/discovery reuse that site instead of enumerating
+OAuth grants, and tool calls are restricted to that cloud. Renew expired/revoked tokens with the
+same login command. OAuth remains the default; `visibility login --auth-method oauth` switches back.
+An explicit authentication method on `setup` starts a new login; otherwise it reuses stored credentials.
+See [Atlassian's API-token guide](https://developer.atlassian.com/cloud/rovo-mcp/guides/configuring-authentication-via-api-token/).
+
 Setup saves configuration only after review; sync creates the complete initial hierarchy after
 refine. Accepted new cards are subsequently published automatically under that parent. This does not
 authorize implementing them or bypassing human gates. A done claim is provisional until the method's

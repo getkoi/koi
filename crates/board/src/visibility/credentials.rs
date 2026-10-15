@@ -1,7 +1,11 @@
 //! Host OS credential storage. Repository files never contain tokens.
-use anyhow::{bail, Context, Result};
+#[cfg(not(target_os = "macos"))]
+use anyhow::bail;
+use anyhow::{Context, Result};
 use serde_json::Value;
+#[cfg(not(target_os = "macos"))]
 use std::time::Duration;
+#[cfg(not(target_os = "macos"))]
 use tokio::{io::AsyncWriteExt, process::Command};
 
 #[derive(Clone)]
@@ -15,18 +19,20 @@ impl Credentials {
         }
     }
     pub async fn get(&self) -> Result<Value> {
-        let mut cmd = if cfg!(target_os = "macos") {
-            let mut c = Command::new("security");
-            c.args([
-                "find-generic-password",
-                "-a",
-                &self.identity,
-                "-s",
-                "koi-jira-mcp",
-                "-w",
-            ]);
-            c
-        } else {
+        #[cfg(target_os = "macos")]
+        {
+            let identity = self.identity.clone();
+            let data = tokio::task::spawn_blocking(move || {
+                security_framework::passwords::get_generic_password("koi-jira-mcp", &identity)
+            })
+            .await?
+            .context(
+                "Jira credentials unavailable; unlock Keychain or run visibility login on the host",
+            )?;
+            serde_json::from_slice(&data).context("invalid stored Jira credentials")
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
             let mut c = Command::new("secret-tool");
             c.args([
                 "lookup",
@@ -35,33 +41,35 @@ impl Credentials {
                 "profile",
                 &self.identity,
             ]);
-            c
-        };
-        cmd.kill_on_drop(true);
-        let out = tokio::time::timeout(Duration::from_secs(15), cmd.output())
-            .await
-            .context("credential store timed out")??;
-        if !out.status.success() {
-            bail!("Jira sign-in required: run visibility login on the host (Linux requires unlocked Secret Service and secret-tool)");
+            c.kill_on_drop(true);
+            let out = tokio::time::timeout(Duration::from_secs(15), c.output())
+                .await
+                .context("credential store timed out")??;
+            if !out.status.success() {
+                bail!("Jira sign-in required: run visibility login on the host (Linux requires unlocked Secret Service and secret-tool)");
+            }
+            serde_json::from_slice(&out.stdout).context("invalid stored Jira credentials")
         }
-        serde_json::from_slice(&out.stdout).context("invalid stored Jira credentials")
     }
     pub async fn put(&self, value: &Value) -> Result<()> {
         let data = serde_json::to_string(value)?;
-        let mut cmd = if cfg!(target_os = "macos") {
-            let mut c = Command::new("security");
-            c.args([
-                "add-generic-password",
-                "-U",
-                "-a",
-                &self.identity,
-                "-s",
-                "koi-jira-mcp",
-                "-w",
-                &data,
-            ]);
-            c
-        } else {
+        #[cfg(target_os = "macos")]
+        {
+            let identity = self.identity.clone();
+            // Native Keychain access keeps the secret out of process arguments.
+            tokio::task::spawn_blocking(move || {
+                security_framework::passwords::set_generic_password(
+                    "koi-jira-mcp",
+                    &identity,
+                    data.as_bytes(),
+                )
+            })
+            .await?
+            .context("Keychain rejected sign-in; no plaintext fallback")?;
+            Ok(())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
             let mut c = Command::new("secret-tool");
             c.args([
                 "store",
@@ -73,25 +81,24 @@ impl Credentials {
                 &self.identity,
             ]);
             c.stdin(std::process::Stdio::piped());
-            c
-        };
-        cmd.kill_on_drop(true)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        let job = async {
-            let mut child = cmd
-                .spawn()
-                .context("OS credential store unavailable; no plaintext fallback")?;
-            if let Some(mut stdin) = child.stdin.take() {
-                stdin.write_all(data.as_bytes()).await?;
-            }
-            if !child.wait().await?.success() {
-                bail!("credential store rejected sign-in; no plaintext fallback");
-            }
-            Ok(())
-        };
-        tokio::time::timeout(Duration::from_secs(15), job)
-            .await
-            .context("credential store timed out")?
+            c.kill_on_drop(true)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            let job = async {
+                let mut child = c
+                    .spawn()
+                    .context("OS credential store unavailable; no plaintext fallback")?;
+                if let Some(mut stdin) = child.stdin.take() {
+                    stdin.write_all(data.as_bytes()).await?;
+                }
+                if !child.wait().await?.success() {
+                    bail!("credential store rejected sign-in; no plaintext fallback");
+                }
+                Ok(())
+            };
+            tokio::time::timeout(Duration::from_secs(15), job)
+                .await
+                .context("credential store timed out")?
+        }
     }
 }
