@@ -73,6 +73,8 @@ left/right to change simple choices, and Enter to select. Mouse, Tab, and lowerc
 The optional `/yokai` helper remains an alternative for sensors, assessment and sandbox preparation.
 Its approved mappings and environment-bound gate metadata need no second wizard approval.
 Other commands are `yokai doctor [--probe]`, `yokai migrate` and `yokai guidance <operation>`.
+Refine and iterate propose a split first; only user acceptance creates or replaces executable cards.
+Pending review pauses execution at the next phase boundary.
 Local board operations use the standalone `junji-board` binary or `yokai board` over the same Rust library.
 Install only the standalone binary with `./install.sh --board-only`.
 Optional Jira publication starts with `yokai visibility setup`; use `visibility sync` to retry.
@@ -94,7 +96,8 @@ Junji's source is [getkoi/junji](https://github.com/getkoi/junji). Licensing and
   Dockerfile.sandbox?            separate repo-owned image recipe
   run/                          working folder — consolidation removes all of this
     CONTEXT.md · PLAN.md · METHOD.md · phases/
-    BACKLOG.md                    generated read-only summary; never execution input
+    BACKLOG.proposed.json?         reviewable draft; no executable card IDs
+    BACKLOG.md                    generated read-only summary of accepted work
     yokai.yml?                    reviewed phase assessments and effort differences
     ledger.jsonl · sessions.jsonl · FEEDBACK.md · RECOVERY.md · saves/ …
 ```

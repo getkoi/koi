@@ -1,5 +1,5 @@
 //! Standalone command surface; the driver shares its operation implementations.
-use crate::{board, domain::PhaseStatus, operations, visibility};
+use crate::{board, domain::PhaseStatus, operations, proposal, visibility};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::{Path, PathBuf};
@@ -29,12 +29,35 @@ pub enum Command {
     Render,
     /// Explicitly import a legacy backlog, retaining its original bytes.
     Migrate,
-    /// Apply a partial JSON patch at the reviewed revision.
+    /// Update execution bookkeeping without changing accepted scope or shape.
     Apply {
         #[arg(long)]
         revision: u64,
         #[arg(long)]
         input: PathBuf,
+    },
+    /// Save or revise a draft split without creating executable cards.
+    Propose {
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        input: PathBuf,
+    },
+    /// Display the pending backlog proposal and its review identity.
+    ShowProposal,
+    /// Materialize the exact backlog proposal accepted by the user.
+    AcceptProposal {
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        proposal: String,
+    },
+    /// Discard a pending review and retain the accepted board.
+    DiscardProposal {
+        #[arg(long)]
+        revision: u64,
+        #[arg(long)]
+        proposal: String,
     },
     /// Update one card stage at the reviewed revision.
     Status {
@@ -103,7 +126,36 @@ pub async fn run_at(cli: Cli, repo: &Path) -> Result<()> {
         }
         Command::Apply { revision, input } => {
             let patch = serde_json::from_slice(&std::fs::read(input)?)?;
-            board::update(&wf, revision, |b| operations::apply(b, &patch))?
+            board::update(&wf, revision, |b| operations::apply_progress(b, &patch))?
+        }
+        Command::Propose { revision, input } => {
+            let value: serde_json::Value = serde_json::from_slice(&std::fs::read(input)?)?;
+            let input = if value.get("proposal").is_some() {
+                let saved: proposal::Saved = serde_json::from_value(value)?;
+                let current = board::read(&board::path(&wf))?;
+                if saved.schema_version != 1
+                    || saved.project_id != current.project_id
+                    || saved.effort_id != current.active()?.id
+                {
+                    anyhow::bail!("proposal belongs to another project or effort");
+                }
+                saved.proposal
+            } else {
+                serde_json::from_value(value)?
+            };
+            let (b, saved) = proposal::propose(&wf, revision, input)?;
+            print!("{}", proposal::render(&b, &saved)?);
+            return Ok(());
+        }
+        Command::ShowProposal => {
+            print!("{}", proposal::show(&wf)?);
+            return Ok(());
+        }
+        Command::AcceptProposal { revision, proposal } => {
+            proposal::accept(&wf, revision, &proposal)?
+        }
+        Command::DiscardProposal { revision, proposal } => {
+            proposal::discard(&wf, revision, &proposal)?
         }
         Command::Status {
             phase,

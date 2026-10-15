@@ -42,6 +42,7 @@ pub fn init(wf: &Path, title: &str) -> Result<Board> {
         archived: false,
         deliverable: None,
         cards: vec![],
+        pending_proposal: None,
         extra: BTreeMap::new(),
     });
     b.revision = b
@@ -65,6 +66,10 @@ pub fn apply(b: &mut Board, patch: &Value) -> Result<()> {
         }
     }
     let e = b.active_mut()?;
+    if e.pending_proposal.is_some() && (patch.contains_key("remove") || patch.contains_key("order"))
+    {
+        bail!("backlog review is pending; revise the proposal instead of reshaping accepted cards");
+    }
     if let Some(fields) = patch.get("effort") {
         for (key, value) in fields
             .as_object()
@@ -91,6 +96,17 @@ pub fn apply(b: &mut Board, patch: &Value) -> Result<()> {
                 .get("phase_id")
                 .and_then(Value::as_str)
                 .context("card patch requires phase_id")?;
+            if e.pending_proposal.is_some() {
+                if fields.keys().any(|key| {
+                    !["phase_id", "status", "plan", "outcome", "blocked"].contains(&key.as_str())
+                }) || !e.cards.iter().any(|c| c.phase_id == phase)
+                {
+                    bail!("backlog review is pending; revise the proposal instead of editing accepted scope");
+                }
+                if let Some(state) = fields.get("status") {
+                    board::ensure_stage_allowed(e, phase, serde_json::from_value(state.clone())?)?;
+                }
+            }
             if let Some(index) = e.cards.iter().position(|c| c.phase_id == phase) {
                 if fields
                     .get("id")
@@ -157,6 +173,7 @@ pub fn apply(b: &mut Board, patch: &Value) -> Result<()> {
 
 pub fn status(wf: &Path, revision: u64, phase: &str, state: PhaseStatus) -> Result<Board> {
     board::update(wf, revision, |b| {
+        board::ensure_stage_allowed(b.active()?, phase, state)?;
         let card = b
             .active_mut()?
             .cards
@@ -196,6 +213,12 @@ pub fn consolidate(wf: &Path, repo: &Path, revision: u64, deliverable: &str) -> 
     let commit = git(repo, &["rev-parse", "HEAD"])?.trim().to_owned();
     board::update(wf, revision, |b| {
         let e = b.active_mut()?;
+        if e.pending_proposal.is_some() {
+            bail!("accept or discard the backlog proposal before consolidation");
+        }
+        if e.cards.is_empty() {
+            bail!("cannot consolidate an effort with no accepted cards");
+        }
         if e.cards.iter().any(|c| c.status != PhaseStatus::Done) {
             bail!("cannot consolidate unfinished cards");
         }
@@ -222,4 +245,32 @@ pub fn consolidate(wf: &Path, repo: &Path, revision: u64, deliverable: &str) -> 
         b.active_effort = None;
         Ok(())
     })
+}
+
+/// Public apply edits execution bookkeeping; decomposition requires reviewed proposals.
+pub fn apply_progress(b: &mut Board, patch: &Value) -> Result<()> {
+    let fields = patch.as_object().context("patch must be an object")?;
+    if fields
+        .keys()
+        .any(|key| !["effort", "cards"].contains(&key.as_str()))
+    {
+        bail!("backlog shape changes require propose and accept-proposal");
+    }
+    if let Some(cards) = fields.get("cards") {
+        for card in cards.as_array().context("cards must be an array")? {
+            let fields = card.as_object().context("card patch must be an object")?;
+            let phase = fields
+                .get("phase_id")
+                .and_then(Value::as_str)
+                .context("card patch needs phase_id")?;
+            if !b.active()?.cards.iter().any(|c| c.phase_id == phase)
+                || fields.keys().any(|key| {
+                    !["phase_id", "status", "plan", "outcome", "blocked"].contains(&key.as_str())
+                })
+            {
+                bail!("creating cards or changing accepted scope requires propose and accept-proposal; send only stage/outcome/plan/blocking fields to apply");
+            }
+        }
+    }
+    apply(b, patch)
 }

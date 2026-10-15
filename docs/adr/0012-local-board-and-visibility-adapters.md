@@ -64,3 +64,16 @@ Opting an effort into publishing authorizes automatic creation of remote childre
 discovered later during execution. These cards use the effort's existing parent and reviewed
 adapter configuration; they do not require another board review merely to be published.
 Publishing newly discovered work does not authorize its implementation or bypass human gates.
+
+Backlog decomposition has a proposal/acceptance boundary. Begin creates an empty effort; refine and
+iterate save a separate `.koi/run/BACKLOG.proposed.json` using temporary labels and wait for acceptance.
+Only acceptance assigns durable card/phase identities or retires replaced accepted work. The accepted
+board remains authoritative during review. A pending marker pauses execution at the next phase
+boundary; an in-flight phase can finish. Drafts never publish. Acceptance checks the reviewed content
+and board revision; intervening changes require a refreshed review. Discard restores the prior next
+action without changing accepted cards. Existing boards remain accepted by default.
+
+Accepted scope splits/merges explicitly retire replaced unstarted cards with accurate reasons and
+complete original content, then allocate fresh identities. Wording-only corrections keep identity.
+Started/completed history and external bindings remain intact. PLAN retains strategy/rationale, and
+BACKLOG.md remains the read-only view of accepted work rather than a draft authoring surface.

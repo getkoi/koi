@@ -11,3 +11,10 @@ coding agents responsible for supervisor-owned progress. Sandbox re-entry record
 it never authenticates or publishes directly. Durable publication receipts and a single-writer
 lease allow restart reconciliation, while failures remain pending without changing engineering
 verdicts. Tori remains an ACP connector with no provider-specific interface changes.
+
+Pending backlog review is enforced by the shared scheduler and stage mutations. Existing in-flight
+work may finish, but no new card starts and an empty unaccepted effort is never reported complete.
+Review-only marker/revision/pointer changes and the non-executable proposal artifact do not invalidate
+an otherwise committed phase. This exemption compares all accepted board facts to the committed
+board; scope, status, outcome or unrelated metadata edits remain subject to clean-tree verification.
+Completion evidence still comes exclusively from the verified commit.

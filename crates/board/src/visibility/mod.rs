@@ -207,6 +207,12 @@ pub fn standalone_verified(wf: &Path, repo: &Path, phase: &str, commit: &str) ->
         .strip_prefix(repo)?
         .to_string_lossy()
         .replace('\\', "/");
+    let relative = board::path(wf).strip_prefix(repo)?.to_owned();
+    let committed: Board = serde_json::from_str(&operations::git(
+        repo,
+        &["show", &format!("{commit}:{}", relative.display())],
+    )?)?;
+    committed.validate()?;
     let changes = operations::git(
         repo,
         &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
@@ -216,7 +222,10 @@ pub fn standalone_verified(wf: &Path, repo: &Path, phase: &str, commit: &str) ->
         let path = entry.get(3..).context("invalid Git status")?;
         let runtime = path == format!("{relative_home}/.board.lock")
             || path.starts_with(&format!("{relative_home}/visibility/"))
-            || Path::new(path) == wf.strip_prefix(repo)?.join("BACKLOG.md");
+            || Path::new(path) == wf.strip_prefix(repo)?.join("BACKLOG.md")
+            || Path::new(path) == wf.strip_prefix(repo)?.join(crate::proposal::FILE)
+            || (Path::new(path) == relative
+                && crate::proposal::review_metadata_only(&committed, &b)?);
         if !runtime {
             bail!("verification receipt requires clean committed work: {path}");
         }
@@ -224,12 +233,6 @@ pub fn standalone_verified(wf: &Path, repo: &Path, phase: &str, commit: &str) ->
             entries.next();
         }
     }
-    let relative = board::path(wf).strip_prefix(repo)?.to_owned();
-    let committed: Board = serde_json::from_str(&operations::git(
-        repo,
-        &["show", &format!("{commit}:{}", relative.display())],
-    )?)?;
-    committed.validate()?;
     let committed_card = committed
         .active()?
         .cards

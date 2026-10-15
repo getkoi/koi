@@ -255,3 +255,34 @@ async fn cursor_pagination_reads_all_pages_and_rejects_loops() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn proposals_never_publish_until_accepted_and_empty_efforts_publish_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let wf = dir.path().join("run");
+    let (b, p) = fixture();
+    board::atomic_write(&board::path(&wf), &serde_json::to_vec(&b).unwrap()).unwrap();
+    let draft = serde_json::from_value(json!({"cards":[{"existing":"P0"},{"label":"draft-only","title":"New accepted later","description":"Candidate scope"}]})).unwrap();
+    let (pending, saved) = koi_board::proposal::propose(&wf, b.revision, draft).unwrap();
+    let mut adapter = Memory::default();
+    publish::sync(dir.path(), &mut adapter, &p, &pending)
+        .await
+        .unwrap();
+    assert_eq!(adapter.created.len(), 2);
+    assert!(adapter.remote.keys().all(|key| !key.contains("draft-only")));
+    let accepted = koi_board::proposal::accept(&wf, pending.revision, &saved.id).unwrap();
+    publish::sync(dir.path(), &mut adapter, &p, &accepted)
+        .await
+        .unwrap();
+    assert_eq!(adapter.created.len(), 3);
+
+    let empty = tempfile::tempdir().unwrap();
+    let b = operations::init(&empty.path().join("run"), "Unaccepted effort").unwrap();
+    let mut profile = p;
+    profile.efforts = vec![b.active_effort.clone().unwrap()];
+    let mut adapter = Memory::default();
+    publish::sync(empty.path(), &mut adapter, &profile, &b)
+        .await
+        .unwrap();
+    assert!(adapter.created.is_empty());
+}

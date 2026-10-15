@@ -111,6 +111,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   incomplete mappings. Reconsider choices through the helper or preparation menu when scope warrants it.
 - TUI phase labels and rail decisions must apply the same resolved YAML overrides as execution;
   raw backlog defaults are not the displayed runtime choices.
+- Refine/iterate save proposals with temporary labels and wait for user acceptance before materializing cards. Pending review lets an in-flight phase finish, then pauses at the boundary; drafts never execute or publish.
 - Board operations validate revisions and preserve user content and optional legacy tags. BACKLOG.md
   is a generated read-only summary, never authoritative execution input (framework ADR-0012).
   New execution overrides

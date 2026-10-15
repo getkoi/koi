@@ -17,7 +17,7 @@ pub(crate) fn require_prepared(working_folder: &Path) -> Result<()> {
     }
     let phases = yokai::board::phases(working_folder)?;
     if phases.is_empty() {
-        bail!("board has no cards — use /junji plan and /junji refine first");
+        bail!("board has no accepted cards — use /junji refine and accept the proposed backlog");
     }
     yokai::board::next(working_folder)?;
     Ok(())

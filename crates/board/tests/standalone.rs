@@ -56,7 +56,7 @@ fn board_operations_need_neither_python_nor_yokai() {
     std::fs::write(&path, serde_json::to_vec(&b).unwrap()).unwrap();
     std::fs::write(
         repo.path().join("patch.json"),
-        json!({"cards":[{"phase_id":"P0","title":"Work","description":"Scope"}]}).to_string(),
+        json!({"effort":{"carry_forward":"Preserved state"}}).to_string(),
     )
     .unwrap();
     assert!(run(&["apply", "--revision", "1", "--input", "patch.json"])
@@ -79,7 +79,7 @@ fn concurrent_cli_updates_have_one_revision_winner() {
     ok(repo.path(), &["init", "--title", "Concurrent updates"]);
     std::fs::write(
         repo.path().join("patch.json"),
-        json!({"cards":[{"phase_id":"P0","title":"Work"}]}).to_string(),
+        json!({"effort":{"carry_forward":"One revision winner"}}).to_string(),
     )
     .unwrap();
     let spawn = || {
@@ -137,12 +137,20 @@ fn consolidate_archives_outcomes_and_commit_addressed_plans() {
     .unwrap();
     std::fs::create_dir(repo.join("docs")).unwrap();
     std::fs::write(repo.join("docs/spec.md"), "Completed specification").unwrap();
-    std::fs::write(
-        repo.join("patch.json"),
-        json!({"cards":[{"phase_id":"P0","title":"Work","plan":plan,"status":"done"}]}).to_string(),
+    let wf = repo.join(".koi/run");
+    let b = board::read(&board::path(&wf)).unwrap();
+    let draft = serde_json::from_value(
+        json!({"cards":[{"label":"work","title":"Work","description":"Scope"}]}),
     )
     .unwrap();
-    ok(repo, &["apply", "--revision", "1", "--input", "patch.json"]);
+    let (pending, saved) = koi_board::proposal::propose(&wf, b.revision, draft).unwrap();
+    koi_board::proposal::accept(&wf, pending.revision, &saved.id).unwrap();
+    std::fs::write(
+        repo.join("patch.json"),
+        json!({"cards":[{"phase_id":"P0","plan":plan,"status":"done"}]}).to_string(),
+    )
+    .unwrap();
+    ok(repo, &["apply", "--revision", "3", "--input", "patch.json"]);
     git(repo, &["add", "-A"]);
     git(repo, &["commit", "-qm", "Completed work"]);
     let commit = git(repo, &["rev-parse", "HEAD"]).trim().to_owned();
@@ -162,7 +170,7 @@ fn consolidate_archives_outcomes_and_commit_addressed_plans() {
         &[
             "consolidate",
             "--revision",
-            "2",
+            "4",
             "--deliverable",
             "docs/spec.md",
         ],
@@ -201,4 +209,112 @@ fn reshape_retires_unstarted_cards_and_prevents_identity_reuse() {
         &json!({"cards":[{"phase_id":"P1","title":"Reused"}]})
     )
     .is_err());
+}
+
+#[test]
+fn standalone_proposal_commands_review_accept_and_discard_exact_drafts() {
+    let repo = tempfile::tempdir().unwrap();
+    ok(repo.path(), &["init", "--title", "CLI review"]);
+    std::fs::write(
+        repo.path().join("draft.json"),
+        json!({"cards":[{"label":"first","title":"First","description":"Reviewed scope"}]})
+            .to_string(),
+    )
+    .unwrap();
+    let out = cli(
+        repo.path(),
+        &["propose", "--revision", "1", "--input", "draft.json"],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("NEW [first]"));
+    let b = ok(repo.path(), &["show"]);
+    let id = b["efforts"][0]["pending_proposal"]["id"].as_str().unwrap();
+    assert!(cli(repo.path(), &["show-proposal"]).status.success());
+    assert!(!cli(
+        repo.path(),
+        &[
+            "accept-proposal",
+            "--revision",
+            "2",
+            "--proposal",
+            "old-proposal"
+        ]
+    )
+    .status
+    .success());
+    ok(
+        repo.path(),
+        &["discard-proposal", "--revision", "2", "--proposal", id],
+    );
+    assert!(ok(repo.path(), &["show"])["efforts"][0]["cards"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(cli(
+        repo.path(),
+        &["propose", "--revision", "3", "--input", "draft.json"]
+    )
+    .status
+    .success());
+    assert!(cli(
+        repo.path(),
+        &[
+            "propose",
+            "--revision",
+            "4",
+            "--input",
+            ".koi/run/BACKLOG.proposed.json"
+        ]
+    )
+    .status
+    .success());
+    let b = ok(repo.path(), &["show"]);
+    let id = b["efforts"][0]["pending_proposal"]["id"].as_str().unwrap();
+    ok(
+        repo.path(),
+        &["accept-proposal", "--revision", "5", "--proposal", id],
+    );
+    assert_eq!(
+        ok(repo.path(), &["show"])["efforts"][0]["cards"][0]["phase_id"],
+        "P0"
+    );
+}
+
+#[test]
+fn direct_apply_cannot_create_cards_or_overwrite_accepted_scope() {
+    let repo = tempfile::tempdir().unwrap();
+    ok(repo.path(), &["init", "--title", "No decomposition bypass"]);
+    std::fs::write(repo.path().join("patch.json"),json!({"cards":[{"phase_id":"P0","title":"Unreviewed card","description":"Different scope"}]}).to_string()).unwrap();
+    let output = cli(
+        repo.path(),
+        &["apply", "--revision", "1", "--input", "patch.json"],
+    );
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("propose and accept-proposal"));
+    assert!(ok(repo.path(), &["show"])["efforts"][0]["cards"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let wf = repo.path().join(".koi/run");
+    let (pending,saved)=koi_board::proposal::propose(&wf,1,serde_json::from_value(json!({"cards":[{"label":"accepted","title":"Reviewed","description":"Original scope"}]})).unwrap()).unwrap();
+    let accepted = koi_board::proposal::accept(&wf, pending.revision, &saved.id).unwrap();
+    let output = cli(
+        repo.path(),
+        &[
+            "apply",
+            "--revision",
+            &accepted.revision.to_string(),
+            "--input",
+            "patch.json",
+        ],
+    );
+    assert!(!output.status.success());
+    assert_eq!(
+        ok(repo.path(), &["show"])["efforts"][0]["cards"][0]["description"],
+        "Original scope"
+    );
 }

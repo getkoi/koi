@@ -17,15 +17,54 @@ junji-board apply --revision 4 --input patch.json
 junji-board status P0 building --revision 5
 ```
 
-An apply patch may contain `effort` (`title`, `next_action`, `carry_forward`), `cards` (partial
-updates keyed by `phase_id`), and `order` (every current phase ID exactly once). New cards receive
-stable identities and todo status. Preserve phase IDs referenced by effort YAML. Stale revisions,
-duplicate IDs, cycles and multiple in-flight cards are rejected before writing. Rendering failures
-leave the saved board authoritative; `render` repairs the summary without advancing progress.
+## Propose, review and accept the backlog
 
-Unstarted cards can be merged/withdrawn using `remove` entries with `phase_id` and a reason.
-Their identities and original content are retained as retired cards and cannot be reused. Existing
-remote issues receive a withdrawal comment; they are not deleted or force-transitioned.
+`begin` creates an empty effort. `refine` and `iterate` first save a proposal, then wait for the
+user to accept the exact split. Proposals use temporary labels rather than permanent phase IDs:
+
+```json
+{
+  "cards": [
+    {"label":"foundation","title":"Foundation","description":"Shared tokens"},
+    {"label":"surface","title":"Surface","description":"Use the tokens","depends_on":["foundation"],"gated":true}
+  ]
+}
+```
+
+```sh
+junji-board propose --revision 1 --input draft.json
+junji-board show-proposal
+junji-board accept-proposal --revision 2 --proposal PROPOSAL_ID
+# Or retain the accepted board:
+junji-board discard-proposal --revision 2 --proposal PROPOSAL_ID
+```
+
+`propose` writes `.koi/run/BACKLOG.proposed.json`, binds its exact content and review ID to an effort
+marker, and renders the proposed order, full descriptions, dependencies, gates and retirements.
+Repeated proposals allocate no card IDs and create no retirement history. Acceptance checks the
+reviewed revision/content, assigns the next unused phase IDs, resolves temporary dependencies and
+updates the accepted board atomically. It regenerates `BACKLOG.md` and points to `/junji next`.
+
+A proposal lists the complete final card order. Keep accepted cards with `{"existing":"P0"}`.
+New entries use `label`, `title`, `description`, optional `depends_on` and `gated`. Dependencies
+reference either existing phase IDs or temporary labels. Replacements require a `retire` list of
+`{"phase_id":"P1","reason":"Merged into foundation"}` entries; omitted accepted cards are rejected.
+Retired cards retain their full original content, and their IDs are never reused. Wording-only
+corrections use an existing entry's `correction` object with a reason and optional title/description.
+Existing todo entries may explicitly revise dependencies/gates. Started/completed cards stay intact.
+
+Pending review lets an in-flight phase finish, then pauses execution before another card starts.
+Neither executor nor Jira consumes proposed cards. A board change during review invalidates
+acceptance: inspect it, refresh with `propose --revision CURRENT --input .koi/run/BACKLOG.proposed.json`,
+and obtain acceptance again. Discard uses the current board revision and proposal ID, preserves
+accepted cards, and restores the previous next action. Acceptance/discard removes the draft file.
+An empty, unaccepted effort cannot run or report completion. Existing boards remain accepted.
+
+Normal `apply` patches support execution stages, plan/outcome links, blocking facts and effort
+metadata. They reject new cards, scope edits, removals, reordering and dependency/gate changes; those
+require a proposal. Send minimal progress patches, not full card snapshots. Pending review also
+rejects starting a todo card. Preserve unrelated fields and effort YAML. Stale updates fail
+closed; rendering failures leave the board authoritative and `render` repairs its summary.
 
 ## Existing efforts
 
@@ -54,7 +93,7 @@ reviewed source statuses; unexpected human workflow edits require review. Blocki
 conditions are comments, not automatic workflow transitions.
 
 Setup saves configuration only after review; sync creates the complete initial hierarchy after
-refine. New cards are subsequently published automatically under that parent. This does not
+refine. Accepted new cards are subsequently published automatically under that parent. This does not
 authorize implementing them or bypassing human gates. A done claim is provisional until the method's
 verification/commit contract succeeds; the publisher requires a matching verification receipt.
 

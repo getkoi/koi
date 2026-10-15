@@ -290,8 +290,17 @@ impl Supervisor {
         allow_gated: bool,
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
-        let Some(mut next) = crate::board::next(&self.cfg.working_folder)? else {
-            return Ok(StepResult::Complete);
+        let mut next = match crate::board::next(&self.cfg.working_folder) {
+            Ok(Some(next)) => next,
+            Ok(None) => return Ok(StepResult::Complete),
+            Err(error)
+                if error
+                    .downcast_ref::<crate::board::PendingExecution>()
+                    .is_some() =>
+            {
+                return Ok(StepResult::Halt(error.to_string()))
+            }
+            Err(error) => return Err(error),
         };
 
         self.cfg.apply_phase_override(&mut next);
@@ -1039,11 +1048,33 @@ impl Supervisor {
     /// Dirty paths minus driver audit logs (ADR-0009 / ADR-0010).
     async fn audit_filtered_dirty(&self) -> Result<Vec<String>> {
         let wf_rel = self.wf_rel.as_deref();
-        Ok(vcs::dirty_paths(&self.cfg.repo)
+        let mut dirty: Vec<_> = vcs::dirty_paths(&self.cfg.repo)
             .await?
             .into_iter()
             .filter(|p| !is_driver_audit_log(p, wf_rel))
-            .collect())
+            .collect();
+        let board_path = self.cfg.board_path();
+        if let Ok(relative) = board_path.strip_prefix(&self.cfg.repo) {
+            let relative = relative.to_string_lossy();
+            if dirty.iter().any(|p| p == relative.as_ref()) {
+                let out = tokio::process::Command::new("git")
+                    .args(["show", &format!("HEAD:{relative}")])
+                    .current_dir(&self.cfg.repo)
+                    .output()
+                    .await?;
+                if out.status.success() {
+                    if let (Ok(committed), Ok(current)) = (
+                        serde_json::from_slice::<crate::board::Board>(&out.stdout),
+                        crate::board::read(&board_path),
+                    ) {
+                        if koi_board::proposal::review_metadata_only(&committed, &current)? {
+                            dirty.retain(|p| p != relative.as_ref());
+                        }
+                    }
+                }
+            }
+        }
+        Ok(dirty)
     }
 
     /// Reuse a green Build sensor pass when Seal left the product tree unchanged
@@ -1476,6 +1507,7 @@ fn is_driver_audit_log(path: &str, working_folder_rel: Option<&str>) -> bool {
             !name.contains('/')
                 && (name.ends_with(".jsonl")
                     || name == "BACKLOG.md"
+                    || name == koi_board::proposal::FILE
                     || name == "RECOVERY.md"
                     || name == "live-session.json")
         }
@@ -1963,6 +1995,71 @@ mod tests {
             !backlog::is_done(&backlog::parse_str(&wl), "P0"),
             "P0 must not stay done"
         );
+    }
+
+    #[tokio::test]
+    async fn pending_backlog_review_allows_inflight_commit_then_halts_at_boundary() {
+        let dir = setup_repo();
+        let repo = dir.path();
+        let sup = Supervisor::new(
+            cfg_in_repo(repo),
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|repo| {
+                    let wf = repo.join(".koi");
+                    let b = crate::board::read(&crate::board::path(&wf)).unwrap();
+                    let draft=serde_json::from_value(serde_json::json!({"cards":[{"existing":"P0"},{"label":"later","title":"Proposed next card","description":"Not accepted"}]})).unwrap();
+                    koi_board::proposal::propose(&wf, b.revision, draft).unwrap();
+                }),
+                TurnBehavior::effect(|repo| {
+                    let wf = repo.join(".koi");
+                    crate::board::set_status(&wf, "P0", crate::domain::PhaseStatus::Done).unwrap();
+                    std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+                    git(repo, &["add", "-A"]);
+                    git(repo, &["commit", "-q", "-m", "P0 work"]);
+                    // Reviewing another draft after Seal's commit must not fabricate a
+                    // product bookkeeping failure or attest that draft as completed work.
+                    let b = crate::board::read(&crate::board::path(&wf)).unwrap();
+                    let draft=serde_json::from_value(serde_json::json!({"cards":[{"existing":"P0"},{"label":"later","title":"Revised proposal","description":"Still not accepted"}]})).unwrap();
+                    koi_board::proposal::propose(&wf, b.revision, draft).unwrap();
+                }),
+            ])),
+        );
+        let tx = event_tx();
+        let mut state = LoopState::default();
+        assert!(
+            matches!(sup.step_once(&mut state,false,&tx).await.unwrap(),StepResult::Advanced(id) if id=="P0")
+        );
+        match sup.step_once(&mut state, false, &tx).await.unwrap() {
+            StepResult::Halt(reason) => assert!(reason.contains("awaits acceptance"), "{reason}"),
+            other => panic!("expected review boundary, got {other:?}"),
+        }
+        let b = crate::board::read(&sup.cfg.board_path()).unwrap();
+        assert_eq!(b.active().unwrap().cards.len(), 1);
+        assert_eq!(
+            b.active().unwrap().cards[0].status,
+            crate::domain::PhaseStatus::Done
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_unaccepted_effort_halts_instead_of_reporting_complete() {
+        let dir = setup_repo();
+        let cfg = cfg_in_repo(dir.path());
+        let b = crate::board::read(&cfg.board_path()).unwrap();
+        crate::board::update(&cfg.working_folder, b.revision, |b| {
+            b.active_mut()?.cards.clear();
+            Ok(())
+        })
+        .unwrap();
+        let sup = Supervisor::new(cfg, Box::new(FakeConnector::failing()));
+        match sup
+            .step_once(&mut LoopState::default(), false, &event_tx())
+            .await
+            .unwrap()
+        {
+            StepResult::Halt(reason) => assert!(reason.contains("no accepted cards"), "{reason}"),
+            other => panic!("empty effort must not complete, got {other:?}"),
+        }
     }
 
     #[tokio::test]

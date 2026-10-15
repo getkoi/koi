@@ -10,6 +10,14 @@ The mandatory, durable local collection of executable cards shared by Junji and 
 effort. It is authoritative for execution, including work originating locally or explicitly imported.
 _Avoid_: Jira board (when referring to the local board)
 
+**Backlog proposal**:
+A reviewable candidate split or reshape of work. It has temporary labels, no executable card
+identities, and cannot be executed or published before acceptance.
+
+**Backlog acceptance**:
+The user's agreement to the exact proposed split. It creates executable cards and preserves the
+history of accepted work that is replaced.
+
 **Card**:
 One coherent, independently verifiable execution phase on the local board, with its work
 description, position, dependencies, human gates and progress.

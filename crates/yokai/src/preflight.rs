@@ -156,17 +156,26 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         match crate::board::phases(&cfg.working_folder) {
             Ok(ph) if ph.is_empty() => checks.push(Check::fail(
                 "board",
-                "no phases — prepare the project with /junji plan → refine",
+                "no accepted cards — use /junji refine and accept the proposed backlog",
             )),
             Ok(ph) => {
                 let runnable = ph
                     .iter()
                     .filter(|p| p.status.is_inflight() || p.status == PhaseStatus::Todo)
                     .count();
-                checks.push(Check::ok(
-                    "board",
-                    format!("{} phases, {runnable} runnable", ph.len()),
-                ));
+                match crate::board::next(&cfg.working_folder) {
+                    Err(error)
+                        if error
+                            .downcast_ref::<crate::board::PendingExecution>()
+                            .is_some() =>
+                    {
+                        checks.push(Check::fail("backlog review", error.to_string()))
+                    }
+                    _ => checks.push(Check::ok(
+                        "board",
+                        format!("{} phases, {runnable} runnable", ph.len()),
+                    )),
+                }
             }
             Err(e) => checks.push(Check::fail("board", format!("unreadable: {e}"))),
         }

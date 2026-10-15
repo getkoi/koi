@@ -40,6 +40,8 @@ pub struct Effort {
     #[serde(default)]
     pub deliverable: Option<String>,
     pub cards: Vec<Card>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_proposal: Option<crate::proposal::PendingProposal>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -133,6 +135,16 @@ impl Board {
         for effort in &self.efforts {
             if effort.id.trim().is_empty() || !efforts.insert(&effort.id) {
                 bail!("empty or duplicate effort ID");
+            }
+            if let Some(pending) = &effort.pending_proposal {
+                if effort.archived
+                    || pending.id.trim().is_empty()
+                    || pending.digest.len() != 64
+                    || !pending.digest.bytes().all(|c| c.is_ascii_hexdigit())
+                    || pending.board_revision > self.revision
+                {
+                    bail!("invalid pending backlog review metadata");
+                }
             }
             let mut phases = BTreeSet::new();
             if let Some(retired) = effort.extra.get("retired_cards") {
@@ -298,20 +310,35 @@ where
         );
     }
     mutate(&mut board)?;
+    save_revision(working_folder, &mut board)?;
+    Ok(board)
+}
+
+/// Caller holds .board.lock. Persist one validated revision and refresh its summary.
+pub(crate) fn save_revision(working_folder: &Path, board: &mut Board) -> Result<()> {
+    if let Some(effort) = board
+        .efforts
+        .iter_mut()
+        .find(|e| Some(&e.id) == board.active_effort.as_ref())
+    {
+        if effort.pending_proposal.is_some() {
+            effort.next_action = crate::proposal::REVIEW_ACTION.into();
+        }
+    }
     board.revision = board
         .revision
         .checked_add(1)
         .context("board revision overflow")?;
     board.validate()?;
-    atomic_write(&p, &serde_json::to_vec_pretty(&board)?)?;
+    atomic_write(&path(working_folder), &serde_json::to_vec_pretty(&board)?)?;
     if let Err(e) = if board.active_effort.is_some() {
-        render(&board, working_folder)
+        render(board, working_folder)
     } else {
         Ok(())
     } {
         eprintln!("board saved; generated BACKLOG.md is stale: {e}");
     }
-    Ok(board)
+    Ok(())
 }
 
 pub fn phases(working_folder: &Path) -> Result<Vec<Phase>> {
@@ -323,10 +350,47 @@ pub fn phases(working_folder: &Path) -> Result<Vec<Phase>> {
         .collect())
 }
 
-/// Respect order, resume stages, explicit blocks and completed dependencies.
+#[derive(Debug, thiserror::Error)]
+pub enum PendingExecution {
+    #[error("backlog proposal {0} awaits acceptance or discard; review it with show-proposal")]
+    Review(String),
+    #[error("board has no accepted cards; use /junji refine and accept the proposed backlog")]
+    Unaccepted,
+}
+
+pub fn ensure_stage_allowed(effort: &Effort, id: &str, status: PhaseStatus) -> Result<()> {
+    if effort.pending_proposal.is_some()
+        && status != PhaseStatus::Todo
+        && effort
+            .cards
+            .iter()
+            .any(|c| c.phase_id == id && c.status == PhaseStatus::Todo)
+    {
+        return Err(PendingExecution::Review(
+            effort
+                .pending_proposal
+                .as_ref()
+                .context("pending review")?
+                .id
+                .clone(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Respect order, review boundaries, resume stages, blocks and completed dependencies.
 pub fn next(working_folder: &Path) -> Result<Option<Phase>> {
     let board = read(&path(working_folder))?;
     let effort = board.active()?;
+    if !effort.cards.iter().any(|c| c.status.is_inflight()) {
+        if let Some(pending) = &effort.pending_proposal {
+            return Err(PendingExecution::Review(pending.id.clone()).into());
+        }
+    }
+    if effort.cards.is_empty() {
+        return Err(PendingExecution::Unaccepted.into());
+    }
     let mut candidates = effort
         .cards
         .iter()
@@ -360,6 +424,7 @@ pub fn set_status(working_folder: &Path, id: &str, status: PhaseStatus) -> Resul
         return Ok(false);
     }
     update(working_folder, board.revision, |b| {
+        ensure_stage_allowed(b.active()?, id, status)?;
         let card = b
             .active_mut()?
             .cards
@@ -378,6 +443,14 @@ pub fn set_status(working_folder: &Path, id: &str, status: PhaseStatus) -> Resul
 pub fn summary(board: &Board) -> Result<String> {
     let effort = board.active()?;
     let mut text = format!("# Backlog — {}\n\n<!-- Generated from board.json; edit through board tooling. -->\n\n**Next action:** `{}`\n\n## Carry-forward decisions\n\n{}\n\n## Tasks\n\n", effort.title, effort.next_action, effort.carry_forward);
+    if let Some(pending) = &effort.pending_proposal {
+        text.push_str(&format!("**Backlog review pending:** `{}`. An in-flight phase may finish; no new phase starts until acceptance or discard.\n\n", pending.id));
+    }
+    if effort.cards.is_empty() {
+        text.push_str(
+            "No accepted cards. Review and accept the backlog proposal before execution.\n\n",
+        );
+    }
     for card in &effort.cards {
         text.push_str("### ");
         if card.gated {
@@ -544,6 +617,7 @@ pub fn from_markdown(text: &str) -> Result<Board> {
             archived: false,
             deliverable: None,
             cards,
+            pending_proposal: None,
             extra,
         }],
         extra: BTreeMap::new(),

@@ -191,7 +191,14 @@ pub async fn sync<A: Adapter>(
     let mut receipts = Receipts::read(home)?;
     receipts.check_connection(profile)?;
     for effort in &b.efforts {
-        if !profile.efforts.contains(&effort.id) {
+        if (effort.cards.is_empty()
+            && effort
+                .extra
+                .get("retired_cards")
+                .and_then(Value::as_array)
+                .is_none_or(|r| r.is_empty()))
+            || !profile.efforts.contains(&effort.id)
+        {
             continue;
         }
         adapter.configure(&effort.id)?;

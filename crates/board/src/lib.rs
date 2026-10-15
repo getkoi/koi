@@ -4,6 +4,7 @@ pub mod cli;
 pub mod domain;
 pub mod legacy;
 pub mod operations;
+pub mod proposal;
 pub mod visibility;
 
 use std::path::{Path, PathBuf};

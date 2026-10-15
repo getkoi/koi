@@ -48,6 +48,62 @@ fn embedded_board_commands_use_the_selected_repo_without_driver_setup() {
     let b = yokai::board::read(&repo.path().join(".koi/board.json")).unwrap();
     assert_eq!(b.active().unwrap().title, "Native board");
     assert!(!repo.path().join(".koi/yokai.yml").exists());
+    let draft = repo.path().join("draft.json");
+    std::fs::write(
+        &draft,
+        r#"{"cards":[{"label":"reviewed","title":"Accepted work","description":"Scope"}]}"#,
+    )
+    .unwrap();
+    let proposed = run(
+        repo.path(),
+        &[
+            "board",
+            "propose",
+            "--revision",
+            "1",
+            "--input",
+            draft.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        proposed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&proposed.stderr)
+    );
+    let pending = yokai::board::read(&repo.path().join(".koi/board.json")).unwrap();
+    assert!(pending.active().unwrap().cards.is_empty());
+    let id = &pending
+        .active()
+        .unwrap()
+        .pending_proposal
+        .as_ref()
+        .unwrap()
+        .id;
+    let accepted = run(
+        repo.path(),
+        &[
+            "board",
+            "accept-proposal",
+            "--revision",
+            "2",
+            "--proposal",
+            id,
+        ],
+    );
+    assert!(
+        accepted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    assert_eq!(
+        yokai::board::read(&repo.path().join(".koi/board.json"))
+            .unwrap()
+            .active()
+            .unwrap()
+            .cards[0]
+            .phase_id,
+        "P0"
+    );
     for args in [
         vec!["visibility", "status"],
         vec!["board", "visibility", "status"],
