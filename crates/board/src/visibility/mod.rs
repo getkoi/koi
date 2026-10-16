@@ -6,6 +6,7 @@ pub mod jira;
 pub mod mcp;
 pub mod oauth;
 pub mod publish;
+pub mod setup;
 
 use crate::{
     board::{self, Board, Card},

@@ -47,6 +47,10 @@ The connection between a local board and an external work service, translating w
 between their respective models.
 _Avoid_: connector (reserved for the agent-facing ACP port)
 
+**Connection preparation**:
+A reviewable proposal for where and how an effort will be published, including its remote hierarchy,
+required defaults and status mapping. Preparation does not authorize publication.
+
 **Import**:
 An explicit selection of external work brought into the local board. Subsequent external edits
 do not automatically revise the imported local work.

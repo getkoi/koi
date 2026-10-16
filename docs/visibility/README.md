@@ -85,12 +85,39 @@ yokai visibility sync
 yokai visibility status
 ```
 
-Interactive setup uses browser OAuth, selects the accessible site and existing board, discovers
-issue types and required fields, and reviews the hierarchy and actual status mapping. Choose an
-issue with subtasks or an epic with tasks. The effort maps to the parent; cards map to children.
-Several remote statuses may be equivalent to one local state. Active and done transitions obey
-reviewed source statuses; unexpected human workflow edits require review. Blocking and halt
-conditions are comments, not automatic workflow transitions.
+Ask your coding agent to connect the accepted backlog to a Jira board and give it the board URL.
+The agent prepares the connection, recommends an epic with tasks or an issue with subtasks from the
+accepted backlog and supported Jira types, resolves the project and Reporter, and proposes the
+board's actual status mapping. You review one readable summary. Sign-in, token entry and OS
+credential prompts stay with you; project keys, account IDs and profile JSON are agent work.
+
+`setup` uses the same preparation, reuses an existing login/board when possible, and otherwise asks
+for the board URL. It saves only after the summary is approved. Unresolved custom fields and board
+filter constraints are returned as named questions for the agent to investigate. Existing settings
+and other efforts' mappings are preserved.
+
+For agents, preparation is read-only and returns JSON suitable for a local review file:
+
+```sh
+junji-board visibility prepare --board-url https://example.atlassian.net/jira/software/projects/APP/boards/2 > /tmp/jira-prepared.json
+# Only after the user approves the displayed summary:
+junji-board visibility review --input /tmp/jira-prepared.json --approve APPROVAL_HASH
+junji-board visibility sync
+```
+
+Use the returned `approval_hash`, never a blanket yes flag. `questions` must be empty. For unresolved
+choices, write a request with `board_url` and an `answers` object keyed by each question's `key`,
+using its named choice's `value`; rerun `prepare --input request.json`. Answers may select `hierarchy`,
+`project_key`, `parent_type`/`child_type`, required fields such as `parent.components`, status targets
+such as `child.active`, or additional `parent.defaults`/`child.defaults`. A custom board filter needs
+`filter_reviewed: true` only after the agent checks and supplies any necessary field defaults.
+Never edit the generated profile as a shortcut. Approval checks the exact prepared content, board
+revision and previous connection, refreshes Jira metadata, and requires renewed review on changes.
+Neither preparation nor saving creates issues; sync publishes after approval.
+
+The same commands work with `yokai visibility`. Several remote statuses may be equivalent to one
+local state. Active and done transitions obey reviewed source statuses; unexpected human workflow
+edits require review. Blocking and halt conditions are comments, not automatic workflow transitions.
 
 Personal scoped API tokens are also supported through the same MCP endpoint. An organization
 admin must first enable **Allow API token authentication** in the Rovo MCP server's Authentication

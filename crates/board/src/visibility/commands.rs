@@ -12,7 +12,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args as ClapArgs, ValueEnum};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
     time::Duration,
@@ -23,6 +23,7 @@ pub enum Action {
     Setup,
     Login,
     Discover,
+    Prepare,
     Review,
     Resolve,
     Import,
@@ -42,6 +43,12 @@ pub struct Args {
     pub action: Action,
     #[arg(long)]
     pub input: Option<PathBuf>,
+    /// Jira board link used for read-only connection preparation.
+    #[arg(long)]
+    pub board_url: Option<String>,
+    /// Hash of the prepared connection explicitly approved by the user.
+    #[arg(long)]
+    pub approve: Option<String>,
     #[arg(long)]
     pub client_id: Option<String>,
     /// Login method. Setup reuses existing credentials unless explicitly selected.
@@ -67,6 +74,8 @@ impl Args {
         Self {
             action,
             input: None,
+            board_url: None,
+            approve: None,
             client_id: None,
             auth_method: None,
             site: None,
@@ -90,58 +99,6 @@ fn confirm(label: &str) -> Result<()> {
         bail!("review cancelled; no settings saved");
     }
     Ok(())
-}
-fn choose(label: &str, items: &[Value]) -> Result<Value> {
-    if items.is_empty() {
-        bail!("no available {label}");
-    }
-    println!("{label}:");
-    for (i, item) in items.iter().enumerate() {
-        println!(
-            "  {}. {}",
-            i + 1,
-            item["name"]
-                .as_str()
-                .or_else(|| item["url"].as_str())
-                .unwrap_or("unnamed")
-        );
-    }
-    let index = prompt("Choose number: ")?
-        .parse::<usize>()
-        .context("invalid selection")?;
-    items
-        .get(index.wrapping_sub(1))
-        .cloned()
-        .context("invalid selection")
-}
-fn list(value: &Value, predicate: impl Fn(&Value) -> bool) -> Vec<Value> {
-    objects(value)
-        .into_iter()
-        .filter(|o| predicate(o))
-        .cloned()
-        .collect()
-}
-fn id(value: &Value) -> Result<String> {
-    match value {
-        Value::String(s) => Ok(s.clone()),
-        Value::Number(n) => Ok(n.to_string()),
-        _ => bail!("missing metadata identity"),
-    }
-}
-fn board_statuses(statuses: &Value, board_ids: &BTreeSet<String>) -> BTreeMap<String, Value> {
-    // Project results group statuses by issue type. Their IDs can overlap.
-    objects(statuses)
-        .into_iter()
-        .filter_map(|group| group["statuses"].as_array())
-        .flatten()
-        .filter(|status| status["name"].is_string())
-        .filter_map(|status| {
-            id(&status["id"])
-                .ok()
-                .filter(|id| board_ids.contains(id))
-                .map(|id| (id, status.clone()))
-        })
-        .collect()
 }
 fn input_value(args: &Args) -> Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(
@@ -171,7 +128,12 @@ fn print_hierarchy(b: &Board, profile: &Profile) -> Result<()> {
     println!("New cards publish automatically. Publication does not authorize gated execution.");
     Ok(())
 }
-fn save_profile(wf: &Path, b: &Board, profile: &Profile) -> Result<()> {
+fn save_profile(
+    wf: &Path,
+    b: &Board,
+    profile: &Profile,
+    previous_hash: Option<&str>,
+) -> Result<()> {
     profile.validate()?;
     for effort in &profile.efforts {
         profile.for_effort(effort)?;
@@ -180,6 +142,11 @@ fn save_profile(wf: &Path, b: &Board, profile: &Profile) -> Result<()> {
     let _lock = board::lock(&home)?;
     if board::read(&board::path(wf))?.revision != b.revision {
         bail!("board changed during publication review; reopen setup");
+    }
+    if let Some(expected) = previous_hash {
+        if super::setup::profile_hash(existing_profile(wf)?.as_ref())? != expected {
+            bail!("Jira configuration changed during review; prepare again");
+        }
     }
     let path = home.join("adapters/jira.json");
     match std::fs::read(&path) {
@@ -232,11 +199,72 @@ async fn sites(mcp: &mut Mcp) -> Result<Value> {
     }
 }
 
-async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result<()> {
-    let effort = b.active()?;
-    if effort.cards.is_empty() {
-        bail!("refine the effort into executable cards before reviewing publication");
+fn existing_profile(wf: &Path) -> Result<Option<Profile>> {
+    let path = crate::project_home_of(wf).join("adapters/jira.json");
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let profile: Profile = serde_json::from_slice(&bytes)?;
+            profile.validate()?;
+            Ok(Some(profile))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
     }
+}
+fn preparation_request(
+    args: &Args,
+    previous: Option<&Profile>,
+    sites: &Value,
+    interactive: bool,
+) -> Result<super::setup::Request> {
+    let mut request: super::setup::Request = if args.input.is_some() {
+        serde_json::from_value(input_value(args)?)?
+    } else {
+        super::setup::Request {
+            board_url: String::new(),
+            answers: BTreeMap::new(),
+        }
+    };
+    if let Some(url) = &args.board_url {
+        request.board_url = url.clone();
+    }
+    if request.board_url.is_empty() {
+        if let Some(p) = previous {
+            if let Some(site) = objects(sites)
+                .into_iter()
+                .find(|s| s["id"] == p.cloud_id)
+                .and_then(|s| s["url"].as_str())
+            {
+                request.board_url = format!(
+                    "{}/jira/software/projects/{}/boards/{}",
+                    site.trim_end_matches('/'),
+                    p.project_key,
+                    p.board_id
+                );
+            }
+        }
+    }
+    if request.board_url.is_empty() && interactive {
+        request.board_url = prompt("Paste the Jira board URL: ")?;
+    }
+    if request.board_url.is_empty() {
+        bail!("provide --board-url or a preparation request with board_url");
+    }
+    Ok(request)
+}
+fn show_preparation(draft: &super::setup::Preparation) {
+    for line in &draft.summary {
+        println!("{line}");
+    }
+    for question in &draft.questions {
+        println!("Needs a decision: {}", question.prompt);
+        for option in &question.choices {
+            println!("  - {}", option["label"].as_str().unwrap_or("unnamed"));
+        }
+    }
+}
+async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result<()> {
+    let previous = existing_profile(wf)?;
     let credentials = if args.auth_method.is_some() {
         login(store, args).await?;
         store.get().await?
@@ -252,242 +280,38 @@ async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result
     let mut mcp = Mcp::with_credentials(store.clone(), credentials)?;
     mcp.initialize().await?;
     let sites = sites(&mut mcp).await?;
-    let site = choose(
-        "Atlassian site",
-        &list(&sites, |o| o["id"].is_string() && o["url"].is_string()),
-    )?;
-    let profile = Profile {
-        schema_version: 1,
-        cloud_id: required(&site, "id")?.into(),
-        board_id: Value::Null,
-        project_key: String::new(),
-        parent_type: String::new(),
-        child_type: String::new(),
-        states: BTreeMap::new(),
-        parent_states: None,
-        efforts: vec![effort.id.clone()],
-        credential_id: store.identity.clone(),
-        reviewed: false,
-        required_fields: BTreeMap::new(),
-        metadata_args: BTreeMap::new(),
-        effort_settings: BTreeMap::new(),
-        extra: BTreeMap::new(),
-    };
-    let mut adapter = Jira::new(mcp, profile);
-    let boards = adapter.pages("listJiraBoards", json!({})).await?;
-    let selected = choose(
-        "Jira board",
-        &list(&boards, |o| {
-            !o["id"].is_null()
-                && o["name"].is_string()
-                && matches!(o["type"].as_str(), Some("scrum" | "kanban" | "simple"))
-        }),
-    )?;
-    adapter.profile.board_id = selected["id"].clone();
-    let config = adapter
-        .call("getJiraBoardConfig", json!({"boardId":selected["id"]}))
-        .await?;
-    let location = objects(&config)
-        .into_iter()
-        .find_map(|o| o.get("location").filter(|o| o.is_object()));
-    let default = location
-        .and_then(|o| o["projectKey"].as_str())
-        .unwrap_or("");
-    let project = prompt(&format!("Jira project key [{default}]: "))?;
-    adapter.profile.project_key = if project.is_empty() {
-        default.into()
-    } else {
-        project
-    };
-    if adapter.profile.project_key.is_empty()
-        || !adapter
-            .profile
-            .project_key
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric())
-    {
-        bail!("invalid project key");
+    let request = preparation_request(args, previous.as_ref(), &sites, true)?;
+    let draft = super::setup::prepare(
+        &mut mcp,
+        &sites,
+        b,
+        previous.as_ref(),
+        request,
+        &store.identity,
+    )
+    .await?;
+    show_preparation(&draft);
+    if !draft.questions.is_empty() {
+        bail!("setup needs the decisions above; your coding agent can resolve them with visibility prepare --input REQUEST.json, then show one summary for approval");
     }
-    let mode = choose(
-        "Hierarchy",
-        &[
-            json!({"name":"Issue with subtasks","mode":"issue_subtasks"}),
-            json!({"name":"Epic with tasks","mode":"epic_tasks"}),
-        ],
-    )?;
-    let epic_tasks = mode["mode"] == "epic_tasks";
-    let metadata = adapter
-        .pages(
-            "listJiraProjectIssueTypesMetadata",
-            json!({"projectIdOrKey":adapter.profile.project_key}),
-        )
-        .await?;
-    let types = list(&metadata, |o| {
-        !o["id"].is_null() && o["name"].is_string() && o["subtask"].is_boolean()
-    });
-    let epic = |t: &Value| {
-        t["hierarchyLevel"].as_i64().unwrap_or(
-            if t["name"]
-                .as_str()
-                .is_some_and(|s| s.eq_ignore_ascii_case("epic"))
-            {
-                1
-            } else {
-                0
-            },
-        ) >= 1
-    };
-    for kind in ["parent", "child"] {
-        let candidates: Vec<_> = types
-            .iter()
-            .filter(|t| {
-                if kind == "parent" {
-                    t["subtask"] == false && epic(t) == epic_tasks
-                } else {
-                    t["subtask"] == !epic_tasks && !epic(t)
-                }
-            })
-            .cloned()
-            .collect();
-        let ty = choose(&format!("{kind} issue type"), &candidates)?;
-        if kind == "parent" {
-            adapter.profile.parent_type = required(&ty, "name")?.into();
-        } else {
-            adapter.profile.child_type = required(&ty, "name")?.into();
-        }
-        let args = json!({"projectIdOrKey":adapter.profile.project_key,"issueTypeId":ty["id"]});
-        adapter
-            .profile
-            .metadata_args
-            .insert(kind.into(), args.clone());
-        let fields = adapter
-            .pages("getJiraIssueTypeMetaWithFields", args)
-            .await?;
-        let mut defaults = serde_json::Map::new();
-        for field in objects(&fields) {
-            let key = field["fieldId"].as_str().or_else(|| field["key"].as_str());
-            if let Some(key) = key.filter(|key| {
-                field["required"] == true
-                    && ![
-                        "summary",
-                        "description",
-                        "project",
-                        "issuetype",
-                        "parent",
-                        "labels",
-                    ]
-                    .contains(key)
-            }) {
-                let value = prompt(&format!(
-                    "Required {kind} field {} (JSON value): ",
-                    field["name"].as_str().unwrap_or(key)
-                ))?;
-                defaults.insert(key.into(), serde_json::from_str(&value)?);
-            }
-        }
-        let extra=prompt(&format!("Additional {kind} defaults needed by this board's filter (JSON object, blank for none): "))?;
-        if !extra.is_empty() {
-            defaults.extend(serde_json::from_str::<serde_json::Map<String, Value>>(
-                &extra,
-            )?);
-        }
-        adapter
-            .profile
-            .required_fields
-            .insert(kind.into(), defaults);
+    let profile = draft.profile.as_ref().context("prepared Jira profile")?;
+    print_hierarchy(b, profile)?;
+    confirm("Save this connection and authorize publication? [yes/no] ")?;
+    draft.verify(b, previous.as_ref(), &draft.approval_hash)?;
+    let fresh = super::setup::prepare(
+        &mut mcp,
+        &sites,
+        b,
+        previous.as_ref(),
+        draft.request.clone(),
+        &store.identity,
+    )
+    .await?;
+    if fresh.approval_hash != draft.approval_hash {
+        bail!("Jira metadata or recommended settings changed; prepare again and renew approval");
     }
-    let status_ids: BTreeSet<_> = objects(&config)
-        .into_iter()
-        .filter_map(|o| o["statuses"].as_array())
-        .flatten()
-        .filter_map(|o| id(&o["id"]).ok())
-        .collect();
-    let statuses = adapter
-        .call(
-            "listJiraStatuses",
-            json!({"mode":"project","projectKey":adapter.profile.project_key}),
-        )
-        .await?;
-    let by_id = board_statuses(&statuses, &status_ids);
-    for state in ["todo", "active", "done"] {
-        let target = choose(
-            &format!("Remote status for {state}"),
-            &by_id.values().cloned().collect::<Vec<_>>(),
-        )?;
-        let equivalent: Vec<String> =
-            prompt("Additional equivalent status IDs, comma separated (blank for none): ")?
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect();
-        if equivalent.iter().any(|s| !by_id.contains_key(s)) {
-            bail!("equivalent status is not on the selected board");
-        }
-        adapter.profile.states.insert(
-            state.into(),
-            Rule {
-                target: id(&target["id"])?,
-                equivalent,
-                from: vec![],
-            },
-        );
-    }
-    for (target, source) in [("active", "todo"), ("done", "active")] {
-        let rule = adapter
-            .profile
-            .states
-            .get(source)
-            .context("source mapping")?;
-        let from = std::iter::once(rule.target.clone())
-            .chain(rule.equivalent.iter().cloned())
-            .collect();
-        adapter
-            .profile
-            .states
-            .get_mut(target)
-            .context("target mapping")?
-            .from = from;
-    }
-    let mut p = adapter.profile;
-    p.extra
-        .insert("hierarchy_mode".into(), mode["mode"].clone());
-    p.reviewed = true;
-    println!(
-        "\nPublish to {} / {} / {}",
-        site["url"], selected["name"], p.project_key
-    );
-    print_hierarchy(b, &p)?;
-    for (state, rule) in &p.states {
-        println!("  {state} → {}", by_id[&rule.target]["name"]);
-    }
-    confirm("Authorize this hierarchy, progress comments and reviewed transitions? [yes/no] ")?;
-    let home = crate::project_home_of(wf);
-    if home.join("adapters/jira.json").exists() {
-        let previous = load_profile(&home)?;
-        p.efforts = previous
-            .efforts
-            .into_iter()
-            .chain(p.efforts)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        p.effort_settings = previous.effort_settings;
-    }
-    let value = serde_json::to_value(&p)?;
-    let settings = [
-        "parent_type",
-        "child_type",
-        "states",
-        "required_fields",
-        "hierarchy_mode",
-    ]
-    .into_iter()
-    .map(|k| (k.into(), value[k].clone()))
-    .collect::<serde_json::Map<_, _>>();
-    p.effort_settings.insert(effort.id.clone(), settings.into());
-    save_profile(wf, b, &p)?;
-    println!("Jira publishing enabled. Run sync to create the reviewed hierarchy.");
+    save_profile(wf, b, profile, Some(&draft.previous_profile))?;
+    println!("Jira publishing enabled. Run sync to publish accepted work.");
     Ok(())
 }
 
@@ -525,8 +349,12 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
         args.action,
         Action::Setup | Action::Login | Action::Review | Action::Resolve
     ) && !io::stdin().is_terminal()
+        && !(matches!(args.action, Action::Review) && args.approve.is_some())
     {
         bail!("visibility setup/login/review/resolve requires an interactive host terminal");
+    }
+    if args.approve.is_some() && !matches!(args.action, Action::Review) {
+        bail!("--approve applies only to review of a prepared connection");
     }
     let b = board::read(&board::path(wf))?;
     let home = crate::project_home_of(wf);
@@ -582,6 +410,27 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
         },
         _ => {}
     }
+    let previous = existing_profile(wf)?;
+    // Reject stale/tampered approvals before reading credentials or contacting Jira.
+    let prepared = if matches!(args.action, Action::Review) {
+        let value = input_value(&args)?;
+        if value.get("approval_hash").is_some() {
+            let draft: super::setup::Preparation = serde_json::from_value(value)?;
+            draft.verify(
+                &b,
+                previous.as_ref(),
+                args.approve.as_deref().unwrap_or(&draft.approval_hash),
+            )?;
+            Some(draft)
+        } else {
+            if args.approve.is_some() {
+                bail!("noninteractive approval requires a generated Jira preparation");
+            }
+            None
+        }
+    } else {
+        None
+    };
     let mut mcp = Mcp::new(store.clone())?;
     mcp.initialize().await?;
     if matches!(args.action, Action::Discover) {
@@ -590,6 +439,44 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&json!({"tools":mcp.tools,"sites":sites}))?
         );
+        return Ok(());
+    }
+    if matches!(args.action, Action::Prepare) {
+        let sites = sites(&mut mcp).await?;
+        let request = preparation_request(&args, previous.as_ref(), &sites, false)?;
+        let draft =
+            super::setup::prepare(mcp, &sites, &b, previous.as_ref(), request, &store.identity)
+                .await?;
+        println!("{}", serde_json::to_string_pretty(&draft)?);
+        return Ok(());
+    }
+    if let Some(draft) = prepared {
+        let sites = sites(&mut mcp).await?;
+        let fresh = super::setup::prepare(
+            mcp,
+            &sites,
+            &b,
+            previous.as_ref(),
+            draft.request.clone(),
+            &store.identity,
+        )
+        .await?;
+        if fresh.approval_hash != draft.approval_hash {
+            bail!(
+                "Jira metadata or recommended settings changed; prepare again and renew approval"
+            );
+        }
+        show_preparation(&draft);
+        if args.approve.is_none() {
+            confirm("Save this connection and authorize publication? [yes/no] ")?;
+        }
+        save_profile(
+            wf,
+            &b,
+            draft.profile.as_ref().context("prepared profile")?,
+            Some(&draft.previous_profile),
+        )?;
+        println!("Jira publishing enabled. Run sync to publish accepted work.");
         return Ok(());
     }
     if matches!(args.action, Action::Review) {
@@ -632,7 +519,7 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
         );
         print_hierarchy(&b, &profile)?;
         confirm("Save this connection and authorize creation/comments/transitions for listed efforts? [yes/no] ")?;
-        save_profile(wf, &b, &profile)?;
+        save_profile(wf, &b, &profile, None)?;
         return Ok(());
     }
     let profile = load_profile(&home)?;
@@ -825,35 +712,4 @@ pub fn resolve(
     }
     receipts.creation.remove(identity);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn board_status_choices_exclude_issue_types_with_overlapping_ids() {
-        let statuses = json!([
-            {"id":"10001","name":"Task","statuses":[
-                {"id":"10000","name":"To Do"},
-                {"id":"10001","name":"In Progress"},
-                {"id":"10002","name":"In Review"},
-                {"id":"10003","name":"Done"},
-                {"id":"10004","name":"Not on this board"}
-            ]},
-            {"id":"10002","name":"Epic","statuses":[
-                {"id":"10000","name":"To Do"},
-                {"id":"10003","name":"Done"}
-            ]}
-        ]);
-        let board_ids = ["10000", "10001", "10002", "10003"]
-            .map(String::from)
-            .into();
-        let choices = board_statuses(&statuses, &board_ids);
-        let names: Vec<_> = choices
-            .values()
-            .map(|s| s["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(names, ["To Do", "In Progress", "In Review", "Done"]);
-    }
 }

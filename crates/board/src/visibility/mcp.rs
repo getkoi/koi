@@ -147,6 +147,12 @@ impl Sse {
 pub trait ToolClient: Send {
     async fn call(&mut self, name: &str, args: Value) -> Result<Value>;
 }
+#[async_trait]
+impl<C: ToolClient + ?Sized> ToolClient for &mut C {
+    async fn call(&mut self, name: &str, args: Value) -> Result<Value> {
+        (**self).call(name, args).await
+    }
+}
 pub struct Mcp {
     pub tools: BTreeMap<String, Value>,
     store: Credentials,
