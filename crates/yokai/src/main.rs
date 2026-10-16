@@ -239,8 +239,16 @@ async fn main() -> Result<()> {
         .await;
     }
     if let Some(Command::Visibility(mut args)) = a.command {
-        args.agent = args.agent.or(a.agent);
-        args.model = args.model.or(a.model);
+        if matches!(
+            args.action,
+            koi_board::visibility::commands::Action::Prepare
+                | koi_board::visibility::commands::Action::Setup
+        ) {
+            args.agent = args.agent.or(a.agent);
+            args.model = args.model.or(a.model);
+        } else if a.agent.is_some() || a.model.is_some() {
+            bail!("visibility publication uses its saved host; prepare and review to change it");
+        }
         if yokai::sandbox::is_inner() {
             bail!("visibility connections are managed on the host");
         }

@@ -1,11 +1,6 @@
 //! Host-owned optional publication. Network failures never change execution verdicts.
 
-use crate::{
-    board,
-    config::{RoleKind, RunConfig},
-    domain::ModelTier,
-    supervisor::StepResult,
-};
+use crate::{board, config::RunConfig, supervisor::StepResult};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{fs::OpenOptions, io::Write};
@@ -21,32 +16,12 @@ impl Drop for Publisher {
     }
 }
 
-fn publisher_settings(cfg: &RunConfig) -> koi_board::visibility::agent::Settings {
-    let mut settings = koi_board::visibility::agent::Settings {
-        agent: cfg.agent.clone(),
-        model: cfg.model.clone(),
-        effort: cfg.effort.clone(),
-        session_options: cfg.session_options.clone(),
-        ..Default::default()
-    };
-    if let Some(candidate) = cfg.preferred_candidate(RoleKind::Plan, ModelTier::Medium) {
-        settings.agent.clone_from(&candidate.agent);
-        settings.model.clone_from(&candidate.model);
-        settings.effort.clone_from(&candidate.effort);
-        settings.session_options.clone_from(&cfg.session_options);
-        if let Some(speed) = &candidate.speed {
-            settings
-                .session_options
-                .insert("fast".into(), speed.to_string());
-        }
-    }
-    if let Some(timeout) = cfg.agent_timeout {
-        settings.timeout_secs = timeout.as_secs().clamp(1, 1800);
-    }
-    settings
+fn publisher_settings(cfg: &RunConfig) -> Result<koi_board::visibility::agent::Settings> {
+    let profile = koi_board::visibility::load_profile(&cfg.project_home())?;
+    koi_board::visibility::agent::Settings::from_profile(Some(&profile))
 }
 
-/// Revoke the active turn and wait for its local lease to be released before a final flush.
+/// Cancel the active host turn and release its local lease before a final flush.
 pub async fn stop(publisher: Option<Publisher>) {
     if let Some(mut publisher) = publisher {
         publisher.0.abort();
@@ -63,16 +38,9 @@ pub fn start(cfg: &RunConfig) -> Result<Option<Publisher>> {
     std::fs::create_dir_all(log.parent().context("publisher log parent")?)?;
     let mut out = OpenOptions::new().append(true).create(true).open(log)?;
     let wf = cfg.working_folder.clone();
-    let settings = publisher_settings(cfg);
     Ok(Some(Publisher(tokio::spawn(async move {
         loop {
-            match koi_board::visibility::commands::run_once_with_settings(
-                &wf,
-                false,
-                Some(&settings),
-            )
-            .await
-            {
+            match koi_board::visibility::commands::run_once(&wf, false).await {
                 Ok(state) => {
                     let _ = writeln!(out, "Jira sync: {} bindings", state.bindings.len());
                 }
@@ -89,14 +57,16 @@ pub async fn flush(cfg: &RunConfig) {
     if !enabled(cfg) || crate::sandbox::is_inner() {
         return;
     }
-    let settings = publisher_settings(cfg);
+    let settings = match publisher_settings(cfg) {
+        Ok(settings) => settings,
+        Err(error) => {
+            eprintln!("Jira sync pending: {error}");
+            return;
+        }
+    };
     match tokio::time::timeout(
         std::time::Duration::from_secs(settings.timeout_secs.saturating_mul(2)),
-        koi_board::visibility::commands::run_once_with_settings(
-            &cfg.working_folder,
-            true,
-            Some(&settings),
-        ),
+        koi_board::visibility::commands::run_once(&cfg.working_folder, true),
     )
     .await
     {
@@ -208,5 +178,61 @@ pub fn status(cfg: &RunConfig) -> String {
             format!("Jira: {pending} pending, {review} need review")
         }
         None => "Jira: awaiting sync — see visibility/publisher.log".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn saved_profile(cfg: &RunConfig, publisher: Value) {
+        let profile = json!({"schema_version":1,"cloud_id":"cloud","board_id":2,"project_key":"KAN",
+            "parent_type":"Epic","child_type":"Task","reviewed":true,"efforts":[],
+            "states":{"todo":{"target":"1"},"active":{"target":"2"},"done":{"target":"3"}},
+            "publisher":publisher});
+        board::atomic_write(
+            &cfg.project_home().join("adapters/jira.json"),
+            &serde_json::to_vec(&profile).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn coding_agent_pins_and_model_tiers_do_not_override_the_connected_publisher() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = RunConfig::for_tests("different-coding-agent");
+        cfg.repo = dir.path().to_owned();
+        cfg.working_folder = dir.path().join(".koi/run");
+        cfg.model = Some("coding-model".into());
+        cfg.pin = Some(crate::domain::Candidate {
+            agent: "codex".into(),
+            model: Some("coding-model".into()),
+            effort: None,
+            speed: None,
+        });
+        let publisher =
+            json!({"agent":"claude","mcp_server":"team-jira","model":"publishing-model"});
+        saved_profile(&cfg, publisher);
+        let settings = publisher_settings(&cfg).unwrap();
+        assert_eq!(settings.agent, "claude");
+        assert_eq!(settings.mcp_server, "team-jira");
+        assert_eq!(settings.model.as_deref(), Some("publishing-model"));
+    }
+
+    #[test]
+    fn legacy_unpinned_connection_needs_reconnect_without_changing_its_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = RunConfig::for_tests("codex");
+        cfg.repo = dir.path().to_owned();
+        cfg.working_folder = dir.path().join(".koi/run");
+        saved_profile(&cfg, json!({"agent":"claude"}));
+        let path = cfg.project_home().join("adapters/jira.json");
+        let before = std::fs::read(&path).unwrap();
+        assert!(publisher_settings(&cfg)
+            .unwrap_err()
+            .to_string()
+            .contains("reconnect"));
+        assert_eq!(before, std::fs::read(path).unwrap());
     }
 }

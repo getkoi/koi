@@ -70,15 +70,7 @@ fn evidence() -> Vec<ReadEvidence> {
     ]
 }
 fn prepare(b: &Board, previous: Option<&Profile>) -> Preparation {
-    setup::prepare(
-        b,
-        previous,
-        request(),
-        "credential",
-        candidate(b),
-        evidence(),
-    )
-    .unwrap()
+    setup::prepare(b, previous, request(), candidate(b), evidence()).unwrap()
 }
 struct Reader {
     expected: VecDeque<ReadEvidence>,
@@ -123,7 +115,7 @@ fn candidate_is_validated_without_recommending_or_mutating_the_board() {
     let before = serde_json::to_value(&b).unwrap();
     let draft = prepare(&b, None);
     let profile = draft.profile.as_ref().unwrap();
-    assert_eq!(profile.credential_id, "credential");
+    assert!(profile.credential_id.is_empty());
     assert_eq!(
         profile
             .for_effort(&b.active().unwrap().id)
@@ -140,7 +132,7 @@ fn host_summary_cannot_omit_destination_mapping_or_publication_authorization() {
     let b = board();
     let mut input = candidate(&b);
     input.summary.clear();
-    let draft = setup::prepare(&b, None, request(), "credential", input, evidence()).unwrap();
+    let draft = setup::prepare(&b, None, request(), input, evidence()).unwrap();
     let summary = draft.summary.join("\n");
     for required in [
         "example.atlassian.net",
@@ -246,15 +238,7 @@ fn active_effort_changes_do_not_change_defaults_inherited_by_other_efforts() {
     let before = serde_json::to_value(prior.for_effort("past-effort").unwrap()).unwrap();
     let mut proposed = candidate(&b);
     proposed.profile.as_mut().unwrap().child_type = "Special delivery".into();
-    let draft = setup::prepare(
-        &b,
-        Some(&prior),
-        request(),
-        "credential",
-        proposed,
-        evidence(),
-    )
-    .unwrap();
+    let draft = setup::prepare(&b, Some(&prior), request(), proposed, evidence()).unwrap();
     let saved = draft.profile.unwrap();
     let old = saved.for_effort("past-effort").unwrap();
     assert_eq!(old.child_type, before["child_type"]);
@@ -279,7 +263,7 @@ fn explicitly_disabled_transitions_are_preserved_and_shown() {
         .unwrap()
         .from
         .clear();
-    let draft = setup::prepare(&b, None, request(), "credential", proposed, evidence()).unwrap();
+    let draft = setup::prepare(&b, None, request(), proposed, evidence()).unwrap();
     assert!(draft
         .profile
         .as_ref()
@@ -326,15 +310,7 @@ fn existing_destination_and_unrelated_configuration_cannot_be_overwritten() {
             _ => unreachable!(),
         }
         assert!(
-            setup::prepare(
-                &b,
-                Some(&prior),
-                request(),
-                "credential",
-                proposed,
-                evidence()
-            )
-            .is_err(),
+            setup::prepare(&b, Some(&prior), request(), proposed, evidence()).is_err(),
             "{field}"
         );
     }
@@ -374,7 +350,7 @@ fn unknown_efforts_invalid_profiles_and_managed_defaults_are_rejected() {
             _ => unreachable!(),
         }
         assert!(
-            setup::prepare(&b, None, request(), "credential", proposed, evidence()).is_err(),
+            setup::prepare(&b, None, request(), proposed, evidence()).is_err(),
             "{case}"
         );
     }
@@ -387,16 +363,16 @@ fn completed_candidates_require_real_site_board_and_workflow_discovery() {
         let mut reads = evidence();
         reads.remove(missing);
         assert!(
-            setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err(),
+            setup::prepare(&b, None, request(), candidate(&b), reads).is_err(),
             "missing read {missing}"
         );
     }
-    assert!(setup::prepare(&b, None, request(), "credential", candidate(&b), vec![]).is_err());
+    assert!(setup::prepare(&b, None, request(), candidate(&b), vec![]).is_err());
     for index in 0..3 {
         let mut reads = evidence();
         reads[index].result = json!({"structuredContent":{}});
         assert!(
-            setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err(),
+            setup::prepare(&b, None, request(), candidate(&b), reads).is_err(),
             "empty read {index}"
         );
     }
@@ -433,7 +409,7 @@ fn evidence_must_match_the_pasted_site_board_cloud_and_project() {
             _ => unreachable!(),
         }
         assert!(
-            setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err(),
+            setup::prepare(&b, None, request(), candidate(&b), reads).is_err(),
             "{case}"
         );
     }
@@ -449,7 +425,7 @@ fn failed_unstructured_or_mutating_discovery_cannot_complete_a_candidate() {
     ] {
         let mut reads = evidence();
         reads[1].result = result;
-        assert!(setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err());
+        assert!(setup::prepare(&b, None, request(), candidate(&b), reads).is_err());
     }
     for tool in [
         "createJiraIssue",
@@ -461,7 +437,7 @@ fn failed_unstructured_or_mutating_discovery_cannot_complete_a_candidate() {
         let mut reads = evidence();
         reads.push(read(tool, json!({}), json!({"ok":true})));
         assert!(
-            setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err(),
+            setup::prepare(&b, None, request(), candidate(&b), reads).is_err(),
             "{tool}"
         );
     }
@@ -471,10 +447,10 @@ fn evidence_count_and_size_are_bounded() {
     let b = board();
     let mut reads = evidence();
     reads.resize(setup::MAX_EVIDENCE + 1, reads[0].clone());
-    assert!(setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err());
+    assert!(setup::prepare(&b, None, request(), candidate(&b), reads).is_err());
     let mut reads = evidence();
     reads[0].result["padding"] = json!("x".repeat(setup::MAX_EVIDENCE_BYTES));
-    assert!(setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err());
+    assert!(setup::prepare(&b, None, request(), candidate(&b), reads).is_err());
 }
 #[test]
 fn unresolved_questions_never_authorize_publication() {
@@ -489,8 +465,7 @@ fn unresolved_questions_never_authorize_publication() {
             prompt: "Which grouping do you want?".into(),
             choices: vec![json!("initiative")],
         });
-        let draft =
-            setup::prepare(&b, None, request(), "credential", proposed, evidence()).unwrap();
+        let draft = setup::prepare(&b, None, request(), proposed, evidence()).unwrap();
         assert!(draft.verify(&b, None, &draft.approval_hash).is_err());
     }
 }
@@ -535,7 +510,7 @@ async fn refresh_compares_json_text_canonically_and_plain_text_exactly() {
         args: json!({"cloudId":"cloud"}),
         result: json!({"content":[{"type":"text","text":"Read-only identity details"}]}),
     });
-    let draft = setup::prepare(&b, None, request(), "credential", candidate(&b), reads).unwrap();
+    let draft = setup::prepare(&b, None, request(), candidate(&b), reads).unwrap();
     let mut reader = Reader::new(&draft.evidence);
     reader.expected[1].result["content"][0]["text"] = json!(serde_json::to_string(&data).unwrap());
     setup::refresh(&mut reader, &draft).await.unwrap();
@@ -606,11 +581,11 @@ fn empty_efforts_and_mismatching_url_projects_are_rejected() {
     let mut b = board();
     let proposed = candidate(&b);
     b.efforts[0].cards.clear();
-    assert!(setup::prepare(&b, None, request(), "credential", proposed, evidence()).is_err());
+    assert!(setup::prepare(&b, None, request(), proposed, evidence()).is_err());
     let b = board();
     let mut r = request();
     r.board_url = r.board_url.replace("/KAN/", "/OTHER/");
-    assert!(setup::prepare(&b, None, r, "credential", candidate(&b), evidence()).is_err());
+    assert!(setup::prepare(&b, None, r, candidate(&b), evidence()).is_err());
 }
 #[test]
 fn board_urls_parse_project_keys_and_classic_links_without_accepting_credentials() {
@@ -642,10 +617,10 @@ fn another_issue_types_workflow_cannot_authorize_the_candidate() {
     let b = board();
     let mut reads = evidence();
     reads[2].args["issueType"] = json!("Unrelated type");
-    assert!(setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err());
+    assert!(setup::prepare(&b, None, request(), candidate(&b), reads).is_err());
     let mut reads = evidence();
     reads[2].result["structuredContent"]["data"][0]["issueType"] = json!({"name":"Unrelated type"});
-    assert!(setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err());
+    assert!(setup::prepare(&b, None, request(), candidate(&b), reads).is_err());
 }
 #[test]
 fn issue_type_ids_in_workflow_reads_resolve_through_discovered_metadata() {
@@ -657,15 +632,7 @@ fn issue_type_ids_in_workflow_reads_resolve_through_discovered_metadata() {
     child.args["issueType"] = json!("delivery-type");
     child.result["structuredContent"]["data"][0]["issueType"] = json!({"id":"delivery-type"});
     reads.push(child);
-    assert!(setup::prepare(
-        &b,
-        None,
-        request(),
-        "credential",
-        candidate(&b),
-        reads.clone()
-    )
-    .is_err());
+    assert!(setup::prepare(&b, None, request(), candidate(&b), reads.clone()).is_err());
     reads.push(read(
         "listJiraProjectIssueTypesMetadata",
         json!({"cloudId":"cloud","projectIdOrKey":"KAN"}),
@@ -673,7 +640,7 @@ fn issue_type_ids_in_workflow_reads_resolve_through_discovered_metadata() {
             {"id":"initiative-type","name":"Initiative"}, {"id":"delivery-type","name":"Delivery"}
         ]}),
     ));
-    let draft = setup::prepare(&b, None, request(), "credential", candidate(&b), reads).unwrap();
+    let draft = setup::prepare(&b, None, request(), candidate(&b), reads).unwrap();
     draft.verify(&b, None, &draft.approval_hash).unwrap();
 }
 
@@ -697,7 +664,7 @@ fn malformed_mcp_success_flags_are_not_accepted_as_read_evidence() {
     for flag in [json!(true), json!("false"), json!(null), json!({})] {
         let mut reads = evidence();
         reads[1].result["isError"] = flag;
-        assert!(setup::prepare(&b, None, request(), "credential", candidate(&b), reads).is_err());
+        assert!(setup::prepare(&b, None, request(), candidate(&b), reads).is_err());
     }
 }
 
@@ -718,15 +685,7 @@ fn reviewed_reconnect_can_change_publisher_and_normalize_the_same_board_url() {
     p.extra.insert("publisher".into(), json!({"agent":"codex"}));
     p.extra
         .insert("board_url".into(), json!(request().board_url));
-    let draft = setup::prepare(
-        &b,
-        Some(&previous),
-        request(),
-        "credential",
-        proposed,
-        evidence(),
-    )
-    .unwrap();
+    let draft = setup::prepare(&b, Some(&previous), request(), proposed, evidence()).unwrap();
     draft
         .verify(&b, Some(&previous), &draft.approval_hash)
         .unwrap();
@@ -734,4 +693,25 @@ fn reviewed_reconnect_can_change_publisher_and_normalize_the_same_board_url() {
     assert_eq!(profile.extra["publisher"]["agent"], "codex");
     assert_eq!(profile.extra["user_note"], "preserve");
     assert_eq!(profile.cloud_id, previous.cloud_id);
+}
+
+#[test]
+fn host_identity_and_direct_mcp_trust_are_bound_to_the_approval_summary() {
+    let b = board();
+    let mut proposed = candidate(&b);
+    proposed.profile.as_mut().unwrap().extra.insert(
+        "publisher".into(),
+        json!({"agent":"claude","mcp_server":"team-jira","model":"reviewed-model"}),
+    );
+    let draft = setup::prepare(&b, None, request(), proposed, evidence()).unwrap();
+    draft.verify(&b, None, &draft.approval_hash).unwrap();
+    let summary = draft.summary.join("\n");
+    assert!(summary.contains("Publishing host: claude"));
+    assert!(summary.contains("team-jira"));
+    assert!(summary.contains("reviewed-model"));
+    assert!(summary.contains("not an independent Koi transport audit"));
+    let mut refreshed = draft.evidence.clone();
+    setup::refresh_evidence(&draft, &refreshed).unwrap();
+    refreshed[0].args = json!({"changed":true});
+    assert!(setup::refresh_evidence(&draft, &refreshed).is_err());
 }

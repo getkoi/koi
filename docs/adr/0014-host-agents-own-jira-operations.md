@@ -1,5 +1,7 @@
 # Host agents choose Jira operations; the runtime owns publication authority
 
+Status: credential proxy and publication evidence boundary superseded by [ADR-0015](0015-host-managed-oauth-mcp.md).
+
 Jira discovery and operation selection belong to a dedicated host-side agent using MCP tools,
 not a growing collection of provider-specific setup rules in the runtime. Junji exposes connection
 setup as `connect`: a board URL, secure authentication when needed, and one readable approval.

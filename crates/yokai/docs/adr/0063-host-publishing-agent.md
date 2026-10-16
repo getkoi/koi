@@ -1,5 +1,7 @@
 # A host-side agent publishes supervisor-authorized progress
 
+Status: connection ownership and publisher selection superseded by [ADR-0064](0064-pinned-host-oauth-publication.md).
+
 Yokai delegates Jira discovery and operations to a host-side publishing agent over the existing
 Tori ACP connector. Coding turns remain unable to publish progress: the supervisor first verifies
 local execution and supplies only authorized publication work to the publisher. This replaces the

@@ -56,7 +56,7 @@ The user's approval of a destination and publication scope. It may cover later a
 also authorizing that work's execution or bypassing its human gates.
 
 **Delivery receipt**:
-The durable record of an external publication attempt and its verified outcome. An uncertain outcome
+The durable record of an external publication attempt and its reported readback outcome. An uncertain outcome
 requires reconciliation rather than assuming success or repeating a potentially completed creation.
 
 **Connection preparation**:

@@ -82,6 +82,8 @@ pub enum PermissionMode {
     /// Approve only permission requests naming tools on the supplied MCP servers.
     /// Unknown or unnamespaced tool identities are denied, as are local shell/file tools.
     ApproveMcp,
+    /// Approve named host-configured MCP tools without injecting credentials or server configuration.
+    ApproveMcpServer(Vec<String>),
     /// Deny everything — a dry run.
     DenyAll,
 }

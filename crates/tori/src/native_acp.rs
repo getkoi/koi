@@ -116,7 +116,8 @@ impl AgentConnector for NativeAcpConnector {
             continuation_prompt,
         } = req;
         let retain_session = continuation_prompt.is_some();
-        let has_mcp_servers = !mcp_servers.is_empty();
+        let has_mcp_servers =
+            !mcp_servers.is_empty() || matches!(&permission, PermissionMode::ApproveMcpServer(_));
         let posture = match permission {
             PermissionMode::ApproveAll => Posture::ApproveAll,
             PermissionMode::ApproveReads => Posture::ApproveReads,
@@ -130,6 +131,7 @@ impl AgentConnector for NativeAcpConnector {
                     })
                     .collect(),
             ),
+            PermissionMode::ApproveMcpServer(names) => Posture::ApproveMcp(names),
             PermissionMode::DenyAll => Posture::DenyAll,
         };
         let budget = timeout.unwrap_or(DEFAULT_TURN_TIMEOUT);
@@ -2037,6 +2039,30 @@ mod tests {
         );
         assert_eq!(
             selected(decide(&perm_req("edit"), Posture::ApproveReads)),
+            "reject"
+        );
+    }
+
+    #[test]
+    fn host_mcp_permission_is_explicit_and_does_not_require_injected_servers() {
+        let mut request = perm_req("other");
+        request.tool_call.fields.title = Some("mcp__atlassian__getJiraIssue".into());
+        assert_eq!(
+            selected(decide(
+                &request,
+                Posture::ApproveMcp(vec!["atlassian".into()])
+            )),
+            "allow"
+        );
+        assert_eq!(
+            selected(decide(
+                &request,
+                Posture::ApproveMcp(vec!["different".into()])
+            )),
+            "reject"
+        );
+        assert_eq!(
+            selected(decide(&request, Posture::ApproveMcp(vec![]))),
             "reject"
         );
     }

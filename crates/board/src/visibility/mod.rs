@@ -1,12 +1,9 @@
 //! Optional publication. Network failures never alter engineering state.
 pub mod agent;
-mod api_token;
-pub mod bridge;
 pub mod commands;
-pub mod credentials;
+pub mod evidence;
 pub mod jira;
 pub mod mcp;
-pub mod oauth;
 pub mod publish;
 pub mod setup;
 
@@ -26,21 +23,18 @@ use std::{
 };
 
 pub const ENDPOINT: &str = "https://mcp.atlassian.com/v2/mcp";
-pub const PROTOCOL: &str = "2025-06-18";
 
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
 pub struct RemoteError {
     pub message: String,
     pub ambiguous: bool,
-    pub resource_metadata: Option<String>,
 }
 impl RemoteError {
     pub fn new(message: impl Into<String>, ambiguous: bool) -> Self {
         Self {
             message: message.into(),
             ambiguous,
-            resource_metadata: None,
         }
     }
 }
@@ -65,6 +59,8 @@ pub struct Profile {
     #[serde(default)]
     pub parent_states: Option<BTreeMap<String, Rule>>,
     pub efforts: Vec<String>,
+    /// Deprecated nonsecret reference retained only for saved-profile compatibility.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub credential_id: String,
     pub reviewed: bool,
     #[serde(default)]
@@ -82,7 +78,6 @@ impl Profile {
             bail!("reviewed Jira profile required");
         }
         if self.cloud_id.is_empty()
-            || self.credential_id.is_empty()
             || self.parent_type.trim().is_empty()
             || self.child_type.trim().is_empty()
             || self.board_id.is_null()

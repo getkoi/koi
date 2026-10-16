@@ -133,7 +133,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   review. Environment changes require re-smoke, not regeneration. Rebuild invalidates smoke approval
   before changing an image. Keep temporary jobs out of method state and execution ledgers.
 
-- Jira discovery and publication use a dedicated host-side agent with scoped MCP access through ACP
-  (framework ADR-0014, driver ADR-0063). `/junji connect` owns the user-facing entry point. Coding
-  turns receive no Jira MCP server. Keep approval freshness, host credentials, evidence-backed
-  receipts, uncertain-create reconciliation and local completion proof enforcement in the runtime.
+- Jira discovery and publication use a dedicated host agent with its existing official Atlassian
+  MCP connection and host-managed OAuth (framework ADR-0015, driver ADR-0064). Koi does not own
+  tokens, refresh, login or a credential proxy. Pin the reviewed publishing host/server independent
+  of coding tiers. Keep local approval, proofs and bindings in the runtime; readbacks are trusted
+  agent-reported evidence, not independent transport audits. Missing auth leaves publication pending.

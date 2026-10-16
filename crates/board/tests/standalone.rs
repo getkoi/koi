@@ -320,11 +320,18 @@ fn direct_apply_cannot_create_cards_or_overwrite_accepted_scope() {
 }
 
 #[test]
-fn internal_mcp_command_requires_a_grant_before_reading_a_project() {
+fn retired_auth_and_proxy_commands_are_unavailable_without_reading_project_state() {
     let repo = tempfile::tempdir().unwrap();
-    let out = cli(repo.path(), &["visibility", "mcp"]);
+    for action in ["login", "mcp", "discover"] {
+        let out = cli(repo.path(), &["visibility", action]);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("invalid value"));
+    }
+    let out = cli(
+        repo.path(),
+        &["visibility", "prepare", "--auth-method", "api-token"],
+    );
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("--input grant is required"));
     assert!(!repo.path().join(".koi").exists());
 }
 
@@ -354,12 +361,12 @@ fn preparation_rejects_invalid_board_url_before_agent_or_credential_access() {
 }
 
 #[test]
-fn sandbox_cannot_start_the_host_mcp_transport() {
+fn sandbox_cannot_start_host_visibility() {
     let repo = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_junji-board"))
         .env("YOKAI_SANDBOX_INNER", "1")
         .current_dir(repo.path())
-        .args(["visibility", "mcp", "--input", "missing-grant.json"])
+        .args(["visibility", "sync"])
         .output()
         .unwrap();
     assert!(!out.status.success());

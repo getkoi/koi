@@ -1,5 +1,5 @@
 //! Validate an agent-discovered Jira connection and bind approval to its read evidence.
-use super::{bridge, hash, mcp::objects, Profile};
+use super::{evidence, hash, mcp::objects, Profile};
 use crate::board::Board;
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
@@ -23,7 +23,7 @@ pub struct Question {
     pub prompt: String,
     pub choices: Vec<Value>,
 }
-/// The agent proposes configuration; the host supplies credentials and read evidence.
+/// The agent proposes configuration using its OAuth-authenticated host MCP.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Candidate {
@@ -33,7 +33,7 @@ pub struct Candidate {
     #[serde(default)]
     pub questions: Vec<Question>,
 }
-/// A successful raw MCP tools/call result, not an agent's account of it.
+/// An MCP read reported by the trusted host, not an independent transport audit.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadEvidence {
@@ -78,7 +78,6 @@ impl Preparation {
             b,
             previous,
             self.request.clone(),
-            &profile.credential_id,
             Candidate {
                 profile: Some(profile.clone()),
                 summary: vec![],
@@ -131,7 +130,7 @@ pub struct BoardLink {
 }
 impl BoardLink {
     pub fn parse(value: &str) -> Result<Self> {
-        let url = reqwest::Url::parse(value).context("paste the Jira board's HTTPS URL")?;
+        let url = url::Url::parse(value).context("paste the Jira board's HTTPS URL")?;
         if url.scheme() != "https"
             || !url
                 .host_str()
@@ -176,7 +175,6 @@ pub fn prepare(
     b: &Board,
     previous: Option<&Profile>,
     request: Request,
-    credential_id: &str,
     candidate: Candidate,
     evidence: Vec<ReadEvidence>,
 ) -> Result<Preparation> {
@@ -189,7 +187,7 @@ pub fn prepare(
     let reads = validate_evidence(&evidence)?;
     let mut summary = Vec::new();
     let profile = if let Some(profile) = candidate.profile {
-        let profile = scoped_profile(profile, previous, &effort.id, credential_id)?;
+        let profile = scoped_profile(profile, previous, &effort.id)?;
         validate_discovery(&link, &profile.for_effort(&effort.id)?, &evidence, &reads)?;
         summary = authorization_summary(&link, &profile)?;
         Some(profile)
@@ -220,12 +218,11 @@ fn scoped_profile(
     mut candidate: Profile,
     previous: Option<&Profile>,
     active: &str,
-    credential_id: &str,
 ) -> Result<Profile> {
-    if credential_id.trim().is_empty() {
-        bail!("host credential identity is required");
-    }
-    candidate.credential_id = credential_id.into();
+    // Keep legacy nonsecret references without reading their OS credentials.
+    candidate.credential_id = previous
+        .map(|profile| profile.credential_id.clone())
+        .unwrap_or_default();
     candidate.reviewed = true;
     candidate.validate()?;
     let allowed =
@@ -316,7 +313,6 @@ fn scoped_profile(
     if !profile.efforts.iter().any(|id| id == active) {
         profile.efforts.push(active.into());
     }
-    profile.credential_id = credential_id.into();
     profile.reviewed = true;
     profile.validate()?;
     for id in &profile.efforts {
@@ -356,7 +352,7 @@ fn validate_evidence(evidence: &[ReadEvidence]) -> Result<Vec<Value>> {
     evidence
         .iter()
         .map(|read| {
-            if !bridge::is_read_only_tool(&read.tool) || !read.args.is_object() {
+            if !evidence::is_read_only_tool(&read.tool) || !read.args.is_object() {
                 bail!(
                     "read evidence contains an unsupported or mutating tool: {}",
                     read.tool
@@ -491,6 +487,18 @@ fn authorization_summary(link: &BoardLink, profile: &Profile) -> Result<Vec<Stri
             profile.efforts.join(", ")
         ),
     ];
+    if let Some(publisher) = profile.extra.get("publisher") {
+        let settings: super::agent::Settings = serde_json::from_value(publisher.clone())
+            .context("invalid publishing host settings")?;
+        settings.validate()?;
+        summary.push(format!(
+            "Publishing host: {}; named OAuth MCP server: {}; model: {}.",
+            settings.agent,
+            settings.mcp_server,
+            settings.model.as_deref().unwrap_or("host default")
+        ));
+        summary.push("The host manages OAuth. Remote writes and reported readbacks rely on the trusted host and agent, not an independent Koi transport audit. Missing authentication leaves publication pending without stopping local work.".into());
+    }
     for id in &profile.efforts {
         let effective = profile.for_effort(id)?;
         summary.push(format!(
@@ -540,12 +548,6 @@ fn authorization_summary(link: &BoardLink, profile: &Profile) -> Result<Vec<Stri
 pub trait ReadClient: Send {
     async fn read(&mut self, tool: &str, args: Value) -> Result<Value>;
 }
-#[async_trait]
-impl ReadClient for super::mcp::Mcp {
-    async fn read(&mut self, tool: &str, args: Value) -> Result<Value> {
-        bridge::read_tool(self, tool, args).await
-    }
-}
 /// Replays the exact successful discovery reads, never the agent's recommendations.
 /// The caller must also verify local board/configuration bindings before saving.
 pub async fn refresh<C: ReadClient>(client: &mut C, draft: &Preparation) -> Result<()> {
@@ -570,6 +572,28 @@ pub async fn refresh<C: ReadClient>(client: &mut C, draft: &Preparation) -> Resu
                 "Jira discovery changed during review ({}); prepare again and renew approval",
                 read.tool
             );
+        }
+    }
+    Ok(())
+}
+
+/// Compare trusted-host readbacks without claiming independent transport provenance.
+pub fn refresh_evidence(draft: &Preparation, refreshed: &[ReadEvidence]) -> Result<()> {
+    draft.check_approval(&draft.approval_hash)?;
+    draft.ready()?;
+    let expected = validate_evidence(&draft.evidence)?;
+    let actual = validate_evidence(refreshed)?;
+    if draft.evidence.len() != refreshed.len() {
+        bail!("Jira discovery refresh is incomplete; prepare again");
+    }
+    for ((before, after), (expected, actual)) in draft
+        .evidence
+        .iter()
+        .zip(refreshed)
+        .zip(expected.into_iter().zip(actual))
+    {
+        if before.tool != after.tool || before.args != after.args || expected != actual {
+            bail!("Jira discovery changed during review; prepare again and renew approval");
         }
     }
     Ok(())

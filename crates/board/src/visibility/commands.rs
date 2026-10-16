@@ -1,9 +1,7 @@
 //! Explicit connection management and standalone publication commands.
 use super::{
-    credentials::Credentials,
     jira::Jira,
-    mcp::{objects, required, Mcp, ToolClient},
-    oauth,
+    mcp::{objects, required, ToolClient},
     publish::{self, Binding, Receipts},
     *,
 };
@@ -21,8 +19,6 @@ use std::{
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum Action {
     Setup,
-    Login,
-    Discover,
     Prepare,
     Review,
     Resolve,
@@ -31,14 +27,6 @@ pub enum Action {
     Status,
     Verified,
     Watch,
-    /// Internal scoped MCP transport for a host-side publishing agent.
-    #[value(hide = true)]
-    Mcp,
-}
-#[derive(Clone, Copy, Debug, ValueEnum)]
-pub enum AuthMethod {
-    Oauth,
-    ApiToken,
 }
 #[derive(Clone, Debug, ClapArgs)]
 pub struct Args {
@@ -58,19 +46,9 @@ pub struct Args {
     /// Hash of the prepared connection explicitly approved by the user.
     #[arg(long)]
     pub approve: Option<String>,
+    /// Named OAuth-authenticated Jira MCP connection in the publishing agent host.
     #[arg(long)]
-    pub client_id: Option<String>,
-    /// Login method. Setup reuses existing credentials unless explicitly selected.
-    #[arg(long, value_enum)]
-    pub auth_method: Option<AuthMethod>,
-    /// Jira site root for API-token login (prompted when omitted).
-    #[arg(long, requires = "auth_method")]
-    pub site: Option<String>,
-    /// Jira cloud UUID for API-token login (prompted when omitted).
-    #[arg(long, requires = "auth_method")]
-    pub cloud_id: Option<String>,
-    #[arg(long, default_value_t = 0)]
-    pub redirect_port: u16,
+    pub mcp_server: Option<String>,
     #[arg(long)]
     pub phase: Option<String>,
     #[arg(long)]
@@ -87,11 +65,7 @@ impl Args {
             agent: None,
             model: None,
             approve: None,
-            client_id: None,
-            auth_method: None,
-            site: None,
-            cloud_id: None,
-            redirect_port: 0,
+            mcp_server: None,
             phase: None,
             commit: None,
             interval: 15,
@@ -123,6 +97,7 @@ fn save_profile(
     previous_hash: Option<&str>,
 ) -> Result<()> {
     profile.validate()?;
+    super::agent::Settings::from_profile(Some(profile))?;
     for effort in &profile.efforts {
         profile.for_effort(effort)?;
     }
@@ -153,41 +128,6 @@ fn save_profile(
     }
     board::atomic_write(&path, &serde_json::to_vec_pretty(profile)?)
 }
-async fn login(store: &Credentials, args: &Args) -> Result<()> {
-    match args.auth_method.unwrap_or(AuthMethod::Oauth) {
-        AuthMethod::Oauth => {
-            if args.site.is_some() || args.cloud_id.is_some() {
-                bail!("--site and --cloud-id require --auth-method api-token");
-            }
-            oauth::login(store, args.client_id.as_deref(), args.redirect_port).await
-        }
-        AuthMethod::ApiToken => {
-            if args.client_id.is_some() || args.redirect_port != 0 {
-                bail!("OAuth client/callback options do not apply to API-token login");
-            }
-            let site = match &args.site {
-                Some(site) => site.clone(),
-                None => prompt("Jira site URL (https://example.atlassian.net): ")?,
-            };
-            let cloud = match &args.cloud_id {
-                Some(cloud) => cloud.clone(),
-                None => prompt("Jira cloud ID (UUID): ")?,
-            };
-            let email = prompt("Atlassian account email: ")?;
-            api_token::login(store, site, cloud, email).await
-        }
-    }
-}
-
-async fn sites(mcp: &mut Mcp) -> Result<Value> {
-    if let Some(site) = mcp.api_site().await? {
-        // API tokens are not cloud-bound and cannot enumerate OAuth grants.
-        Ok(json!([site]))
-    } else {
-        mcp.call("getAccessibleAtlassianResources", json!({})).await
-    }
-}
-
 fn existing_profile(wf: &Path) -> Result<Option<Profile>> {
     let path = crate::project_home_of(wf).join("adapters/jira.json");
     match std::fs::read(path) {
@@ -200,15 +140,43 @@ fn existing_profile(wf: &Path) -> Result<Option<Profile>> {
         Err(e) => Err(e.into()),
     }
 }
-fn publisher_settings(args: &Args, previous: Option<&Profile>) -> Result<super::agent::Settings> {
-    let mut settings = super::agent::Settings::from_profile(previous)?;
+fn preparation_settings(args: &Args, previous: Option<&Profile>) -> Result<super::agent::Settings> {
+    // Legacy settings are preferences for explicit reconnection, never silently used by sync.
+    let mut settings = previous
+        .and_then(|profile| profile.extra.get("publisher"))
+        .map(|value| serde_json::from_value::<super::agent::Settings>(value.clone()))
+        .transpose()
+        .context("invalid previous publisher settings")?
+        .unwrap_or_default();
     if let Some(agent) = &args.agent {
         settings.agent.clone_from(agent);
     }
     if let Some(model) = &args.model {
         settings.model = Some(model.clone());
     }
+    if let Some(server) = &args.mcp_server {
+        settings.mcp_server.clone_from(server);
+    }
+    settings.validate()?;
     Ok(settings)
+}
+
+struct HostReads<'a> {
+    wf: &'a Path,
+    settings: super::agent::Settings,
+}
+#[async_trait::async_trait]
+impl ToolClient for HostReads<'_> {
+    async fn call(&mut self, name: &str, args: Value) -> Result<Value> {
+        let reads =
+            super::agent::inspect(self.wf, &self.settings, &[(name.to_owned(), args.clone())])
+                .await?;
+        let read = reads
+            .iter()
+            .find(|read| read.tool == name && read.args == args)
+            .context("host did not report the requested Jira readback")?;
+        super::mcp::unpack(&read.result)
+    }
 }
 fn preparation_request(
     args: &Args,
@@ -253,50 +221,29 @@ fn show_preparation(draft: &super::setup::Preparation) {
         }
     }
 }
-async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result<()> {
+async fn setup(wf: &Path, b: &Board, args: &Args) -> Result<()> {
     let previous = existing_profile(wf)?;
     let request = preparation_request(args, previous.as_ref(), true)?;
-    if args.auth_method.is_some() {
-        login(store, args).await?;
-    } else {
-        store.get().await.context("Jira credentials unavailable; use secure host login before setup, without changing authentication methods implicitly")?;
-    }
-    let settings = publisher_settings(args, previous.as_ref())?;
-    let draft = super::agent::discover(
-        wf,
-        &settings,
-        b,
-        previous.as_ref(),
-        request,
-        &store.identity,
-    )
-    .await?;
+    let settings = preparation_settings(args, previous.as_ref())?;
+    let draft = super::agent::discover(wf, &settings, b, previous.as_ref(), request).await?;
     show_preparation(&draft);
     if !draft.questions.is_empty() {
         bail!("setup needs the decisions above; answer them through /junji connect before approving publication");
     }
     let profile = draft.profile.as_ref().context("prepared Jira profile")?;
-    confirm("Save this connection and authorize publication? [yes/no] ")?;
+    confirm("Save this host OAuth connection and authorize publication? [yes/no] ")?;
     draft.verify(b, previous.as_ref(), &draft.approval_hash)?;
-    let mut mcp = Mcp::new(store.clone())?;
-    mcp.initialize().await?;
-    super::setup::refresh(&mut mcp, &draft).await?;
+    let refreshed = super::agent::refresh(wf, &settings, &draft).await?;
+    super::setup::refresh_evidence(&draft, &refreshed)?;
     save_profile(wf, b, profile, Some(&draft.previous_profile))?;
-    println!("Jira connection saved. No issues were created; sync delegates publication to the host agent.");
+    println!(
+        "Jira connection saved. No issues were created; sync uses the connected host's OAuth MCP."
+    );
     Ok(())
 }
 
 /// Publish only authorized local intent through a dedicated host-side agent.
 pub async fn run_once(wf: &Path, retry: bool) -> Result<Receipts> {
-    run_once_with_settings(wf, retry, None).await
-}
-
-/// Runtime-selected agents override the saved standalone publisher without rewriting it.
-pub async fn run_once_with_settings(
-    wf: &Path,
-    retry: bool,
-    settings: Option<&super::agent::Settings>,
-) -> Result<Receipts> {
     if std::env::var("YOKAI_SANDBOX_INNER")
         .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
     {
@@ -305,6 +252,7 @@ pub async fn run_once_with_settings(
     let home = crate::project_home_of(wf);
     let _lease = publication_lock(&home)?;
     let profile = load_profile(&home)?;
+    let settings = super::agent::Settings::from_profile(Some(&profile))?;
     if retry {
         let mut state = Receipts::read(&home)?;
         state.check_connection(&profile)?;
@@ -316,9 +264,6 @@ pub async fn run_once_with_settings(
         }
         state.save(&home)?;
     }
-    let settings = settings
-        .cloned()
-        .map_or_else(|| super::agent::Settings::from_profile(Some(&profile)), Ok)?;
     let mut adapter = super::agent::AgentAdapter::new(wf, profile.clone(), settings)?;
     let b = board::read(&board::path(wf))?;
     publish::sync(&home, &mut adapter, &profile, &b).await
@@ -333,32 +278,24 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
     {
         bail!("visibility connections are managed on the host");
     }
-    if matches!(args.action, Action::Mcp) {
-        return super::bridge::serve(args.input.as_deref().context("--input grant is required")?)
-            .await;
-    }
     if matches!(
         args.action,
-        Action::Setup | Action::Login | Action::Review | Action::Resolve
+        Action::Setup | Action::Review | Action::Resolve
     ) && !io::stdin().is_terminal()
         && !(matches!(args.action, Action::Review) && args.approve.is_some())
     {
-        bail!("visibility setup/login/review/resolve requires an interactive host terminal");
+        bail!("visibility setup/review/resolve requires an interactive host terminal");
     }
     if args.approve.is_some() && !matches!(args.action, Action::Review) {
         bail!("--approve applies only to review of a prepared connection");
     }
     let b = board::read(&board::path(wf))?;
     let home = crate::project_home_of(wf);
-    let store = Credentials::new(
-        if matches!(args.action, Action::Status | Action::Verified) {
-            format!("koi-{}", b.project_id)
-        } else {
-            existing_profile(wf)?
-                .map(|profile| profile.credential_id)
-                .unwrap_or_else(|| format!("koi-{}", b.project_id))
-        },
-    );
+    if !matches!(args.action, Action::Prepare | Action::Setup)
+        && (args.agent.is_some() || args.model.is_some() || args.mcp_server.is_some())
+    {
+        bail!("publishing host/server/model changes require prepare and review; sync uses the saved connection");
+    }
     match args.action {
         Action::Status => {
             match std::fs::read_to_string(home.join("visibility/jira-state.json")) {
@@ -370,8 +307,7 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
             };
             return Ok(());
         }
-        Action::Setup => return setup(wf, &b, &store, &args).await,
-        Action::Login => return login(&store, &args).await,
+        Action::Setup => return setup(wf, &b, &args).await,
         Action::Verified => {
             return standalone_verified(
                 wf,
@@ -381,11 +317,7 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
             )
         }
         Action::Sync | Action::Watch => loop {
-            let profile = load_profile(&home)?;
-            let settings = publisher_settings(&args, Some(&profile))?;
-            match run_once_with_settings(wf, matches!(args.action, Action::Sync), Some(&settings))
-                .await
-            {
+            match run_once(wf, matches!(args.action, Action::Sync)).await {
                 Ok(state) => {
                     let counts: BTreeMap<_, _> = ["delivered", "pending", "review"]
                         .into_iter()
@@ -415,7 +347,7 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
         _ => {}
     }
     let previous = existing_profile(wf)?;
-    // Reject stale/tampered approvals before reading credentials or contacting Jira.
+    // Reject stale/tampered approvals before launching the connected host.
     let prepared = if matches!(args.action, Action::Review) {
         let value = input_value(&args)?;
         if value.get("approval_hash").is_some() {
@@ -434,31 +366,15 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
     };
     if matches!(args.action, Action::Prepare) {
         let request = preparation_request(&args, previous.as_ref(), false)?;
-        let settings = publisher_settings(&args, previous.as_ref())?;
-        let draft = super::agent::discover(
-            wf,
-            &settings,
-            &b,
-            previous.as_ref(),
-            request,
-            &store.identity,
-        )
-        .await?;
+        let settings = preparation_settings(&args, previous.as_ref())?;
+        let draft = super::agent::discover(wf, &settings, &b, previous.as_ref(), request).await?;
         println!("{}", serde_json::to_string_pretty(&draft)?);
         return Ok(());
     }
-    let mut mcp = Mcp::new(store.clone())?;
-    mcp.initialize().await?;
-    if matches!(args.action, Action::Discover) {
-        let sites = sites(&mut mcp).await?;
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({"tools":mcp.tools,"sites":sites}))?
-        );
-        return Ok(());
-    }
     if let Some(draft) = prepared {
-        super::setup::refresh(&mut mcp, &draft).await?;
+        let settings = super::agent::Settings::from_profile(draft.profile.as_ref())?;
+        let refreshed = super::agent::refresh(wf, &settings, &draft).await?;
+        super::setup::refresh_evidence(&draft, &refreshed)?;
         show_preparation(&draft);
         if args.approve.is_none() {
             confirm("Save this connection and authorize publication? [yes/no] ")?;
@@ -469,11 +385,12 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
             draft.profile.as_ref().context("prepared profile")?,
             Some(&draft.previous_profile),
         )?;
-        println!("Jira connection saved. No issues were created; sync delegates publication to the host agent.");
+        println!("Jira connection saved. No issues were created; sync uses the connected host's OAuth MCP.");
         return Ok(());
     }
     let profile = load_profile(&home)?;
-    let mut adapter = Jira::new(mcp, profile.clone());
+    let settings = super::agent::Settings::from_profile(Some(&profile))?;
+    let mut adapter = Jira::new(HostReads { wf, settings }, profile.clone());
     if matches!(args.action, Action::Resolve) {
         let resolution = input_value(&args)?;
         if resolution.get("phase_id").is_none() {

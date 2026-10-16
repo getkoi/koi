@@ -90,50 +90,38 @@ when needed, and approve one readable summary. The agent discovers the project, 
 fields and workflows through Jira MCP tools, recommends the hierarchy, and asks only about
 unresolved business choices. You do not author profile JSON or look up technical IDs.
 
-A dedicated host-side agent performs discovery and publication. It receives a scoped MCP connection
-through ACP, not raw Jira credentials. Coding agents do not receive that connection. The shared
-runtime still owns accepted-work authorization, verified completion, issue bindings and delivery
-receipts. Agent narration alone never proves a remote operation succeeded.
+A dedicated publishing agent uses its host's official Atlassian Jira MCP connection with OAuth.
+Koi does not implement login, read Keychain/Secret Service, store or refresh tokens, or proxy MCP.
+Complete any required OAuth consent through the host's connection UI, never by pasting a token.
+API-token fallback and Koi's former login command are not part of this workflow. Previously stored
+credentials remain untouched.
 
-The internal `prepare`, `review` and `sync` commands remain available to skills and automation.
-`prepare --board-url URL` performs read-only agent discovery. Named `questions` can be answered in a
-request containing `board_url` and `answers`. The skill presents the resulting summary and uses
-`review --input PREPARATION --approve APPROVAL_HASH` only after explicit user approval.
+The reviewed connection pins the publishing agent host, named MCP server and optional model.
+Coding agents and model tiers do not override them. For new preparation without a known requesting
+host, defaults are `claude` and `atlassian`; the skill should use the requesting host when known.
+Optional `--agent`, `--mcp-server` and `--model` are preparation tools, not an engineer checklist.
+Publication cannot override them: change the connection through a new prepare/review.
+Legacy profiles without a saved MCP server require explicit reconnect, preserving issues and bindings.
 
-Review verifies the exact preparation, board revision and previous configuration, then replays the
-successful read-only discovery calls. Changed metadata requires a refreshed proposal and approval;
-review does not ask another model to reproduce the same recommendation. Neither preparation nor
-saving creates issues. `sync` invokes the host publishing agent within the approved scope.
+ACP does not guarantee host MCP inheritance or OAuth reuse. If the named server is unavailable,
+publication remains pending without switching hosts or copying credentials. Headless publication
+never opens a login browser, installs an adapter or falls back to an API token. Local work continues.
 
-Optional `--agent` and `--model` overrides select the host agent for preparation or an explicit sync.
-A reviewed profile retains its publisher choice; standalone defaults to the Claude ACP adapter when
-none is saved. Yokai uses its configured preferred preparation candidate without changing that
-standalone choice. The host agent must already be installed and authenticated. Headless publication
-never installs an agent or starts authentication.
+The runtime retains acceptance, verified completion, exact local approval, issue bindings and
+receipts. The trusted host and publishing agent control individual remote tool calls. Readbacks
+are agent-reported evidence whose structure and scope Koi checks, not an independent transport audit.
+Bare narration cannot mark delivery successful; missing evidence and uncertain creates require
+reconciliation. This deliberately removes per-call interception by Koi's old proxy.
+
+The internal `prepare`, `review` and `sync` commands remain skill tooling. Preparation reads the
+remote configuration without writes, then presents one summary. Review verifies exact board and
+profile hashes and repeats discovery reads through the selected host. Changed reported metadata
+requires renewed approval. Saving creates no issues; sync requests authorized publication afterward.
 
 Several remote statuses may be equivalent to one local state. Active and done transitions obey
 reviewed source statuses; unexpected human workflow edits require review. Blocking, retirement and
-halt conditions are comments, not automatic workflow transitions. The agent selects the Jira tools
-and arguments, while the scoped host transport enforces the destination and permitted mutations.
-
-Personal scoped API tokens are also supported through the same MCP endpoint. An organization
-admin must first enable **Allow API token authentication** in the Rovo MCP server's Authentication
-settings. Choose **Create API token with scopes** for **MCP v2**, with only `read:jira:agent-interface`,
-`write:jira:agent-interface` and `search:jira:agent-interface` scopes, then run:
-
-```sh
-junji-board visibility login --auth-method api-token \
-  --site https://example.atlassian.net --cloud-id YOUR_CLOUD_UUID
-```
-
-The same options work with `yokai visibility`. Login prompts for your account email and the token
-with input hidden. Never put the token in a command argument, chat, repository file or shell history.
-The client checks MCP access and searches the selected site's issues before replacing stored credentials.
-API tokens require an explicit cloud UUID; setup/discovery reuse that site instead of enumerating
-OAuth grants, and tool calls are restricted to that cloud. Renew expired/revoked tokens with the
-same login command. OAuth remains the default; `visibility login --auth-method oauth` switches back.
-An explicit authentication method on `setup` starts a new login; otherwise it reuses stored credentials.
-See [Atlassian's API-token guide](https://developer.atlassian.com/cloud/rovo-mcp/guides/configuring-authentication-via-api-token/).
+halt conditions are comments, not automatic workflow transitions. The agent selects Jira tools and arguments within the reviewed scope. Enforcement of individual
+remote writes belongs to the trusted host and agent, not a runtime proxy.
 
 Setup saves configuration only after review; sync creates the complete initial hierarchy after
 refine. Accepted new cards are subsequently published automatically under that parent. This does not
@@ -141,35 +129,16 @@ authorize implementing them or bypassing human gates. A done claim is provisiona
 verification/commit contract succeeds; the publisher requires a matching verification receipt.
 
 Profiles live in `.koi/adapters/jira.json`. Bindings, pending operations and delivery receipts live
-in `.koi/visibility/`. Credentials live in macOS Keychain or Linux Secret Service (`secret-tool`),
-never in repository files or the sandbox. The scoped MCP transport reuses its credential read for that process; successful login/refresh
-replaces that in-memory copy. Raw credentials never appear in ACP server configuration or prompts. macOS may
-ask again when you run a newly rebuilt binary or approved access only once. A headless process can reuse existing credentials; it
-never starts sign-in. Browser sign-in may require a pre-registered OAuth client if dynamic
-registration is unavailable (`yokai visibility login --client-id ID`).
-
-Sign-in requests Jira read/write/search permissions and the advertised `offline_access` scope
-for refresh tokens, with explicit consent. Dynamic registration declares a public native client
-with its loopback callback and the same scopes used in the authorization request.
-If Atlassian displays `invalid_request` after you click
-Accept, authorization has not returned to the local callback and no credential has been saved.
-Start a fresh `junji-board visibility login` (or `yokai visibility login`) and keep that terminal
-running, then rerun setup. Reopening an old sign-in tab does not restart the listener.
-If a fresh attempt fails at the same point, record Atlassian's error/request ID for support.
-An organization administrator can check the
-[MCP domain settings](https://support.atlassian.com/security-and-access-policies/docs/available-atlassian-mcp-server-domains/)
-for the loopback redirect; a specific domain/consent block is covered by
-[Atlassian's troubleshooting guide](https://support.atlassian.com/rovo/kb/fix-oauth-consent-block-for-atlassian-rovo-mcp-server-in-atlassian-cloud/).
-The generic `invalid_request` page alone does not establish a domain-policy failure.
+in `.koi/visibility/`. Only nonsecret host/server identifiers belong there. The agent host owns its
+OAuth token storage and refresh. Koi never accesses that storage, including legacy Koi credentials.
 
 Yokai runs one host-side publishing agent at a time while either local or sandboxed execution runs.
-Each operation has a bounded agent turn. Shutdown revokes an active turn and releases its local lease
+Each operation has a bounded agent turn. Shutdown cancels an active turn and releases its local lease
 before a final bounded sync attempts completion delivery. Pending publication never changes the engineering
 verdict. `sync` explicitly retries pending/review operations; uncertain issue creation is searched
 by its stable marker before any repeat, and remains pending if delivery cannot be established.
 
-Advanced tool-catalog diagnostics remain available through `visibility discover`. Hand-authored
-profiles are not an approval shortcut: review requires an agent-generated preparation. Explicit imports use `visibility import --input
+Hand-authored profiles are not an approval shortcut: review requires an agent-generated preparation. Explicit imports use `visibility import --input
 selection.json`, where the input is `{"issue_keys":["APP-123"]}`; imports create local todo cards
 and do not authorize execution. Imported remote edits never silently change local scope.
 
@@ -190,4 +159,7 @@ cargo clippy --all-targets -- -D warnings
 For uncertain creation, `yokai visibility resolve --input resolution.json` can bind an explicitly
 selected existing issue or authorize retry after checking Jira. The resolution names `phase_id`
 (null for the parent) and either `issue_key` or `confirm_absent: true`; it requires interactive
-review. A fixed registered OAuth callback can use login's `--redirect-port PORT` option.
+review.
+
+The retired credential/proxy source files are not registered in the crate or reachable through its
+commands. They remain on disk only as historical source; this workflow never reads old OS credentials.
