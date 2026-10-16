@@ -75,7 +75,7 @@ pub enum Command {
         deliverable: String,
     },
     /// Manage optional external publication.
-    Visibility(visibility::commands::Args),
+    Visibility(Box<visibility::commands::Args>),
 }
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum State {
@@ -167,7 +167,7 @@ pub async fn run_at(cli: Cli, repo: &Path) -> Result<()> {
             deliverable,
         } => operations::consolidate(&wf, repo, revision, &deliverable)?,
         Command::Visibility(args) => {
-            visibility::commands::run_at(&wf, args, repo)
+            visibility::commands::run_at(&wf, *args, repo)
                 .await
                 .context(
                     "optional visibility operation failed; local execution remains independent",

@@ -31,6 +31,9 @@ pub enum Action {
     Status,
     Verified,
     Watch,
+    /// Internal scoped MCP transport for a host-side publishing agent.
+    #[value(hide = true)]
+    Mcp,
 }
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum AuthMethod {
@@ -46,6 +49,12 @@ pub struct Args {
     /// Jira board link used for read-only connection preparation.
     #[arg(long)]
     pub board_url: Option<String>,
+    /// Host ACP agent used for Jira discovery/publication; defaults to the saved publisher.
+    #[arg(long)]
+    pub agent: Option<String>,
+    /// Optional model override for the host publishing agent.
+    #[arg(long)]
+    pub model: Option<String>,
     /// Hash of the prepared connection explicitly approved by the user.
     #[arg(long)]
     pub approve: Option<String>,
@@ -75,6 +84,8 @@ impl Args {
             action,
             input: None,
             board_url: None,
+            agent: None,
+            model: None,
             approve: None,
             client_id: None,
             auth_method: None,
@@ -105,29 +116,6 @@ fn input_value(args: &Args) -> Result<Value> {
         args.input.as_ref().context("--input is required")?,
     )?)?)
 }
-fn print_hierarchy(b: &Board, profile: &Profile) -> Result<()> {
-    for effort in &b.efforts {
-        if !profile.efforts.contains(&effort.id) {
-            continue;
-        }
-        let p = profile.for_effort(&effort.id)?;
-        println!("Parent ({}): {}", p.parent_type, effort.title);
-        for card in &effort.cards {
-            println!(
-                "  {}: {} — {}{}",
-                p.child_type,
-                card.phase_id,
-                card.title,
-                if card.gated { " [human-gated]" } else { "" }
-            );
-            if !card.description.is_empty() {
-                println!("    {}", card.description.replace('\n', "\n    "));
-            }
-        }
-    }
-    println!("New cards publish automatically. Publication does not authorize gated execution.");
-    Ok(())
-}
 fn save_profile(
     wf: &Path,
     b: &Board,
@@ -139,6 +127,7 @@ fn save_profile(
         profile.for_effort(effort)?;
     }
     let home = crate::project_home_of(wf);
+    let _publication = publication_lock(&home)?;
     let _lock = board::lock(&home)?;
     if board::read(&board::path(wf))?.revision != b.revision {
         bail!("board changed during publication review; reopen setup");
@@ -211,10 +200,19 @@ fn existing_profile(wf: &Path) -> Result<Option<Profile>> {
         Err(e) => Err(e.into()),
     }
 }
+fn publisher_settings(args: &Args, previous: Option<&Profile>) -> Result<super::agent::Settings> {
+    let mut settings = super::agent::Settings::from_profile(previous)?;
+    if let Some(agent) = &args.agent {
+        settings.agent.clone_from(agent);
+    }
+    if let Some(model) = &args.model {
+        settings.model = Some(model.clone());
+    }
+    Ok(settings)
+}
 fn preparation_request(
     args: &Args,
     previous: Option<&Profile>,
-    sites: &Value,
     interactive: bool,
 ) -> Result<super::setup::Request> {
     let mut request: super::setup::Request = if args.input.is_some() {
@@ -226,23 +224,14 @@ fn preparation_request(
         }
     };
     if let Some(url) = &args.board_url {
-        request.board_url = url.clone();
+        request.board_url.clone_from(url);
     }
     if request.board_url.is_empty() {
-        if let Some(p) = previous {
-            if let Some(site) = objects(sites)
-                .into_iter()
-                .find(|s| s["id"] == p.cloud_id)
-                .and_then(|s| s["url"].as_str())
-            {
-                request.board_url = format!(
-                    "{}/jira/software/projects/{}/boards/{}",
-                    site.trim_end_matches('/'),
-                    p.project_key,
-                    p.board_id
-                );
-            }
-        }
+        request.board_url = previous
+            .and_then(|p| p.extra.get("board_url"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
     }
     if request.board_url.is_empty() && interactive {
         request.board_url = prompt("Paste the Jira board URL: ")?;
@@ -250,6 +239,7 @@ fn preparation_request(
     if request.board_url.is_empty() {
         bail!("provide --board-url or a preparation request with board_url");
     }
+    super::setup::BoardLink::parse(&request.board_url)?;
     Ok(request)
 }
 fn show_preparation(draft: &super::setup::Preparation) {
@@ -265,25 +255,16 @@ fn show_preparation(draft: &super::setup::Preparation) {
 }
 async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result<()> {
     let previous = existing_profile(wf)?;
-    let credentials = if args.auth_method.is_some() {
+    let request = preparation_request(args, previous.as_ref(), true)?;
+    if args.auth_method.is_some() {
         login(store, args).await?;
-        store.get().await?
     } else {
-        match store.get().await {
-            Ok(value) => value,
-            Err(_) => {
-                login(store, args).await?;
-                store.get().await?
-            }
-        }
-    };
-    let mut mcp = Mcp::with_credentials(store.clone(), credentials)?;
-    mcp.initialize().await?;
-    let sites = sites(&mut mcp).await?;
-    let request = preparation_request(args, previous.as_ref(), &sites, true)?;
-    let draft = super::setup::prepare(
-        &mut mcp,
-        &sites,
+        store.get().await.context("Jira credentials unavailable; use secure host login before setup, without changing authentication methods implicitly")?;
+    }
+    let settings = publisher_settings(args, previous.as_ref())?;
+    let draft = super::agent::discover(
+        wf,
+        &settings,
         b,
         previous.as_ref(),
         request,
@@ -292,30 +273,35 @@ async fn setup(wf: &Path, b: &Board, store: &Credentials, args: &Args) -> Result
     .await?;
     show_preparation(&draft);
     if !draft.questions.is_empty() {
-        bail!("setup needs the decisions above; your coding agent can resolve them with visibility prepare --input REQUEST.json, then show one summary for approval");
+        bail!("setup needs the decisions above; answer them through /junji connect before approving publication");
     }
     let profile = draft.profile.as_ref().context("prepared Jira profile")?;
-    print_hierarchy(b, profile)?;
     confirm("Save this connection and authorize publication? [yes/no] ")?;
     draft.verify(b, previous.as_ref(), &draft.approval_hash)?;
-    let fresh = super::setup::prepare(
-        &mut mcp,
-        &sites,
-        b,
-        previous.as_ref(),
-        draft.request.clone(),
-        &store.identity,
-    )
-    .await?;
-    if fresh.approval_hash != draft.approval_hash {
-        bail!("Jira metadata or recommended settings changed; prepare again and renew approval");
-    }
+    let mut mcp = Mcp::new(store.clone())?;
+    mcp.initialize().await?;
+    super::setup::refresh(&mut mcp, &draft).await?;
     save_profile(wf, b, profile, Some(&draft.previous_profile))?;
-    println!("Jira publishing enabled. Run sync to publish accepted work.");
+    println!("Jira connection saved. No issues were created; sync delegates publication to the host agent.");
     Ok(())
 }
 
+/// Publish only authorized local intent through a dedicated host-side agent.
 pub async fn run_once(wf: &Path, retry: bool) -> Result<Receipts> {
+    run_once_with_settings(wf, retry, None).await
+}
+
+/// Runtime-selected agents override the saved standalone publisher without rewriting it.
+pub async fn run_once_with_settings(
+    wf: &Path,
+    retry: bool,
+    settings: Option<&super::agent::Settings>,
+) -> Result<Receipts> {
+    if std::env::var("YOKAI_SANDBOX_INNER")
+        .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+    {
+        bail!("visibility connections are managed on the host");
+    }
     let home = crate::project_home_of(wf);
     let _lease = publication_lock(&home)?;
     let profile = load_profile(&home)?;
@@ -330,10 +316,12 @@ pub async fn run_once(wf: &Path, retry: bool) -> Result<Receipts> {
         }
         state.save(&home)?;
     }
-    let mut mcp = Mcp::new(Credentials::new(&profile.credential_id))?;
-    mcp.initialize().await?;
+    let settings = settings
+        .cloned()
+        .map_or_else(|| super::agent::Settings::from_profile(Some(&profile)), Ok)?;
+    let mut adapter = super::agent::AgentAdapter::new(wf, profile.clone(), settings)?;
     let b = board::read(&board::path(wf))?;
-    publish::sync(&home, &mut Jira::new(mcp, profile.clone()), &profile, &b).await
+    publish::sync(&home, &mut adapter, &profile, &b).await
 }
 pub async fn run(wf: &Path, args: Args) -> Result<()> {
     run_at(wf, args, &std::env::current_dir()?).await
@@ -344,6 +332,10 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
         .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
     {
         bail!("visibility connections are managed on the host");
+    }
+    if matches!(args.action, Action::Mcp) {
+        return super::bridge::serve(args.input.as_deref().context("--input grant is required")?)
+            .await;
     }
     if matches!(
         args.action,
@@ -358,7 +350,15 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
     }
     let b = board::read(&board::path(wf))?;
     let home = crate::project_home_of(wf);
-    let store = Credentials::new(format!("koi-{}", b.project_id));
+    let store = Credentials::new(
+        if matches!(args.action, Action::Status | Action::Verified) {
+            format!("koi-{}", b.project_id)
+        } else {
+            existing_profile(wf)?
+                .map(|profile| profile.credential_id)
+                .unwrap_or_else(|| format!("koi-{}", b.project_id))
+        },
+    );
     match args.action {
         Action::Status => {
             match std::fs::read_to_string(home.join("visibility/jira-state.json")) {
@@ -381,7 +381,11 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
             )
         }
         Action::Sync | Action::Watch => loop {
-            match run_once(wf, matches!(args.action, Action::Sync)).await {
+            let profile = load_profile(&home)?;
+            let settings = publisher_settings(&args, Some(&profile))?;
+            match run_once_with_settings(wf, matches!(args.action, Action::Sync), Some(&settings))
+                .await
+            {
                 Ok(state) => {
                     let counts: BTreeMap<_, _> = ["delivered", "pending", "review"]
                         .into_iter()
@@ -423,14 +427,26 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
             )?;
             Some(draft)
         } else {
-            if args.approve.is_some() {
-                bail!("noninteractive approval requires a generated Jira preparation");
-            }
-            None
+            bail!("review requires an agent-prepared connection; use /junji connect");
         }
     } else {
         None
     };
+    if matches!(args.action, Action::Prepare) {
+        let request = preparation_request(&args, previous.as_ref(), false)?;
+        let settings = publisher_settings(&args, previous.as_ref())?;
+        let draft = super::agent::discover(
+            wf,
+            &settings,
+            &b,
+            previous.as_ref(),
+            request,
+            &store.identity,
+        )
+        .await?;
+        println!("{}", serde_json::to_string_pretty(&draft)?);
+        return Ok(());
+    }
     let mut mcp = Mcp::new(store.clone())?;
     mcp.initialize().await?;
     if matches!(args.action, Action::Discover) {
@@ -441,31 +457,8 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
         );
         return Ok(());
     }
-    if matches!(args.action, Action::Prepare) {
-        let sites = sites(&mut mcp).await?;
-        let request = preparation_request(&args, previous.as_ref(), &sites, false)?;
-        let draft =
-            super::setup::prepare(mcp, &sites, &b, previous.as_ref(), request, &store.identity)
-                .await?;
-        println!("{}", serde_json::to_string_pretty(&draft)?);
-        return Ok(());
-    }
     if let Some(draft) = prepared {
-        let sites = sites(&mut mcp).await?;
-        let fresh = super::setup::prepare(
-            mcp,
-            &sites,
-            &b,
-            previous.as_ref(),
-            draft.request.clone(),
-            &store.identity,
-        )
-        .await?;
-        if fresh.approval_hash != draft.approval_hash {
-            bail!(
-                "Jira metadata or recommended settings changed; prepare again and renew approval"
-            );
-        }
+        super::setup::refresh(&mut mcp, &draft).await?;
         show_preparation(&draft);
         if args.approve.is_none() {
             confirm("Save this connection and authorize publication? [yes/no] ")?;
@@ -476,50 +469,7 @@ pub async fn run_at(wf: &Path, args: Args, repo: &Path) -> Result<()> {
             draft.profile.as_ref().context("prepared profile")?,
             Some(&draft.previous_profile),
         )?;
-        println!("Jira publishing enabled. Run sync to publish accepted work.");
-        return Ok(());
-    }
-    if matches!(args.action, Action::Review) {
-        let mut value = input_value(&args)?;
-        value["schema_version"] = 1.into();
-        value["credential_id"] = store.identity.clone().into();
-        value["reviewed"] = true.into();
-        let profile: Profile = serde_json::from_value(value)?;
-        profile.validate()?;
-        let mut adapter = Jira::new(mcp, profile.clone());
-        let mut discoveries = BTreeMap::new();
-        for (name, args) in [
-            ("getJiraBoardConfig", json!({"boardId":profile.board_id})),
-            (
-                "listJiraProjectIssueTypesMetadata",
-                json!({"projectIdOrKey":profile.project_key}),
-            ),
-            (
-                "listJiraStatuses",
-                json!({"mode":"project","projectKey":profile.project_key}),
-            ),
-        ] {
-            discoveries.insert(name.to_owned(), adapter.call(name, args).await?);
-        }
-        for kind in ["parent", "child"] {
-            let template = profile
-                .metadata_args
-                .get(kind)
-                .context("profile needs metadata_args for parent/child")?;
-            discoveries.insert(
-                format!("{kind}_fields"),
-                adapter
-                    .call("getJiraIssueTypeMetaWithFields", template.clone())
-                    .await?,
-            );
-        }
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({"profile":profile,"discovered":discoveries}))?
-        );
-        print_hierarchy(&b, &profile)?;
-        confirm("Save this connection and authorize creation/comments/transitions for listed efforts? [yes/no] ")?;
-        save_profile(wf, &b, &profile, None)?;
+        println!("Jira connection saved. No issues were created; sync delegates publication to the host agent.");
         return Ok(());
     }
     let profile = load_profile(&home)?;

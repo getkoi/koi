@@ -79,8 +79,61 @@ pub enum PermissionMode {
     ApproveAll,
     /// Auto-approve reads; deny writes (no prompt is possible headless).
     ApproveReads,
+    /// Approve only permission requests naming tools on the supplied MCP servers.
+    /// Unknown or unnamespaced tool identities are denied, as are local shell/file tools.
+    ApproveMcp,
     /// Deny everything — a dry run.
     DenyAll,
+}
+
+/// An MCP server the agent should connect to for this turn's session.
+///
+/// Tori only forwards configuration over ACP; it does not run or connect to these
+/// servers itself. Supply the complete server list on every turn, including when
+/// resuming a session. HTTP and SSE require the agent's advertised support;
+/// stdio is required by ACP. Debug output omits connection details and credentials.
+#[derive(Clone, PartialEq, Eq)]
+pub enum McpServer {
+    /// A subprocess launched by the agent, not by tori.
+    Stdio {
+        /// Name identifying this server to the agent.
+        name: String,
+        /// Absolute executable path in the agent's environment.
+        command: PathBuf,
+        /// Arguments passed without shell interpolation.
+        args: Vec<String>,
+        /// Environment variables supplied to the subprocess.
+        env: BTreeMap<String, String>,
+    },
+    /// An MCP server using Streamable HTTP.
+    Http {
+        /// Name identifying this server to the agent.
+        name: String,
+        /// Endpoint reachable from the agent's environment.
+        url: String,
+        /// Headers sent to the server; values may contain credentials.
+        headers: BTreeMap<String, String>,
+    },
+    /// An MCP server using the legacy HTTP+SSE transport.
+    Sse {
+        /// Name identifying this server to the agent.
+        name: String,
+        /// Endpoint reachable from the agent's environment.
+        url: String,
+        /// Headers sent to the server; values may contain credentials.
+        headers: BTreeMap<String, String>,
+    },
+}
+
+impl std::fmt::Debug for McpServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let transport = match self {
+            Self::Stdio { .. } => "Stdio",
+            Self::Http { .. } => "Http",
+            Self::Sse { .. } => "Sse",
+        };
+        f.debug_struct(transport).finish_non_exhaustive()
+    }
 }
 
 /// What a caller hands a connector to run one turn.
@@ -104,6 +157,10 @@ pub struct TurnRequest {
     /// via [`list_session_options`]; applied before the prompt. Boolean values
     /// are the strings `true` / `false`.
     pub session_options: BTreeMap<String, String>,
+    /// MCP servers supplied to new, resumed, or loaded sessions. Use `vec![]`
+    /// for none. Unsupported transports fail before opening a session or prompting.
+    /// These connection details are never persisted in the live-session handle.
+    pub mcp_servers: Vec<McpServer>,
     /// Wall-clock budget for this turn. `None` ⇒ [`DEFAULT_TURN_TIMEOUT`].
     pub timeout: Option<Duration>,
     pub prompt: String,
@@ -262,6 +319,7 @@ mod tests {
             model: None,
             effort: None,
             session_options: BTreeMap::new(),
+            mcp_servers: vec![],
             timeout: None,
             prompt: String::new(),
             permission: PermissionMode::ApproveAll,

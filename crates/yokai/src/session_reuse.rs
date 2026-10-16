@@ -356,6 +356,7 @@ mod tests {
 
     fn request() -> TurnRequest {
         TurnRequest {
+            mcp_servers: Vec::new(),
             repo: PathBuf::from("."),
             agent: "ignored".into(),
             model: None,

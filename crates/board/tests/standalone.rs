@@ -318,3 +318,50 @@ fn direct_apply_cannot_create_cards_or_overwrite_accepted_scope() {
         "Original scope"
     );
 }
+
+#[test]
+fn internal_mcp_command_requires_a_grant_before_reading_a_project() {
+    let repo = tempfile::tempdir().unwrap();
+    let out = cli(repo.path(), &["visibility", "mcp"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--input grant is required"));
+    assert!(!repo.path().join(".koi").exists());
+}
+
+#[test]
+fn preparation_rejects_invalid_board_url_before_agent_or_credential_access() {
+    let repo = tempfile::tempdir().unwrap();
+    ok(repo.path(), &["init", "--title", "Read-only setup"]);
+    let before = std::fs::read(repo.path().join(".koi/board.json")).unwrap();
+    let out = cli(
+        repo.path(),
+        &[
+            "visibility",
+            "prepare",
+            "--board-url",
+            "http://example.atlassian.net/boards/2",
+            "--agent",
+            "not-an-agent",
+        ],
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("HTTPS Jira Cloud board URL"));
+    assert_eq!(
+        before,
+        std::fs::read(repo.path().join(".koi/board.json")).unwrap()
+    );
+    assert!(!repo.path().join(".koi/adapters/jira.json").exists());
+}
+
+#[test]
+fn sandbox_cannot_start_the_host_mcp_transport() {
+    let repo = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_junji-board"))
+        .env("YOKAI_SANDBOX_INNER", "1")
+        .current_dir(repo.path())
+        .args(["visibility", "mcp", "--input", "missing-grant.json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("managed on the host"));
+}

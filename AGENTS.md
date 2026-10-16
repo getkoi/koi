@@ -77,7 +77,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 ## Conventions
 
-- **Skills.** **junji** is the only exported *method* skill (ten verbs via progressive disclosure under
+- **Skills.** **junji** is the only exported *method* skill (eleven verbs via progressive disclosure under
   `verbs/`), and its source is [getkoi/junji](https://github.com/getkoi/junji). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`) — not a second
   method. Keep `skills/yokai/`, the `skills` array in
   [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), and the README in sync. Run
@@ -132,3 +132,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 - Share version-2 environment-bound gate metadata with the helper; never duplicate approved skill
   review. Environment changes require re-smoke, not regeneration. Rebuild invalidates smoke approval
   before changing an image. Keep temporary jobs out of method state and execution ledgers.
+
+- Jira discovery and publication use a dedicated host-side agent with scoped MCP access through ACP
+  (framework ADR-0014, driver ADR-0063). `/junji connect` owns the user-facing entry point. Coding
+  turns receive no Jira MCP server. Keep approval freshness, host credentials, evidence-backed
+  receipts, uncertain-create reconciliation and local completion proof enforcement in the runtime.

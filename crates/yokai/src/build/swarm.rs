@@ -343,6 +343,7 @@ async fn fan_out(
 fn judge_merge_request(req: &LoopRequest, prompt: String) -> TurnRequest {
     let j = req.judge.as_ref();
     TurnRequest {
+        mcp_servers: Vec::new(),
         repo: req.repo.clone(),
         agent: j
             .and_then(|j| j.agent.clone())
@@ -374,6 +375,7 @@ async fn sequential_turn(
     live: bool,
 ) -> Result<TurnSummary> {
     let mut turn = TurnRequest {
+        mcp_servers: Vec::new(),
         repo: req.repo.clone(),
         agent: swarm.split_agent.clone(),
         model: swarm.split_model.clone(),
@@ -510,6 +512,7 @@ fn worker_turn(req: &LoopRequest, item: &WorkItem, kind: SwarmKind) -> TurnReque
         }
     };
     TurnRequest {
+        mcp_servers: Vec::new(),
         repo: req.repo.clone(),
         agent,
         model,

@@ -79,45 +79,42 @@ only `.koi/run/`. A later begin creates a new effort without resetting project h
 
 ## Optional Jira connection
 
-```sh
-yokai visibility setup
-yokai visibility sync
-yokai visibility status
+Use the existing Junji skill:
+
+```text
+/junji connect https://example.atlassian.net/jira/software/projects/APP/boards/2
 ```
 
-Ask your coding agent to connect the accepted backlog to a Jira board and give it the board URL.
-The agent prepares the connection, recommends an epic with tasks or an issue with subtasks from the
-accepted backlog and supported Jira types, resolves the project and Reporter, and proposes the
-board's actual status mapping. You review one readable summary. Sign-in, token entry and OS
-credential prompts stay with you; project keys, account IDs and profile JSON are agent work.
+Or ask your agent to connect the project to that board. You supply the URL, authenticate securely
+when needed, and approve one readable summary. The agent discovers the project, Reporter, required
+fields and workflows through Jira MCP tools, recommends the hierarchy, and asks only about
+unresolved business choices. You do not author profile JSON or look up technical IDs.
 
-`setup` uses the same preparation, reuses an existing login/board when possible, and otherwise asks
-for the board URL. It saves only after the summary is approved. Unresolved custom fields and board
-filter constraints are returned as named questions for the agent to investigate. Existing settings
-and other efforts' mappings are preserved.
+A dedicated host-side agent performs discovery and publication. It receives a scoped MCP connection
+through ACP, not raw Jira credentials. Coding agents do not receive that connection. The shared
+runtime still owns accepted-work authorization, verified completion, issue bindings and delivery
+receipts. Agent narration alone never proves a remote operation succeeded.
 
-For agents, preparation is read-only and returns JSON suitable for a local review file:
+The internal `prepare`, `review` and `sync` commands remain available to skills and automation.
+`prepare --board-url URL` performs read-only agent discovery. Named `questions` can be answered in a
+request containing `board_url` and `answers`. The skill presents the resulting summary and uses
+`review --input PREPARATION --approve APPROVAL_HASH` only after explicit user approval.
 
-```sh
-junji-board visibility prepare --board-url https://example.atlassian.net/jira/software/projects/APP/boards/2 > /tmp/jira-prepared.json
-# Only after the user approves the displayed summary:
-junji-board visibility review --input /tmp/jira-prepared.json --approve APPROVAL_HASH
-junji-board visibility sync
-```
+Review verifies the exact preparation, board revision and previous configuration, then replays the
+successful read-only discovery calls. Changed metadata requires a refreshed proposal and approval;
+review does not ask another model to reproduce the same recommendation. Neither preparation nor
+saving creates issues. `sync` invokes the host publishing agent within the approved scope.
 
-Use the returned `approval_hash`, never a blanket yes flag. `questions` must be empty. For unresolved
-choices, write a request with `board_url` and an `answers` object keyed by each question's `key`,
-using its named choice's `value`; rerun `prepare --input request.json`. Answers may select `hierarchy`,
-`project_key`, `parent_type`/`child_type`, required fields such as `parent.components`, status targets
-such as `child.active`, or additional `parent.defaults`/`child.defaults`. A custom board filter needs
-`filter_reviewed: true` only after the agent checks and supplies any necessary field defaults.
-Never edit the generated profile as a shortcut. Approval checks the exact prepared content, board
-revision and previous connection, refreshes Jira metadata, and requires renewed review on changes.
-Neither preparation nor saving creates issues; sync publishes after approval.
+Optional `--agent` and `--model` overrides select the host agent for preparation or an explicit sync.
+A reviewed profile retains its publisher choice; standalone defaults to the Claude ACP adapter when
+none is saved. Yokai uses its configured preferred preparation candidate without changing that
+standalone choice. The host agent must already be installed and authenticated. Headless publication
+never installs an agent or starts authentication.
 
-The same commands work with `yokai visibility`. Several remote statuses may be equivalent to one
-local state. Active and done transitions obey reviewed source statuses; unexpected human workflow
-edits require review. Blocking and halt conditions are comments, not automatic workflow transitions.
+Several remote statuses may be equivalent to one local state. Active and done transitions obey
+reviewed source statuses; unexpected human workflow edits require review. Blocking, retirement and
+halt conditions are comments, not automatic workflow transitions. The agent selects the Jira tools
+and arguments, while the scoped host transport enforces the destination and permitted mutations.
 
 Personal scoped API tokens are also supported through the same MCP endpoint. An organization
 admin must first enable **Allow API token authentication** in the Rovo MCP server's Authentication
@@ -127,8 +124,6 @@ settings. Choose **Create API token with scopes** for **MCP v2**, with only `rea
 ```sh
 junji-board visibility login --auth-method api-token \
   --site https://example.atlassian.net --cloud-id YOUR_CLOUD_UUID
-junji-board visibility setup
-junji-board visibility sync
 ```
 
 The same options work with `yokai visibility`. Login prompts for your account email and the token
@@ -147,8 +142,8 @@ verification/commit contract succeeds; the publisher requires a matching verific
 
 Profiles live in `.koi/adapters/jira.json`. Bindings, pending operations and delivery receipts live
 in `.koi/visibility/`. Credentials live in macOS Keychain or Linux Secret Service (`secret-tool`),
-never in repository files or the sandbox. Each process reuses its approved credential read across
-MCP calls and sync reconnects; successful login/refresh replaces that in-memory copy. macOS may
+never in repository files or the sandbox. The scoped MCP transport reuses its credential read for that process; successful login/refresh
+replaces that in-memory copy. Raw credentials never appear in ACP server configuration or prompts. macOS may
 ask again when you run a newly rebuilt binary or approved access only once. A headless process can reuse existing credentials; it
 never starts sign-in. Browser sign-in may require a pre-registered OAuth client if dynamic
 registration is unavailable (`yokai visibility login --client-id ID`).
@@ -167,19 +162,22 @@ for the loopback redirect; a specific domain/consent block is covered by
 [Atlassian's troubleshooting guide](https://support.atlassian.com/rovo/kb/fix-oauth-consent-block-for-atlassian-rovo-mcp-server-in-atlassian-cloud/).
 The generic `invalid_request` page alone does not establish a domain-policy failure.
 
-Yokai runs one native host-side publisher while either local or sandboxed execution runs. A final bounded
-sync attempts completion delivery before exit. Pending publication never changes the engineering
+Yokai runs one host-side publishing agent at a time while either local or sandboxed execution runs.
+Each operation has a bounded agent turn. Shutdown revokes an active turn and releases its local lease
+before a final bounded sync attempts completion delivery. Pending publication never changes the engineering
 verdict. `sync` explicitly retries pending/review operations; uncertain issue creation is searched
 by its stable marker before any repeat, and remains pending if delivery cannot be established.
 
-Advanced connection discovery and reviewed JSON profiles are available through `visibility discover`
-and `visibility review --input profile.json`. Explicit imports use `visibility import --input
+Advanced tool-catalog diagnostics remain available through `visibility discover`. Hand-authored
+profiles are not an approval shortcut: review requires an agent-generated preparation. Explicit imports use `visibility import --input
 selection.json`, where the input is `{"issue_keys":["APP-123"]}`; imports create local todo cards
 and do not authorize execution. Imported remote edits never silently change local scope.
 
 Standalone Junji uses `junji-board visibility` without requiring Yokai. After its
 green bar and required commit/clean-tree checks it records `verified --phase P0 --commit SHA`, then
-runs `junji-board visibility sync`. During Yokai execution, agent turns do not publish: the supervisor owns verification receipts.
+runs `junji-board visibility sync`, which delegates to the separate host publisher. During Yokai
+execution, coding turns do not publish or create proof receipts: the supervisor owns verified local
+progress and invokes the host publisher separately.
 
 ## Validation
 

@@ -258,6 +258,7 @@ pub async fn run(
             let prompt = prompts::coder(&req.spec, &feedback_abs, &req.guides);
             let coder =
                 TurnRequest {
+                    mcp_servers: Vec::new(),
                     repo: req.repo.clone(),
                     agent: req.agent.clone(),
                     model: req.model.clone(),
@@ -522,6 +523,7 @@ async fn run_judge(
     events: &Sender<LoopEvent>,
 ) -> Result<(JudgeReport, TurnSummary)> {
     let turn = TurnRequest {
+        mcp_servers: Vec::new(),
         repo: req.repo.clone(),
         agent: judge.agent.clone().unwrap_or_else(|| req.agent.clone()),
         model: judge.model.clone().or_else(|| req.model.clone()),

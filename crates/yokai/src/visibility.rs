@@ -1,6 +1,11 @@
 //! Host-owned optional publication. Network failures never change execution verdicts.
 
-use crate::{board, config::RunConfig, supervisor::StepResult};
+use crate::{
+    board,
+    config::{RoleKind, RunConfig},
+    domain::ModelTier,
+    supervisor::StepResult,
+};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{fs::OpenOptions, io::Write};
@@ -16,7 +21,40 @@ impl Drop for Publisher {
     }
 }
 
-/// Run the shared adapter on the host, without a helper process or sandbox credentials.
+fn publisher_settings(cfg: &RunConfig) -> koi_board::visibility::agent::Settings {
+    let mut settings = koi_board::visibility::agent::Settings {
+        agent: cfg.agent.clone(),
+        model: cfg.model.clone(),
+        effort: cfg.effort.clone(),
+        session_options: cfg.session_options.clone(),
+        ..Default::default()
+    };
+    if let Some(candidate) = cfg.preferred_candidate(RoleKind::Plan, ModelTier::Medium) {
+        settings.agent.clone_from(&candidate.agent);
+        settings.model.clone_from(&candidate.model);
+        settings.effort.clone_from(&candidate.effort);
+        settings.session_options.clone_from(&cfg.session_options);
+        if let Some(speed) = &candidate.speed {
+            settings
+                .session_options
+                .insert("fast".into(), speed.to_string());
+        }
+    }
+    if let Some(timeout) = cfg.agent_timeout {
+        settings.timeout_secs = timeout.as_secs().clamp(1, 1800);
+    }
+    settings
+}
+
+/// Revoke the active turn and wait for its local lease to be released before a final flush.
+pub async fn stop(publisher: Option<Publisher>) {
+    if let Some(mut publisher) = publisher {
+        publisher.0.abort();
+        let _ = (&mut publisher.0).await;
+    }
+}
+
+/// Run the shared publishing agent on the host, never inside coding sessions.
 pub fn start(cfg: &RunConfig) -> Result<Option<Publisher>> {
     if !enabled(cfg) || crate::sandbox::is_inner() {
         return Ok(None);
@@ -25,9 +63,16 @@ pub fn start(cfg: &RunConfig) -> Result<Option<Publisher>> {
     std::fs::create_dir_all(log.parent().context("publisher log parent")?)?;
     let mut out = OpenOptions::new().append(true).create(true).open(log)?;
     let wf = cfg.working_folder.clone();
+    let settings = publisher_settings(cfg);
     Ok(Some(Publisher(tokio::spawn(async move {
         loop {
-            match koi_board::visibility::commands::run_once(&wf, false).await {
+            match koi_board::visibility::commands::run_once_with_settings(
+                &wf,
+                false,
+                Some(&settings),
+            )
+            .await
+            {
                 Ok(state) => {
                     let _ = writeln!(out, "Jira sync: {} bindings", state.bindings.len());
                 }
@@ -44,9 +89,14 @@ pub async fn flush(cfg: &RunConfig) {
     if !enabled(cfg) || crate::sandbox::is_inner() {
         return;
     }
+    let settings = publisher_settings(cfg);
     match tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        koi_board::visibility::commands::run_once(&cfg.working_folder, true),
+        std::time::Duration::from_secs(settings.timeout_secs.saturating_mul(2)),
+        koi_board::visibility::commands::run_once_with_settings(
+            &cfg.working_folder,
+            true,
+            Some(&settings),
+        ),
     )
     .await
     {

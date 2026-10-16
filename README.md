@@ -77,7 +77,8 @@ Refine and iterate propose a split first; only user acceptance creates or replac
 Pending review pauses execution at the next phase boundary.
 Local board operations use the standalone `junji-board` binary or `yokai board` over the same Rust library.
 Install only the standalone binary with `./install.sh --board-only`.
-Optional Jira publication starts with `yokai visibility setup`; use `visibility sync` to retry.
+Optional Jira publication starts with `/junji connect <board URL>`. A separate host-side agent handles
+Jira through MCP; the runtime retains authorization, verified progress and durable issue bindings.
 There are no `configure`, `sensors` or `assess` CLI subcommands.
 See [preparation, settings and migration](docs/yokai-settings.md).
 The site has a [greenfield walkthrough](https://koi.deno.dev/koi/docs/greenfield) and

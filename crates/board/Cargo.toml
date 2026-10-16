@@ -10,6 +10,7 @@ name = "junji-board"
 path = "src/main.rs"
 
 [dependencies]
+tori = { path = "../tori" }
 anyhow = "1"
 async-trait = "0.1"
 base64 = "0.22"

@@ -676,6 +676,7 @@ async fn agent_turn(
         })
     };
     let req = TurnRequest {
+        mcp_servers: Vec::new(),
         repo: cfg.repo.clone(),
         agent: cfg.display_agent(role, phase.tier).to_string(),
         model: None,

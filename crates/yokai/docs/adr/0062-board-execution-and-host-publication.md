@@ -1,5 +1,8 @@
 # Board execution and host publication
 
+Status: native Jira operation selection superseded by [ADR-0063](0063-host-publishing-agent.md).
+Local board ownership, verification, and host-only publication remain in force.
+
 The driver consumes the mandatory local board from framework ADR-0012 instead of parsing a
 generated Markdown summary. Native mutations share schema and lock/revision semantics with
 Junji's standalone binary. Seal completion remains provisional until the existing on-disk contract

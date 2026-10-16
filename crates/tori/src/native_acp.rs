@@ -17,7 +17,7 @@
 //!   the supervisor's stall guard, the wall-clock turn timeout
 //!   ([`DEFAULT_TURN_TIMEOUT`](crate::DEFAULT_TURN_TIMEOUT)), plus (interactively)
 //!   the human.
-//! - **No fine-grained permission policy**: the three coarse postures
+//! - **Limited permission policy**: the coarse postures and an MCP-server-only posture
 //!   (approve-all / approve-reads / deny-all) are the whole surface. The
 //!   `request_permission` decision is factored into [`decide`] so a Rust-native
 //!   policy evaluator can slot in later without touching the trait (ADR-0003).
@@ -26,12 +26,14 @@
 
 use crate::live_session::{self, ReattachKind};
 use crate::{
-    AgentConnector, ModelInfo, ModelMenu, PermissionMode, ProgressEmitter, ProgressEvent,
-    SessionOptionInfo, SessionOptionsMenu, TurnRequest, TurnSummary, DEFAULT_TURN_TIMEOUT,
+    AgentConnector, McpServer, ModelInfo, ModelMenu, PermissionMode, ProgressEmitter,
+    ProgressEvent, SessionOptionInfo, SessionOptionsMenu, TurnRequest, TurnSummary,
+    DEFAULT_TURN_TIMEOUT,
 };
 use agent_client_protocol::schema::v1::{
-    AgentCapabilities, ContentBlock, InitializeRequest, LoadSessionRequest, NewSessionRequest,
-    PermissionOption, PermissionOptionId, PermissionOptionKind, PromptRequest,
+    AgentCapabilities, ContentBlock, EnvVariable, HttpHeader, InitializeRequest,
+    LoadSessionRequest, McpServer as AcpMcpServer, McpServerHttp, McpServerSse, McpServerStdio,
+    NewSessionRequest, PermissionOption, PermissionOptionId, PermissionOptionKind, PromptRequest,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
     ResumeSessionRequest, SelectedPermissionOutcome, SessionConfigId, SessionConfigKind,
     SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
@@ -70,10 +72,11 @@ impl Clone for NativeAcpConnector {
 
 /// How the `request_permission` callback should answer, distilled from
 /// [`PermissionMode`].
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Posture {
     ApproveAll,
     ApproveReads,
+    ApproveMcp(Vec<String>),
     DenyAll,
 }
 
@@ -104,6 +107,7 @@ impl AgentConnector for NativeAcpConnector {
             model: want_model,
             effort: want_effort,
             session_options: want_session_options,
+            mcp_servers,
             timeout,
             prompt,
             permission,
@@ -112,9 +116,20 @@ impl AgentConnector for NativeAcpConnector {
             continuation_prompt,
         } = req;
         let retain_session = continuation_prompt.is_some();
+        let has_mcp_servers = !mcp_servers.is_empty();
         let posture = match permission {
             PermissionMode::ApproveAll => Posture::ApproveAll,
             PermissionMode::ApproveReads => Posture::ApproveReads,
+            PermissionMode::ApproveMcp => Posture::ApproveMcp(
+                mcp_servers
+                    .iter()
+                    .map(|server| match server {
+                        McpServer::Stdio { name, .. }
+                        | McpServer::Http { name, .. }
+                        | McpServer::Sse { name, .. } => name.clone(),
+                    })
+                    .collect(),
+            ),
             PermissionMode::DenyAll => Posture::DenyAll,
         };
         let budget = timeout.unwrap_or(DEFAULT_TURN_TIMEOUT);
@@ -125,7 +140,9 @@ impl AgentConnector for NativeAcpConnector {
         let agent = {
             let buf = stderr.clone();
             agent_command(&agent_name)?.with_debug(move |line, dir| {
-                if dir == LineDirection::Stderr {
+                // MCP adapters can echo headers, URLs, or subprocess environment
+                // in diagnostics. Do not retain or surface that raw stderr.
+                if dir == LineDirection::Stderr && !has_mcp_servers {
                     let mut b = buf.lock().unwrap();
                     if b.len() < 200 {
                         b.push(line.to_string());
@@ -173,6 +190,7 @@ impl AgentConnector for NativeAcpConnector {
                       responder: Responder<RequestPermissionResponse>,
                       _cx| {
                     let events = p_events.clone();
+                    let posture = posture.clone();
                     async move {
                         callback_ok(
                             responder
@@ -192,6 +210,7 @@ impl AgentConnector for NativeAcpConnector {
                     &conn,
                     cwd,
                     &init.agent_capabilities,
+                    mcp_servers,
                     resume_session_id.as_deref(),
                     &skip_stream,
                     &c_events,
@@ -1017,15 +1036,80 @@ fn session_prompt(full: String, continuation: Option<String>, resumed: bool) -> 
     }
 }
 
+fn prepare_mcp_servers(
+    servers: Vec<McpServer>,
+    caps: &AgentCapabilities,
+) -> Result<Vec<AcpMcpServer>, agent_client_protocol::Error> {
+    servers
+        .into_iter()
+        .enumerate()
+        .map(|(index, server)| {
+            let unsupported = match &server {
+                McpServer::Http { .. } if !caps.mcp_capabilities.http => Some("HTTP"),
+                McpServer::Sse { .. } if !caps.mcp_capabilities.sse => Some("SSE"),
+                _ => None,
+            };
+            if let Some(transport) = unsupported {
+                return Err(agent_client_protocol::Error::new(
+                    -32602,
+                    format!(
+                        "MCP server #{} requires {transport} transport, but the agent did not advertise support",
+                        index + 1
+                    ),
+                ));
+            }
+            Ok(match server {
+                McpServer::Stdio { name, command, args, env } => AcpMcpServer::Stdio(
+                    McpServerStdio::new(name, command).args(args).env(
+                        env.into_iter().map(|(name, value)| EnvVariable::new(name, value)).collect(),
+                    ),
+                ),
+                McpServer::Http { name, url, headers } => AcpMcpServer::Http(
+                    McpServerHttp::new(name, url).headers(mcp_headers(headers)),
+                ),
+                McpServer::Sse { name, url, headers } => AcpMcpServer::Sse(
+                    McpServerSse::new(name, url).headers(mcp_headers(headers)),
+                ),
+            })
+        })
+        .collect()
+}
+
+fn mcp_headers(headers: BTreeMap<String, String>) -> Vec<HttpHeader> {
+    headers
+        .into_iter()
+        .map(|(name, value)| HttpHeader::new(name, value))
+        .collect()
+}
+
+fn session_setup_error(
+    error: agent_client_protocol::Error,
+    has_mcp_servers: bool,
+) -> agent_client_protocol::Error {
+    if has_mcp_servers {
+        // A remote error can echo the entire session request, including secrets.
+        agent_client_protocol::Error::new(
+            i32::from(error.code),
+            "ACP session setup failed with MCP servers configured (remote details withheld)",
+        )
+    } else {
+        error
+    }
+}
+
 /// Open a session, reporting whether reattachment actually succeeded.
 async fn open_session(
     conn: &ConnectionTo<Agent>,
     cwd: PathBuf,
     caps: &AgentCapabilities,
+    mcp_servers: Vec<McpServer>,
     resume_id: Option<&str>,
     skip_stream: &AtomicBool,
     events: &ProgressEmitter,
 ) -> Result<(SessionId, Vec<SessionConfigOption>, bool), agent_client_protocol::Error> {
+    // Validate the complete list before any session request can start MCP tools.
+    let mcp_servers = prepare_mcp_servers(mcp_servers, caps)?;
+    let has_mcp_servers = !mcp_servers.is_empty();
     let can_resume = caps.session_capabilities.resume.is_some();
     let can_load = caps.load_session;
     let kind = live_session::reattach_kind(resume_id, can_resume, can_load);
@@ -1034,7 +1118,10 @@ async fn open_session(
         match kind {
             ReattachKind::Resume => {
                 match conn
-                    .send_request(ResumeSessionRequest::new(sid.clone(), cwd.clone()))
+                    .send_request(
+                        ResumeSessionRequest::new(sid.clone(), cwd.clone())
+                            .mcp_servers(mcp_servers.clone()),
+                    )
                     .block_task()
                     .await
                 {
@@ -1044,7 +1131,8 @@ async fn open_session(
                     }
                     Err(e) => {
                         events.emit(ProgressEvent::Notice(format!(
-                            "session/resume failed ({e}); opening a new session"
+                            "session/resume failed ({}); opening a new session",
+                            session_setup_error(e, has_mcp_servers)
                         )));
                     }
                 }
@@ -1052,7 +1140,10 @@ async fn open_session(
             ReattachKind::Load => {
                 skip_stream.store(true, Ordering::Relaxed);
                 let loaded = conn
-                    .send_request(LoadSessionRequest::new(sid.clone(), cwd.clone()))
+                    .send_request(
+                        LoadSessionRequest::new(sid.clone(), cwd.clone())
+                            .mcp_servers(mcp_servers.clone()),
+                    )
                     .block_task()
                     .await;
                 skip_stream.store(false, Ordering::Relaxed);
@@ -1063,7 +1154,8 @@ async fn open_session(
                     }
                     Err(e) => {
                         events.emit(ProgressEvent::Notice(format!(
-                            "session/load failed ({e}); opening a new session"
+                            "session/load failed ({}); opening a new session",
+                            session_setup_error(e, has_mcp_servers)
                         )));
                     }
                 }
@@ -1076,9 +1168,10 @@ async fn open_session(
         }
     }
     let session = conn
-        .send_request(NewSessionRequest::new(cwd))
+        .send_request(NewSessionRequest::new(cwd).mcp_servers(mcp_servers))
         .block_task()
-        .await?;
+        .await
+        .map_err(|error| session_setup_error(error, has_mcp_servers))?;
     Ok((
         session.session_id,
         session.config_options.unwrap_or_default(),
@@ -1192,6 +1285,12 @@ fn decide(req: &RequestPermissionRequest, posture: Posture) -> RequestPermission
     let allow = match posture {
         Posture::ApproveAll => true,
         Posture::DenyAll => false,
+        Posture::ApproveMcp(servers) => req
+            .tool_call
+            .fields
+            .title
+            .as_deref()
+            .is_some_and(|title| names_supplied_mcp_tool(title, &servers)),
         // Headless, there is no one to prompt: approve non-mutating tools, deny
         // the rest (the `--approve-reads` posture: deny on no prompt).
         Posture::ApproveReads => matches!(
@@ -1203,6 +1302,33 @@ fn decide(req: &RequestPermissionRequest, posture: Posture) -> RequestPermission
         Some(id) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(id)),
         None => RequestPermissionOutcome::Cancelled,
     }
+}
+
+/// Older ACP schemas carry tool identity in the adapter's title, not a separate name.
+/// Fail closed when the adapter doesn't identify its server; a read classification alone
+/// must not authorize access to host files in a publishing session.
+fn names_supplied_mcp_tool(title: &str, servers: &[String]) -> bool {
+    servers.iter().any(|server| {
+        [server.clone(), server.replace('-', "_")]
+            .iter()
+            .any(|name| {
+                [
+                    format!("mcp__{name}__"),
+                    format!("mcp:{name}:"),
+                    format!("{name}/"),
+                    format!("{name}: "),
+                ]
+                .iter()
+                .any(|prefix| {
+                    title.strip_prefix(prefix).is_some_and(|tool| {
+                        !tool.is_empty()
+                            && tool.bytes().all(|c| {
+                                c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')
+                            })
+                    })
+                })
+            })
+    })
 }
 
 /// Pick an allow/reject option, preferring the one-shot variant over "always"
@@ -1246,6 +1372,373 @@ fn kind_str(kind: ToolKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::progress_channel;
+
+    mod mcp_passthrough {
+        use super::*;
+        use agent_client_protocol::schema::v1::{
+            InitializeResponse, LoadSessionResponse, NewSessionResponse, PromptResponse,
+            ResumeSessionResponse, StopReason,
+        };
+        use serde_json::{json, Value};
+
+        type Requests = Arc<Mutex<Vec<Value>>>;
+
+        #[derive(Clone, Copy, Debug)]
+        enum Route {
+            New,
+            Resume,
+            Load,
+        }
+
+        impl Route {
+            fn capabilities(self, http: bool, sse: bool) -> AgentCapabilities {
+                serde_json::from_value(json!({
+                    "loadSession": matches!(self, Self::Load),
+                    "sessionCapabilities": if matches!(self, Self::Resume) {
+                        json!({"resume": {}})
+                    } else {
+                        json!({})
+                    },
+                    "mcpCapabilities": {"http": http, "sse": sse}
+                }))
+                .unwrap()
+            }
+
+            fn method(self) -> &'static str {
+                match self {
+                    Self::New => "session/new",
+                    Self::Resume => "session/resume",
+                    Self::Load => "session/load",
+                }
+            }
+        }
+
+        fn servers() -> Vec<McpServer> {
+            vec![
+                McpServer::Stdio {
+                    name: "local-tools".into(),
+                    command: "/fixture/mcp-server".into(),
+                    args: vec!["--fixture-argument".into()],
+                    env: BTreeMap::from([("FIXTURE_KEY".into(), "fixture-env-secret".into())]),
+                },
+                McpServer::Http {
+                    name: "http-tools".into(),
+                    url: "https://example.invalid/mcp?fixture-url-secret".into(),
+                    headers: BTreeMap::from([(
+                        "Authorization".into(),
+                        "fixture-http-secret".into(),
+                    )]),
+                },
+                McpServer::Sse {
+                    name: "sse-tools".into(),
+                    url: "https://example.invalid/sse".into(),
+                    headers: BTreeMap::from([(
+                        "Authorization".into(),
+                        "fixture-sse-secret".into(),
+                    )]),
+                },
+            ]
+        }
+
+        fn expected_servers() -> Value {
+            json!([
+                {"name": "local-tools", "command": "/fixture/mcp-server",
+                 "args": ["--fixture-argument"],
+                 "env": [{"name": "FIXTURE_KEY", "value": "fixture-env-secret"}]},
+                {"type": "http", "name": "http-tools",
+                 "url": "https://example.invalid/mcp?fixture-url-secret",
+                 "headers": [{"name": "Authorization", "value": "fixture-http-secret"}]},
+                {"type": "sse", "name": "sse-tools", "url": "https://example.invalid/sse",
+                 "headers": [{"name": "Authorization", "value": "fixture-sse-secret"}]}
+            ])
+        }
+
+        fn record(requests: &Requests, method: &str, params: impl serde::Serialize) {
+            requests
+                .lock()
+                .unwrap()
+                .push(json!({"method": method, "params": params}));
+        }
+
+        /// In-process ACP peer: no processes, credentials, MCP servers, or sockets.
+        async fn open_with_fake(
+            route: Route,
+            caps: AgentCapabilities,
+            servers: Vec<McpServer>,
+            reject_reattach: bool,
+            reject_new: bool,
+        ) -> (
+            Result<bool, agent_client_protocol::Error>,
+            Vec<Value>,
+            Vec<ProgressEvent>,
+        ) {
+            let requests: Requests = Arc::default();
+            let initialized = requests.clone();
+            let new = requests.clone();
+            let resume = requests.clone();
+            let load = requests.clone();
+            let prompt = requests.clone();
+            let fake = Agent
+                .builder()
+                .on_receive_request(
+                    move |req: InitializeRequest, responder: Responder<InitializeResponse>, _cx| {
+                        let caps = caps.clone();
+                        let requests = initialized.clone();
+                        async move {
+                            record(&requests, "initialize", req);
+                            responder.respond(
+                                InitializeResponse::new(ProtocolVersion::V1)
+                                    .agent_capabilities(caps),
+                            )
+                        }
+                    },
+                    agent_client_protocol::on_receive_request!(),
+                )
+                .on_receive_request(
+                    move |req: NewSessionRequest, responder: Responder<NewSessionResponse>, _cx| {
+                        let requests = new.clone();
+                        async move {
+                            record(&requests, "session/new", &req);
+                            if reject_new {
+                                responder.respond_with_error(agent_client_protocol::Error::new(
+                                    -32000,
+                                    format!("fixture echo {req:?}"),
+                                ))
+                            } else {
+                                responder.respond(NewSessionResponse::new("new-session"))
+                            }
+                        }
+                    },
+                    agent_client_protocol::on_receive_request!(),
+                )
+                .on_receive_request(
+                    move |req: ResumeSessionRequest,
+                          responder: Responder<ResumeSessionResponse>,
+                          _cx| {
+                        let requests = resume.clone();
+                        async move {
+                            record(&requests, "session/resume", &req);
+                            if reject_reattach {
+                                responder.respond_with_error(agent_client_protocol::Error::new(
+                                    -32000,
+                                    format!("fixture echo {req:?}"),
+                                ))
+                            } else {
+                                responder.respond(ResumeSessionResponse::new())
+                            }
+                        }
+                    },
+                    agent_client_protocol::on_receive_request!(),
+                )
+                .on_receive_request(
+                    move |req: LoadSessionRequest,
+                          responder: Responder<LoadSessionResponse>,
+                          _cx| {
+                        let requests = load.clone();
+                        async move {
+                            record(&requests, "session/load", &req);
+                            if reject_reattach {
+                                responder.respond_with_error(agent_client_protocol::Error::new(
+                                    -32000,
+                                    format!("fixture echo {req:?}"),
+                                ))
+                            } else {
+                                responder.respond(LoadSessionResponse::new())
+                            }
+                        }
+                    },
+                    agent_client_protocol::on_receive_request!(),
+                )
+                .on_receive_request(
+                    move |req: PromptRequest, responder: Responder<PromptResponse>, _cx| {
+                        let requests = prompt.clone();
+                        async move {
+                            record(&requests, "session/prompt", req);
+                            responder.respond(PromptResponse::new(StopReason::EndTurn))
+                        }
+                    },
+                    agent_client_protocol::on_receive_request!(),
+                );
+            let (tx, mut rx) = progress_channel();
+            let events = ProgressEmitter::new(tx);
+            let connection = Client.connect_with(fake, async |conn| {
+                let init = conn
+                    .send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let skip = AtomicBool::new(false);
+                let (sid, _, resumed) = open_session(
+                    &conn,
+                    PathBuf::from("/fixture/repo"),
+                    &init.agent_capabilities,
+                    servers,
+                    (!matches!(route, Route::New)).then_some("existing-session"),
+                    &skip,
+                    &events,
+                )
+                .await?;
+                assert!(!skip.load(Ordering::Relaxed));
+                conn.send_request(PromptRequest::new(sid, vec![]))
+                    .block_task()
+                    .await?;
+                Ok(resumed)
+            });
+            let result = tokio::time::timeout(Duration::from_secs(5), connection)
+                .await
+                .expect("fake ACP session timed out");
+            events.flush();
+            let mut progress = Vec::new();
+            while let Ok(event) = rx.try_recv() {
+                progress.push(event);
+            }
+            let requests = requests.lock().unwrap().clone();
+            (result, requests, progress)
+        }
+
+        #[tokio::test]
+        async fn forwards_all_mcp_transports_on_new_resume_and_load() {
+            for route in [Route::New, Route::Resume, Route::Load] {
+                let (result, requests, _) = open_with_fake(
+                    route,
+                    route.capabilities(true, true),
+                    servers(),
+                    false,
+                    false,
+                )
+                .await;
+                assert_eq!(result.unwrap(), !matches!(route, Route::New));
+                assert_eq!(requests.len(), 3, "initialize, open, prompt: {route:?}");
+                assert_eq!(requests[1]["method"], route.method());
+                assert_eq!(requests[1]["params"]["mcpServers"], expected_servers());
+                assert_eq!(requests[1]["params"]["cwd"], "/fixture/repo");
+                if !matches!(route, Route::New) {
+                    assert_eq!(requests[1]["params"]["sessionId"], "existing-session");
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn stdio_needs_no_optional_transport_capability() {
+            let (result, requests, _) = open_with_fake(
+                Route::New,
+                AgentCapabilities::default(),
+                vec![servers().remove(0)],
+                false,
+                false,
+            )
+            .await;
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(
+                requests[1]["params"]["mcpServers"],
+                json!([expected_servers()[0]])
+            );
+        }
+
+        #[tokio::test]
+        async fn unsupported_transports_fail_before_any_session_or_prompt_request() {
+            for route in [Route::New, Route::Resume, Route::Load] {
+                for (http, sse, transport) in [(false, true, "HTTP"), (true, false, "SSE")] {
+                    let (result, requests, _) = open_with_fake(
+                        route,
+                        route.capabilities(http, sse),
+                        servers(),
+                        false,
+                        false,
+                    )
+                    .await;
+                    let error = result.unwrap_err().to_string();
+                    assert!(
+                        error.contains(transport) && error.contains("did not advertise support"),
+                        "{error}"
+                    );
+                    assert!(!error.contains("secret"), "{error}");
+                    assert_eq!(requests.len(), 1, "must only initialize: {route:?}");
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn failed_reattachment_preserves_mcp_servers_in_replacement_session() {
+            for route in [Route::Resume, Route::Load] {
+                let (result, requests, events) = open_with_fake(
+                    route,
+                    route.capabilities(true, true),
+                    servers(),
+                    true,
+                    false,
+                )
+                .await;
+                assert!(!result.unwrap());
+                assert_eq!(requests.len(), 4);
+                assert_eq!(requests[1]["method"], route.method());
+                assert_eq!(requests[2]["method"], "session/new");
+                assert_eq!(requests[1]["params"]["mcpServers"], expected_servers());
+                assert_eq!(requests[2]["params"]["mcpServers"], expected_servers());
+                assert!(!format!("{events:?}").contains("secret"));
+            }
+        }
+
+        #[tokio::test]
+        async fn empty_servers_keep_existing_session_behavior() {
+            for route in [Route::New, Route::Resume, Route::Load] {
+                let (result, requests, _) = open_with_fake(
+                    route,
+                    route.capabilities(false, false),
+                    vec![],
+                    false,
+                    false,
+                )
+                .await;
+                assert_eq!(result.unwrap(), !matches!(route, Route::New));
+                assert_eq!(requests[1]["method"], route.method());
+                // ACP omits this optional field on some request types when empty.
+                let cwd = PathBuf::from("/fixture/repo");
+                let expected = match route {
+                    Route::New => serde_json::to_value(NewSessionRequest::new(cwd)),
+                    Route::Resume => {
+                        serde_json::to_value(ResumeSessionRequest::new("existing-session", cwd))
+                    }
+                    Route::Load => {
+                        serde_json::to_value(LoadSessionRequest::new("existing-session", cwd))
+                    }
+                }
+                .unwrap();
+                assert_eq!(requests[1]["params"], expected);
+            }
+        }
+
+        #[tokio::test]
+        async fn remote_setup_errors_with_mcp_do_not_echo_configuration() {
+            let (result, requests, _) = open_with_fake(
+                Route::New,
+                Route::New.capabilities(true, true),
+                servers(),
+                false,
+                true,
+            )
+            .await;
+            let error = result.unwrap_err();
+            assert_eq!(i32::from(error.code), -32000);
+            assert!(error.message.contains("remote details withheld"));
+            assert!(!format!("{error:?}").contains("secret"));
+            assert_eq!(requests.len(), 2, "must not prompt after setup failure");
+        }
+
+        #[test]
+        fn empty_servers_preserve_remote_error_details() {
+            let error = agent_client_protocol::Error::new(-32000, "fixture failure")
+                .data(json!({"reason": "fixture"}));
+            assert_eq!(session_setup_error(error.clone(), false), error);
+        }
+
+        #[test]
+        fn mcp_debug_hides_connection_details() {
+            assert_eq!(
+                format!("{:?}", servers()),
+                "[Stdio { .. }, Http { .. }, Sse { .. }]"
+            );
+        }
+    }
 
     #[test]
     fn callback_ok_swallows_respond_error() {
@@ -1549,6 +2042,47 @@ mod tests {
     }
 
     #[test]
+    fn mcp_only_permission_allows_supplied_tools_even_when_kind_is_other() {
+        for title in [
+            "mcp__koi-jira__listJiraFilters",
+            "mcp__koi_jira__createJiraIssue",
+            "koi-jira/transitionJiraIssue",
+        ] {
+            let mut request = perm_req("other");
+            request.tool_call.fields.title = Some(title.into());
+            assert_eq!(
+                selected(decide(
+                    &request,
+                    Posture::ApproveMcp(vec!["koi-jira".into()])
+                )),
+                "allow"
+            );
+        }
+    }
+
+    #[test]
+    fn mcp_only_permission_denies_local_unknown_and_other_server_tools() {
+        for title in [
+            None,
+            Some("Read"),
+            Some("Bash"),
+            Some("mcp__other__createJiraIssue"),
+            Some("mcp__koi-jira__"),
+            Some("mcp__koi-jira__read then shell"),
+        ] {
+            let mut request = perm_req("read");
+            request.tool_call.fields.title = title.map(str::to_owned);
+            assert_eq!(
+                selected(decide(
+                    &request,
+                    Posture::ApproveMcp(vec!["koi-jira".into()])
+                )),
+                "reject"
+            );
+        }
+    }
+
+    #[test]
     fn select_config_reads_the_right_category() {
         use agent_client_protocol::schema::v1::SessionConfigSelectOption;
 
@@ -1696,6 +2230,7 @@ mod tests {
             model: model.map(str::to_string),
             effort: None,
             session_options: Default::default(),
+            mcp_servers: vec![],
             timeout: Some(Duration::from_secs(120)),
             prompt: "Reply with exactly the word READY and nothing else. \
                      Do not call any tools or edit any files."

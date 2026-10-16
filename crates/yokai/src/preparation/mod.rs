@@ -687,6 +687,19 @@ impl Wizard {
             .arg(&self.cfg.working_folder)
             .arg("visibility");
         command.arg(action).current_dir(&self.cfg.repo);
+        let candidate = self.cfg.preferred_candidate(
+            yokai::config::RoleKind::Plan,
+            yokai::domain::ModelTier::Medium,
+        );
+        command
+            .arg("--agent")
+            .arg(candidate.map_or(self.cfg.agent.as_str(), |c| c.agent.as_str()));
+        if let Some(model) = candidate
+            .and_then(|c| c.model.as_deref())
+            .or(self.cfg.model.as_deref())
+        {
+            command.arg("--model").arg(model);
+        }
         let mut command = tokio::process::Command::from(command);
         command.kill_on_drop(true);
         let result = command.status().await;

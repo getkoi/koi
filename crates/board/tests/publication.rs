@@ -28,6 +28,7 @@ struct Memory {
     configured: Vec<String>,
     lose_response: bool,
     offline: bool,
+    duplicate_binding: bool,
 }
 #[async_trait]
 impl Adapter for Memory {
@@ -50,7 +51,14 @@ impl Adapter for Memory {
             return Err(RemoteError::new("uncertain", true).into());
         }
         let binding = Binding {
-            key: format!("APP-{}", self.remote.len() + 1),
+            key: format!(
+                "APP-{}",
+                if self.duplicate_binding {
+                    1
+                } else {
+                    self.remote.len() + 1
+                }
+            ),
             ..Default::default()
         };
         self.remote.insert(identity.into(), binding.clone());
@@ -192,112 +200,6 @@ struct Client {
     repeat_cursor: bool,
 }
 
-#[derive(Default)]
-struct LiveSchemaClient {
-    compact_transitions: bool,
-    duplicate_status_name: bool,
-    transitioned: bool,
-}
-#[async_trait]
-impl ToolClient for LiveSchemaClient {
-    async fn call(&mut self, name: &str, args: Value) -> Result<Value> {
-        assert_eq!(args["cloudId"], "site");
-        Ok(match name {
-            "searchJiraIssuesUsingJql" => json!({"issues":[]}),
-            "createJiraIssue" => {
-                assert_eq!(args["issueType"], "Task");
-                assert!(args.get("issueTypeName").is_none());
-                assert!(args["additional_fields"]["labels"].as_array().unwrap()[0]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("koi-"));
-                json!({"key":"APP-1"})
-            }
-            "getJiraIssue" => {
-                assert_eq!(args["view"], "full");
-                assert_eq!(args["fields"], json!(["status"]));
-                json!({"data":{"fields":{"status":{"id":if self.transitioned { "2" } else { "1" }}}}})
-            }
-            "listJiraIssueTransitions" if self.compact_transitions => {
-                json!({"data":{"transitions":[{"id":"11","isAvailable":true,"to":{"name":"In Progress"}}]}})
-            }
-            "listJiraIssueTransitions" => json!({"transitions":[{"id":"11","to":{"id":"2"}}]}),
-            "listJiraStatuses" => {
-                assert_eq!(args["mode"], "project");
-                assert_eq!(args["projectKey"], "APP");
-                assert_eq!(args["issueType"], "Task");
-                let mut statuses = vec![json!({"id":"2","name":"In Progress"})];
-                if self.duplicate_status_name {
-                    statuses.push(json!({"id":"9","name":"In Progress"}));
-                }
-                json!({"data":[{"id":"2","name":"Task","statuses":statuses}]})
-            }
-            "transitionJiraIssue" => {
-                assert_eq!(args["transitionId"], "11");
-                assert!(args.get("transition").is_none());
-                self.transitioned = true;
-                json!({"ok":true})
-            }
-            "listJiraIssueComments" => {
-                assert_eq!(args["view"], "full");
-                assert_eq!(args["maxResults"], 20);
-                json!({"comments":[{"body":"Existing publication event-marker"}],"startAt":0,"total":1})
-            }
-            _ => panic!("unexpected tool or duplicate comment: {name}"),
-        })
-    }
-}
-
-#[tokio::test]
-async fn jira_creation_and_transitions_match_live_schemas_and_read_full_comment_markers() {
-    for compact_transitions in [false, true] {
-        let (_, profile) = fixture();
-        let mut jira = Jira::new(
-            LiveSchemaClient {
-                compact_transitions,
-                ..Default::default()
-            },
-            profile,
-        );
-        let binding = jira
-            .ensure("local-card", "Scope", "Description", None, true)
-            .await
-            .unwrap();
-        assert_eq!(binding.key, "APP-1");
-        assert_eq!(
-            jira.progress(&binding, "active", "Started", "event-marker")
-                .await
-                .unwrap(),
-            "delivered"
-        );
-        assert!(jira.client.transitioned);
-    }
-}
-
-#[tokio::test]
-async fn name_only_transitions_cannot_select_an_ambiguous_status() {
-    let (_, profile) = fixture();
-    let mut jira = Jira::new(
-        LiveSchemaClient {
-            compact_transitions: true,
-            duplicate_status_name: true,
-            ..Default::default()
-        },
-        profile,
-    );
-    let binding = Binding {
-        key: "APP-1".into(),
-        kind: "parent".into(),
-        ..Default::default()
-    };
-    assert_eq!(
-        jira.progress(&binding, "active", "Started", "event-marker")
-            .await
-            .unwrap(),
-        "review"
-    );
-    assert!(!jira.client.transitioned);
-}
 #[async_trait]
 impl ToolClient for Client {
     async fn call(&mut self, name: &str, args: Value) -> Result<Value> {
@@ -316,35 +218,6 @@ impl ToolClient for Client {
             _ => panic!("unexpected write/tool: {name}"),
         })
     }
-}
-#[tokio::test]
-async fn human_workflow_edits_receive_comments_without_forced_transition() {
-    let (_, p) = fixture();
-    let mut jira = Jira::new(Client::default(), p);
-    let result = jira
-        .progress(
-            &Binding {
-                key: "APP-1".into(),
-                kind: "child".into(),
-                ..Default::default()
-            },
-            "done",
-            "Completed",
-            "marker",
-        )
-        .await
-        .unwrap();
-    assert_eq!(result, "review");
-    assert!(jira
-        .client
-        .calls
-        .iter()
-        .any(|(name, _)| name == "addOrEditJiraIssueComment"));
-    assert!(!jira
-        .client
-        .calls
-        .iter()
-        .any(|(name, _)| name == "transitionJiraIssue"));
 }
 #[tokio::test]
 async fn cursor_pagination_reads_all_pages_and_rejects_loops() {
@@ -392,4 +265,25 @@ async fn proposals_never_publish_until_accepted_and_empty_efforts_publish_nothin
         .await
         .unwrap();
     assert!(adapter.created.is_empty());
+}
+
+#[tokio::test]
+async fn two_local_identities_cannot_bind_the_same_remote_issue() {
+    let dir = tempfile::tempdir().unwrap();
+    let (b, profile) = fixture();
+    let mut adapter = Memory {
+        duplicate_binding: true,
+        ..Default::default()
+    };
+    let error = publish::sync(dir.path(), &mut adapter, &profile, &b)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("already-bound"));
+    let receipts = Receipts::read(dir.path()).unwrap();
+    assert_eq!(receipts.bindings.len(), 1);
+    assert_eq!(
+        receipts.creation.len(),
+        1,
+        "uncertain duplicate must require reconciliation"
+    );
 }

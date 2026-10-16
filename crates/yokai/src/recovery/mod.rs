@@ -58,6 +58,7 @@ pub async fn run(
         })
     };
     let turn = TurnRequest {
+        mcp_servers: Vec::new(),
         repo: req.repo,
         agent: req.agent,
         model: req.model,

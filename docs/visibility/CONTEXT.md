@@ -47,6 +47,18 @@ The connection between a local board and an external work service, translating w
 between their respective models.
 _Avoid_: connector (reserved for the agent-facing ACP port)
 
+**Publishing agent**:
+The agent that translates authorized local work and verified progress into operations on an external
+work service. It does not decide whether local work was accepted or successfully completed.
+
+**Publication authorization**:
+The user's approval of a destination and publication scope. It may cover later accepted work without
+also authorizing that work's execution or bypassing its human gates.
+
+**Delivery receipt**:
+The durable record of an external publication attempt and its verified outcome. An uncertain outcome
+requires reconciliation rather than assuming success or repeating a potentially completed creation.
+
 **Connection preparation**:
 A reviewable proposal for where and how an effort will be published, including its remote hierarchy,
 required defaults and status mapping. Preparation does not authorize publication.

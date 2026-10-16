@@ -360,6 +360,7 @@ mod tests {
             fail_agent: "down".into(),
         };
         let req = TurnRequest {
+            mcp_servers: Vec::new(),
             repo: dir.path().to_path_buf(),
             agent: "down".into(),
             model: None,
@@ -422,6 +423,7 @@ mod tests {
             fail_agent: "down".into(),
         };
         let req = TurnRequest {
+            mcp_servers: Vec::new(),
             repo: dir.path().to_path_buf(),
             agent: "x".into(),
             model: None,

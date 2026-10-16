@@ -133,7 +133,7 @@ enum Command {
         command: koi_board::cli::Command,
     },
     /// Optional Jira MCP connection and publication; engineering runs work offline.
-    Visibility(koi_board::visibility::commands::Args),
+    Visibility(Box<koi_board::visibility::commands::Args>),
     /// Configure this project, review preparation, then choose Start run or Save and exit.
     Setup,
     /// Print bundled helper guidance without project setup or installed skills.
@@ -238,11 +238,13 @@ async fn main() -> Result<()> {
         )
         .await;
     }
-    if let Some(Command::Visibility(args)) = a.command {
+    if let Some(Command::Visibility(mut args)) = a.command {
+        args.agent = args.agent.or(a.agent);
+        args.model = args.model.or(a.model);
         if yokai::sandbox::is_inner() {
             bail!("visibility connections are managed on the host");
         }
-        return koi_board::visibility::commands::run_at(&working_folder, args, &repo).await;
+        return koi_board::visibility::commands::run_at(&working_folder, *args, &repo).await;
     }
     let migrate = matches!(a.command, Some(Command::Migrate { .. }));
     if let Some(Command::Migrate { prefer }) = a.command {
@@ -359,7 +361,7 @@ async fn main() -> Result<()> {
                 argv.extend(["--preparation-return".into(), request.display().to_string()]);
             }
             yokai::sandbox::launch(&cfg, &argv)?;
-            drop(_publisher);
+            yokai::visibility::stop(_publisher).await;
             yokai::visibility::flush(&cfg).await;
             if request.is_file() && interactive {
                 open_preparation = true;
@@ -383,13 +385,13 @@ async fn main() -> Result<()> {
         let connector: Box<dyn AgentConnector> = Box::new(NativeAcpConnector);
         if headless {
             let result = run_headless(cfg.clone(), connector).await;
-            drop(_publisher);
+            yokai::visibility::stop(_publisher).await;
             yokai::visibility::flush(&cfg).await;
             return result;
         }
         match tui::run(cfg.clone(), connector).await? {
             tui::Exit::Quit => {
-                drop(_publisher);
+                yokai::visibility::stop(_publisher).await;
                 if matches!(yokai::board::next(&cfg.working_folder), Ok(None)) {
                     yokai::visibility::flush(&cfg).await;
                 }
@@ -644,6 +646,47 @@ mod tests {
             Some(PermissionArg::ApproveReads)
         ));
         assert!(matches!(launch.theme, Some(ThemeArg::Hiru)));
+    }
+
+    #[test]
+    fn visibility_publisher_flags_parse_with_global_agent_options() {
+        for argv in [
+            vec![
+                "yokai",
+                "visibility",
+                "prepare",
+                "--agent",
+                "codex",
+                "--model",
+                "example",
+                "--board-url",
+                "https://example.atlassian.net/boards/2",
+            ],
+            vec![
+                "yokai",
+                "--agent",
+                "codex",
+                "--model",
+                "example",
+                "visibility",
+                "prepare",
+                "--board-url",
+                "https://example.atlassian.net/boards/2",
+            ],
+        ] {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            let Some(Command::Visibility(args)) = cli.command else {
+                panic!("visibility command")
+            };
+            assert_eq!(
+                args.agent.as_deref().or(cli.agent.as_deref()),
+                Some("codex")
+            );
+            assert_eq!(
+                args.model.as_deref().or(cli.model.as_deref()),
+                Some("example")
+            );
+        }
     }
 
     #[test]

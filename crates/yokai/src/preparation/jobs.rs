@@ -130,6 +130,7 @@ async fn propose_once<T: serde::de::DeserializeOwned>(
     let (tx, mut rx) = tori::progress_channel();
     let turn = connector.run_turn(
         TurnRequest {
+            mcp_servers: Vec::new(),
             continuation_prompt: None,
             repo: cfg.repo.clone(),
             agent: candidate.agent.clone(),

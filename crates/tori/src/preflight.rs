@@ -74,6 +74,7 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
         model: None,
         effort: None,
         session_options: Default::default(),
+        mcp_servers: vec![],
         timeout: Some(std::time::Duration::from_secs(120)),
         prompt: "Reply with the single word READY and do nothing else.".to_string(),
         // A probe only reads/replies; approving all keeps it from stalling.

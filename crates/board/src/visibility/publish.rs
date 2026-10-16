@@ -120,6 +120,15 @@ async fn ensure<A: Adapter>(
         .await
     {
         Ok(binding) => {
+            if binding.key.trim().is_empty()
+                || receipts.bindings.values().any(|old| old.key == binding.key)
+            {
+                return Err(RemoteError::new(
+                    "publication returned an empty or already-bound issue; reconcile before retry",
+                    true,
+                )
+                .into());
+            }
             receipts.bindings.insert(identity.into(), binding.clone());
             receipts.creation.remove(identity);
             receipts.save(home)?;

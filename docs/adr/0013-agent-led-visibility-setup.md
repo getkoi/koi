@@ -1,5 +1,8 @@
 # Agents prepare visibility connections; users approve the result
 
+Status: discovery mechanism superseded by [ADR-0014](0014-host-agents-own-jira-operations.md).
+The exact user-approval boundary remains in force.
+
 Jira setup should begin with a board URL and an accepted backlog. The shared adapter reads the
 site's metadata, recommends a supported hierarchy, resolves the signed-in Reporter and configured
 field defaults, and proposes status mappings from the board's columns and each issue type's
