@@ -107,6 +107,12 @@ _Avoid_: view, swarm view, session swarm, worker list as a View
 The **work item** whose full **agent stream** and context gauge the Cockpit shows during fan-out. The operator chooses it: the first work item at roster open, then a click on a roster row. Sibling activity does not steal it; a finished worker stays focused until another row is clicked.
 _Avoid_: selected (pacing), current worker (ambiguous with the rail station), pin, auto-follow
 
+**Focused phase**:
+The **phase** whose plan, outcome, or **agent stream** the Cockpit's detail pane shows. The operator
+chooses it. It follows the live phase until the operator moves to another phase; later phase starts
+never take it away.
+_Avoid_: selected phase, current phase, cursor
+
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP: what a connector actually talks to. Sometimes a separate
 program the connector launches (Claude Code and Codex need one); sometimes built into the agent itself (Cursor CLI and

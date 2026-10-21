@@ -25,9 +25,11 @@
 //! palette is a swappable [`Theme`] (terminal default, then yoru · hiru). Hours
 //! carry their own background; `terminal` inherits the emulator (ADR-0042). Keys (and matching)
 //! mouse reframes): [w] switch the body view (cockpit → sessions → deliverable) ·
-//! [t] cycle the theme · ↑/↓/←/→/PgUp/PgDn / wheel scroll the agent stream
-//! (or the deliverable tree/patch) · [x] abort the in-flight phase · [r] resume
-//! after abort or disconnect · [q]/Esc ask to quit (confirm in a popup) — escape
+//! [t] cycle the theme · ↑/↓ (j/k) or a click focus a phase, whose plan and outcome
+//! replace the live body unless it is the streamed phase · Esc/End back to the live
+//! phase · PgUp/PgDn/Ctrl-u/Ctrl-d / wheel scroll the stream or detail pane
+//! (or the deliverable tree/patch) · ←/→ pan the stream · [x] abort the in-flight
+//! phase · [r] resume after abort or disconnect · [q] ask to quit (confirm in a popup) — escape
 //! hatches and reframes only (ADR-0004 / ADR-0041); the run is autonomous, with no
 //! pacing. The UI is just another `SupervisorEvent` consumer; the supervisor runs
 //! in a `drive` task.
@@ -70,6 +72,7 @@ use ratatui::{
     Frame,
 };
 use tachyonfx::{fx, Duration as FxDuration, Effect, Interpolation};
+mod phase_detail;
 mod process;
 use tokio::sync::mpsc::{unbounded_channel, Receiver, UnboundedSender};
 use tokio::time::MissedTickBehavior;
@@ -548,6 +551,12 @@ struct HitAreas {
     swarm_roster: Option<Rect>,
     /// Vertical scroll applied when the roster was last painted (for click → row).
     swarm_roster_scroll: u16,
+    /// Cockpit phase list (inner rows) — click focuses a phase.
+    phases: Option<Rect>,
+    /// First phase row painted when the list was last drawn (for click → row).
+    phases_offset: usize,
+    /// Cockpit detail pane for a focused phase — wheel scrolls it.
+    detail: Option<Rect>,
 }
 
 struct UiState {
@@ -665,6 +674,16 @@ struct UiState {
     rail_current: Option<PhaseRailStation>,
     /// When true, the rail paints fully dim (recovery / halt / between phases).
     rail_muted: bool,
+    /// The **focused phase** when the operator moved off the streamed one; `None`
+    /// follows the live phase. Never equal to `cur_phase`.
+    focus_pin: Option<String>,
+    /// Disk records for the pinned phase's detail pane; dropped when stale.
+    phase_detail: Option<phase_detail::PhaseDetail>,
+    /// Top wrapped row of the detail pane; reset when focus moves.
+    detail_scroll: u16,
+    /// Last drawn detail-pane limits — key scrolling clamps and pages with these.
+    detail_max_scroll: u16,
+    detail_viewport_h: u16,
 }
 
 /// What a quiet cockpit is waiting on (shown in the status line).
@@ -832,6 +851,11 @@ impl UiState {
             rail: vec![PhaseRailMark::Upcoming; PHASE_RAIL_STATIONS.len()],
             rail_current: None,
             rail_muted: true,
+            focus_pin: None,
+            phase_detail: None,
+            detail_scroll: 0,
+            detail_max_scroll: 0,
+            detail_viewport_h: 20,
         };
         s.refresh_phases();
         s.refresh_ledger();
@@ -1027,6 +1051,99 @@ impl UiState {
         }
     }
 
+    /// The **focused phase**: the operator's pin, else the streamed phase. `None`
+    /// while following before any phase has started in this launch.
+    fn focused_phase_id(&self) -> Option<&str> {
+        self.focus_pin.as_deref().or(self.cur_phase.as_deref())
+    }
+
+    fn focused_phase(&self) -> Option<&Phase> {
+        let id = self.focused_phase_id()?;
+        self.phases.iter().find(|p| p.id == id)
+    }
+
+    /// The Cockpit body shows the detail pane, not the live act map / roster / stream.
+    fn shows_phase_detail(&self) -> bool {
+        self.focus_pin.is_some()
+    }
+
+    /// Move the focused phase by `delta` rows. From follow mode with no streamed
+    /// phase, the first move lands on the first runnable phase.
+    fn move_phase_focus(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm || self.phases.is_empty() {
+            return;
+        }
+        let last = self.phases.len() - 1;
+        let current = self
+            .focused_phase_id()
+            .and_then(|id| self.phases.iter().position(|p| p.id == id));
+        let next = match current {
+            Some(i) => i.saturating_add_signed(delta as isize).min(last),
+            None => backlog::first_runnable(&self.phases)
+                .ok()
+                .flatten()
+                .and_then(|p| self.phases.iter().position(|q| q.id == p.id))
+                .unwrap_or(0),
+        };
+        self.focus_phase_at(next);
+    }
+
+    /// Focus the phase at list `index`. Landing on the streamed phase follows it again.
+    fn focus_phase_at(&mut self, index: usize) {
+        let Some(id) = self.phases.get(index).map(|p| p.id.as_str()) else {
+            return;
+        };
+        let pin = (self.cur_phase.as_deref() != Some(id)).then(|| id.to_string());
+        if pin != self.focus_pin {
+            self.focus_pin = pin;
+            self.detail_scroll = 0;
+            self.dirty = true;
+        }
+    }
+
+    /// `Esc` / `End`: back to the live phase, following it and the stream's tail.
+    fn focus_live_phase(&mut self) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let refollow = !self.stream_follow;
+        if self.focus_pin.take().is_some() || refollow {
+            self.stream_follow = true;
+            self.dirty = true;
+        }
+    }
+
+    fn scroll_detail(&mut self, delta: i32) {
+        if self.view != View::Cockpit || self.quit_confirm {
+            return;
+        }
+        let next = (i32::from(self.detail_scroll) + delta)
+            .clamp(0, i32::from(self.detail_max_scroll)) as u16;
+        if next != self.detail_scroll {
+            self.detail_scroll = next;
+            self.dirty = true;
+        }
+    }
+
+    /// Scroll whichever Cockpit body is showing: the detail pane or the agent stream.
+    fn scroll_body(&mut self, delta: i32) {
+        if self.shows_phase_detail() {
+            self.scroll_detail(delta);
+        } else {
+            self.scroll_stream(delta);
+        }
+    }
+
+    /// One page of the showing Cockpit body, in rows.
+    fn body_page(&self) -> i32 {
+        let h = if self.shows_phase_detail() {
+            self.detail_viewport_h
+        } else {
+            self.stream_viewport_h
+        };
+        i32::from(h).max(1)
+    }
+
     /// Raise The Kitsune title card for the intro. Called only from `run` (the
     /// live path), so the coalesce already queued in `new` plays *over the guardian*
     /// first; when the card lifts, a fresh coalesce brings the cockpit in.
@@ -1082,6 +1199,12 @@ impl UiState {
             }
             self.phases = phases;
         }
+        if let Some(pin) = self.focus_pin.as_deref() {
+            if !self.phases.iter().any(|p| p.id == pin) {
+                self.focus_pin = None;
+            }
+        }
+        self.phase_detail = None;
     }
 
     fn refresh_ledger(&mut self) {
@@ -1090,6 +1213,7 @@ impl UiState {
         let repo = self.cfg.repo.clone();
         let pal = highlight_palette(&self.target_theme());
         self.deliverable.on_proving_changed(&proving, repo, pal);
+        self.phase_detail = None;
     }
 
     /// Seed the sessions view from the durable log (prior runs). During this run,
@@ -1942,6 +2066,13 @@ impl UiState {
                         return MouseOutcome::Consumed;
                     }
                 }
+                if let Some(list) = self.hits.phases {
+                    if contains(list) {
+                        let idx = usize::from(row - list.y) + self.hits.phases_offset;
+                        self.focus_phase_at(idx);
+                        return MouseOutcome::Consumed;
+                    }
+                }
                 if let Some(tree) = self.hits.deliverable_tree {
                     if contains(tree) {
                         let local_y = row.saturating_sub(tree.y);
@@ -1976,6 +2107,8 @@ impl UiState {
                     } else {
                         self.scroll_stream(-3);
                     }
+                } else if self.hits.detail.is_some_and(contains) {
+                    self.scroll_detail(-3);
                 } else if self.hits.deliverable_patch.is_some_and(contains)
                     || (self.view == View::Deliverable
                         && self.deliverable.focus == DeliverableFocus::Patch
@@ -2007,6 +2140,8 @@ impl UiState {
                     } else {
                         self.scroll_stream(3);
                     }
+                } else if self.hits.detail.is_some_and(contains) {
+                    self.scroll_detail(3);
                 } else if self.hits.deliverable_patch.is_some_and(contains)
                     || (self.view == View::Deliverable
                         && self.deliverable.focus == DeliverableFocus::Patch
@@ -2112,6 +2247,9 @@ impl UiState {
                 self.status = format!("running {id}");
                 self.set_wait(WaitKind::Agent);
                 self.note_progress();
+                if self.focus_pin.as_deref() == Some(id.as_str()) {
+                    self.focus_pin = None;
+                }
                 self.cur_phase = Some(id.clone());
                 self.cur_act = None;
                 self.cur_iter = None;
@@ -3474,7 +3612,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
 
     // ── Body: the active view; [w] cycles cockpit → sessions → deliverable. ──
     let stream_area = match s.view {
-        View::Cockpit => Some(render_cockpit_body(f, s, body_a, &th)),
+        View::Cockpit => render_cockpit_body(f, s, body_a, &th),
         View::Sessions => {
             render_sessions(f, s, body_a, &th);
             None
@@ -3493,6 +3631,8 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     if s.view != View::Cockpit {
         s.hits.swarm_roster = None;
         s.hits.swarm_roster_scroll = 0;
+        s.hits.phases = None;
+        s.hits.detail = None;
     }
 
     // Setup is available only after execution stops.
@@ -3554,7 +3694,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
             } else if s.view == View::Sessions {
                 "↑↓ history · ←→ turn · End live"
             } else {
-                "wheel scroll"
+                "↑↓ phase · PgUp/PgDn scroll · Esc live"
             },
             fg(th.mute),
         );
@@ -3670,7 +3810,8 @@ fn render_kitsune_card(f: &mut Frame, area: Rect, hour: ThemeHour) {
 
 /// Render the cockpit body — phases + recent runs (left) | the attributed agent stream
 /// (right) — into `area`. Returns the stream rect for mouse hit-testing.
-fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -> Rect {
+/// Paint the Cockpit body; returns the agent stream's rect when it is showing.
+fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -> Option<Rect> {
     let body = Layout::default()
         .direction(if area.width >= 100 {
             Direction::Horizontal
@@ -3689,40 +3830,44 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
         .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
         .split(body[0]);
 
-    // Phases — the running row gets full-row heat selection chrome.
+    // Phases — the focused row gets full-row selection chrome; ▶ marks the running one.
+    let focused = s.focused_phase_id();
     let items: Vec<ListItem> = s
         .phases
         .iter()
         .map(|p| {
             let running = s.running.as_deref() == Some(p.id.as_str());
-            let body_style = if running {
-                selected_row_style(th, th.run)
+            let color = if running {
+                th.run
             } else if p.status == PhaseStatus::Done {
-                fg(th.done)
+                th.done
             } else {
-                fg(th.mute)
+                th.mute
+            };
+            let style = if focused == Some(p.id.as_str()) {
+                selected_row_style(th, color)
+            } else {
+                fg(color)
             };
             let marker = if running { "▶ " } else { "  " };
             ListItem::new(Line::from(vec![Span::styled(
                 format!("{}{} {} - {}", marker, status_label(p), p.id, p.title),
-                body_style,
+                style,
             )]))
         })
         .collect();
-    let mut phase_state = ratatui::widgets::ListState::default().with_selected(
-        s.phases
-            .iter()
-            .position(|phase| Some(phase.id.as_str()) == s.running.as_deref()),
-    );
+    let mut phase_state = ratatui::widgets::ListState::default()
+        .with_selected(focused.and_then(|id| s.phases.iter().position(|p| p.id == id)));
+    let phases_block = Block::bordered()
+        .title(Span::styled(" phases ", bold(th.agent)))
+        .border_style(fg(th.border));
+    s.hits.phases = Some(phases_block.inner(left[0]));
     f.render_stateful_widget(
-        List::new(items).block(
-            Block::bordered()
-                .title(Span::styled(" phases ", bold(th.agent)))
-                .border_style(fg(th.border)),
-        ),
+        List::new(items).block(phases_block),
         left[0],
         &mut phase_state,
     );
+    s.hits.phases_offset = phase_state.offset();
 
     // Recent runs (ledger), newest last, scrolled to the bottom.
     let runs: Vec<Line> = s
@@ -3748,6 +3893,12 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
     // bottom; otherwise the user's scroll offset is clamped to the content.
     s.hits.swarm_roster = None;
     s.hits.swarm_roster_scroll = 0;
+    if s.shows_phase_detail() {
+        s.hits.detail = Some(body[1]);
+        phase_detail::render(f, s, body[1], th);
+        return None;
+    }
+    s.hits.detail = None;
     let activity = if body[1].width >= 72 && body[1].height >= 22 {
         let [map, activity] =
             Layout::vertical([Constraint::Length(6), Constraint::Min(1)]).areas(body[1]);
@@ -3814,7 +3965,7 @@ fn render_cockpit_body(f: &mut Frame, s: &mut UiState, area: Rect, th: &Theme) -
         },
     );
 
-    stream_rect
+    Some(stream_rect)
 }
 
 fn swarm_roster_lines(
@@ -4816,7 +4967,7 @@ fn handle_input(
     match ev {
         Event::Key(k) if k.kind == KeyEventKind::Press => {
             // During the intro, any key but quit skips the kitsune to the cockpit.
-            if state.splash.is_some() && !matches!(k.code, KeyCode::Char('q') | KeyCode::Esc) {
+            if state.splash.is_some() && k.code != KeyCode::Char('q') {
                 state.end_splash();
                 return InputOutcome::Continue;
             }
@@ -4847,8 +4998,20 @@ fn handle_input(
                         state.deliverable.focus = DeliverableFocus::Tree;
                         state.dirty = true;
                     } else {
-                        state.quit_confirm = true;
-                        state.dirty = true;
+                        state.focus_live_phase();
+                    }
+                }
+                KeyCode::End => state.focus_live_phase(),
+                KeyCode::Char('j') => state.move_phase_focus(1),
+                KeyCode::Char('k') => state.move_phase_focus(-1),
+                KeyCode::Char('d') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                    if state.view == View::Cockpit {
+                        state.scroll_body(state.body_page() / 2);
+                    }
+                }
+                KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                    if state.view == View::Cockpit {
+                        state.scroll_body(-(state.body_page() / 2));
                     }
                 }
                 KeyCode::Char('p') if state.drive == DriveUi::Stopped => {
@@ -4886,7 +5049,7 @@ fn handle_input(
                             DeliverableFocus::Patch => state.deliverable_scroll_patch(-1),
                         }
                     } else {
-                        state.scroll_stream(-1);
+                        state.move_phase_focus(-1);
                     }
                 }
                 KeyCode::Down => {
@@ -4896,7 +5059,7 @@ fn handle_input(
                             DeliverableFocus::Patch => state.deliverable_scroll_patch(1),
                         }
                     } else {
-                        state.scroll_stream(1);
+                        state.move_phase_focus(1);
                     }
                 }
                 KeyCode::Left => {
@@ -4924,8 +5087,7 @@ fn handle_input(
                             DeliverableFocus::Patch => state.deliverable_scroll_patch(-20),
                         }
                     } else {
-                        let page = i32::from(state.stream_viewport_h).max(1);
-                        state.scroll_stream(-page);
+                        state.scroll_body(-state.body_page());
                     }
                 }
                 KeyCode::PageDown => {
@@ -4935,8 +5097,7 @@ fn handle_input(
                             DeliverableFocus::Patch => state.deliverable_scroll_patch(20),
                         }
                     } else {
-                        let page = i32::from(state.stream_viewport_h).max(1);
-                        state.scroll_stream(page);
+                        state.scroll_body(state.body_page());
                     }
                 }
                 KeyCode::Enter if state.view == View::Deliverable => {
@@ -7466,5 +7627,215 @@ mod tests {
         );
         assert_eq!(s.stream_scroll_x, 0);
         assert_eq!(s.focused_id(), Some("a"));
+    }
+
+    const FOCUS_BACKLOG: &str = "\
+### [done] P0 - Bootstrap
+Shipped the CLI skeleton.
+
+### [building] P1 - Wire the loop
+
+### [todo] P2 - Polish
+Tighten the error copy so every halt names its phase and the next command to run.
+";
+
+    fn focus_state() -> (tempfile::TempDir, UiState) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("BACKLOG.md"), FOCUS_BACKLOG).unwrap();
+        let s = UiState::new(cfg_in(dir.path()));
+        (dir, s)
+    }
+
+    fn start(s: &mut UiState, id: &str) {
+        s.apply_event(SupervisorEvent::PhaseStarted {
+            id: id.into(),
+            title: "t".into(),
+        });
+    }
+
+    fn key(s: &mut UiState, code: KeyCode) {
+        let (tx, _) = unbounded_channel();
+        handle_input(s, &tx, Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+    }
+
+    fn frame_of(s: &mut UiState, width: u16, height: u16) -> String {
+        use ratatui::{backend::TestBackend, Terminal};
+        let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+        term.draw(|f| ui(f, s, FxDuration::from_millis(5000)))
+            .unwrap();
+        term.backend()
+            .buffer()
+            .content()
+            .chunks(usize::from(width))
+            .map(|row| row.iter().map(|c| c.symbol()).collect::<String>() + "\n")
+            .collect()
+    }
+
+    #[test]
+    fn focus_follows_the_streamed_phase_into_the_next_one() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        start(&mut s, "P2");
+        assert_eq!(s.focused_phase_id(), Some("P2"));
+    }
+
+    #[test]
+    fn moving_off_the_streamed_phase_pins_the_detail_pane() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        key(&mut s, KeyCode::Up);
+        assert_eq!(
+            (s.focused_phase_id(), s.shows_phase_detail()),
+            (Some("P0"), true)
+        );
+    }
+
+    #[test]
+    fn a_later_phase_start_does_not_steal_a_pinned_focus() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        press(&mut s, 'k');
+        start(&mut s, "P2");
+        assert_eq!(s.focused_phase_id(), Some("P0"));
+    }
+
+    #[test]
+    fn a_pinned_phase_that_starts_is_followed_again() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        press(&mut s, 'j');
+        start(&mut s, "P2");
+        assert!(!s.shows_phase_detail());
+    }
+
+    #[test]
+    fn moving_back_onto_the_streamed_phase_follows_it_again() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        key(&mut s, KeyCode::Down);
+        key(&mut s, KeyCode::Up);
+        assert!(!s.shows_phase_detail());
+    }
+
+    #[test]
+    fn esc_returns_to_the_live_phase_without_asking_to_quit() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        key(&mut s, KeyCode::Up);
+        key(&mut s, KeyCode::Esc);
+        assert_eq!((s.focused_phase_id(), s.quit_confirm), (Some("P1"), false));
+    }
+
+    #[test]
+    fn end_returns_to_the_live_phase() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        key(&mut s, KeyCode::Up);
+        key(&mut s, KeyCode::End);
+        assert_eq!(s.focused_phase_id(), Some("P1"));
+    }
+
+    #[test]
+    fn q_still_asks_to_quit() {
+        let (_dir, mut s) = focus_state();
+        press(&mut s, 'q');
+        assert!(s.quit_confirm);
+    }
+
+    #[test]
+    fn esc_skips_the_splash_instead_of_asking_to_quit() {
+        let (_dir, mut s) = focus_state();
+        s.splash = Some(Instant::now() + Duration::from_secs(60));
+        key(&mut s, KeyCode::Esc);
+        assert_eq!((s.splash.is_none(), s.quit_confirm), (true, false));
+    }
+
+    #[test]
+    fn fresh_launch_follows_with_no_focused_phase() {
+        let (_dir, s) = focus_state();
+        assert_eq!(
+            (s.focused_phase_id(), s.shows_phase_detail()),
+            (None, false)
+        );
+    }
+
+    #[test]
+    fn first_move_on_a_fresh_launch_lands_on_the_first_runnable_phase() {
+        let (_dir, mut s) = focus_state();
+        key(&mut s, KeyCode::Down);
+        assert_eq!(s.focused_phase_id(), Some("P1"));
+    }
+
+    #[test]
+    fn clicking_a_phase_row_focuses_it() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        populate_hits(&mut s, 120, 30);
+        let list = s.hits.phases.expect("phase list hit area");
+        click_rect(
+            &mut s,
+            Rect {
+                y: list.y + 2,
+                ..list
+            },
+        );
+        assert_eq!(s.focused_phase_id(), Some("P2"));
+    }
+
+    #[test]
+    fn todo_phase_without_a_plan_shows_its_backlog_entry() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        key(&mut s, KeyCode::Down);
+        let frame = frame_of(&mut s, 120, 30);
+        assert!(
+            frame.contains("not planned yet") && frame.contains("Tighten the error"),
+            "{frame}"
+        );
+    }
+
+    #[test]
+    fn done_phase_shows_its_summary_and_plan_with_outcome() {
+        let (dir, mut s) = focus_state();
+        let phases = dir.path().join("phases");
+        std::fs::create_dir(&phases).unwrap();
+        std::fs::write(
+            phases.join("phase-00-bootstrap.md"),
+            "# P0 plan\n## Outcome\nGate green on first try.\n",
+        )
+        .unwrap();
+        start(&mut s, "P1");
+        key(&mut s, KeyCode::Up);
+        let frame = frame_of(&mut s, 120, 30);
+        for want in [
+            "Shipped the CLI skeleton.",
+            "plan · phase-00-bootstrap.md",
+            "Gate green on first try.",
+        ] {
+            assert!(frame.contains(want), "missing {want:?}\n{frame}");
+        }
+    }
+
+    #[test]
+    fn detail_pane_wraps_long_lines() {
+        let (_dir, mut s) = focus_state();
+        start(&mut s, "P1");
+        key(&mut s, KeyCode::Down);
+        let frame = frame_of(&mut s, 100, 30);
+        assert!(frame.contains("command to run."), "{frame}");
+    }
+
+    #[test]
+    fn page_keys_scroll_the_detail_pane_not_the_stream() {
+        let (dir, mut s) = focus_state();
+        let phases = dir.path().join("phases");
+        std::fs::create_dir(&phases).unwrap();
+        let plan: String = (0..80).map(|i| format!("line {i}\n")).collect();
+        std::fs::write(phases.join("phase-00-bootstrap.md"), plan).unwrap();
+        start(&mut s, "P1");
+        key(&mut s, KeyCode::Up);
+        populate_hits(&mut s, 120, 30);
+        key(&mut s, KeyCode::PageDown);
+        assert!(s.detail_scroll > 0 && s.stream_follow);
     }
 }

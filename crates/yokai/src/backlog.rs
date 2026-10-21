@@ -107,6 +107,31 @@ fn take_phase_id(s: &str) -> Option<(String, &str)> {
     Some((s[..digits_end].to_string(), &s[digits_end..]))
 }
 
+/// The body under phase `id`'s heading, up to the next heading of level three or
+/// higher. `None` when no such phase heading exists; an empty body is `Some("")`.
+pub fn section<'a>(text: &'a str, id: &str) -> Option<&'a str> {
+    let mut lines = text.split_inclusive('\n');
+    let mut start = 0;
+    lines.by_ref().find(|line| {
+        start += line.len();
+        parse_heading(line).is_some_and(|p| p.id == id)
+    })?;
+    let mut end = start;
+    for line in lines {
+        if is_section_break(line) {
+            break;
+        }
+        end += line.len();
+    }
+    Some(text[start..end].trim())
+}
+
+/// `#`, `##` or `###` followed by a space: deeper headings stay inside a phase body.
+fn is_section_break(line: &str) -> bool {
+    let hashes = line.trim_start().bytes().take_while(|b| *b == b'#').count();
+    (1..=3).contains(&hashes) && line.trim_start()[hashes..].starts_with([' ', '\t', '\n', '\r'])
+}
+
 /// First in-flight phase, else first `[todo]`. Two in-flight phases fail closed.
 pub fn first_runnable(phases: &[Phase]) -> Result<Option<&Phase>> {
     let inflight: Vec<&Phase> = phases.iter().filter(|p| p.status.is_inflight()).collect();
@@ -390,5 +415,29 @@ GATED: human only.
     fn unknown_bracket_is_not_a_heading() {
         let phases = parse_str("### [weird] [todo] P0 - nope\n");
         assert!(phases.is_empty());
+    }
+
+    #[test]
+    fn section_returns_the_body_up_to_the_next_phase() {
+        assert_eq!(section(SAMPLE, "P0"), Some("blah"));
+    }
+
+    #[test]
+    fn section_keeps_deeper_headings_inside_the_body() {
+        let text = "### [done] P0 - a\nDid it.\n#### Notes\nmore\n## Carry-forward\nx\n";
+        assert_eq!(section(text, "P0"), Some("Did it.\n#### Notes\nmore"));
+    }
+
+    #[test]
+    fn section_is_empty_for_a_bare_heading() {
+        assert_eq!(
+            section("### [todo] P0 - a\n### [todo] P1 - b\n", "P0"),
+            Some("")
+        );
+    }
+
+    #[test]
+    fn section_is_none_for_an_unknown_phase() {
+        assert_eq!(section(SAMPLE, "P4"), None);
     }
 }
