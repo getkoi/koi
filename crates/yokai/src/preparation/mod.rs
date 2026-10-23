@@ -38,7 +38,6 @@ use tokio::{
 use tori::NativeAcpConnector;
 use yokai::{
     config::{self, Overrides},
-    domain::BuildStrategy,
     ModelTier, RunConfig, SandboxBackend, ThemeHour,
 };
 
@@ -1288,18 +1287,6 @@ impl Wizard {
                 }
                 self.after_suggestion();
             }
-            KeyCode::Char('m') if self.step == Step::Assessment => {
-                if let Some(draft) = &mut self.assessment {
-                    if let Some(choice) = assessment_choice_mut(draft, self.row) {
-                        choice.strategy = Some(if choice.strategy == Some(BuildStrategy::Plain) {
-                            BuildStrategy::Swarm
-                        } else {
-                            BuildStrategy::Plain
-                        });
-                    }
-                }
-                self.after_suggestion();
-            }
             KeyCode::Char('e') if self.step == Step::Assessment => {
                 let reason = self
                     .assessment
@@ -1740,7 +1727,7 @@ mod tests {
             "bash check.sh\n",
         )
         .unwrap();
-        std::fs::write(working_folder.join("yokai.yml"), "phases:\n  P2: {tier: high, strategy: plain, reason: Shared state and accessibility}\n  P3: {tier: high, strategy: plain, reason: Cross-cutting visual contract}\n").unwrap();
+        std::fs::write(working_folder.join("yokai.yml"), "phases:\n  P2: {tier: high, reason: Shared state and accessibility}\n  P3: {tier: high, reason: Cross-cutting visual contract}\n").unwrap();
         let overrides = Overrides {
             repo: dir.path().into(),
             working_folder,
@@ -1787,10 +1774,10 @@ mod tests {
         assert!(
             screen
                 .lines()
-                .any(|line| line.contains("P2") && line.contains("high") && line.contains("plain"))
-                && screen.lines().any(|line| line.contains("P3")
-                    && line.contains("high")
-                    && line.contains("plain")),
+                .any(|line| line.contains("P2") && line.contains("high"))
+                && screen
+                    .lines()
+                    .any(|line| line.contains("P3") && line.contains("high")),
             "{screen}"
         );
         assert_eq!(

@@ -40,7 +40,7 @@ impl Wizard {
     pub(super) fn loading_message(&self) -> &'static str {
         match self.pending.as_ref().map(|job| job.kind) {
             Some(JobKind::Generate) if self.step == Step::Assessment => {
-                "Reviewing phase scope and execution strategy…"
+                "Reviewing phase scope and model tier…"
             }
             Some(JobKind::Generate) => "Finding your project's verification commands…",
             Some(JobKind::Smoke) => "Running the checks you approved…",

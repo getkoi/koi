@@ -1,6 +1,6 @@
 # 0048 — Swarm fan-out is per Build iteration
 
-Status: accepted — amends [0045](0045-swarm-inside-build.md),
+Status: superseded by [0062](0062-remove-swarms.md). Previously accepted — amends [0045](0045-swarm-inside-build.md),
 [0037](0037-phase-rail.md), and [0047](0047-per-phase-build-strategy.md).
 Glossary: **Swarm**, **Iteration**.
 

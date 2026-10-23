@@ -229,7 +229,10 @@ mod tests {
     #[test]
     fn proposal_accepts_narrated_phase_assessments() {
         let choices: std::collections::BTreeMap<String, yokai::config::PhaseOverride> =
-            parse_proposal(r#"Assessment complete: {"P2":{"tier":"high","strategy":"plain","reason":"Shared invariants"}}"#).unwrap();
+            parse_proposal(
+                r#"Assessment complete: {"P2":{"tier":"high","reason":"Shared invariants"}}"#,
+            )
+            .unwrap();
         assert_eq!(choices["P2"].tier, Some(ModelTier::High));
     }
 

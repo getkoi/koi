@@ -1,6 +1,7 @@
 # Shared sensor approval binds the execution environment
 
-Status: accepted. Amends framework ADR-0008. Phase assessments remain governed by ADR-0009.
+Status: accepted. Amends framework ADR-0008. Phase assessments remain governed by ADR-0009,
+as amended by [0012](0012-assessment-tier-and-reason-only.md) (tier and reason only).
 
 A human may finish sensor preparation through either the Yokai helper skill or the executable's
 preparation wizard. Both must review exact commands and removals, smoke temporary copies in the

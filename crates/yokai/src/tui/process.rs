@@ -53,14 +53,7 @@ pub(super) fn render(f: &mut Frame, s: &UiState, area: Rect, th: &Theme) {
                 "○ pending"
             };
         let detail = if act == Act::Build {
-            if let Some(roster) = &s.swarm {
-                let done = roster
-                    .rows
-                    .iter()
-                    .filter(|row| row.status == RosterStatus::Done)
-                    .count();
-                format!("Workers  {done}/{} complete", roster.rows.len())
-            } else if let Some((iteration, maximum)) = s.cur_iter {
+            if let Some((iteration, maximum)) = s.cur_iter {
                 format!(
                     "Iteration {iteration} / {}",
                     maximum.map_or_else(|| "∞".into(), |limit| limit.to_string())

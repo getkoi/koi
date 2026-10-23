@@ -330,13 +330,12 @@ impl Wizard {
                 Constraint::Length(5),
                 Constraint::Min(8),
                 Constraint::Length(7),
-                Constraint::Length(8),
             ]
         };
         let headers = if sensor {
             vec!["Script", "Change", "Check"]
         } else {
-            vec!["Phase", "Title", "Tier", "Strategy"]
+            vec!["Phase", "Title", "Tier"]
         };
         let table = Table::new(rows, widths)
             .header(
@@ -508,9 +507,8 @@ impl Wizard {
                     .filter(|(id, _)| scope.contains_key(*id))
                     .map(|(id, choice)| {
                         format!(
-                            "{id}: {} · {}",
-                            choice.tier.map_or("missing", |tier| tier.as_str()),
-                            choice.strategy.map_or("missing", |strategy| strategy.tag())
+                            "{id}: {}",
+                            choice.tier.map_or("missing", |tier| tier.as_str())
                         )
                         .into()
                     })
@@ -717,13 +715,6 @@ impl Wizard {
                 let tier = choice
                     .and_then(|c| c.tier)
                     .map_or("missing", |tier| tier.as_str());
-                let strategy = choice.and_then(|c| c.strategy).map_or("missing", |s| {
-                    if s == BuildStrategy::Plain {
-                        "plain"
-                    } else {
-                        "swarm"
-                    }
-                });
                 Row::new(vec![
                     Cell::from(id.clone()),
                     Cell::from(scope.lines().next().unwrap_or("").to_owned()),
@@ -732,7 +723,6 @@ impl Wizard {
                     } else {
                         theme.turn
                     })),
-                    Cell::from(strategy),
                 ])
             })
             .collect()
@@ -760,16 +750,6 @@ impl Wizard {
             }
         } else {
             text.push("Tier needed".into());
-        }
-        if let Some(strategy) = choice.and_then(|c| c.strategy) {
-            text.push(format!("Strategy: {}", strategy.tag()).into());
-            if strategy == BuildStrategy::Swarm
-                && (!self.cfg.swarm.enabled || self.cfg.token_savings)
-            {
-                text.push(
-                    "Executes as plain: swarm needs runtime support and token savings off.".into(),
-                );
-            }
         }
         text.extend([
             "".into(),

@@ -219,6 +219,7 @@ pub struct SessionOptionsMenu {
     pub options: Vec<SessionOptionInfo>,
 }
 
+#[allow(unknown_lints, clippy::double_must_use)]
 #[async_trait]
 pub trait AgentConnector: Send + Sync {
     /// Run one turn, streaming progress on a **bounded** channel.
@@ -230,8 +231,7 @@ pub trait AgentConnector: Send + Sync {
         events: Sender<ProgressEvent>,
     ) -> Result<TurnSummary>;
 
-    /// Independent connector for a concurrent worker turn (yokai ADR-0045).
-    /// Each call must not share an ACP pipe with another in-flight `run_turn`.
+    /// Independent connector that does not share an ACP pipe with an in-flight `run_turn`.
     fn for_parallel(&self) -> Box<dyn AgentConnector>;
 }
 

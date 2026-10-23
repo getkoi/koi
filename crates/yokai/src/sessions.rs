@@ -61,19 +61,6 @@ pub fn unique_totals<'a>(records: impl IntoIterator<Item = &'a SessionRecord>) -
     )
 }
 
-/// Work-item ids that already have a successful session for `role` (`worker` /
-/// `judge-worker`). Used to skip finished workers on swarm pickup (ADR-0045).
-pub fn successful_work_items(
-    sessions_path: &Path,
-    role: &str,
-) -> std::collections::HashSet<String> {
-    read(sessions_path)
-        .into_iter()
-        .filter(|r| !r.is_error && r.role.as_deref() == Some(role))
-        .filter_map(|r| r.work_item)
-        .collect()
-}
-
 /// Turn a finished turn into a recorded session: build the `SessionRecord`, append
 /// it to the log, and emit it on the supervisor's stream so the live TUI sees it
 /// too. The single place a turn becomes a session (ADR-0009) — called once per
@@ -197,26 +184,5 @@ mod tests {
         judge.session_id = Some("s2".into());
         let records = [first, second, judge];
         assert_eq!(unique_totals(&records), (2, 0.04));
-    }
-
-    #[test]
-    fn successful_work_items_skips_errors_and_other_roles() {
-        let dir = std::env::temp_dir().join(format!("junji-sessions-success-{}", now_unix()));
-        let path = dir.join("sessions.jsonl");
-        let mut ok = rec("P1", Some(Act::Build), Some(1), Some("worker"));
-        ok.work_item = Some("a".into());
-        let mut err = rec("P1", Some(Act::Build), Some(1), Some("worker"));
-        err.work_item = Some("b".into());
-        err.is_error = true;
-        let mut judge = rec("P1", Some(Act::Build), Some(1), Some("judge-worker"));
-        judge.work_item = Some("corr".into());
-        append(&path, &ok).unwrap();
-        append(&path, &err).unwrap();
-        append(&path, &judge).unwrap();
-        let got = successful_work_items(&path, "worker");
-        assert!(got.contains("a"));
-        assert!(!got.contains("b"));
-        assert!(!got.contains("corr"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

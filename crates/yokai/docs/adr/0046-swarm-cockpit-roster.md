@@ -1,6 +1,6 @@
 # 0046 — Swarm roster in the Cockpit
 
-Status: accepted — amends [0008](0008-attributed-tui-stream-and-effects.md),
+Status: superseded by [0062](0062-remove-swarms.md). Previously accepted — amends [0008](0008-attributed-tui-stream-and-effects.md),
 [0009](0009-per-session-records-and-the-sessions-view.md),
 [0037](0037-phase-rail.md), and [0045](0045-swarm-inside-build.md).
 Glossary: **Swarm roster**, **Focused worker**.

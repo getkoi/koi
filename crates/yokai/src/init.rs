@@ -2,9 +2,7 @@
 
 use anyhow::Result;
 use std::path::{Path, PathBuf};
-use yokai::config::{
-    self, PermissionChoice, RoleOverride, RolesFileConfig, SandboxBackend, DEFAULT_MAX_WORKERS,
-};
+use yokai::config::{self, PermissionChoice, RoleOverride, RolesFileConfig, SandboxBackend};
 use yokai::{Candidate, ModelTier};
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
@@ -48,10 +46,6 @@ pub(crate) struct Resolved {
     pub(crate) role_overrides_enabled: bool,
     /// Per-role tier lifts; only written when enabled and non-empty.
     pub(crate) roles: RolesFileConfig,
-    /// Inside-phase fan-out (ADR-0045 / ADR-0047). Off when omitted from the file.
-    pub(crate) swarm_enabled: bool,
-    /// Item cap and concurrency when swarm is on. Default 8.
-    pub(crate) swarm_max_workers: u32,
     /// Agents to bake into the Dockerfile scaffold (union; setup only). Empty ⇒ use [`Self::agent`].
     pub(crate) scaffold_agents: Vec<String>,
     /// Four non-empty `tiers:` lists were loaded from `config.yml` (reconfigure).
@@ -157,8 +151,6 @@ impl Resolved {
             sandbox_image: String::new(),
             role_overrides_enabled: false,
             roles: RolesFileConfig::default(),
-            swarm_enabled: false,
-            swarm_max_workers: DEFAULT_MAX_WORKERS,
             scaffold_agents: Vec::new(),
             tiers_from_file: false,
         }
@@ -283,7 +275,6 @@ pub(crate) async fn run_draft(
     let build = proj.build.unwrap_or_default();
     let roles = proj.roles.unwrap_or_default();
     let role_overrides_enabled = roles_any_set(&roles);
-    let swarm = proj.swarm.unwrap_or_default();
     let agent = opts.agent.or(proj.agent).unwrap_or_else(|| "claude".into());
     let model = opts.model.or(proj.model);
     let effort = opts.effort.or(proj.effort);
@@ -324,8 +315,6 @@ pub(crate) async fn run_draft(
         sandbox_image: String::new(),
         role_overrides_enabled,
         roles,
-        swarm_enabled: swarm.enabled.unwrap_or(false),
-        swarm_max_workers: swarm.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
         scaffold_agents: Vec::new(),
         tiers_from_file,
     };
@@ -426,7 +415,6 @@ fn render_config_yml(r: &Resolved) -> String {
     } else {
         String::new()
     };
-    let swarm = render_swarm_yml(r);
     let iters = match r.max_iters {
         Some(n) => format!(
             "  max_iters: {n}        # coder iterations to turn the gate green before halting"
@@ -448,7 +436,7 @@ fn render_config_yml(r: &Resolved) -> String {
 {session_options}
 {timeouts}
 permission: {perm}          # approve-all | approve-reads | deny-all
-token_savings: {token_savings} # reuse two sessions per phase; review required, no swarms
+token_savings: {token_savings} # reuse two sessions per phase; review required, no delegation
 {roles}
 build:
 {iters}
@@ -456,7 +444,6 @@ build:
 #   guides:                 # extra feedforward files the coder reads first
 #     - docs/style.md
 recovery: {recovery}          # repair + diagnose → fix → re-enter; false = halt immediately
-{swarm}
 ",
         tiers = render_tiers_yml(r),
         session_options = session_options,
@@ -467,7 +454,6 @@ recovery: {recovery}          # repair + diagnose → fix → re-enter; false = 
         token_savings = r.token_savings,
         judge = r.token_savings || r.build_judge,
         recovery = r.recovery,
-        swarm = swarm,
     )
 }
 
@@ -504,18 +490,6 @@ fn render_tiers_yml(r: &Resolved) -> String {
         render_band_yml("high", &r.high),
         render_band_yml("ultra", &r.ultra),
     )
-}
-
-fn render_swarm_yml(r: &Resolved) -> String {
-    if r.swarm_enabled && !r.token_savings {
-        let n = r.swarm_max_workers.max(1);
-        format!("swarm:\n  enabled: true\n  max_workers: {n}         # item cap and concurrency\n")
-    } else {
-        "# swarm:                    # omit = off (kill-switch; [swarm] phases still need enabled)\n\
-         #   enabled: true\n\
-         #   max_workers: 8          # item cap and concurrency\n"
-            .into()
-    }
 }
 
 fn role_override_is_set(o: &RoleOverride) -> bool {
@@ -676,13 +650,12 @@ mod tests {
         let mut r = Resolved::for_tests("claude");
         r.token_savings = true;
         r.build_judge = false;
-        r.swarm_enabled = true;
         std::fs::write(dir.path().join("yokai.yml"), render_config_yml(&r)).unwrap();
         run(opts(dir.path().to_path_buf())).await.unwrap();
         let cfg = config::load_project(dir.path()).unwrap();
         assert_eq!(cfg.token_savings, Some(true));
         assert_eq!(cfg.build.unwrap().judge, Some(true));
-        assert!(!cfg.swarm.unwrap_or_default().enabled.unwrap_or(false));
+        assert!(cfg.swarm.is_none());
     }
 
     #[tokio::test]
@@ -819,24 +792,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&repo);
     }
 
-    fn resolved_for_render() -> Resolved {
-        Resolved::for_tests("claude")
-    }
-
-    #[test]
-    fn render_config_writes_swarm_when_enabled() {
-        let mut r = resolved_for_render();
-        r.swarm_enabled = true;
-        r.swarm_max_workers = 4;
-        let yml = render_config_yml(&r);
-        assert!(yml.contains("swarm:"), "{yml}");
-        assert!(yml.contains("  enabled: true"), "{yml}");
-        assert!(yml.contains("  max_workers: 4"), "{yml}");
-        assert!(!yml.contains("# swarm:"), "{yml}");
-    }
-
     #[tokio::test]
-    async fn reconfigure_keeps_existing_swarm() {
+    async fn reconfigure_drops_a_leftover_swarm_block() {
         let (repo, run_dir) = run_layout("reconf-swarm");
         std::fs::create_dir_all(&run_dir).unwrap();
         std::fs::write(run_dir.join("BACKLOG.md"), "# live\n").unwrap();
@@ -851,8 +808,10 @@ mod tests {
         super::run(o).await.unwrap();
 
         let cfg = std::fs::read_to_string(yokai::settings::durable_path(&run_dir)).unwrap();
-        assert!(cfg.contains("enabled: true"), "{cfg}");
-        assert!(cfg.contains("max_workers: 3"), "{cfg}");
+        assert!(
+            !cfg.lines().any(|l| l.trim_start().starts_with("swarm:")),
+            "a leftover swarm block is dropped on save: {cfg}"
+        );
 
         let _ = std::fs::remove_dir_all(&repo);
     }

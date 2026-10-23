@@ -45,7 +45,7 @@ from an idle main screen. Approved checkpoints survive exit; unapproved drafts b
   exclusions. Failed checks remain open with per-script output.
 - **Phase assessment:** missing choices are proposed automatically. **Review phases** waits for
   **Approve and continue** before saving new or edited choices. Every unfinished
-  phase needs a tier, strategy, and reason. Details lets you edit individual rows. Previously
+  phase needs a tier and a reason. Details lets you edit individual rows. Previously
   approved, complete mappings need no second approval.
 - **Review and start:** readiness checks run automatically. Successful smoke results from this preparation session are
   reused only while the product tree, scripts, verification bar and environment remain unchanged.
@@ -94,9 +94,6 @@ build:
   judge: true
   max_iters: 8
   guides: [docs/style.md]
-swarm:
-  enabled: false
-  max_workers: 8
 sandbox:
   enabled: false
 ```
@@ -110,7 +107,6 @@ build:
 phases:
   P2:
     tier: high
-    strategy: plain
     reason: Cross-module state migration with recovery invariants.
 ```
 
@@ -178,16 +174,17 @@ after smoke and human approval; never fabricate approval or refresh fingerprints
 
 ## Phase assessment
 
-`/yokai assess` and the wizard’s Phase assessment screen propose a model-capability tier and Build strategy for
+`/yokai assess` and the wizard’s Phase assessment screen propose a model-capability tier for
 each unfinished BACKLOG phase. Low fits mechanical edits; medium fits bounded implementation;
 high fits substantial cross-module reasoning; ultra is for unusually difficult, tightly coupled work.
-Use plain by default. Swarm needs independently mergeable work with clear ownership and integration
-checks; a long task alone is not enough. `swarm.enabled: false` or token savings still forces plain.
+Every Build phase is one coder and then one judge.
 
-Review `phases.<ID>.tier`, `strategy` and a short `reason` before saving `.koi/run/yokai.yml`.
+Review `phases.<ID>.tier` and a short `reason` before saving `.koi/run/yokai.yml`.
 Approval through the helper skill is sufficient: complete saved choices are authoritative. Startup
 does not request a second approval, agent proposal or assessment fingerprint. Junji alone does not
-require the mapping. YAML choices override optional legacy heading tags and stay out of plan Markdown.
+require the mapping. A leftover `swarm` block or `phases.*.strategy` still loads and is ignored;
+the next save drops it. A leftover `[plain]` or `[swarm]` heading tag is ignored and stripped
+when that heading’s status is rewritten. YAML choices stay out of plan Markdown.
 
 Interactive setup proposes missing or incomplete assessments. Existing complete choices remain in
 use after status, plan or scope edits. Reconsider them with `/yokai assess` or Review phases in setup
