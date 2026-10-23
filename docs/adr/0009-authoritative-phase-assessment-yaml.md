@@ -1,6 +1,7 @@
 # Phase assessment YAML is authoritative
 
 Status: accepted. Supersedes the assessment-fingerprint requirement in framework ADR-0008.
+Amended by [0012](0012-assessment-tier-and-reason-only.md): the mapping is tier and reason only.
 
 A human can approve tier, strategy and reason through the Yokai helper skill. Requiring a separate
 executable-issued fingerprint then asks for the same approval again and incorrectly treats valid

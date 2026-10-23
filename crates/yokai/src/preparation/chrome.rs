@@ -116,7 +116,7 @@ impl Wizard {
             {
                 "These phase choices are approved. Continue or edit a choice."
             }
-            Step::Assessment => "Review each phase's tier, strategy, and reason, then approve.",
+            Step::Assessment => "Review each phase's tier and reason, then approve.",
             Step::Ready if self.method_issue.is_some() => {
                 "Runtime saved. Prepare the project in your coding agent."
             }

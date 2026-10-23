@@ -214,8 +214,6 @@ pub struct RunConfig {
     pub permission: PermissionMode,
     /// Build loop tuning (`build:` in yokai.yml): max_iters, judge, guides.
     pub build: BuildConfig,
-    /// Optional inside-phase fan-out (ADR-0045). Off when omitted.
-    pub swarm: SwarmConfig,
     /// Recovery on/off (ADR-0044). Default on: repair plus diagnose → fix → re-enter.
     /// Off is fail-fast Halt on a contract/Build miss.
     pub recovery: bool,
@@ -393,26 +391,6 @@ pub struct BuildConfig {
     pub guides: Vec<PathBuf>,
 }
 
-/// Optional Build fan-out (ADR-0045). `enabled: false` and `max_workers: 8` when omitted.
-#[derive(Debug, Clone)]
-pub struct SwarmConfig {
-    pub enabled: bool,
-    /// Item cap and concurrency. Default 8.
-    pub max_workers: u32,
-}
-
-impl Default for SwarmConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            max_workers: DEFAULT_MAX_WORKERS,
-        }
-    }
-}
-
-/// Default `swarm.max_workers` (item cap and concurrency).
-pub const DEFAULT_MAX_WORKERS: u32 = 8;
-
 impl RunConfig {
     /// Durable project home (`.koi/`) derived from [`Self::working_folder`].
     pub fn project_home(&self) -> PathBuf {
@@ -558,7 +536,6 @@ impl RunConfig {
                 judge_model: None,
                 guides: vec![],
             },
-            swarm: SwarmConfig::default(),
             recovery: true,
             roles: RoleTiers::default(),
             max_cost: None,
@@ -707,7 +684,8 @@ pub struct ProjectConfig {
     pub roles: Option<RolesFileConfig>,
     /// Ordered candidate lists per capability band (ADR-0049). Required at resolve.
     pub tiers: Option<TiersFileConfig>,
-    /// Optional inside-phase fan-out (ADR-0045).
+    /// Leftover fan-out block. Loaded so existing files parse; ignored, and omitted on save.
+    #[serde(default, skip_serializing)]
     pub swarm: Option<SwarmFileConfig>,
 }
 
@@ -784,8 +762,9 @@ pub struct BuildFileConfig {
     pub guides: Option<Vec<PathBuf>>,
 }
 
-/// The `swarm:` block in `yokai.yml` (ADR-0045, ADR-0047, ADR-0048).
-#[derive(Debug, Default, Deserialize)]
+/// Leftover `swarm:` block in `yokai.yml`. Accepted so `deny_unknown_fields` does not
+/// reject an existing file. Resolve does not read it; the next save omits it.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SwarmFileConfig {
     pub enabled: Option<bool>,
@@ -832,17 +811,24 @@ pub struct PhaseOverride {
     /// Accepted for compatibility with older effort files; no longer used or written.
     #[serde(skip_serializing)]
     pub reviewed_sha256: Option<String>,
-    pub strategy: Option<crate::domain::BuildStrategy>,
+    /// Leftover plain/swarm choice. Loaded so existing files parse; ignored, and omitted on save.
+    #[serde(default, skip_serializing)]
+    pub strategy: Option<LegacyStrategy>,
     pub tier: Option<crate::domain::ModelTier>,
+}
+
+/// Ignored `phases.*.strategy` value from before every Build was one coder and one judge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LegacyStrategy {
+    Plain,
+    Swarm,
 }
 
 impl RunConfig {
     /// Apply the effort's runtime choices after parsing a legacy or ordinary heading.
     pub fn apply_phase_override(&self, phase: &mut crate::domain::Phase) {
         if let Some(overrides) = self.phases.get(&phase.id) {
-            if let Some(strategy) = overrides.strategy {
-                phase.strategy = strategy;
-            }
             if let Some(tier) = overrides.tier {
                 phase.tier = tier;
             }
@@ -887,11 +873,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     };
     let recovery_file = proj.recovery;
     let recovery = recovery_file.as_ref().map(|r| r.enabled).unwrap_or(true);
-    let swarm_file = proj.swarm.unwrap_or_default();
-    let swarm = SwarmConfig {
-        enabled: !token_savings && swarm_file.enabled.unwrap_or(false),
-        max_workers: swarm_file.max_workers.unwrap_or(DEFAULT_MAX_WORKERS),
-    };
+    let _ = proj.swarm;
     let _ = recovery_file
         .as_ref()
         .and_then(|r| r.legacy_model.as_deref());
@@ -951,7 +933,6 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
             .or(proj.permission.map(Into::into))
             .unwrap_or_default(),
         build,
-        swarm,
         recovery,
         roles,
         // Per-run launch choices (ADR-0010): straight from the flags, no file
@@ -1037,7 +1018,15 @@ tiers:
         assert_eq!(cfg.sandbox.cpus, Some(6));
         let mut phase = crate::backlog::parse_str("### [gated] [todo] P0 - Keep this\n").remove(0);
         cfg.apply_phase_override(&mut phase);
-        assert_eq!(phase.strategy, crate::domain::BuildStrategy::Swarm);
+        assert_eq!(
+            cfg.phases["P0"].strategy,
+            Some(LegacyStrategy::Swarm),
+            "a leftover strategy still loads"
+        );
+        assert!(serde_yaml::to_value(&cfg.phases["P0"])
+            .unwrap()
+            .get("strategy")
+            .is_none());
         assert_eq!(phase.tier, crate::domain::ModelTier::Ultra);
         assert!(phase.gated);
         assert_eq!(phase.title, "Keep this");
@@ -1053,8 +1042,6 @@ tiers:
         assert_eq!(cfg.build.max_iters, None);
         assert!(cfg.build.judge);
         assert!(cfg.recovery);
-        assert!(!cfg.swarm.enabled);
-        assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
         assert_eq!(cfg.tiers.medium[0].agent, "claude");
         assert_eq!(
             cfg.tiers.retry_after_secs,
@@ -1065,12 +1052,16 @@ tiers:
     }
 
     #[test]
-    fn token_savings_requires_review_and_overrides_swarm() {
+    fn token_savings_requires_review_and_ignores_a_leftover_swarm_block() {
         let dir = tempfile::tempdir().unwrap();
-        write_cfg(dir.path(), "token_savings: true\nbuild:\n  judge: false\nswarm:\n  enabled: true\nrecovery: false\n");
+        write_cfg(dir.path(), "token_savings: true\nbuild:\n  judge: false\nswarm:\n  enabled: true\n  max_workers: 3\nrecovery: false\n");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert!(cfg.token_savings && cfg.build.judge && !cfg.swarm.enabled);
+        assert!(cfg.token_savings && cfg.build.judge);
         assert!(!cfg.recovery, "recovery enablement remains configurable");
+        let project = load_project(dir.path()).unwrap();
+        let swarm = project.swarm.expect("leftover swarm block still loads");
+        assert_eq!(swarm.enabled, Some(true));
+        assert_eq!(swarm.max_workers, Some(3));
     }
 
     #[test]
@@ -1372,29 +1363,14 @@ tiers:
     }
 
     #[test]
-    fn swarm_omitted_is_off_with_default_cap() {
-        let dir = tempfile::tempdir().unwrap();
-        write_cfg(dir.path(), "");
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert!(!cfg.swarm.enabled);
-        assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
-    }
-
-    #[test]
-    fn swarm_enabled_defaults_max_workers() {
-        let dir = tempfile::tempdir().unwrap();
-        write_cfg(dir.path(), "swarm:\n  enabled: true\n");
-        let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert!(cfg.swarm.enabled);
-        assert_eq!(cfg.swarm.max_workers, DEFAULT_MAX_WORKERS);
-    }
-
-    #[test]
-    fn swarm_max_workers_from_file() {
+    fn leftover_swarm_block_loads_and_does_not_change_the_run() {
         let dir = tempfile::tempdir().unwrap();
         write_cfg(dir.path(), "swarm:\n  enabled: true\n  max_workers: 3\n");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
-        assert_eq!(cfg.swarm.max_workers, 3);
+        assert!(!cfg.token_savings);
+        assert!(cfg.build.judge);
+        let project = load_project(dir.path()).unwrap();
+        assert_eq!(project.swarm.unwrap().max_workers, Some(3));
     }
 
     #[test]

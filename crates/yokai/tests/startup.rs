@@ -144,7 +144,7 @@ fn prepared_files_work_without_a_skill_and_do_not_authorize_human_gates() {
             "P0".into(),
             yokai::config::PhaseOverride {
                 tier: Some(yokai::ModelTier::Medium),
-                strategy: Some(yokai::domain::BuildStrategy::Plain),
+                strategy: None,
                 reason: Some("Human decision fixture".into()),
                 reviewed_sha256: None,
             },

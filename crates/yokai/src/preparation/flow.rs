@@ -415,7 +415,6 @@ impl Wizard {
                 }
                 Step::Assessment => actions.extend([
                     ('w', "Change tier"),
-                    ('m', "Change strategy"),
                     ('e', "Edit reason"),
                     ('R', "Runtime settings"),
                 ]),
@@ -559,7 +558,6 @@ pub(super) fn proposal_ready(
         && choices.keys().eq(scope.keys())
         && choices.values().all(|choice| {
             choice.tier.is_some()
-                && choice.strategy.is_some()
                 && choice
                     .reason
                     .as_deref()
@@ -595,13 +593,12 @@ pub(super) fn assessment_gap(
     }
     for (id, choice) in choices {
         if choice.tier.is_none()
-            || choice.strategy.is_none()
             || choice
                 .reason
                 .as_deref()
                 .is_none_or(|reason| reason.trim().is_empty())
         {
-            return format!("{id} needs tier, strategy and a concrete assessment reason.");
+            return format!("{id} needs a tier and a concrete assessment reason.");
         }
     }
     "Suggestion is incomplete.".into()
@@ -855,10 +852,9 @@ mod tests {
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         press(&mut wizard, &mut terminal, KeyCode::Char('h')).await;
         press(&mut wizard, &mut terminal, KeyCode::Char('w')).await;
-        press(&mut wizard, &mut terminal, KeyCode::Char('m')).await;
         assert_eq!(
-            wizard.assessment.as_ref().unwrap().choices["P2"].strategy,
-            Some(BuildStrategy::Swarm)
+            wizard.assessment.as_ref().unwrap().choices["P2"].tier,
+            Some(ModelTier::Ultra)
         );
         press(&mut wizard, &mut terminal, KeyCode::Esc).await;
         wizard.advance().unwrap();
@@ -962,7 +958,7 @@ mod tests {
         yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
         std::fs::write(
             overrides.working_folder.join("yokai.yml"),
-            "phases:\n  P2: {tier: high, strategy: plain}\n  P3: {tier: high, strategy: plain, reason: Visual contract}\n",
+            "phases:\n  P2: {tier: high}\n  P3: {tier: high, reason: Visual contract}\n",
         )
         .unwrap();
     }
@@ -1002,7 +998,7 @@ mod tests {
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
             prompts: std::sync::Mutex::new(Vec::new()),
-            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":""},"P3":{"tier":"medium","strategy":"plain","reason":"Visual contract"}}"#,
+            body: r#"{"P2":{"tier":"medium","reason":""},"P3":{"tier":"medium","reason":"Visual contract"}}"#,
         });
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer.clone();
@@ -1036,7 +1032,7 @@ mod tests {
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
             prompts: std::sync::Mutex::new(Vec::new()),
-            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"}}"#,
+            body: r#"{"P2":{"tier":"medium","reason":"Interface state"}}"#,
         });
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer.clone();
@@ -1066,7 +1062,7 @@ mod tests {
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
             prompts: std::sync::Mutex::new(Vec::new()),
-            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":""},"P3":{"tier":"medium","strategy":"plain","reason":"Visual contract"}}"#,
+            body: r#"{"P2":{"tier":"medium","reason":""},"P3":{"tier":"medium","reason":"Visual contract"}}"#,
         });
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer;
@@ -1107,7 +1103,7 @@ mod tests {
         wizard.connector = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
             prompts: std::sync::Mutex::new(Vec::new()),
-            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"}}"#,
+            body: r#"{"P2":{"tier":"medium","reason":"Interface state"}}"#,
         });
         wizard.advance().unwrap();
         complete(&mut wizard).await;
@@ -1134,7 +1130,7 @@ mod tests {
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
             prompts: std::sync::Mutex::new(Vec::new()),
-            body: r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"}}"#,
+            body: r#"{"P2":{"tier":"medium","reason":"Interface state"}}"#,
         });
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer.clone();
@@ -1253,7 +1249,7 @@ mod tests {
         ) -> Result<tori::TurnSummary> {
             events
                 .send(tori::ProgressEvent::AgentText(
-                    r#"{"P2":{"tier":"medium","strategy":"plain","reason":"Interface state"},"P3":{"tier":"medium","strategy":"plain","reason":"Visual contract"}}"#.into(),
+                    r#"{"P2":{"tier":"medium","reason":"Interface state"},"P3":{"tier":"medium","reason":"Visual contract"}}"#.into(),
                 ))
                 .await?;
             Ok(tori::TurnSummary::default())

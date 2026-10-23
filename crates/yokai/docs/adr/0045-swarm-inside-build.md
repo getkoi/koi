@@ -1,6 +1,6 @@
 # 0045 — Swarm: optional partition-and-merge fan-out inside one Build act
 
-Status: accepted — amends [0009](0009-per-session-records-and-the-sessions-view.md),
+Status: superseded by [0062](0062-remove-swarms.md). Previously accepted — amends [0009](0009-per-session-records-and-the-sessions-view.md),
 [0022](0022-repair-clean-tree-and-gate-dirty-attribution.md),
 [0037](0037-phase-rail.md), and [0041](0041-tui-resume-after-abort.md).
 Amended by [0047](0047-per-phase-build-strategy.md) and

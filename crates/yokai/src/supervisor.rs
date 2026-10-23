@@ -67,34 +67,14 @@ pub enum SupervisorEvent {
         blocking: usize,
         nits: usize,
     },
-    /// Swarm split turn is about to start (ADR-0045).
-    SplitStarted {
-        kind: crate::build::SwarmKind,
-    },
-    /// Concurrent worker turns are in flight.
-    WorkersStarted {
-        kind: crate::build::SwarmKind,
-        items: Vec<crate::build::WorkItem>,
-    },
-    /// Fan-out finished (ok or fail). Remaining running workers were aborted.
-    WorkersEnded {
-        kind: crate::build::SwarmKind,
-    },
-    /// Swarm merge turn is about to start.
-    MergeStarted {
-        kind: crate::build::SwarmKind,
-    },
-    /// Single coder turn after a one-item split skip (ADR-0045).
-    CoderStarted,
     /// Post-Seal contract gate check is underway (reuse or live sensors).
     GateStarted,
     /// A turn finished and was recorded as a session — Plan / Seal, or a
     /// Build coder/judge turn. Carries the durable `SessionRecord` (already appended to
     /// `sessions.jsonl`) so the TUI's sessions view shows every turn live (ADR-0009).
     SessionRecorded(SessionRecord),
-    /// Connector progress. `worker` is set during fan-out (ADR-0046).
+    /// Connector progress.
     Progress {
-        worker: Option<String>,
         event: ProgressEvent,
     },
     PhaseVerified {
@@ -971,12 +951,7 @@ impl Supervisor {
             let tx = tx.clone();
             tokio::spawn(async move {
                 while let Some(ev) = prx.recv().await {
-                    let _ = tx
-                        .send(SupervisorEvent::Progress {
-                            worker: None,
-                            event: ev,
-                        })
-                        .await;
+                    let _ = tx.send(SupervisorEvent::Progress { event: ev }).await;
                 }
             })
         };
@@ -1797,7 +1772,7 @@ mod tests {
                     id.clone(),
                     crate::config::PhaseOverride {
                         tier: Some(crate::ModelTier::Medium),
-                        strategy: Some(crate::domain::BuildStrategy::Plain),
+                        strategy: None,
                         reason: Some("Fixture phase".into()),
                         reviewed_sha256: None,
                     },

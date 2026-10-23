@@ -44,10 +44,7 @@ pub fn capture(cfg: &RunConfig) -> Result<BTreeMap<String, String>, Error> {
             }
             blocks.insert(
                 phase.id.clone(),
-                format!(
-                    "{}\ngated={}\n{:?}/{:?}\n",
-                    phase.title, phase.gated, phase.strategy, phase.tier
-                ),
+                format!("{}\ngated={}\n{:?}\n", phase.title, phase.gated, phase.tier),
             );
             current = Some(phase.id.clone());
         } else if line.trim_start().starts_with("# ")
@@ -91,12 +88,9 @@ pub fn capture(cfg: &RunConfig) -> Result<BTreeMap<String, String>, Error> {
 }
 
 fn validate_choice(id: &str, choice: &PhaseOverride) -> Result<(), Error> {
-    if choice.tier.is_none()
-        || choice.strategy.is_none()
-        || choice.reason.as_deref().is_none_or(|s| s.trim().is_empty())
-    {
+    if choice.tier.is_none() || choice.reason.as_deref().is_none_or(|s| s.trim().is_empty()) {
         return Err(Error::Invalid(format!(
-            "{id} needs tier, strategy and a concrete assessment reason"
+            "{id} needs a tier and a concrete assessment reason"
         )));
     }
     Ok(())
@@ -192,10 +186,7 @@ pub fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        domain::{BuildStrategy, PhaseStatus},
-        ModelTier,
-    };
+    use crate::{domain::PhaseStatus, ModelTier};
 
     fn fixture() -> (tempfile::TempDir, RunConfig) {
         let dir = tempfile::tempdir().unwrap();
@@ -219,7 +210,7 @@ mod tests {
     fn choice() -> PhaseOverride {
         PhaseOverride {
             tier: Some(ModelTier::High),
-            strategy: Some(BuildStrategy::Plain),
+            strategy: None,
             reason: Some("Parser invariant across input forms".into()),
             reviewed_sha256: None,
         }
@@ -312,7 +303,9 @@ mod tests {
         let sources = capture(&cfg).unwrap();
         std::fs::write(cfg.context_path(), "## Verification bar\ncargo clippy\n").unwrap();
         let saved = std::fs::read(&file).unwrap();
-        assert!(!String::from_utf8_lossy(&saved).contains("reviewed_sha256"));
+        let saved_text = String::from_utf8_lossy(&saved);
+        assert!(!saved_text.contains("reviewed_sha256"));
+        assert!(!saved_text.contains("strategy"));
         assert!(record(&cfg, &sources, BTreeMap::from([("P0".into(), choice())])).is_err());
         assert_eq!(std::fs::read(&file).unwrap(), saved);
     }
@@ -330,8 +323,9 @@ mod tests {
         check(&cfg).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), yaml);
         record(&cfg, &capture(&cfg).unwrap(), cfg.phases.clone()).unwrap();
-        assert!(!std::fs::read_to_string(&path)
-            .unwrap()
-            .contains("reviewed_sha256"));
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("reviewed_sha256"));
+        assert!(!saved.contains("strategy"));
+        assert!(saved.contains("tier:"));
     }
 }

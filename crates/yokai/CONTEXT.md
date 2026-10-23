@@ -23,11 +23,11 @@ the reviewed bar and scripts. Changed inputs invalidate review; a failed valid c
 _Avoid_: test success, phase approval, plan approval
 
 **Phase assessment**:
-A reviewed choice of model-capability tier and execution strategy, with a short reason, for one
-unfinished phase. Human-approved YAML from the helper or CLI is authoritative without a separate
-approval receipt. Missing or incomplete entries stop unattended execution; scope changes are
-reconsidered through the assessment workflow.
-_Avoid_: method plan, phase approval, time estimate
+A reviewed choice of model-capability tier, with a short reason, for one unfinished phase.
+Human-approved YAML from the helper or CLI is authoritative without a separate approval receipt.
+Missing or incomplete entries stop unattended execution; scope changes are reconsidered through
+the assessment workflow. There is no execution-strategy choice (ADR-0062, framework ADR-0012).
+_Avoid_: method plan, phase approval, time estimate, strategy, plain, swarm
 
 **Effort override**:
 A runtime preference that differs for one effort and disappears when that effort is consolidated.
@@ -65,14 +65,13 @@ _Avoid_: turn (the unit of work the session hosts), run, STOPPED (run chrome, no
 **Token savings**:
 An opt-in mode that shares one conversation for planning, implementation, sealing and repair,
 and one for reviews and diagnosis within each phase (ADR-0051); replacements are allowed when continuation fails.
-Review is required, and swarms and agent delegation are prohibited.
-_Avoid_: cheap model, two-session cap, swarm strategy
+Review is required, and agent delegation is prohibited.
+_Avoid_: cheap model, two-session cap, swarm
 
 **Live session**:
-Crash-safe handle for the ACP session that was in flight when a turn was interrupted. Sequential
-turns (plan, split, merge, coder, judge, seal) write `.koi/run/live-session.json`. A **worker turn**
-writes `{scratch}/live-session.json` so each concurrent worker can reattach on pickup. Written the
-moment the session exists; cleared only when that turn finishes without error. Not the session log.
+Crash-safe handle for the ACP session that was in flight when a turn was interrupted. Plan, coder,
+judge, and seal turns write `.koi/run/live-session.json`. Written the moment the session exists;
+cleared only when that turn finishes without error. Not the session log.
 Ignored (and cleared) when its `agent` does not match the next turn.
 Token savings retains separate phase-scoped handles after successful turns as well.
 _Avoid_: session log, sessions.jsonl, Claude CLI `--resume`
@@ -93,19 +92,9 @@ _Avoid_: session log, log, scrollback, transcript, history
 
 **Phase rail**:
 The Cockpit-only strip under the context gauge that shows where the live phase is on the flattened
-path `plan → coder → sensors → judge → seal → gate`. When the live phase actually fans out
-(`swarm.enabled` and reviewed swarm strategy), the rail adds split / workers / merge (and
-judge-split / judge-workers / judge-merge). Later iterations replay those swarm stations
-in place; recovery leaves the rail muted (ADR-0037, ADR-0045, ADR-0047, ADR-0048).
-_Avoid_: step map, progress bar, act banner (those live in the agent stream)
-
-**Swarm roster**:
-The Cockpit-only column that lists each **work item** while worker turns are in flight (id, title, status, last event, quiet age while running and silent). Not a **View**.
-_Avoid_: view, swarm view, session swarm, worker list as a View
-
-**Focused worker**:
-The **work item** whose full **agent stream** and context gauge the Cockpit shows during fan-out. The operator chooses it: the first work item at roster open, then a click on a roster row. Sibling activity does not steal it; a finished worker stays focused until another row is clicked.
-_Avoid_: selected (pacing), current worker (ambiguous with the rail station), pin, auto-follow
+path `plan → coder → sensors → judge → seal → gate`. Recovery leaves the rail muted
+(ADR-0037, ADR-0062).
+_Avoid_: step map, progress bar, act banner (those live in the agent stream), split, workers, merge
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP: what a connector actually talks to. Sometimes a separate
@@ -127,9 +116,8 @@ _Avoid_: agent, harness, LLM, tier, candidate
 
 **Role profile**:
 The **tier** selected for a turn kind through `roles.<slot>.tier` in Yokai settings (ADR-0038, ADR-0049). Slots are plan, coder, judge, seal, triage, repair, and fix. Plan / coder / judge / seal:
-omit ⇒ the phase **tier**. Repair / Fix / Diagnose (triage): omit ⇒ **ultra**. Swarm adds no slots:
-split uses **plan**; implement worker and merge use **coder**; judge workers and judge merge use
-**judge**. The cockpit shows the **active** candidate for the live turn.
+omit ⇒ the phase **tier**. Repair / Fix / Diagnose (triage): omit ⇒ **ultra**. The cockpit shows
+the **active** candidate for the live turn.
 _Avoid_: permission mode (run-global), session options map (run-global in v1), agent/model/effort
 override (retired; the candidate list is the inheritance root)
 
@@ -160,9 +148,10 @@ does not grant that authorization; standing directives always apply.
 _Avoid_: blocked, locked, paused
 
 **Strategy**:
-The driver’s execution choice for a phase: serial implementation or partition-and-merge work.
-Effort overrides take precedence over optional legacy annotations; omitted choices stay serial.
-_Avoid_: triage (Diagnose's role profile), mode, workflow, task
+Retired. Every Build phase is one coder and one judge (ADR-0062). Do not assess, tag, or preserve
+a plain/swarm choice. A leftover field or heading tag is ignored and dropped on the next save or
+status rewrite.
+_Avoid_: triage (Diagnose's role profile), mode, workflow, task, plain, swarm
 
 **Gate**:
 The verification bar: the commands that must all exit 0 for a phase to count as done (language checks +
@@ -183,40 +172,9 @@ _Avoid_: pipeline, workflow, orchestrator, tengu.
 **Iteration**:
 One pass of the loop: a single coder **turn** followed by sensors, then (only when those
 authoritative sensors are green) an optional judge turn. Sits *below* a phase (one phase contains
-one loop). Coder/judge turns use the working tree, `FEEDBACK.md`, and the spec; token savings
-also retains their conversation context. When the live phase fans out, each iteration may replace that coder (and that
-judge) with split → workers → merge.
-_Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are `[done]`)
-
-**Swarm**:
-Optional Build fan-out. `swarm.enabled` in Yokai settings is the run kill-switch (off when omitted).
-The live phase assessment must also select `swarm`. When both hold, **each Build iteration**
-runs a **split turn**, then concurrent **worker turns**, then a **merge turn**. Partition-and-merge
-inside one phase: not parallel phases, not two yokai processes. The same pair also fans out the
-judge by aspect after sensors are green on that iteration.
-_Avoid_: session swarm, orchestrator, subagent, phase swarm (later product)
-
-**Split turn**:
-The agent turn that writes the **work item** list on disk. Uses the **plan** role profile. Does
-not edit the product tree.
-_Avoid_: orchestrator, planner (the Plan act), decompose
-
-**Work item**:
-One slice (implement) or review aspect (judge) in the split turn's JSON list. Its `id` names the
-worker scratch directory under `.koi/run/swarm/`, which yokai removes after that fan-out's merge or skip.
-_Avoid_: phase, task, ticket, session
-
-**Worker turn**:
-One ACP **turn** that does a single work item and writes only that item's scratch. No product-tree
-edits, no nested swarm, no `FEEDBACK.md` writes. Reattaches via that scratch's live-session file.
-Finished, it is still a **session** (1:1 with the turn).
-_Avoid_: subagent, session swarm, yokai process
-
-**Merge turn**:
-The agent turn that reads every scratch and writes the product tree (implement) or one JudgeReport
-(judge). The only product-tree writer in an implement fan-out. Uses **coder** (implement) or
-**judge** (judge path).
-_Avoid_: orchestrator, mechanical concat (contradictions are this turn's job)
+one loop). Coder and judge turns use the working tree, `FEEDBACK.md`, and the spec; token savings
+also retains their conversation context.
+_Avoid_: phase, step, attempt-as-session, iterate (the junji verb that appends phases after all are `[done]`), swarm, worker
 
 **Judge**:
 A read-only agent turn that reviews the produced diff against the spec and emits findings. Run only
@@ -240,8 +198,7 @@ _Avoid_: skill (the prompt itself), subagent, system prompt, guide.
 
 **Feedback thread** (`FEEDBACK.md`):
 The on-disk, append-only record of sensor and judge findings. Yokai is its **sole writer**; the
-coder reads it on the next iteration. Split, worker, and merge turns do not append it. A swarm
-Build miss is yokai-appended like other Build findings.
+coder reads it on the next iteration. A Build miss is yokai-appended like other Build findings.
 _Avoid_: log, report, review comments, transcript.
 
 **Spec**:
@@ -340,16 +297,17 @@ _Avoid_: provision script, bootstrap, post-install (say sandbox setup script)
 
 **Backlog**:
 The living `BACKLOG.md` inside the working folder: the ordered phase list with **status tags**
-(`[todo]` `[planning]` `[building]` `[sealing]` `[done]`) and carry-forward decisions. Legacy
-strategy and tier annotations remain optional. Optional `[gated]` prefixes a heading that must not auto-run.
+(`[todo]` `[planning]` `[building]` `[sealing]` `[done]`) and carry-forward decisions. A leftover
+`[plain]` or `[swarm]` tag is ignored and stripped when the status tag is rewritten. Optional
+`[gated]` prefixes a heading that must not auto-run.
 The supervisor's source of truth for "what's next" (ADR-0040, ADR-0047).
 _Avoid_: worklog (old name), pending (the old name for todo), log
 
 **Status tag**:
 The bracket token on a backlog heading that records which act is live: `[todo]` (not started),
 `[planning]` (Plan), `[building]` (Build), `[sealing]` (Seal), `[done]` (compacted). Distinct from
-`[gated]`, from **strategy**, from Build **iteration**, and from rail **stations**.
-_Avoid_: pending, in progress, station, iteration, plain, swarm (those two are strategy)
+`[gated]`, from Build **iteration**, and from rail **stations**.
+_Avoid_: pending, in progress, station, iteration, plain, swarm
 
 **Gated**:
 The `[gated]` prefix on a backlog heading: must not auto-run unless the run pre-authorizes it.
@@ -477,16 +435,13 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   chrome (plan/coder/sensors/judge/seal/gate), not a backlog tag.
 - **"Turn" vs "Session"**: distinct concepts. A **turn** is the unit of *work* (one prompt→stop exchange);
   a **session** is the ACP *container* it runs in (its `session_id`). Finished turns normally use fresh
-  sessions; token savings reuses them (ADR-0050). An interrupted turn may reattach (ADR-0041). A phase can fan out into many sessions: exactly
-  what the `[w]` sessions view shows, grouped under their phase (ADR-0009), including swarm worker turns.
+  sessions; token savings reuses them (ADR-0050). An interrupted turn may reattach (ADR-0041). A phase
+  is several turns: exactly what the `[w]` sessions view shows, grouped under their phase (ADR-0009).
   Say "turn" for the work, "session" for the ACP identity the view and logs record. **STOPPED** is TUI run
-  chrome, not a session. Never "session swarm". The `[w]` key cycles three body views: Cockpit → Sessions
-  → Deliverable (ADR-0019). The **swarm roster** is Cockpit chrome during fan-out, not a fourth View (ADR-0046).
-- **"Swarm" vs "Supervisor" vs "Strategy"**: the **supervisor** waits and fans out; it does not invent
-  the partition. Never call it an orchestrator. **Swarm** is the optional Build fan-out (kill-switch plus
-  reviewed swarm strategy), not a junji verb and not a second yokai process. **Strategy** is the reviewed execution choice in effort YAML
-  (`plain` / `swarm`); optional legacy heading tags remain readable. Worker turns must not split again. Never call the selector
-  **triage**.
+  chrome, not a session. The `[w]` key cycles three body views: Cockpit → Sessions → Deliverable (ADR-0019).
+- **"Supervisor"**: the supervisor waits for each turn. It does not fan out work. Never call it an
+  orchestrator. There is no swarm and no plain/swarm strategy to assess or preserve (ADR-0062).
+  Never call the recovery selector **triage**.
 - **"Agent stream" vs "session log"**: the **agent stream** is the ephemeral cockpit pane (current phase,
   bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
   scrollback (ADR-0025).

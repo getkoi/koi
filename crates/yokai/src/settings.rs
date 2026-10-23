@@ -127,9 +127,30 @@ pub fn load(working_folder: &Path) -> Result<Value, Error> {
     Ok(value)
 }
 
+/// Drop a leftover `swarm:` block and `phases.*.strategy` the next time a file is saved.
+fn omit_retired_execution_fields(value: &mut Value) {
+    let Some(map) = value.as_mapping_mut() else {
+        return;
+    };
+    map.remove(Value::String("swarm".into()));
+    let Some(phases) = map
+        .get_mut(Value::String("phases".into()))
+        .and_then(Value::as_mapping_mut)
+    else {
+        return;
+    };
+    for phase in phases.values_mut() {
+        if let Some(phase) = phase.as_mapping_mut() {
+            phase.remove(Value::String("strategy".into()));
+        }
+    }
+}
+
 /// Atomically replace one validated mapping, retaining all unedited YAML values.
 pub fn write(path: &Path, value: &Value) -> Result<(), Error> {
-    let text = serde_yaml::to_string(value).map_err(|source| Error::Yaml {
+    let mut value = value.clone();
+    omit_retired_execution_fields(&mut value);
+    let text = serde_yaml::to_string(&value).map_err(|source| Error::Yaml {
         path: path.into(),
         source,
     })?;

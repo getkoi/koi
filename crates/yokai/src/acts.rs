@@ -13,14 +13,14 @@
 
 use crate::backlog;
 use crate::config::{BuildConfig, RoleKind, RunConfig};
-use crate::domain::{Act, BuildStrategy, Phase, PhaseStatus};
+use crate::domain::{Act, Phase, PhaseStatus};
 use crate::sessions;
 use crate::supervisor::SupervisorEvent;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc::Sender;
 use tori::{progress_channel, PROGRESS_CHANNEL_CAP};
-use tori::{AgentConnector, PermissionMode, ProgressEvent, TurnRequest, TurnSummary};
+use tori::{AgentConnector, PermissionMode, TurnRequest, TurnSummary};
 
 /// Snapshot of a green Build sensor pass, reusable at the supervisor gate when
 /// Seal left the product tree unchanged (ADR-0035).
@@ -80,7 +80,7 @@ pub(crate) async fn run(
     tx: &Sender<SupervisorEvent>,
 ) -> Result<ActsOutcome> {
     if cfg.token_savings {
-        let _ = tx.send(SupervisorEvent::Log("token savings: two reusable sessions per phase; review required; swarms disabled and agent delegation prohibited".into())).await;
+        let _ = tx.send(SupervisorEvent::Log("token savings: two reusable sessions per phase; review required; agent delegation prohibited".into())).await;
     }
     match phase.status {
         PhaseStatus::Done => anyhow::bail!("phase {} is already [done]", phase.id),
@@ -468,28 +468,6 @@ async fn build(
         effort: None,
     });
 
-    let (spent_cost, spent_tokens) = crate::ledger::totals(&cfg.ledger_path());
-    if phase.strategy == BuildStrategy::Swarm && !cfg.swarm.enabled {
-        let _ = tx
-            .send(SupervisorEvent::Progress {
-                worker: None,
-                event: ProgressEvent::Notice(format!(
-                    "{} is [swarm] but swarm.enabled is off — running plain",
-                    phase.id
-                )),
-            })
-            .await;
-    }
-    let swarm = swarm_active(cfg, phase).then(|| crate::build::SwarmLoop {
-        max_workers: cfg.swarm.max_workers,
-        split_agent: cfg.display_agent(RoleKind::Plan, phase.tier).to_string(),
-        split_model: None,
-        split_effort: None,
-        max_cost: cfg.max_cost,
-        max_tokens: cfg.max_tokens,
-        spent_cost,
-        spent_tokens,
-    });
     let walk = crate::tiers::WalkCtx::from_run(cfg, &phase.id, phase.tier);
     let req = crate::build::LoopRequest {
         reviewed_gate: Some(cfg.working_folder.clone()),
@@ -511,8 +489,6 @@ async fn build(
         },
         fresh_thread,
         live_session_path: Some(cfg.live_session_path()),
-        sessions_path: Some(cfg.sessions_path()),
-        swarm,
         walk: Some(walk),
     };
 
@@ -529,7 +505,6 @@ async fn build(
         let phase_id = phase.id.clone();
         let coder_agent = cfg.display_agent(RoleKind::Coder, phase.tier).to_string();
         let judge_agent = cfg.display_agent(RoleKind::Judge, phase.tier).to_string();
-        let plan_agent = cfg.display_agent(RoleKind::Plan, phase.tier).to_string();
         tokio::spawn(async move {
             while let Some(ev) = lrx.recv().await {
                 match ev {
@@ -537,19 +512,10 @@ async fn build(
                         iter,
                         role,
                         summary,
-                        work_item,
-                        work_title,
                     } => {
                         let agent = summary.agent.clone().unwrap_or_else(|| match role {
-                            crate::build::TurnRole::Coder
-                            | crate::build::TurnRole::Worker
-                            | crate::build::TurnRole::Merge => coder_agent.clone(),
-                            crate::build::TurnRole::Judge
-                            | crate::build::TurnRole::JudgeWorker
-                            | crate::build::TurnRole::JudgeMerge => judge_agent.clone(),
-                            crate::build::TurnRole::Split | crate::build::TurnRole::JudgeSplit => {
-                                plan_agent.clone()
-                            }
+                            crate::build::TurnRole::Coder => coder_agent.clone(),
+                            crate::build::TurnRole::Judge => judge_agent.clone(),
                         });
                         sessions::record(
                             &sessions_path,
@@ -560,12 +526,12 @@ async fn build(
                             Some(iter),
                             Some(role.as_str()),
                             &summary,
-                            work_item.as_deref(),
-                            work_title.as_deref(),
+                            None,
+                            None,
                         );
                     }
-                    crate::build::LoopEvent::Progress { worker, event } => {
-                        let _ = tx.send(SupervisorEvent::Progress { worker, event }).await;
+                    crate::build::LoopEvent::Progress { event } => {
+                        let _ = tx.send(SupervisorEvent::Progress { event }).await;
                     }
                     crate::build::LoopEvent::IterationStarted { n, max } => {
                         let _ = tx.send(SupervisorEvent::IterationStarted { n, max }).await;
@@ -588,23 +554,6 @@ async fn build(
                         let _ = tx
                             .send(SupervisorEvent::JudgeReviewed { blocking, nits })
                             .await;
-                    }
-                    crate::build::LoopEvent::SplitStarted { kind } => {
-                        let _ = tx.send(SupervisorEvent::SplitStarted { kind }).await;
-                    }
-                    crate::build::LoopEvent::WorkersStarted { kind, items } => {
-                        let _ = tx
-                            .send(SupervisorEvent::WorkersStarted { kind, items })
-                            .await;
-                    }
-                    crate::build::LoopEvent::WorkersEnded { kind } => {
-                        let _ = tx.send(SupervisorEvent::WorkersEnded { kind }).await;
-                    }
-                    crate::build::LoopEvent::MergeStarted { kind } => {
-                        let _ = tx.send(SupervisorEvent::MergeStarted { kind }).await;
-                    }
-                    crate::build::LoopEvent::CoderStarted => {
-                        let _ = tx.send(SupervisorEvent::CoderStarted).await;
                     }
                 }
             }
@@ -637,12 +586,7 @@ async fn agent_turn(
         let tx = tx.clone();
         tokio::spawn(async move {
             while let Some(ev) = prx.recv().await {
-                let _ = tx
-                    .send(SupervisorEvent::Progress {
-                        worker: None,
-                        event: ev,
-                    })
-                    .await;
+                let _ = tx.send(SupervisorEvent::Progress { event: ev }).await;
             }
         })
     };
@@ -837,12 +781,6 @@ pub(crate) fn seal_only_touched_working_folder(
         .all(|p| p == prefix || p.starts_with(&format!("{prefix}/")) || p.starts_with(".koi/run/"))
 }
 
-/// First-pass fan-out only when the run allows swarm and this phase asked for it
-/// (ADR-0047).
-fn swarm_active(cfg: &RunConfig, phase: &Phase) -> bool {
-    !cfg.token_savings && cfg.swarm.enabled && phase.strategy == BuildStrategy::Swarm
-}
-
 /// Sum two optional totals; `None` + `None` stays `None` so "nothing reported" is
 /// never recorded as a real zero (used to roll act costs into one ledger row).
 fn sum_u64(a: Option<u64>, b: Option<u64>) -> Option<u64> {
@@ -863,7 +801,7 @@ fn sum_f64(a: Option<f64>, b: Option<f64>) -> Option<f64> {
 mod tests {
     use super::*;
     use crate::config::{BuildConfig, RunConfig};
-    use crate::domain::{BuildStrategy, Phase, PhaseStatus};
+    use crate::domain::{Phase, PhaseStatus};
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tori::{ProgressEvent, PROGRESS_CHANNEL_CAP};
@@ -874,7 +812,6 @@ mod tests {
             title: "Test".into(),
             status: PhaseStatus::Todo,
             gated: false,
-            strategy: BuildStrategy::Plain,
             tier: crate::domain::ModelTier::Medium,
         }
     }
@@ -1147,20 +1084,18 @@ mod tests {
             })
         }
         fn for_parallel(&self) -> Box<dyn AgentConnector> {
-            panic!("token savings must never fan out")
+            panic!("this test connector is sequential")
         }
     }
 
     #[tokio::test]
-    async fn token_savings_full_phase_reuses_plan_and_review_despite_swarm_and_judge_settings() {
+    async fn token_savings_full_phase_reuses_plan_and_review_and_forces_the_judge() {
         let dir = setup_run_repo(false);
         let mut cfg = cfg_with_wf(dir.path(), dir.path().join(".koi"));
         cfg.token_savings = true;
-        cfg.swarm.enabled = true;
         cfg.build.max_iters = Some(2);
         cfg.build.judge = false;
         let mut phase = phase_p0();
-        phase.strategy = BuildStrategy::Swarm;
         let connector = ReusingConnector::default();
         let outcome = run(&cfg, &connector, &phase, &cfg.build, &event_tx())
             .await
@@ -1302,19 +1237,5 @@ mod tests {
             sessions.iter().all(|s| s.act != Some(Act::Build)),
             "Build session must not be recorded when sealing: {sessions:?}"
         );
-    }
-
-    #[test]
-    fn swarm_active_requires_enabled_and_swarm_tag() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut cfg = cfg_with_wf(dir.path(), dir.path().to_path_buf());
-        let mut phase = phase_p0();
-        assert!(!swarm_active(&cfg, &phase));
-        cfg.swarm.enabled = true;
-        assert!(!swarm_active(&cfg, &phase));
-        phase.strategy = BuildStrategy::Swarm;
-        assert!(swarm_active(&cfg, &phase));
-        cfg.swarm.enabled = false;
-        assert!(!swarm_active(&cfg, &phase));
     }
 }
