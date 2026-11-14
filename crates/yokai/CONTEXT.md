@@ -181,8 +181,11 @@ A read-only agent turn that reviews the produced diff against the spec and emits
 after every authoritative sensor is green. Blocking findings veto convergence; nits do not. The
 judge never grants "done". A finding yokai cannot parse is surfaced but does not veto. The turn prompt
 tells the judge to read `.koi/run/CONTEXT.md › Skills` for `judge` as a review rubric (method Skill
-scout; ADR-0043).
-_Avoid_: gate, approver, reviewer-as-authority, inferential sensor.
+scout; ADR-0043). Not the method's **Review**: that is a junji verb that reads a PR diff against
+its base and the on-disk spec, writes a Review note under `.koi/run/reviews/`, and schedules
+Critical/Required findings as ordinary phases; the judge reviews one iteration's diff against its
+phase plan and its findings land in `FEEDBACK.md`, which Review never writes.
+_Avoid_: gate, approver, reviewer-as-authority, inferential sensor, review (the junji verb).
 
 **Guide**:
 Feedforward context injected into the coder's prompt before it acts: a file **reference** or a

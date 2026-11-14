@@ -76,7 +76,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 ## Conventions
 
-- **Skills.** **junji** is the only exported *method* skill (eleven verbs via progressive disclosure under
+- **Skills.** **junji** is the only exported *method* skill (twelve verbs via progressive disclosure under
   `verbs/`), and its source is [getkoi/junji](https://github.com/getkoi/junji). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`) — not a second
   method. Keep `skills/yokai/`, the `skills` array in
   [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), and the README in sync. Run
