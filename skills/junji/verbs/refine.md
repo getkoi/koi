@@ -3,6 +3,8 @@
 Two modes, one verb. Re-plan without touching code. Chat like `references/chat.md`.
 Write the phase list in BACKLOG as **reference** per `references/docs.md`.
 
+On a JSON-board run, read the existing project plan in its chosen format. Each heading and body in the examples below represents a card. Write the ID, title, unbracketed status and complete description to `tasks`; retain the optional gate and existing Yokai information. Set `nextAction` in the same document. Carry-forward text lives in `NOTES.md`.
+
 **First run: decompose.** Read `.koi/run/PLAN.md` and `.koi/run/CONTEXT.md` and turn the plan
 into an ordered phase list in `.koi/run/BACKLOG.md`:
 

@@ -1,0 +1,15 @@
+[package]
+name = "junji-tools"
+version = "0.16.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+icu_properties = "2.3"
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+tempfile = "3"
+
+[profile.release]
+strip = true
