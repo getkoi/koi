@@ -252,6 +252,13 @@ impl Supervisor {
             return Ok(StepResult::Complete);
         };
 
+        let path = self.cfg.backlog_path();
+        if crate::board::is_board(&path) {
+            let action = crate::board::Board::read(&path)?.action;
+            if action != "/junji next" {
+                return Ok(StepResult::Halt(format!("Board next action is {action}")));
+            }
+        }
         self.cfg.apply_phase_override(&mut next);
 
         if next.gated && !allow_gated {

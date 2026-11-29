@@ -18,6 +18,8 @@ pub enum Error {
     #[error("{0}")]
     Invalid(String),
     #[error(transparent)]
+    Board(#[from] anyhow::Error),
+    #[error(transparent)]
     Settings(#[from] settings::Error),
     #[error(transparent)]
     Gate(#[from] gate_review::Error),
@@ -32,31 +34,48 @@ fn read(path: PathBuf) -> Result<String, Error> {
 /// Assessment inputs exclude status-only progress, plan outcomes and carry-forward.
 /// Capture scope for an explicit assessment review, not a durable runtime approval receipt.
 pub fn capture(cfg: &RunConfig) -> Result<BTreeMap<String, String>, Error> {
-    let text = read(cfg.backlog_path())?;
+    let path = cfg.backlog_path();
     let bar = gate_review::verification_bar(&read(cfg.context_path())?)?;
-    let phases = backlog::parse_str(&text);
     let mut blocks = BTreeMap::<String, String>::new();
-    let mut current = None;
-    for line in text.lines() {
-        if let Some(phase) = backlog::parse_str(line).first() {
-            if blocks.contains_key(&phase.id) {
-                return Err(Error::Invalid(format!("duplicate phase ID {}", phase.id)));
-            }
+    let phases = if crate::board::is_board(&path) {
+        let board = crate::board::Board::read(&path)?;
+        for card in &board.tasks {
             blocks.insert(
-                phase.id.clone(),
-                format!("{}\ngated={}\n{:?}\n", phase.title, phase.gated, phase.tier),
+                card.id.clone(),
+                format!(
+                    "{}\ngated={}\n{}",
+                    card.title,
+                    card.phase().gated,
+                    card.description
+                ),
             );
-            current = Some(phase.id.clone());
-        } else if line.trim_start().starts_with("# ")
-            || line.trim_start().starts_with("## ")
-            || line.trim_start().starts_with("### ")
-        {
-            current = None;
-        } else if let Some(block) = current.as_ref().and_then(|id| blocks.get_mut(id)) {
-            block.push_str(line.trim_end());
-            block.push('\n');
         }
-    }
+        board.tasks.iter().map(|c| c.phase()).collect()
+    } else {
+        let text = read(path)?;
+        let mut current = None;
+        for line in text.lines() {
+            if let Some(phase) = backlog::parse_str(line).first() {
+                if blocks.contains_key(&phase.id) {
+                    return Err(Error::Invalid(format!("duplicate phase ID {}", phase.id)));
+                }
+                blocks.insert(
+                    phase.id.clone(),
+                    format!("{}\ngated={}\n{:?}\n", phase.title, phase.gated, phase.tier),
+                );
+                current = Some(phase.id.clone());
+            } else if line.trim_start().starts_with("# ")
+                || line.trim_start().starts_with("## ")
+                || line.trim_start().starts_with("### ")
+            {
+                current = None;
+            } else if let Some(block) = current.as_ref().and_then(|id| blocks.get_mut(id)) {
+                block.push_str(line.trim_end());
+                block.push('\n');
+            }
+        }
+        backlog::parse_str(&text)
+    };
     let mut sources = BTreeMap::new();
     for phase in phases
         .iter()
@@ -97,7 +116,7 @@ fn validate_choice(id: &str, choice: &PhaseOverride) -> Result<(), Error> {
 }
 
 pub fn check(cfg: &RunConfig) -> Result<(), Error> {
-    let known = backlog::parse_str(&read(cfg.backlog_path())?);
+    let known = backlog::parse(&cfg.backlog_path())?;
     let mut seen = std::collections::BTreeSet::new();
     for phase in &known {
         if !seen.insert(&phase.id) {
@@ -122,12 +141,16 @@ pub fn check(cfg: &RunConfig) -> Result<(), Error> {
 
 /// Recheck the next phase before spending an agent turn, including during a long-running loop.
 pub fn check_phase(cfg: &RunConfig, id: &str) -> Result<(), Error> {
-    let phases = backlog::parse_str(&read(cfg.backlog_path())?);
+    let phases = backlog::parse(&cfg.backlog_path())?;
     if !phases
         .iter()
         .any(|phase| phase.id == id && phase.status != PhaseStatus::Done)
     {
         return Err(Error::Invalid(format!("phase {id} is not unfinished")));
+    }
+    let path = cfg.backlog_path();
+    if crate::board::is_board(&path) {
+        return check_choice(&crate::board::Board::read(&path)?.choices(), id);
     }
     check_choice(&cfg.phases, id)
 }
@@ -160,11 +183,37 @@ pub fn record(
     for (id, choice) in &choices {
         validate_choice(id, choice)?;
     }
+    let board_path = cfg.backlog_path();
+    if crate::board::is_board(&board_path) {
+        crate::board::update(&board_path, |board| {
+            anyhow::ensure!(
+                capture(cfg)? == *expected,
+                "phase scope changed during assessment; review again"
+            );
+            let existing = crate::board::Board::read(&board_path)?.choices();
+            for (id, choice) in &choices {
+                let previous = cfg.phases.get(id);
+                anyhow::ensure!(
+                    existing.get(id).map(|c| (&c.tier, &c.reason))
+                        == previous.map(|c| (&c.tier, &c.reason)),
+                    "phase assessment changed during review for {id}"
+                );
+                let task = board["tasks"]
+                    .as_array_mut()
+                    .and_then(|tasks| tasks.iter_mut().find(|t| t["id"] == *id))
+                    .ok_or_else(|| anyhow::anyhow!("missing phase {id}"))?;
+                task["yokai"]["model-tier"] = serde_json::to_value(choice.tier)?;
+                task["yokai"]["reason"] = serde_json::to_value(&choice.reason)?;
+            }
+            Ok(true)
+        })?;
+        return Ok(());
+    }
     let path = crate::config::project_config_path(&cfg.working_folder);
     let mut value =
         settings::read(&path)?.unwrap_or(serde_yaml::Value::Mapping(Default::default()));
     settings::validate(&path, &value)?;
-    let known = backlog::parse_str(&read(cfg.backlog_path())?);
+    let known = backlog::parse(&cfg.backlog_path())?;
     let mut entries = value
         .get("phases")
         .and_then(serde_yaml::Value::as_mapping)

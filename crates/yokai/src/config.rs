@@ -398,7 +398,7 @@ impl RunConfig {
     }
 
     pub fn backlog_path(&self) -> PathBuf {
-        self.working_folder.join("BACKLOG.md")
+        crate::board::progress_path(&self.working_folder)
     }
 
     pub fn method_path(&self) -> PathBuf {
@@ -788,9 +788,14 @@ pub fn sandbox_config_path(project_home: &Path) -> PathBuf {
 
 /// Read and merge durable settings and optional effort overrides.
 pub fn load_project(working_folder: &Path) -> Result<ProjectConfig> {
-    Ok(serde_yaml::from_value(crate::settings::load(
-        working_folder,
-    )?)?)
+    let mut project: ProjectConfig =
+        serde_yaml::from_value(crate::settings::load(working_folder)?)?;
+    let path = crate::board::progress_path(working_folder);
+    if crate::board::is_board(&path) {
+        anyhow::ensure!(project.phases.as_ref().is_none_or(|entries| entries.is_empty()), "Both a JSON board and YAML phase overrides exist. Move reviewed phase entries to each card’s yokai object and remove the YAML phases mapping.");
+        project.phases = Some(crate::board::Board::read(&path)?.choices());
+    }
+    Ok(project)
 }
 
 /// Read the durable sandbox declaration without swallowing unreadable files.
@@ -828,6 +833,9 @@ pub enum LegacyStrategy {
 impl RunConfig {
     /// Apply the effort's runtime choices after parsing a legacy or ordinary heading.
     pub fn apply_phase_override(&self, phase: &mut crate::domain::Phase) {
+        if crate::board::is_board(&self.backlog_path()) {
+            return;
+        }
         if let Some(overrides) = self.phases.get(&phase.id) {
             if let Some(tier) = overrides.tier {
                 phase.tier = tier;

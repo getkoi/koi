@@ -5,7 +5,7 @@ use std::path::Path;
 use yokai::{config::RunConfig, gate_review, preflight};
 
 pub(crate) fn require_prepared(working_folder: &Path) -> Result<()> {
-    for name in ["CONTEXT.md", "METHOD.md", "BACKLOG.md"] {
+    for name in ["CONTEXT.md", "METHOD.md"] {
         let text = std::fs::read_to_string(working_folder.join(name))
             .with_context(|| format!("missing or unreadable {name} — prepare the project with /junji begin → plan → refine first"))?;
         if text.trim().is_empty() {
@@ -14,14 +14,16 @@ pub(crate) fn require_prepared(working_folder: &Path) -> Result<()> {
         if name == "CONTEXT.md" {
             gate_review::verification_bar(&text)?;
         }
-        if name == "BACKLOG.md" {
-            let phases = yokai::backlog::parse_str(&text);
-            if phases.is_empty() {
-                bail!("BACKLOG.md has no phases — use /junji plan and /junji refine first");
-            }
-            yokai::backlog::first_runnable(&phases)?;
-        }
     }
+    let path = yokai::board::progress_path(working_folder);
+    let phases = yokai::backlog::parse(&path)?;
+    if phases.is_empty() {
+        bail!(
+            "{} has no phases — use /junji plan and /junji refine first",
+            path.display()
+        );
+    }
+    yokai::backlog::first_runnable(&phases)?;
     Ok(())
 }
 
