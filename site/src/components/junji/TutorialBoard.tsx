@@ -143,7 +143,7 @@ export default function TutorialBoard() {
               </div>
 
               <div className="turn-marker">
-                <span className="mono">turn marker · BACKLOG.md › Next action</span>
+                <span className="mono">turn marker · BOARD.json › nextAction</span>
                 <strong className="mono" data-tutorial-next="">
                   not set
                 </strong>

@@ -65,7 +65,7 @@ export default function Install() {
                   Run <code>/junji begin</code>
                 </h3>
                 <p>
-                  When <code>.koi/run/</code> appears and <code>BACKLOG.md</code> points to
+                  When <code>.koi/run/</code> appears and <code>BOARD.json</code> points to
                   <code>/junji plan</code>, the table is ready.
                 </p>
               </div>

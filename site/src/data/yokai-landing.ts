@@ -30,7 +30,7 @@ export const YOKAI_MAP_NODES: readonly YokaiMapNode[] = [
     title: "A prepared run",
     body:
       "The project already has an ordered backlog, a phase plan, driver preferences, and executable sensors. junji is the usual way to prepare these files.",
-    facts: [".koi/run/BACKLOG.md", ".koi/yokai.yml", ".koi/sensors/*.sh"],
+    facts: [".koi/run/BOARD.json", ".koi/yokai.yml", ".koi/sensors/*.sh"],
   },
   {
     id: "supervisor",
@@ -143,7 +143,7 @@ export const YOKAI_RUN_STATES: readonly YokaiRunState[] = [
     gate: "idle",
     commit: "HEAD unchanged",
     stream: [
-      "read .koi/run/BACKLOG.md",
+      "read .koi/run/BOARD.json",
       "selected phase 01 [todo]",
       "resolved agent profile: claude",
     ],
@@ -226,7 +226,7 @@ export const YOKAI_RUN_STATES: readonly YokaiRunState[] = [
     commit: "8d2f4ab feat: add invitation token rules",
     stream: [
       "recorded phase Outcome",
-      "BACKLOG.md phase 01 → [done]",
+      "BOARD.json phase 01 → [done]",
       "created commit 8d2f4ab",
     ],
   },

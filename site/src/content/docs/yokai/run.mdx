@@ -13,9 +13,9 @@ Run the supervisor from your repo root (where `.koi/` lives). Settings layer: **
 ## Prerequisites
 
 - Junji-prepared METHOD, CONTEXT and BACKLOG; no installed method skill is needed to execute
-- `[todo]` (or in-flight) phases in `.koi/run/BACKLOG.md`
+- `[todo]` (or in-flight) phases in `.koi/run/BOARD.json`
 - Interactive startup reviews missing or changed sensors; headless runs require already-reviewed scripts
-- Complete phase assessments in `.koi/run/yokai.yml`; approval through the helper is sufficient
+- Complete phase assessments on each unfinished board card; approval through the helper is sufficient
 
 Open the [preparation wizard](/yokai/docs/preparation) from the cockpit with **p**.
 The request waits for the current phase to finish before settings become editable.
@@ -113,7 +113,7 @@ See [TUI](/yokai/docs/tui).
 
 After each phase the supervisor checks the **contract**:
 
-1. phase marked `[done]` in `BACKLOG.md`
+1. phase marked `[done]` in `BOARD.json`
 2. new commit (`HEAD` moved)
 3. gate green (every `.koi/sensors/*.sh` exit 0)
 4. clean working tree
@@ -150,7 +150,7 @@ sandbox:
   # cpus: 4             # apple only
 ```
 
-Reusable settings and the `sandbox` mapping live in `.koi/yokai.yml`. `.koi/run/yokai.yml` holds reviewed phase assessments and any effort-specific overrides.
+Reusable settings and the `sandbox` mapping live in `.koi/yokai.yml`. `.koi/run/yokai.yml` holds effort-specific overrides. JSON boards carry phase assessments under each card’s `yokai` key.
 
 After rebuilding the image or changing agent, **recreate** the named sandbox.
 

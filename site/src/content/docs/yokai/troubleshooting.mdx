@@ -83,7 +83,7 @@ Default Apple size on create is **8g / 4 cpus** ([ADR-0026](https://github.com/g
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `BACKLOG.md` missing mid-run | agent ran `/junji consolidate` in one turn | restore `.koi/run/` from git; METHOD forbids consolidate unattended |
+| `BOARD.json` missing mid-run | agent ran `/junji consolidate` in one turn | restore `.koi/run/` from git; METHOD forbids consolidate unattended |
 | auth OK on host, fail in VM | credentials in-VM for sandbox | log agent inside container once (e.g. opencode `/connect`) |
 ## Budget and recovery
 

@@ -19,12 +19,15 @@ Junji creates its own folders and copies its own templates. Yokai is optional.
   run/
     CONTEXT.md            # facts, verification commands, standing directives
     METHOD.md             # copied execution protocol
-    PLAN.md               # rationale
-    BACKLOG.md            # ordered phases, progress, human gates
+    PLAN.md or PLAN.html  # one project plan
+    BOARD.json            # next action and ordered phase cards
+    NOTES.md              # carry-forward decisions
     phases/               # phase plans and outcomes
-    yokai.yml?            # reviewed phase assessments and effort differences
+    yokai.yml?            # effort-specific runtime settings
     ledger.jsonl          # runtime accounting, with sessions/recovery alongside
 ```
+
+On JSON boards, each reviewed phase stores its Yokai model tier and reason under its optional `yokai` key. Older runs keep their Markdown backlog and YAML phase mappings.
 
 `consolidate` removes all of `.koi/run/` after producing the repo-native deliverable. Everything else
 under `.koi/` survives. The next effort inherits reusable settings, needs fresh phase assessments and starts fresh accounting.

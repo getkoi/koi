@@ -25,7 +25,7 @@ export default function RunPrelude() {
             </div>
             <div>
               <span aria-hidden="true">├─</span>
-              <b>run/BACKLOG.md</b>
+              <b>run/BOARD.json</b>
               <small>ordered phases</small>
             </div>
             <div>

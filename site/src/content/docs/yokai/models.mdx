@@ -150,16 +150,13 @@ run ledger for actual usage, check failures, and correction turns.
 
 ## Phase choices and role choices
 
-Reusable model candidates belong in `.koi/yokai.yml`. An effort's assessed phases belong in
-`.koi/run/yokai.yml`:
+Reusable model candidates belong in `.koi/yokai.yml`. Each reviewed card in `BOARD.json` carries its own `yokai` object. For example:
 
-```yaml
-# .koi/run/yokai.yml — example after reviewing this phase
-phases:
-  P2:
-    tier: high
-    reason: Storage recovery touches shared state and reload behavior.
+```json
+{"model-tier": "high", "reason": "Storage recovery touches shared state and reload behavior."}
 ```
+
+Legacy Markdown runs keep their phase assessments in the effort YAML.
 
 Use the **Phases** timeline step to inspect these choices. Plan, coder, judge, and seal normally
 inherit the phase tier. Repair, fix, and triage default to ultra. `roles.<role>.tier` changes that

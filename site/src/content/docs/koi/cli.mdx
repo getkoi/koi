@@ -27,7 +27,7 @@ yokai migrate
 
 Migration moves `.koi/run/config.yml` and `.koi/sandbox.yml` into the new layered model:
 `.koi/yokai.yml` holds reusable preferences and a nested `sandbox` mapping; optional
-`.koi/run/yokai.yml` holds effort differences and phase execution overrides.
+`.koi/run/yokai.yml` holds effort differences. JSON boards store phase assessments on their cards.
 
 Every supported field survives, including timeouts, guides, tier cooldowns and custom sandbox fields.
 Original bytes are retained in `config.yml.legacy` and `sandbox.yml.legacy`. Active plans, customized

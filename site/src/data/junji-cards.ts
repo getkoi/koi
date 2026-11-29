@@ -219,7 +219,7 @@ export const JUNJI_CARDS: readonly JunjiCard[] = [
     playCondition:
       "PLAN.md and CONTEXT.md exist. A completed backlog redirects new work to iterate.",
     diskEffect:
-      "Writes or reshapes phase headings in BACKLOG.md. It creates no phase files and no product code.",
+      "Writes or reshapes phase cards in BOARD.json. It creates no phase files and no product code.",
     pointerEffect: "Advances Next action to /junji next.",
     timing: "Required sequence",
     writesCode: false,
@@ -272,7 +272,7 @@ export const JUNJI_CARDS: readonly JunjiCard[] = [
     playCondition:
       "Clean tree and no phase in flight. --base takes the next token; otherwise the base comes from the PR, then origin/HEAD. Remaining todo phases only warn.",
     diskEffect:
-      "Writes .koi/run/reviews/review-NN.md. Critical and Required findings append todo headings and phase files to BACKLOG.md, committed once per round. Never FEEDBACK.md. No product code.",
+      "Writes .koi/run/reviews/review-NN.md. Critical and Required findings append todo cards to BOARD.json and their plans to phases/, committed once per round. Never FEEDBACK.md. No product code.",
     pointerEffect:
       "Approve leaves Next action where it was. Request changes sets it to /junji next. Review never occupies the pointer.",
     timing: "On demand",

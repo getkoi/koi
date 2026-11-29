@@ -6,7 +6,7 @@ const questions = [
     label: "repository",
     question: "What does junji add to my repository?",
     answer: [
-      "An active run has a git-committed working folder at .koi/run/. Begin puts METHOD.md, BACKLOG.md, and CONTEXT.md there. Plan adds PLAN.md for the human-readable reasoning, then refine adds the phase list to BACKLOG.md.",
+      "An active run has a git-committed working folder at .koi/run/. Begin puts METHOD.md, BOARD.json, NOTES.md, and CONTEXT.md there. Plan adds PLAN.md for the human-readable reasoning, then refine adds the phase list to BOARD.json.",
       "The durable project home is .koi/. Its sensors and optional sandbox configuration sit outside the working folder. If .koi/sensors/ is empty, plan can scaffold one atomic script per check.",
     ],
   },
@@ -15,8 +15,8 @@ const questions = [
     label: "continuity",
     question: "What survives a fresh agent window?",
     answer: [
-      "The files do. A fresh next window reads CONTEXT.md and BACKLOG.md, then follows METHOD.md. It does not need the old chat or the planning discussion to recover the project position.",
-      "BACKLOG.md starts with Next action. That pointer tells a new window which verb is legal now and which phase is first to run.",
+      "The files do. A fresh next window reads CONTEXT.md and BOARD.json, then follows METHOD.md. It does not need the old chat or the planning discussion to recover the project position.",
+      "BOARD.json records the next command in nextAction. That pointer tells a new window which verb is legal now and which phase is first to run.",
     ],
   },
   {
@@ -42,7 +42,7 @@ const questions = [
     label: "continuity",
     question: "How do I resume or close a run?",
     answer: [
-      "Resume by following BACKLOG.md › Next action. Repeated next calls finish one phase at a time. When every phase is done, iterate can add another set of phases or consolidate can close the run.",
+      "Resume by following BOARD.json › nextAction. Repeated next calls finish one phase at a time. When every phase is done, iterate can add another set of phases or consolidate can close the run.",
       "Consolidate writes the repository's native deliverable and removes .koi/run/ in one commit. The project home, including .koi/sensors/ and sandbox configuration, survives.",
     ],
   },
