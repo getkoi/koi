@@ -1,41 +1,48 @@
 ---
 title: "Junji"
-description: "Junji is a skill for your coding agent. Give it a change you want to make, and it helps you work through that change one tested phase at a time."
+description: "Junji is a skill for your coding agent. It plans a change with you, splits it into phases, and runs one phase at a time until its checks pass and it is committed. The plan and progress live in your repository."
 order: 10
 ---
 
-## Try it in your project
+## What it is
 
-Install the skill from your terminal:
+Junji is the method part of Koi: a skill made of twelve verbs that your agent loads when you type `/junji`. It needs no program and no settings. Everything it knows about your project it writes to `.koi/run/`, so a new chat, or a different agent, can continue where the last one stopped.
+
+Use it for work that will not fit in one chat: a migration, a port, a large refactor, a new app.
+
+## Try it
+
+Install the skill from a terminal:
 
 ```sh
 npx skills add getkoi/junji
 ```
 
-Open your agent in the repository and ask Junji to find the project tools and tests.
+Open your agent at the repository root and start:
 
 ```text
 /junji begin
-```
-
-Once the survey is ready, describe the change you want to make.
-
-```text
 /junji plan I want to solve [problem]. The change is ready when [expected outcome].
 ```
 
 <figure class="harvest-figure">
 <figcaption>From plan to delivery</figcaption>
 <ol class="harvest-path">
-<li><strong>Break down</strong><span>With <a href="/en/docs/junji/refine"><code>refine</code></a>, the agent splits the plan into phases, each with a result you can verify.</span></li>
-<li><strong>Implement</strong><span><a href="/en/docs/junji/next"><code>next</code></a> runs one phase, checks the change, and records the result.</span></li>
-<li><strong>Try it</strong><span>When the phases are complete, try the change. If anything is missing, use <a href="/en/docs/junji/iterate"><code>iterate</code></a>.</span></li>
+<li><strong>Break down</strong><span><a href="/en/docs/junji/refine"><code>refine</code></a> splits the plan into phases, each with a result you can check.</span></li>
+<li><strong>Implement</strong><span><a href="/en/docs/junji/next"><code>next</code></a> runs one phase, runs the checks and commits.</span></li>
+<li><strong>Close</strong><span>Try the change. Add work with <a href="/en/docs/junji/iterate"><code>iterate</code></a>, or close the run with <a href="/en/docs/junji/consolidate"><code>consolidate</code></a>.</span></li>
 </ol>
 </figure>
 
-To switch chats or agents between phases, open the same repository with the skill installed. The board shows where to resume.
+## The rules it keeps
 
-[Browse the verb cards](/en/docs/junji/guide) to find a particular action, or [start with a ready-to-use prompt](/en/getting-started).
+- One phase per `next`. It never starts the following phase.
+- Every command in the verification bar must pass. The bar is never weakened to get a pass.
+- Gated phases wait for your explicit approval.
+- Standing overrides in `CONTEXT.md`, such as "commit locally, never push", are followed word for word.
+- `consolidate` is never run without a human asking for it.
+
+[Junji verbs](/en/docs/junji/guide) lists every verb. [Work across sessions](/en/docs/architecture/sessions) explains the files. To run prepared phases unattended, add [Yokai](/en/docs/yokai).
 
 ## Cards to read next
 
