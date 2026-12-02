@@ -35,6 +35,10 @@ different locks (a directory `flock` versus a `.move.lock` file).
    archive whose skills carry another version. `npx skills add` stays an offered
    alternative when Node exists. `--yes` and flags make setup non-interactive; without a terminal and
    without `--yes` it refuses to guess. Prompts use `inquire`; `NO_COLOR` selects a plain render.
+   Setup never installs for an agent nobody chose: the wizard lists every known agent, preselects
+   the detected ones and, when none is detected, says so and still lets the user pick; `--yes`
+   without `--agent` installs for detected agents only, and when none is detected it fails (exit 1)
+   naming the folders and programs it looked for and an example `koi setup --agent claude`.
 5. **Updates are explicit.** `koi update` uses axoupdater with the installers' receipts: it updates
    koi (following prereleases while koi is a prerelease), moves yokai to exactly the same tag, then
    runs the new binary's `koi setup --sync`, which re-copies koi-managed skill folders (real folders,

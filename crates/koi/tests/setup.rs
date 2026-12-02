@@ -134,7 +134,19 @@ fn setup_with_no_detected_agent_asks_for_one() {
     fs::create_dir_all(home.join("bin")).unwrap();
     let out = koi(&home, tmp.path(), &["setup", "--yes", "--no-yokai"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out).contains("--agent"), "{}", text(&out));
+    let message = text(&out);
+    for expected in [
+        "no coding agent detected",
+        "~/.claude, ~/.codex, ~/.cursor, ~/.config/opencode, ~/.gemini",
+        "koi setup --agent claude",
+        "koi setup --yes --agent claude --agent codex",
+    ] {
+        assert!(message.contains(expected), "{expected}: {message}");
+    }
+    assert!(
+        fs::read_dir(&home).unwrap().count() == 1,
+        "nothing but bin/ was created"
+    );
     let bad = koi(&home, tmp.path(), &["setup", "--yes", "--agent", "aider"]);
     assert_eq!(bad.status.code(), Some(2));
 }
