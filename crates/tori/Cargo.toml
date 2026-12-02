@@ -1,6 +1,7 @@
 [package]
 name = "tori"
 version = "0.1.0"
+publish = false
 edition = "2021"
 description = "The agent-facing port: an ACP connector that runs one agent turn and streams progress. Used by yokai."
 license = "MIT"

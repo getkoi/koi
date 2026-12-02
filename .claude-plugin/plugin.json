@@ -1,5 +1,6 @@
 {
   "name": "getkoi-koi",
+  "version": "0.1.0",
   "skills": [
     "./skills/yokai"
   ],

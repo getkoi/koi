@@ -1,0 +1,51 @@
+# Opens/updates the release PR from conventional commits on main. When that PR
+# merges, release-please tags vX.Y.Z and creates the GitHub Release (with the
+# CHANGELOG section), then this workflow dispatches the dist Release workflow
+# (release.yml) for that tag.
+#
+# Why dispatch: a tag pushed with GITHUB_TOKEN does not start other workflows,
+# but workflow_dispatch is the documented exception. See RELEASE.md.
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          # Optional PAT / app token so CI runs on the release PR. Falls back to
+          # GITHUB_TOKEN (release PR then shows no checks until you push to it).
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  dist:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch dist Release workflow for the new tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
+          echo "Dispatched release.yml for $TAG: https://github.com/$GITHUB_REPOSITORY/actions/workflows/release.yml"
