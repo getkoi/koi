@@ -117,14 +117,18 @@
   min-inline-size: 0;
   min-height: 7rem;
 }
+/* The water print is ink with alpha (black in light, white in dark), made
+   from water-600.webp: alpha = opacity x (1 - grey). Drawn normally it looks
+   exactly like the old grey print under multiply at 78% (light) or inverted
+   under screen at 70% (dark), on any page colour, without a blend mode or a
+   filter. A blend mode inside the isolated landing made WebKit re-composite
+   the whole group whenever a fish moved or the page repainted. */
 .water-space::before {
   content: "";
   position: absolute;
   inset: -10% -9%;
-  background: url("/art/pond/water-600.webp") center / cover no-repeat;
+  background: url("/art/pond/water-600-ink.webp") center / cover no-repeat;
   mask-image: radial-gradient(ellipse closest-side, #000 36%, transparent 100%);
-  mix-blend-mode: multiply;
-  opacity: 0.78;
   pointer-events: none;
 }
 .water-spring::before {
@@ -258,9 +262,7 @@
     filter: brightness(0.83);
   }
   .water-space::before {
-    filter: grayscale(1) invert(1);
-    mix-blend-mode: screen;
-    opacity: 0.7;
+    background-image: url("/art/pond/water-600-dark.webp");
   }
 }
 @media (max-width: 42rem) {

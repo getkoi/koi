@@ -128,6 +128,10 @@ keep their own printed-card radius (`6% / 4.3%`).
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off, and
   it has a visible Pause control. It starts after load and an idle period, crossfades from the
   printed still in 400 ms once the first frame is drawn, and rests while the pond is off screen.
+  Inside the pond everything composites normally: the water print is ink with alpha
+  (`water-600-ink.webp`, `water-600-dark.webp`, made from `water-600.webp` as alpha =
+  opacity × (1 − grey)), which looks like the old multiply/screen blend without a blend mode or
+  a filter.
 - Usage recordings loop only while in view, always beside a Pause button, and stay on their
   poster under reduced motion or Save-Data (section 10).
 - The background never flashes: glass, light and blur change only through opacity over 600 to
