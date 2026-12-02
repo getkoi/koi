@@ -1,6 +1,7 @@
 import { resolve, sep, extname } from "node:path";
 import { stat } from "node:fs/promises";
 import { legacyTarget } from "../src/lib/legacy";
+import { isMedia, mediaCache } from "./vercel";
 
 const root = resolve("dist/client");
 const entry = resolve("dist/server/server.js");
@@ -48,7 +49,9 @@ const server = Bun.serve({
           ...(encoded ? { "Content-Encoding": "br" } : {}),
           "Cache-Control": pathname.startsWith("/assets/")
             ? "public, max-age=31536000, immutable"
-            : "public, max-age=0, must-revalidate",
+            : isMedia(pathname)
+              ? mediaCache
+              : "public, max-age=0, must-revalidate",
         };
         // Byte ranges for the usage videos (Safari will not play a video without them).
         const range = /^bytes=(\d*)-(\d*)$/.exec(

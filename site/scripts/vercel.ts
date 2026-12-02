@@ -4,6 +4,14 @@
 // scripts/vercel.test.ts fails when the file is stale.
 import { mergedTopics, sandboxSections } from "../src/lib/legacy";
 
+export const mediaCache =
+  "public, max-age=86400, stale-while-revalidate=604800";
+// The same files the media headers below match; scripts/serve.ts uses it.
+export const isMedia = (pathname: string) =>
+  /^\/(art|blog|authors|brands|fonts|media|junji-cards)\/|\.(svg|png|webp)$/.test(
+    pathname,
+  );
+
 type Redirect = { source: string; destination: string; permanent: true };
 
 export function vercelConfig() {
@@ -39,6 +47,18 @@ export function vercelConfig() {
       {
         source: "/assets/(.*)",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      // Art, photos, fonts and clips keep their names when they change, so
+      // they are not immutable; a day of freshness spares the revalidation
+      // round trip on every page, and a week of stale-while-revalidate keeps
+      // returning visits instant while the new file downloads.
+      {
+        source: "/(art|blog|authors|brands|fonts|media|junji-cards)/(.*)",
+        headers: [{ key: "Cache-Control", value: mediaCache }],
+      },
+      {
+        source: "/(.*)\\.(svg|png|webp)",
+        headers: [{ key: "Cache-Control", value: mediaCache }],
       },
     ],
   };
