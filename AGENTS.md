@@ -50,27 +50,24 @@ cargo clippy --all-targets -- -D warnings
 
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
 
-The landing page in the separate [`getkoi/site`](https://github.com/getkoi/site) repository is a Next.js 16 App Router project
+The landing page in the separate [`getkoi/site`](https://github.com/getkoi/site) repository is a TanStack Start project
 run with Bun: `bun install` from its checkout, then `bun run dev` / `bun run build` /
 `bun run start`. Docs prose lives in
-[`src/content/docs/`](https://github.com/getkoi/site/tree/main/src/content/docs) (MDX; six-section reading room:
-start · junji · yokai · sensors · sandbox · reference). LLM feeds:
-`/llms.txt` and `/llms-full.txt`.
+[`src/content/docs/`](https://github.com/getkoi/site/tree/main/src/content/docs) (MDX in three sections: koi · junji · yokai; Portuguese twins in
+`src/content/pt/docs/`). LLM feeds: `/llms.txt`, `/llms-pt.txt` and their full-text editions.
 
 ## Design context
 
-Before touching UI in the separate [`getkoi/site`](https://github.com/getkoi/site) repository, read the two root design docs — every visual decision
-traces back to them:
+Before touching UI in the separate [`getkoi/site`](https://github.com/getkoi/site) repository, read:
 
-- [`PRODUCT.md`](PRODUCT.md) — strategic: register, target users, brand personality
-  (an esoteric, exacting Japanese pixel-art game world — **The Sentinel** as junji's mark, two pastel
-  hours yoru / hiru), anti-references, and the design principles that earn a developer's
-  trust. Product brand is **koi**; **junji** is the method (順次) with The Sentinel as its character.
-- [`DESIGN.md`](DESIGN.md) — **dotto**, the pixel design system: owned sakura / lacquer / iron mix
-  across two hours (yoru / hiru), Geist + Geist Pixel Square + Geist Mono
-  (DotGothic16 kanji fallback), in-repo Astryx theme. Implemented in
-  [`site/src/dotto/`](site/src/dotto/). Soft emissive atmosphere (no gray soft-shadow lift), and the
-  do/don't rules.
+- [`PRODUCT.md`](PRODUCT.md): who the site is for, what it must prove, the site map, brand
+  personality (exacting, quiet, hand-made), anti-references and design principles.
+- The site's own [`DESIGN.md`](https://github.com/getkoi/site/blob/main/DESIGN.md): the canonical
+  design system. A printed-handbook theme: monochrome `light-dark()` grey tokens, Work Sans for
+  interface, Spectral for reading, Source Code Pro for code, square surfaces with 1px rules, ink
+  prints, short feedback motion, and a Diagrams chapter for hand-drawn SVG in the docs.
+- [`DESIGN.md`](DESIGN.md) here: a summary of that system plus the yokai TUI palette
+  (`terminal` default, optional `yoru` / `hiru`) owned by `crates/yokai/src/tui.rs`.
 
 Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallbacks.
 
@@ -83,8 +80,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   `bash scripts/link-skills.sh` to symlink local skills into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`; a method-skill
-  packaging decision → `skills/junji/docs/adr/` in [getkoi/junji](https://github.com/getkoi/junji); a **dotto** (site design system) decision →
-  `site/src/dotto/docs/adr/`.
+  packaging decision → `skills/junji/docs/adr/` in [getkoi/junji](https://github.com/getkoi/junji); a site design decision → the
+  [getkoi/site](https://github.com/getkoi/site) repository.
 - **The working folder.** `.koi/run/` holds volatile junji/driver scaffolding; `.koi/` project home
   (`sensors/`, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.
   Method documents live in the working folder; yokai reads and verifies those repository files (ADR-0013, ADR-0004).

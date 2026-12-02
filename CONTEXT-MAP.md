@@ -20,12 +20,12 @@ marketing **site**. Each context below keeps its own ubiquitous language; this m
   agent-facing ACP port yokai uses. Its vocabulary (Connector, Turn, Session, ACP adapter, Agent,
   Model, Effort, Progress event) is defined in the **Driver** glossary and shared from there. It is
   not duplicated into a separate file.
-- **Site** (supporting): [getkoi/site](https://github.com/getkoi/site), the Next.js marketing page for **koi** plus
-  the `/docs` reading room (MDX under `site/src/content/docs/`; glossaries index at
-  `/docs/reference/glossaries`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
-  The pixel design system is **[dotto](./site/src/dotto/CONTEXT.md)**: hours, tokens, and an
-  in-repo Astryx theme specified in [`DESIGN.md`](./DESIGN.md) and implemented under
-  [`site/src/dotto/`](./site/src/dotto/).
+- **Site** (supporting): [getkoi/site](https://github.com/getkoi/site), the bilingual TanStack Start site for **koi** plus
+  the `/docs` handbook (English MDX under `src/content/docs/`, Portuguese under
+  `src/content/pt/docs/`; glossaries at `/docs/koi/glossary` and `/docs/yokai/glossary`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
+  The design system (monochrome handbook theme, diagram rules) is the site's own
+  [`DESIGN.md`](https://github.com/getkoi/site/blob/main/DESIGN.md), summarized in
+  [`DESIGN.md`](./DESIGN.md).
 
 ## Turn prompts
 
@@ -46,8 +46,8 @@ Integration is in-process over **tori**. There is no `yokai-sdk` crate.
   or a granted Build); yokai still re-checks the contract and owns Build re-entry.
 - **Driver ↔ tori**: yokai reaches coding agents through the `tori` port, one **turn** at a time.
 - **Site → Method + Driver**: the site markets **koi** (product) and publishes written guides under
-  `/docs` (markdown remains the source of truth); glossaries index at `/docs/reference/glossaries`.
-  It consumes the product/brand language and **dotto** for chrome. It does not own method or driver
+  `/docs` (markdown remains the source of truth); glossaries at `/docs/koi/glossary` and `/docs/yokai/glossary`.
+  It consumes the product/brand language and its own design system for chrome. It does not own method or driver
   glossaries.
 
 ### Shared vocabulary across contexts
@@ -72,8 +72,7 @@ decisions under the context they belong to:
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/): **Driver** context ADRs: the Build loop and
   recovery, Yokai-owned onboarding and reviewed gate, repo-owned sandbox images, and related
   driver behavior.
-- [`site/src/dotto/docs/adr/`](./site/src/dotto/docs/adr/): **dotto** (site design system): Astryx
-  theme, hours, extraction boundary.
+- [getkoi/site](https://github.com/getkoi/site): **Site** design decisions live with the site.
 
 The ownership boundary is [framework ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md).
 The method source repository is [ADR-0011](docs/adr/0011-junji-repository.md).
