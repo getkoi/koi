@@ -81,6 +81,10 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         }
     }
 
+    // Skills the agent uses to prepare work (junji) and helper operations (yokai).
+    // Reported with the install command; yokai never installs them.
+    checks.extend(skill_checks(cfg));
+
     // git — the supervisor proves commits via HEAD before/after.
     match probe_version("git", &["--version"]).await {
         Some(v) => checks.push(Check::ok("git", v)),
@@ -304,6 +308,35 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         }
     }
 
+    checks
+}
+
+/// Installed-skill checks for every agent in use. Missing skills warn, never fail:
+/// execution reads repository files and needs no installed skill.
+fn skill_checks(cfg: &RunConfig) -> Vec<Check> {
+    let Some(homes) = crate::agent_skills::Homes::from_env() else {
+        return Vec::new();
+    };
+    let mut checks = Vec::new();
+    for agent in cfg.agents_in_use() {
+        if crate::agent_skills::skill_dirs(&agent, &cfg.repo, &homes).is_empty() {
+            continue;
+        }
+        for skill in crate::agent_skills::ALL {
+            let label = format!("{} skill ({agent})", skill.name);
+            match crate::agent_skills::find(&skill, &agent, &cfg.repo, &homes) {
+                Some(path) => checks.push(Check::ok(label, path.display().to_string())),
+                None if skill.optional => checks.push(Check::warn(
+                    label,
+                    format!("not installed (optional helper) — {}", skill.install),
+                )),
+                None => checks.push(Check::warn(
+                    label,
+                    format!("not installed — {}", skill.install),
+                )),
+            }
+        }
+    }
     checks
 }
 
