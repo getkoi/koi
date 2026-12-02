@@ -68,8 +68,9 @@ impl Board {
             !path.with_file_name("BACKLOG.md").try_exists()?,
             "Both BOARD.json and BACKLOG.md exist; choose the active progress file"
         );
-        let board: Self = serde_json::from_reader(File::open(path)?)
-            .with_context(|| format!("reading {}", path.display()))?;
+        let file = File::open(path).with_context(|| format!("unreadable {}", path.display()))?;
+        let board: Self = serde_json::from_reader(std::io::BufReader::new(file))
+            .with_context(|| format!("malformed {}", path.display()))?;
         let mut ids = BTreeSet::new();
         for task in &board.tasks {
             ensure!(
@@ -197,5 +198,143 @@ mod tests {
         assert_eq!(board["nextAction"], "/junji next");
         fs::write(cfg.working_folder.join("BACKLOG.md"), "# also here").unwrap();
         assert!(backlog::parse(&path).is_err());
+    }
+
+    fn run_folder() -> (tempfile::TempDir, RunConfig) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = RunConfig::for_tests("unused");
+        cfg.working_folder = dir.path().join(".koi/run");
+        fs::create_dir_all(&cfg.working_folder).unwrap();
+        fs::write(cfg.context_path(), "## Verification bar\nbash check.sh\n").unwrap();
+        (dir, cfg)
+    }
+
+    #[test]
+    fn malformed_and_invalid_boards_are_reported_without_writes() {
+        let (_dir, cfg) = run_folder();
+        let path = cfg.working_folder.join("BOARD.json");
+        assert_eq!(
+            progress_path(&cfg.working_folder),
+            cfg.working_folder.join("BACKLOG.md")
+        );
+        for (source, needle) in [
+            ("{\"nextAction\": ", "malformed"),
+            (r#"{"tasks":[]}"#, "nextAction"),
+            (
+                r#"{"nextAction":"/junji next","tasks":[{"id":"P0","status":"todo"}]}"#,
+                "title",
+            ),
+            (
+                r#"{"nextAction":"/junji next","tasks":[{"id":"P0","title":"A","status":"blocked"}]}"#,
+                "blocked",
+            ),
+            (
+                r#"{"nextAction":"/junji next","tasks":[{"id":"P0","title":"A","status":"todo","yokai":{"model-tier":"huge"}}]}"#,
+                "huge",
+            ),
+            (
+                r#"{"nextAction":"/junji next","tasks":[{"id":"Phase0","title":"A","status":"todo"}]}"#,
+                "Invalid phase ID",
+            ),
+            (
+                r#"{"nextAction":"/junji next","tasks":[{"id":"P0","title":"A","status":"todo"},{"id":"P0","title":"B","status":"todo"}]}"#,
+                "duplicate",
+            ),
+        ] {
+            fs::write(&path, source).unwrap();
+            assert_eq!(progress_path(&cfg.working_folder), path);
+            let err = format!("{:#}", backlog::parse(&path).unwrap_err());
+            assert!(err.contains(needle), "{source}: {err}");
+            assert!(set_status(&path, "P0", PhaseStatus::Building, false).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::write(&path, r#"{"nextAction":"/junji next","tasks":[]}"#).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+            if File::open(&path).is_err() {
+                let err = format!("{:#}", backlog::parse(&path).unwrap_err());
+                assert!(err.contains("unreadable"), "{err}");
+            }
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+    }
+
+    #[test]
+    fn progress_edits_keep_order_unknown_fields_and_refuse_to_reopen_silently() {
+        let (_dir, cfg) = run_folder();
+        let path = cfg.working_folder.join("BOARD.json");
+        let source = r#"{"tasks":[{"title":"A","id":"P0","status":"todo","z":1,"a":{"b":2}},{"id":"P1","title":"B","status":"todo"}],"nextAction":"/junji next","extra":"kept"}"#;
+        fs::write(&path, source).unwrap();
+        assert!(!set_status(&path, "P9", PhaseStatus::Building, false).unwrap());
+        assert!(!backlog::unmark_done(&path, "P0").unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        assert!(backlog::set_status(&path, "P0", PhaseStatus::Done).unwrap());
+        let text = fs::read_to_string(&path).unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        let keys: Vec<_> = value["tasks"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(keys, ["title", "id", "status", "z", "a"]);
+        assert!(text.find("\"tasks\"").unwrap() < text.find("\"extra\"").unwrap());
+        assert_eq!(
+            value["tasks"][1],
+            json!({"id":"P1","title":"B","status":"todo"})
+        );
+        assert_eq!(value["nextAction"], "/junji next");
+        let err = backlog::set_status(&path, "P0", PhaseStatus::Building).unwrap_err();
+        assert!(err.to_string().contains("already done"), "{err}");
+    }
+
+    #[test]
+    fn yaml_phase_overrides_conflict_and_checks_read_live_cards() {
+        let (_dir, mut cfg) = run_folder();
+        let path = cfg.working_folder.join("BOARD.json");
+        fs::write(
+            &path,
+            r#"{"nextAction":"/junji next","tasks":[{"id":"P0","title":"A","status":"todo"}]}"#,
+        )
+        .unwrap();
+        let yaml = cfg.working_folder.join("yokai.yml");
+        fs::write(&yaml, "phases:\n  P0: {tier: high, reason: old}\n").unwrap();
+        let err = load_project(&cfg.working_folder).unwrap_err().to_string();
+        assert!(err.contains("YAML phase overrides"), "{err}");
+        fs::remove_file(&yaml).unwrap();
+        cfg.phases = load_project(&cfg.working_folder).unwrap().phases.unwrap();
+        assert!(cfg.phases.is_empty());
+        assert!(assessment::check(&cfg).is_err());
+        assert!(assessment::check_phase(&cfg, "P0").is_err());
+        // A card approved after startup is honoured without reloading the config.
+        update(&path, |board| {
+            board["tasks"][0]["yokai"] = json!({"model-tier": "low", "reason": "Rename only"});
+            Ok(true)
+        })
+        .unwrap();
+        assessment::check(&cfg).unwrap();
+        assessment::check_phase(&cfg, "P0").unwrap();
+        let mut phase = backlog::parse(&path).unwrap().remove(0);
+        cfg.phases.insert(
+            "P0".into(),
+            PhaseOverride {
+                tier: Some(ModelTier::Ultra),
+                ..Default::default()
+            },
+        );
+        cfg.apply_phase_override(&mut phase);
+        assert_eq!(
+            phase.tier,
+            ModelTier::Low,
+            "the card is the displayed and executed tier"
+        );
+        update(&path, |board| {
+            board["tasks"][0]["yokai"]["reason"] = json!(" ");
+            Ok(true)
+        })
+        .unwrap();
+        assert!(assessment::check_phase(&cfg, "P0").is_err());
     }
 }

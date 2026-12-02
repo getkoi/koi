@@ -2564,6 +2564,131 @@ mod tests {
         assert!(note.contains("grant_build"), "{note}");
     }
 
+    /// `setup_repo` converted to a JSON-board run with an approved card.
+    fn board_repo(next_action: &str) -> (tempfile::TempDir, RunConfig) {
+        let dir = setup_repo();
+        let repo = dir.path();
+        std::fs::remove_file(repo.join(".koi/BACKLOG.md")).unwrap();
+        let board = serde_json::json!({"nextAction": next_action, "owner": "kept", "tasks": [
+            {"id": "P0", "title": "Test phase", "status": "todo", "description": "Scope",
+             "custom": [1, 2], "yokai": {"note": "kept"}}]});
+        std::fs::write(repo.join(".koi/BOARD.json"), board.to_string()).unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", "board"]);
+        let cfg = cfg_in_repo(repo);
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", "assess"]);
+        (dir, cfg)
+    }
+
+    fn seal_board(repo: &Path) {
+        let path = repo.join(".koi/BOARD.json");
+        let mut board: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        board["tasks"][0]["status"] = "done".into();
+        board["tasks"][0]["description"] = "Verified outcome".into();
+        board["nextAction"] = "/junji consolidate".into();
+        std::fs::write(&path, board.to_string()).unwrap();
+        std::fs::write(repo.join("deliverable.txt"), "shipped\n").unwrap();
+        git(repo, &["add", "-A"]);
+        git(repo, &["commit", "-q", "-m", "P0 work"]);
+    }
+
+    fn read_board(repo: &Path) -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(repo.join(".koi/BOARD.json")).unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn board_step_halts_unless_next_action_is_next() {
+        let (dir, cfg) = board_repo("/junji refine");
+        let before = std::fs::read(dir.path().join(".koi/BOARD.json")).unwrap();
+        let sup = Supervisor::new(cfg, Box::new(FakeConnector::failing()));
+        match sup
+            .step_once(&mut LoopState::default(), false, &event_tx())
+            .await
+            .unwrap()
+        {
+            StepResult::Halt(m) => assert!(m.contains("/junji refine"), "{m}"),
+            r => panic!("expected halt, got {r:?}"),
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join(".koi/BOARD.json")).unwrap(),
+            before
+        );
+    }
+
+    #[tokio::test]
+    async fn board_step_advances_and_keeps_card_fields() {
+        let (dir, cfg) = board_repo("/junji next");
+        let repo = dir.path().to_path_buf();
+        assert_eq!(
+            read_board(&repo)["tasks"][0]["yokai"]["model-tier"],
+            "medium"
+        );
+        let sup = Supervisor::new(
+            cfg,
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}),
+                TurnBehavior::effect(seal_board),
+            ])),
+        );
+        match sup
+            .step_once(&mut LoopState::default(), false, &event_tx())
+            .await
+            .unwrap()
+        {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance, got {r:?}"),
+        }
+        let board = read_board(&repo);
+        assert_eq!(board["owner"], "kept");
+        assert_eq!(board["nextAction"], "/junji consolidate");
+        let card = &board["tasks"][0];
+        assert_eq!(card["status"], "done");
+        assert_eq!(card["custom"], serde_json::json!([1, 2]));
+        assert_eq!(card["yokai"]["note"], "kept");
+        assert_eq!(card["yokai"]["reason"], "Fixture phase");
+    }
+
+    #[tokio::test]
+    async fn board_gate_red_after_seal_reopens_the_card_and_restores_next() {
+        let (dir, mut cfg) = board_repo("/junji next");
+        let repo = dir.path().to_path_buf();
+        std::fs::write(
+            repo.join(".koi/sensors/ok.sh"),
+            "#!/usr/bin/env bash\nif [ -e broken ]; then echo boom; exit 1; fi\n",
+        )
+        .unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "conditional gate"]);
+        crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "review gate"]);
+        cfg.recovery = false;
+        let sup = Supervisor::new(
+            cfg,
+            Box::new(FakeConnector::scripted(vec![
+                TurnBehavior::effect(|_| {}),
+                TurnBehavior::effect(|repo| {
+                    seal_board(repo);
+                    std::fs::write(repo.join("broken"), "after seal\n").unwrap();
+                }),
+            ])),
+        );
+        match sup
+            .step_once(&mut LoopState::default(), false, &event_tx())
+            .await
+            .unwrap()
+        {
+            StepResult::Halt(m) => assert!(m.contains("gate red after phase P0"), "{m}"),
+            r => panic!("expected gate-red halt, got {r:?}"),
+        }
+        let board = read_board(&repo);
+        assert_eq!(board["tasks"][0]["status"], "todo");
+        assert_eq!(board["nextAction"], "/junji next");
+        assert_eq!(board["tasks"][0]["yokai"]["note"], "kept");
+    }
+
     #[tokio::test]
     async fn step_once_interrupts_when_the_agent_turn_errors() {
         let dir = setup_repo();
