@@ -16,6 +16,13 @@ import { RECIPES } from "../src/data/recipes.ts";
 import { localRecipe } from "./recipes-pt.ts";
 import { verbs } from "../src/lib/verbs.ts";
 import { clipNames, withClips } from "../src/lib/clips.ts";
+import {
+  cardSrc,
+  cardSrcSet,
+  placeholderAttr,
+  sizes,
+  storySrcSet,
+} from "../src/lib/images.ts";
 
 const langs = ["pt", "en"] as const;
 function write(name: string, data: string) {
@@ -58,12 +65,19 @@ function render(source: string): DocumentBody {
         );
       },
       image({ href, text }) {
-        if (/^\/art\/verbs\/[a-z]+-card\.webp$/.test(href))
-          return `<img class="related-print" alt="" width="40" height="56" loading="lazy" src="${href}"/>`;
+        const card = href.match(/^\/art\/verbs\/([a-z]+)-card\.webp$/)?.[1];
+        if (card)
+          return `<img class="related-print" alt="" width="40" height="56" loading="lazy" decoding="async" src="${cardSrc(card)}" srcset="${cardSrcSet(card)}" sizes="${sizes.print}"${placeholderAttr(href)}/>`;
+        const story = /^\/blog\/[a-z-]+\/\d\d-[a-z-]+\.webp$/.test(href);
         return (
           '<img loading="lazy" decoding="async" width="768" height="512" src="' +
           href +
-          '" alt="' +
+          '"' +
+          (story
+            ? ` srcset="${storySrcSet(href)}" sizes="${sizes.story}"`
+            : "") +
+          placeholderAttr(href) +
+          ' alt="' +
           text.replaceAll('"', "&quot;") +
           '"/>'
         );

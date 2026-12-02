@@ -60,6 +60,11 @@ Rules:
   The ink prints (koi, verb cards) are shown as drawn. Add a new raster grey, or it shows in
   colour. The author photo is the one filtered image (`saturate(0.36)`); third-party logos
   (`.vtex`) keep their own ink.
+- Raster art ships in sized copies with a blurred placeholder behind it, never a skeleton or a
+  shimmer: the verb cards at 160, 320 and 640 px and the story plates at 480 px, with
+  `srcset`/`sizes` from `src/lib/images.ts`. After changing a card or a story image, run
+  `bun add --no-save sharp@0.35.4` and `bun scripts/image-variants.ts`; `scripts/images.test.ts`
+  fails while a copy or placeholder is missing.
 - Usage recordings are encoded grey and take no filter in light mode; in dark mode they are
   inverted (section 10).
 
