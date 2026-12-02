@@ -184,7 +184,7 @@ test('usage errors match clap and exit 2', () => {
   const helpText = cli(['board', 'move', '--help']);
   assert.equal(helpText.status, 0);
   assert.match(helpText.stdout, /--allow-gated/);
-  assert.match(cli(['--version']).stdout, /^junji-tools \d+\.\d+\.\d+\n$/);
+  assert.match(cli(['--version']).stdout, /^junji-tools \d+\.\d+\.\d+(-[0-9A-Za-z.]+)?\n$/);
 });
 
 test('defaults to .koi/run/BOARD.json in the working directory', (t) => {
