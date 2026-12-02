@@ -2,6 +2,11 @@
 
 ## [1.0.0-alpha.4](https://github.com/getkoi/koi/compare/v1.0.0-alpha.3...v1.0.0-alpha.4) (2026-12-02)
 
+This prerelease is about the website and docs. They now tell koi's real story: you plan the change,
+koi runs the phases on its own, and it calls you in only for a decision or to try the result. A new
+"Run on its own" page compares `/junji goal` with `yokai --headless`. The site also gets smoother koi,
+scroll entrances, and its first usage videos. The `koi` and `yokai` binaries only change version.
+
 
 ### Features
 
