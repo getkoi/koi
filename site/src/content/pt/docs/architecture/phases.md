@@ -1,21 +1,14 @@
-# Como o Yokai funciona
+# Como o Yokai executa uma fase
 
-Quando você roda `yokai --once`, o Yokai pega uma fase do plano, chama um agente para alterar o código e verifica se pode dar a fase por concluída. Veja o caminho dessa chamada, do quadro no repositório até o commit.
+O Yokai executa toda fase em três atos: Plan, Build e Seal. Depois confere quatro fatos no disco antes de seguir. Esta página acompanha uma fase do quadro até o commit.
 
-## Quem faz o quê
+## As partes de uma execução
 
-Imagine uma fase que precisa incluir a segunda página de pedidos em uma exportação. O Junji já registrou o que precisa mudar. Ao iniciar a execução, o supervisor do Yokai lê o quadro em `.koi/run/BOARD.json`, confere se a fase está pronta e usa a configuração para escolher o agente e o modelo.
+O supervisor do Yokai é um ciclo. Ele escolhe a próxima fase, a executa, confere o resultado e decide se continua, para ou termina. Ele não sabe nada sobre como o código deveria ficar. Esse conhecimento está no agente e nos arquivos de `.koi/run/`.
 
-<figure class="architecture-map harvest-figure">
-<figcaption>Quem conversa com quem</figcaption>
-<ol class="harvest-path two-way">
-<li><strong>Supervisor do Yokai</strong><span>Escolhe a fase, pede uma ação e acompanha o resultado.</span></li>
-<li><strong>Tori · ACP</strong><span>Abre a sessão, envia as instruções e devolve os eventos ao supervisor.</span></li>
-<li><strong>Agente de código</strong><span>Lê os arquivos do projeto, usa suas ferramentas e altera a consulta de pedidos.</span></li>
-</ol>
-</figure>
+Pegue uma fase do passo a passo do Daylist: P2, "Persist tasks in localStorage". Quando você roda `yokai --once`, o supervisor lê `.koi/run/BOARD.json`, encontra a P2 como o primeiro cartão `todo`, lê o tier de modelo revisado dela e escolhe um agente e um modelo para cada turno a partir das suas configurações.
 
-O repositório é o ponto de encontro. O agente trabalha no código e o Yokai examina os arquivos, o histórico do Git e os resultados dos testes. A execução pode acontecer na máquina local ou em uma [sandbox](/docs/yokai/sandbox).
+O supervisor nunca edita código de produto. Ele envia um prompt ao agente, um turno por vez, por meio do Tori. O Tori fala o Agent Client Protocol (ACP). Para o Claude Code e o Codex, ele inicia um adaptador Node: `claude-agent-acp` ou `codex-acp`, se esse comando estiver no `PATH`. Se não estiver, usa `npx -y @agentclientprotocol/claude-agent-acp` ou `npx -y @agentclientprotocol/codex-acp`. O Cursor e o OpenCode servem ACP por conta própria, com `cursor-agent acp` e `opencode acp`. As mensagens trafegam pela entrada e saída padrão do processo do adaptador.
 
 <figure class="diagram" aria-labelledby="dg-shared-ground-caption">
 <figcaption id="dg-shared-ground-caption">O repositório é o ponto de encontro</figcaption>
@@ -42,31 +35,25 @@ O repositório é o ponto de encontro. O agente trabalha no código e o Yokai ex
 </div>
 </figure>
 
-## Como funciona o ACP
+## Um turno por ACP
 
-**Agent Client Protocol (ACP)** é o protocolo que o Tori, o cliente ACP do Koi, usa para conversar com diferentes agentes. Para Claude e Codex, ele inicia um adaptador. Cursor e OpenCode oferecem seus próprios servidores ACP, iniciados com `cursor-agent acp` e `opencode acp`. Nos dois casos, a troca de mensagens acontece pela entrada e saída padrão do processo.
+Um turno é um prompt e o trabalho do agente até ele parar. Cada turno segue a mesma troca:
 
-<figure class="architecture-map harvest-figure">
-<figcaption>Uma chamada, da conexão à resposta</figcaption>
-<ol class="harvest-path">
-<li><strong>initialize</strong><span>Cliente e agente negociam a versão e os recursos disponíveis.</span></li>
-<li><strong>session/new</strong><span>Abre uma sessão no diretório do projeto. Uma retomada pode usar session/resume ou session/load.</span></li>
-<li><strong>session/prompt</strong><span>Envia a tarefa. Durante o trabalho, session/update informa o progresso.</span></li>
-</ol>
-</figure>
+1. `initialize`: o Tori e o agente combinam uma versão do protocolo e as capacidades.
+2. `session/new`: o Tori abre uma sessão na pasta do repositório. Um turno interrompido pode se religar com `session/resume` ou `session/load`.
+3. `session/prompt`: o Tori envia o prompt do turno. Enquanto o agente trabalha, mensagens `session/update` trazem ao cockpit o texto, os pensamentos, as chamadas de ferramenta e as edições de arquivo.
 
-Se uma ferramenta pedir permissão, o Tori responde a `session/request_permission` conforme a política da execução. A aprovação humana de uma fase acontece antes de ela começar e é configurada separadamente. O registro de custo e tokens também depende do agente: esses números só estão disponíveis quando ele informa o uso. Veja [configuração](/docs/yokai/configuration) e [escolha de modelos](/docs/yokai/models).
+Quando o agente pede permissão para usar uma ferramenta, o Tori responde ao `session/request_permission` conforme o modo de permissão da execução. O padrão é `approve-all`, porque a rede de segurança é o gate e o Git, não os prompts. Custo e tokens vêm do agente. Se ele não informa o uso, o cockpit mostra um traço.
 
-## O caminho de uma fase
+Por padrão, cada turno ganha uma sessão nova, então o agente parte do que está no disco. A [economia de tokens](/docs/yokai/configuration#economia-de-tokens) reaproveita duas sessões por fase.
 
-<figure class="architecture-map harvest-figure">
-<figcaption>Da tarefa ao commit</figcaption>
-<ol class="harvest-path">
-<li><strong>Plan</strong><span>O agente descreve como vai implementar e verificar esta fase. O plano fica em disco.</span></li>
-<li><strong>Build</strong><span>O agente implementa. O Yokai executa os sensores e reúne o que precisa de correção.</span></li>
-<li><strong>Seal</strong><span>Com as verificações aprovadas, o agente atualiza o quadro e registra a mudança em um commit.</span></li>
-</ol>
-</figure>
+## Plan, Build, Seal
+
+Uma fase se divide em três atos. O supervisor grava o status do cartão antes de cada ato, para que uma nova execução saiba onde retomar.
+
+1. Plan (`planning`). Um turno de agente grava `.koi/run/phases/phase-02-<slug>.md`: o objetivo, uma lista "Explicitly out" e uma abordagem numerada. Depois o agente para, sem tocar no código. Se já existe um arquivo de fase para a P2, o Yokai pula esse ato.
+2. Build (`building`). Um ciclo de turnos do coder, rodadas de sensores e turnos do juiz até a mudança convergir ou o orçamento de iterações acabar. [O ciclo de Build](/docs/architecture/build-loop) explica.
+3. Seal (`sealing`). Um turno de agente registra no cartão o resultado verificado, marca como `done`, atualiza o `NOTES.md` e o Outcome do arquivo da fase, define o `nextAction` e faz um commit convencional com tudo o que a fase produziu.
 
 <figure class="diagram" aria-labelledby="dg-acts-caption">
 <figcaption id="dg-acts-caption">A fase termina na checagem do contrato</figcaption>
@@ -100,10 +87,41 @@ Se uma ferramenta pedir permissão, o Tori responde a `session/request_permissio
 </div>
 </figure>
 
-No exemplo dos pedidos, um sensor pode testar uma consulta que devolve duas páginas. Se a exportação contiver apenas a primeira, o Yokai registra a falha em `.koi/run/FEEDBACK.md`. Enquanto houver tentativas disponíveis, o agente recebe esse resultado para corrigir a consulta. Quando a revisão por outro agente está ativa, um problema apontado como impeditivo também precisa ser resolvido.
+## O contrato
 
-Depois de Seal, o supervisor confere se a fase consta como concluída, se há um commit que comprova a mudança, se os sensores passaram e se a árvore de trabalho está limpa. Só então pode avançar. Se a fase não fechar, o Yokai pode iniciar a [recuperação](/docs/architecture/recovery) ou parar para que você intervenha.
+A mensagem do agente no fim do Seal não conta. Depois do Seal, o supervisor confere quatro fatos, nesta ordem:
+
+1. O cartão avançou: o status da P2 é `done`.
+2. Existe um commit novo: o `HEAD` mudou desde o começo da fase.
+3. O gate está verde: todo script em `.koi/sensors/` sai com 0. Se o Seal deixou os arquivos do produto exatamente como o Build os verificou, o Yokai reaproveita o resultado verde do Build em vez de rodar os sensores de novo.
+4. A árvore está limpa: nada que a fase tocou ficou sem commit. Arquivos que a própria rodada do gate reescreveu não contam.
+
+Se os quatro fatos se confirmam, a fase está concluída e o supervisor segue. Se o cartão não avançou, o supervisor tenta a fase mais uma vez em uma execução nova. Uma segunda falha seguida é um travamento. Qualquer outra falha vai para a [recuperação](/docs/architecture/recovery), ou para a execução quando a recuperação está desligada.
+
+O `done` do Seal é provisório. Se o gate fica vermelho depois do Seal, o supervisor reabre o cartão como `todo` e volta o `nextAction` para `/junji next`. Assim uma nova execução roda a fase de novo em vez de pulá-la. O commit do Seal fica no histórico. [Verificação no disco](/docs/architecture/verification) detalha o gate.
+
+## Exemplo: o que a P2 deixa
+
+Depois de uma execução limpa da P2:
+
+- `git log -1` mostra um commit como `feat(storage): persist tasks and recover from invalid data`.
+- O cartão da P2 tem `"status": "done"` e um resultado de uma linha. O `nextAction` continua `/junji next`, porque a P3 está `todo`.
+- `.koi/run/phases/phase-02-persistence.md` tem uma seção Outcome.
+- `.koi/run/ledger.jsonl` tem uma linha nova. Ela se parece com esta, com os hashes encurtados e alguns campos omitidos:
+
+```json
+{"phase":"P2","agent":"claude","model":"sonnet","tokens":131526,"cost_usd":0.41,"gate_passed":true,"advanced":true,"commit_made":true,"head_before":"07fe780…","head_after":"7e534a0…"}
+```
+
+- `.koi/run/FEEDBACK.md` sumiu. O Yokai o apaga antes do Seal quando o Build converge, então ele nunca entra em commit.
 
 ## Se a execução parar
 
-Abra o mesmo repositório e rode `yokai`. O supervisor consulta o estado salvo para decidir de onde retomar. Por exemplo, se a implementação já passou e a fase parou em Seal, ele retoma o fechamento. Para entender o que aconteceu em uma chamada específica, consulte `.koi/run/sessions.jsonl`. O quadro e o commit mostram se a fase inteira terminou. Veja [como executar e retomar fases](/docs/yokai/run).
+Abra o mesmo checkout e rode `yokai`. O supervisor lê o status do cartão. Se a P2 estava em `building`, ele retoma o Build. Se estava em `sealing`, retoma o Seal. Um turno interrompido pode se religar à sessão do agente por meio de `.koi/run/live-session.json`.
+
+## O que pode dar errado
+
+- `phase P2 marked done but produced no commit`. O agente marcou o cartão, mas não fez commit. Com a recuperação ligada, o Repair faz o commit se o gate estiver verde.
+- `gate red after phase P2 (sensor 30-test, ...)`. O Seal mudou código de produto, ou um teste é instável. O cartão volta para `todo`. Corrija a causa e inicie de novo.
+- `phase P2 left uncommitted changes`. Uma saída de build ou uma pasta de dependências foi parar na árvore. O Repair a acrescenta ao `.gitignore` quando é claramente algo que pode ser gerado de novo.
+- `phase P2 made no progress in 2 runs`. A fase travou. O turno Diagnose da recuperação lê a falha. Se não conseguir corrigir, use `/junji refine` para dividir a fase.

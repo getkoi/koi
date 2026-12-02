@@ -1,8 +1,12 @@
 # Trabalho entre sessões
 
-Cada sessão começa com a janela de contexto vazia. Ela encontra o plano, o último resultado e o próximo passo em .koi/run/, faz uma unidade de trabalho e grava o que a próxima sessão precisa.
+Cada sessão do Koi começa com a janela de contexto vazia. Ela encontra o plano, o último resultado e o próximo passo em .koi/run/, faz uma unidade de trabalho e grava o que a próxima sessão precisa.
 
-A tradução desta página está em andamento. Leia o texto completo na [versão em inglês](/en/docs/architecture/sessions).
+## A pasta é a memória
+
+A regra do Junji é curta: o sistema de arquivos é a memória durável, e a janela de contexto é um cache descartável. Uma sessão pode ser jogada fora a qualquer momento. A seguinte remonta a visão do projeto lendo `.koi/run/`.
+
+Isso muda o jeito de trabalhar com um agente. Você não mantém um chat longo vivo e o compacta. Abre um chat novo para cada fase, ou deixa o Yokai abrir uma sessão de agente nova a cada turno. Nada importante fica só em uma transcrição.
 
 <figure class="diagram" aria-labelledby="dg-handoff-caption">
 <figcaption id="dg-handoff-caption">As sessões nunca falam entre si</figcaption>
@@ -34,6 +38,34 @@ A tradução desta página está em andamento. Leia o texto completo na [versão
 </div>
 </figure>
 
+## O que uma sessão nova lê
+
+Uma sessão nova lê estes arquivos, nesta ordem, antes de tocar no código:
+
+1. `.koi/run/BOARD.json`. O campo `nextAction` guarda o próximo comando, como `/junji next`. A lista `tasks` traz as fases em ordem, cada uma com um `status`.
+2. `.koi/run/NOTES.md`. Decisões que seguem adiante: fatos de que uma fase posterior depende, como "a coluna de data é guardada como texto, converta no mapper".
+3. `.koi/run/CONTEXT.md`. Os fatos obrigatórios: o que é o projeto, as decisões travadas, as diretrizes permanentes como "faça commit local, nunca faça push" e a barra de verificação, com os comandos exatos que precisam passar.
+4. `.koi/run/phases/phase-NN-<slug>.md` da fase em andamento. A seção Outcome registra o que a última sessão verificou.
+5. `.koi/run/METHOD.md`. O protocolo de cada fase, copiado byte a byte dos templates do Junji pelo `begin`.
+
+Uma sessão que executa uma fase não precisa do `PLAN.md`. O plano explica o porquê. O `CONTEXT.md` diz o que é obrigatório e vence quando os dois discordam.
+
+## A vida de um cartão no quadro
+
+Cada fase é um cartão no `BOARD.json`:
+
+```json
+{
+  "id": "P2",
+  "title": "Persist tasks in localStorage",
+  "status": "todo",
+  "description": "Save tasks on change, load on start, recover from invalid stored data. depends_on: P1.",
+  "gated": false
+}
+```
+
+O campo `status` passa por cinco valores. O `next` do Junji e o Yokai gravam os mesmos valores, então qualquer uma das ferramentas pode continuar uma fase que a outra começou. Quando o binário `junji-tools` está instalado, o `next` do Junji e o turno de Seal do Yokai movem o cartão com `junji-tools board move`. Sem ele, o agente edita os mesmos campos direto.
+
 <figure class="diagram" aria-labelledby="dg-card-caption">
 <figcaption id="dg-card-caption">Um cartão passa por cinco estados</figcaption>
 <div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-card-caption">
@@ -63,3 +95,37 @@ A tradução desta página está em andamento. Leia o texto completo na [versão
 </svg>
 </div>
 </figure>
+
+Uma fase que não pode rodar sem uma decisão humana tem `"gated": true`. O `next` do Junji para e pergunta a você. O Yokai para nela, a menos que você inicie com `--allow-gated`. Configurar o Yokai ou importar um plano nunca conta como essa aprovação.
+
+Quando uma fase termina, o Seal troca a `description` do cartão por um resultado verificado de uma ou duas linhas e leva os detalhes longos para a seção Outcome do arquivo da fase. Assim o quadro continua curto o bastante para ler de relance. Uma consequência: se um cartão for reaberto depois, a descrição dele traz só o resultado, não o escopo original. O escopo continua no arquivo da fase.
+
+Execuções antigas guardam o progresso em `.koi/run/BACKLOG.md`, com títulos como `### [todo] P2 - Persist tasks`. O Junji e o Yokai ainda leem esse formato, mas só em execuções antigas em Markdown. Uma execução usa um ou outro. Se os dois arquivos existirem, as duas ferramentas param e pedem que você escolha.
+
+## O ponteiro da próxima ação
+
+O `nextAction` anda por um caminho fixo: `begin`, `plan`, `refine`, depois `next` uma vez por fase e, por fim, `consolidate`. Alguns verbos nunca o mudam: `research`, `design`, `grill`, `brief` e `goal`. O `iterate` o leva de `consolidate` de volta para `next` depois de acrescentar fases. O `review` o define como `/junji next` só quando agenda correções.
+
+Se você digita `/junji` sem verbo, o Junji lê o `nextAction` e executa ou oferece esse comando.
+
+## Exemplo: retomar em outra máquina
+
+Você executou P0 e P1 no Claude Code na segunda-feira. Na quarta, clona a branch em outro computador e abre o Codex com a skill Junji instalada.
+
+```text
+Leia .koi/run/BOARD.json e .koi/run/NOTES.md. O que está verificado, e o que vem depois? Não mude código ainda.
+```
+
+O agente relata que a P1 está concluída, com o resultado, que o `nextAction` é `/junji next` e que a P2 é o primeiro cartão `todo`. Você roda `/junji next` e ele planeja a P2 do zero, usando as notas que a P1 deixou.
+
+## O que pode dar errado
+
+- O quadro diz que a P1 está concluída, mas o código não bate. Peça ao agente para rodar os comandos de verificação do `CONTEXT.md` e conferir o último commit antes de continuar. Não confie no quadro mais do que em um teste que falha.
+- Dois cartões estão em andamento (dois status que não são `todo` nem `done`). O `next` para e pede que você deixe só um.
+- O quadro sumiu. Confira se está na branch certa e na raiz do repositório. Se a execução foi consolidada, o resultado está na sua pasta de especificações e o histórico das fases está no Git.
+- Você manteve um chat aberto por várias fases. Funciona, mas a próxima sessão só vai saber o que foi gravado no disco. Confira se as notas e as seções Outcome estão completas.
+
+## Leia em seguida
+
+- [O que fica em .koi/](/docs/architecture/files)
+- [Retomar o trabalho](/docs/koi/resume): o passo a passo curto.
