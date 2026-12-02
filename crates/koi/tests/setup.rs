@@ -92,11 +92,13 @@ fn setup_installs_skills_for_detected_agents_and_doctor_reports_them() {
     let report = text(&doctor);
     assert_eq!(doctor.status.code(), Some(0), "{report}");
     assert!(
-        report.contains(&format!("✓ junji skill (Claude Code): {VERSION}")),
+        report.contains(&format!("✓ junji skill (Claude Code, OpenCode): {VERSION}")),
         "{report}"
     );
     assert!(
-        report.contains(&format!("✓ junji skill (Codex): {VERSION}")),
+        report.contains(&format!(
+            "✓ junji skill (Codex, Cursor, Gemini CLI): {VERSION} (~/.agents/skills/junji)"
+        )),
         "{report}"
     );
     assert!(report.contains("not on PATH"), "{report}");
@@ -135,4 +137,56 @@ fn setup_with_no_detected_agent_asks_for_one() {
     assert!(text(&out).contains("--agent"), "{}", text(&out));
     let bad = koi(&home, tmp.path(), &["setup", "--yes", "--agent", "aider"]);
     assert_eq!(bad.status.code(), Some(2));
+}
+
+/// `koi setup --agent codex` creates no `~/.codex`; doctor still reports the Codex copy, once,
+/// with every agent that reads the shared `~/.agents/skills`.
+#[test]
+fn doctor_reports_skills_of_named_agents_without_config_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let archive = archive(tmp.path());
+    let out = koi(
+        &home,
+        tmp.path(),
+        &[
+            "setup",
+            "--yes",
+            "--no-yokai",
+            "--agent",
+            "claude",
+            "--agent",
+            "codex",
+            "--skills-archive",
+            archive.to_str().unwrap(),
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!home.join(".codex").exists());
+
+    let doctor = koi(&home, tmp.path(), &["doctor"]);
+    let report = text(&doctor);
+    assert_eq!(doctor.status.code(), Some(0), "{report}");
+    for skill in ["junji", "yokai"] {
+        assert!(
+            report.contains(&format!(
+                "✓ {skill} skill (Claude Code, OpenCode): {VERSION} (~/.claude/skills/{skill})"
+            )),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!(
+                "✓ {skill} skill (Codex, Cursor, Gemini CLI): {VERSION} (~/.agents/skills/{skill})"
+            )),
+            "{report}"
+        );
+        assert_eq!(
+            report
+                .matches(&format!("~/.agents/skills/{skill})"))
+                .count(),
+            1,
+            "{report}"
+        );
+    }
 }

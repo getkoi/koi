@@ -54,6 +54,9 @@ different locks (a directory `flock` versus a `.move.lock` file).
 8. **Doctors.** `koi doctor` reports koi and yokai versions and whether they match, PATH problems
    (missing folder, shadowing copies), every agent's skills and their versions against koi, the
    board's progress, and, inside a project, runs `yokai doctor` instead of duplicating its checks.
+   Each installed skill copy is one line naming every agent that reads it, detected or not
+   (`~/.agents/skills` is shared by Codex, Cursor, OpenCode and Gemini CLI, and `koi setup --agent
+   codex` creates no `~/.codex`); detected agents that see no copy get their own line.
    `yokai doctor` keeps project readiness and only points at `koi setup`/`koi doctor` for skills.
    Agent and skill-folder detection lives in `crates/koi-shared`, used by both.
 
