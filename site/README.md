@@ -33,3 +33,7 @@ TanStack Start and Vite prerender every published page. The Bun server serves th
 - Edit English technical references in `src/content/docs/` and the Portuguese equivalents in `src/content/pt/docs/`. Each topic has a stable ID across languages.
 - The build creates `/llms.txt`, `/llms-pt.txt`, full-text editions, a sitemap, and individual Markdown documents. Edit their source content and the first-run prompt in `src/lib/site.ts`.
 - Open `/docs?data=Worst` on the dev server for the long-text fixture. The controls also cover empty, single-item, and large catalogs.
+
+## Contributing and license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The site is released under the [MIT License](LICENSE).
