@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { planSwim, spineStations, type Fish } from "./swim-path";
 import {
   glideSpeed,

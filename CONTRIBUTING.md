@@ -40,16 +40,16 @@ To try `koi setup` against your working tree, build the skills archive and point
 
 ### Site
 
-The website lives in `site/` (TanStack Start, React, Bun 1.3.14 or later). From `site/`:
+The website lives in `site/` (TanStack Start, React and Nitro on Node.js 24 with pnpm 12). From `site/`:
 
 ```bash
-bun install --frozen-lockfile
-bun run check
-bun test
-bun run build
+pnpm install --frozen-lockfile
+pnpm run check
+pnpm test
+pnpm run build
 ```
 
-Run `bun run validate:recipes` if you touched sensor recipes. Visual changes follow
+Run `pnpm run validate:recipes` if you touched sensor recipes. Visual changes follow
 [`site/DESIGN.md`](site/DESIGN.md) and the root [`PRODUCT.md`](PRODUCT.md).
 
 ## Commit messages

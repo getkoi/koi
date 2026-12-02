@@ -91,9 +91,9 @@ ADR-0014/0015); `koi` and `yokai` ship as binaries. To try `koi setup` locally, 
 `bash scripts/package-skills.sh` and pass `--skills-archive`, always with a temporary `HOME`. See [RELEASE.md](RELEASE.md).
 <!-- x-release-please-end -->
 
-The site in [`site/`](site/) is a TanStack Start project run with Bun: from `site/`,
-`bun install --frozen-lockfile`, then `bun run dev` / `bun run check` / `bun test` / `bun run build` /
-`bun run start`. Docs prose lives in
+The site in [`site/`](site/) is a TanStack Start project built with Nitro, on Node 24 and pnpm 12: from
+`site/`, `pnpm install --frozen-lockfile`, then `pnpm dev` / `pnpm run check` / `pnpm test` /
+`pnpm run build` / `pnpm start`. Docs prose lives in
 [`site/src/content/docs/`](site/src/content/docs/) (MDX in three sections: koi · junji · yokai; Portuguese twins in
 `site/src/content/pt/docs/`). LLM feeds: `/llms.txt`, `/llms-pt.txt` and their full-text editions.
 

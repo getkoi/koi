@@ -1,5 +1,5 @@
-// Offline art tool. Run `bun add --no-save sharp@0.35.4`, then
-// `bun scripts/render-koi-fallback.ts` when the engraving or rig changes.
+// Offline art tool. Run `npm i --no-save sharp@0.35.4`, then
+// `pnpm tsx scripts/render-koi-fallback.ts` when the engraving or rig changes.
 import {
   filmGrid,
   filmPadding,

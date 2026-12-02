@@ -18,3 +18,4 @@ node_modules/
 # Built by scripts/package-skills.sh (dist extra artifact)
 /koi-skills.tar.gz
 /koi-skills.tar.gz.sha256
+.vercel/

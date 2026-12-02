@@ -123,13 +123,19 @@ jobs:
         working-directory: site
     steps:
       - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      # pnpm comes from "packageManager" and Node from "engines" in site/package.json.
+      - uses: pnpm/action-setup@v6.1.1
         with:
-          bun-version-file: site/package.json
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-      - run: bun test
-      - run: bun run build
+          package_json_file: site/package.json
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: site/package.json
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm test
+      - run: pnpm run build
 
   # The one required check. It always runs and fails if any job above failed or
   # was cancelled; jobs skipped by the path filter count as passing.

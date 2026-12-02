@@ -1,6 +1,8 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { nitro } from "nitro/vite";
+import { routeRules } from "./scripts/hosting.ts";
 import { generateContent } from "./scripts/content.ts";
 import { legacyTarget } from "./src/lib/legacy.ts";
 
@@ -43,6 +45,10 @@ export default defineConfig(() => {
           failOnError: true,
         },
       }),
+      // Nitro builds the server and the deploy output: the Vercel preset on
+      // Vercel, a Node server elsewhere (`pnpm start`). The route rules carry
+      // the old-URL redirects and the cache headers.
+      nitro({ routeRules: routeRules() }),
       react(),
     ],
     server: { host: "127.0.0.1", port: 3000 },

@@ -1,0 +1,8 @@
+# The site is its own pnpm project inside the koi repository.
+packages:
+  - .
+# Install only versions published at least two weeks ago (in minutes).
+minimumReleaseAge: 20160
+# esbuild (through tsx) checks its platform binary after install.
+allowBuilds:
+  esbuild: true

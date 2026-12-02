@@ -4,11 +4,11 @@ The bilingual website for Koi. It lives in the `site/` folder of the koi reposit
 
 ## Run locally
 
-Install Bun 1.3.14 or later, then run from `site/`:
+Install Node.js 24 and pnpm 12 (the exact version is pinned in `packageManager`), then run from `site/`:
 
 ```sh
-bun install --frozen-lockfile
-bun run dev
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
 Open [localhost:3000](http://localhost:3000). Portuguese uses the root URL. US English starts at `/en`.
@@ -16,14 +16,16 @@ Open [localhost:3000](http://localhost:3000). Portuguese uses the root URL. US E
 ## Build and verify
 
 ```sh
-bun run check
-bun test
-bun run validate:recipes
-bun run build
-bun run start
+pnpm run check
+pnpm test
+pnpm run validate:recipes
+pnpm run build
+pnpm start
 ```
 
-TanStack Start and Vite prerender every published page. The Bun server serves the HTML and compressed assets from `dist/client`. It also handles redirects from the former site and uses the Start server entry for unmatched requests. Set `HOST` and `PORT` for your environment. Vercel serves `dist/client` as static files; `vercel.json` carries the same redirects as `src/lib/legacy.ts`. Run `bun scripts/vercel.ts` after changing them (a test fails when `vercel.json` is stale).
+TanStack Start and Vite prerender every published page, and [Nitro](https://nitro.build) builds the server and the deploy output. On Vercel, Nitro's `vercel` preset is picked automatically: the prerendered pages go to the CDN as static files, the old-URL redirects and the cache headers become CDN routes, and only unmatched requests reach the server function. Elsewhere the build writes a Node server to `.output/`; `pnpm start` runs it (set `HOST` and `PORT`). This local server does not answer byte-range requests, so Safari will not play the usage videos there; Vercel's CDN does. Run `NITRO_PRESET=vercel pnpm run build` to inspect the Vercel output in `.vercel/output/`.
+
+The redirects and cache headers are Nitro route rules in `scripts/hosting.ts`. They must agree with `legacyTarget()` in `src/lib/legacy.ts`, which the dev server and the client router use; `scripts/hosting.test.ts` checks that. `vercel.json` only pins the install to pnpm 12.
 
 ## Edit the site
 

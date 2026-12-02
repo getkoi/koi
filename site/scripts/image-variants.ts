@@ -1,5 +1,5 @@
-// Offline art tool. Run `bun add --no-save sharp@0.35.4`, then
-// `bun scripts/image-variants.ts` when a card or story image changes.
+// Offline art tool. Run `npm i --no-save sharp@0.35.4`, then
+// `pnpm tsx scripts/image-variants.ts` when a card or story image changes.
 // It writes the smaller widths beside each original and the blurred
 // placeholders in src/data/placeholders.json.
 import { readdir, writeFile } from "node:fs/promises";

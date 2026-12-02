@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { checkClips } from "./content.ts";
 import { clipCodecs, clips, clipHtml, withClips } from "../src/lib/clips.ts";
@@ -22,7 +22,7 @@ test("a clip renders one accessible HTML block with a poster and two sources", (
   expect(webm).toBeGreaterThan(mp4);
   expect(html).toContain('aria-describedby="clip-yokai-setup-desc"');
   expect(html).toContain("Reproduzir");
-  expect(withClips('<Clip name="yokai-setup" />', "en", "text")).toStartWith("_Video: ");
+  expect(withClips('<Clip name="yokai-setup" />', "en", "text").startsWith("_Video: ")).toBe(true);
 });
 
 test("every clip has its three files, each under 1.5 MB", () => {
