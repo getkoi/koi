@@ -34,6 +34,24 @@ test("the course followed by the lead-in reproduces the pose on screen", () => {
   );
 });
 
+test("the lead layer inside the fish shows the pose on screen", () => {
+  // The fish (course) and its lead layer share a box and a transform origin,
+  // so the page sees origin · course · origin⁻¹ · origin · lead · origin⁻¹.
+  const origin = pose(272 * 0.44, 82 * 0.52, 0);
+  const back = pose(-origin.e, -origin.f, 0);
+  const around = (m: Affine) => multiply(multiply(origin, m), back);
+  const shown = pose(30, -12, 0.4, 0.92);
+  const course = pose(-210, 64, -1.1, 0.88);
+  const lead = leadOffset(shown, course)!;
+  expectPose(
+    multiply(
+      around(course),
+      around(pose(lead.x, lead.y, lead.turn, lead.size)),
+    ),
+    around(shown),
+  );
+});
+
 test("a reflow shift keeps the fish where it was on the page", () => {
   // The pool moved by (-120, 40): the transform origin moved with it, so the
   // new transform must move the fish back by (120, -40) to stay in place.

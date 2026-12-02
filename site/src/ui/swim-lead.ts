@@ -9,8 +9,11 @@ export type Affine = {
 };
 
 // The offset that carries a fish from the pose on screen into a new course
-// without a jump. Composited after the course (`composite: "add"`), the
-// course followed by this offset reproduces the pose that was on screen.
+// without a jump. It animates a layer inside the fish with the fish's box
+// and transform origin, so it applies after the course, in the fish's own
+// frame: the course followed by this offset reproduces the pose that was on
+// screen (course · offset = shown). A separate element keeps both transform
+// animations compositable; `composite: "add"` on the fish would not.
 // When the page reflows, `shift` is how far the transform origin moved and
 // `grown` how much the fish's box was scaled (old width over new width); the
 // offset absorbs both, so the fish stays where and as large as the reader
