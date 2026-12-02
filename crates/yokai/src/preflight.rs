@@ -333,11 +333,14 @@ fn skill_checks(cfg: &RunConfig) -> Vec<Check> {
                 Some(path) => checks.push(Check::ok(label, path.display().to_string())),
                 None if skill.optional => checks.push(Check::warn(
                     label,
-                    format!("not installed (optional helper) — {}", skill.install),
+                    format!(
+                        "not installed (optional helper) — {}",
+                        skill.install_hint(&agent)
+                    ),
                 )),
                 None => checks.push(Check::warn(
                     label,
-                    format!("not installed — {}", skill.install),
+                    format!("not installed — {}", skill.install_hint(&agent)),
                 )),
             }
         }
