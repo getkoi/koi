@@ -4,7 +4,7 @@ O Koi é um conjunto de ferramentas que guarda uma mudança longa de engenharia 
 
 ## O problema que o Koi resolve
 
-Um agente de código esquece tudo quando o chat termina. Uma mudança que leva vinte sessões, como a migração de um framework, precisa de um lugar para guardar o plano, as decisões e o ponto a que se chegou. O Koi guarda tudo isso em arquivos dentro de `.koi/`, no seu repositório. Qualquer agente, em qualquer sessão, pode ler esses arquivos e continuar.
+Um agente de código esquece tudo quando o chat termina. Uma mudança que leva vinte sessões, como a migração de um framework, precisa de um lugar para guardar o plano, as decisões e o ponto a que se chegou. O Koi guarda tudo isso em arquivos dentro de `.koi/`, no seu repositório. Qualquer agente, em qualquer sessão, pode ler esses arquivos e continuar. É isso que permite a uma execução seguir sozinha, fase após fase.
 
 ## As partes
 
@@ -85,6 +85,6 @@ Cada arquivo tem um dono. Assim, duas ferramentas não disputam o mesmo campo.
 
 ## Leia em seguida
 
-- [Trabalho entre sessões](/docs/architecture/sessions): o que o próximo chat lê e como um cartão passa pelos estados.
+- [Trabalho entre sessões](/docs/architecture/sessions): o que cada sessão nova lê e como um cartão passa pelos estados.
 - [Como o Yokai executa uma fase](/docs/architecture/phases): Plan, Build e Seal, e a checagem que fecha a fase.
 - [Verificação no disco](/docs/architecture/verification): por que o Yokai ignora o que o agente diz sobre o próprio trabalho.

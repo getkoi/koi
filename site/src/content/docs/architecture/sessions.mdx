@@ -1,6 +1,6 @@
 ---
 title: "Work across sessions"
-description: "Every Koi session starts with an empty context window. It finds the plan, the last result and the next step in .koi/run/, does one unit of work, and writes back what the next session needs."
+description: "Every Koi session starts with an empty context window. It finds the plan, the last result and the next step in .koi/run/, does one unit of work, and writes back what the next session needs. That is what lets a run go on unattended."
 order: 20
 ---
 
@@ -8,7 +8,7 @@ order: 20
 
 Junji's rule is short: the filesystem is the durable memory, and the context window is a disposable cache. A session can be thrown away at any point. The next one rebuilds its picture of the project by reading `.koi/run/`.
 
-This changes how you work with an agent. You do not keep one long chat alive and compact it. You open a new chat for each phase, or let Yokai open a new agent session for each turn. Nothing important lives only in a transcript.
+This is what lets a run go on without you. Nobody keeps one long chat alive and compacts it. `/junji goal` starts a fresh child for each phase, and Yokai opens a new agent session for each turn. Nothing important lives only in a transcript, so a run can span as many sessions as it needs.
 
 <figure class="diagram" aria-labelledby="dg-handoff-caption">
 <figcaption id="dg-handoff-caption">Sessions never talk to each other</figcaption>
@@ -110,24 +110,23 @@ Older runs keep progress in `.koi/run/BACKLOG.md` with headings like `### [todo]
 
 If you type `/junji` with no verb, Junji reads `nextAction` and runs or offers that command.
 
-## Example: resuming on another machine
+## Example: an unattended run
 
-You ran P0 and P1 in Claude Code on Monday. On Wednesday you clone the branch on another computer and open Codex with the Junji skill installed.
+You start `yokai --headless --max-cost 25` after planning four phases. P1 runs in one set of sessions, commits, and is verified on disk. P2 starts in brand new sessions. It knows what P1 did only from the board, the Outcome section in P1's phase file, and a carry-forward note such as "dates are stored as text". It never reads P1's transcript.
 
-```text
-Read .koi/run/BOARD.json and .koi/run/NOTES.md. What is verified, and what comes next? Do not change code yet.
-```
+P3 is gated, so the run halts there with the reason. You read the phase, approve it, and launch again with `--allow-gated`. The new process reads the same card statuses and starts at P3.
 
-The agent reports that P1 is done with its outcome, that `nextAction` is `/junji next`, and that P2 is the first `todo` card. You run `/junji next` and it plans P2 from scratch, using the carry-forward notes P1 left.
+Because the state is in the repository, the agent and the machine do not matter. The same branch can continue in Codex instead of Claude Code, or on a CI runner instead of your laptop.
 
 ## What can go wrong
 
 - The board says P1 is done but the code does not match. Ask the agent to run the verification commands from `CONTEXT.md` and inspect the last commit before continuing. Do not trust the board over a failing test.
 - Two cards are in flight (two non-`todo`, non-`done` statuses). `next` stops and asks you to leave only one.
 - The board is gone. Check that you are on the right branch and in the repository root. If the run was consolidated, the result is in your spec folder and the phase history is in Git.
-- You kept one chat open for several phases. It works, but the next session will only know what was written to disk. Make sure carry-forward notes and Outcome sections are complete.
+- You kept one chat open for several phases. It works, but every later session will only know what was written to disk. Make sure carry-forward notes and Outcome sections are complete.
 
 ## Read next
 
 - [What lives in .koi/](/en/docs/architecture/files)
-- [Resume work](/en/docs/koi/resume): the short how-to.
+- [Run on its own](/en/docs/koi/autonomous): `/junji goal` and `yokai --headless` side by side.
+- [When a run stops](/en/docs/koi/resume): the short how-to.

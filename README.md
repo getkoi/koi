@@ -1,10 +1,13 @@
 # koi
 
-Koi is a framework for carrying long engineering work (ports, migrations, large refactors,
-greenfield builds) across coding-agent sessions. The **Junji** method keeps plans, decisions and
-progress in your repository, so any new session can pick up where the last one stopped. **Yokai**
-optionally automates execution: it drives a coding agent through each phase and verifies the result
-on disk instead of trusting the agent's report.
+Koi is a framework for long engineering work with coding agents (ports, migrations, large
+refactors, greenfield builds). You decide what changes and how to prove it works. Koi runs the
+phases on its own, checks each one, and only calls you in when it needs a decision or when the
+delivery is ready for you to try. The **Junji** method keeps plans, decisions and progress in your
+repository, so every phase starts from disk and a run can continue unattended across many sessions
+and agents. **Yokai** optionally runs the phases in a terminal, on a server or in CI: it drives a
+coding agent through each phase and verifies the result on disk instead of trusting the agent's
+report.
 
 Koi is the product umbrella, the `.koi/` convention, and the `koi` command that installs, updates
 and checks everything. Documentation lives at [koi.deno.dev](https://koi.deno.dev).
@@ -44,9 +47,13 @@ In the project you want to work on:
 ```
 
 `begin` creates the working folder and surveys the repository. `plan` defines the work and runnable
-verification commands. `refine` decomposes it into phases. Repeat `next` to implement, verify and commit
-one phase at a time. When all phases are done, use `consolidate` to produce the durable deliverable;
-use `iterate <request>` first if there is more work to add.
+verification commands. `refine` decomposes it into phases. `next` implements, verifies and commits
+one phase. To leave the rest running, use `/junji goal` (each phase in a fresh subagent, stopping at
+a red check, a gated phase or the end of the board) or `yokai --headless` (see below). When all
+phases are done, try the result, then use `consolidate` to produce the durable deliverable; use
+`iterate <request>` first if there is more work to add. Koi sends no notifications: when it needs
+you it stops and says why, and headless `yokai` exits with code `2` on a halt, which you can wire
+to your own alert. See [Run on its own](https://koi.deno.dev/en/docs/koi/autonomous).
 
 Junji requires the `koi` CLI for its board commands (`koi board status`, `koi board move`); when
 `koi` is missing it stops and shows the install command above. It needs no sensor scripts, model

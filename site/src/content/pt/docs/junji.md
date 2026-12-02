@@ -4,7 +4,7 @@ O Junji é uma skill para o seu agente de código. Ele planeja uma mudança com 
 
 ## O que é
 
-O Junji é a parte de método do Koi: uma skill com doze verbos que o agente carrega quando você digita `/junji`. Ele não precisa de programa nem de configuração. Tudo o que descobre sobre o projeto ele grava em `.koi/run/`, para que um chat novo, ou outro agente, continue de onde o último parou.
+O Junji é a parte de método do Koi: uma skill com doze verbos que o agente carrega quando você digita `/junji`. Ele não precisa de programa nem de configuração. Tudo o que descobre sobre o projeto ele grava em `.koi/run/`, para que cada fase comece do zero, numa sessão nova ou com outro agente. É isso que permite às fases rodarem sozinhas.
 
 Use para trabalhos que não cabem em um chat: uma migração, um port, uma refatoração grande, um app novo.
 

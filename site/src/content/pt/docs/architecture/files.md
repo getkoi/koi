@@ -9,7 +9,7 @@ O Koi usa uma pasta fixa na raiz do repositório. Ela tem duas partes com duraç
 - `.koi/` é a pasta do projeto. Guarda o que não muda de um trabalho para outro: as configurações do Yokai, os scripts de sensor revisados e a receita da imagem da sandbox. Ela sobrevive ao `consolidate`.
 - `.koi/run/` é a pasta de trabalho de um trabalho. Guarda o plano, o quadro e todos os registros da execução. `/junji consolidate` apaga tudo, com `git rm -r .koi/run/`, no mesmo commit que acrescenta o documento final.
 
-As duas pastas entram no Git de propósito. A próxima sessão, em qualquer máquina, precisa delas.
+As duas pastas entram no Git de propósito. Toda fase começa lendo essas pastas, então uma execução pode continuar em qualquer sessão, com qualquer agente, em qualquer máquina.
 
 <figure class="diagram" aria-labelledby="dg-files-caption">
 <figcaption id="dg-files-caption">O que fica e o que sai</figcaption>
@@ -107,6 +107,6 @@ O próximo trabalho começa com `/junji begin`. Ele herda o `.koi/yokai.yml`, os
 ## O que pode dar errado
 
 - `phases/`, `PLAN.md` ou `CONTEXT.md` aparecem na raiz do repositório ou direto em `.koi/`. Os caminhos são sempre `.koi/run/...`. Mova-os e avise o agente.
-- `.koi/` está no `.gitignore`. Remova a entrada. Uma execução que não está em commit não pode ser retomada em outro lugar.
+- `.koi/` está no `.gitignore`. Remova a entrada. Uma execução que não está em commit não consegue continuar em outra sessão ou em outra máquina.
 - Existem `BOARD.json` e `BACKLOG.md` ao mesmo tempo. Mantenha o que a execução realmente usa e apague o outro.
 - O `consolidate` rodou por acidente durante uma execução sem supervisão. Restaure `.koi/run/` pelo Git. O `METHOD.md` proíbe consolidar sem uma pessoa.

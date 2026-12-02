@@ -1,12 +1,12 @@
 # Trabalho entre sessões
 
-Cada sessão do Koi começa com a janela de contexto vazia. Ela encontra o plano, o último resultado e o próximo passo em .koi/run/, faz uma unidade de trabalho e grava o que a próxima sessão precisa.
+Cada sessão do Koi começa com a janela de contexto vazia. Ela encontra o plano, o último resultado e o próximo passo em .koi/run/, faz uma unidade de trabalho e grava o que a próxima sessão precisa. É isso que permite a uma execução seguir sem ninguém olhando.
 
 ## A pasta é a memória
 
 A regra do Junji é curta: o sistema de arquivos é a memória durável, e a janela de contexto é um cache descartável. Uma sessão pode ser jogada fora a qualquer momento. A seguinte remonta a visão do projeto lendo `.koi/run/`.
 
-Isso muda o jeito de trabalhar com um agente. Você não mantém um chat longo vivo e o compacta. Abre um chat novo para cada fase, ou deixa o Yokai abrir uma sessão de agente nova a cada turno. Nada importante fica só em uma transcrição.
+É isso que deixa a execução seguir sem você. Ninguém mantém um chat longo vivo e o compacta. O `/junji goal` abre um subagente novo para cada fase, e o Yokai abre uma sessão de agente nova a cada turno. Nada importante fica só em uma transcrição, então a execução pode passar por quantas sessões precisar.
 
 <figure class="diagram" aria-labelledby="dg-handoff-caption">
 <figcaption id="dg-handoff-caption">As sessões nunca falam entre si</figcaption>
@@ -108,24 +108,23 @@ O `nextAction` anda por um caminho fixo: `begin`, `plan`, `refine`, depois `next
 
 Se você digita `/junji` sem verbo, o Junji lê o `nextAction` e executa ou oferece esse comando.
 
-## Exemplo: retomar em outra máquina
+## Exemplo: uma execução sem ninguém olhando
 
-Você executou P0 e P1 no Claude Code na segunda-feira. Na quarta, clona a branch em outro computador e abre o Codex com a skill Junji instalada.
+Depois de planejar quatro fases, você inicia `yokai --headless --max-cost 25`. A P1 roda em um conjunto de sessões, faz o commit e é verificada no disco. A P2 começa em sessões totalmente novas. Ela só sabe o que a P1 fez pelo quadro, pela seção Outcome do arquivo da P1 e por uma nota como "as datas são guardadas como texto". Ela nunca lê a transcrição da P1.
 
-```text
-Leia .koi/run/BOARD.json e .koi/run/NOTES.md. O que está verificado, e o que vem depois? Não mude código ainda.
-```
+A P3 pede aprovação, então a execução para ali e mostra o motivo. Você lê a fase, aprova e inicia de novo com `--allow-gated`. O novo processo lê os mesmos status dos cartões e começa pela P3.
 
-O agente relata que a P1 está concluída, com o resultado, que o `nextAction` é `/junji next` e que a P2 é o primeiro cartão `todo`. Você roda `/junji next` e ele planeja a P2 do zero, usando as notas que a P1 deixou.
+Como o estado está no repositório, o agente e a máquina não importam. A mesma branch pode continuar no Codex em vez do Claude Code, ou num runner de CI em vez do seu notebook.
 
 ## O que pode dar errado
 
 - O quadro diz que a P1 está concluída, mas o código não bate. Peça ao agente para rodar os comandos de verificação do `CONTEXT.md` e conferir o último commit antes de continuar. Não confie no quadro mais do que em um teste que falha.
 - Dois cartões estão em andamento (dois status que não são `todo` nem `done`). O `next` para e pede que você deixe só um.
 - O quadro sumiu. Confira se está na branch certa e na raiz do repositório. Se a execução foi consolidada, o resultado está na sua pasta de especificações e o histórico das fases está no Git.
-- Você manteve um chat aberto por várias fases. Funciona, mas a próxima sessão só vai saber o que foi gravado no disco. Confira se as notas e as seções Outcome estão completas.
+- Você manteve um chat aberto por várias fases. Funciona, mas as sessões seguintes só vão saber o que foi gravado no disco. Confira se as notas e as seções Outcome estão completas.
 
 ## Leia em seguida
 
 - [O que fica em .koi/](/docs/architecture/files)
-- [Retomar o trabalho](/docs/koi/resume): o passo a passo curto.
+- [Rodar sozinho](/docs/koi/autonomous): o `/junji goal` e o `yokai --headless` lado a lado.
+- [Quando a execução para](/docs/koi/resume): o passo a passo curto.

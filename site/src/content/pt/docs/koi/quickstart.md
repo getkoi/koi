@@ -27,7 +27,7 @@ git log -1 --stat
 cat .koi/run/BOARD.json
 ```
 
-O primeiro cartão deve mostrar `"status": "done"` com um resultado curto, e `nextAction` deve ser `/junji next`. Rode `/junji next` de novo para cada fase. Pode ser em um chat novo a cada vez.
+O primeiro cartão deve mostrar `"status": "done"` com um resultado curto, e `nextAction` deve ser `/junji next`. Se a primeira fase ficou certa, deixe o resto rodar sozinho com `/junji goal`. Ele executa cada fase restante em um subagente novo e para numa verificação vermelha, numa fase com aprovação ou no fim do quadro. Você também pode seguir com `/junji next`, uma fase por vez. Veja [Rodar sozinho](/docs/koi/autonomous).
 
 Quando todas as fases terminarem, teste a mudança você mesmo. Para acrescentar trabalho, use `/junji iterate <pedido>`. Quando aceitar o resultado, `/junji consolidate` grava o documento final no repositório e remove `.koi/run/`.
 
@@ -45,12 +45,12 @@ O setup abre um assistente com cinco etapas:
 2. Environment. O Yokai confere o host ou a sandbox. Uma sandbox que precisa de imagem nova espera você aprovar o build.
 3. Checks. O Yokai propõe scripts de sensor a partir da sua barra de verificação, ou abre os que já existem. Leia e escolha Approve and test. Ele só salva as verificações se todas passarem.
 4. Phases. O Yokai propõe um tier de modelo e um motivo para cada fase não concluída. Escolha Approve and continue.
-5. Review and start. Escolha Start run, ou Save and exit para começar depois.
+5. Review and start. Escolha Start run. Save and exit guarda as configurações sem iniciar nenhuma fase.
 
-`--once` executa uma única fase e para. Depois, um `yokai` sem argumentos reaproveita as configurações salvas e começa a trabalhar direto.
+`--once` executa uma única fase e para, para você conferir o primeiro commit. Quando confiar no resultado, um `yokai` sem argumentos reaproveita as configurações salvas e executa as fases restantes sozinho, até uma fase com aprovação, uma parada ou o fim do quadro. O `yokai --headless` faz o mesmo sem o cockpit.
 
 ```bash
-yokai                   # continua com as configurações salvas
+yokai                   # executa as fases restantes com as configurações salvas
 yokai setup             # reabre o assistente
 yokai doctor --probe    # confere as ferramentas e o login do agente
 ```

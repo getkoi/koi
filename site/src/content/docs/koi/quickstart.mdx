@@ -29,7 +29,7 @@ git log -1 --stat
 cat .koi/run/BOARD.json
 ```
 
-The first card should show `"status": "done"` with a short outcome, and `nextAction` should be `/junji next`. Run `/junji next` again for each phase. You can do this in a new chat each time.
+The first card should show `"status": "done"` with a short outcome, and `nextAction` should be `/junji next`. If the first phase looks right, let the rest run on its own with `/junji goal`. It runs each remaining phase in a fresh subagent and stops at a red check, a gated phase, or the end of the board. You can also keep running `/junji next` one phase at a time. See [Run on its own](/en/docs/koi/autonomous).
 
 When every phase is done, try the change yourself. To add more work, use `/junji iterate <request>`. When you accept the result, `/junji consolidate` writes the final document to your repository and removes `.koi/run/`.
 
@@ -47,12 +47,12 @@ Setup opens a wizard with five steps:
 2. Environment. Yokai checks the host or sandbox. A sandbox that needs a new image waits for you to approve the build.
 3. Checks. Yokai proposes sensor scripts from your verification bar, or opens existing ones. Read them, then choose Approve and test. It saves the checks only if every one passes.
 4. Phases. Yokai proposes a model tier and a reason for each unfinished phase. Choose Approve and continue.
-5. Review and start. Choose Start run, or Save and exit to start later.
+5. Review and start. Choose Start run. Save and exit keeps the settings without starting a phase.
 
-`--once` runs a single phase and stops. Later, a bare `yokai` reuses the saved settings and goes straight to work.
+`--once` runs a single phase and stops, so you can inspect the first commit. Once you trust it, a bare `yokai` reuses the saved settings and runs the remaining phases on its own until a gated phase, a halt, or the end of the board. `yokai --headless` does the same without the cockpit.
 
 ```bash
-yokai                   # continue with saved settings
+yokai                   # run the remaining phases with saved settings
 yokai setup             # reopen the wizard
 yokai doctor --probe    # check tools and the agent's login
 ```

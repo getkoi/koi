@@ -170,14 +170,14 @@ export function generateContent() {
         prompt[l] +
         "\n\n" +
         (l === "pt"
-          ? "No segundo chat, peça ao agente que leia o quadro e as notas e identifique o resultado da última fase e o próximo passo."
-          : "In a second chat, ask the agent to read the board and notes, identify the last phase’s outcome, and tell you what comes next.") +
+          ? "Se a primeira fase ficou como você esperava, envie `/junji goal` no mesmo chat. As outras fases rodam sozinhas, uma por vez, e o agente para e mostra o motivo quando precisa de você: uma verificação falhou, uma fase pede aprovação ou a entrega está pronta para você testar."
+          : "If the first phase looks right, send `/junji goal` in the same chat. The remaining phases run on their own, one at a time, and the agent stops and shows why when it needs you: a check failed, a phase is gated, or the delivery is ready for you to try.") +
         "\n\n[" +
-        (l === "pt" ? "Retomar o trabalho" : "Resume work") +
+        (l === "pt" ? "Rodar sozinho" : "Run on its own") +
         "](" +
         origin +
         p.docs +
-        "/koi/resume)";
+        "/koi/autonomous)";
     write("public/read/" + l + "/start.md", starter + "\n");
     catalog[l].sort(
       (a, b) =>
@@ -218,8 +218,8 @@ export function generateContent() {
         : "Koi is a family of tools for coding agents. Its tools reuse context saved in the repository’s .koi/ folder. Junji is the planning and execution skill. Yokai is an optional driver for prepared phases.";
     const contract =
       l === "pt"
-        ? "Instale Junji com `npx skills add getkoi/koi --skill junji`. Use begin, plan, refine e next no agente. Consulte .koi/run/BOARD.json para a próxima ação. Execute os testes de CONTEXT.md, preserve as aprovações humanas e registre o commit. Koi não tem executável."
-        : "Install Junji with `npx skills add getkoi/koi --skill junji`. Use /junji begin, /junji plan, /junji refine, then /junji next. Read .koi/run/BOARD.json for the next action and NOTES.md for decisions. Run every check in CONTEXT.md and commit verified work. Human-gated actions require explicit authorization. There is no Koi binary. After all phases pass, ask before consolidation removes .koi/run/.";
+        ? "Instale Junji com `npx skills add getkoi/koi --skill junji`. Use begin, plan, refine e next no agente, e goal para as fases rodarem sozinhas. Consulte .koi/run/BOARD.json para a próxima ação. Execute os testes de CONTEXT.md, preserve as aprovações humanas e registre o commit. O executável `koi` instala e atualiza a skill Junji e o Yokai (`koi setup`, `koi update`), confere a instalação (`koi doctor`) e move os cartões do quadro (`koi board status|move`). O Junji precisa dele para os comandos de quadro."
+        : "Install Junji with `npx skills add getkoi/koi --skill junji`. Use /junji begin, /junji plan, /junji refine, then /junji next, or /junji goal to run the phases on their own. Read .koi/run/BOARD.json for the next action and NOTES.md for decisions. Run every check in CONTEXT.md and commit verified work. Human-gated actions require explicit authorization. The `koi` CLI installs and updates the Junji skill and Yokai (`koi setup`, `koi update`), checks the install (`koi doctor`), and moves board cards (`koi board status|move`); Junji needs it for board commands. After all phases pass, ask before consolidation removes .koi/run/.";
     const index = [
       "# Koi",
       "> " + system,

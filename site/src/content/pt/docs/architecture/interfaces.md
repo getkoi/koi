@@ -37,14 +37,16 @@ Se a máquina perder energia, a próxima execução do `yokai` continua sozinha 
 
 ## Headless na prática
 
-O modo headless serve para jobs de CI e máquinas remotas. Ele precisa de um projeto totalmente preparado: sensores revisados, um tier e um motivo para cada fase não concluída e configurações salvas. Se faltar algo, ele para com uma mensagem em vez de perguntar.
+O modo headless é o jeito de a execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele precisa de um projeto totalmente preparado: sensores revisados, um tier e um motivo para cada fase não concluída e configurações salvas. Se faltar algo, ele para com uma mensagem em vez de perguntar. Rode `yokai doctor` nessa máquina antes.
 
 ```bash
-yokai --headless --once --max-cost 5
-echo $?   # 0 quando a fase avançou ou a execução terminou, 2 em uma parada definitiva
+yokai --headless --max-cost 25
+echo $?   # 0 quando a execução avançou ou terminou, 2 em uma parada definitiva
 ```
 
-No modo headless, interrupções do agente viram parada definitiva. Rode de novo para recuperar. Não existe flag `--resume`.
+Sem `--once`, ele executa uma fase depois da outra até uma parada ou o fim do quadro. Uma parada imprime `⚠ halt — <motivo>` no stderr. Se o Yokai nem consegue começar, por exemplo porque falta preparação, ele sai com outro código diferente de zero antes de qualquer fase rodar.
+
+O Yokai não manda notificações. O código de saída é o sinal: ligue-o a um alerta seu, ou deixe um job de CI falhar com ele. No modo headless, interrupções do agente viram parada definitiva. Rode de novo para continuar. Não existe flag `--resume`. [Rodar sozinho](/docs/koi/autonomous) tem receitas para `tmux`, `nohup`, alertas e GitHub Actions.
 
 ## O que pode dar errado
 
