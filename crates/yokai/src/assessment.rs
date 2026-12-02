@@ -123,7 +123,15 @@ pub fn check(cfg: &RunConfig) -> Result<(), Error> {
             return Err(Error::Invalid(format!("duplicate phase ID {}", phase.id)));
         }
     }
-    for id in cfg.phases.keys() {
+    let path = cfg.backlog_path();
+    let board_choices;
+    let choices = if crate::board::is_board(&path) {
+        board_choices = crate::board::Board::read(&path)?.choices();
+        &board_choices
+    } else {
+        &cfg.phases
+    };
+    for id in choices.keys() {
         if !known.iter().any(|phase| &phase.id == id) {
             return Err(Error::Invalid(format!(
                 "orphaned phase override {id}; reconcile with `yokai`"
@@ -134,7 +142,7 @@ pub fn check(cfg: &RunConfig) -> Result<(), Error> {
         .iter()
         .filter(|phase| phase.status != PhaseStatus::Done)
     {
-        check_choice(&cfg.phases, &phase.id)?;
+        check_choice(choices, &phase.id)?;
     }
     Ok(())
 }
