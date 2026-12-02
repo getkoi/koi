@@ -100,7 +100,9 @@ Steps:
    (`release-please--branches--main--components--koi`), replace the `## 1.0.0` section of
    `CHANGELOG.md` with a short hand-written introduction plus the generated entries you want to keep,
    and push. Make the same edit in the release PR description: release-please builds the GitHub
-   Release body from the PR description, not from `CHANGELOG.md`. Keep the `## 1.0.0` heading
+   Release body from the PR description, not from `CHANGELOG.md`. The generated heading links
+   `compare/v0.1.0...v1.0.0`, and no `v0.1.0` tag exists: point it at the bootstrap commit
+   (`compare/e63488c...v1.0.0`) or drop the link. Keep the `## 1.0.0` heading
    and the PR title unchanged, or release-please will not recognize the release. Avoid pushing new
    commits to `main` while you edit: release-please rewrites the release branch when `main` moves.
 5. Merge the release PR. Watch **Release Please**, then **Release**. Check the release page lists
