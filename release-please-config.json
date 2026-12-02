@@ -58,6 +58,7 @@
       "hidden": true
     }
   ],
+  "bootstrap-sha": "e63488c146f2546bca3055c81dc31edfe6a42b39",
   "packages": {
     ".": {
       "release-type": "simple",
@@ -94,6 +95,14 @@
         {
           "type": "generic",
           "path": "skills/yokai/SKILL.md"
+        },
+        {
+          "type": "generic",
+          "path": "skills/junji/SKILL.md"
+        },
+        {
+          "type": "generic",
+          "path": "skills/junji/scripts/junji-tools.cjs"
         }
       ]
     }
