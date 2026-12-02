@@ -394,6 +394,47 @@ mod tests {
     }
 
     #[test]
+    fn prerelease_versions_name_their_own_tag_and_cache() {
+        // 1.0 ships as 1.0.0-alpha.N / -beta.N / -rc.N first (RELEASE.md); the tag,
+        // the asset URL and the cache file carry the full prerelease string.
+        assert_eq!(
+            asset_url("1.0.0-alpha.1", "aarch64-unknown-linux-musl"),
+            "https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-aarch64-unknown-linux-musl.tar.xz"
+        );
+        let r = Resolver {
+            bin_dir: PathBuf::from("/data/bin"),
+            version: "1.0.0-rc.2".into(),
+            arch: "arm64".into(),
+            override_path: None,
+        };
+        assert_eq!(
+            r.cached_path(),
+            PathBuf::from("/data/bin/yokai-linux-aarch64-v1.0.0-rc.2")
+        );
+    }
+
+    #[test]
+    fn downloads_a_prerelease_asset_from_its_tag() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = "x86_64-unknown-linux-musl";
+        let Some(archive) = release_archive(dir.path(), target, b"\x7fELF-alpha") else {
+            eprintln!("skipping: tar cannot create .tar.xz here");
+            return;
+        };
+        let url = asset_url("1.0.0-alpha.1", target);
+        let sha = sha_line(&archive, &asset_name(target));
+        let fetcher =
+            FakeFetcher::new(vec![(url.clone(), archive), (format!("{url}.sha256"), sha)]);
+        let r = Resolver {
+            version: "1.0.0-alpha.1".into(),
+            ..resolver(dir.path(), "x86_64")
+        };
+        let got = r.resolve(&fetcher).unwrap();
+        assert!(got.path().ends_with("yokai-linux-x86_64-v1.0.0-alpha.1"));
+        assert_eq!(fetcher.calls.borrow()[0], url);
+    }
+
+    #[test]
     fn parses_dist_checksum_files() {
         let hex = "a".repeat(64);
         assert_eq!(
