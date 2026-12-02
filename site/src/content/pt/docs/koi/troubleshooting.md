@@ -1,13 +1,41 @@
 # Problemas de instalação
 
-Primeiro identifique se o problema está na skill, no plano ou no ambiente em que os testes rodam.
+Resolva problemas de instalação, de login do agente e da primeira execução. Para falhas durante uma execução do Yokai, veja Diagnóstico da execução.
 
-1. Se o agente não conhece `/junji`, confira a instalação da skill no agente selecionado.
-2. Se falta o quadro, confira o diretório atual e procure `.koi/run/`. Comece com `/junji begin` somente se for um trabalho novo. Execuções antigas podem usar `BACKLOG.md`.
-3. Se um teste falha, rode o comando de `CONTEXT.md` no mesmo ambiente. Registre a saída e corrija a causa.
-4. Se o Yokai para antes da fase, rode `yokai doctor --probe` e consulte o [diagnóstico do driver](/docs/yokai/troubleshooting).
+Comece pelo doctor na raiz do repositório. Ele não muda nada.
+
+```bash
+yokai doctor --probe
+```
+
+Para falhas de gate, de sandbox, de Build e de recuperação durante uma execução, veja [Diagnóstico da execução](/docs/yokai/troubleshooting).
+
+## Junji
+
+| Sintoma | Causa | Correção |
+| --- | --- | --- |
+| O agente não reconhece `/junji` | A skill não está instalada para esse agente, ou o agente não foi reiniciado | Rode `npx skills add getkoi/junji` e reinicie o agente ou recarregue as skills |
+| `/junji` sem verbo roda `begin` em um projeto que você já começou | Não há `BOARD.json` nem `BACKLOG.md` em `.koi/run/` | Confira a branch e a pasta. Uma execução consolidada não tem quadro |
+| O Junji se recusa a gravar: os dois formatos de quadro existem | `BOARD.json` e `BACKLOG.md` estão os dois em `.koi/run/` | Mantenha o arquivo que a execução usa e apague o outro |
+| O `next` para: duas fases em andamento | Dois cartões estão em `planning`, `building` ou `sealing` | Volte para `todo` o que não está de fato em andamento |
+| Aparecem arquivos na raiz do repositório (`PLAN.md`, `phases/`) | O agente ignorou a regra de caminhos | Mova-os para `.koi/run/` e lembre o agente |
+
+## Instalação e verificação inicial do Yokai
+
+| Sintoma | Causa | Correção |
+| --- | --- | --- |
+| `yokai: command not found` | A pasta de instalação não está no `PATH` | Adicione `~/.cargo/bin` (instalador de shell) ao `PATH`, ou reinstale com o Homebrew |
+| Doctor: skill `junji` não instalada | O doctor não achou a skill nas pastas de skills do agente | Rode `npx skills add getkoi/junji`. A skill auxiliar `yokai` é opcional: `npx skills add getkoi/koi --skill yokai` |
+| `spawning claude adapter…` ou um erro de `codex-acp` | Falta o Node.js ou o agente | Instale o agente e, para o Claude Code e o Codex, o Node.js. Rode o doctor de novo |
+| `spawning cursor-agent…` | O Cursor CLI não está instalado | Instale o CLI do Cursor. O Yokai roda `cursor-agent acp` |
+| Para logo com erro do agente | O agente não está logado | Faça login pelo agente (`claude auth login`, `/connect` no OpenCode) e rode `yokai doctor --probe` |
+| Doctor: working folder ✗ | Não existe `.koi/run/`, ou você não está na raiz do repositório | Rode `/junji begin`, `plan` e `refine` primeiro |
+| `not a git repo` | A pasta não está dentro de um repositório Git | Rode `git init` e faça um primeiro commit |
+| Agente não aceito na configuração | `agent` não é `claude`, `cursor`, `opencode` nem `codex` | Escolha um agente no `yokai setup` |
+| Configuração antiga encontrada | `config.yml` ou `sandbox.yml` antigos da CLI do Koi | Rode `yokai migrate` e resolva os conflitos que ele listar |
+| `tiers.medium must list at least one candidate` | Uma faixa de tier é uma lista vazia | Adicione um candidato, ou rode `yokai setup` de novo |
 
 ## Próximas cartas
 
-- [![](/art/verbs/begin-card.webp) begin · Localizar o contexto](/docs/junji/begin)
+- [![](/art/verbs/begin-card.webp) begin · Encontrar o contexto do projeto](/docs/junji/begin)
 - [![](/art/verbs/next-card.webp) next · Conferir uma fase](/docs/junji/next)

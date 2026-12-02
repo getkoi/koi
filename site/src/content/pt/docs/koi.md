@@ -1,39 +1,43 @@
 # Como o Koi funciona
 
-Koi é um projeto que reúne ferramentas para trabalhar com agentes de código. Elas usam uma pasta no repositório para que você possa trocar de ferramenta e continuar a mesma tarefa.
+O Koi guarda uma mudança longa no seu repositório, para que qualquer agente de código, em qualquer sessão, possa continuar de onde parou. O Junji planeja e executa o trabalho dentro do seu agente. O Yokai pode executar as fases preparadas por você.
 
-## O que passa de uma sessão para outra
+## O que passa de um chat para o outro
 
-Você pediu testes para dois casos de uma API: um pedido existe, o outro não. O primeiro teste passa e você fecha o chat. De onde o próximo agente deve continuar?
+Imagine que você pede a um agente testes para dois casos de uma API: o pedido existe ou não existe. O primeiro teste passa e você fecha o chat. Amanhã, um chat novo não sabe nada disso.
+
+Com o Koi, a primeira sessão deixa um registro no disco:
 
 <figure class="harvest-figure">
-<figcaption>Como retomar o segundo teste</figcaption>
+<figcaption>Retomando o segundo teste</figcaption>
 <ol class="harvest-path">
-<li><strong>Primeira sessão</strong><span>O agente registra qual teste passou e o commit que contém a mudança.</span></li>
-<li><strong>No repositório</strong><span>O arquivo da fase guarda o resultado. O quadro em <code>.koi/run/BOARD.json</code> indica o caso que falta.</span></li>
-<li><strong>Nova sessão</strong><span>O agente confere o teste no código e continua pelo caso do pedido inexistente.</span></li>
+<li><strong>Primeira sessão</strong><span>O agente faz o commit do teste que passou e escreve o resultado no arquivo da fase.</span></li>
+<li><strong>No repositório</strong><span><code>.koi/run/BOARD.json</code> marca a primeira fase como concluída e indica o caso do pedido inexistente como o próximo.</span></li>
+<li><strong>Nova sessão</strong><span>O agente lê o quadro, confere o teste e começa o caso do pedido inexistente.</span></li>
 </ol>
 </figure>
 
-Esse registro permite retomar o trabalho dias ou semanas depois. Se trocar de máquina, leve a branch e os arquivos da execução.
+Esses arquivos entram no commit junto com o código. Você pode retomar dias depois, ou em outra máquina, só fazendo checkout da branch.
 
-## Duas ferramentas, a mesma pasta
+## Duas ferramentas, uma pasta
 
-O [Junji](/docs/junji) roda dentro do agente que você usa para programar. Ele lê o repositório, ajuda a montar o plano e registra as fases no quadro `.koi/run/BOARD.json`. Para fazer uma fase por vez, peça `/junji next` no chat.
+O [Junji](/docs/junji) é uma skill para o seu agente de código. Ele examina o repositório, planeja a mudança com você e a divide em fases no quadro. Você executa uma fase por vez com `/junji next`. Cada fase termina com as verificações do projeto passando e um commit.
 
-O [Yokai](/docs/yokai) entra quando as fases já estão preparadas. Ele lê o mesmo quadro, chama um agente para executar o trabalho e confere o resultado com os scripts que você revisou. Dá para começar só com o Junji e acrescentar o Yokai quando quiser deixar as fases rodando.
+O [Yokai](/docs/yokai) é um programa opcional que executa essas fases sem você. Ele lê o mesmo quadro, conduz um agente por cada fase e usa um segundo turno de agente para revisar a mudança. Para decidir se a fase passou, roda scripts revisados e confere o Git. Ele nunca aceita a palavra do agente como prova.
 
-Você define o que precisa de revisão humana. Por exemplo, pode deixar o agente implementar e testar uma migração e reservar a sua aprovação para a fase que altera o contrato público da API. Também pode escolher um modelo econômico para as mudanças repetitivas e outro para a parte mais difícil. As [faixas de modelos do Yokai](/docs/yokai/models) permitem combinar modelos e ferramentas de agente (os *harnesses*, como Codex e Claude Code) para cada tipo de fase.
+Comece só com o Junji. Adicione o Yokai quando tiver um plano revisado e quiser que as fases rodem durante a noite. As partes arriscadas continuam com você: marque uma fase com aprovação e nenhuma das duas ferramentas a executa sem a sua autorização explícita.
 
-## Abra o próximo chat
+A [Visão geral do sistema](/docs/architecture) mostra como as partes se ligam.
 
-Peça ao agente que consulte o quadro para encontrar a próxima fase. Em `.koi/run/CONTEXT.md` ficam os comandos de verificação. O arquivo da fase conta o que passou, e `NOTES.md` guarda os recados para quem continuar. Quando você aceita a entrega, o Junji pode escrever o resultado na documentação do projeto e encerrar o trabalho. As configurações reutilizáveis continuam em `.koi/`.
+## Comece
 
-Experimente o [prompt da primeira fase](/guia). Se o projeto já tem um quadro, veja [como retomar o trabalho](/docs/koi/resume).
+1. [Instale](/docs/koi/install) a skill Junji e, se quiser, o Yokai.
+2. Siga a [Primeira execução](/docs/koi/quickstart) em um repositório existente, ou o [passo a passo](/docs/koi/greenfield) para criar um app pequeno a partir de um repositório vazio.
+3. Abra um chat novo e [retome o trabalho](/docs/koi/resume).
 
-Veja [como configurar o projeto](/docs/koi/configuration) para definir testes obrigatórios e instruções que todo agente deve seguir.
+Se quiser só experimentar, o [prompt da primeira execução](/guia) é uma única mensagem para colar no seu agente.
 
 ## Próximas cartas
 
 - [![](/art/verbs/junji-card.webp) Junji · Preparar uma mudança no seu agente](/docs/junji)
-- [![](/art/verbs/yokai-card.webp) Yokai · Rodar as fases preparadas](/docs/yokai)
+- [![](/art/verbs/yokai-card.webp) Yokai · Executar fases preparadas](/docs/yokai)

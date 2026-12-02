@@ -103,7 +103,7 @@ function sandboxRecipes(): Recipe[] {
           launcher === "docker"
             ? "Docker Desktop with a responding daemon, plus the sbx CLI and login."
             : "macOS 26 on Apple silicon, with Apple Container installed and its system running.",
-          "Linux koi and yokai harness artifacts produced by ./install.sh.",
+          "Network access to GitHub on the first launch, so Yokai can download its Linux build (or set YOKAI_LINUX_BINARY).",
           agent.requirement,
         ],
         steps: [
