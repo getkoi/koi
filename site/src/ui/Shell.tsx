@@ -62,8 +62,9 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
         "--topbar-height",
         header.offsetHeight + "px",
       );
+    // The observer reports the first size after layout, without forcing one
+    // during hydration.
     const observer = new ResizeObserver(measure);
-    measure();
     observer.observe(header);
     return () => observer.disconnect();
   }, []);

@@ -10,6 +10,7 @@ import type { Fish } from "./swim-path";
 import { filmTiming } from "./koi-film-timing";
 import filmTips from "./koi-film-tips.json";
 import { createTurnWake } from "./koi-wake-turns";
+import { compactScreen, nextIdle } from "./idle";
 
 const { columns, rows } = filmGrid;
 
@@ -22,8 +23,8 @@ function frameStyle(padding: { x: number; y: number }) {
   };
 }
 
-function drawingSize(el: HTMLElement) {
-  const density = Math.min(devicePixelRatio || 1, 1.5);
+function drawingSize(el: HTMLElement, cap: number) {
+  const density = Math.min(devicePixelRatio || 1, cap);
   return {
     width: Math.max(
       1,
@@ -36,6 +37,24 @@ function drawingSize(el: HTMLElement) {
   };
 }
 
+// Decoding from the file's bytes happens off the main thread. Converting the
+// <img> itself decodes it again synchronously, which blocks a slow phone.
+async function inkBitmap(image: HTMLImageElement) {
+  const options = { premultiplyAlpha: "premultiply" } as const;
+  await image.decode();
+  try {
+    // The <img> has just loaded these bytes; reuse them without revalidating.
+    const response = await fetch(image.currentSrc || image.src, {
+      cache: "force-cache",
+    });
+    if (response.ok)
+      return await createImageBitmap(await response.blob(), options);
+  } catch {
+    /* Fall back to the element below. */
+  }
+  return createImageBitmap(image, options);
+}
+
 export function createKoiRenderer(
   elements: HTMLElement[],
   release: (
@@ -44,7 +63,11 @@ export function createKoiRenderer(
     returning: boolean,
   ) => boolean,
   seed: number,
+  // Called once every fish shows its first frame, or has kept its still.
+  onSettled: () => void = () => {},
 ) {
+  // Phones draw fewer pixels; the engraving's fine lines survive at 1.25x.
+  const densityCap = compactScreen() ? 1.25 : 1.5;
   let worker: Worker | undefined;
   let running = false;
   let disposed = false;
@@ -61,6 +84,7 @@ export function createKoiRenderer(
         wake: createTurnWake(seed ^ (fish === "gin" ? 0x6b4b626b : 0xb784cdd9)),
         image: el.querySelector<HTMLImageElement>(".koi-still")!,
         visible: true,
+        settled: false,
         mode: "pending" as "pending" | "mesh" | "film",
         surface: undefined as HTMLElement | undefined,
         film: undefined as Animation | undefined,
@@ -73,6 +97,27 @@ export function createKoiRenderer(
     }),
   );
   type Actor = NonNullable<ReturnType<typeof actors.get>>;
+  let announced = false;
+  function settle(actor: Actor) {
+    actor.settled = true;
+    if (announced || disposed) return;
+    if ([...actors.values()].every((other) => other.settled)) {
+      announced = true;
+      onSettled();
+    }
+  }
+  // Wait two frames so the first drawn frame is on screen before the still
+  // starts to fade. The crossfade never passes through an empty frame.
+  function reveal(actor: Actor, ink: "swim" | "film") {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (disposed || actor.mode !== (ink === "swim" ? "mesh" : "film"))
+          return;
+        actor.el.dataset.ink = ink;
+        settle(actor);
+      }),
+    );
+  }
 
   function post(message: SkinCommand, transfer: Transferable[] = []) {
     worker?.postMessage(message, transfer);
@@ -163,9 +208,9 @@ export function createKoiRenderer(
         // The baked release point belongs to the exact tile that hits the water.
         actor.filmWake = { duration, releases };
         playFilm(actor);
-        actor.el.dataset.ink = "film";
+        reveal(actor, "film");
       })
-      .catch(() => {});
+      .catch(() => settle(actor));
     if ([...actors.values()].every((other) => other.mode === "film")) {
       worker?.terminate();
       worker = undefined;
@@ -176,10 +221,7 @@ export function createKoiRenderer(
     if (!worker) return showFilm(actor);
     let bitmap: ImageBitmap | undefined;
     try {
-      await actor.image.decode();
-      bitmap = await createImageBitmap(actor.image, {
-        premultiplyAlpha: "premultiply",
-      });
+      bitmap = await inkBitmap(actor.image);
       if (disposed || !worker || actor.mode !== "pending") return;
       const canvas = document.createElement("canvas");
       canvas.className = "koi-skin";
@@ -194,7 +236,7 @@ export function createKoiRenderer(
           fish: actor.fish,
           canvas: offscreen,
           bitmap,
-          ...drawingSize(actor.el),
+          ...drawingSize(actor.el, densityCap),
         },
         [offscreen, bitmap],
       );
@@ -222,9 +264,9 @@ export function createKoiRenderer(
           if (running && actor.visible && actor.mode === "mesh")
             releaseOnTurn(actor, data.contact, data.returning);
         } else if (data.type === "fallback") showFilm(actor);
-        else {
+        else if (actor.mode === "pending") {
           actor.mode = "mesh";
-          actor.el.dataset.ink = "swim";
+          reveal(actor, "swim");
         }
       };
       worker.onerror = () => actors.forEach(showFilm);
@@ -247,9 +289,14 @@ export function createKoiRenderer(
     },
     { rootMargin: "64px" },
   );
-  for (const actor of actors.values()) {
-    void mount(actor);
-  }
+  // One fish per idle slice keeps decoding and texture upload in short tasks.
+  void (async () => {
+    for (const actor of actors.values()) {
+      if (disposed) return;
+      await mount(actor);
+      await nextIdle();
+    }
+  })();
   return {
     elapsedSeconds: () => animationTime() / 1000,
     setCourse(
@@ -266,7 +313,7 @@ export function createKoiRenderer(
         turns.buffer as ArrayBuffer,
         spineAngles.buffer as ArrayBuffer,
       ]);
-      post({ type: "size", fish, ...drawingSize(actor.el) });
+      post({ type: "size", fish, ...drawingSize(actor.el, densityCap) });
     },
     setRunning(value: boolean) {
       if (value === running) return;

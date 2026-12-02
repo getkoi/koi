@@ -14,7 +14,13 @@ export function createWake(page: HTMLElement) {
     crest.className = "koi-wake-crest";
     mark.append(eddy, crest);
     page.prepend(mark);
-    return { mark, eddy, crest, animations: [] as Animation[] };
+    return {
+      mark,
+      eddy,
+      crest,
+      animations: [] as Animation[],
+      fade: undefined as Animation | undefined,
+    };
   });
   let next = 0;
 
@@ -58,8 +64,10 @@ export function createWake(page: HTMLElement) {
       return false;
 
     const bounds = page.getBoundingClientRect();
-    const { mark, eddy, crest, animations } =
-      impressions[next++ % impressions.length];
+    const impression = impressions[next++ % impressions.length];
+    const { mark, eddy, crest, animations } = impression;
+    impression.fade?.cancel();
+    impression.fade = undefined;
     animations.splice(0).forEach((wave) => wave.cancel());
     const aft = fish.dataset.fish === "gin" ? -1 : 1;
     const heading = Math.atan2(m.b, m.a) + (aft < 0 ? Math.PI : 0);
@@ -122,12 +130,35 @@ export function createWake(page: HTMLElement) {
   }
 
   function clear() {
-    for (const { animations } of impressions)
-      animations.splice(0).forEach((wave) => wave.cancel());
+    for (const impression of impressions) {
+      impression.fade?.cancel();
+      impression.fade = undefined;
+      impression.animations.splice(0).forEach((wave) => wave.cancel());
+    }
+  }
+  // Pausing lets the ink that is still in the water dissolve instead of
+  // vanishing between two frames.
+  function fade() {
+    for (const impression of impressions) {
+      if (impression.fade || !impression.animations.length) continue;
+      const out = impression.mark.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 700,
+        easing: "cubic-bezier(.4, 0, .2, 1)",
+        fill: "forwards",
+      });
+      impression.fade = out;
+      out.onfinish = () => {
+        if (impression.fade !== out) return;
+        impression.animations.splice(0).forEach((wave) => wave.cancel());
+        impression.fade = undefined;
+        out.cancel();
+      };
+    }
   }
   return {
     release,
     clear,
+    fade,
     dispose() {
       clear();
       impressions.forEach(({ mark }) => mark.remove());

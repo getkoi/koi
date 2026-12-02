@@ -1,5 +1,6 @@
 import { createKoiRenderer } from "./koi-skin";
 import { createWake } from "./koi-wake";
+import { nextIdle, whenSettled } from "./idle";
 import {
   planSwim,
   skullAxis,
@@ -61,34 +62,106 @@ export function ripple(page: HTMLElement, x: number, y: number) {
   }
 }
 
+// Dissolve a ring from wherever it is instead of removing it mid-frame.
+function fadeRing(mark: HTMLElement) {
+  if (mark.dataset.fading) return;
+  mark.dataset.fading = "";
+  const { opacity, transform } = getComputedStyle(mark);
+  mark.getAnimations().forEach((wave) => wave.cancel());
+  mark.animate([{ opacity, transform }, { opacity: 0, transform }], {
+    duration: 600,
+    easing: "cubic-bezier(.4, 0, .2, 1)",
+    fill: "forwards",
+  }).onfinish = () => mark.remove();
+}
+
+function restingPose(el: HTMLElement) {
+  const transform = getComputedStyle(el).transform;
+  try {
+    return new DOMMatrixReadOnly(transform === "none" ? undefined : transform);
+  } catch {
+    return undefined;
+  }
+}
+
+// The course rarely begins exactly where the still is printed. Add the
+// difference on top of the travel and ease it away, so the fish drifts from
+// its printed pose into the current instead of jumping there.
+function leadIn(el: HTMLElement, first: Keyframe, rest: DOMMatrixReadOnly) {
+  try {
+    const delta = new DOMMatrixReadOnly(String(first.transform))
+      .inverse()
+      .multiply(rest);
+    const turn = Math.atan2(delta.b, delta.a),
+      size = Math.hypot(delta.a, delta.b);
+    if (!Number.isFinite(turn) || !size) return undefined;
+    return el.animate(
+      [
+        {
+          transform: `translate(${delta.e}px, ${delta.f}px) rotate(${turn}rad) scale(${size})`,
+        },
+        { transform: "translate(0px, 0px) rotate(0rad) scale(1)" },
+      ],
+      {
+        duration: 1800,
+        easing: "cubic-bezier(.45, 0, .25, 1)",
+        composite: "add",
+      },
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 export function swimCurrent(page: HTMLElement) {
   // A visit has its own waterway. Reflowing the paper keeps its bends in place.
   const seed = Math.floor(Math.random() * 0x100000000);
   const fish = Array.from(page.querySelectorAll<HTMLElement>(".river-fish"));
   const spaces = Array.from(page.querySelectorAll<HTMLElement>("[data-water]"));
   const listeners = new AbortController();
-  let schools: { duration: number; animation: Animation }[] = [];
+  const schools: {
+    duration: number;
+    animation: Animation;
+    lead?: Animation;
+  }[] = [];
   let renderer: ReturnType<typeof createKoiRenderer> | undefined;
   let water: ReturnType<typeof createWake> | undefined;
   let enabled = false,
     started = false,
+    // The first drawn frames are on screen (or the stills stay).
+    settled = false,
+    // Some part of the pond is in the viewport.
+    inView = true,
+    disposed = false,
     pending = 0,
+    generation = 0,
+    settleTimer = 0,
     measured = "";
-  const running = () => enabled && !document.hidden;
+  let cancelStart: (() => void) | undefined;
+  const running = () => enabled && settled && inView && !document.hidden;
 
   function playback() {
-    page.dataset.flow = running() ? "running" : "paused";
-    renderer?.setRunning(running());
-    for (const { animation } of schools) {
-      if (running()) animation.play();
-      else animation.pause();
+    const live = running();
+    page.dataset.flow = live ? "running" : "paused";
+    renderer?.setRunning(live);
+    for (const school of schools) {
+      if (!school) continue;
+      if (live) school.animation.play();
+      else school.animation.pause();
+      if (school.lead?.playState === "finished") school.lead = undefined;
+      if (live) school.lead?.play();
+      else school.lead?.pause();
     }
-    if (!running()) {
-      water?.clear();
-      page.querySelectorAll(".water-ring").forEach((mark) => mark.remove());
+    // A kick holds its pose while the pond rests and resumes with it.
+    for (const el of page.querySelectorAll(".koi-response"))
+      for (const kick of el.getAnimations())
+        if (!live) kick.pause();
+        else if (kick.playState === "paused") kick.play();
+    if (!live) {
+      water?.fade();
       page
-        .querySelectorAll(".koi-response")
-        .forEach((el) => el.getAnimations().forEach((a) => a.cancel()));
+        .querySelectorAll<HTMLElement>(".water-ring")
+        .forEach((mark) => fadeRing(mark));
     }
   }
 
@@ -115,47 +188,91 @@ export function swimCurrent(page: HTMLElement) {
     const geometry = JSON.stringify([pools, bounds.width, sizes]);
     if (geometry === measured) return;
     measured = geometry;
-    schools = fish.map((el, index) => {
-      const old = schools[index],
-        elapsed = Number(old?.animation.currentTime ?? 0);
-      const progress = old ? (elapsed % old.duration) / old.duration : 0;
-      const plan = planSwim(
-        el.dataset.fish as Fish,
-        pools,
-        bounds.width,
-        sizes[index][0],
-        sizes[index][1],
-        seed,
-        { seconds: renderer?.elapsedSeconds() ?? 0, progress },
-      );
-      old?.animation.cancel();
-      const animation = el.animate(plan.travel, {
-        duration: plan.duration,
-        iterations: Infinity,
-        easing: "linear",
-        fill: "both",
-      });
-      animation.pause();
-      animation.currentTime = progress * plan.duration;
-      renderer?.setCourse(
-        el.dataset.fish as Fish,
-        plan.duration,
-        progress * plan.duration,
-        plan.turns,
-        plan.spineAngles,
-      );
-      return { duration: plan.duration, animation };
+    const run = ++generation;
+    // Plan one fish per task: a whole waterway is tens of milliseconds of
+    // arithmetic on a slow phone.
+    void (async () => {
+      for (const [index, el] of fish.entries()) {
+        if (index) await nextIdle();
+        if (run !== generation || disposed) return;
+        schools[index] = chart(el, index, pools, bounds.width, sizes[index]);
+        playback();
+      }
+    })();
+  }
+  function chart(
+    el: HTMLElement,
+    index: number,
+    pools: Record<Place, Pool>,
+    pageWidth: number,
+    [width, height]: number[],
+  ) {
+    const old = schools[index],
+      elapsed = Number(old?.animation.currentTime ?? 0);
+    const progress = old ? (elapsed % old.duration) / old.duration : 0;
+    const plan = planSwim(
+      el.dataset.fish as Fish,
+      pools,
+      pageWidth,
+      width,
+      height,
+      seed,
+      { seconds: renderer?.elapsedSeconds() ?? 0, progress },
+    );
+    // Where the printed still rests before the course takes over.
+    const rest = old ? undefined : restingPose(el);
+    old?.animation.cancel();
+    old?.lead?.cancel();
+    const animation = el.animate(plan.travel, {
+      duration: plan.duration,
+      iterations: Infinity,
+      easing: "linear",
+      fill: "both",
     });
-    playback();
+    animation.pause();
+    animation.currentTime = progress * plan.duration;
+    const lead = rest && leadIn(el, plan.travel[0], rest);
+    lead?.pause();
+    renderer?.setCourse(
+      el.dataset.fish as Fish,
+      plan.duration,
+      progress * plan.duration,
+      plan.turns,
+      plan.spineAngles,
+    );
+    return { duration: plan.duration, animation, lead };
   }
   const resize = new ResizeObserver(() => {
     if (!pending) pending = requestAnimationFrame(measure);
   });
 
+  // The fish start swimming once their first frames are drawn. If a still
+  // never decodes, the travel starts anyway after a few seconds.
+  function settle() {
+    if (settled) return;
+    settled = true;
+    window.clearTimeout(settleTimer);
+    playback();
+  }
+  const view = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting === inView) return;
+    inView = entry.isIntersecting;
+    playback();
+  });
+
+  // Runs after load, paint and an idle period: nothing here competes with
+  // hydration, and the stills hold the page until the first frame is ready.
   function start() {
     started = true;
-    water = createWake(page);
-    renderer = createKoiRenderer(fish, water.release, seed);
+    cancelStart = undefined;
+    renderer = createKoiRenderer(
+      fish,
+      (el, contact, returning) =>
+        water?.release(el, contact, returning) ?? false,
+      seed,
+      settle,
+    );
+    settleTimer = window.setTimeout(settle, 4000);
     page.addEventListener(
       "koi-kick",
       (event) => {
@@ -170,8 +287,14 @@ export function swimCurrent(page: HTMLElement) {
       },
       { signal: listeners.signal },
     );
-    measure();
-    [page, ...spaces].forEach((el) => resize.observe(el));
+    // Read the layout in a frame callback, before this frame's own layout,
+    // then add the wake marks.
+    pending = requestAnimationFrame(() => {
+      measure();
+      water = createWake(page);
+      [page, ...spaces].forEach((el) => resize.observe(el));
+      view.observe(page);
+    });
   }
   const splash = (event: MouseEvent) => {
     if (
@@ -192,17 +315,24 @@ export function swimCurrent(page: HTMLElement) {
   return {
     setSwimming(value: boolean) {
       enabled = value;
-      if (value && !started) start();
+      if (value && !started) cancelStart ??= whenSettled(start);
       else playback();
     },
     dispose() {
       enabled = false;
+      disposed = true;
+      cancelStart?.();
+      window.clearTimeout(settleTimer);
       playback();
       renderer?.dispose();
       water?.dispose();
-      schools.forEach(({ animation }) => animation.cancel());
+      schools.forEach(({ animation, lead }) => {
+        animation.cancel();
+        lead?.cancel();
+      });
       cancelAnimationFrame(pending);
       resize.disconnect();
+      view.disconnect();
       listeners.abort();
     },
   };

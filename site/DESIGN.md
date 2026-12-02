@@ -115,14 +115,22 @@ keep their own printed-card radius (`6% / 4.3%`).
 
 ## 7. Motion
 
-- Easing token `--ease: cubic-bezier(0.23, 1, 0.32, 1)`.
+- Easing tokens: `--ease: cubic-bezier(0.23, 1, 0.32, 1)` for movement, `--ease-fade:
+  cubic-bezier(0.4, 0, 0.2, 1)` for fades of ink, light and glass.
 - Feedback: popups 150 ms (fade plus a 3px rise), buttons 120 ms, disclosure chevrons 160 ms,
-  page entry 180 ms (`reading-enter`). The card flip is the slowest thing at 440 ms.
+  page entry 180 ms (`reading-enter`, first load only; client navigation swaps in place). The card
+  flip is the slowest feedback at 440 ms.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off, and
-  it has a visible Pause control.
+  it has a visible Pause control. It starts after load and an idle period, crossfades from the
+  printed still in 400 ms once the first frame is drawn, and rests while the pond is off screen.
+- The background never flashes: glass, light and blur change only through opacity over 600 to
+  900 ms; paused wakes and rings dissolve in about 600 ms.
+- Scroll entrance on the home page and Stories: a block below the fold fades and rises 12px in
+  320 ms (8px in 260 ms on narrow screens), once, with a 60 ms stagger. Content in view at load is
+  never hidden, and nothing is hidden without JavaScript.
 - Under `prefers-reduced-motion: reduce`: no page entry, no flip transition, no chevron rotation,
-  popups crossfade in 80 ms, and press states stop scaling. Nothing stays hidden.
-- Nothing moves because the page scrolled.
+  popups crossfade in 80 ms, scroll entrances only fade, and press states stop scaling. Nothing
+  stays hidden.
 
 ## 8. Accessibility
 

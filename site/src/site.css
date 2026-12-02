@@ -69,6 +69,12 @@
   --code-size: clamp(0.9rem, 0.82rem + 0.18vw, 1.02rem);
   --gutter: clamp(16px, 4.8vw, 72px);
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Symmetric curve for fades of light, ink and glass. */
+  --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Scroll entrance: a short rise and fade, once per block. */
+  --reveal-rise: 12px;
+  --reveal-time: 320ms;
+  --reveal-step: 60ms;
   background: var(--page);
   color: var(--ink);
   font: 100%/1.55 var(--sans);
@@ -1285,6 +1291,12 @@ select {
 .author-id a {
   font: 500 0.91rem var(--mono);
 }
+.author-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.2rem;
+  margin: 0;
+}
 .coffee {
   display: flex;
   flex-wrap: wrap;
@@ -1593,13 +1605,91 @@ select,
     transform: translateY(4px);
   }
 }
+/* Only the first load of a page settles in. Client navigation swaps the
+   article in place, so moving between docs never blinks. The home page is
+   left out: fading the pond would drop its frosted glass for a moment. */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.handbook-page, main > :first-child:not(.handbook)) {
+  main[data-entering]
+    :is(.handbook-page, main > :first-child:not(.handbook, .river-landing)) {
     animation: reading-enter 180ms var(--ease);
   }
-  html:has(:focus-visible, :target)
-    :is(.handbook-page, main > :first-child:not(.handbook)) {
-    animation-duration: 0s;
+}
+
+/* Scroll entrance. JavaScript arms only blocks that start below the
+   viewport, so nothing visible is hidden and the page reads without it. */
+@keyframes reveal-rise {
+  from {
+    translate: 0 var(--reveal-rise);
+  }
+}
+@keyframes reveal-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes reveal-edge {
+  from {
+    border-color: transparent;
+  }
+}
+[data-reveal="armed"] {
+  translate: 0 var(--reveal-rise);
+  opacity: 0;
+}
+[data-reveal="shown"] {
+  --reveal-delay: calc(var(--reveal-order, 0) * var(--reveal-step));
+  animation:
+    reveal-rise var(--reveal-time) var(--ease) var(--reveal-delay) both,
+    reveal-fade var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
+}
+/* Opacity below 1 would cut a glass pane off from the water behind it, and
+   the blur would snap back at the end. Fade the pane and the print inside
+   it instead, and let the block itself only rise. */
+.river-landing :is(.reading-glass, .story-teaser)[data-reveal="armed"] {
+  opacity: 1;
+}
+.river-landing
+  :is(.reading-glass, .story-teaser)[data-reveal="armed"]
+  > *,
+.river-landing
+  :is(.reading-glass, .story-teaser)[data-reveal="armed"]::before {
+  opacity: 0;
+}
+.river-landing :is(.reading-glass, .story-teaser)[data-reveal="shown"] {
+  animation:
+    reveal-rise var(--reveal-time) var(--ease) var(--reveal-delay) both,
+    reveal-edge var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
+}
+.river-landing
+  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
+  > *,
+.river-landing
+  :is(.reading-glass, .story-teaser)[data-reveal="shown"]::before {
+  animation: reveal-fade var(--reveal-time) var(--ease-fade)
+    var(--reveal-delay) both;
+}
+.river-landing
+  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
+  > :nth-child(n + 2) {
+  animation-delay: calc(var(--reveal-delay) + var(--reveal-step));
+}
+.river-landing
+  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
+  > :nth-child(n + 3) {
+  animation-delay: calc(var(--reveal-delay) + 2 * var(--reveal-step));
+}
+@media (max-width: 42rem) {
+  :root {
+    --reveal-rise: 8px;
+    --reveal-time: 260ms;
+    --reveal-step: 40ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --reveal-rise: 0px;
+    --reveal-time: 200ms;
+    --reveal-step: 0ms;
   }
 }
 

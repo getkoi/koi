@@ -12,6 +12,14 @@ Choose the direction by deliverable. A website can combine a quiet editorial int
 - **Living ambient illustration:** read [Swimming motion](references/swimming-motion.md) for head-led articulation, propulsion, intermittent wakes and rendering.
 - **Painterly pixel scene or emblem:** use the workflow below. Its landscape crop, pixel edges and lighting belong to this illustration mode.
 
+## Motion: the background never flashes
+
+- Change light, gradients, glass and blur only through opacity, over 600–900ms on a symmetric curve. Never animate a blur radius and never swap such a class abruptly. Keep the blur on a fixed layer and fade only that layer.
+- Never fade an element that contains frosted glass or a blend mode: below opacity 1 the glass loses its backdrop and snaps back at the end. Fade the pane and its content separately, and let the block itself only translate.
+- Ambient effects that stop (paused fish, wakes, rings) dissolve over about 600ms. They never vanish between two frames.
+- Replace a still with live drawing only after the first drawn frame is on screen, with a 400ms crossfade. Start optional rendering after load, first paint and an idle period.
+- Scroll entrances: each block fades and rises 8–12px over roughly 300ms, once, with a small stagger and no blur. Hide only blocks that start below the viewport, so content is never hidden before or without JavaScript. With reduced motion, fade without moving.
+
 ## Painterly pixel illustration
 
 The scene should read twice: **a painting at thumbnail size, deliberate pixel clusters at full size**. The Japanese references establish a way of drawing. Keep the user's subject, place, and period: a radio repair can look like this without becoming a shrine scene.

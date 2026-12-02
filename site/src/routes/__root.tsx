@@ -5,6 +5,7 @@ import {
   createRootRoute,
   useRouterState,
 } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { Footer, Header } from "../ui/Shell";
 import { languageOf, languages, paths } from "../lib/site";
 import interfaceFont from "@fontsource-variable/work-sans/files/work-sans-latin-wght-normal.woff2?url";
@@ -47,6 +48,12 @@ function Document({ children }: { children: React.ReactNode }) {
       select: (s) => s.location.publicHref.split(/[?#]/)[0],
     }),
     lang = languageOf(path);
+  // The first page settles in once; later client navigations swap in place.
+  const [entering, setEntering] = useState(true);
+  useEffect(() => {
+    const done = window.setTimeout(() => setEntering(false), 400);
+    return () => window.clearTimeout(done);
+  }, []);
   return (
     <html lang={languages[lang]}>
       <head>
@@ -70,7 +77,11 @@ function Document({ children }: { children: React.ReactNode }) {
       </head>
       <body>
         <Header lang={lang} path={path} />
-        <main id="main" tabIndex={-1}>
+        <main
+          id="main"
+          tabIndex={-1}
+          data-entering={entering ? "" : undefined}
+        >
           {children}
         </main>
         <Footer lang={lang} path={path} />
