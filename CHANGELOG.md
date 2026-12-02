@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0-alpha.4](https://github.com/getkoi/koi/compare/v1.0.0-alpha.3...v1.0.0-alpha.4) (2026-12-02)
+
+
+### Features
+
+* **site:** add usage videos recorded from real koi and yokai runs ([#116](https://github.com/getkoi/koi/issues/116)) ([b553ab2](https://github.com/getkoi/koi/commit/b553ab2bf810cf804fa98e9a36d2c6c3c23a8218))
+
+
+### Bug Fixes
+
+* **site:** smooth koi start, calm background, scroll entrances, author photo and LinkedIn ([#112](https://github.com/getkoi/koi/issues/112)) ([fe59c94](https://github.com/getkoi/koi/commit/fe59c944f7a590e35b50266574f116d3356d9640))
+* **site:** start and re-chart the koi from the pose on screen ([#115](https://github.com/getkoi/koi/issues/115)) ([bb8189b](https://github.com/getkoi/koi/commit/bb8189b48a07bcb84dcc0c7bda559707488796dc))
+
+
+### Documentation
+
+* **site:** tell the autonomous story instead of "pick it up tomorrow" ([#114](https://github.com/getkoi/koi/issues/114)) ([d1ad5ab](https://github.com/getkoi/koi/commit/d1ad5ab030668dc1dc7d22571dac8098631567ed))
+
 ## [1.0.0-alpha.3](https://github.com/getkoi/koi/compare/v1.0.0-alpha.2...v1.0.0-alpha.3) (2026-12-02)
 
 
