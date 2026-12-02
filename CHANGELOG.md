@@ -1,0 +1,30 @@
+# Changelog
+
+## [1.0.0-alpha.1](https://github.com/getkoi/koi/releases/tag/v1.0.0-alpha.1) (2026-12-02)
+
+First public prerelease of koi, now open source under the MIT license.
+
+koi carries long engineering projects across disposable coding-agent sessions. This release ships,
+from one repository and one version:
+
+- **junji**, the method skill: plans, decisions and progress live in the repository, on a JSON
+  board (`BOARD.json`) with HTML or Markdown plans.
+- **yokai**, the supervisor: runs each phase through a coding agent over ACP (Plan, then Build with
+  one coder and one judge, then Seal), verifies every step on disk and recovers from failures.
+  Sandbox mode downloads the matching static Linux build from this release.
+- **The yokai helper skill** for sensors, phase assessment and sandbox images.
+- **The handbook** in English and Portuguese, with a new Architecture section.
+
+Install with the shell installer for macOS or Linux, then add the skills:
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
+npx skills add getkoi/koi --skill junji
+yokai doctor
+```
+
+This is an alpha: commands, file formats and install paths can still change before 1.0.0.
+
+### Features
+
+* ship koi as one repository with one version ([#104](https://github.com/getkoi/koi/issues/104)) ([ea3830e](https://github.com/getkoi/koi/commit/ea3830e399c1b5a791296e3843634811f4ec4574))

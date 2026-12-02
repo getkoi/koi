@@ -8,7 +8,7 @@ description: >-
 license: MIT
 metadata:
   author: matheusps
-  version: "0.6.0" # x-release-please-version
+  version: "1.0.0-alpha.1" # x-release-please-version
 ---
 
 # Yokai — execution preparation

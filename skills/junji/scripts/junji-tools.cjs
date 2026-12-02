@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const VERSION = '0.16.0'; // x-release-please-version
+const VERSION = '1.0.0-alpha.1'; // x-release-please-version
 const BIN = 'junji-tools';
 const DEFAULT_BOARD = '.koi/run/BOARD.json';
 
