@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { filmReleaseFrame, filmTiming } from "./koi-film-timing";
 import filmTips from "./koi-film-tips.json";
 import { createSkeleton } from "./koi-rig";

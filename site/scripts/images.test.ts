@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { existsSync, readdirSync } from "node:fs";
 import placeholders from "../src/data/placeholders.json";
 import { cardSrcSet, storySrcSet, portraitOf } from "../src/lib/images";

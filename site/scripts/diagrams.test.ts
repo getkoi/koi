@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { checkDiagrams } from "./content.ts";
 
 const figure = (label: string) =>

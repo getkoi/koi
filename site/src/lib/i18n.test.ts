@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { rewriteInput, rewriteOutput, translated, translatePath } from "./i18n";
 import { legacyTarget } from "./legacy";
 test("every public route round-trips through the router and switches language", () => {

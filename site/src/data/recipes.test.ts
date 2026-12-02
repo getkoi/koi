@@ -1,4 +1,4 @@
-import { test } from "bun:test";
+import { test } from "vitest";
 import { RECIPES } from "./recipes";
 
 function assert(condition: unknown, message: string): asserts condition {

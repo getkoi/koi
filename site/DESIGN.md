@@ -63,7 +63,7 @@ Rules:
 - Raster art ships in sized copies with a blurred placeholder behind it, never a skeleton or a
   shimmer: the verb cards at 160, 320 and 640 px and the story plates at 480 px, with
   `srcset`/`sizes` from `src/lib/images.ts`. After changing a card or a story image, run
-  `bun add --no-save sharp@0.35.4` and `bun scripts/image-variants.ts`; `scripts/images.test.ts`
+  `npm i --no-save sharp@0.35.4` and `pnpm tsx scripts/image-variants.ts`; `scripts/images.test.ts`
   fails while a copy or placeholder is missing.
 - Usage recordings are encoded grey and take no filter in light mode; in dark mode they are
   inverted (section 10).
@@ -177,7 +177,7 @@ are better as the `.harvest-path` list figure; a screen is better as a screensho
 ### 9.1 Markup
 
 Content is rendered by `marked`, so a diagram is one raw HTML block. **It must not contain a blank
-line**, or Markdown ends the block halfway through. `bun run check` enforces this and the rest of
+line**, or Markdown ends the block halfway through. `pnpm run check` enforces this and the rest of
 this list (`checkDiagrams` in `scripts/content.ts`).
 
 ```html
@@ -336,7 +336,7 @@ One component, two entry points: `<Clip name="…" />` on its own line in Markdo
   of a player.
 - Dark mode applies `filter: invert(0.92)` to the video and its poster, which turns the paper
   terminal into light ink on a ground close to `--page`.
-- `bun run check` fails when a page embeds different clips in its two languages, or an unknown one.
+- `pnpm run check` fails when a page embeds different clips in its two languages, or an unknown one.
 
 ### 10.3 Do and don't
 

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { leadDuration, leadOffset, type Affine } from "./swim-lead";
 
 // translate(x, y) rotate(turn) scale(size), as CSS composes it.

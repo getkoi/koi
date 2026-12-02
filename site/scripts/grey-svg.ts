@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 // The site shows images in grey, baked into the files rather than applied
 // with a CSS filter (WebKit re-applies filters on every repaint). The yoru
 // pixel-art SVGs stay in colour for the TUI and the README, so the page uses
-// grey copies made here. Run `bun scripts/grey-svg.ts` after regenerating a
+// grey copies made here. Run `pnpm tsx scripts/grey-svg.ts` after regenerating a
 // source SVG; scripts/grey-svg.test.ts fails while a copy is stale.
 export const greySources = ["yoru-sentinel", "yoru-kitsune"] as const;
 

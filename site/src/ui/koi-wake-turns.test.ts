@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { createTurnWake } from "./koi-wake-turns";
 import { spineStations } from "./swim-path";
 
