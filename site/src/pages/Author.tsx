@@ -1,0 +1,73 @@
+import { paths, github, author, repo, storyTitle, type Language } from "../lib/site";
+import { Icon } from "../ui/Icon";
+
+const coffeeUrl = "https://buymeacoffee.com/coutmatheu7";
+export function Author({ lang }: { lang: Language }) {
+  const pt = lang === "pt";
+  return (
+    <div className="reader author-page">
+      <header className="reading-head">
+        <span className="eyebrow">
+          {pt ? "Sobre o autor" : "About the author"}
+        </span>
+        <div className="author-id">
+          <img
+            src="/authors/matheusps.webp"
+            alt={author}
+            width="112"
+            height="112"
+          />
+          <div>
+            <h1>{author}</h1>
+            <a href={github}>
+              @matheusps <Icon name="external" size={14} />
+            </a>
+          </div>
+        </div>
+      </header>
+      <div className="prose">
+        <h2>{pt ? "Por que criei o Koi" : "Why I built Koi"}</h2>
+        <p>
+          {pt
+            ? "Quando comecei a programar com agentes, percebi que ainda passava boa parte do dia acompanhando tarefas que já tinha delegado. Às vezes, eu esperava o fim de uma etapa apenas para dizer ao agente que podia seguir."
+            : "Ever caught yourself watching a chat just so you could tell the agent to keep going? I did that all the time. Coding had changed, yet I was still checking in on work I’d already handed off."}
+        </p>
+        <p>
+          {pt
+            ? "Criei o Koi para recuperar esse tempo. Com ele, participo quando o trabalho precisa do meu julgamento. No início, defino com o agente o que queremos alcançar e como vamos verificar o resultado. Depois, posso cuidar de outra tarefa enquanto ele implementa a mudança e executa os testes. Volto quando é preciso escolher um caminho, rever o plano ou avaliar a entrega."
+            : "I built Koi to get that time back. I step in when the work needs my judgment. At the start, the agent and I agree on what we want to achieve and how we’ll check the result. Then I can work on something else while it writes the code and runs the tests. I come back when there’s a choice to make, a plan to rethink, or a result to review."}
+        </p>
+        <p>
+          {pt
+            ? "Em projetos que duram semanas, faz diferença poder encerrar uma sessão na sexta-feira e retomar o trabalho na segunda com outro agente. O plano e os resultados ficam no repositório. Essa flexibilidade também vale para as ferramentas. Posso continuar usando o agente com que já trabalho, trocar de ferramenta no meio do projeto e escolher um modelo mais econômico para uma fase simples ou um mais capaz para um problema difícil. O Koi tornou meu dia mais produtivo, e foi por isso que quis compartilhá-lo com outros desenvolvedores."
+            : "I feel the difference most on projects that last weeks. I can close the chat on Friday and pick up on Monday with another agent. The plan and test results are right there in the repo. That flexibility extends to my tools, too. I can use the coding agent I already know, switch tools midway through a project, and pick a cheaper model for routine work or a more capable one for a harder problem. That’s made my days better. I shared Koi because I figured other developers might like that time back too."}
+        </p>
+        <p>
+          <a href={paths[lang].article}>
+            {pt
+              ? `Conto mais sobre essa experiência no artigo ${storyTitle}.`
+              : `I wrote about this way of working in ${storyTitle}.`}
+          </a>
+        </p>
+        <aside className="coffee">
+          <Icon name="coffee" size={32} />
+          <div>
+            <h2>{pt ? "Um café para apoiar o projeto" : "Buy me a coffee?"}</h2>
+            <p>
+              {pt
+                ? "Se o Koi já poupou algumas horas do seu dia, você pode apoiar o projeto com um café. Obrigado pelo apoio."
+                : "If Koi has saved you some time or a few bucks, you can buy me a coffee. Thanks for using it!"}
+            </p>
+            <a className="action primary" href={coffeeUrl}>
+              Buy Me a Coffee <Icon name="external" size={15} />
+            </a>
+          </div>
+        </aside>
+        <a className="text-link" href={repo}>
+          {pt ? "Ver o projeto no GitHub" : "Find the project on GitHub"}{" "}
+          <Icon name="external" />
+        </a>
+      </div>
+    </div>
+  );
+}

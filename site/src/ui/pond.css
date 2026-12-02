@@ -1,0 +1,328 @@
+.river-landing {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: var(--page);
+  --reading-glass: var(--page);
+  --reading-blur: none;
+  --reading-secondary: light-dark(#41413f, #d3d3d0);
+}
+/* Frost only the area behind the print. The water and type sit on separate layers. */
+@supports (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .river-landing {
+    --reading-glass: light-dark(rgb(248 248 246 / 70%), rgb(24 24 25 / 74%));
+    --reading-blur: blur(clamp(7px, 1vw, 13px));
+  }
+}
+@media (prefers-reduced-transparency: reduce),
+  (prefers-contrast: more),
+  (forced-colors: active) {
+  .river-landing {
+    --reading-glass: var(--page);
+    --reading-blur: none;
+    --reading-secondary: var(--ink);
+  }
+}
+.current-contours {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--frame);
+  opacity: 0.32;
+  pointer-events: none;
+}
+.current-contours path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 0.7px;
+}
+.river-landing .cover-heading,
+.river-landing .cover-spread,
+.river-landing .river-intro,
+.river-landing .home-story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  column-gap: clamp(1.5rem, 5vw, 5rem);
+}
+.river-landing :is(.reading-glass, .story-teaser) {
+  position: relative;
+  z-index: 1;
+  --secondary: var(--reading-secondary);
+}
+.river-landing :is(.reading-glass, .story-teaser)::before {
+  content: "";
+  position: absolute;
+  inset: var(--pane-inset, -0.65rem -0.82rem);
+  z-index: -1;
+  border-radius: var(--corner);
+  pointer-events: none;
+  background-color: var(--reading-glass);
+  -webkit-backdrop-filter: var(--reading-blur);
+  backdrop-filter: var(--reading-blur);
+}
+/* On wide screens the title and its introduction share one sheet of glass. */
+.river-landing .cover-copy :is(h1, .cover-lead)::before {
+  content: none;
+}
+.river-landing :is(.cover-credit, .demo, .tool-index, .story-teaser) {
+  --pane-inset: 0;
+}
+.river-landing .repo-sample {
+  background-color: color-mix(in srgb, var(--wash) 42%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .river-landing .tool-entry:hover {
+    background-color: color-mix(in srgb, var(--wash) 52%, transparent);
+  }
+}
+.cover-copy {
+  width: fit-content;
+}
+.cover-copy .cover-lead {
+  margin-top: 1.45rem;
+}
+.river-landing .cover-spread {
+  margin: clamp(1.5rem, 3vw, 3rem) 0;
+}
+.river-landing .specimen {
+  padding: 0.5rem 0;
+  max-width: 32rem;
+}
+.river-landing .river-copy p {
+  margin-top: 0.8rem;
+  max-width: 48ch;
+  color: var(--secondary);
+}
+.river-landing .river-intro {
+  min-height: clamp(8.5rem, 15vw, 13rem);
+}
+.river-landing .home-story {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr);
+}
+.river-landing .home-story .story-teaser {
+  gap: 1.3rem;
+}
+.river-landing .home-story .story-teaser > img {
+  flex-basis: 13rem;
+}
+
+.water-space {
+  position: relative;
+  align-self: stretch;
+  min-inline-size: 0;
+  min-height: 7rem;
+}
+.water-space::before {
+  content: "";
+  position: absolute;
+  inset: -10% -9%;
+  background: url("/art/pond/water-600.webp") center / cover no-repeat;
+  mask-image: radial-gradient(ellipse closest-side, #000 36%, transparent 100%);
+  mix-blend-mode: multiply;
+  opacity: 0.78;
+  pointer-events: none;
+}
+.water-spring::before {
+  inset: -20% -32% -7% -5%;
+  background-position: 20% 42%;
+  rotate: -9deg;
+}
+.water-bank::before {
+  inset: -20% -12% -4% -27%;
+  background-position: 84% 68%;
+  rotate: 12deg;
+}
+.water-ford::before {
+  inset: -10% -22% -10% -3%;
+  background-position: 10% 36%;
+  rotate: -8deg;
+}
+.water-reeds::before {
+  background-position: 92% 85%;
+  rotate: 8deg;
+}
+.water-mouth::before {
+  background-position: 80% 70%;
+  rotate: -12deg;
+}
+.river-fish {
+  position: absolute;
+  z-index: 0;
+  width: min(95%, 34rem);
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+.fish-sumi {
+  transform: rotate(-16deg);
+}
+.fish-gin {
+  width: min(79%, 26rem);
+  transform: rotate(12deg);
+}
+.koi-response {
+  position: relative;
+}
+.koi-still {
+  width: 100%;
+  height: auto;
+  filter: none;
+}
+.koi-skin,
+.koi-film {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+.koi-film {
+  visibility: hidden;
+  overflow: hidden;
+}
+.koi-film img {
+  display: block;
+  max-width: none;
+}
+[data-ink="film"] .koi-film {
+  visibility: visible;
+}
+/* Keep the original ink while the first worker frame reaches the compositor. */
+[data-ink="swim"] .koi-still {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 180ms ease-out 90ms,
+    visibility 0s linear 270ms;
+}
+[data-ink="film"] .koi-still {
+  visibility: hidden;
+}
+.water-controls {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.16rem;
+  min-height: 44px;
+}
+.water-controls button {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.35rem;
+  font: inherit;
+  color: var(--secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--corner);
+}
+.water-controls button:disabled {
+  color: var(--frame);
+  cursor: default;
+}
+.water-controls button:enabled:hover {
+  color: var(--ink);
+  background: var(--wash);
+}
+.water-ring {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  width: clamp(5rem, 13vw, 10rem);
+  aspect-ratio: 1.8;
+  translate: -50% -50%;
+  border: 1px solid var(--secondary);
+  border-radius: 50%;
+}
+.water-ring::before,
+.water-ring::after {
+  content: "";
+  position: absolute;
+  inset: 14%;
+  border: 1px solid var(--secondary);
+  border-radius: 50%;
+}
+.water-ring::after {
+  inset: 32%;
+}
+@media (prefers-color-scheme: dark) {
+  .river-fish {
+    filter: brightness(0.83);
+  }
+  .water-space::before {
+    filter: grayscale(1) invert(1);
+    mix-blend-mode: screen;
+    opacity: 0.7;
+  }
+}
+@media (max-width: 42rem) {
+  .river-landing .cover-heading {
+    grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.13fr);
+    gap: 0.6rem 0;
+  }
+  .cover-copy {
+    display: contents;
+  }
+  .river-landing .cover-copy::before {
+    content: none;
+  }
+  .river-landing .cover-copy :is(h1, .cover-lead)::before {
+    content: "";
+  }
+  .cover-copy h1 {
+    grid-area: 1 / 1;
+    z-index: 1;
+  }
+  .water-spring {
+    grid-area: 1 / 2;
+    min-height: clamp(5.5rem, 23vw, 8.5rem);
+  }
+  .cover-copy .cover-lead {
+    grid-area: 2 / 1 / auto / -1;
+    margin-top: 0.6rem;
+    width: fit-content;
+  }
+  .river-landing .cover-spread {
+    display: block;
+    margin: 0.25rem 0 1.25rem;
+  }
+  .water-bank {
+    height: clamp(5.8rem, 24vw, 8.7rem);
+    margin-inline-end: 8%;
+  }
+  .water-bank .river-fish {
+    width: 68%;
+  }
+  .river-landing .river-intro,
+  .river-landing .home-story {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+    min-height: 0;
+  }
+  .river-landing .river-intro .river-copy {
+    grid-row: 2;
+  }
+  .water-ford,
+  .water-reeds,
+  .water-mouth {
+    min-height: clamp(4.1rem, 19vw, 7rem);
+    width: 69%;
+  }
+  .water-ford,
+  .water-mouth {
+    margin-inline-start: auto;
+  }
+  .water-controls {
+    margin-inline-start: 0;
+  }
+  .current-contours {
+    opacity: 0.23;
+  }
+}

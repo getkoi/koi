@@ -1,0 +1,34 @@
+---
+title: Glossary
+description: "The words Junji and Yokai use, what each one means, and the word it is often confused with."
+order: 50
+---
+
+| Term | Meaning | Not to be confused with |
+| --- | --- | --- |
+| Koi | The whole system and the `.koi/` folder convention. There is no `koi` command. | The Homebrew formula `koi`, which installs `yokai` |
+| Junji | The method skill your agent loads. Twelve verbs. | Yokai, the program |
+| Yokai | The program that runs phases unattended and verifies them. | The `/yokai` helper skill, which only prepares sensors, tiers and sandboxes |
+| Tori | The library inside Yokai that talks to agents over ACP. | The ACP adapter, which is the agent-side shim |
+| Agent | The coding tool doing the work: Claude Code, Codex, Cursor CLI, OpenCode. | Model, the LLM the agent runs |
+| Effort | One change, from `begin` to `consolidate`. Its files live in `.koi/run/`. | Effort, the reasoning level option on a model |
+| Phase | One piece of an effort small enough to verify on its own. One card on the board. | Act, a part of a phase |
+| Board | `.koi/run/BOARD.json`: `nextAction` and the ordered phase cards. Older runs use `BACKLOG.md`. | The plan, which explains why |
+| Verification bar | The commands in `CONTEXT.md` that every phase must pass. | A sensor, one script |
+| Sensor | One script in `.koi/sensors/` that runs one check. Exit 0 means pass. | The gate |
+| Gate | The combined result of all sensors: green only if every one passes. | A gated phase |
+| Gated phase | A card with `"gated": true`. It never runs without explicit human approval. | The gate |
+| Act | Plan, Build or Seal: the three parts of a phase under Yokai. | Iteration |
+| Iteration | One coder turn, then sensors, then a judge turn if sensors are green. | `/junji iterate`, which adds phases |
+| Judge | A read-only agent turn that reviews one iteration's diff. It can block, never approve. | `/junji review`, which reviews a whole branch |
+| Turn | One prompt to an agent and its work until it stops. | Session, the ACP conversation a turn runs in |
+| Contract | The four facts Yokai checks after a phase: card done, new commit, gate green, clean tree. | The agent's report |
+| Tier | A capability band for a phase: low, medium, high or ultra. | A model |
+| Project home | `.koi/`, kept between efforts. | The working folder, `.koi/run/`, deleted by `consolidate` |
+
+The full driver glossary is [Driver vocabulary](/en/docs/yokai/glossary).
+
+## Cards to read next
+
+- [![](/art/verbs/refine-card.webp) refine · See how phases reach the board](/en/docs/junji/refine)
+- [![](/art/verbs/next-card.webp) next · Follow a phase through its checks](/en/docs/junji/next)

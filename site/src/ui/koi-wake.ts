@@ -1,0 +1,136 @@
+import type { TailContact } from "./koi-skin-protocol";
+import "./koi-wake.css";
+
+// Two alternating impressions per fish let the last front dissipate in place.
+// The short curl and the wider broken wave leave the tail at different times.
+export function createWake(page: HTMLElement) {
+  const impressions = Array.from({ length: 4 }, () => {
+    const mark = document.createElement("i");
+    mark.className = "koi-wake";
+    mark.setAttribute("aria-hidden", "true");
+    const eddy = document.createElement("i");
+    const crest = document.createElement("i");
+    eddy.className = "koi-wake-eddy";
+    crest.className = "koi-wake-crest";
+    mark.append(eddy, crest);
+    page.prepend(mark);
+    return { mark, eddy, crest, animations: [] as Animation[] };
+  });
+  let next = 0;
+
+  function release(
+    fish: HTMLElement,
+    contact: TailContact,
+    returning: boolean,
+  ) {
+    const { u, v, du, dv } = contact;
+    const shape = fish.querySelector<HTMLElement>(".koi-response");
+    if (!shape) return false;
+    const rect = shape.getBoundingClientRect();
+    const outer = new DOMMatrixReadOnly(getComputedStyle(fish).transform);
+    const inner = getComputedStyle(shape).transform;
+    const m =
+      inner === "none" ? outer : outer.multiply(new DOMMatrixReadOnly(inner));
+    // The center of an affine-transformed rectangle is also the center of
+    // its bounding box. This includes the extra response to a tap in the water.
+    const width = shape.offsetWidth,
+      height = shape.offsetHeight;
+    const dx = (u - 0.5) * width,
+      dy = (v - 0.5) * height;
+    const x = rect.left + 0.5 * rect.width + m.a * dx + m.c * dy;
+    const y = rect.top + 0.5 * rect.height + m.b * dx + m.d * dy;
+    // Work in fish lengths/second. The long stroke sheds a larger vortex;
+    // the returning ray leaves a fainter, counter-rotating trace.
+    const lateral = (dv * height) / width;
+    const speed = Math.hypot(du, lateral);
+    if (speed < 0.055) return false;
+    const strength = Math.min(1, speed / 0.82);
+    const broad = Math.min(
+      222,
+      Math.max(43, (0.17 + strength * 0.39) * width * Math.hypot(m.a, m.b)),
+    );
+    if (
+      x < -broad / 2 ||
+      x > innerWidth + broad / 2 ||
+      y < -broad / 2 ||
+      y > innerHeight + broad / 2
+    )
+      return false;
+
+    const bounds = page.getBoundingClientRect();
+    const { mark, eddy, crest, animations } =
+      impressions[next++ % impressions.length];
+    animations.splice(0).forEach((wave) => wave.cancel());
+    const aft = fish.dataset.fish === "gin" ? -1 : 1;
+    const heading = Math.atan2(m.b, m.a) + (aft < 0 ? Math.PI : 0);
+    const hand = aft * lateral < 0 ? -1 : 1;
+    const driftX = 15 + (18 * aft * du) / speed;
+    const driftY = (23 * Math.abs(lateral)) / speed;
+    const duration = 950 + 860 * strength;
+    const opacity = 0.31 + 0.3 * strength;
+    mark.dataset.fishWake = fish.dataset.fish;
+    mark.dataset.stroke = returning ? "return" : "push";
+    mark.style.transform = `translate3d(${x - bounds.left}px, ${y - bounds.top}px, 0) rotate(${heading}rad) scale(${broad / 128}, ${(hand * broad) / 128})`;
+    // The origin stays in page space. The released curl rolls outward in the
+    // direction in which the tail displaced the water, as its front spreads.
+    animations.push(
+      eddy.animate(
+        [
+          {
+            opacity: 0,
+            transform: "translate(0, 0) rotate(-35deg) scale(.27)",
+          },
+          {
+            opacity,
+            transform: `translate(${driftX * 0.19}px, ${driftY * 0.17}px) rotate(-8deg) scale(.62)`,
+            offset: 0.17,
+          },
+          {
+            opacity: opacity * 0.66,
+            transform: `translate(${driftX * 0.64}px, ${driftY * 0.68}px) rotate(41deg) scale(.94)`,
+            offset: 0.52,
+          },
+          {
+            opacity: 0,
+            transform: `translate(${driftX}px, ${driftY}px) rotate(84deg) scale(1.17)`,
+          },
+        ],
+        { duration: duration * 0.85, easing: "cubic-bezier(.24,.46,.44,1)" },
+      ),
+      crest.animate(
+        [
+          { opacity: 0, transform: "translate(0, 0) rotate(-8deg) scale(.20)" },
+          {
+            opacity: opacity * 0.91,
+            transform: `translate(4px, 3px) rotate(-2deg) scale(.57)`,
+            offset: 0.24,
+          },
+          {
+            opacity: opacity * 0.47,
+            transform: `translate(10px, 6px) rotate(5deg) scale(.94)`,
+            offset: 0.56,
+          },
+          {
+            opacity: 0,
+            transform: `translate(${driftX * 0.5 + 7}px, ${driftY * 0.46}px) rotate(10deg) scale(1.19)`,
+          },
+        ],
+        { duration, delay: 55, easing: "ease-out" },
+      ),
+    );
+    return true;
+  }
+
+  function clear() {
+    for (const { animations } of impressions)
+      animations.splice(0).forEach((wave) => wave.cancel());
+  }
+  return {
+    release,
+    clear,
+    dispose() {
+      clear();
+      impressions.forEach(({ mark }) => mark.remove());
+    },
+  };
+}

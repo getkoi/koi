@@ -1,0 +1,43 @@
+---
+title: Resume work
+description: "Open a new chat, or a different agent, in the same repository and continue from the last verified phase."
+order: 21
+---
+
+Everything the next session needs is in `.koi/run/`. Open the repository in the agent you want to use. If it is a different agent from last time, install the Junji skill there first with `npx skills add getkoi/junji`.
+
+## Find the next step
+
+Paste this into the new chat:
+
+```text
+Read .koi/run/BOARD.json and .koi/run/NOTES.md. What has been verified? What comes next? Wait before changing any code.
+```
+
+A good answer names the last finished phase and its outcome, the commit it produced, and the next card. For example: "P1 is done: add, complete and delete work, 14 tests pass, commit 3c9e1f2. Next is P2, persistence. nextAction is /junji next."
+
+If the answer does not match the code, ask the agent to run the commands in `CONTEXT.md › Verification bar` and inspect the last commit before going further.
+
+## Continue
+
+Run `/junji next`. The agent picks the phase in progress, or the first `todo` card, and runs it.
+
+If a phase was interrupted halfway, its card shows `planning`, `building` or `sealing`. `next` resumes from that point and reuses the phase plan that already exists.
+
+If every phase is done, `nextAction` is `/junji consolidate`. Try the change first. Use `/junji brief` for a summary you can share, `/junji iterate` to add work, or `/junji consolidate` to close the run.
+
+To resume an unattended run instead, run `yokai` in the repository. It reads the same card status.
+
+## What can go wrong
+
+- There is no board. Check the branch and that you are at the repository root. A finished run may have been consolidated; look for the document it wrote, usually under `specs/`.
+- The agent says it cannot see `/junji`. The skill is not installed for this agent, or the agent needs a restart.
+- Two cards are in progress. `next` stops and asks you to keep only one. Decide which phase is really in flight and set the other back to `todo`.
+- The run uses `BACKLOG.md` instead of `BOARD.json`. It is an older run. Ask the agent to read `BACKLOG.md` instead; Junji still supports it.
+
+[Work across sessions](/en/docs/architecture/sessions) explains what each file holds.
+
+## Cards to read next
+
+- [![](/art/verbs/brief-card.webp) brief · See what shipped](/en/docs/junji/brief)
+- [![](/art/verbs/next-card.webp) next · Pick up one phase](/en/docs/junji/next)

@@ -1,0 +1,45 @@
+---
+title: "How Koi works"
+description: "Koi keeps a long change in your repository so any coding agent, in any session, can pick it up. Junji plans and runs the work inside your agent. Yokai can run the prepared phases for you."
+order: 10
+---
+
+## What carries over between chats
+
+Say you ask an agent for tests covering two API cases: an order exists, or it does not. The first test passes and you close the chat. Tomorrow a new chat knows nothing about it.
+
+With Koi, the first session leaves a record on disk:
+
+<figure class="harvest-figure">
+<figcaption>Picking up the second test</figcaption>
+<ol class="harvest-path">
+<li><strong>First session</strong><span>The agent commits the passing test and writes the outcome into the phase file.</span></li>
+<li><strong>In the repository</strong><span><code>.koi/run/BOARD.json</code> marks the first phase done and lists the missing-order case as next.</span></li>
+<li><strong>New session</strong><span>The agent reads the board, checks the test, and starts the missing-order case.</span></li>
+</ol>
+</figure>
+
+These files are committed with your code. You can resume days later, or on another machine, by checking out the branch.
+
+## Two tools, one folder
+
+[Junji](/en/docs/junji) is a skill for your coding agent. It surveys the repository, plans the change with you, and splits it into phases on the board. You run one phase at a time with `/junji next`. Each phase ends with your project's checks passing and a commit.
+
+[Yokai](/en/docs/yokai) is an optional program that runs those phases without you. It reads the same board, drives an agent through each phase, has a second agent turn review the change, and decides whether the phase passed by running reviewed scripts and checking Git. It never takes the agent's word for it.
+
+Start with Junji alone. Add Yokai when you have a reviewed plan and want phases to run overnight. You stay in charge of the risky parts: mark a phase as gated and neither tool runs it without your explicit approval.
+
+[System overview](/en/docs/architecture) shows how the parts connect.
+
+## Start
+
+1. [Install](/en/docs/koi/install) the Junji skill, and Yokai if you want it.
+2. Follow [First run](/en/docs/koi/quickstart) in an existing repository, or the [walkthrough](/en/docs/koi/greenfield) to build a small app from an empty one.
+3. Open a new chat and [resume the work](/en/docs/koi/resume).
+
+If you just want to try it, the [first-run prompt](/en/getting-started) is a single message you paste into your agent.
+
+## Cards to read next
+
+- [![](/art/verbs/junji-card.webp) Junji · Prepare a change in your agent](/en/docs/junji)
+- [![](/art/verbs/yokai-card.webp) Yokai · Run prepared phases](/en/docs/yokai)
