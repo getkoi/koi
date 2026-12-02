@@ -2,6 +2,9 @@
 
 Status: accepted. Amends framework ADR-0004/0005 and supersedes driver ADR-0015/0032.
 
+Amended by [ADR-0014](0014-one-repository.md): the method skill's source is `skills/junji/` in this
+repository again, not getkoi/junji.
+
 Preparation and receipt details below are amended by [0008](0008-reviewed-sensors-and-phase-assessments.md).
 A reviewed phase mapping is tier and reason only ([0012](0012-assessment-tier-and-reason-only.md)).
 Koi is the product umbrella and the public `.koi/` convention, without an executable. Junji is a

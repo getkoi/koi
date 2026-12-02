@@ -12,12 +12,14 @@ Koi é o nome do sistema inteiro e da convenção da pasta `.koi/`. Não existe 
 
 | Parte | O que é | Do que cuida |
 | --- | --- | --- |
-| Junji | Uma skill que você instala no agente de código com `npx skills add getkoi/junji` | O método: os doze verbos, o plano, o quadro, as notas, os comandos de verificação em `CONTEXT.md` |
+| Junji | Uma skill que você instala no agente de código com `npx skills add getkoi/koi --skill junji` | O método: os doze verbos, o plano, o quadro, as notas, os comandos de verificação em `CONTEXT.md` |
 | Yokai | Um programa em Rust, o binário `yokai` | A execução sem supervisão: escolher a próxima fase, executá-la por meio de um agente, conferir o resultado no disco, a recuperação, o cockpit |
 | Tori | Uma biblioteca em Rust dentro do Yokai | A conexão com o agente pelo Agent Client Protocol (ACP), um turno por vez |
 | O agente | Claude Code, Codex, Cursor CLI ou OpenCode | Ler código, editar arquivos, rodar comandos, fazer commits |
 
 Você pode usar só o Junji. Digita `/junji next` no agente e ele executa uma fase enquanto você acompanha. O Yokai é opcional. Ele lê os mesmos arquivos e executa as fases por você, com um segundo turno de agente revisando cada mudança e scripts no disco decidindo se ela passou.
+
+Tudo isso fica em um repositório só, o [getkoi/koi](https://github.com/getkoi/koi): as skills em `skills/`, o Yokai e o Tori em `crates/`, este site em `site/` e os registros de decisão em `docs/adr/`. Cada versão sai com um número e uma tag só, então o Yokai 1.0.0 e as skills 1.0.0 saem do mesmo commit. Só o `yokai` é distribuído como binário. Os comandos de quadro do Junji são um pequeno script Node.js dentro da skill.
 
 <figure class="diagram" aria-labelledby="dg-system-caption">
 <figcaption id="dg-system-caption">Duas formas de conduzir os mesmos arquivos</figcaption>

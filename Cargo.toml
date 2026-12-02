@@ -2,7 +2,7 @@
 resolver = "2"
 # Members are listed explicitly rather than via a `crates/*` glob, so adding a
 # crate is a deliberate edit here.
-members = ["crates/junji-tools", "crates/tori", "crates/yokai"]
+members = ["crates/tori", "crates/yokai"]
 
 # The profile that 'dist' will build with
 [profile.dist]

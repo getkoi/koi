@@ -8,23 +8,45 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Skill {
     pub name: &'static str,
+    /// The `npx skills` command; works for every agent with a skill layout.
     pub install: &'static str,
+    /// The Claude Code plugin from this repository's marketplace (`.claude-plugin/marketplace.json`).
+    pub claude_plugin: &'static str,
     /// Optional skills are reported, never required.
     pub optional: bool,
 }
 
+/// Adds the getkoi marketplace to Claude Code; run once before `/plugin install`.
+pub const CLAUDE_MARKETPLACE: &str = "/plugin marketplace add getkoi/koi";
+
+/// Both skills ship from the getkoi/koi repository under `skills/`.
 pub const JUNJI: Skill = Skill {
     name: "junji",
-    install: "npx skills add getkoi/junji",
+    install: "npx skills add getkoi/koi --skill junji",
+    claude_plugin: "/plugin install junji@getkoi",
     optional: false,
 };
 
-/// The helper ships in this repository under `skills/yokai`.
 pub const YOKAI_HELPER: Skill = Skill {
     name: "yokai",
     install: "npx skills add getkoi/koi --skill yokai",
+    claude_plugin: "/plugin install yokai@getkoi",
     optional: true,
 };
+
+impl Skill {
+    /// Install hint for `agent`: the `npx skills` command, plus the plugin route in Claude Code.
+    pub fn install_hint(&self, agent: &str) -> String {
+        if agent == "claude" {
+            format!(
+                "{} (or in Claude Code: {CLAUDE_MARKETPLACE}, then {})",
+                self.install, self.claude_plugin
+            )
+        } else {
+            self.install.to_string()
+        }
+    }
+}
 
 pub const ALL: [Skill; 2] = [JUNJI, YOKAI_HELPER];
 
@@ -152,11 +174,11 @@ pub fn first_run_hint(
     if marker.exists() {
         return Vec::new();
     }
-    let mut missing_skills: Vec<Skill> = Vec::new();
+    let mut missing_skills: Vec<(Skill, &str)> = Vec::new();
     for agent in agents {
         for s in missing(agent, repo, homes) {
-            if !missing_skills.contains(&s) {
-                missing_skills.push(s);
+            if !missing_skills.iter().any(|(known, _)| *known == s) {
+                missing_skills.push((s, agent));
             }
         }
     }
@@ -167,7 +189,7 @@ pub fn first_run_hint(
     let _ = std::fs::write(&marker, "");
     missing_skills
         .iter()
-        .map(|s| {
+        .map(|(s, agent)| {
             let kind = if s.optional {
                 "optional helper skill"
             } else {
@@ -175,7 +197,8 @@ pub fn first_run_hint(
             };
             format!(
                 "yokai: {kind} `{}` not found — install: {}",
-                s.name, s.install
+                s.name,
+                s.install_hint(agent)
             )
         })
         .collect()
@@ -207,7 +230,7 @@ mod tests {
         install(
             &home2
                 .path()
-                .join(".claude/plugins/cache/getkoi/getkoi-koi/0.1.0/skills"),
+                .join(".claude/plugins/cache/getkoi/yokai/1.0.0/skills"),
             "yokai",
         );
         assert_eq!(
@@ -234,7 +257,12 @@ mod tests {
         let lines = first_run_hint(&agents, home.path(), &Homes::at(home.path()), data.path());
         assert_eq!(lines.len(), 2);
         assert!(
-            lines[0].contains("npx skills add getkoi/junji"),
+            lines[0].contains("npx skills add getkoi/koi --skill junji"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[0]
+                .contains("/plugin marketplace add getkoi/koi, then /plugin install junji@getkoi"),
             "{lines:?}"
         );
         assert!(lines[1].contains("optional helper"), "{lines:?}");
@@ -251,10 +279,41 @@ mod tests {
 
     #[test]
     fn install_commands_point_at_the_published_sources() {
-        assert_eq!(JUNJI.install, "npx skills add getkoi/junji");
+        assert_eq!(JUNJI.install, "npx skills add getkoi/koi --skill junji");
         assert_eq!(
             YOKAI_HELPER.install,
             "npx skills add getkoi/koi --skill yokai"
         );
+        assert_eq!(
+            JUNJI.install_hint("codex"),
+            "npx skills add getkoi/koi --skill junji"
+        );
+        assert_eq!(
+            YOKAI_HELPER.install_hint("claude"),
+            "npx skills add getkoi/koi --skill yokai (or in Claude Code: \
+             /plugin marketplace add getkoi/koi, then /plugin install yokai@getkoi)"
+        );
+    }
+
+    /// The plugin names in the hints must exist in the marketplace this repository publishes.
+    #[test]
+    fn claude_plugin_hints_match_the_marketplace() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../.claude-plugin/marketplace.json")).unwrap();
+        let marketplace = manifest["name"].as_str().unwrap();
+        assert_eq!(CLAUDE_MARKETPLACE, "/plugin marketplace add getkoi/koi");
+        for skill in ALL {
+            let plugin = manifest["plugins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["name"] == skill.name)
+                .unwrap_or_else(|| panic!("no {} plugin in marketplace.json", skill.name));
+            assert_eq!(
+                skill.claude_plugin,
+                format!("/plugin install {}@{marketplace}", skill.name)
+            );
+            assert_eq!(plugin["skills"][0], format!("./skills/{}", skill.name));
+        }
     }
 }

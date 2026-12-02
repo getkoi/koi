@@ -75,7 +75,7 @@ decisions under the context they belong to:
 - [`site/`](./site/): **Site** design decisions live with the site.
 
 The ownership boundary is [framework ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md).
-[ADR-0011](docs/adr/0011-junji-repository.md) records the earlier separate Junji repository; Junji now lives in this repository again.
+[ADR-0011](docs/adr/0011-junji-repository.md) records the earlier separate Junji repository; [ADR-0014](docs/adr/0014-one-repository.md) superseded it: koi is one repository with one version.
 Koi is the umbrella, with no executable. Junji prepares the method documents independently. Yokai
 consumes them without an installed skill and owns its durable settings, optional effort overrides,
 reviewed sensors and diagnostics. Consolidation removes effort state but preserves project settings.

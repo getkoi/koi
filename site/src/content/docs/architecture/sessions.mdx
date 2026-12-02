@@ -66,7 +66,7 @@ Each phase is one card in `BOARD.json`:
 }
 ```
 
-The `status` field moves through five values. Junji's `next` and Yokai write the same values, so either tool can pick up a phase the other started. When the `junji-tools` binary is installed, Junji's `next` and Yokai's Seal turn move the card with `junji-tools board move`; otherwise the agent edits the same fields directly.
+The `status` field moves through five values. Junji's `next` and Yokai write the same values, so either tool can pick up a phase the other started. When the Junji skill is installed, Junji's `next` and Yokai's Seal turn move the card with the skill's board script, `node <junji-skill>/scripts/junji-tools.cjs board move` (Node 18 or newer); otherwise the agent edits the same fields directly.
 
 <figure class="diagram" aria-labelledby="dg-card-caption">
 <figcaption id="dg-card-caption">A card moves through five states</figcaption>

@@ -2,7 +2,7 @@
 
 Abra um chat novo, ou outro agente, no mesmo repositório e continue a partir da última fase verificada.
 
-Tudo o que a próxima sessão precisa está em `.koi/run/`. Abra o repositório no agente que você quer usar. Se for um agente diferente da última vez, instale a skill Junji nele primeiro com `npx skills add getkoi/junji`.
+Tudo o que a próxima sessão precisa está em `.koi/run/`. Abra o repositório no agente que você quer usar. Se for um agente diferente da última vez, instale a skill Junji nele primeiro com `npx skills add getkoi/koi --skill junji`.
 
 ## Descubra o próximo passo
 

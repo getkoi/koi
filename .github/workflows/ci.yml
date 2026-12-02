@@ -43,9 +43,7 @@ jobs:
               - '.github/workflows/ci.yml'
             junji:
               - 'skills/junji/**'
-              - 'crates/junji-tools/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
+              - 'tests/junji/**'
               - '.github/workflows/ci.yml'
             site:
               - 'site/**'
@@ -97,15 +95,23 @@ jobs:
             script -q /dev/null cargo test --locked --workspace < /dev/null
           fi
 
+  # The junji skill ships no binary: its board tool is a zero-dependency Node
+  # script. These tests check the package (templates and the verbs that quote
+  # them) and the board script, on the oldest supported Node and a current one.
   junji-package:
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.junji == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['18', '22']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo run --locked -p junji-tools -- check-package
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --test tests/junji/*.test.cjs
 
   site:
     needs: changes

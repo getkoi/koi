@@ -1,5 +1,7 @@
 # 0004 — Driver runs autonomously by default; remove interactive pacing, honor gated via a launch flag
 
+Amended by framework [ADR-0014](../../../../docs/adr/0014-one-repository.md): the `SKILL.md` links below point at the archived getkoi/junji; the skill is [`skills/junji/SKILL.md`](../../../../skills/junji/SKILL.md) in this repository.
+
 Amended by [ADR-0053](0053-owned-onboarding-and-reviewed-gate.md): Human gates now halt by default; `--allow-gated` is explicit authorization for one invocation. Autonomous pacing is unchanged.
 
 Status: accepted — amended by [0041](0041-tui-resume-after-abort.md): `[x]` parks the TUI

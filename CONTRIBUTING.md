@@ -1,9 +1,10 @@
 # Contributing to koi
 
-Thanks for helping. This repository holds the Junji method skill (`skills/junji/`), the
-`junji-tools` crate (`crates/junji-tools/`), the Yokai runtime (`crates/yokai/`), the shared ACP
-connector (`crates/tori/`), the optional `/yokai` helper skill (`skills/yokai/`), the decision
-records (`docs/adr/`) and the website (`site/`).
+Thanks for helping. This one repository holds all of koi ([ADR-0014](docs/adr/0014-one-repository.md)):
+the Junji method skill (`skills/junji/`, including its Node board script), the Yokai runtime
+(`crates/yokai/`), the shared ACP connector (`crates/tori/`), the optional `/yokai` helper skill
+(`skills/yokai/`), the decision records (`docs/adr/`) and the website (`site/`). Everything is
+released together under one version; see [RELEASE.md](RELEASE.md).
 
 Terminology starts at [CONTEXT-MAP.md](CONTEXT-MAP.md). [AGENTS.md](AGENTS.md) describes the repo
 layout and conventions in more detail.
@@ -20,11 +21,15 @@ cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-Check the Junji skill package (CI runs the same check) whenever you touch `skills/junji/`:
+Check the Junji skill package and its board script (CI runs the same tests on Node 18 and 22)
+whenever you touch `skills/junji/`:
 
 ```bash
-cargo run --locked -p junji-tools -- check-package
+node --test tests/junji/*.test.cjs
 ```
+
+`skills/junji/scripts/` ships to users: keep those scripts CommonJS, dependency-free and working on
+Node 18.
 
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
 `bash scripts/link-skills.sh` symlinks the local skills into `~/.claude/skills` for manual testing.

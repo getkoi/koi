@@ -166,7 +166,7 @@ export function generateContent() {
         (l === "pt" ? "Primeiros passos" : "Getting started") +
         "\n\n" +
         intro[l] +
-        "\n\n`npx skills add getkoi/junji`\n\n" +
+        "\n\n`npx skills add getkoi/koi --skill junji`\n\n" +
         prompt[l] +
         "\n\n" +
         (l === "pt"
@@ -218,16 +218,21 @@ export function generateContent() {
         : "Koi is a family of tools for coding agents. Its tools reuse context saved in the repository’s .koi/ folder. Junji is the planning and execution skill. Yokai is an optional driver for prepared phases.";
     const contract =
       l === "pt"
-        ? "Instale Junji com `npx skills add getkoi/junji`. Use begin, plan, refine e next no agente. Consulte .koi/run/BOARD.json para a próxima ação. Execute os testes de CONTEXT.md, preserve as aprovações humanas e registre o commit. Koi não tem executável."
-        : "Install Junji with `npx skills add getkoi/junji`. Use /junji begin, /junji plan, /junji refine, then /junji next. Read .koi/run/BOARD.json for the next action and NOTES.md for decisions. Run every check in CONTEXT.md and commit verified work. Human-gated actions require explicit authorization. There is no Koi binary. After all phases pass, ask before consolidation removes .koi/run/.";
+        ? "Instale Junji com `npx skills add getkoi/koi --skill junji`. Use begin, plan, refine e next no agente. Consulte .koi/run/BOARD.json para a próxima ação. Execute os testes de CONTEXT.md, preserve as aprovações humanas e registre o commit. Koi não tem executável."
+        : "Install Junji with `npx skills add getkoi/koi --skill junji`. Use /junji begin, /junji plan, /junji refine, then /junji next. Read .koi/run/BOARD.json for the next action and NOTES.md for decisions. Run every check in CONTEXT.md and commit verified work. Human-gated actions require explicit authorization. There is no Koi binary. After all phases pass, ask before consolidation removes .koi/run/.";
     const index = [
       "# Koi",
       "> " + system,
       contract,
       "## " + (l === "pt" ? "Primeira fase" : "First phase"),
       "- [Prompt](" + origin + "/read/" + l + "/start.md)",
-      "- [Junji](https://github.com/getkoi/junji)",
-      "- [Yokai](" + repo + ")",
+      "- [" +
+        (l === "pt"
+          ? "Repositório (Junji, Yokai e este site)"
+          : "Repository (Junji, Yokai and this site)") +
+        "](" +
+        repo +
+        ")",
       "## " + (l === "pt" ? "Documentação" : "Documentation"),
       ...catalog[l].map(
         (d) =>
