@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.2](https://github.com/getkoi/koi/compare/v1.0.0-alpha.1...v1.0.0-alpha.2) (2026-12-02)
+
+
+### Features
+
+* **koi:** add the koi CLI (setup, update, doctor, board) ([#108](https://github.com/getkoi/koi/issues/108)) ([bca07e1](https://github.com/getkoi/koi/commit/bca07e1e6750ab80ef65fb29b04f1cd0c490e2eb))
+
 ## [1.0.0-alpha.1](https://github.com/getkoi/koi/releases/tag/v1.0.0-alpha.1) (2026-12-02)
 
 First public prerelease of koi, now open source under the MIT license.
