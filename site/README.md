@@ -1,41 +1,35 @@
-# koi site
+# Koi
 
-The website for [koi](https://github.com/getkoi/koi), a project workflow that keeps plans, phase order, and verification in the repository so coding-agent sessions can pick up where they left off.
+The bilingual website for [Koi](https://github.com/getkoi/koi). It explains how Junji records a plan in the repository and how Yokai can execute prepared phases. The site includes a first-run prompt, documentation, sensor recipes, stories, and an author page.
 
-This is a Next.js 16 and React 19 application. It includes the koi landing page, documentation, blog, and pages for junji, yokai, dotto, and sensor recipes.
+## Run locally
 
-## Getting started
-
-Install [Bun](https://bun.sh/) (the project specifies Bun 1.3.14), then run:
+Install Bun 1.3.14 or later, then run:
 
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [localhost:3000](http://localhost:3000). Portuguese uses the root URL. US English starts at `/en`.
 
-## Commands
+## Build and verify
 
 ```sh
-bun run build             # Build the theme and production site
-bun run start             # Serve the production build
-bun run check             # Generate Next.js types and type-check
-bun run test              # Run data and dotto tests
-bun run validate:recipes  # Validate sensor recipes
+bun run check
+bun test
+bun run validate:recipes
+bun run build
+bun run start
 ```
 
-The production build runs `theme:build` before `next build`. You can also run `bun run theme:build` on its own.
+TanStack Start and Vite prerender every published page. The Bun server serves the HTML and compressed assets from `dist/client`. It also handles redirects from the former site and uses the Start server entry for unmatched requests. Set `HOST` and `PORT` for your environment. Static-only hosting should configure the redirects in `src/lib/legacy.ts` and serve directory indexes.
 
-## Project layout
+## Edit the site
 
-- `src/app/` — routes and page metadata
-- `src/components/` — page and UI components
-- `src/content/` — MDX content
-- `src/data/` — page data and sensor/sandbox recipes
-- `src/dotto/` — dotto theme and related code
-- `src/styles/` — site styles
-- `public/` — static assets
-- `scripts/` — repository validation scripts
-
-For the koi project itself, see the [main repository](https://github.com/getkoi/koi).
+- Read `DESIGN.md` before changing anything visual. It lists the colour tokens, type, components, motion and how to draw docs diagrams.
+- React page templates live in `src/pages/`. Base UI supplies the navigation menus, workflow tabs, and copy controls.
+- `src/lib/i18n.ts` maps each route in the generated TanStack route tree to both public pathnames. The same mapping drives router rewrites, language links, and metadata.
+- Edit English technical references in `src/content/docs/` and the Portuguese equivalents in `src/content/pt/docs/`. Each topic has a stable ID across languages.
+- The build creates `/llms.txt`, `/llms-pt.txt`, full-text editions, a sitemap, and individual Markdown documents. Edit their source content and the first-run prompt in `src/lib/site.ts`.
+- Open `/docs?data=Worst` on the dev server for the long-text fixture. The controls also cover empty, single-item, and large catalogs.

@@ -43,12 +43,12 @@ Start with `yokai doctor --probe` at the repo root. Setup problems: [koi trouble
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| `docker.sock` / docker API error on Apple backend | Ran `docker build` without a daemon | Use `container build -f .koi/Dockerfile.sandbox -t <tag> .` ([Launch](/yokai/docs/sandbox/launch)) |
+| `docker.sock` / docker API error on Apple backend | Ran `docker build` without a daemon | Use `container build -f .koi/Dockerfile.sandbox -t <tag> .` ([Launch](/en/docs/yokai/sandbox#start-the-sandbox)) |
 | `failed to connect to the docker API` on docker backend | Docker Desktop not running | Start Docker Desktop; `docker version`; retry `docker build` |
 | `sbx` not found or not working | Docker Sandboxes CLI missing | Install Docker Sandboxes; `sbx login`; or `yokai --host` / `enabled: false` |
 | `container` not found | Apple Container not installed | Install on macOS 26 + Apple silicon; `container system start` |
 | `container system` doctor ⚠ | Service not running | `container system start` before `yokai` |
-| wrong tools in-VM after Dockerfile edit | Named sandbox not recreated | [Recreate](/yokai/docs/sandbox/launch#recreate-both-backends) |
+| wrong tools in-VM after Dockerfile edit | Named sandbox not recreated | [Recreate](/en/docs/yokai/sandbox#update-the-sandbox) |
 | `image:` mismatch | Tag in yml ≠ built tag | Rebuild; align the `sandbox` mapping in `.koi/yokai.yml` `image:` with the build `-t` |
 | Gatekeeper dialog for `mkfs.ext4` during `./install.sh` or first `sbx create` | Docker Sandboxes bundled formatter. Artifact builds no longer spawn `sbx` when Docker is installed but stopped; first `sbx create` still runs the helper | Start Docker Desktop and re-run `./install.sh`; or click Open once. After the daemon is up, `KOI_LINUX_BUILD_BACKEND=docker`. Do not `xattr -d` unless you already trust that `sbx` install. |
 ## Sandbox: image, agent, and harness
@@ -68,22 +68,22 @@ Start with `yokai doctor --probe` at the repo root. Setup problems: [koi trouble
 |---------|--------------|-----|
 | auth fails inside yokai (Apple) | Agent not logged in **in-VM** | `container exec -it yokai-<repo> opencode` → `/connect`; recreate wipes auth |
 | doctor ✓ auth hint but run halts (Apple) | Host hint ≠ in-VM credentials | Login inside named container; ignore host-only OpenCode state |
-| `sbx` auth / secret errors (docker) | Not logged in or missing secret | `sbx login`; `sbx secret set -g …` per [Docker credentials guide](https://koi/docs.docker.com/ai/sandboxes/security/credentials/) |
+| `sbx` auth / secret errors (docker) | Not logged in or missing secret | `sbx login`; `sbx secret set -g …` per [Docker credentials guide](https://docs.docker.com/ai/sandboxes/security/credentials/) |
 | sandbox `{name}` not created yet (probe ⚠) | Never ran `yokai` after enabling | Run `yokai` once to create from `image:`; retry `yokai doctor --probe` |
-| agent adapter ✗ on `--probe` | Agent binary not on PATH in VM | Bake agent in Dockerfile or one-time [sandbox-setup.sh](/yokai/docs/sandbox/host-and-escape); recreate |
+| agent adapter ✗ on `--probe` | Agent binary not on PATH in VM | Bake agent in Dockerfile or one-time [sandbox-setup.sh](/en/docs/yokai/sandbox#run-on-the-host); recreate |
 | host auth probe ✗, sandbox ✓ | Host agent login missing | Log agent in on host **and** in-VM for Apple opencode |
-| OOM / thrash / slow reclaim | VM too small (1 GiB CLI default on old containers) | Set `memory` / `cpus` in [Sandbox settings](/yokai/docs/sandbox/sandbox-yml); recreate |
+| OOM / thrash / slow reclaim | VM too small (1 GiB CLI default on old containers) | Set `memory` / `cpus` in [Sandbox settings](/en/docs/yokai/sandbox#prepare-the-image); recreate |
 | undersized warning on reconnect | Existing VM below configured limits | Recreate (re-auth in-VM) |
 | limits unchanged after editing yml | Limits fixed at `container run` | Recreate. The launcher does not auto-resize. |
 
-Doctor has two modes. Host structural checks run with `yokai doctor`. In-VM adapter checks run with `yokai doctor --probe`. See [Host & escape](/yokai/docs/sandbox/host-and-escape).
+Doctor has two modes. Host structural checks run with `yokai doctor`. In-VM adapter checks run with `yokai doctor --probe`. See [Host & escape](/en/docs/yokai/sandbox#run-on-the-host).
 
-Default Apple size on create is **8g / 4 cpus** ([ADR-0026](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0026-apple-sandbox-vm-sizing.md)). Recreate commands: [Launch](/yokai/docs/sandbox/launch#recreate-both-backends).
+Default Apple size on create is **8g / 4 cpus** ([ADR-0026](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0026-apple-sandbox-vm-sizing.md)). Recreate commands: [Launch](/en/docs/yokai/sandbox#update-the-sandbox).
 ## Working folder accidents
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `BACKLOG.md` missing mid-run | agent ran `/junji consolidate` in one turn | restore `.koi/run/` from git; METHOD forbids consolidate unattended |
+| `BOARD.json` missing mid-run | agent ran `/junji consolidate` in one turn | restore `.koi/run/` from git; METHOD forbids consolidate unattended |
 | auth OK on host, fail in VM | credentials in-VM for sandbox | log agent inside container once (e.g. opencode `/connect`) |
 ## Budget and recovery
 
@@ -101,5 +101,5 @@ Default Apple size on create is **8g / 4 cpus** ([ADR-0026](https://github.com/g
 ## Related
 
 - [CLI](/yokai/docs/cli)
-- [Launch a sandbox](/yokai/docs/sandbox/launch)
-- [Cheatsheet](/yokai/docs/cheatsheet)
+- [Launch a sandbox](/en/docs/yokai/sandbox#start-the-sandbox)
+- [Cheatsheet](/yokai/docs/cli#common-commands)

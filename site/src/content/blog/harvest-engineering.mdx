@@ -12,161 +12,113 @@ tags:
   - yokai
 ---
 
-> Setup update: Koi’s setup CLI has been retired. Junji works by itself; optional Yokai automation now owns runtime setup and reviewed sensors. Follow the [current quickstart](/koi/docs/quickstart). The narrative below describes the earlier workflow.
+On Monday the finance team needs to add up last week’s sales. Today someone copies orders from the store into a spreadsheet, one page at a time. I want to hand an agent the whole change: let someone pick a week, download its orders, and total the sales.
 
+Before any code is written, the team and I agree on which orders belong in the file and how we’ll check the total. The agent can then build the query, generate the file, and test the export button. I come back to open the spreadsheet and try closing out the week myself.
 
-import HarvestCycle from "../../components/blog/HarvestCycle";
-import HarvestScene from "../../components/blog/HarvestScene";
+That’s how I use **Harvest Engineering**. I can delegate a larger piece of work at once because the outcome, limits, and checks are clear. The phases give the agent a way to check its own work. My part is deciding what’s worth building and finding out whether it solves the user’s problem.
 
-I use koi work in crop cycles. One crop cycle is one complete junji effort: shape the work, plan it, let yokai drive the phase list, check the result, and consolidate only when I accept what landed.
+<figure class="harvest-figure">
+<figcaption>One delivery cycle</figcaption>
+<div class="harvest-cycle">
+<strong>Plan</strong>
+<span aria-hidden="true">↓</span>
+<strong>Implement and test</strong>
+<span aria-hidden="true">↓</span>
+<strong>Try the result</strong>
+<small class="harvest-return"><b aria-hidden="true">↰</b> If something is missing, return to implementation</small>
+<small>↓ Result accepted</small>
+<strong>Consolidate</strong>
+</div>
+</figure>
 
-The field metaphor helps me budget attention around those boundaries. It also leaves room for something engineering plans often miss: the ground needs care between crops.
+## Prepare the ground
 
-<HarvestCycle />
+![A gardener works a terraced field at first light while a small shrine and irrigation channels wait above the soil.](/blog/harvest-engineering/01-fertile-soil.webp)
 
-The ratio is `0 to 1 / 1 / 2 / 1`. A unit is a relative share of capacity, not an hour, day, sprint, or promise. Soil preparation happens before the ratio when a project needs it. Care happens between crop cycles.
+Before planning the export, I open the project, place a test order, and find the command that runs the existing tests. Now I have a starting point another developer or agent can reproduce. On a new project, getting this far can be a small piece of work in its own right.
 
-## Prepare fertile soil
+## Find the question that matters
 
-<HarvestScene
-  stage="soil"
-  eyebrow="before the cycle"
-  title="Fertile soil"
-  src="/blog/harvest-engineering/01-fertile-soil.webp"
-  alt="A gardener works a terraced field at first light while a small shrine and irrigation channels wait above the soil."
-  caption="A short vision, minimum requirements, and a real verification command are enough for the first small crop."
-/>
+![A gardener studies a small field map beside a lantern while paper markers show a few possible planting rows.](/blog/harvest-engineering/02-walk-the-field.webp)
 
-When I start with nothing, I do not begin with a large plan. I write a short vision and the minimum requirements for the first useful outcome. The repository must run, and there must be a real command that can prove the next change.
+Before writing the plan, I ask the person who uses the spreadsheet, “What happens when the week’s orders span two pages?” Their answer changes what we need to test.
 
-For a new koi project, `koi setup` creates the durable project home:
+<figure class="harvest-figure">
+<figcaption>Which orders belong in the file?</figcaption>
+<ol class="harvest-path">
+<li><strong>The filter finds</strong><span>Three orders for the week: A, B, and C.</span></li>
+<li><strong>The screen splits</strong><span>A and B on the first page. C on the second.</span></li>
+<li><strong>The CSV includes</strong><span>A, B, and C in one file, whichever page is open.</span></li>
+</ol>
+</figure>
 
-```bash
-koi setup --yes --sandbox off
-```
+If the answer is already documented, I go straight to planning. If the open question is about the code, I can use `/junji research` to find out where the date filter is applied.
 
-That command creates the sensors folder and sandbox declaration, but it does not invent an executable sensor. I still need to wire the project's real checks, or let `/junji plan` do that when the folder has no sensor scripts. The verification bar must be runnable before yokai starts driving code.
+## Plan in phases
 
-This is enough soil for a small first crop. A complete PRD and settled architecture can come later if the work does not need them yet.
+![The armored Sentinel plants glowing seed markers in ordered rows while a gardener checks the sequence against a scroll.](/blog/harvest-engineering/03-plant-the-seeds.webp)
 
-## Walk the field, if needed
+For this cycle, the team and I agree to export all orders in the selected date range as a CSV. Scheduling a weekly email can wait. With that boundary in place, I can hand off the whole export as one task. The phases give the agent a way to check its progress without waiting for me to come back and assign the next piece.
 
-<HarvestScene
-  stage="discuss"
-  eyebrow="0 to 1 unit"
-  title="Shape the crop"
-  src="/blog/harvest-engineering/02-walk-the-field.webp"
-  alt="A gardener studies a small field map beside a lantern while paper markers show a few possible planting rows."
-  caption="Clarify the outcome and investigate only the unknowns that can change the plan."
-/>
+With [Junji](/en/docs/junji), I use `begin` to survey the repository, `plan` to choose an approach, and `refine` to break the work into phases. Here’s one way to plan the export:
 
-Some crops need a short conversation before planning. I use this pass to settle the desired outcome, constraints, and unknowns. It may call for `/junji research`, a design pass, or a grilling session. If the idea is already clear, I skip it.
+| Phase | How we’ll know it works |
+| --- | --- |
+| Fetch the orders in the date range | Given three orders inside the range and one outside, the query returns exactly the expected three, even across page boundaries. |
+| Generate the CSV | A test reads the generated file back and recovers the original values, including a name containing a comma. |
+| Connect the export to the orders page | With a date filter applied, clicking export downloads a file containing the orders for that period. |
 
-The limit matters. This step gets zero to one unit because its job is to make planning cheaper, not to become a second planning phase.
+This is where I tend to save the most time. If I spot the pagination issue now, I can fix a line in the plan. Once the feature is built, the same oversight can mean reworking the query, the file, and the tests.
 
-## Plant the seeds
+## Let the agent work
 
-<HarvestScene
-  stage="plant"
-  eyebrow="1 unit"
-  title="Plan and refine"
-  src="/blog/harvest-engineering/03-plant-the-seeds.webp"
-  alt="The armored Sentinel plants glowing seed markers in ordered rows while a gardener checks the sequence against a scroll."
-  caption="Junji turns the source idea into a strategy, a verification bar, and an ordered list of phases."
-/>
+![At night, the Kitsune watches luminous crop rows while a separate pavilion holds a gardener writing future plans.](/blog/harvest-engineering/04-let-it-grow.webp)
 
-Planting is the junji pass. I initialize the effort, let `begin` survey the repository, lock the strategy with `plan`, and cut it into phases with `refine`.
+I can take one phase at a time with `/junji next` or hand the prepared plan to [Yokai](/en/docs/yokai/run). The agent implements each change and runs its checks. If a test finds only the orders from the first page, the phase is still open. I can work on something else while the agent fixes the query. If I need the same project, I use a separate worktree.
 
-```text
-koi init
-/junji begin
-/junji plan
-/junji refine
-```
+<figure class="harvest-figure">
+<figcaption>How a fresh session picks up the export</figcaption>
+<ol class="harvest-path">
+<li><strong>Friday</strong><span>The agent finishes the query and verifies all three orders.</span></li>
+<li><strong>In the repository</strong><span>In <code>.koi/run/</code>, the phase file records the result and the board identifies the next task.</span></li>
+<li><strong>Monday</strong><span>Another agent reads those records and starts generating the CSV.</span></li>
+</ol>
+</figure>
 
-These commands do different jobs. `begin` records facts. `plan` decides the approach and makes the verification bar explicit. `refine` orders independently verifiable phases in `BACKLOG.md`. At the end, the field has rows and each row has a finish condition.
+## Try what you built
 
-I budget one unit here. Reworking markdown is still cheap compared with correcting code after several phases have landed.
+![A gardener inspects bound rice sheaves beside green verification seals before carrying them into a storehouse.](/blog/harvest-engineering/05-harvest.webp)
 
-## Let the crop grow
+I ask for a summary with `/junji brief`, then do what the finance team would do: filter a week, download the file, and open it in their spreadsheet application. Suppose every check passes but the amounts come through as text. The orders are all there. Someone still has to convert the entire column before they can add up sales.
 
-<HarvestScene
-  stage="grow"
-  eyebrow="2 units"
-  title="Yokai drives"
-  src="/blog/harvest-engineering/04-let-it-grow.webp"
-  alt="At night, the Kitsune watches luminous crop rows while a separate pavilion holds a gardener writing future plans."
-  caption="Yokai drives one phase at a time. Separate work can continue without touching the active checkout."
-/>
-
-Bare `yokai` drives the runnable phase list until it completes or reaches a reason to halt. For each phase it runs Plan, Build, and Seal, checks the contract on disk, and moves to the next phase only after the current one has a proving commit, a green gate, and a clean tree.
-
-```bash
-yokai
-```
-
-This is the two-unit part. Implementation, correction, sensing, and sealing usually consume the largest share of the crop's total capacity. The ratio says nothing about wall-clock time.
-
-Because yokai is autonomous, I can use spare attention elsewhere. I might revise the longer vision, draft a PRD for a later crop, discuss future work, or start a side quest. That work is optional. It stays in durable documents or an isolated branch or worktree. I do not edit the active `.koi/run/` or the checkout yokai is driving.
-
-## Harvest what actually grew
-
-<HarvestScene
-  stage="harvest"
-  eyebrow="1 unit"
-  title="Validate, then consolidate"
-  src="/blog/harvest-engineering/05-harvest.webp"
-  alt="A gardener inspects bound rice sheaves beside green verification seals before carrying them into a storehouse."
-  caption="A green phase contract proves the engineering bar. Human validation decides whether the crop is accepted."
-/>
-
-A completed backlog is evidence, but I still check the product that came out of it. `/junji brief` can summarize what landed and how to try it. Then I use the software, compare it with the intended outcome, and inspect anything the automated bar cannot judge.
-
-If validation finds a gap, I keep it in the same crop cycle:
+That discovery belongs in the same cycle. Once the original plan is complete, I ask for a corrective phase:
 
 ```text
-/junji iterate "describe the missing outcome"
+/junji iterate When I open the CSV in the team's spreadsheet, the amounts
+come through as text. I need to sum the sales column without converting it by hand.
 ```
 
-`iterate` adds corrective phases after the current backlog is done. Yokai can drive those phases through the same contract. I consolidate only after I accept the result.
+I open the new file and try the sum again. Once I accept the result, I authorize `/junji consolidate`. Junji records the deliverable in the project’s documentation and closes the current run.
 
-```text
-/junji consolidate
-```
+## Carry the lesson forward
 
-Consolidation writes the durable deliverable in the repository's native spec home and removes `.koi/run/`. The project home, including sensors and sandbox settings, remains for the next crop.
+![At sunrise, a gardener repairs an irrigation gate, records notes, and clears stones before the next planting.](/blog/harvest-engineering/06-care-for-the-field.webp)
 
-## Care for the field
+For the export, I’d keep a small reference file and record how the team imports the amounts. Next time someone changes an export, we’ll know what to check. On another project, the useful change might be a more representative test or a missing setup instruction.
 
-<HarvestScene
-  stage="care"
-  eyebrow="between crops"
-  title="Repair the growing conditions"
-  src="/blog/harvest-engineering/06-care-for-the-field.webp"
-  alt="At sunrise, a gardener repairs an irrigation gate, records notes, and clears stones before the next planting."
-  caption="Keep the observations concrete, then improve the part of the system that caused the friction."
-/>
+I set aside time to try the result before starting the next cycle. I use the weights below to budget the effort. Investigation earns a share only when an open question could change the plan.
 
-I leave some space between crops for care. It is outside the four-unit ratio because the amount should follow the friction I observed, not a fixed ceremony.
+<figure class="harvest-figure">
+<figcaption>Relative effort by stage</figcaption>
+<dl class="harvest-budget">
+<dt>Investigate</dt><dd><i class="effort-optional" aria-hidden="true"></i><span>0–1</span></dd>
+<dt>Plan</dt><dd><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
+<dt>Execute</dt><dd><i class="effort-two" aria-hidden="true"></i><span>2</span></dd>
+<dt>Validate</dt><dd><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
+</dl>
+</figure>
 
-I write down what slowed the crop, what failed clearly, and what gave false confidence. The useful response may be a better source document, a stronger sensor, a sandbox fix, a change to the team process, or an improvement to koi itself. I do not require a new harvest-log file. The lesson belongs in whichever durable artifact it changes.
+Preparing the environment and tending to the project between cycles sit outside this budget. When the scope is clear, execution takes two of the four shares. I can spend much of that time on other work, then come back to the question the tests haven’t answered: can the team add up sales in the spreadsheet?
 
-This maintenance keeps the repository ready for more crop cycles. Without it, the same setup problems and weak checks return every time.
-
-## A first-crop checklist
-
-Before the cycle:
-
-1. Write a short vision and the minimum requirements for one useful outcome.
-2. Make the repository runnable and identify the real verification commands.
-3. Run `koi setup` once for the repository. Wire the verification bar before execution.
-
-For the crop:
-
-1. Spend zero to one unit shaping the work if important choices are still open.
-2. Spend one unit on `koi init`, `begin`, `plan`, and `refine`.
-3. Let `yokai` spend two units driving and correcting the phase list.
-4. Spend one unit validating the result. Use `iterate` for gaps and `consolidate` after acceptance.
-5. Before the next crop, improve the durable part of the system that caused the most friction.
-
-Start with one small crop. The [quickstart](/koi/docs/quickstart) covers setup and the first green phase. The [junji guide](/junji/docs/guide) defines every verb, and the [yokai run guide](/yokai/docs/run) explains the driver. Use [sensor guidance](/yokai/docs/sensors) and [recipes](/yokai/recipes) when the verification bar or sandbox needs work.
+To try a first cycle, pick a small change whose outcome you can check yourself. The [getting-started guide](/en/getting-started) walks you through the first phase.

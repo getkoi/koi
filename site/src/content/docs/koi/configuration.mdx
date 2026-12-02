@@ -1,0 +1,47 @@
+---
+title: Configure the project
+description: Choose where to keep project instructions, required checks, and execution settings so the next agent can reuse them.
+order: 29
+---
+
+Koi’s tools read configuration from the repository. Junji uses project instructions and test commands to prepare the current effort. If you automate phases with Yokai, the runner also reads its defaults from `.koi/yokai.yml`.
+
+## Tell the agent how to work
+
+For new work, open your agent at the repository root and run `/junji begin`. Junji reads the project instructions and prepares `.koi/run/CONTEXT.md`. If a run is already open, read that file to see which rules are in effect.
+
+During planning, tell the agent which instructions apply to every phase. For a team that reviews commits before pushing, you might write:
+
+```text
+/junji plan Use the test commands that already exist in this repository.
+Commit locally and leave the push to me.
+Show me how you’ll verify each phase before starting.
+```
+
+Check three sections in `.koi/run/CONTEXT.md`:
+
+| Section | What to look for |
+| --- | --- |
+| `Verification bar` | Commands that must pass and the directory each runs from. `Toolchain` lists the commands found during the survey. During planning you choose which ones are required. |
+| `Standing overrides` | Instructions another agent must follow when it takes over, such as the working branch and push policy. |
+| `Deliverable spec model` | The location, format, and outline for the final handoff document. |
+
+Check `Skills` for the skills that apply to particular tasks. For interface work, `Design contract` points to the run’s design document. To carry a rule into future work, record it in the repository’s standing instructions, such as `AGENTS.md`, where the next `begin` can find it.
+
+## Choose where a setting belongs
+
+| What you want to change | Where to put it |
+| --- | --- |
+| Requirements, checks, and handoff format for this effort | `.koi/run/CONTEXT.md` |
+| Default Yokai agent, models, timeouts, and environment | `.koi/yokai.yml` |
+| A Yokai setting for this effort only | `.koi/run/yokai.yml` |
+| Automated checks for Yokai | Scripts in `.koi/sensors/`, reviewed in setup |
+| Tools installed in the sandbox | Recipe in `.koi/Dockerfile.sandbox` and image tag in `.koi/yokai.yml` |
+
+To reorder phases, use [`refine`](/en/docs/junji/refine). The board tracks progress and the next action. Once you accept the handoff and confirm `consolidate`, Junji removes `.koi/run/`. Project settings, sensors, and the image recipe directly under `.koi/` survive.
+
+## Configure the execution machine
+
+For unattended phases, start with [Configure Yokai](/en/docs/yokai/configuration). It covers model selection, limits, and which value applies on the next launch.
+
+On the machine that prepares Linux binaries, set `KOI_DATA_DIR` to change the data directory used by the installer and sandbox launcher. It defaults to `~/.local/share/koi`. Use the same value during installation and execution. `KOI_LINUX_BUILD_BACKEND` selects the backend used by the Linux artifact build script: `docker`, `sbx`, or `container`. Choose the project’s actual execution backend separately in [Sandboxes](/en/docs/yokai/sandbox).

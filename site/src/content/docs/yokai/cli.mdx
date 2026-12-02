@@ -1,5 +1,5 @@
 ---
-title: yokai CLI
+title: Yokai commands
 navLabel: yokai CLI
 description: "Driver flags, environment variables, and agent authentication."
 section: reference
@@ -9,6 +9,18 @@ order: 20
 
 Use `yokai setup` to configure your project, including before Junji prepares its method files.
 Run `yokai` to prepare missing inputs and execute phases. The cockpit's **Setup** control reopens preparation.
+
+## Common commands
+
+From the prepared project, run:
+
+```sh
+yokai setup --once     # Review settings, then choose whether to run one phase
+yokai --once           # Run one phase with the saved settings
+yokai doctor --probe   # Check the environment and agent
+```
+
+If you selected **Start run** during setup, check that phase before starting another. For a sensor check, follow [Sensors](/en/docs/yokai/sensors). For image build commands, see [Sandbox launch](/en/docs/yokai/sandbox#start-the-sandbox).
 
 ## `yokai`
 

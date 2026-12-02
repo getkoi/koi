@@ -1,17 +1,56 @@
 ---
-title: Configuration
+title: Configure Yokai
 navLabel: Configuration
-description: "Driver settings, sessions, model tiers, and runtime artifacts."
+description: "Choose a runtime for your project, override it for one effort, and check which settings a launch will use."
 section: reference
 kind: reference
 order: 30
 ---
 
-Open `yokai setup` and choose **One model** or **Use tiers**, then configure models and the environment.
-**Tiers** opens individual bands; **Details → More settings** holds fallback lists, permissions, and
-limits. See the [setup guide](/yokai/docs/preparation) and [model recommendations](/yokai/docs/models).
+## Save your first configuration
 
-Precedence: explicit CLI flag → `.koi/run/yokai.yml` → durable `.koi/yokai.yml` → built-in default. Project layout: [Project home](/koi/docs/project-home). Sandbox declaration: [Sandbox settings](/yokai/docs/sandbox/sandbox-yml). Sensor scripts: [Sensors](/yokai/docs/sensors).
+Open a terminal in the repository where you want the agent to work:
+
+```sh
+yokai setup
+```
+
+Choose **One model** to use the same model throughout the run, or **Use tiers** to choose by phase. Select an authenticated agent and a model available to your account. In **Environment**, choose the host or a [sandbox](/en/docs/yokai/sandbox). **Save and exit** keeps the settings for later. **Start run** also starts execution when the project is ready.
+
+Open `.koi/yokai.yml` to see what was saved. This example uses Codex with its default model on the host. For an existing file, change only the fields you need so that settings such as the sensor review record survive.
+
+```yaml
+# .koi/yokai.yml
+model_mode: single
+agent: codex
+agent_timeout_secs: 1800
+sensor_timeout_secs: 900
+build:
+  judge: true
+  max_iters: 5
+sandbox:
+  enabled: false
+```
+
+The timeouts apply to each agent turn and each sensor script, respectively. Five build iterations is a limit chosen for this project. Omitting the field leaves iterations uncapped.
+
+## Change one run
+
+To allow three iterations for the current effort, save just the difference:
+
+```yaml
+# .koi/run/yokai.yml
+build:
+  max_iters: 3
+```
+
+Review stays enabled because the effort inherits `build.judge` from the project. To try a two-iteration limit for a single launch:
+
+```sh
+yokai --once --max-iters 2
+```
+
+That launch uses **2**. The next one uses **3**. After consolidation removes the effort file, a new effort inherits **5**. Open setup again to inspect the choices. Run `yokai doctor --probe` to check the agent and environment. For a change to the scripts themselves, follow [sensor review](/en/docs/yokai/sensors).
 
 ## `.koi/yokai.yml`
 
@@ -37,7 +76,7 @@ Top-level `agent` / `model` / `effort` supply default candidates when a tier ban
 
 ### Token savings
 
-Read [Sessions](/yokai/docs/sessions) for the lifecycle and interruption scenarios. Use the settings below to configure that behavior.
+Read [Sessions](/yokai/docs/run#sessions-and-resuming-work) for the lifecycle and interruption scenarios. Use the settings below to configure that behavior.
 
 Enable `token_savings: true`, select it in `yokai`, or pass `yokai --token-savings`
 for one launch. Each phase shares one session for planning, implementation and sealing,
@@ -276,7 +315,7 @@ sandbox:
   enabled: false
 ```
 
-The effort file holds reviewed phase assessments and any effort-specific differences:
+The effort file holds effort-specific settings. The following example includes the phase mapping used by legacy Markdown runs. JSON runs store each reviewed choice on its board card under `yokai.model-tier` and `yokai.reason`.
 
 ```yaml
 # .koi/run/yokai.yml
@@ -353,7 +392,7 @@ after smoke and human approval; never fabricate approval or refresh fingerprints
 each unfinished BACKLOG phase. Low fits mechanical edits; medium fits bounded implementation;
 high fits substantial cross-module reasoning; ultra is for unusually difficult, tightly coupled work.
 
-Review `phases.<ID>.tier` and a short `reason` before saving `.koi/run/yokai.yml`.
+Review the tier and reason before saving them on the selected phase in `BOARD.json`. For a legacy Markdown run, save the mapping under `phases.<ID>` in the effort YAML.
 Approval through the helper skill is sufficient: complete saved choices are authoritative. Startup
 does not request a second approval, agent proposal or assessment fingerprint. Junji alone does not
 require the mapping. YAML choices override optional legacy heading tags and stay out of plan Markdown.
@@ -409,8 +448,7 @@ standing directives. `begin` never overwrites an active backlog or customized me
 
 `consolidate` removes all of `.koi/run/`: assessments, effort differences, session handles, ledgers,
 recovery and budget accounting. It preserves everything else under `.koi/`. The next effort inherits
-reusable settings but needs its own phase assessment and starts new accounting. Junji's free workflow
-and this convention do not depend on private Yokai implementation code; licensing changes are separate.
+reusable settings but needs its own phase assessment and starts new accounting. Junji can use this project home independently.
 
 Legacy gate migration retains exact content-review evidence but cannot prove the smoke environment.
 Version-1 metadata therefore requires one environment smoke review in the wizard or helper.

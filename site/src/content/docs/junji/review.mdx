@@ -1,0 +1,24 @@
+---
+title: "review"
+description: "Once the code is on the branch, review compares the whole change with the plan and looks for problems the tests might have missed."
+order: 39
+---
+
+Use it after [`next`](/en/docs/junji/next) or [`goal`](/en/docs/junji/goal). The changes must be committed, the working tree clean, and no phase in progress. Unstarted phases can remain on the board.
+
+## Example
+
+Once your changes are committed, ask Junji to review the branch.
+
+```text
+/junji review
+```
+
+Check which base Junji used for the comparison. To specify a different one, pass its branch name with `--base`. The report goes in `.koi/run/reviews/`.
+
+Critical and required fixes become phases for [`next`](/en/docs/junji/next). Once all phases are complete and you accept the work, use [`consolidate`](/en/docs/junji/consolidate).
+
+## Cards to read next
+
+- [![](/art/verbs/next-card.webp) next · Run one phase](/en/docs/junji/next)
+- [![](/art/verbs/consolidate-card.webp) consolidate · Close the run](/en/docs/junji/consolidate)

@@ -1,0 +1,24 @@
+---
+title: "consolidate"
+description: "Once you accept the work, Junji turns the phase records into documentation someone can use after the run is closed."
+order: 41
+---
+
+Use this after every phase has finished with [`next`](/en/docs/junji/next) or [`goal`](/en/docs/junji/goal). If you ran a [`review`](/en/docs/junji/review), address required fixes first. If you still want to change the behavior, use [`iterate`](/en/docs/junji/iterate) while the run is open.
+
+## Example
+
+Once every phase is done and you accept the result, ask Junji to prepare the handoff.
+
+```text
+/junji consolidate
+```
+
+Read the proposed document before confirming. It should explain what changed and how to verify the result.
+
+With your confirmation, Junji saves the document and removes `.koi/run/` in the same commit. Git history preserves the phase records. Reusable settings and sensors remain in `.koi/`. Start a separate effort with [`begin`](/en/docs/junji/begin).
+
+## Cards to read next
+
+- [![](/art/verbs/iterate-card.webp) iterate · Extend an open run](/en/docs/junji/iterate)
+- [![](/art/verbs/begin-card.webp) begin · Survey a repository](/en/docs/junji/begin)

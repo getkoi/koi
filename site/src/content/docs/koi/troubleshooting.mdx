@@ -1,5 +1,5 @@
 ---
-title: Setup troubleshooting
+title: Setup problems
 navLabel: Setup troubleshooting
 description: "Diagnose installation, agent login, and project initialization."
 section: reference
@@ -7,7 +7,9 @@ kind: reference
 order: 50
 ---
 
-Start with `yokai doctor --probe` at the repo root. For phase, sensor, and sandbox failures, use [yokai troubleshooting](/yokai/docs/troubleshooting).
+If your agent does not recognize `/junji`, check that the skill is installed in that agent. If the board is missing, check the branch and working directory before starting a new run. Older runs may use `BACKLOG.md`.
+
+For a Yokai setup problem, start with `yokai doctor --probe` at the repository root. For phase, sensor, and sandbox failures, use [yokai troubleshooting](/yokai/docs/troubleshooting).
 
 ## Setup and preflight
 
@@ -20,3 +22,8 @@ Start with `yokai doctor --probe` at the repo root. For phase, sensor, and sandb
 | unsupported agent in config | not claude/cursor/opencode/codex | choose an agent with `yokai` |
 | legacy configuration found | old setup files need migration | run `yokai migrate`; resolve reported conflicts explicitly |
 | `tiers.medium must list at least one candidate` | empty band | add a candidate or re-run `yokai` |
+
+## Cards to read next
+
+- [![](/art/verbs/begin-card.webp) begin · Locate the project context](/en/docs/junji/begin)
+- [![](/art/verbs/next-card.webp) next · Check a phase](/en/docs/junji/next)

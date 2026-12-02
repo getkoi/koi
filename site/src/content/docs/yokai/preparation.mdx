@@ -1,11 +1,15 @@
 ---
-title: Set up your project
+title: Automate phases
 navLabel: Setup
 description: "Choose an agent and model, review checks, and prepare phases in one setup screen."
 section: guide
 kind: how-to
 order: 15
 ---
+
+Once Junji has split a reviewed plan into phases, Yokai can run them and check the results. To keep working manually, use `/junji next` in your chat.
+
+For a first installation, sign in to your coding agent and install Git and the Rust toolchain. Clone the [Koi repository](https://github.com/getkoi/koi), run `./install.sh` inside the clone, then return to the project containing your plan.
 
 Run `yokai setup` to open configuration at any time. It uses the same preparation screen as startup
 and the cockpit's **Setup** control (`p`) while stopped. Active execution shows run controls instead.
@@ -85,3 +89,20 @@ An external editor temporarily owns the terminal; other preparation stays in the
 
 If the repository lacks a required check, Yokai reports the gap. Add that real project check as
 separate work, then return to Sensors. It never invents a passing script to finish the wizard.
+
+
+## Prepare from chat
+
+If you prefer to prepare a run with your coding agent, install the optional helper:
+
+```sh
+npx skills add getkoi/koi --skill yokai
+```
+
+| In chat | What to review |
+| --- | --- |
+| `/yokai sensors` | The [scripts and checks](/en/docs/yokai/sensors) the project will run. |
+| `/yokai assess` | The [model tier and reason](/en/docs/yokai/configuration#phase-assessment) for each unfinished phase. |
+| `/yokai sandbox` | The [image and prerequisites](/en/docs/yokai/sandbox#prepare-the-image) for the chosen backend. |
+
+The helper and setup wizard share the same review records. Existing approvals apply until the checks or environment change. Preparing the files does not authorize gated phases. To read the bundled instructions from a terminal, run `yokai guidance` followed by `sensors`, `assess`, or `sandbox`.

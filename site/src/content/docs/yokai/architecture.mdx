@@ -1,0 +1,79 @@
+---
+title: "How Yokai works"
+description: "When you run yokai --once, Yokai picks up one phase of the plan, asks a coding agent to change the code, and checks whether the phase is complete. Follow that request from the board in the repository to the commit."
+order: 12
+---
+
+## The parts of a run
+
+Suppose an export misses the second page of orders. Junji has already recorded the change in the plan. When the run starts, Yokai’s supervisor reads `.koi/run/BOARD.json`, checks that the phase is ready, and uses the configuration to choose an agent and model.
+
+<figure class="architecture-map harvest-figure">
+<figcaption>Who talks to whom</figcaption>
+<ol class="harvest-path two-way">
+<li><strong>Yokai supervisor</strong><span>Picks the phase, requests work, and tracks the outcome.</span></li>
+<li><strong>Tori · ACP</strong><span>Opens the session, sends instructions, and reports events to the supervisor.</span></li>
+<li><strong>Coding agent</strong><span>Reads project files, uses its tools, and edits the orders query.</span></li>
+</ol>
+</figure>
+
+The repository is shared ground. The agent works on the code, and Yokai inspects files, Git history, and test results. Execution can take place on the host or in a [sandbox](/en/docs/yokai/sandbox).
+
+<figure class="diagram" aria-labelledby="dg-shared-ground-caption">
+<figcaption id="dg-shared-ground-caption">The repository is shared ground</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-shared-ground-caption">
+<svg viewBox="0 0 560 240" width="560" height="240" role="img" aria-labelledby="dg-shared-ground-title dg-shared-ground-desc">
+<title id="dg-shared-ground-title">Yokai and the coding agent meet in the repository</title>
+<desc id="dg-shared-ground-desc">The Yokai supervisor talks to Tori, and Tori talks to the coding agent over ACP. The agent edits code and commits to the repository. The supervisor reads files, Git history and test results from the same repository.</desc>
+<defs><marker id="dg-shared-ground-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">Yokai supervisor</text>
+<rect class="dg-box" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="48">Tori · ACP</text>
+<rect class="dg-box" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="48">Coding agent</text>
+<path class="dg-line" d="M164 48h32" marker-start="url(#dg-shared-ground-head)" marker-end="url(#dg-shared-ground-head)"/>
+<path class="dg-line" d="M364 48h32" marker-start="url(#dg-shared-ground-head)" marker-end="url(#dg-shared-ground-head)"/>
+<path class="dg-line" d="M80 160V80" marker-end="url(#dg-shared-ground-head)"/>
+<text class="dg-note is-start" x="96" y="120">reads files, Git, tests</text>
+<path class="dg-line" d="M480 80v80" marker-end="url(#dg-shared-ground-head)"/>
+<text class="dg-note is-end" x="464" y="120">edits code, commits</text>
+<rect class="dg-box is-solid" x="0" y="168" width="560" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="192">Repository: code, .koi/run/, Git history</text>
+</svg>
+</div>
+</figure>
+
+## Inside an ACP session
+
+**Agent Client Protocol (ACP)** is the protocol Tori, Koi’s ACP client, uses to talk to different coding agents. For Claude and Codex it launches an adapter. Cursor and OpenCode provide their own ACP servers through `cursor-agent acp` and `opencode acp`. In both cases, messages travel over the process’s standard input and output.
+
+<figure class="architecture-map harvest-figure">
+<figcaption>One request, from connection to response</figcaption>
+<ol class="harvest-path">
+<li><strong>initialize</strong><span>Client and agent negotiate the version and available capabilities.</span></li>
+<li><strong>session/new</strong><span>Opens a session in the project directory. Reconnecting can use session/resume or session/load.</span></li>
+<li><strong>session/prompt</strong><span>Sends the task. During the turn, session/update reports progress.</span></li>
+</ol>
+</figure>
+
+When a tool asks for permission, Tori answers `session/request_permission` according to the run’s permission policy. Requiring human approval before a phase starts is a separate setting. Cost and token counts also depend on the agent reporting usage. See [configuration](/en/docs/yokai/configuration) and [model selection](/en/docs/yokai/models).
+
+## How a phase reaches completion
+
+<figure class="architecture-map harvest-figure">
+<figcaption>From task to commit</figcaption>
+<ol class="harvest-path">
+<li><strong>Plan</strong><span>The agent writes the implementation and verification plan for this phase to disk.</span></li>
+<li><strong>Build</strong><span>The agent implements. Yokai runs the sensors and collects anything that needs fixing.</span></li>
+<li><strong>Seal</strong><span>Once checks pass, the agent updates the board and commits the change.</span></li>
+</ol>
+</figure>
+
+For the orders example, a sensor might test a query that returns two pages. If the export contains only the first, Yokai records the failure in `.koi/run/FEEDBACK.md`. While attempts remain, the agent gets that feedback and can correct the query. If agent review is enabled, blocking review findings must also be resolved.
+
+After Seal, the supervisor checks that the phase is marked done, there is a commit proving the change, the sensors passed, and the working tree is clean. Only then can it advance. If the phase cannot finish, Yokai can start [recovery](/en/docs/yokai/recovery) or halt for intervention.
+
+## If the run stops
+
+Open the same checkout and run `yokai`. The supervisor reads the saved phase state to decide where to resume. For example, if Build passed and the phase stopped during Seal, it resumes sealing. To inspect an individual agent call, look at `.koi/run/sessions.jsonl`. The board and commit show whether the whole phase finished. See [run and resume phases](/en/docs/yokai/run).

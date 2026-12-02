@@ -16,3 +16,11 @@ npm-debug.log*
 .env.local
 # macOS
 .DS_Store
+.tanstack/
+.output/
+src/generated/
+public/llms*.txt
+public/search.json
+public/read/
+public/sitemap.xml
+public/robots.txt

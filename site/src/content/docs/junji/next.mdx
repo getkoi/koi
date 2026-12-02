@@ -1,0 +1,24 @@
+---
+title: "next"
+description: "One call to next takes one phase from its board entry through implementation, verification, and a recorded outcome."
+order: 36
+---
+
+Use it after [`refine`](/en/docs/junji/refine), with phases on the board and test commands in `CONTEXT.md`. Junji resumes a phase already in progress or picks the next eligible one. A gated phase requires your explicit approval.
+
+## Example
+
+Once the phases are on the board, ask Junji to run the next one.
+
+```text
+/junji next
+```
+
+The agent reads the card, opens or writes the phase plan, implements the change, and runs the project checks. A failed check leaves the phase open.
+
+Inspect the outcome in the phase file and commit. Run `next` again to continue, or ask for a [`brief`](/en/docs/junji/brief) to see what’s ready to try.
+
+## Cards to read next
+
+- [![](/art/verbs/brief-card.webp) brief · Try what shipped](/en/docs/junji/brief)
+- [![](/art/verbs/review-card.webp) review · Review the branch](/en/docs/junji/review)
