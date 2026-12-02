@@ -2,8 +2,8 @@
 
 This is the design system of the Koi site. It describes what `src/site.css`, `src/ui/pond.css`
 and the page templates implement today. When this file and the code disagree, fix one of them in
-the same change. It replaces the earlier pixel system (dotto, with its yoru/hiru hours and sakura
-accent), which no longer exists anywhere in the site.
+the same change. It replaces the earlier pixel system (pastel hours, a sakura accent, glow),
+which no longer exists anywhere in the site.
 
 Read [PRODUCT.md](PRODUCT.md) first for who the site is for. This file covers how it looks.
 
