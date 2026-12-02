@@ -1,0 +1,28 @@
+---
+title: Resume work
+description: "Pick up a verified change in a new chat using the same repository."
+order: 21
+---
+
+Open the same repository in the coding agent you want to use. Junji saved the plan, the outcome of the last phase, and the next step there. If you switched agents, make sure the new one has the Junji skill installed.
+
+## Find the next step
+
+Paste this into the new chat:
+
+```text
+Read .koi/run/BOARD.json and .koi/run/NOTES.md. What has been verified? What comes next? Wait before changing any code.
+```
+
+Suppose the first session added a test for an API route. Check that the reply identifies the test, its commit, and the remaining phase. If the board disagrees with the code, ask the agent to inspect the diff and run the test before continuing.
+
+## Continue the phase
+
+When the next step looks right, run `/junji next`. The agent takes the next phase from the board. If all phases are complete, check the result before authorizing `/junji consolidate`.
+
+If the board is missing, check the directory and branch. A completed run may already have been consolidated. See [project files](/en/docs/koi/project-home) for what remains.
+
+## Cards to read next
+
+- [![](/art/verbs/brief-card.webp) brief · See what shipped](/en/docs/junji/brief)
+- [![](/art/verbs/next-card.webp) next · Pick up one phase](/en/docs/junji/next)

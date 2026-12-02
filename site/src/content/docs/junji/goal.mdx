@@ -1,0 +1,24 @@
+---
+title: "goal"
+description: "When several phases are ready, ask the agent to run them in sequence and stop at a milestone you choose."
+order: 38
+---
+
+Start after [`refine`](/en/docs/junji/refine). Your harness must support long-running goals and isolated subagents. Each child runs one phase with [`next`](/en/docs/junji/next). The parent waits for the report and reads the board before starting another.
+
+## Example
+
+Choose the last phase you want to run now. Replace the bracketed text with its ID from the board.
+
+```text
+/junji goal --until [phase ID]
+```
+
+The run includes the phase you named. A failed check or missing approval stops it sooner. Ask for a [`brief`](/en/docs/junji/brief) to see what finished.
+
+The optional `--review` adds up to three review rounds. Use `--allow-gated` only if you intend to authorize gated phases for this run.
+
+## Cards to read next
+
+- [![](/art/verbs/brief-card.webp) brief · Try what shipped](/en/docs/junji/brief)
+- [![](/art/verbs/review-card.webp) review · Review the branch](/en/docs/junji/review)

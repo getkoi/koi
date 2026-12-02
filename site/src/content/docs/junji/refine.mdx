@@ -1,0 +1,24 @@
+---
+title: "refine"
+description: "A plan describes the whole change. Refine turns it into phases you can implement and check one at a time."
+order: 35
+---
+
+Run this after [`plan`](/en/docs/junji/plan), once you know the expected behavior and how to test it. If a requirement is still ambiguous, use [`grill`](/en/docs/junji/grill) before splitting the work.
+
+## Example
+
+Once your plan is ready, ask Junji to split the work into phases.
+
+```text
+/junji refine
+```
+
+Open `.koi/run/BOARD.json` and read the first card. It should tell you what that phase delivers and how to check it. If one phase depends on another, check that they appear in the right order.
+
+Use [`next`](/en/docs/junji/next) to start the first phase. You can return to `refine` to split or reorder pending work.
+
+## Cards to read next
+
+- [![](/art/verbs/next-card.webp) next · Run one phase](/en/docs/junji/next)
+- [![](/art/verbs/goal-card.webp) goal · Run several phases](/en/docs/junji/goal)

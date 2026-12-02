@@ -1,71 +1,111 @@
 ---
-title: Sandboxing
-navLabel: Overview
-description: "Run your coding agent and verification scripts in a project-owned Linux VM."
-section: sandbox
-kind: hub
-order: 10
+title: Sandboxes
+description: Run your coding agent and project checks in a Linux environment you can reproduce.
+order: 45
 ---
 
-Run Yokai in a Linux VM when your project needs a reproducible environment. Enable the sandbox in the `sandbox` mapping in `.koi/yokai.yml` and declare the image to use. Yokai creates or reuses the named VM, copies the Linux harness binaries, runs the optional setup hook once, and starts the supervisor inside it.
+The image contains your agent and test tools. The sandbox is the named environment Yokai creates from that image and reuses across runs. The repository owns the image recipe and settings, so the next person can prepare the same environment.
+
+## Prepare the image
+
+Open setup at the repository root:
+
+```sh
+yokai setup
+```
+
+In **Environment**, choose Docker Sandboxes or Apple Container. Docker requires a running Docker Desktop daemon and the `sbx` CLI. For Apple Container, start the service with `container system start`.
+
+Review `.koi/Dockerfile.sandbox`. It should install each configured coding agent and the tools your [sensors](/en/docs/yokai/sensors) use. The launcher copies the Linux supervisor into the instance. Its install directory must be writable by the image’s final user: Docker templates use `agent` and `/home/agent/.local/bin`. Apple images normally use root and `/usr/local/bin`.
+
+Setup saves the backend and image tag in `.koi/yokai.yml`. Use your own project tag in both the settings and the build command:
+
+```yaml
+sandbox:
+  enabled: true
+  backend: docker
+  image: koi-project
+```
+
+Use `backend: apple` for Apple Container. Apple instances default to 8 GB of memory and four CPUs. Override them with `memory` and `cpus` when needed. Both backends accept `name`; otherwise Yokai derives the instance name from the repository directory. Project settings survive consolidation. For a single run, individual fields can be overridden in `.koi/run/yokai.yml`. See the [sandbox recipes](/en/recipes#sandboxes) for example settings and Dockerfiles.
+
+## Start the sandbox
+
+In setup, **Approve and build** builds the reviewed image and replaces the named sandbox if one exists. To build the image manually, use the commands for your backend.
+
+### Docker Sandboxes
+
+```sh
+sbx login
+docker build -f .koi/Dockerfile.sandbox -t koi-project .
+```
+
+### Apple Container
+
+```sh
+container system start
+container build -f .koi/Dockerfile.sandbox -t koi-project .
+```
+
+From the prepared repository, open setup for a single phase. Choose **Start run** once the agent is signed in and you’ve reviewed the sensors in this environment.
+
+```sh
+yokai setup --once
+```
+
+Yokai creates or reuses the named sandbox, copies the Linux supervisor, and starts it inside the instance. The repository is mounted read-write at the same absolute path as on the host. Changes inside the sandbox affect your checkout directly, and the VM can reach the network.
+
+## Check the environment
+
+Once the named instance exists, check the configured agents inside it:
+
+```sh
+yokai doctor --probe
+```
+
+Docker can use host credentials through `sbx secret` or its configured proxy. With Apple Container, sign in inside the instance. For OpenCode, run `container exec -it SANDBOX_NAME opencode` and use `/connect`. The live authentication probe runs on the host. A passing host probe alone cannot confirm the login inside the VM.
 
 <details>
-<summary>How the launcher starts the supervisor</summary>
+<summary>How the Linux supervisor reaches the VM</summary>
 
-The host uses the declared OCI `image:` and copies the Linux `yokai` binary into the VM. It runs `.koi/sandbox-setup.sh` once when present. The inner supervisor receives `YOKAI_SANDBOX_INNER=1` so it does not launch another sandbox. See [ADR-0024](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0024-apple-container-sandbox-backend.md) and [ADR-0027](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0027-repo-owned-sandbox-image.md).
+Before exec, the launcher ensures Linux ELFs exist on the host, then copies them into the VM:
+
+```
+${KOI_DATA_DIR:-$HOME/.local/share/koi}/bin/yokai-linux-<arch>
+```
+
+`<arch>` is `aarch64` or `x86_64` (matches `uname -m`, with `arm64` mapped to `aarch64`).
+
+| Backend | In-VM install path |
+|---------|-------------------|
+| **docker** | `/home/agent/.local/bin/yokai` (and `koi`) |
+| **apple** | `/usr/local/bin/yokai` (and `koi`) |
+
+Built by `scripts/build-linux-artifacts.sh` when missing:
+
+- **Linux host:** native `cargo build -p yokai -p koi --release`
+- **macOS:** prefers a running Docker daemon. If the `docker` CLI is present but the daemon is down, the script stops instead of silently using `sbx`. With no Docker CLI, it tries `sbx`, then Apple `container` (requires the koi checkout to be visible from cwd)
+
+Override: `KOI_LINUX_BUILD_BACKEND=docker|sbx|container`. Data dir override: `KOI_DATA_DIR`.
+
+`./install.sh` triggers this build path on macOS when artifacts are absent.
+
+Inside the instance, the launcher sets `YOKAI_SANDBOX_INNER=1` to keep the inner supervisor from starting another sandbox.
 
 </details>
 
-The repository owns the OCI image (coding agent + gate tools baked in via `.koi/Dockerfile.sandbox`). koi does not ship a framework image catalog. Copy-ready `yokai.yml` + `Dockerfile.sandbox` pairs live at [/yokai/recipes](/yokai/recipes#sandboxes).
+## Update the sandbox
 
-Sandbox files live in **project home** and survive `/junji consolidate`. Driver prefs stay in `.koi/yokai.yml`. There is no `sandbox:` block there. Layout: [Start here](/koi/docs).
+Recreate the named sandbox after changing the image, agent, test tools, or Apple VM size. Rebuilding a tag leaves an existing instance on its old filesystem. Use setup to review and replace it. If you manage instances manually, remove the named Docker instance with `sbx rm`; for Apple, stop it with `container stop` and remove it with `container rm`. Launch Yokai again with the rebuilt image. You may need to sign in again. Review and run the existing sensors in the new environment.
 
-```mermaid
-flowchart LR
-  accTitle: Sandbox launcher flow
-  accDescr: Host yokai ensures a named VM from the repo image, copies Linux harness ELFs, optionally runs setup once, then execs inner yokai at the same repo path.
-  repo[Repository]
-  image[OCI image from Dockerfile.sandbox]
-  host[yokai host launcher]
-  vm[Named sandbox VM]
-  inner[Inner yokai supervisor]
+For extra setup inside each new instance, use `.koi/sandbox-setup.sh`. The launcher runs it once and records completion under `/home/agent/.local/share/koi/` on Docker or `/var/lib/koi/` on Apple. Keep agent installation and test dependencies in the image recipe.
 
-  repo -->|"build + tag"| image
-  host -->|"ensure from image:"| vm
-  host -->|"copy yokai-linux"| vm
-  vm --> inner
+## Run on the host
+
+To run one phase directly on your computer, sign in to the local agent and make sure the project checks work there. Override the saved environment for this invocation:
+
+```sh
+yokai --host --once
 ```
 
-## Backends
-
-| Backend | Host tooling | Build image with | Agent auth (typical) |
-|---------|--------------|------------------|----------------------|
-| **Host** (`enabled: false`) | none | n/a | Host agent login |
-| **`docker`** (default) | Docker Desktop + `sbx` | `docker build -f .koi/Dockerfile.sandbox …` | Host via `sbx login` / `sbx secret` when configured |
-| **`apple`** | Apple Container (`container` CLI) | `container build -f .koi/Dockerfile.sandbox …` | **In-VM** once (e.g. `opencode` → `/connect`) |
-
-Walkthrough: [Launch a sandbox](/yokai/docs/sandbox/launch).
-
-## What sandboxing does not guarantee
-
-Sandbox mode puts the inner supervisor, agent, and gate in a Linux VM with a **direct read-write repo bind mount** at the same absolute path. koi does not promise:
-
-- **Network isolation.** The VM may reach the network for agent APIs, package installs, and gate tools.
-- **Filesystem isolation from the host.** Changes in the VM are changes on the host checkout.
-- **Credential containment on Apple.** Auth stays in-VM; there is no `sbx secret` parity in v1.
-- **Protection from a malicious agent.** The safety model remains the **gate** plus **git** contract checks, not VM hardening.
-
-Use sandbox mode for a reproducible Linux gate environment and co-located agent runs, not as a security sandbox.
-
-## Where to go next
-
-| Doc | Topic |
-|-----|--------|
-| [Launch](/yokai/docs/sandbox/launch) | Enable, build, first run, recreate (Apple and Docker) |
-| [Sandbox settings and image](/yokai/docs/sandbox/sandbox-yml) | Declaration fields, Dockerfile USER rules, agent bake |
-| [Host & escape](/yokai/docs/sandbox/host-and-escape) | `--host`, setup marker, mount, artifacts |
-| [Troubleshooting](/yokai/docs/troubleshooting) | Symptom → fix |
-| [Quickstart](/koi/docs/quickstart) | Host-first first run |
-| [Sensors](/yokai/docs/sensors) | Gate scripts the inner run needs in the image |
-
-Decision records: [ADRs](/yokai/docs/decisions) (0024, 0026, 0027, 0028, 0032).
+The next launch uses the project settings again. Set `sandbox.enabled` to `false` to make the host the default. If startup fails, see [Yokai troubleshooting](/en/docs/yokai/troubleshooting).

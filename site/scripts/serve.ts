@@ -1,0 +1,61 @@
+import { resolve, sep, extname } from "node:path";
+import { stat } from "node:fs/promises";
+import { legacyTarget } from "../src/lib/legacy";
+
+const root = resolve("dist/client");
+const entry = resolve("dist/server/server.js");
+const handler = (await import(entry)).default;
+const server = Bun.serve({
+  port: Number(process.env.PORT || 3000),
+  hostname: process.env.HOST || "127.0.0.1",
+  async fetch(request) {
+    const url = new URL(request.url);
+    const redirect = legacyTarget(url.pathname);
+    if (redirect) {
+      const target = new URL(redirect, url);
+      target.search = url.search;
+      return Response.redirect(target, 308);
+    }
+    if (request.method === "GET" || request.method === "HEAD") {
+      let pathname: string;
+      try {
+        pathname = decodeURIComponent(url.pathname);
+      } catch {
+        return new Response("Invalid URL", { status: 400 });
+      }
+      const file = resolve(
+        root,
+        "." + pathname + (extname(pathname) ? "" : "/index.html"),
+      );
+      if (
+        file.startsWith(root + sep) &&
+        (await stat(file).catch(() => null))?.isFile()
+      ) {
+        const acceptsBrotli = (request.headers.get("accept-encoding") || "")
+          .split(",")
+          .some((item) => {
+            const [name, q] = item.trim().split(";");
+            return (
+              name === "br" && (!q || Number(q.trim().replace("q=", "")) > 0)
+            );
+          });
+        const encoded =
+          acceptsBrotli && (await Bun.file(file + ".br").exists());
+        const blob = Bun.file(encoded ? file + ".br" : file);
+        const headers = {
+          "Content-Type": Bun.file(file).type,
+          Vary: "Accept-Encoding",
+          ...(encoded ? { "Content-Encoding": "br" } : {}),
+          "Cache-Control": pathname.startsWith("/assets/")
+            ? "public, max-age=31536000, immutable"
+            : "public, max-age=0, must-revalidate",
+        };
+        return new Response(request.method === "HEAD" ? null : blob, {
+          headers,
+        });
+      }
+    }
+    return handler.fetch(request);
+  },
+});
+console.log("Koi " + server.url);

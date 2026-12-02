@@ -1,5 +1,5 @@
 ---
-title: Choose models and tiers
+title: Agents and models
 navLabel: Models and tiers
 description: "Start with one model, then choose a balanced or cost-conscious tier mapping for your project."
 section: guide
@@ -160,7 +160,7 @@ Legacy Markdown runs keep their phase assessments in the effort YAML.
 
 Use the **Phases** timeline step to inspect these choices. Plan, coder, judge, and seal normally
 inherit the phase tier. Repair, fix, and triage default to ultra. `roles.<role>.tier` changes that
-selection. [Token savings](/yokai/docs/sessions) uses the coder and judge profiles and ignores separate
+selection. [Token savings](/yokai/docs/run#sessions-and-resuming-work) uses the coder and judge profiles and ignores separate
 plan, seal, and recovery profiles.
 
 Each tier can list several candidates in preference order. Yokai tries the next candidate when a

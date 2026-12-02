@@ -1,26 +1,27 @@
 ---
 title: Shared vocabulary
 navLabel: Shared vocabulary
-description: "The shared project model and terms across tools."
+description: "The terms Junji and Yokai use when they share work."
 section: reference
 kind: reference
 order: 40
 ---
 
-The [context map](https://github.com/getkoi/koi/blob/main/CONTEXT-MAP.md) relates the tools. Method-specific terms live in the [junji source vocabulary](https://github.com/getkoi/junji/blob/main/skills/junji/CONTEXT.md). Driver terms: [yokai glossary](/yokai/docs/glossary).
+A phase is a change small enough to test on its own. For example, handling an empty search response can be one phase. Adding the button that clears the filters can be another.
 
-## Shared terms across contexts
+| Term | Where you encounter it |
+| --- | --- |
+| Skill | Instructions that teach a coding agent a method, such as Junji. |
+| Harness | The application where the agent runs and accesses the repository. |
+| Board | `BOARD.json`, the file that lists phases and the next action. |
+| Sensor | A script that runs one of the project's checks. |
+| Gate | The checks that must pass before a phase can advance. |
+| Gated phase | A phase that requires explicit human authorization. |
+| Tier | A capacity band Yokai uses to choose a model for a phase. |
 
-| Term | Meaning across contexts |
-|------|-----------------|
-| **Phase** | junji method and yokai driver: one independently verifiable unit of work |
-| **Gate** | Method verification bar (`.koi/sensors/*.sh`) and yokai aggregate gate |
-| **Spec** | junji deliverable spec vs Build task spec (phase plan when junji is the caller) |
-| **Tier** | Method BACKLOG tag and driver capability band: `[low]` / `[medium]` / `[high]` / `[ultra]` |
+See [project files](/en/docs/koi/project-home) to find these in a checkout, or the [Yokai glossary](/en/docs/yokai/glossary) for execution terms.
 
-See [CONTEXT-MAP.md § Shared vocabulary](https://github.com/getkoi/koi/blob/main/CONTEXT-MAP.md#shared-vocabulary-across-contexts).
-## Site (no glossary)
+## Cards to read next
 
-Product and brand language for the marketing site is in
-[`PRODUCT.md`](https://github.com/getkoi/koi/blob/main/PRODUCT.md) and
-[`DESIGN.md`](https://github.com/getkoi/koi/blob/main/DESIGN.md). These are not a domain glossary.
+- [![](/art/verbs/refine-card.webp) refine · See how phases reach the board](/en/docs/junji/refine)
+- [![](/art/verbs/next-card.webp) next · Follow a phase through its checks](/en/docs/junji/next)

@@ -1,57 +1,41 @@
 ---
-title: Start here
-navLabel: Start here
-description: "What koi is, when to use it, and where to go next in the reading room."
-section: overview
-kind: hub
+title: "How Koi works"
+description: "Koi is a family of tools for working with coding agents. They share a folder in your repository so you can switch tools and keep working on the same task."
 order: 10
 ---
 
-Koi is the product umbrella and documented `.koi/` convention for engineering work that spans agent
-sessions. Junji is the free method. Yokai optionally drives prepared work and verifies it on disk.
-There is no Koi executable and no shared bootstrap layer to install.
+## What carries over
 
-## Choose an entry point
+You asked for tests for two API cases: an order exists, or it doesn’t. The first test passes and you close the chat. Where should the next agent start?
 
-**Junji alone:** install the skill and run `/junji begin`. Plan and refine the effort, then use `next`
-to implement, run the documented verification commands and commit each phase. Sensor scripts and runtime
-model choices are optional. [Start with Junji](/koi/docs/quickstart#junji-alone).
+<figure class="harvest-figure">
+<figcaption>Picking up the second test</figcaption>
+<ol class="harvest-path">
+<li><strong>First session</strong><span>The agent records the passing test and the commit containing the change.</span></li>
+<li><strong>In the repository</strong><span>The phase file holds the result. The board in <code>.koi/run/BOARD.json</code> identifies the remaining case.</span></li>
+<li><strong>New session</strong><span>The agent checks the test in the code and picks up the missing-order case.</span></li>
+</ol>
+</figure>
 
-**Junji-prepared work with Yokai:** run `yokai setup` to choose a runtime and review checks, then
-choose Start run or Save and exit. Later `yokai` launches start directly. Saved settings carry across
-efforts. [Add Yokai](/koi/docs/quickstart#add-yokai-to-a-prepared-project).
+These records let you resume days or weeks later. If you switch machines, bring the branch and the run files with you.
 
-```mermaid
-flowchart LR
-  accTitle: Two ways to execute a prepared Junji project
-  accDescr: Junji prepares repository files. A human may continue with Junji or use optional Yokai automation. Both update shared progress and obey verification and human gates.
-  J["Junji skill"] --> P["Prepared .koi/run/ files"]
-  P --> M["Manual Junji next"]
-  P --> Y["Optional Yokai execution"]
-  M --> V["Verify and commit"]
-  Y --> V
-```
+## Two tools, one workspace
 
-The filesystem is durable memory. A new session reads CONTEXT, METHOD and BACKLOG to recover the
-binding facts, execution protocol and position. Yokai can consume these files without the skill installed.
-It does not accept a raw goal or replace Junji's planning work.
+[Junji](/en/docs/junji) works inside your coding agent. It surveys the repository, helps you plan the change, and records the phases in `.koi/run/BOARD.json`. For one phase at a time, ask Junji to run `/junji next`.
 
-## What survives an effort
+[Yokai](/en/docs/yokai) can take over execution once those phases are ready. It reads the same board, runs an agent, and checks its work with scripts you've reviewed. You can start with Junji alone and add Yokai when you want to run prepared phases unattended.
 
-`.koi/run/` contains method documents, optional effort overrides, sessions, recovery and accounting.
-`consolidate` removes the entire folder after all phases finish and the human authorizes the collapse.
-The rest of `.koi/` survives: reusable Yokai settings, optional sensors, reviewed gate and sandbox recipe.
+You decide which phases need human review. For an API migration, you might let the agent implement and test the changes and require approval for the phase that changes the public contract. You can also use an inexpensive model for repetitive edits and a different one for the harder work. [Yokai’s model tiers](/en/docs/yokai/models) let you choose models and agent harnesses such as Codex and Claude Code for each kind of phase.
 
-Both paths preserve human gates, dependency order and standing directives. Importing a plan or reviewing
-sensors never approves gated actions. [Project home](/koi/docs/project-home).
+## Open the next chat
 
-## Continue reading
+Ask the agent to read the board for the next phase and `.koi/run/CONTEXT.md` for the commands that verify it. The phase file records what passed. Notes worth keeping for the next session go in `NOTES.md`. After you accept the work, Junji can write the handoff into the project's docs and close the run. Reusable project settings stay in `.koi/`.
 
-- [Quickstart](/koi/docs/quickstart): method first, optional automation.
-- [Greenfield walkthrough](/koi/docs/greenfield): build a TypeScript app from an empty repository.
-- [Models and tiers](/yokai/docs/models): choose a starting model and tune capability bands.
-- [Junji guide](/junji/docs/guide): all twelve verbs.
-- [Yokai run guide](/yokai/docs/run): runtime and diagnostics.
-- [Settings and migration](/yokai/docs/configuration): durable preferences and effort differences.
-- [Migration from the Koi CLI](/koi/docs/cli): preserve existing work.
-- [Sensors](/yokai/docs/sensors) and [sandbox](/yokai/docs/sandbox): optional runtime infrastructure.
+Try the [first-run prompt](/en/getting-started), or [resume a change](/en/docs/koi/resume) if your checkout already has a board.
+
+See [project configuration](/en/docs/koi/configuration) to set required checks and instructions every agent should follow.
+
+## Cards to read next
+
+- [![](/art/verbs/junji-card.webp) Junji · Prepare a change in your agent](/en/docs/junji)
+- [![](/art/verbs/yokai-card.webp) Yokai · Run prepared phases](/en/docs/yokai)

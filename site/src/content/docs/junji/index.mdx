@@ -1,42 +1,43 @@
 ---
-title: junji
-navLabel: junji
-description: "Plan a long effort, save progress on disk, and finish one phase at a time."
-section: overview
-kind: hub
+title: "Junji"
+description: "Junji is a skill for your coding agent. Give it a change you want to make, and it helps you work through that change one tested phase at a time."
 order: 10
 ---
 
-Use junji (順次) to plan work that spans several agent sessions. The method skill saves the plan, backlog, and decisions under `.koi/run/`, so another session can continue. Run `/junji next` to complete one phase in your agent, or let [Yokai](/yokai/docs) run the prepared phases unattended. Project state lives under `.koi/`; the skill works across projects.
+## Try it in your project
 
-Install:
+Install the skill from your terminal:
 
-```bash
+```sh
 npx skills add getkoi/junji
 ```
 
-Invoke with `/junji` and an optional verb. Say "do the next task" when the backlog points at `next`.
+Open your agent in the repository and ask Junji to find the project tools and tests.
 
-**junji is not yokai.** The method skill plans one phase and can execute it through `next` in a single agent session. The [yokai driver](/yokai/docs) loops phases unattended and verifies the contract after each one. Both read the same `.koi/run/` files. Folder layout and terms: [Start here](/koi/docs).
+```text
+/junji begin
+```
 
-## When to use junji
+Once the survey is ready, describe the change you want to make.
 
-Use junji when the work spans many sessions, each slice should be independently verifiable with an objective gate, and you want plans and position to survive `/compact` or a fresh process.
+```text
+/junji plan I want to solve [problem]. The change is ready when [expected outcome].
+```
 
-It works best when fmt, lint, typecheck, and tests can exit 0. Skip it for one-off edits.
+<figure class="harvest-figure">
+<figcaption>From plan to delivery</figcaption>
+<ol class="harvest-path">
+<li><strong>Break down</strong><span>With <a href="/en/docs/junji/refine"><code>refine</code></a>, the agent splits the plan into phases, each with a result you can verify.</span></li>
+<li><strong>Implement</strong><span><a href="/en/docs/junji/next"><code>next</code></a> runs one phase, checks the change, and records the result.</span></li>
+<li><strong>Try it</strong><span>When the phases are complete, try the change. If anything is missing, use <a href="/en/docs/junji/iterate"><code>iterate</code></a>.</span></li>
+</ol>
+</figure>
 
-## Pipeline
+To switch chats or agents between phases, open the same repository with the skill installed. The board shows where to resume.
 
-Twelve verbs. The spine is begin → plan → refine → next ↺ → (iterate → next ↺)* → consolidate. Research, design, grill, brief, goal, and review are optional and never occupy Next action. Review, like iterate, can append phases and set Next action to `next`: its blocking findings become ordinary fix phases. Only `next` writes product code. Check **Next action:** at the top of `.koi/run/BOARD.json`. Verb-by-verb steps: [Guide](/junji/docs/guide).
+[Browse the verb cards](/en/docs/junji/guide) to find a particular action, or [start with a ready-to-use prompt](/en/getting-started).
 
-## Where to go next
+## Cards to read next
 
-| Doc | Use when |
-|-----|----------|
-| [Guide](/junji/docs/guide) | Walking the twelve verbs |
-| [Skills](/junji/docs/skills) | Installing junji vs the yokai helper skill |
-| [Quickstart](/koi/docs/quickstart) | First install and `yokai` |
-| [Sensors](/yokai/docs/sensors) | Gate aggregation |
-| [yokai](/yokai/docs) | Unattended phase loop |
-
-The skill spec is [skills/junji/SKILL.md](https://github.com/getkoi/junji/blob/main/skills/junji/SKILL.md). The glossary is [skills/junji/CONTEXT.md](https://github.com/getkoi/junji/blob/main/skills/junji/CONTEXT.md).
+- [![](/art/verbs/begin-card.webp) begin · Start in your repository](/en/docs/junji/begin)
+- [![](/art/verbs/plan-card.webp) plan · Describe the change](/en/docs/junji/plan)

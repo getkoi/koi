@@ -1,14 +1,15 @@
 ---
-title: Project home
+title: Project files
 navLabel: Project home
-description: "Shared project and working folders under .koi/."
+description: "Open .koi/run/ to see what the current effort needs. Look one level up for settings you can use again on the next project change."
 section: reference
 kind: reference
 order: 30
 ---
 
-The public `.koi/` convention separates reusable project infrastructure from one effort's state.
-Junji creates its own folders and copies its own templates. Yokai is optional.
+If a teammate hands you a half-finished change, start with the board. It tells you which phase is in progress. Read the phase file for the last result and CONTEXT.md for the command that lets you check it yourself.
+
+## Inside the folder
 
 ```text
 .koi/
@@ -31,5 +32,11 @@ On JSON boards, each reviewed phase stores its Yokai model tier and reason under
 
 `consolidate` removes all of `.koi/run/` after producing the repo-native deliverable. Everything else
 under `.koi/` survives. The next effort inherits reusable settings, needs fresh phase assessments and starts fresh accounting.
-These are versioned project files. Neither path needs private Yokai source to understand the method
-handoff. [Settings](/yokai/docs/configuration) · [Migration](/koi/docs/cli)
+These are versioned project files. The next session reads these files to resume the work. [Settings](/yokai/docs/configuration) · [Migration](/koi/docs/cli)
+
+See [project configuration](/en/docs/koi/configuration) to set required checks and instructions every agent should follow.
+
+## Cards to read next
+
+- [![](/art/verbs/begin-card.webp) begin · Create the working files](/en/docs/junji/begin)
+- [![](/art/verbs/consolidate-card.webp) consolidate · See what survives a run](/en/docs/junji/consolidate)

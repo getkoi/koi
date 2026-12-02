@@ -1,0 +1,22 @@
+---
+title: "design"
+description: "Agree on what someone will see and what should happen when they interact with it. Junji saves that agreement for the phase that builds the interface."
+order: 32
+---
+
+Run this after [`begin`](/en/docs/junji/begin) and before implementation. You can go straight from the repository survey to design, or come back during [`plan`](/en/docs/junji/plan) if the interaction needs work. An existing screen or project style guide makes a good reference.
+
+## Example
+
+Describe the task someone needs to complete in the interface. Include a visual reference or your project’s style guide if you have one.
+
+```text
+/junji design Help me design the interaction for [task]. What should someone see at each step?
+```
+
+Work through the available actions and what happens after each one. Junji records the agreed behavior in `.koi/run/DESIGN.md`. Return to [`plan`](/en/docs/junji/plan) to specify how you’ll check the implementation.
+
+## Cards to read next
+
+- [![](/art/verbs/plan-card.webp) plan · Write the plan](/en/docs/junji/plan)
+- [![](/art/verbs/grill-card.webp) grill · Clarify a requirement](/en/docs/junji/grill)
