@@ -93,11 +93,12 @@ dl,
 dd {
   margin: 0;
 }
+/* Images are grey in their files (DESIGN.md › Colour tokens), never through a CSS
+   filter: WebKit re-applies a filter whenever the image repaints. */
 img {
   display: block;
   max-inline-size: 100%;
   height: auto;
-  filter: grayscale(1);
 }
 svg {
   flex-shrink: 0;
@@ -480,7 +481,6 @@ kbd {
 .vtex img {
   width: 100%;
   height: auto;
-  filter: none;
 }
 .walk,
 .tools-section {
@@ -650,7 +650,6 @@ h2,
   aspect-ratio: 2.2;
   object-fit: cover;
   object-position: 50% 55%;
-  filter: grayscale(1) contrast(0.87);
 }
 .story-teaser > div {
   flex: 1 1 17rem;
@@ -748,7 +747,6 @@ h2,
 }
 .prose img {
   width: 100%;
-  filter: grayscale(1) contrast(0.89);
 }
 .prose pre,
 .copy-box {
@@ -1047,7 +1045,6 @@ h2,
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: none;
 }
 .card-back {
   transform: rotateY(180deg);
@@ -1722,7 +1719,6 @@ select,
 .portrait-reader .reading-head > :not(img) { grid-column: 1; }
 .portrait-reader .doc-portrait {
   border-radius: 6% / 4.3%;
-  filter: none;
   grid-column: 2;
   grid-row: 2 / 5;
   align-self: start;
@@ -1838,7 +1834,6 @@ select,
   height: 3.5rem;
   margin: 0;
   border-radius: 6% / 4.3%;
-  filter: none;
 }
 .prose pre:has(> code.language-text) {
   white-space: pre-wrap;

@@ -53,8 +53,13 @@ Rules:
   uses `--control`, which clears the 3:1 non-text bar. `--frame` and `--line` are decoration.
 - Translucent chrome (the top bar's blur, the pond's reading glass) falls back to an opaque
   `--page` under `prefers-reduced-transparency`, `prefers-contrast: more` and forced colours.
-- Images are shown in greyscale (`filter: grayscale(1)` on `img`; prose images also take
-  `contrast(0.89)`). Third-party logos opt out (`.vtex img`).
+- Images are grey in their files, not through a CSS filter (WebKit re-applies a filter every
+  time the image repaints, which slows scrolling). The story plates in `public/blog/` are baked
+  with the old `grayscale(1) contrast(0.89)`; the yoru pixel art keeps its colour sources for
+  the TUI and README, and the page shows the `*-grey.svg` copies from `scripts/grey-svg.ts`.
+  The ink prints (koi, verb cards) are shown as drawn. Add a new raster grey, or it shows in
+  colour. The author photo is the one filtered image (`saturate(0.36)`); third-party logos
+  (`.vtex`) keep their own ink.
 - Usage recordings are encoded grey and take no filter in light mode; in dark mode they are
   inverted (section 10).
 

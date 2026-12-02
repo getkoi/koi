@@ -283,7 +283,7 @@ export function Home({ lang }: { lang: Language }) {
           ].map(([name, key, cmd, desc, art]) => (
             <a className="tool-entry" href={p.docs + "/" + key} key={key}>
               <img
-                src={"/yoru-" + art + ".svg"}
+                src={"/yoru-" + art + "-grey.svg"}
                 alt=""
                 loading="lazy"
                 width="60"
