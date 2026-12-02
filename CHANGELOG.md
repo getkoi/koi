@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.0-alpha.3](https://github.com/getkoi/koi/compare/v1.0.0-alpha.2...v1.0.0-alpha.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **koi:** explain what koi setup looked for when no agent is detected ([0351411](https://github.com/getkoi/koi/commit/03514118d96a15ee87c1eba4d22fb0191ebfb4e7))
+* **koi:** report skills for every agent in koi doctor ([0351411](https://github.com/getkoi/koi/commit/03514118d96a15ee87c1eba4d22fb0191ebfb4e7))
+* **koi:** say when koi update finds no skills to re-sync ([0351411](https://github.com/getkoi/koi/commit/03514118d96a15ee87c1eba4d22fb0191ebfb4e7))
+
 ## [1.0.0-alpha.2](https://github.com/getkoi/koi/compare/v1.0.0-alpha.1...v1.0.0-alpha.2) (2026-12-02)
 
 
