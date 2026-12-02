@@ -52,6 +52,16 @@ const escape = (s: string) =>
 
 // Static markup, the same in prerendered Markdown and in the Clip component. ui/clip.ts adds the
 // behaviour; without JavaScript the poster stays and the button stays hidden.
+// The MP4 comes first: H.264 is hardware-decoded everywhere, while Safari
+// would otherwise pick the VP9 WebM and may decode it in software. The codec
+// strings let a browser skip a source it cannot play without fetching it.
+// avc1.640032 is High profile, level 5.0, what scripts/record-videos.sh
+// encodes; scripts/clips.test.ts checks it against the files.
+export const clipCodecs = {
+  mp4: 'video/mp4; codecs="avc1.640032"',
+  webm: 'video/webm; codecs="vp9"',
+} as const;
+
 export function clipHtml(name: ClipName, lang: Language) {
   const clip = clips[name],
     l = labels[lang],
@@ -65,7 +75,7 @@ export function clipHtml(name: ClipName, lang: Language) {
     `<span>${l.play}</span></button></figcaption>` +
     `<div class="clip-frame">` +
     `<video muted playsinline loop preload="none" disablepictureinpicture width="${clipSize.width}" height="${clipSize.height}" poster="${src}.webp" aria-label="${l.video}: ${escape(clip.caption[lang])}" aria-describedby="${id}">` +
-    `<source src="${src}.webm" type="video/webm"><source src="${src}.mp4" type="video/mp4"></video>` +
+    `<source src="${src}.mp4" type='${clipCodecs.mp4}'><source src="${src}.webm" type='${clipCodecs.webm}'></video>` +
     `</div><p class="sr-only" id="${id}">${escape(clip.description[lang])}</p></figure>`
   );
 }

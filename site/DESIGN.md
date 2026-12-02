@@ -302,8 +302,8 @@ and they follow the same rules as the rest of the page.
 - **Ink on paper.** The terminal is `#fafafa` with `#1b1b1b` ink and grey ANSI slots
   (`examples/videos/settings.tape`); the cockpit records with its light `hiru` palette, and the
   encoder desaturates every frame. Font: Source Code Pro when installed, else SF Mono or Menlo.
-- **Short and small.** 15 to 60 seconds, 1280 × 800 at 24 fps, VP9 WebM plus an H.264 MP4
-  fallback and a WebP poster, each file under 1.5 MB. Files live in `public/media/<name>.*`.
+- **Short and small.** 15 to 60 seconds, 1280 × 800 at 24 fps, an H.264 MP4 (listed first:
+  hardware-decoded everywhere, Safari included) plus a VP9 WebM and a WebP poster, each file under 1.5 MB. Files live in `public/media/<name>.*`.
 - **English, shared.** Commands and output are English in both languages; the caption and the
   description are translated in `src/lib/clips.ts`.
 
@@ -313,7 +313,7 @@ One component, two entry points: `<Clip name="…" />` on its own line in Markdo
 `scripts/content.ts`) and `<Clip name lang />` from `src/ui/Clip.tsx` in a page. Both render
 `clipHtml` from `src/lib/clips.ts`, and `src/ui/clip-player.ts` adds the behaviour.
 
-- `<video muted playsinline loop preload="none" poster>` with WebM then MP4 sources, inside a
+- `<video muted playsinline loop preload="none" poster>` with MP4 then WebM sources, inside a
   `.clip-frame` with a fixed `aspect-ratio: 1280 / 800` so nothing shifts when it loads.
 - It plays only while at least half of it is in view and the tab is visible, and pauses otherwise.
 - A visible Play/Pause button sits in the caption row. Loops without a pause control are not
