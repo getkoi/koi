@@ -1884,3 +1884,102 @@ select,
 @media (max-width: 40rem) {
   .architecture-map .two-way > li + li::before { content: "↕" / ""; }
 }
+
+/* Diagrams: hand-drawn inline SVG for the docs. Rules in DESIGN.md, "Diagrams". */
+.prose .diagram {
+  margin-block: 1.6em;
+  padding: clamp(1rem, 3vw, 2rem);
+  background: var(--wash);
+  border-block: 1px solid var(--line);
+  font: var(--index-size)/1.45 var(--sans);
+}
+.diagram figcaption {
+  margin-bottom: 1.1em;
+  font-weight: 620;
+}
+.diagram-frame {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.diagram-frame:focus-visible {
+  outline-offset: 2px;
+}
+.diagram svg {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: var(--dg-min, 30rem);
+  block-size: auto;
+  color: var(--ink);
+  font-family: var(--sans);
+}
+.dg-box {
+  fill: var(--page);
+  stroke: var(--frame);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.dg-box.is-solid {
+  fill: var(--solid);
+  stroke: var(--solid);
+}
+.dg-box.is-group {
+  fill: none;
+  stroke: var(--line);
+  stroke-dasharray: 4 4;
+}
+.dg-line {
+  fill: none;
+  stroke: var(--control);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.dg-line.is-dashed {
+  stroke-dasharray: 4 4;
+}
+.dg-head {
+  fill: var(--control);
+}
+.dg-label,
+.dg-note {
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.dg-label {
+  fill: var(--ink);
+  font-size: 14px;
+  font-weight: 530;
+  letter-spacing: -0.01em;
+}
+.dg-label.is-reverse {
+  fill: var(--reverse);
+}
+.dg-note {
+  fill: var(--secondary);
+  font: 400 12px var(--mono);
+}
+:is(.dg-label, .dg-note).is-start {
+  text-anchor: start;
+}
+:is(.dg-label, .dg-note).is-end {
+  text-anchor: end;
+}
+@media (forced-colors: active) {
+  .dg-box,
+  .dg-line {
+    stroke: CanvasText;
+  }
+  .dg-box {
+    fill: Canvas;
+  }
+  .dg-box.is-solid,
+  .dg-head,
+  .dg-label,
+  .dg-note {
+    fill: CanvasText;
+  }
+  .dg-label.is-reverse {
+    fill: Canvas;
+  }
+}

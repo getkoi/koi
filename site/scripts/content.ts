@@ -75,6 +75,33 @@ function render(source: string): DocumentBody {
     .replaceAll("</table>", "</table></div>");
   return { html, headings };
 }
+// Diagrams follow DESIGN.md: one figure per language, with an accessible SVG and no blank lines.
+export function checkDiagrams(id: string, en: string, pt: string) {
+  const figures = (source: string) =>
+    [...source.matchAll(/<figure class="diagram"[\s\S]*?<\/figure>/g)].map(
+      (m) => m[0],
+    );
+  const pairs = { en: figures(en), pt: figures(pt) };
+  if (pairs.en.length !== pairs.pt.length)
+    throw new Error(
+      `${id}: ${pairs.en.length} English diagrams, ${pairs.pt.length} Portuguese`,
+    );
+  for (const [lang, list] of Object.entries(pairs))
+    for (const figure of list) {
+      const problem = /\n\s*\n/.test(figure)
+        ? "has a blank line"
+        : !/<figcaption[^>]*>/.test(figure)
+          ? "has no figcaption"
+          : !/<svg[^>]*role="img"[^>]*aria-labelledby="[^"]+"/.test(figure)
+            ? 'needs <svg role="img" aria-labelledby>'
+            : !/<title id="[^"]+">[^<]+<\/title>/.test(figure)
+              ? "has no <title>"
+              : !/<desc id="[^"]+">[^<]+<\/desc>/.test(figure)
+                ? "has no <desc>"
+                : "";
+      if (problem) throw new Error(`${id} (${lang}): a diagram ${problem}`);
+    }
+}
 export function generateContent() {
   const catalog: Catalog = { pt: [], en: [] },
     full: Record<Language, string[]> = { pt: [], en: [] },
@@ -89,6 +116,7 @@ export function generateContent() {
     const pt = read("src/content/pt/docs/" + id + ".md")
       .trim()
       .split("\n\n");
+    checkDiagrams(id, en.content, pt.join("\n\n"));
     for (const l of langs) {
       const body =
         l === "pt" ? pt.slice(1).join("\n\n") : normalize(en.content.trim());
