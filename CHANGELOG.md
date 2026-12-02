@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.0.0-alpha.2](https://github.com/getkoi/koi/compare/v1.0.0-alpha.1...v1.0.0-alpha.2) (2026-12-02)
+
+
+This prerelease adds `koi`, one binary that installs and checks everything else.
+Install it with `koi-installer.sh`, then run `koi setup`.
+
+### Features
+
+* **koi:** add the koi CLI (setup, update, doctor, board) ([#108](https://github.com/getkoi/koi/issues/108)) ([bca07e1](https://github.com/getkoi/koi/commit/bca07e1e6750ab80ef65fb29b04f1cd0c490e2eb))
+  * `koi setup` is a terminal wizard. It installs the junji and yokai skills for Claude Code, Codex,
+    Cursor and OpenCode, and installs `yokai` from the same release.
+  * `koi update` updates `koi` and `yokai` and syncs the skills again.
+  * `koi doctor` shows the versions, which skills each agent has, and whether the binaries are on PATH.
+  * `koi board` reads and moves cards in `BOARD.json`. It replaces `junji-tools.cjs`.
+  * Each release now ships `koi-skills.tar.gz` and its `.sha256`. `koi setup` refuses an archive
+    whose checksum does not match.
+* **junji:** the skill now requires `koi`. When `koi` is missing, the skill asks you to install it,
+    and it edits `BOARD.json` by hand only if you decline.
+
 ## [1.0.0-alpha.1](https://github.com/getkoi/koi/releases/tag/v1.0.0-alpha.1) (2026-12-02)
 
 First public prerelease of koi, now open source under the MIT license.
