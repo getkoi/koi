@@ -19,6 +19,7 @@ pub use sensors as gate;
 pub mod highlight;
 pub mod kitsune;
 pub mod ledger;
+pub mod linux_artifact;
 pub mod mascot;
 pub mod preflight;
 pub mod recovery;

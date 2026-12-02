@@ -279,19 +279,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
             }
         }
 
-        let yokai_linux = crate::sandbox::linux_artifact_path("yokai");
-        if yokai_linux.is_file() {
-            checks.push(Check::ok("linux yokai", yokai_linux.display().to_string()));
-        } else {
-            checks.push(Check::warn(
-                "linux yokai",
-                format!(
-                    "{} missing — ./install.sh or the first `yokai` run builds it via \
-                     docker / sbx / container (scripts/build-linux-artifacts.sh)",
-                    yokai_linux.display()
-                ),
-            ));
-        }
+        checks.push(linux_yokai_check(&crate::sandbox::linux_resolver()));
 
         let setup = cfg.sandbox_setup_script();
         if setup.is_file() {
@@ -317,6 +305,36 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     }
 
     checks
+}
+
+/// Which Linux `yokai` the next sandbox launch copies into the VM (ADR-0064). No network.
+fn linux_yokai_check(resolver: &crate::linux_artifact::Resolver) -> Check {
+    use crate::linux_artifact::{asset_url, musl_target, Source, OVERRIDE_ENV};
+    match resolver.local() {
+        Ok(Some(Source::Override(p))) => {
+            Check::ok("linux yokai", format!("{} ({OVERRIDE_ENV})", p.display()))
+        }
+        Ok(Some(source)) => Check::ok("linux yokai", source.path().display().to_string()),
+        Ok(None) => match musl_target(&resolver.arch) {
+            Ok(target) => Check::ok(
+                "linux yokai",
+                format!(
+                    "downloaded on first sandbox launch from {} (sha256-verified){}",
+                    asset_url(&resolver.version, target),
+                    if resolver.local_build_path().is_file() {
+                        format!(
+                            "; falls back to local build {}",
+                            resolver.local_build_path().display()
+                        )
+                    } else {
+                        String::new()
+                    }
+                ),
+            ),
+            Err(e) => Check::warn("linux yokai", e.to_string()),
+        },
+        Err(e) => Check::fail("linux yokai", e.to_string()),
+    }
 }
 
 /// In-VM probes for `yokai doctor --probe` (ADR-0027).

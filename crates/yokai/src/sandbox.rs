@@ -67,7 +67,8 @@ pub fn resolved_sandbox_name(cfg: &RunConfig) -> String {
         .unwrap_or_else(|| default_sandbox_name(&cfg.repo))
 }
 
-fn dirs_data_koi() -> PathBuf {
+/// Host data dir (`$KOI_DATA_DIR`, else `~/.local/share/koi`).
+pub fn dirs_data_koi() -> PathBuf {
     if let Ok(p) = std::env::var("KOI_DATA_DIR") {
         return PathBuf::from(p);
     }
@@ -85,78 +86,15 @@ pub fn linux_bin_dir() -> PathBuf {
     dirs_data_koi().join("bin")
 }
 
-/// Host architecture label used in artifact filenames (matches `uname -m` linux names).
-pub fn host_linux_arch() -> &'static str {
-    std::env::consts::ARCH
+/// Resolver for the Linux `yokai` copied into sandbox VMs (ADR-0064).
+pub fn linux_resolver() -> crate::linux_artifact::Resolver {
+    crate::linux_artifact::Resolver::from_env(linux_bin_dir())
 }
 
-pub fn linux_artifact_path(tool: &str) -> PathBuf {
-    linux_bin_dir().join(format!("{tool}-linux-{}", host_linux_arch()))
-}
-
-/// Walk up from cwd (and optionally from this binary's ancestors) for the koi workspace root.
-fn find_koi_workspace() -> Option<PathBuf> {
-    let mut dir = std::env::current_dir().ok()?;
-    for _ in 0..10 {
-        if dir.join("Cargo.toml").is_file() && dir.join("crates/yokai").is_dir() {
-            return Some(dir);
-        }
-        if !dir.pop() {
-            break;
-        }
-    }
-    None
-}
-
-fn build_linux_artifacts_script(workspace: &Path) -> PathBuf {
-    workspace.join("scripts/build-linux-artifacts.sh")
-}
-
-/// Build Linux ELFs via `scripts/build-linux-artifacts.sh` (Docker / sbx / container).
-fn ensure_host_linux_artifacts() -> Result<()> {
-    let yokai_src = linux_artifact_path("yokai");
-    if yokai_src.is_file() {
-        return Ok(());
-    }
-    let workspace = find_koi_workspace().ok_or_else(|| {
-        anyhow::anyhow!(
-            "Linux yokai missing at {} and no koi checkout found to build from — \
-             run ./install.sh from a koi clone (uses Docker, sbx, or Apple container on macOS), \
-             or set cwd to the repo",
-            yokai_src.display()
-        )
-    })?;
-    let script = build_linux_artifacts_script(&workspace);
-    if !script.is_file() {
-        bail!(
-            "Linux yokai missing and {} not found — update your koi checkout",
-            script.display()
-        );
-    }
-    eprintln!(
-        "yokai: building Linux sandbox artifacts via {} …",
-        script.display()
-    );
-    let status = Command::new("bash")
-        .arg(&script)
-        .arg(&workspace)
-        .status()
-        .with_context(|| format!("running {}", script.display()))?;
-    if !status.success() {
-        bail!(
-            "failed to build Linux artifacts — is Docker, sbx, or `container` available? \
-             Retry: bash {} {}",
-            script.display(),
-            workspace.display()
-        );
-    }
-    if !yokai_src.is_file() {
-        bail!(
-            "build finished but {} is still missing",
-            yokai_src.display()
-        );
-    }
-    Ok(())
+/// Find or download the Linux `yokai` ELF for this version (ADR-0064).
+fn ensure_host_linux_artifacts() -> Result<PathBuf> {
+    let source = linux_resolver().resolve(&crate::linux_artifact::CurlFetcher)?;
+    Ok(source.path().to_path_buf())
 }
 
 /// Ensure sandbox exists for the configured backend, then exec inner yokai.
@@ -196,8 +134,7 @@ fn launch_docker(cfg: &RunConfig, argv: &[String]) -> Result<()> {
 }
 
 fn ensure_linux_binaries_docker(sandbox: &str) -> Result<()> {
-    ensure_host_linux_artifacts()?;
-    let yokai_src = linux_artifact_path("yokai");
+    let yokai_src = ensure_host_linux_artifacts()?;
     let mkdir = Command::new("sbx")
         .args(["exec", sandbox, "--", "mkdir", "-p", IN_VM_BIN_DIR])
         .status()
@@ -741,8 +678,7 @@ fn container_exec_bash_ok(sandbox: &str, script: &str) -> Result<()> {
 }
 
 fn ensure_linux_binaries_apple(sandbox: &str) -> Result<()> {
-    ensure_host_linux_artifacts()?;
-    let yokai_src = linux_artifact_path("yokai");
+    let yokai_src = ensure_host_linux_artifacts()?;
     container_exec_bash_ok(sandbox, &format!("mkdir -p {APPLE_IN_VM_BIN_DIR}"))?;
 
     cp_into_apple(sandbox, &yokai_src, &format!("{APPLE_IN_VM_BIN_DIR}/yokai"))?;
