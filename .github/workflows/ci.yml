@@ -17,7 +17,42 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Decide which parts of the repository changed, so site-only changes skip the
+  # Rust jobs and Rust-only changes skip the site job. Pushes to main and manual
+  # runs check everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      junji: ${{ steps.filter.outputs.junji }}
+      site: ${{ steps.filter.outputs.site }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            rust:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain*'
+              - 'skills/**'
+              - '.github/workflows/ci.yml'
+            junji:
+              - 'skills/junji/**'
+              - 'crates/junji-tools/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
+            site:
+              - 'site/**'
+              - '.github/workflows/ci.yml'
+
   fmt:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -27,6 +62,8 @@ jobs:
       - run: cargo fmt --all -- --check
 
   clippy:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -37,6 +74,8 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   test:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -56,3 +95,49 @@ jobs:
           else
             script -q /dev/null cargo test --locked --workspace < /dev/null
           fi
+
+  junji-package:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.junji == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --locked -p junji-tools -- check-package
+
+  site:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: site/package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun test
+      - run: bun run build
+
+  # The one required check. It always runs and fails if any job above failed or
+  # was cancelled; jobs skipped by the path filter count as passing.
+  ci:
+    if: always()
+    needs: [changes, fmt, clippy, test, junji-package, site]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summarize
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "A required job ended with: $result"; exit 1 ;;
+            esac
+          done
