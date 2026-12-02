@@ -1,7 +1,7 @@
 # Context Map
 
 **koi** is a multi-context repository. The product ships the **junji** method (the skill in
-[getkoi/junji](https://github.com/getkoi/junji)) plus runtime components that can drive it: **yokai**
+[`skills/junji/`](./skills/junji/)) plus runtime components that can drive it: **yokai**
 (setup, diagnostics and the fail-fast driver), a shared **tori** crate (the ACP connector port), and a
 marketing **site**. Each context below keeps its own ubiquitous language; this map ties them together.
 
@@ -9,7 +9,7 @@ marketing **site**. Each context below keeps its own ubiquitous language; this m
 
 ## Contexts
 
-- [Method (junji)](https://github.com/getkoi/junji/blob/main/skills/junji/CONTEXT.md): the project-agnostic skill: the twelve verbs, the `.koi/`
+- [Method (junji)](./skills/junji/CONTEXT.md): the project-agnostic skill: the twelve verbs, the `.koi/`
   project home and `.koi/run/` working folder, and phases as the agent runs them. Everything
   project-specific lives under `.koi/`, never in the skill.
 - [Driver (yokai)](./crates/yokai/CONTEXT.md): the Rust supervisor that runs a junji project
@@ -20,11 +20,11 @@ marketing **site**. Each context below keeps its own ubiquitous language; this m
   agent-facing ACP port yokai uses. Its vocabulary (Connector, Turn, Session, ACP adapter, Agent,
   Model, Effort, Progress event) is defined in the **Driver** glossary and shared from there. It is
   not duplicated into a separate file.
-- **Site** (supporting): [getkoi/site](https://github.com/getkoi/site), the bilingual TanStack Start site for **koi** plus
-  the `/docs` handbook (English MDX under `src/content/docs/`, Portuguese under
-  `src/content/pt/docs/`; glossaries at `/docs/koi/glossary` and `/docs/yokai/glossary`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
+- **Site** (supporting): [`site/`](./site/), the bilingual TanStack Start site for **koi** plus
+  the `/docs` handbook (English MDX under `site/src/content/docs/`, Portuguese under
+  `site/src/content/pt/docs/`; glossaries at `/docs/koi/glossary` and `/docs/yokai/glossary`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
   The design system (monochrome handbook theme, diagram rules) is the site's own
-  [`DESIGN.md`](https://github.com/getkoi/site/blob/main/DESIGN.md), summarized in
+  [`site/DESIGN.md`](./site/DESIGN.md), summarized in
   [`DESIGN.md`](./DESIGN.md).
 
 ## Turn prompts
@@ -67,15 +67,15 @@ decisions under the context they belong to:
 
 - [`docs/adr/`](./docs/adr/): **system-wide** ADRs: the shared skill + driver on-disk convention
   (project home vs working folder under `.koi/`).
-- [`skills/junji/docs/adr/`](https://github.com/getkoi/junji/tree/main/skills/junji/docs/adr): **Method (junji)** ADRs (skill packaging /
-  progressive disclosure), in the Junji repository.
+- [`docs/adr/junji/`](./docs/adr/junji/): **Method (junji)** ADRs (skill packaging /
+  progressive disclosure), kept outside the installed skill.
 - [`crates/yokai/docs/adr/`](./crates/yokai/docs/adr/): **Driver** context ADRs: the Build loop and
   recovery, Yokai-owned onboarding and reviewed gate, repo-owned sandbox images, and related
   driver behavior.
-- [getkoi/site](https://github.com/getkoi/site): **Site** design decisions live with the site.
+- [`site/`](./site/): **Site** design decisions live with the site.
 
 The ownership boundary is [framework ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md).
-The method source repository is [ADR-0011](docs/adr/0011-junji-repository.md).
+[ADR-0011](docs/adr/0011-junji-repository.md) records the earlier separate Junji repository; Junji now lives in this repository again.
 Koi is the umbrella, with no executable. Junji prepares the method documents independently. Yokai
 consumes them without an installed skill and owns its durable settings, optional effort overrides,
 reviewed sensors and diagnostics. Consolidation removes effort state but preserves project settings.

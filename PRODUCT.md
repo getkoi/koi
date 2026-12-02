@@ -42,7 +42,7 @@ The user keeps the calls that need a human: the plan, the grilling, gated phases
 
 ## The public site
 
-The site lives in [getkoi/site](https://github.com/getkoi/site) (TanStack Start, Bun). Portuguese
+The site lives in [`site/`](site/) (TanStack Start, Bun); [`site/PRODUCT.md`](site/PRODUCT.md) is its short brief. Portuguese
 is at the root and English under `/en`. Every page exists in both languages with the same topic ID.
 
 - **Landing.** Introduces the method through one example: the actual `.koi/run/` folder and the

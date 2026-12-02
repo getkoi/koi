@@ -1,10 +1,10 @@
 # Koi
 
-The bilingual website for [Koi](https://github.com/getkoi/koi). It explains how Junji records a plan in the repository and how Yokai can execute prepared phases. The site includes a first-run prompt, documentation, sensor recipes, stories, and an author page.
+The bilingual website for Koi. It lives in the `site/` folder of the koi repository, and `site/` is the Vercel root directory. It explains how Junji records a plan in the repository and how Yokai can execute prepared phases. The site includes a first-run prompt, documentation, sensor recipes, stories, and an author page.
 
 ## Run locally
 
-Install Bun 1.3.14 or later, then run:
+Install Bun 1.3.14 or later, then run from `site/`:
 
 ```sh
 bun install --frozen-lockfile
@@ -36,4 +36,4 @@ TanStack Start and Vite prerender every published page. The Bun server serves th
 
 ## Contributing and license
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The site is released under the [MIT License](LICENSE).
+See the repository's [CONTRIBUTING.md](../CONTRIBUTING.md) and [SECURITY.md](../SECURITY.md). The site is released under the [MIT License](../LICENSE).

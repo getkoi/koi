@@ -1,6 +1,6 @@
 # Per-phase model tier
 
-Status: amended by [framework ADR-0007](https://github.com/getkoi/koi/blob/main/docs/adr/0007-independent-junji-and-yokai-setup.md): fresh method headings no longer require tiers; legacy tags remain supported. Amended by [0011](0011-no-phase-strategy.md): no strategy tag on the heading. Driver pairing: yokai ADR-0049. Amends refine / iterate heading
+Status: amended by [framework ADR-0007](../0007-independent-junji-and-yokai-setup.md): fresh method headings no longer require tiers; legacy tags remain supported. Amended by [0011](0011-no-phase-strategy.md): no strategy tag on the heading. Driver pairing: yokai ADR-0049. Amends refine / iterate heading
 contract (ADR-0005) and the BACKLOG grammar.
 
 `refine` and `iterate` write exactly one **tier** tag on every phase heading:

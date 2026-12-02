@@ -2,8 +2,8 @@
 
 Status: accepted — amends [0006](0006-skill-scout-and-context-skills.md) (scout stays the
 reconnaissance step; it does not author METHOD or BACKLOG). Depends on framework
-[ADR-0006](https://github.com/getkoi/koi/blob/main/docs/adr/0006-method-and-backlog-filenames.md) (verbatim copy) and yokai
-[ADR-0007](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)
+[ADR-0006](../0006-method-and-backlog-filenames.md) (verbatim copy) and yokai
+[ADR-0007](../../../crates/yokai/docs/adr/0007-init-config-wizard-and-begin-reconnaissance.md)
 (`koi init` does not lay the markdown skeleton).
 
 `METHOD.md` and `BACKLOG.md` are the same files for every project. `begin` copies them from this

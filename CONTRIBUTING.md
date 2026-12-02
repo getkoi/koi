@@ -1,10 +1,9 @@
 # Contributing to koi
 
-Thanks for helping. This repository holds the Yokai runtime (`crates/yokai/`), the shared ACP
-connector (`crates/tori/`), the optional `/yokai` helper skill (`skills/yokai/`) and the framework
-decision records (`docs/adr/`). The Junji method skill lives in
-[getkoi/junji](https://github.com/getkoi/junji) and the website in
-[getkoi/site](https://github.com/getkoi/site).
+Thanks for helping. This repository holds the Junji method skill (`skills/junji/`), the
+`junji-tools` crate (`crates/junji-tools/`), the Yokai runtime (`crates/yokai/`), the shared ACP
+connector (`crates/tori/`), the optional `/yokai` helper skill (`skills/yokai/`), the decision
+records (`docs/adr/`) and the website (`site/`).
 
 Terminology starts at [CONTEXT-MAP.md](CONTEXT-MAP.md). [AGENTS.md](AGENTS.md) describes the repo
 layout and conventions in more detail.
@@ -21,8 +20,28 @@ cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
+Check the Junji skill package (CI runs the same check) whenever you touch `skills/junji/`:
+
+```bash
+cargo run --locked -p junji-tools -- check-package
+```
+
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
 `bash scripts/link-skills.sh` symlinks the local skills into `~/.claude/skills` for manual testing.
+
+### Site
+
+The website lives in `site/` (TanStack Start, React, Bun 1.3.14 or later). From `site/`:
+
+```bash
+bun install --frozen-lockfile
+bun run check
+bun test
+bun run build
+```
+
+Run `bun run validate:recipes` if you touched sensor recipes. Visual changes follow
+[`site/DESIGN.md`](site/DESIGN.md) and the root [`PRODUCT.md`](PRODUCT.md).
 
 ## Commit messages
 
@@ -37,7 +56,7 @@ chore: bump dependencies
 ```
 
 - Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`.
-- Scope is optional; use the crate or area (`yokai`, `tori`, `skill`, `adr`).
+- Scope is optional; use the crate or area (`yokai`, `tori`, `junji`, `skill`, `site`, `adr`).
 - Mark breaking changes with `!` (`feat(yokai)!: ...`) or a `BREAKING CHANGE:` footer.
 - Give the PR title the same form: when a PR is squash-merged, its title becomes the commit.
 
@@ -45,7 +64,7 @@ chore: bump dependencies
 
 1. Fork the repository (or create a branch if you have write access) from `main`.
 2. Keep each PR focused on one change. Add or update tests for behavior changes.
-3. Run the four commands above before pushing.
+3. Run the checks above that cover what you changed before pushing.
 4. Open the PR against `main` and fill in the template. Link related issues.
 5. A maintainer reviews it. Address feedback with new commits that also follow the convention.
 
@@ -58,7 +77,8 @@ sequentially (`NNNN-short-title.md`), with a short status line and the decision 
 
 - Yokai driver behavior: `crates/yokai/docs/adr/`.
 - The shared skill and driver on-disk convention (`.koi/`): `docs/adr/`.
-- Junji method packaging: `skills/junji/docs/adr/` in [getkoi/junji](https://github.com/getkoi/junji).
+- Junji method packaging: `docs/adr/junji/`.
+- Site design: `site/` (see `site/DESIGN.md`).
 
 When a decision replaces or narrows an earlier one, say so in the new ADR ("Amends ADR-0007")
 instead of rewriting history in the old record.
