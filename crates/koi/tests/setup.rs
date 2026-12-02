@@ -92,11 +92,13 @@ fn setup_installs_skills_for_detected_agents_and_doctor_reports_them() {
     let report = text(&doctor);
     assert_eq!(doctor.status.code(), Some(0), "{report}");
     assert!(
-        report.contains(&format!("✓ junji skill (Claude Code): {VERSION}")),
+        report.contains(&format!("✓ junji skill (Claude Code, OpenCode): {VERSION}")),
         "{report}"
     );
     assert!(
-        report.contains(&format!("✓ junji skill (Codex): {VERSION}")),
+        report.contains(&format!(
+            "✓ junji skill (Codex, Cursor, Gemini CLI): {VERSION} (~/.agents/skills/junji)"
+        )),
         "{report}"
     );
     assert!(report.contains("not on PATH"), "{report}");
@@ -132,7 +134,113 @@ fn setup_with_no_detected_agent_asks_for_one() {
     fs::create_dir_all(home.join("bin")).unwrap();
     let out = koi(&home, tmp.path(), &["setup", "--yes", "--no-yokai"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out).contains("--agent"), "{}", text(&out));
+    let message = text(&out);
+    for expected in [
+        "no coding agent detected",
+        "~/.claude, ~/.codex, ~/.cursor, ~/.config/opencode, ~/.gemini",
+        "koi setup --agent claude",
+        "koi setup --yes --agent claude --agent codex",
+    ] {
+        assert!(message.contains(expected), "{expected}: {message}");
+    }
+    assert!(
+        fs::read_dir(&home).unwrap().count() == 1,
+        "nothing but bin/ was created"
+    );
     let bad = koi(&home, tmp.path(), &["setup", "--yes", "--agent", "aider"]);
     assert_eq!(bad.status.code(), Some(2));
+}
+
+/// `koi setup --agent codex` creates no `~/.codex`; doctor still reports the Codex copy, once,
+/// with every agent that reads the shared `~/.agents/skills`.
+#[test]
+fn doctor_reports_skills_of_named_agents_without_config_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let archive = archive(tmp.path());
+    let out = koi(
+        &home,
+        tmp.path(),
+        &[
+            "setup",
+            "--yes",
+            "--no-yokai",
+            "--agent",
+            "claude",
+            "--agent",
+            "codex",
+            "--skills-archive",
+            archive.to_str().unwrap(),
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!home.join(".codex").exists());
+
+    let doctor = koi(&home, tmp.path(), &["doctor"]);
+    let report = text(&doctor);
+    assert_eq!(doctor.status.code(), Some(0), "{report}");
+    for skill in ["junji", "yokai"] {
+        assert!(
+            report.contains(&format!(
+                "✓ {skill} skill (Claude Code, OpenCode): {VERSION} (~/.claude/skills/{skill})"
+            )),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!(
+                "✓ {skill} skill (Codex, Cursor, Gemini CLI): {VERSION} (~/.agents/skills/{skill})"
+            )),
+            "{report}"
+        );
+        assert_eq!(
+            report
+                .matches(&format!("~/.agents/skills/{skill})"))
+                .count(),
+            1,
+            "{report}"
+        );
+    }
+}
+
+/// `koi update` runs `koi setup --sync`; with nothing installed it must not claim the skills match.
+#[test]
+fn sync_without_installed_skills_points_at_setup() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let out = koi(
+        &home,
+        tmp.path(),
+        &["setup", "--sync", "--skills-archive", "/nonexistent.tar.gz"],
+    );
+    let message = text(&out);
+    assert!(out.status.success(), "{message}");
+    assert!(
+        message.contains("no koi skills are installed — run `koi setup`"),
+        "{message}"
+    );
+    assert!(!message.contains('✓'), "{message}");
+
+    // A skill koi does not manage (a symlink into a checkout) is named, not refreshed.
+    #[cfg(unix)]
+    {
+        let checkout = tmp.path().join("checkout/junji");
+        fs::create_dir_all(&checkout).unwrap();
+        fs::write(checkout.join("SKILL.md"), "---\nversion: \"0.0.1\"\n---\n").unwrap();
+        fs::create_dir_all(home.join(".claude/skills")).unwrap();
+        std::os::unix::fs::symlink(&checkout, home.join(".claude/skills/junji")).unwrap();
+        let out = koi(
+            &home,
+            tmp.path(),
+            &["setup", "--sync", "--skills-archive", "/nonexistent.tar.gz"],
+        );
+        let message = text(&out);
+        assert!(out.status.success(), "{message}");
+        assert!(
+            message.contains("~/.claude/skills/junji is managed outside koi"),
+            "{message}"
+        );
+        assert!(!message.contains('✓'), "{message}");
+    }
 }

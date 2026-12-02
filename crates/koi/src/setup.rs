@@ -66,6 +66,10 @@ pub fn run(args: &Args) -> Result<ExitCode> {
     let homes = crate::homes()?;
     let location = skills::archive_location(args.skills_archive.as_deref());
     if args.sync {
+        if skills::installed_copies(&homes).is_empty() {
+            println!("{}", nothing_to_sync(&homes));
+            return Ok(ExitCode::SUCCESS);
+        }
         let refreshed = skills::sync(&homes, &location)?;
         if refreshed.is_empty() {
             println!("✓ installed koi skills already match koi {VERSION}");
@@ -92,10 +96,7 @@ pub fn run(args: &Args) -> Result<ExitCode> {
             chosen_agents(&args.agents)
         };
         if chosen.is_empty() {
-            bail!(
-                "no coding agent detected; pass --agent <{}>",
-                agents::AGENTS.map(|a| a.id).join("|")
-            );
+            bail!("{}", no_agent_detected(&homes));
         }
         Plan {
             agents: chosen,
@@ -164,6 +165,51 @@ pub fn run(args: &Args) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Why `--yes` found nothing to install for: the folders and programs detection looked for,
+/// and how to name an agent instead. koi never installs for an agent nobody asked for.
+fn no_agent_detected(homes: &Homes) -> String {
+    let folders: Vec<String> = agents::AGENTS
+        .iter()
+        .map(|a| tilde(&a.config_dir(homes), homes))
+        .collect();
+    let programs: Vec<&str> = agents::AGENTS
+        .iter()
+        .flat_map(|a| a.programs.iter().copied())
+        .collect();
+    format!(
+        "no coding agent detected: none of {} exists, and none of {} is on PATH.\n\
+         Install your coding agent (or run it once so it creates its folder), or name the agents \
+         to install for, for example:\n  \
+         koi setup --agent claude\n  \
+         koi setup --yes --agent claude --agent codex   # no questions\n\
+         Known agents: {}.",
+        folders.join(", "),
+        programs.join(", "),
+        agents::AGENTS.map(|a| a.id).join(", ")
+    )
+}
+
+/// What `--sync` says when there is no koi-installed skill copy to refresh: either the skills
+/// come from somewhere koi does not manage (a symlink, `npx skills`, a Claude Code plugin), or
+/// there are none and `koi setup` installs them.
+fn nothing_to_sync(homes: &Homes) -> String {
+    // User-level folders only: the home doubles as the "project" so no checkout is searched.
+    let elsewhere = agents::AGENTS.iter().find_map(|agent| {
+        agents::ALL
+            .iter()
+            .find_map(|skill| agents::find(skill, agent.id, &homes.home, homes))
+    });
+    match elsewhere {
+        Some(path) => format!(
+            "· no koi-installed skill copies to re-sync; {} is managed outside koi \
+             (a symlink, `npx skills` or a Claude Code plugin) — update it there, \
+             or run `koi setup` to install koi's copies",
+            tilde(&path, homes)
+        ),
+        None => "· no koi skills are installed — run `koi setup` to install them".to_string(),
+    }
+}
+
 fn chosen_agents(ids: &[String]) -> Vec<Agent> {
     let mut chosen: Vec<Agent> = Vec::new();
     for agent in ids.iter().filter_map(|id| agents::agent(id)) {
@@ -189,6 +235,17 @@ fn ask(
     installed_yokai: &Option<(std::path::PathBuf, String)>,
     homes: &Homes,
 ) -> Result<Option<Plan>> {
+    if detected.is_empty() {
+        println!(
+            "No coding agent detected (no {} folder, none on PATH).\n\
+             Pick the agents you use; koi installs only for the ones you select.\n",
+            agents::AGENTS
+                .iter()
+                .map(|a| tilde(&a.config_dir(homes), homes))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     let labels: Vec<String> = agents::AGENTS
         .iter()
         .map(|a| {

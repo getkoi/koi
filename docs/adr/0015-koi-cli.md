@@ -35,10 +35,15 @@ different locks (a directory `flock` versus a `.move.lock` file).
    archive whose skills carry another version. `npx skills add` stays an offered
    alternative when Node exists. `--yes` and flags make setup non-interactive; without a terminal and
    without `--yes` it refuses to guess. Prompts use `inquire`; `NO_COLOR` selects a plain render.
+   Setup never installs for an agent nobody chose: the wizard lists every known agent, preselects
+   the detected ones and, when none is detected, says so and still lets the user pick; `--yes`
+   without `--agent` installs for detected agents only, and when none is detected it fails (exit 1)
+   naming the folders and programs it looked for and an example `koi setup --agent claude`.
 5. **Updates are explicit.** `koi update` uses axoupdater with the installers' receipts: it updates
    koi (following prereleases while koi is a prerelease), moves yokai to exactly the same tag, then
    runs the new binary's `koi setup --sync`, which re-copies koi-managed skill folders (real folders,
-   not symlinks) whose version differs. koi and yokai print "koi X available — run `koi update`" at
+   not symlinks) whose version differs. With no koi-managed copy it says so (pointing at `koi setup`,
+   or naming the symlink or plugin copy koi does not manage) rather than reporting a match. koi and yokai print "koi X available — run `koi update`" at
    most once a day from a cache refreshed by a detached `curl`; never in CI, headless runs, the
    sandbox or without a terminal, and never installing anything.
 6. **One board implementation.** `crates/koi-board` holds the board model and operations (status,
@@ -54,6 +59,9 @@ different locks (a directory `flock` versus a `.move.lock` file).
 8. **Doctors.** `koi doctor` reports koi and yokai versions and whether they match, PATH problems
    (missing folder, shadowing copies), every agent's skills and their versions against koi, the
    board's progress, and, inside a project, runs `yokai doctor` instead of duplicating its checks.
+   Each installed skill copy is one line naming every agent that reads it, detected or not
+   (`~/.agents/skills` is shared by Codex, Cursor, OpenCode and Gemini CLI, and `koi setup --agent
+   codex` creates no `~/.codex`); detected agents that see no copy get their own line.
    `yokai doctor` keeps project readiness and only points at `koi setup`/`koi doctor` for skills.
    Agent and skill-folder detection lives in `crates/koi-shared`, used by both.
 

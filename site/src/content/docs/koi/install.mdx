@@ -78,7 +78,7 @@ The setup finds the coding agents on your machine (Claude Code, Codex, Cursor, O
 
 Restart your agent, or reload its skills, if it was already open. Type `/junji` in the agent to confirm it sees the skill.
 
-For scripts and CI, accept the defaults without questions: `koi setup --yes`. Choose agents with `--agent claude --agent codex`, skip parts with `--no-helper-skill` or `--no-yokai`, and point at a local archive with `--skills-archive <path>`. Without a terminal, `koi setup` refuses to guess and asks for `--yes`.
+For scripts and CI, accept the defaults without questions: `koi setup --yes`. Choose agents with `--agent claude --agent codex`, skip parts with `--no-helper-skill` or `--no-yokai`, and point at a local archive with `--skills-archive <path>`. Without a terminal, `koi setup` refuses to guess and asks for `--yes`. Setup only installs for agents it detected or that you named: if it finds none (no `~/.claude`, `~/.codex`, `~/.cursor`, `~/.config/opencode` or `~/.gemini`, and no agent program on `PATH`), the wizard still lets you pick, while `koi setup --yes` stops and asks for `--agent`, for example `koi setup --yes --agent claude`.
 
 In Claude Code you can still install the skills as plugins. Junji, Yokai and this site all live in one repository, [getkoi/koi](https://github.com/getkoi/koi), which is also the plugin marketplace:
 
