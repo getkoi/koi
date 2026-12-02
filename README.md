@@ -1,8 +1,13 @@
 # koi
 
-Koi is a framework for carrying engineering work across coding-agent sessions. The **Junji** method
-keeps plans, decisions and progress in your repository. **Yokai** optionally automates execution and
-verifies the results. Koi is the product umbrella and `.koi/` convention; there is no Koi executable.
+Koi is a framework for carrying long engineering work (ports, migrations, large refactors,
+greenfield builds) across coding-agent sessions. The **Junji** method keeps plans, decisions and
+progress in your repository, so any new session can pick up where the last one stopped. **Yokai**
+optionally automates execution: it drives a coding agent through each phase and verifies the result
+on disk instead of trusting the agent's report.
+
+Koi is the product umbrella and the `.koi/` convention; there is no Koi executable.
+Documentation lives at [koi.deno.dev](https://koi.deno.dev).
 
 ## Start with Junji
 
@@ -83,7 +88,7 @@ There are no `configure`, `sensors` or `assess` CLI subcommands.
 See [preparation, settings and migration](docs/yokai-settings.md).
 The site has a [greenfield walkthrough](https://koi.deno.dev/koi/docs/greenfield) and
 [model recommendations](https://koi.deno.dev/yokai/docs/models).
-Junji's source is [getkoi/junji](https://github.com/getkoi/junji). Licensing and paid Yokai distribution remain separate follow-ups.
+Junji's source is [getkoi/junji](https://github.com/getkoi/junji).
 
 ## On-disk contract
 
@@ -93,8 +98,8 @@ Junji's source is [getkoi/junji](https://github.com/getkoi/junji). Licensing and
   sensors/*.sh                  optional for Junji; Yokai's reviewed executable gate
   Dockerfile.sandbox?            separate repo-owned image recipe
   run/                          working folder — consolidation removes all of this
-    CONTEXT.md · PLAN.md · METHOD.md · BACKLOG.md · phases/
-    yokai.yml?                    reviewed phase assessments and effort differences
+    CONTEXT.md · PLAN.md or PLAN.html · METHOD.md · BOARD.json · NOTES.md · phases/
+    yokai.yml?                    effort differences (legacy Markdown runs also store phase assessments here)
     ledger.jsonl · sessions.jsonl · FEEDBACK.md · RECOVERY.md · saves/ …
 ```
 
@@ -128,3 +133,12 @@ cargo clippy --all-targets --all-features --locked -- -D warnings
 `./install.sh` installs Yokai from this checkout; add `--with-sandbox-artifacts` to also build the
 Linux sandbox ELF, which an unreleased version needs because it has no release asset to download.
 Linux sandbox artifacts contain only Yokai.
+
+## Contributing
+
+Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build,
+commit and ADR conventions, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
+
+## License
+
+koi is released under the [MIT License](LICENSE).

@@ -21,7 +21,9 @@ plain/swarm execution mode.
 
 ## Output and review
 
-Keep runtime choices outside Markdown:
+For BOARD.json runs, save the approved `model-tier` and `reason` inside the matching card’s `yokai` object. Preserve its existing fields and every other card. Keep carry-forward prose in NOTES.md. A complete mapping on a card is authoritative. A conflicting YAML phase mapping needs reconciliation before execution.
+
+For legacy BACKLOG.md runs, keep the current effort YAML representation:
 
 ```yaml
 # .koi/run/yokai.yml — preserve all unrelated overrides
@@ -35,7 +37,7 @@ Assess unfinished phases only, including human-gated phases without approving th
 Never create IDs absent from BACKLOG. Report orphaned mapping entries for explicit
 cleanup; do not silently reassign them to another phase after renumbering.
 Show the mapping for review before saving. After human approval through this skill,
-save tier and reason; the YAML mapping is authoritative. Do not create
+save tier and reason; the saved mapping is authoritative. Do not create
 `reviewed_sha256` fields or send the user through another CLI approval step.
 Existing legacy fingerprints are ignored by Yokai. A leftover `strategy` field is
 ignored and dropped the next time the file is saved. Reconsider choices when scope

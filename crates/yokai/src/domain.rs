@@ -4,7 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 /// Status of a phase in the backlog heading (`[todo]`, `[planning]`, …).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum PhaseStatus {
     Todo,
     Planning,

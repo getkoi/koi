@@ -8,6 +8,7 @@ pub mod acts;
 pub mod agent_skills;
 pub mod assessment;
 pub mod backlog;
+pub mod board;
 pub mod build;
 pub mod config;
 pub mod deliverable;
