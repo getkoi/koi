@@ -10,7 +10,7 @@ import {
 import { Icon } from "../ui/Icon";
 import { placeholderStyle } from "../lib/images";
 
-const coffeeUrl = "https://buymeacoffee.com/coutmatheu7";
+const coffeeUrl = "https://buymeacoffee.com/matheusps";
 export function Author({ lang }: { lang: Language }) {
   const pt = lang === "pt";
   return (
