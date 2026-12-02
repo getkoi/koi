@@ -6,18 +6,28 @@ progress in your repository, so any new session can pick up where the last one s
 optionally automates execution: it drives a coding agent through each phase and verifies the result
 on disk instead of trusting the agent's report.
 
-Koi is the product umbrella and the `.koi/` convention; there is no Koi executable.
-Documentation lives at [koi.deno.dev](https://koi.deno.dev).
+Koi is the product umbrella, the `.koi/` convention, and the `koi` command that installs, updates
+and checks everything. Documentation lives at [koi.deno.dev](https://koi.deno.dev).
 
-## Start with Junji
+## Install (Koi 1.0 alpha)
 
-Install the free method skill in your coding agent:
+On macOS or Linux:
+
+<!-- x-release-please-start-version -->
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh
+```
+<!-- x-release-please-end -->
 
 ```bash
-npx skills add getkoi/koi --skill junji
+koi setup     # pick your coding agents; installs the junji skill, the optional yokai helper skill and yokai
+koi doctor    # versions, skills per agent, PATH; inside a project also yokai's checks
+koi update    # newest koi and yokai (one version), then re-syncs the installed skills
 ```
 
-In Claude Code you can install it as a plugin instead:
+`koi setup` copies the skills from the release's `koi-skills.tar.gz`, so they always match the
+binary; `koi setup --yes` accepts the defaults for scripts and CI. `npx skills add getkoi/koi --skill junji`
+(or `--skill yokai`) also works, and in Claude Code you can install the skills as plugins:
 
 ```text
 /plugin marketplace add getkoi/koi
@@ -38,25 +48,20 @@ verification commands. `refine` decomposes it into phases. Repeat `next` to impl
 one phase at a time. When all phases are done, use `consolidate` to produce the durable deliverable;
 use `iterate <request>` first if there is more work to add.
 
-Junji requires no executable, sensor scripts, model tiers or sandbox settings. It runs every
+Junji requires the `koi` CLI for its board commands (`koi board status`, `koi board move`); when
+`koi` is missing it stops and shows the install command above. It needs no sensor scripts, model
+tiers or sandbox settings. It runs every
 command in its documented verification bar and respects human gates and standing directives.
 See the [Junji guide](https://koi.deno.dev/junji/docs/guide).
 
 ## Add Yokai automation
 
-Prepare the project with Junji, install and authenticate a supported coding agent, and install Yokai:
-
-<!-- x-release-please-start-version -->
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh   # macOS or Linux
-npx skills add getkoi/koi --skill junji      # if you skipped it above
-npx skills add getkoi/koi --skill yokai      # optional helper skill
-yokai doctor                                 # checks tools, skills and project files
-```
-<!-- x-release-please-end -->
+Prepare the project with Junji and install and authenticate a supported coding agent. `koi setup`
+installs `yokai` from the same release (rerun it if you skipped yokai), and `koi doctor` runs
+`yokai doctor` inside the project.
 
 Sandbox mode downloads the matching Linux `yokai` from the same release on first launch.
-Contributors can build from this checkout with `./install.sh` (see [Build and check](#build-and-check)).
+Contributors can build both binaries from this checkout with `./install.sh` (see [Build and check](#build-and-check)).
 
 Then return to your prepared project and run:
 
@@ -121,10 +126,13 @@ sessions, recovery and accounting. Both paths require verified work and commits.
 Everything ships from this one repository, under one version and one `vX.Y.Z` tag
 ([ADR-0014](docs/adr/0014-one-repository.md)).
 
-- `skills/junji/`: the method skill, templates, public handoff convention and the zero-dependency
-  JSON board script (`scripts/junji-tools.cjs`, Node 18+).
+- `skills/junji/`: the method skill, templates and public handoff convention.
 - `skills/yokai/`: optional project-home helper for sensor, phase assessment and sandbox work.
-- `tests/junji/`: `node --test` suites for the junji package and its board script.
+- `tests/junji/`: the `node --test` package check for the junji skill.
+- `crates/koi/`: the `koi` CLI: `setup`, `update`, `doctor` and `board status|move`
+  ([ADR-0015](docs/adr/0015-koi-cli.md)).
+- `crates/koi-board/`: the JSON board implementation `koi board` and Yokai share.
+- `crates/koi-shared/`: agent skill detection and the daily release notice, shared by koi and Yokai.
 - `crates/yokai/`: onboarding, diagnostics, supervisor, TUI, Build loop and recovery.
 - `crates/tori/`: shared ACP connector.
 - `docs/adr/`: framework decisions; `docs/adr/junji/` holds the method ADRs, and driver ADRs live
@@ -144,11 +152,12 @@ cargo build --locked
 cargo test --locked
 cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
-node --test tests/junji/*.test.cjs     # junji package check and board script
+node --test tests/junji/*.test.cjs     # junji package check
+bash scripts/package-skills.sh         # builds koi-skills.tar.gz, the release's skills archive
 (cd site && bun install --frozen-lockfile && bun run check && bun test && bun run build)
 ```
 
-`./install.sh` installs Yokai from this checkout; add `--with-sandbox-artifacts` to also build the
+`./install.sh` installs `koi` and `yokai` from this checkout; add `--with-sandbox-artifacts` to also build the
 Linux sandbox ELF, which an unreleased version needs because it has no release asset to download.
 Linux sandbox artifacts contain only Yokai.
 

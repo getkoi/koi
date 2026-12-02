@@ -1,6 +1,6 @@
 ---
 title: Command cheatsheet
-description: "Every Junji verb and Yokai command on one page, with the file each one reads or writes."
+description: "Every koi, Junji and Yokai command on one page, with the file each one reads or writes."
 order: 40
 ---
 
@@ -8,15 +8,21 @@ order: 40
 
 <!-- x-release-please-start-version -->
 ```bash
-npx skills add getkoi/koi --skill junji   # Junji skill for your agent
-npx skills add getkoi/koi --skill yokai   # optional Yokai helper skill
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
-yokai-update --prerelease                 # update yokai (drop --prerelease after 1.0)
-yokai doctor --probe                      # check tools and agent login
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh
 ```
 <!-- x-release-please-end -->
 
-In Claude Code, the skills are also plugins:
+```bash
+koi setup                 # pick agents; installs junji, the yokai helper skill, yokai
+koi setup --yes           # same with defaults, no questions (CI)
+koi doctor                # versions, skills per agent, PATH, yokai doctor
+koi update                # newest koi + yokai, then re-sync the skills
+koi board status          # the board's next action and selected phase (JSON)
+koi board move            # one workflow step; --outcome "…" from sealing
+yokai doctor --probe      # also check the agent login
+```
+
+`npx skills add getkoi/koi --skill junji` (or `--skill yokai`) installs a skill without `koi setup`. In Claude Code, the skills are also plugins:
 
 ```text
 /plugin marketplace add getkoi/koi

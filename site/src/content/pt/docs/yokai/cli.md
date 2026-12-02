@@ -14,7 +14,7 @@ yokai guidance sensors|assess|sandbox # mostra as regras da skill auxiliar
 
 Não existem os subcomandos `configure`, `sensors` nem `assess`. A preparação acontece no [assistente](/docs/yokai/preparation) ou pela skill auxiliar `/yokai`.
 
-O `setup` precisa de um terminal interativo no host e de um repositório Git. O `doctor` confere as ferramentas, os arquivos da execução, a revisão do gate, as skills instaladas e qual `yokai` para Linux uma execução em sandbox vai usar. Com `--probe`, também contata os agentes configurados para confirmar que estão logados. O `guidance` não precisa de projeto.
+O `setup` precisa de um terminal interativo no host e de um repositório Git. O `doctor` confere as ferramentas, os arquivos da execução, a revisão do gate, se a skill Junji está instalada (o `koi doctor` lista cada agente e a versão de cada skill) e qual `yokai` para Linux uma execução em sandbox vai usar. Com `--probe`, também contata os agentes configurados para confirmar que estão logados. O `guidance` não precisa de projeto.
 
 ## Opções
 

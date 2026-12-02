@@ -8,22 +8,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, File},
-    io::Write,
-    path::{Path, PathBuf},
+    fs::File,
+    path::Path,
 };
 
-pub(crate) fn is_board(path: &Path) -> bool {
-    path.file_name().is_some_and(|s| s == "BOARD.json")
-}
-
-pub fn progress_path(dir: &Path) -> PathBuf {
-    let path = dir.join("BOARD.json");
-    match path.symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => dir.join("BACKLOG.md"),
-        _ => path,
-    }
-}
+pub(crate) use koi_board::is_board;
+pub use koi_board::progress_path;
 
 #[derive(Deserialize)]
 pub(crate) struct Board {
@@ -64,10 +54,7 @@ impl Card {
 
 impl Board {
     pub fn read(path: &Path) -> Result<Self> {
-        ensure!(
-            !path.with_file_name("BACKLOG.md").try_exists()?,
-            "Both BOARD.json and BACKLOG.md exist; choose the active progress file"
-        );
+        koi_board::ensure_single_format(path)?;
         let file = File::open(path).with_context(|| format!("unreadable {}", path.display()))?;
         let board: Self = serde_json::from_reader(std::io::BufReader::new(file))
             .with_context(|| format!("malformed {}", path.display()))?;
@@ -103,33 +90,10 @@ impl Board {
     }
 }
 
-/// Serialize like the junji skill's `scripts/junji-tools.cjs` (pretty JSON, trailing newline); replace the file only after the entire edit succeeds.
+/// Locked, atomic edit through the shared board implementation (`koi board` uses the same
+/// writer); yokai's stricter typed validation runs first under the lock.
 pub(crate) fn update(path: &Path, edit: impl FnOnce(&mut Value) -> Result<bool>) -> Result<bool> {
-    let path = path.canonicalize()?;
-    let dir = path.parent().context("Missing board directory")?;
-    #[cfg(unix)]
-    let lock = File::open(dir)?;
-    #[cfg(windows)]
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path.with_added_extension("lock"))?;
-    lock.lock()?;
-    Board::read(&path)?;
-    let mut value: Value = serde_json::from_reader(File::open(&path)?)?;
-    if !edit(&mut value)? {
-        return Ok(false);
-    }
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer_pretty(&mut tmp, &value)?;
-    tmp.write_all(b"\n")?;
-    tmp.as_file()
-        .set_permissions(fs::metadata(&path)?.permissions())?;
-    tmp.as_file().sync_all()?;
-    tmp.persist(path)?;
-    Ok(true)
+    koi_board::update(path, |p| Board::read(p).map(drop), edit)
 }
 
 pub(crate) fn set_status(
@@ -166,6 +130,7 @@ mod tests {
         assessment, backlog,
         config::{load_project, RunConfig},
     };
+    use std::fs;
     #[test]
     fn reviewed_board_survives_execution_and_recovery() {
         let dir = tempfile::tempdir().unwrap();

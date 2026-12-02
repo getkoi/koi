@@ -10,13 +10,13 @@ Use para trabalhos que não cabem em um chat: uma migração, um port, uma refat
 
 ## Experimente
 
-Instale a skill pelo terminal:
+Instale a CLI `koi` ([Instalação](/docs/koi/install)) e deixe que ela adicione a skill ao seu agente:
 
 ```sh
-npx skills add getkoi/koi --skill junji
+koi setup
 ```
 
-No Claude Code, você também pode instalar como plugin: `/plugin marketplace add getkoi/koi` e depois `/plugin install junji@getkoi`. Os comandos de quadro da skill rodam um pequeno script Node.js (Node 18 ou mais novo). Sem Node, o agente edita os mesmos campos do quadro.
+`npx skills add getkoi/koi --skill junji` também funciona. No Claude Code, você também pode instalar como plugin: `/plugin marketplace add getkoi/koi` e depois `/plugin install junji@getkoi`. Os comandos de quadro da skill são `koi board status` e `koi board move`, da CLI `koi` que acompanha o `koi setup`. Quando falta o `koi`, o agente pede que você o instale e só edita o quadro à mão se você recusar.
 
 Abra o agente na raiz do repositório e comece:
 

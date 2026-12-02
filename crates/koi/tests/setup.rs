@@ -1,0 +1,138 @@
+//! `koi setup --yes`, `koi setup --sync` and `koi doctor` in a temporary HOME, with skills copied
+//! from an archive built by `scripts/package-skills.sh` (the release's extra artifact).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn archive(dir: &Path) -> PathBuf {
+    let out = dir.join("koi-skills.tar.gz");
+    let status = Command::new("bash")
+        .arg(repo().join("scripts/package-skills.sh"))
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(status.status.success(), "{status:?}");
+    out
+}
+
+fn koi(home: &Path, cwd: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_koi"))
+        .args(args)
+        .current_dir(cwd)
+        .env("HOME", home)
+        .env("PATH", home.join("bin"))
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .env_remove("KOI_SKILLS_ARCHIVE")
+        .env("KOI_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap()
+}
+
+fn text(out: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+#[test]
+fn setup_installs_skills_for_detected_agents_and_doctor_reports_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::create_dir_all(home.join(".codex")).unwrap();
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+
+    // Before setup: doctor fails on the missing method skill and points at koi setup.
+    let before = koi(&home, &work, &["doctor"]);
+    assert_eq!(before.status.code(), Some(1), "{}", text(&before));
+    assert!(text(&before).contains("koi setup"), "{}", text(&before));
+
+    // Without a terminal and without --yes, setup refuses to guess.
+    let refused = koi(&home, &work, &["setup"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(text(&refused).contains("--yes"), "{}", text(&refused));
+
+    let archive = archive(tmp.path());
+    let out = koi(
+        &home,
+        &work,
+        &[
+            "setup",
+            "--yes",
+            "--no-yokai",
+            "--skills-archive",
+            archive.to_str().unwrap(),
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    for dir in [".claude/skills", ".agents/skills"] {
+        for skill in ["junji", "yokai"] {
+            let skill_md = fs::read_to_string(home.join(dir).join(skill).join("SKILL.md")).unwrap();
+            assert!(skill_md.contains(VERSION), "{dir}/{skill}");
+        }
+    }
+    assert!(
+        !home.join(".cursor").exists(),
+        "undetected agents are left alone"
+    );
+
+    let doctor = koi(&home, &work, &["doctor"]);
+    let report = text(&doctor);
+    assert_eq!(doctor.status.code(), Some(0), "{report}");
+    assert!(
+        report.contains(&format!("✓ junji skill (Claude Code): {VERSION}")),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!("✓ junji skill (Codex): {VERSION}")),
+        "{report}"
+    );
+    assert!(report.contains("not on PATH"), "{report}");
+
+    // An older copy is refreshed by --sync; already-current copies are left alone.
+    let skill_md = home.join(".claude/skills/junji/SKILL.md");
+    fs::write(&skill_md, "---\nmetadata:\n  version: \"0.0.1\"\n---\n").unwrap();
+    let doctor = koi(&home, &work, &["doctor"]);
+    assert!(text(&doctor).contains("0.0.1, koi is"), "{}", text(&doctor));
+    let sync = koi(
+        &home,
+        &work,
+        &[
+            "setup",
+            "--sync",
+            "--skills-archive",
+            archive.to_str().unwrap(),
+        ],
+    );
+    assert!(sync.status.success(), "{}", text(&sync));
+    assert!(
+        text(&sync).contains("refreshed ~/.claude/skills/junji"),
+        "{}",
+        text(&sync)
+    );
+    assert!(fs::read_to_string(&skill_md).unwrap().contains(VERSION));
+}
+
+#[test]
+fn setup_with_no_detected_agent_asks_for_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let out = koi(&home, tmp.path(), &["setup", "--yes", "--no-yokai"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out).contains("--agent"), "{}", text(&out));
+    let bad = koi(&home, tmp.path(), &["setup", "--yes", "--agent", "aider"]);
+    assert_eq!(bad.status.code(), Some(2));
+}

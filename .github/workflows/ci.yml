@@ -40,6 +40,7 @@ jobs:
               - 'Cargo.lock'
               - 'rust-toolchain*'
               - 'skills/**'
+              - 'scripts/package-skills.sh'
               - '.github/workflows/ci.yml'
             junji:
               - 'skills/junji/**'
@@ -95,9 +96,9 @@ jobs:
             script -q /dev/null cargo test --locked --workspace < /dev/null
           fi
 
-  # The junji skill ships no binary: its board tool is a zero-dependency Node
-  # script. These tests check the package (templates and the verbs that quote
-  # them) and the board script, on the oldest supported Node and a current one.
+  # The junji package check: templates, the verbs that quote them, and the
+  # pinned koi install command. The board tool is `koi board` (Rust, tested by
+  # the cargo jobs). Runs on the oldest supported Node and a current one.
   junji-package:
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.junji == 'true'

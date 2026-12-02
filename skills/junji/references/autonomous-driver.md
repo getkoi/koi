@@ -20,8 +20,8 @@ through the helper or preparation wizard, then saved in effort YAML. Complete ch
 approval or fingerprint. Missing or incomplete assessments stop headless execution. Changed bars
 or scripts require reconciliation. Headless startup only reports what is missing and writes no setup.
 Neither onboarding nor execution needs the installed Junji skill: copied METHOD and CONTEXT are binding.
-When the skill is installed, a turn advances a JSON board card with
-`node <junji-skill>/scripts/junji-tools.cjs board move` (Node 18 or newer); without it, the turn edits the same card fields.
+A turn advances a JSON board card with `koi board move` (the `koi` CLI, installed next to `yokai`);
+an unattended turn without `koi` on PATH (for example inside a sandbox) edits the same card fields.
 A failed valid check is kept and reported; it is never replaced with an easier bar.
 
 **Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran

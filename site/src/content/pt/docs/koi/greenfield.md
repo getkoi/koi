@@ -18,34 +18,39 @@ Blocos **Terminal** rodam no seu shell. Blocos **Agente de código** são mensag
 
 ## 1. Instale as ferramentas
 
-Você precisa do Git, do Node.js 24 LTS com npm e de um agente de código compatível. Instale o Claude Code, o Codex, o Cursor CLI ou o OpenCode e faça login. O [guia de login dos agentes](/docs/yokai/cli#login-dos-agentes) lista os comandos. Depois, instale o Yokai (Koi 1.0 alpha):
+Você precisa do Git, do Node.js 24 LTS com npm e de um agente de código compatível. Instale o Claude Code, o Codex, o Cursor CLI ou o OpenCode e faça login. O [guia de login dos agentes](/docs/yokai/cli#login-dos-agentes) lista os comandos. Depois, instale o koi (Koi 1.0 alpha):
 
 **Terminal:**
 
 <!-- x-release-please-start-version -->
 ```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh
 ```
 <!-- x-release-please-end -->
+
+Em seguida, deixe o `koi setup` instalar a skill Junji para o seu agente e o driver `yokai`, os dois na mesma versão:
+
+```bash
+koi setup
+```
 
 Confira as ferramentas:
 
 ```bash
-yokai --help
+koi doctor
 node --version
 npm --version
 ```
 
-Crie o repositório do app e instale a skill do método:
+Crie o repositório do app:
 
 ```bash
 mkdir daylist
 cd daylist
 git init
-npx skills add getkoi/koi --skill junji
 ```
 
-Abra o agente de código nesta pasta. Se ele já estava aberto quando você instalou a skill, recarregue as skills ou reinicie o agente.
+Abra o agente de código nesta pasta. Se ele já estava aberto quando você rodou o `koi setup`, recarregue as skills ou reinicie o agente.
 
 ## 2. Configure uma vez
 

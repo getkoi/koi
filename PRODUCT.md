@@ -31,12 +31,14 @@ independently verifiable phases, and every phase is verified *on disk* (a passin
 commit), never trusted from the agent's own report.
 
 - **Junji** is the standalone method skill. It writes the plan, decisions, verification commands
-  and phase board under `.koi/run/`. Its first run ends with `/junji next` and needs no executable.
-  Install: `npx skills add getkoi/koi --skill junji`, or in Claude Code `/plugin marketplace add getkoi/koi`
-  then `/plugin install junji@getkoi`.
+  and phase board under `.koi/run/`. Its first run ends with `/junji next`; its board commands are
+  `koi board status|move`. Install: `koi setup` (or `npx skills add getkoi/koi --skill junji`, or in
+  Claude Code `/plugin marketplace add getkoi/koi` then `/plugin install junji@getkoi`).
+- **koi** is the installer CLI: the `koi-installer.sh` one-liner from the GitHub Release, then
+  `koi setup` (skills and yokai at one version), `koi doctor`, and `koi update`.
 - **Yokai** is the optional driver CLI. It runs prepared phases through a configured coding agent
   (Plan → Build → Seal, plus recovery) and checks each outcome in the repository. Install:
-  the `yokai-installer.sh` shell installer from the GitHub Release (update with `yokai-update`).
+  `koi setup` installs it from the same release (update with `koi update`).
 - **Tori**, the ACP client inside Yokai, is an implementation detail and never a first-screen name.
 
 The user keeps the calls that need a human: the plan, the grilling, gated phases, sensors.
@@ -57,8 +59,8 @@ is at the root and English under `/en`. Every page exists in both languages with
 
 Machine-readable editions (`/llms.txt`, `/llms-pt.txt`, full-text files, per-page Markdown) are
 built from the same sources as the pages. Success is a skeptical evaluator leaving convinced Koi
-is rigorous enough to bet a real project on, and reaching for `npx skills add getkoi/koi --skill junji` or
-the `yokai-installer.sh` one-liner. Not sign-ups or a mailing list: earned technical trust, and the
+is rigorous enough to bet a real project on, and reaching for the `koi-installer.sh` one-liner and
+`koi setup`. Not sign-ups or a mailing list: earned technical trust, and the
 install.
 
 ## Brand personality

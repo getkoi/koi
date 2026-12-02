@@ -16,8 +16,10 @@ targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux
 install-path = "CARGO_HOME"
 # Where to host releases
 hosting = "github"
-# Install `yokai-update` next to `yokai` (axoupdater); `yokai-update --prerelease`
-# follows alpha/beta/rc releases.
+# Two apps ship from one release at one version: `koi` (the user-facing installer,
+# koi-installer.sh) and `yokai` (yokai-installer.sh, which `koi setup` runs for the same
+# version). `koi update` moves both with axoupdater, reading the installers' receipts
+# (framework ADR-0015). The standalone `<app>-update` binaries stay for older installs.
 install-updater = true
 # release-please creates the tag and the GitHub Release (with the changelog);
 # dist only uploads artifacts to that existing release.
@@ -27,3 +29,10 @@ create-release = false
 dispatch-releases = true
 # Steps added to each build job before dependencies are installed.
 github-build-setup = "../build-setup.yml"
+
+# The skills archive `koi setup` and `koi update` copy from, so installed skills always match
+# the binaries of the same release, and its checksum, which koi verifies before extracting
+# (framework ADR-0015).
+[[dist.extra-artifacts]]
+artifacts = ["koi-skills.tar.gz", "koi-skills.tar.gz.sha256"]
+build = ["bash", "scripts/package-skills.sh"]

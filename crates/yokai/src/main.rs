@@ -208,6 +208,12 @@ async fn main() -> Result<()> {
         && !yokai::sandbox::is_inner();
     let headless =
         a.headless || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal();
+    if interactive && koi_shared::notify::allowed(std::io::stderr().is_terminal()) {
+        // Cached and at most daily; never blocks, never installs (framework ADR-0015).
+        if let Some(line) = koi_shared::notify::notice(env!("CARGO_PKG_VERSION")) {
+            eprintln!("{line}");
+        }
+    }
     let setup = matches!(a.command, Some(Command::Setup));
     if setup && !interactive {
         bail!("`yokai setup` needs an interactive terminal on the host; no setup changes made");

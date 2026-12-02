@@ -7,7 +7,7 @@ next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, a
 Chat like `references/chat.md`. Report per `.koi/run/METHOD.md › Report`. Write the phase plan as a
 **how-to contract** per `references/docs.md` (numbered Approach).
 
-On a JSON run, inspect `node <junji-skill>/scripts/junji-tools.cjs board status` and read `NOTES.md`. Use its `board move` at the matching status changes below; if the script or Node is unavailable, edit the same card fields. Supply the verified summary with `--outcome` when sealing. If a driver already recorded a transition, resume from the current status. Preserve every other card field. Legacy Markdown runs use heading tags. Pick **first_runnable**: the first
+On a JSON run, inspect `koi board status` and read `NOTES.md`. Use `koi board move` at the matching status changes below; if `koi` is missing, follow the skill's **Requires koi** rule (ask the user to install it; edit the same card fields only if they decline). Supply the verified summary with `--outcome` when sealing. If a driver already recorded a transition, resume from the current status. Preserve every other card field. Legacy Markdown runs use heading tags. Pick **first_runnable**: the first
 `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. Two in-flight tags → stop and tell
 the human to leave only one. Yokai writes the same tags before each act; this verb writes them at the
 matching steps below. A **fix phase** appended by `review` is an ordinary phase: same tags, same

@@ -1,6 +1,9 @@
 # One repository for koi
 
-Status: accepted. Supersedes framework [ADR-0011](0011-junji-repository.md).
+Status: accepted. Supersedes framework [ADR-0011](0011-junji-repository.md). The Node board script,
+"only `yokai` ships as a binary" and the skill install sources are superseded by
+[ADR-0015](0015-koi-cli.md): `koi board` replaces the script and `koi setup` installs the skills from
+the release.
 
 ## Context
 

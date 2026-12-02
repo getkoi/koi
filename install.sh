@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# install.sh — install `yokai` from this source checkout (for contributors).
+# install.sh — install `koi` and `yokai` from this source checkout (for contributors).
 #
 # Most people should install a release instead:
 #
 #   curl --proto '=https' --tlsv1.2 -LsSf \
-#     https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh  # x-release-please-version
-#   npx skills add getkoi/koi --skill junji         # the method skill
+#     https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh  # x-release-please-version
+#   koi setup                                       # skills (and yokai) at the same version
 #
-# This script runs `cargo install`, which compiles a release build into cargo's
+# This script runs `cargo install`, which compiles release builds into cargo's
 # bin dir (~/.cargo/bin). Re-run any time to upgrade in place.
 #
-#   ./install.sh                            # build + install yokai
+#   ./install.sh                            # build + install koi and yokai
 #   ./install.sh --with-sandbox-artifacts   # also build the Linux sandbox ELF
 #   ./install.sh --dry-run                  # print what would run
 #
@@ -54,14 +54,15 @@ if ! command -v cargo >/dev/null 2>&1; then
   # x-release-please-start-version
   cat >&2 <<EOT
 ✗ cargo not found. Install Rust (https://rustup.rs), or install a release:
-    curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
+    curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh
 EOT
   # x-release-please-end
   exit 1
 fi
 
 # 2. Build + install. --force makes re-runs upgrade rather than error out.
-echo "▸ installing yokai from ${here} (release build) …"
+echo "▸ installing koi and yokai from ${here} (release builds) …"
+run cargo install --path "$here/crates/koi" --force
 run cargo install --path "$here/crates/yokai" --force
 
 bindir="${CARGO_HOME:-$HOME/.cargo}/bin"
@@ -77,13 +78,13 @@ EOT
   fi
 fi
 
-# 4. Is cargo's bin dir on PATH? If not, yokai won't be callable by name.
+# 4. Is cargo's bin dir on PATH? If not, koi and yokai won't be callable by name.
 if [ "$dry_run" -eq 0 ]; then
-  if command -v yokai >/dev/null 2>&1; then
-    echo "✓ installed: $(command -v yokai)"
+  if command -v koi >/dev/null 2>&1 && command -v yokai >/dev/null 2>&1; then
+    echo "✓ installed: $(command -v koi) $(command -v yokai)"
   else
     cat >&2 <<EOT
-⚠ yokai was installed to ${bindir}, but that directory isn't on your PATH.
+⚠ koi and yokai were installed to ${bindir}, but that directory isn't on your PATH.
   Add it (then restart your shell):
 
     echo 'export PATH="${bindir}:\$PATH"' >> ~/.zshrc
@@ -92,13 +93,13 @@ EOT
 fi
 
 # 5. Runtime dependencies — not needed to build, but needed to run a real phase.
-command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude and Codex ACP adapters and Junji's board script (Cursor needs none)"
+command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude and Codex ACP adapters (Cursor needs none)"
 command -v git >/dev/null 2>&1 || echo "⚠ git not found — needed at runtime for yokai"
 
 cat <<EOT
 
-Next:
-  npx skills add getkoi/koi --skill junji   # the method skill for your coding agent
-  npx skills add getkoi/koi --skill yokai   # optional Yokai helper skill
-  yokai doctor                              # check tools, skills and project files
+Next (skills from this checkout, not a release):
+  bash scripts/package-skills.sh /tmp/koi-skills.tar.gz
+  koi setup --skills-archive /tmp/koi-skills.tar.gz   # junji (+ yokai helper) for your agents
+  koi doctor                                          # versions, skills, PATH and yokai's checks
 EOT

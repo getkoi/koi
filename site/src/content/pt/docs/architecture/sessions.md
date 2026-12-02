@@ -64,7 +64,7 @@ Cada fase é um cartão no `BOARD.json`:
 }
 ```
 
-O campo `status` passa por cinco valores. O `next` do Junji e o Yokai gravam os mesmos valores, então qualquer uma das ferramentas pode continuar uma fase que a outra começou. Quando a skill Junji está instalada, o `next` do Junji e o turno de Seal do Yokai movem o cartão com o script de quadro da skill, `node <junji-skill>/scripts/junji-tools.cjs board move` (Node 18 ou mais novo). Sem ele, o agente edita os mesmos campos direto.
+O campo `status` passa por cinco valores. O `next` do Junji e o Yokai gravam os mesmos valores, então qualquer uma das ferramentas pode continuar uma fase que a outra começou. O `next` do Junji e o turno de Seal do Yokai movem o cartão com `koi board move`, o mesmo código de quadro que o Yokai usa. Quando falta o `koi`, o Junji pede que você o instale, e um turno do Yokai sem supervisão (por exemplo, no sandbox) edita os mesmos campos direto.
 
 <figure class="diagram" aria-labelledby="dg-card-caption">
 <figcaption id="dg-card-caption">Um cartão passa por cinco estados</figcaption>

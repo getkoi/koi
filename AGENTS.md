@@ -12,9 +12,15 @@ disposable context windows. It ships as method + runtimes:
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
   (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
 - **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images; not a second method beside junji.
-- **koi** is the product umbrella and `.koi/` convention; there is no Koi executable.
-- **Junji alone** creates its folders and copies templates without a CLI. It requires runnable
-  verification commands, human gates and commits; sensor scripts and runtime tags are optional.
+- **koi** is the product umbrella, the `.koi/` convention, and the **`koi` executable**
+  ([`crates/koi/`](crates/koi/), framework [ADR-0015](docs/adr/0015-koi-cli.md)): `koi setup` (terminal
+  wizard: detects coding agents, installs the junji skill and optional yokai helper skill from the
+  release's `koi-skills.tar.gz`, optionally installs yokai of the same version), `koi update`, `koi doctor`,
+  and `koi board status|move` (the JSON board tool).
+- **Junji** creates its folders and copies templates itself, and needs `koi` for board operations:
+  when `koi` is missing the skill stops and asks the user to install it (hand edits only after an
+  explicit decline). It requires runnable verification commands, human gates and commits; sensor
+  scripts and runtime tags are optional.
 - **yokai** (driver): the setup/diagnostics owner and a fail-fast supervisor that runs a junji project's phases through a coding
   agent (Plan → Build → Seal, optional recovery) and verifies each on disk, never trusting the agent's
   self-report.
@@ -26,15 +32,20 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
+  - `crates/koi/` — the `koi` binary (setup wizard, update, doctor, board CLI).
+  - `crates/koi-board/` — the one JSON board implementation (status, move, locked atomic edits) that
+    `koi board` and yokai share.
+  - `crates/koi-shared/` — agent and skill-folder detection, release asset URLs and the daily
+    release notice, shared by koi and yokai.
 - [`skills/`](skills/) — the exported skills:
   - `skills/junji/` — the **junji** method skill: thin `SKILL.md` + `verbs/` (progressive
     disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
-    (autonomous-driver), and `scripts/` (zero-dependency Node 18+ CommonJS: `junji-tools.cjs` reads and advances
-    a JSON board with `board status` / `board move`; `create-html-plan.cjs`). Everything in this folder ships to
-    users, so links out of it stay absolute URLs.
+    (autonomous-driver), and `scripts/` (zero-dependency Node 18+ CommonJS: `create-html-plan.cjs`). The board
+    tool is `koi board`, not a script. Everything in this folder ships to users (also as the release's
+    `koi-skills.tar.gz`, built by `scripts/package-skills.sh`), so links out of it stay absolute URLs.
   - `skills/yokai/` — the yokai helper skill.
-- [`tests/junji/`](tests/junji/) — `node --test` suites: the junji package check (templates and the verbs
-  that quote them) and the board script's CLI behaviour.
+- [`tests/junji/`](tests/junji/) — the `node --test` junji package check (templates, the verbs that quote
+  them, and the pinned koi install command). The board CLI's behaviour is tested in `crates/koi/tests/board.rs`.
 - [`docs/`](docs/) — decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
   - `docs/adr/junji/` — **method** ADRs (skill packaging, verbs), kept outside the installed skill.
@@ -56,23 +67,25 @@ cargo build
 cargo test
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
-node --test tests/junji/*.test.cjs                   # after touching skills/junji/ (package check + board script)
+node --test tests/junji/*.test.cjs                   # after touching skills/junji/ (package check)
 ```
 
 Some yokai TUI tests need a real terminal; run the suite under a pty when there is none
 (`script -q /dev/null cargo test --locked` on macOS).
 
 <!-- x-release-please-start-version -->
-`./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin` (contributors;
+`./install.sh` release-builds and installs the `koi` and `yokai` binaries into `~/.cargo/bin` (contributors;
 `--with-sandbox-artifacts` also builds the Linux sandbox ELF). Users install releases with
-the shell installer
-(`curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh`;
-update with `yokai-update`, or `yokai-update --prerelease` during the 1.0 prereleases), and the skills with
-`npx skills add getkoi/koi --skill junji` (or `--skill yokai`) or, in Claude Code,
-`/plugin marketplace add getkoi/koi` then `/plugin install junji@getkoi`; sandbox mode downloads the
-matching Linux `yokai` release asset (driver ADR-0064). One repository, one version and one `vX.Y.Z`
-tag cover the crates, both skills, the board script and the plugin manifests (framework ADR-0014); only
-`yokai` ships as a binary. See [RELEASE.md](RELEASE.md).
+the koi shell installer
+(`curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh`),
+then `koi setup` (skills from the release's `koi-skills.tar.gz`, yokai from the same release's
+`yokai-installer.sh`); `koi update` updates both binaries and re-syncs the skills, and `koi doctor` checks
+everything. `npx skills add getkoi/koi --skill junji` (or `--skill yokai`) and, in Claude Code,
+`/plugin marketplace add getkoi/koi` then `/plugin install junji@getkoi` remain alternatives; sandbox mode
+downloads the matching Linux `yokai` release asset (driver ADR-0064). One repository, one version and one
+`vX.Y.Z` tag cover the crates, both skills, the skills archive and the plugin manifests (framework
+ADR-0014/0015); `koi` and `yokai` ship as binaries. To try `koi setup` locally, build the archive with
+`bash scripts/package-skills.sh` and pass `--skills-archive`, always with a temporary `HOME`. See [RELEASE.md](RELEASE.md).
 <!-- x-release-please-end -->
 
 The site in [`site/`](site/) is a TanStack Start project run with Bun: from `site/`,
@@ -113,8 +126,9 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 ## Junji / Yokai ownership guidelines
 
-- Follow framework ADR-0007/0008/0009/0010/0012 and driver ADR-0053/0054/0055/0056/0062. A reviewed phase mapping is tier and reason only. Every Build phase is one coder and one judge. Never reintroduce a shared setup binary or require
-  Yokai settings from Junji verbs. The repository-file handoff must work without installed skill files.
+- Follow framework ADR-0007/0008/0009/0010/0012 and driver ADR-0053/0054/0055/0056/0062. A reviewed phase mapping is tier and reason only. Every Build phase is one coder and one judge. `koi` installs and diagnoses (skills, binaries, PATH)
+  and moves board cards; it never prepares a project or writes Yokai settings — project preparation stays
+  `yokai setup` (ADR-0015). Never require Yokai settings from Junji verbs. The repository-file handoff must work without installed skill files.
 - Durable settings are `.koi/yokai.yml`; `.koi/run/yokai.yml` stores effort differences and legacy Markdown-run assessments. Merge
   nested mappings field by field, replace lists, and preserve unedited YAML fields in wizard saves.
 - Headless startup and sandbox re-entry never onboard or write defaults. Distinguish missing,

@@ -21,17 +21,21 @@ cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-Check the Junji skill package and its board script (CI runs the same tests on Node 18 and 22)
-whenever you touch `skills/junji/`:
+Check the Junji skill package (CI runs the same test on Node 18 and 22) whenever you touch
+`skills/junji/`:
 
 ```bash
 node --test tests/junji/*.test.cjs
 ```
 
 `skills/junji/scripts/` ships to users: keep those scripts CommonJS, dependency-free and working on
-Node 18.
+Node 18. The board tool is not one of them: it is `koi board` (`crates/koi`, backed by
+`crates/koi-board`, which Yokai shares), tested in `crates/koi/tests/board.rs`.
 
-`./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
+`./install.sh` release-builds and installs the `koi` and `yokai` binaries into `~/.cargo/bin`.
+To try `koi setup` against your working tree, build the skills archive and point at it:
+`bash scripts/package-skills.sh /tmp/koi-skills.tar.gz && koi setup --skills-archive /tmp/koi-skills.tar.gz`
+(use a temporary `HOME` to keep your real agent folders untouched).
 `bash scripts/link-skills.sh` symlinks the local skills into `~/.claude/skills` for manual testing.
 
 ### Site

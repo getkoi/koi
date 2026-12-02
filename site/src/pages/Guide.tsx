@@ -2,6 +2,9 @@ import { paths, prompt, type Language } from "../lib/site";
 import { CopyBox } from "../ui/CopyBox";
 import { Icon } from "../ui/Icon";
 import { Handbook } from "../ui/Handbook";
+// The koi installer for the current release; release PRs bump the version on the marked line.
+const install =
+  "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh"; // x-release-please-version
 export function Guide({ lang }: { lang: Language }) {
   const pt = lang === "pt",
     p = paths[lang];
@@ -40,18 +43,18 @@ export function Guide({ lang }: { lang: Language }) {
           <h2 id="install">{sections[0].text}</h2>
           <p>
             {pt
-              ? "Abra o terminal na pasta do projeto e instale o Junji. Durante a instalação, selecione o agente que você usa."
-              : "Run this in a terminal at the root of your project. Select the agent you use, then open it in that directory."}
+              ? "Abra o terminal e instale o koi. O koi setup instala o Junji: selecione o agente que você usa e depois abra-o na pasta do projeto."
+              : "Run this in a terminal to install koi. koi setup installs Junji: select the agent you use, then open it at the root of your project."}
           </p>
           <CopyBox
             lang={lang}
             label="Terminal"
-            text="npx skills add getkoi/koi --skill junji"
+            text={`${install}\nkoi setup`}
           />
           <p>
             {pt
-              ? "No Claude Code, você também pode instalar como plugin: "
-              : "In Claude Code you can install it as a plugin instead: "}
+              ? "Sem o koi, use npx skills add getkoi/koi --skill junji (o Junji vai pedir o koi para os comandos de quadro). No Claude Code, você também pode instalar como plugin: "
+              : "Without koi, use npx skills add getkoi/koi --skill junji (Junji will ask for koi for its board commands). In Claude Code you can install it as a plugin instead: "}
             <code>/plugin marketplace add getkoi/koi</code>
             {pt ? ", depois " : ", then "}
             <code>/plugin install junji@getkoi</code>.

@@ -221,8 +221,16 @@ test('the CONTEXT template keeps its sections and grill keeps its illustration',
   );
 });
 
-test('the board script version matches the skill version', () => {
-  const skillVersion = /version: "([^"]+)"/.exec(read('SKILL.md'))[1];
-  const scriptVersion = /const VERSION = '([^']+)'/.exec(read('scripts/junji-tools.cjs'))[1];
-  assert.equal(scriptVersion, skillVersion);
+test('the skill asks for koi with a version-pinned installer when it is missing', () => {
+  const skill = read('SKILL.md');
+  const skillVersion = /version: "([^"]+)"/.exec(skill)[1];
+  assert.ok(skill.includes('## Requires koi'), 'SKILL.md must state the koi requirement');
+  assert.ok(
+    skill.includes(
+      `https://github.com/getkoi/koi/releases/download/v${skillVersion}/koi-installer.sh | sh`,
+    ),
+    'the koi install command must pin the skill version',
+  );
+  assert.ok(skill.includes('explicitly declines'), 'hand edits need an explicit decline');
+  assert.ok(!fs.existsSync(path.join(skill, 'scripts/junji-tools.cjs')), 'the Node board script is gone');
 });

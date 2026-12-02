@@ -1,25 +1,29 @@
-//! Detect whether the junji method skill and the yokai helper skill are installed for an
-//! agent, so `yokai doctor` (and the first bare `yokai`) can print the install command.
-//! Yokai never installs skills itself: execution reads repository files and needs neither.
+//! Coding agents and the koi skills installed for them.
+//!
+//! `koi setup` detects agents and copies the junji (and optional yokai helper) skill into their
+//! user skill folders; `koi doctor` reports what each agent can see; yokai only points at
+//! `koi setup` when the method skill is missing. Execution never needs an installed skill:
+//! yokai reads repository files.
 
 use std::path::{Path, PathBuf};
 
-/// A skill yokai can point users at.
+/// A skill koi installs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Skill {
     pub name: &'static str,
-    /// The `npx skills` command; works for every agent with a skill layout.
+    /// The `npx skills` command, the alternative to `koi setup` when Node is available.
     pub install: &'static str,
     /// The Claude Code plugin from this repository's marketplace (`.claude-plugin/marketplace.json`).
     pub claude_plugin: &'static str,
-    /// Optional skills are reported, never required.
+    /// Optional skills are offered and reported, never required.
     pub optional: bool,
 }
 
 /// Adds the getkoi marketplace to Claude Code; run once before `/plugin install`.
 pub const CLAUDE_MARKETPLACE: &str = "/plugin marketplace add getkoi/koi";
 
-/// Both skills ship from the getkoi/koi repository under `skills/`.
+/// Both skills ship from the getkoi/koi repository under `skills/` and in the release's
+/// `koi-skills.tar.gz`.
 pub const JUNJI: Skill = Skill {
     name: "junji",
     install: "npx skills add getkoi/koi --skill junji",
@@ -34,21 +38,23 @@ pub const YOKAI_HELPER: Skill = Skill {
     optional: true,
 };
 
+pub const ALL: [Skill; 2] = [JUNJI, YOKAI_HELPER];
+
 impl Skill {
-    /// Install hint for `agent`: the `npx skills` command, plus the plugin route in Claude Code.
+    /// Install hint for `agent`: `koi setup`, then the `npx skills` command, plus the plugin
+    /// route in Claude Code.
     pub fn install_hint(&self, agent: &str) -> String {
-        if agent == "claude" {
+        let plugin = if agent == "claude" {
             format!(
-                "{} (or in Claude Code: {CLAUDE_MARKETPLACE}, then {})",
-                self.install, self.claude_plugin
+                " (or in Claude Code: {CLAUDE_MARKETPLACE}, then {})",
+                self.claude_plugin
             )
         } else {
-            self.install.to_string()
-        }
+            String::new()
+        };
+        format!("koi setup, or {}{plugin}", self.install)
     }
 }
-
-pub const ALL: [Skill; 2] = [JUNJI, YOKAI_HELPER];
 
 /// Home directories agents read skills from.
 #[derive(Debug, Clone)]
@@ -89,6 +95,116 @@ impl Homes {
     }
 }
 
+/// A coding agent koi knows how to install skills for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Agent {
+    /// Short id used by flags and yokai settings (`claude`, `codex`, …).
+    pub id: &'static str,
+    /// Human name.
+    pub name: &'static str,
+    /// Executables whose presence on PATH means the agent is installed.
+    pub programs: &'static [&'static str],
+}
+
+pub const AGENTS: [Agent; 5] = [
+    Agent {
+        id: "claude",
+        name: "Claude Code",
+        programs: &["claude"],
+    },
+    Agent {
+        id: "codex",
+        name: "Codex",
+        programs: &["codex"],
+    },
+    Agent {
+        id: "cursor",
+        name: "Cursor",
+        programs: &["cursor-agent", "cursor"],
+    },
+    Agent {
+        id: "opencode",
+        name: "OpenCode",
+        programs: &["opencode"],
+    },
+    Agent {
+        id: "gemini",
+        name: "Gemini CLI",
+        programs: &["gemini"],
+    },
+];
+
+/// The agent with this id, if koi knows it.
+pub fn agent(id: &str) -> Option<Agent> {
+    AGENTS.into_iter().find(|a| a.id == id)
+}
+
+impl Agent {
+    /// The agent's own configuration directory; its existence counts as installed.
+    pub fn config_dir(&self, homes: &Homes) -> PathBuf {
+        let home = &homes.home;
+        match self.id {
+            "claude" => homes.claude.clone(),
+            "codex" => homes.codex.clone(),
+            "cursor" => home.join(".cursor"),
+            "opencode" => home.join(".config/opencode"),
+            _ => home.join(".gemini"),
+        }
+    }
+
+    /// The user-level folder `koi setup` copies skills into.
+    pub fn install_dir(&self, homes: &Homes) -> PathBuf {
+        let home = &homes.home;
+        match self.id {
+            "claude" => homes.claude.join("skills"),
+            // Codex reads the universal location `npx skills add` also uses.
+            "codex" => home.join(".agents/skills"),
+            "cursor" => home.join(".cursor/skills"),
+            "opencode" => home.join(".config/opencode/skills"),
+            _ => home.join(".gemini/skills"),
+        }
+    }
+
+    /// Whether the agent looks installed: its config directory exists or a program is on PATH.
+    pub fn detected(&self, homes: &Homes, path: Option<&std::ffi::OsStr>) -> bool {
+        self.config_dir(homes).is_dir() || self.programs.iter().any(|p| which(p, path).is_some())
+    }
+}
+
+/// First `program` on the given PATH value.
+pub fn which(program: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    std::env::split_paths(path?)
+        .map(|dir| dir.join(program))
+        .find(|candidate| is_executable(candidate))
+}
+
+/// Every `program` on the given PATH value, in order (to spot shadowed copies).
+pub fn which_all(program: &str, path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = Vec::new();
+    for candidate in std::env::split_paths(path).map(|dir| dir.join(program)) {
+        if is_executable(&candidate) && !found.contains(&candidate) {
+            found.push(candidate);
+        }
+    }
+    found
+}
+
+fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
 /// Where an agent discovers skills, project dirs first. Unknown agents have none.
 pub fn skill_dirs(agent: &str, repo: &Path, homes: &Homes) -> Vec<PathBuf> {
     let home = &homes.home;
@@ -102,6 +218,7 @@ pub fn skill_dirs(agent: &str, repo: &Path, homes: &Homes) -> Vec<PathBuf> {
             repo.join(".claude/skills"),
             homes.claude.join("skills"),
         ],
+        "gemini" => vec![repo.join(".gemini/skills"), home.join(".gemini/skills")],
         _ => return Vec::new(),
     };
     // The universal location `npx skills add` uses for non-Claude agents.
@@ -151,7 +268,7 @@ fn find_in_plugins(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
         .find_map(|sub| find_in_plugins(&sub, name, depth - 1))
 }
 
-/// Skills missing for an agent yokai has a skill layout for. Unknown agents report nothing.
+/// Skills missing for an agent with a known skill layout. Unknown agents report nothing.
 pub fn missing(agent: &str, repo: &Path, homes: &Homes) -> Vec<Skill> {
     if skill_dirs(agent, repo, homes).is_empty() {
         return Vec::new();
@@ -161,8 +278,19 @@ pub fn missing(agent: &str, repo: &Path, homes: &Homes) -> Vec<Skill> {
         .collect()
 }
 
-/// One-time hint for the first interactive bare `yokai`: install commands for missing
-/// skills. Returns the lines to print and records that the hint was shown under
+/// The `version` in a skill's `SKILL.md` front matter (`metadata.version`), if any.
+pub fn skill_version(skill_dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(skill_dir.join("SKILL.md")).ok()?;
+    let front = text.strip_prefix("---")?.split("\n---").next()?;
+    front.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("version:")?;
+        let value = value.split(" #").next().unwrap_or(value).trim();
+        Some(value.trim_matches(|c| c == '"' || c == '\'').to_string())
+    })
+}
+
+/// One-time hint for the first interactive bare `yokai`: point at `koi setup` when the method
+/// skill is missing. Returns the lines to print and records that the hint was shown under
 /// `marker_dir`. Never installs anything.
 pub fn first_run_hint(
     agents: &[String],
@@ -210,7 +338,11 @@ mod tests {
 
     fn install(dir: &Path, name: &str) {
         std::fs::create_dir_all(dir.join(name)).unwrap();
-        std::fs::write(dir.join(name).join("SKILL.md"), "---\nname: x\n---\n").unwrap();
+        std::fs::write(
+            dir.join(name).join("SKILL.md"),
+            "---\nname: x\nmetadata:\n  # marker\n  version: \"1.2.3-alpha.4\"\n---\nbody version: 9\n",
+        )
+        .unwrap();
     }
 
     #[test]
@@ -240,13 +372,58 @@ mod tests {
     }
 
     #[test]
-    fn claude_ignores_universal_agents_dir_but_codex_reads_it() {
+    fn claude_ignores_universal_agents_dir_but_others_read_it() {
         let home = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         install(&home.path().join(".agents/skills"), "junji");
-        assert!(missing("claude", repo.path(), &Homes::at(home.path())).contains(&JUNJI));
-        assert!(!missing("codex", repo.path(), &Homes::at(home.path())).contains(&JUNJI));
-        assert!(!missing("cursor", repo.path(), &Homes::at(home.path())).contains(&JUNJI));
+        let homes = Homes::at(home.path());
+        assert!(missing("claude", repo.path(), &homes).contains(&JUNJI));
+        for agent in ["codex", "cursor", "opencode", "gemini"] {
+            assert!(
+                !missing(agent, repo.path(), &homes).contains(&JUNJI),
+                "{agent}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_agent_finds_skills_in_its_own_install_dir() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let homes = Homes::at(home.path());
+        for agent in AGENTS {
+            assert!(!agent.detected(&homes, None), "{}", agent.id);
+            install(&agent.install_dir(&homes), "junji");
+            let found = find(&JUNJI, agent.id, repo.path(), &homes).unwrap();
+            assert_eq!(skill_version(&found).as_deref(), Some("1.2.3-alpha.4"));
+        }
+        for agent in AGENTS {
+            std::fs::create_dir_all(agent.config_dir(&homes)).unwrap();
+        }
+        assert!(AGENTS.iter().all(|a| a.detected(&homes, None)));
+    }
+
+    #[test]
+    fn which_finds_executables_only() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("codex"), "#!/bin/sh\n").unwrap();
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        #[cfg(unix)]
+        {
+            assert!(which("codex", Some(&path)).is_none());
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(
+                dir.path().join("codex"),
+                std::fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+        }
+        assert_eq!(which("codex", Some(&path)), Some(dir.path().join("codex")));
+        assert_eq!(which_all("codex", Some(&path)).len(), 1);
+        let home = tempfile::tempdir().unwrap();
+        assert!(agent("codex")
+            .unwrap()
+            .detected(&Homes::at(home.path()), Some(&path)));
     }
 
     #[test]
@@ -256,6 +433,7 @@ mod tests {
         let agents = vec!["claude".to_string()];
         let lines = first_run_hint(&agents, home.path(), &Homes::at(home.path()), data.path());
         assert_eq!(lines.len(), 2);
+        assert!(lines[0].contains("install: koi setup"), "{lines:?}");
         assert!(
             lines[0].contains("npx skills add getkoi/koi --skill junji"),
             "{lines:?}"
@@ -274,7 +452,7 @@ mod tests {
     #[test]
     fn unknown_agents_report_nothing() {
         let home = tempfile::tempdir().unwrap();
-        assert!(missing("gemini", home.path(), &Homes::at(home.path())).is_empty());
+        assert!(missing("aider", home.path(), &Homes::at(home.path())).is_empty());
     }
 
     #[test]
@@ -286,11 +464,11 @@ mod tests {
         );
         assert_eq!(
             JUNJI.install_hint("codex"),
-            "npx skills add getkoi/koi --skill junji"
+            "koi setup, or npx skills add getkoi/koi --skill junji"
         );
         assert_eq!(
             YOKAI_HELPER.install_hint("claude"),
-            "npx skills add getkoi/koi --skill yokai (or in Claude Code: \
+            "koi setup, or npx skills add getkoi/koi --skill yokai (or in Claude Code: \
              /plugin marketplace add getkoi/koi, then /plugin install yokai@getkoi)"
         );
     }
@@ -314,6 +492,20 @@ mod tests {
                 format!("/plugin install {}@{marketplace}", skill.name)
             );
             assert_eq!(plugin["skills"][0], format!("./skills/{}", skill.name));
+        }
+    }
+
+    /// The shipped skills carry the workspace version, so `koi doctor` can compare them.
+    #[test]
+    fn shipped_skills_carry_the_release_version() {
+        let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+        for skill in ALL {
+            assert_eq!(
+                skill_version(&skills.join(skill.name)).as_deref(),
+                Some(env!("CARGO_PKG_VERSION")),
+                "{}",
+                skill.name
+            );
         }
     }
 }

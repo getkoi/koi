@@ -16,9 +16,9 @@ metadata:
 
 # Junji execution
 
-Run a long, decomposable project across many context windows. Junji is a free, standalone method
-skill: install it and start with `/junji begin`; neither CLI nor Yokai settings are required. The method rests
-on one idea:
+Run a long, decomposable project across many context windows. Junji is a free method skill: install it
+with `koi setup` and start with `/junji begin`. It needs the `koi` CLI for board operations (see
+**Requires koi**); Yokai and its settings stay optional. The method rests on one idea:
 
 > **The filesystem is the durable memory. The context window is a disposable cache.**
 
@@ -38,9 +38,28 @@ New runs use `BOARD.json` and `NOTES.md`. In the method and verb recipes below, 
 | Read, append, reorder or compact phase headings and bodies | Use the ordered `tasks` array. A card has `id`, `title`, `status` (without brackets), and `description` (the entire original body). Preserve IDs when moving cards and keep all existing fields. |
 | Mark a phase gated | Set `gated: true` on the card. Record human authorization separately under the existing run rules. |
 | Read or update Carry-forward decisions | Read or edit the existing Markdown text in `NOTES.md`. |
-| Inspect or advance progress | `node <junji-skill>/scripts/junji-tools.cjs board status` shows the next action, progress and selected card. `node <junji-skill>/scripts/junji-tools.cjs board move` takes one step. `<junji-skill>` is this skill's installed directory; the script needs Node 18 or newer. If the script or Node is unavailable, make the same targeted file edits. |
+| Inspect or advance progress | `koi board status` shows the next action, progress and selected card. `koi board move` takes one step (`--outcome "<summary>"` from sealing, `--allow-gated` only with recorded authorization). Both read `.koi/run/BOARD.json` from the repo root; `--board <path>` goes before the subcommand. See **Requires koi** when `koi` is missing. |
 
 Optional `task.yokai` belongs to the driver. Preserve it during every Junji edit. Existing runs with only `BACKLOG.md` keep using the Markdown recipes and their original carry-forward section. If both board formats or both plan formats exist, surface the conflict before writing. Never initialize another format over active work.
+
+## Requires koi
+
+Junji's board tool is the `koi` CLI. Before the first board operation of a session (including
+`begin`), run `koi --version`. If the command is not found, **stop** and ask the user to install koi,
+showing exactly:
+
+<!-- x-release-please-start-version -->
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh
+koi setup
+```
+<!-- x-release-please-end -->
+
+Wait for the user to confirm, then re-run `koi --version` and continue. Edit `BOARD.json` card fields
+by hand only when the user explicitly declines to install koi; say that you are doing so, make the
+same targeted edits `koi board move` would make, and preserve every other field. Never install koi
+yourself, never treat silence as declining, and never fall back without asking. Legacy runs with only
+`BACKLOG.md` need no CLI.
 
 ## Project home and working folder
 
@@ -155,7 +174,7 @@ do not run the steps. "Do the next task" is bare `next` (no options). `next` def
 
 Then **read that verb's reference and follow it.**
 
-The working folder is always `.koi/run/` at the repo root. `begin` starts without either CLI, is idempotent, and never touches Yokai settings or existing sensors.
+The working folder is always `.koi/run/` at the repo root. `begin` needs `koi` (see **Requires koi**) but not Yokai, is idempotent, and never touches Yokai settings or existing sensors.
 
 ## Rules
 

@@ -1,0 +1,34 @@
+[package]
+name = "koi"
+version = "1.0.0-alpha.1"
+edition = "2021"
+description = "Install, update and check koi: the junji skill, the yokai driver, and the JSON board tool."
+license = "MIT"
+repository = "https://github.com/getkoi/koi"
+homepage = "https://github.com/getkoi/koi"
+
+[[bin]]
+name = "koi"
+path = "src/main.rs"
+
+[dependencies]
+koi-board = { path = "../koi-board" }
+koi-shared = { path = "../koi-shared" }
+anyhow = "1"
+axoupdater = { version = "0.10", default-features = false, features = ["github_releases", "blocking"] }
+clap = { version = "4", features = ["derive"] }
+flate2 = "1"
+inquire = "0.9"
+semver = "1"
+sha2 = "0.10"
+serde_json = { version = "1", features = ["preserve_order"] }
+tar = "0.4"
+tempfile = "3"
+
+[dev-dependencies]
+tempfile = "3"
+
+[package.metadata.dist]
+# Printed by koi-installer.sh once koi is on disk (`curl | sh` has no terminal to prompt on).
+# Inside a double-quoted shell string: no backticks, dollar signs or double quotes.
+install-success-msg = "koi is installed. Next, run: koi setup   (installs the junji skill for your coding agents, and yokai)"
