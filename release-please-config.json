@@ -72,6 +72,21 @@
       "extra-files": [
         {
           "type": "toml",
+          "path": "crates/koi/Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "crates/koi-board/Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "crates/koi-shared/Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
           "path": "crates/yokai/Cargo.toml",
           "jsonpath": "$.package.version"
         },
@@ -83,7 +98,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value==='yokai' || @.name.value==='tori')].version"
+          "jsonpath": "$.package[?(@.name.value==='koi' || @.name.value==='koi-board' || @.name.value==='koi-shared' || @.name.value==='yokai' || @.name.value==='tori')].version"
         },
         {
           "type": "json",
@@ -102,10 +117,6 @@
         {
           "type": "generic",
           "path": "skills/junji/SKILL.md"
-        },
-        {
-          "type": "generic",
-          "path": "skills/junji/scripts/junji-tools.cjs"
         },
         {
           "type": "generic",
@@ -146,6 +157,10 @@
         {
           "type": "generic",
           "path": "site/src/content/pt/docs/koi/cheatsheet.md"
+        },
+        {
+          "type": "generic",
+          "path": "site/src/pages/Guide.tsx"
         }
       ]
     }

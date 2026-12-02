@@ -1,0 +1,16 @@
+[package]
+name = "koi-shared"
+version = "1.0.0-alpha.1"
+publish = false
+edition = "2021"
+description = "Agent skill detection and the release notice shared by koi and yokai."
+license = "MIT"
+repository = "https://github.com/getkoi/koi"
+
+[dependencies]
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

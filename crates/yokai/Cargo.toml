@@ -17,6 +17,8 @@ path = "src/main.rs"
 
 [dependencies]
 tori = { path = "../tori" }
+koi-board = { path = "../koi-board" }
+koi-shared = { path = "../koi-shared" }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

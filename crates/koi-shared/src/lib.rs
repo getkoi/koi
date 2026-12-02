@@ -1,0 +1,27 @@
+//! Code koi and yokai share outside the board: agent skill detection, release asset URLs and
+//! the daily release notice.
+
+pub mod agents;
+pub mod notify;
+
+/// The GitHub repository every koi release comes from.
+pub const REPO: &str = "getkoi/koi";
+
+/// Download URL of a release asset for `version` (without the leading `v`).
+pub fn release_asset_url(version: &str, asset: &str) -> String {
+    format!("https://github.com/{REPO}/releases/download/v{version}/{asset}")
+}
+
+/// The skills archive each release publishes next to the binaries.
+pub const SKILLS_ARCHIVE: &str = "koi-skills.tar.gz";
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn asset_urls_pin_the_version() {
+        assert_eq!(
+            super::release_asset_url("1.0.0-alpha.2", super::SKILLS_ARCHIVE),
+            "https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.2/koi-skills.tar.gz"
+        );
+    }
+}

@@ -5,7 +5,7 @@
 //! Junji prepares the repository files independently of this executable.
 
 pub mod acts;
-pub mod agent_skills;
+pub use koi_shared::agents as agent_skills;
 pub mod assessment;
 pub mod backlog;
 pub mod board;

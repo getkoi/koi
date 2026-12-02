@@ -316,36 +316,35 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     checks
 }
 
-/// Installed-skill checks for every agent in use. Missing skills warn, never fail:
-/// execution reads repository files and needs no installed skill.
+/// Installed skills are `koi doctor`'s report (framework ADR-0015). Yokai warns only when the
+/// method skill is missing for an agent in use, and points there; execution reads repository
+/// files and needs no installed skill.
 fn skill_checks(cfg: &RunConfig) -> Vec<Check> {
     let Some(homes) = crate::agent_skills::Homes::from_env() else {
         return Vec::new();
     };
-    let mut checks = Vec::new();
-    for agent in cfg.agents_in_use() {
-        if crate::agent_skills::skill_dirs(&agent, &cfg.repo, &homes).is_empty() {
-            continue;
-        }
-        for skill in crate::agent_skills::ALL {
-            let label = format!("{} skill ({agent})", skill.name);
-            match crate::agent_skills::find(&skill, &agent, &cfg.repo, &homes) {
-                Some(path) => checks.push(Check::ok(label, path.display().to_string())),
-                None if skill.optional => checks.push(Check::warn(
-                    label,
-                    format!(
-                        "not installed (optional helper) — {}",
-                        skill.install_hint(&agent)
-                    ),
-                )),
-                None => checks.push(Check::warn(
-                    label,
-                    format!("not installed — {}", skill.install_hint(&agent)),
-                )),
-            }
-        }
+    let missing: Vec<String> = cfg
+        .agents_in_use()
+        .into_iter()
+        .filter(|agent| {
+            crate::agent_skills::missing(agent, &cfg.repo, &homes)
+                .contains(&crate::agent_skills::JUNJI)
+        })
+        .collect();
+    if missing.is_empty() {
+        vec![Check::ok(
+            "skills",
+            "run `koi doctor` for installed skill versions",
+        )]
+    } else {
+        vec![Check::warn(
+            "skills",
+            format!(
+                "junji skill not found for {} — run `koi setup`; `koi doctor` shows every agent",
+                missing.join(", ")
+            ),
+        )]
     }
-    checks
 }
 
 /// Which Linux `yokai` the next sandbox launch copies into the VM (ADR-0064). No network.
