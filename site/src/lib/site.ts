@@ -4,6 +4,8 @@ export const origin = "https://koi.deno.dev";
 export const repo = "https://github.com/getkoi/koi";
 export const author = "Matheus P. Silva";
 export const github = "https://github.com/matheusps";
+export const linkedin =
+  "https://www.linkedin.com/in/matheus-proc%C3%B3pio-da-silva-898088a6/";
 export const words = {
   pt: {
     home: "Início",

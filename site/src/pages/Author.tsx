@@ -1,4 +1,12 @@
-import { paths, github, author, repo, storyTitle, type Language } from "../lib/site";
+import {
+  paths,
+  github,
+  linkedin,
+  author,
+  repo,
+  storyTitle,
+  type Language,
+} from "../lib/site";
 import { Icon } from "../ui/Icon";
 
 const coffeeUrl = "https://buymeacoffee.com/coutmatheu7";
@@ -19,9 +27,32 @@ export function Author({ lang }: { lang: Language }) {
           />
           <div>
             <h1>{author}</h1>
-            <a href={github}>
-              @matheusps <Icon name="external" size={14} />
-            </a>
+            <p className="author-links">
+              <a
+                href={github}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={
+                  pt
+                    ? `@matheusps, ${author} no GitHub (abre em nova aba)`
+                    : `@matheusps, ${author} on GitHub (opens in a new tab)`
+                }
+              >
+                @matheusps <Icon name="external" size={14} />
+              </a>
+              <a
+                href={linkedin}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={
+                  pt
+                    ? `LinkedIn de ${author} (abre em nova aba)`
+                    : `${author} on LinkedIn (opens in a new tab)`
+                }
+              >
+                LinkedIn <Icon name="external" size={14} />
+              </a>
+            </p>
           </div>
         </div>
       </header>
