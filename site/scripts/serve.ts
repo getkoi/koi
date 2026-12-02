@@ -50,8 +50,34 @@ const server = Bun.serve({
             ? "public, max-age=31536000, immutable"
             : "public, max-age=0, must-revalidate",
         };
+        // Byte ranges for the usage videos (Safari will not play a video without them).
+        const range = /^bytes=(\d*)-(\d*)$/.exec(
+          request.headers.get("range") || "",
+        );
+        if (range && !encoded && (range[1] || range[2])) {
+          const size = blob.size,
+            start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2])),
+            end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+          if (start > end || start >= size)
+            return new Response(null, {
+              status: 416,
+              headers: { "Content-Range": `bytes */${size}` },
+            });
+          return new Response(
+            request.method === "HEAD" ? null : blob.slice(start, end + 1),
+            {
+              status: 206,
+              headers: {
+                ...headers,
+                "Accept-Ranges": "bytes",
+                "Content-Range": `bytes ${start}-${end}/${size}`,
+                "Content-Length": String(end - start + 1),
+              },
+            },
+          );
+        }
         return new Response(request.method === "HEAD" ? null : blob, {
-          headers,
+          headers: { ...headers, "Accept-Ranges": encoded ? "none" : "bytes" },
         });
       }
     }

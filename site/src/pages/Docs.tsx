@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { paths, words, type Language } from "../lib/site";
 import type { Topic, DocumentBody } from "../lib/catalog";
 import catalog from "../generated/catalog.json";
@@ -9,6 +9,7 @@ import { Handbook } from "../ui/Handbook";
 import { VerbMap } from "../ui/VerbMap";
 import { verbs, type Verb } from "../lib/verbs";
 import { VerbIndex } from "../ui/VerbIndex";
+import { useClips } from "../ui/Clip";
 export function Docs({ lang }: { lang: Language }) {
   const pt = lang === "pt",
     p = paths[lang];
@@ -152,6 +153,8 @@ export function Doc({
   const p = paths[lang],
     pt = lang === "pt",
     verbGuide = topic.id === "junji/guide";
+  const prose = useRef<HTMLDivElement>(null);
+  useClips(prose, body.html);
   const [tool, verb] = topic.id.split("/");
   const card =
     tool === "junji" && verb && Object.hasOwn(verbs, verb)
@@ -197,6 +200,7 @@ export function Doc({
         </header>
         <div
           className="prose"
+          ref={prose}
           dangerouslySetInnerHTML={{ __html: body.html }}
         />
         {verbGuide && <VerbIndex lang={lang} />}

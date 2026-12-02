@@ -11,7 +11,8 @@ Read [PRODUCT.md](PRODUCT.md) first for who the site is for. This file covers ho
 
 A printed engineering handbook that happens to be a website. Paper and ink, no hue. Square
 edges, hairline rules, one weight of border, and type doing the work that colour usually does.
-The only images are monochrome Japanese ink prints (the koi, the verb cards, the story plates).
+The only images are monochrome Japanese ink prints (the koi, the verb cards, the story plates)
+and monochrome usage recordings of the real terminal (section 10).
 The page must read as a serious tool's manual: the reader came to learn how to carry a change
 across agent sessions, and every element either helps that or leaves.
 
@@ -54,6 +55,8 @@ Rules:
   `--page` under `prefers-reduced-transparency`, `prefers-contrast: more` and forced colours.
 - Images are shown in greyscale (`filter: grayscale(1)` on `img`; prose images also take
   `contrast(0.89)`). Third-party logos opt out (`.vtex img`).
+- Usage recordings are encoded grey and take no filter in light mode; in dark mode they are
+  inverted (section 10).
 
 ## 3. Type
 
@@ -125,6 +128,8 @@ keep their own printed-card radius (`6% / 4.3%`).
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off, and
   it has a visible Pause control. It starts after load and an idle period, crossfades from the
   printed still in 400 ms once the first frame is drawn, and rests while the pond is off screen.
+- Usage recordings loop only while in view, always beside a Pause button, and stay on their
+  poster under reduced motion or Save-Data (section 10).
 - The background never flashes: glass, light and blur change only through opacity over 600 to
   900 ms; paused wakes and rings dissolve in about 600 ms.
 - Scroll entrance on the home page and Stories: a block below the fold fades and rises 12px in
@@ -276,7 +281,64 @@ Don't:
 The working example is "The repository is shared ground" in
 `src/content/docs/yokai/architecture.mdx` and its Portuguese twin.
 
-## 10. Do and don't
+## 10. Media
+
+Short terminal recordings show koi, Junji and Yokai at work where a code block cannot: a wizard
+stepping through, the cockpit opening on a phase. They are the one exception to "only ink prints",
+and they follow the same rules as the rest of the page.
+
+### 10.1 What a recording is
+
+- **A real run.** Every recording comes from a [VHS](https://github.com/charmbracelet/vhs) tape in
+  `examples/videos/`, run by `scripts/record-videos.sh` against the demo repository in
+  `examples/demo-orders-export/`, under a throwaway `HOME`. Nothing is typed into the output by
+  hand. Cut dead time in the tape (`Hide`, `Sleep`) or with a uniform speed-up (`# speed:`), never
+  by editing frames. If a step needs a coding agent and none is available, leave the recording
+  out rather than staging it.
+- **Ink on paper.** The terminal is `#fafafa` with `#1b1b1b` ink and grey ANSI slots
+  (`examples/videos/settings.tape`); the cockpit records with its light `hiru` palette, and the
+  encoder desaturates every frame. Font: Source Code Pro when installed, else SF Mono or Menlo.
+- **Short and small.** 15 to 60 seconds, 1280 × 800 at 24 fps, VP9 WebM plus an H.264 MP4
+  fallback and a WebP poster, each file under 1.5 MB. Files live in `public/media/<name>.*`.
+- **English, shared.** Commands and output are English in both languages; the caption and the
+  description are translated in `src/lib/clips.ts`.
+
+### 10.2 The player
+
+One component, two entry points: `<Clip name="…" />` on its own line in Markdown (replaced by
+`scripts/content.ts`) and `<Clip name lang />` from `src/ui/Clip.tsx` in a page. Both render
+`clipHtml` from `src/lib/clips.ts`, and `src/ui/clip-player.ts` adds the behaviour.
+
+- `<video muted playsinline loop preload="none" poster>` with WebM then MP4 sources, inside a
+  `.clip-frame` with a fixed `aspect-ratio: 1280 / 800` so nothing shifts when it loads.
+- It plays only while at least half of it is in view and the tab is visible, and pauses otherwise.
+- A visible Play/Pause button sits in the caption row. Loops without a pause control are not
+  allowed (section 11).
+- Under `prefers-reduced-motion: reduce` or Save-Data it shows the poster and plays only when the
+  reader presses Play. Without JavaScript it shows the poster and hides the button.
+- The caption is the visible title, like other figures. The video's `aria-label` repeats it and
+  `aria-describedby` points at a visually hidden description that says in words what the
+  recording shows. The Markdown feeds (`/read/*.md`, `llms-full`) print that description instead
+  of a player.
+- Dark mode applies `filter: invert(0.92)` to the video and its poster, which turns the paper
+  terminal into light ink on a ground close to `--page`.
+- `bun run check` fails when a page embeds different clips in its two languages, or an unknown one.
+
+### 10.3 Do and don't
+
+Do:
+
+- Show one action per recording and stop when its result is on screen.
+- Re-record with `scripts/record-videos.sh` when a release changes what the commands print.
+
+Don't:
+
+- Autoplay with sound (there is no sound), add music, or zoom and pan inside a recording.
+- Use a recording where a code block or a still screenshot says the same thing.
+- Record an agent run that never happened, or imply an outcome the recording does not show. End
+  a clip before a result only when its caption and description say where it stops.
+
+## 11. Do and don't
 
 Do:
 

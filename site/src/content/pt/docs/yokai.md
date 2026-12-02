@@ -11,6 +11,8 @@ O Yokai executa as fases que o Junji preparou, uma por vez, por meio de um agent
 </ol>
 </figure>
 
+<Clip name="yokai-setup" />
+
 ## Quando usar
 
 Use o Yokai quando o plano estiver revisado, as fases estiverem no quadro e você quiser que elas rodem sozinhas em um terminal, em um servidor ou no CI. Ele serve para execuções durante a noite, migrações longas e jobs de CI. Quando precisa de você, ele para e mostra o motivo: uma fase com aprovação, uma parada ou o fim do quadro. Para uma única fase que você quer acompanhar de perto, `/junji next` no agente é mais simples, e o `/junji goal` executa várias no chat do agente. [Rodar sozinho](/docs/koi/autonomous) compara os dois.

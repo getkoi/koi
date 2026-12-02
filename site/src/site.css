@@ -2084,3 +2084,72 @@ select,
     fill: Canvas;
   }
 }
+
+/* Usage recordings (DESIGN.md › Media). The files are already grey; dark mode inverts them so
+   the paper terminal reads as light ink on the dark page. */
+.clip-host {
+  display: contents;
+}
+.clip {
+  margin-block: 1.6em;
+  font: var(--index-size)/1.45 var(--sans);
+}
+.clip figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.7em;
+  font-weight: 620;
+}
+.clip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--control);
+  border-radius: var(--corner);
+  background: transparent;
+  font: 550 0.88rem/1.35 var(--sans);
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ease),
+    background-color 120ms ease;
+}
+.clip-toggle[hidden] {
+  display: none;
+}
+.clip-toggle:hover {
+  background: var(--wash);
+}
+.clip-toggle:active {
+  transform: scale(0.98);
+}
+.clip-frame {
+  aspect-ratio: 1280 / 800;
+  overflow: hidden;
+  border: 1px solid var(--frame);
+  border-radius: var(--corner);
+  background: var(--page);
+}
+.clip video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.demo-panel .clip {
+  flex: 1 1 100%;
+  margin: 0;
+}
+@media (prefers-color-scheme: dark) {
+  .clip video {
+    filter: invert(0.92);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clip-toggle:active {
+    transform: none;
+  }
+}

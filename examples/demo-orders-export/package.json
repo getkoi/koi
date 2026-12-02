@@ -1,0 +1,10 @@
+{
+  "name": "demo-orders-export",
+  "private": true,
+  "version": "0.0.0",
+  "description": "A tiny sales-orders service used to record the koi usage videos.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
