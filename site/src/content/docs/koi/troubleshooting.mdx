@@ -28,7 +28,7 @@ For gate, sandbox, Build and recovery failures during a run, see [Run troublesho
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `yokai: command not found` | The install directory is not on `PATH` | Add `~/.cargo/bin` (shell installer) to `PATH`, or reinstall with Homebrew |
+| `yokai: command not found` | The install directory is not on `PATH` | Add `~/.cargo/bin` (where the shell installer puts it) to `PATH`, or re-run the installer |
 | Doctor: `junji` skill not installed | The doctor did not find the skill in the agent's skill folders | Run `npx skills add getkoi/koi --skill junji`. The `yokai` helper skill is optional: `npx skills add getkoi/koi --skill yokai` |
 | `spawning claude adapter…` or a `codex-acp` error | Node.js or the agent is missing | Install the agent, and Node.js for Claude Code and Codex. Run the doctor again |
 | `spawning cursor-agent…` | Cursor CLI is not installed | Install Cursor's CLI; Yokai runs `cursor-agent acp` |

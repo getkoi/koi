@@ -2,15 +2,17 @@
 
 Todos os verbos do Junji e comandos do Yokai em uma página, com o arquivo que cada um lê ou grava.
 
-## Instalação (Koi 1.0)
+## Instalação (Koi 1.0 alpha)
 
+<!-- x-release-please-start-version -->
 ```bash
 npx skills add getkoi/koi --skill junji   # skill Junji para o seu agente
 npx skills add getkoi/koi --skill yokai   # skill auxiliar do Yokai, opcional
-brew install getkoi/tap/koi               # macOS: instala o comando yokai
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
+yokai-update --prerelease                 # atualiza o yokai (sem --prerelease depois do 1.0)
 yokai doctor --probe                      # confere as ferramentas e o login do agente
 ```
+<!-- x-release-please-end -->
 
 No Claude Code, as skills também são plugins:
 

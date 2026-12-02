@@ -4,9 +4,8 @@
 #
 # Most people should install a release instead:
 #
-#   brew install getkoi/tap/koi                     # macOS (installs `yokai`)
 #   curl --proto '=https' --tlsv1.2 -LsSf \
-#     https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+#     https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh  # x-release-please-version
 #   npx skills add getkoi/koi --skill junji         # the method skill
 #
 # This script runs `cargo install`, which compiles a release build into cargo's
@@ -52,11 +51,12 @@ run() {
 
 # 1. Required to build: a Rust toolchain.
 if ! command -v cargo >/dev/null 2>&1; then
+  # x-release-please-start-version
   cat >&2 <<EOT
 ✗ cargo not found. Install Rust (https://rustup.rs), or install a release:
-    brew install getkoi/tap/koi
-    curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+    curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
 EOT
+  # x-release-please-end
   exit 1
 fi
 

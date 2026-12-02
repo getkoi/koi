@@ -1,10 +1,10 @@
 ---
 title: "Install"
-description: "For Koi 1.0. Install the Junji skill into your coding agent, and optionally the yokai binary with Homebrew or the shell installer. Then check the setup with yokai doctor."
+description: "For Koi 1.0 alpha. Install the Junji skill into your coding agent, and optionally the yokai binary with the shell installer. Then check the setup with yokai doctor."
 order: 15
 ---
 
-These instructions are for Koi 1.0. Earlier versions were installed from a clone with `./install.sh`; see [Migrate from the Koi CLI](/en/docs/koi/cli) if you used the old `koi` command.
+These instructions are for Koi 1.0 alpha. Earlier versions were installed from a clone with `./install.sh`; see [Migrate from the Koi CLI](/en/docs/koi/cli) if you used the old `koi` command.
 
 ## What you install
 
@@ -20,10 +20,10 @@ There is no `koi` executable. Koi is the name of the system and of the `.koi/` f
 <div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-install-caption">
 <svg viewBox="0 0 560 184" width="560" height="184" role="img" aria-labelledby="dg-install-title dg-install-desc">
 <title id="dg-install-title">Installing Yokai and Junji</title>
-<desc id="dg-install-desc">Homebrew or the installer puts the yokai binary on your PATH, and yokai doctor checks the installation. Separately, npx skills add installs the Junji skill into your coding agent. yokai doctor --probe also checks that the agent is signed in.</desc>
+<desc id="dg-install-desc">The shell installer puts the yokai binary on your PATH, and yokai doctor checks the installation. Separately, npx skills add installs the Junji skill into your coding agent. yokai doctor --probe also checks that the agent is signed in.</desc>
 <defs><marker id="dg-install-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
 <rect class="dg-box" x="0" y="24" width="192" height="48" rx="4"/>
-<text class="dg-label" x="96" y="48">Homebrew or installer</text>
+<text class="dg-label" x="96" y="48">Shell installer</text>
 <path class="dg-line" d="M196 48H220" marker-end="url(#dg-install-head)"/>
 <rect class="dg-box" x="224" y="24" width="144" height="48" rx="4"/>
 <text class="dg-label" x="296" y="48">yokai binary</text>
@@ -73,21 +73,17 @@ Junji's board commands run a small script inside the skill, so the agent needs N
 
 ## 3. Install Yokai (optional)
 
-On macOS, with Homebrew:
+On macOS or Linux, run the shell installer for this release:
 
+<!-- x-release-please-start-version -->
 ```bash
-brew install getkoi/tap/koi
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
 ```
-
-The formula is called `koi`, but the command it installs is `yokai`.
-
-On Linux or macOS, with the shell installer:
-
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
-```
+<!-- x-release-please-end -->
 
 The installer puts `yokai` in `$CARGO_HOME/bin`, which is `~/.cargo/bin` unless you changed it. Make sure that directory is on your `PATH`.
+
+The installer also puts `yokai-update` next to `yokai`. Run it to update to the newest release; while Koi is in alpha, beta or release candidate, add `--prerelease` (`yokai-update --prerelease`), because prereleases are skipped otherwise. Re-running the installer command from a newer release page works too.
 
 ## 4. Check the setup
 

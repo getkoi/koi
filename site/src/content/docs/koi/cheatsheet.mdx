@@ -4,15 +4,17 @@ description: "Every Junji verb and Yokai command on one page, with the file each
 order: 40
 ---
 
-## Install (Koi 1.0)
+## Install (Koi 1.0 alpha)
 
+<!-- x-release-please-start-version -->
 ```bash
 npx skills add getkoi/koi --skill junji   # Junji skill for your agent
 npx skills add getkoi/koi --skill yokai   # optional Yokai helper skill
-brew install getkoi/tap/koi               # macOS: installs the yokai command
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
+yokai-update --prerelease                 # update yokai (drop --prerelease after 1.0)
 yokai doctor --probe                      # check tools and agent login
 ```
+<!-- x-release-please-end -->
 
 In Claude Code, the skills are also plugins:
 
