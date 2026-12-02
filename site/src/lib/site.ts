@@ -1,6 +1,6 @@
 import { languages, translatePath, type Language } from "./i18n.ts";
 export * from "./i18n.ts";
-export const origin = "https://koi.deno.dev";
+export const origin = "https://getkoi.vercel.app";
 export const repo = "https://github.com/getkoi/koi";
 export const author = "Matheus P. Silva";
 export const github = "https://github.com/matheusps";
