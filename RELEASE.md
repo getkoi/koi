@@ -202,7 +202,7 @@ npx skills add getkoi/koi --skill junji       # the method skill, any agent
 npx skills add getkoi/koi --skill yokai       # optional helper skill
 curl --proto '=https' --tlsv1.2 -LsSf \
   https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
-yokai-update --prerelease                     # later updates (plain yokai-update after 1.0.0)
+yokai-update --prerelease                     # later updates (plain yokai-update once 1.0 is final)
 yokai doctor                                  # reports missing skills with their install commands
 ```
 <!-- x-release-please-end -->
