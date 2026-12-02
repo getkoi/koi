@@ -73,8 +73,8 @@
   --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
   /* Scroll entrance: a short rise and fade, once per block. */
   --reveal-rise: 12px;
-  --reveal-time: 320ms;
-  --reveal-step: 60ms;
+  --reveal-time: 220ms;
+  --reveal-step: 50ms;
   background: var(--page);
   color: var(--ink);
   font: 100%/1.55 var(--sans);
@@ -1616,7 +1616,9 @@ select,
 }
 
 /* Scroll entrance. JavaScript arms only blocks that start below the
-   viewport, so nothing visible is hidden and the page reads without it. */
+   viewport, so nothing visible is hidden and the page reads without it. The
+   observer starts the entrance just before the block arrives, so it is short
+   and has at most one stagger step. */
 @keyframes reveal-rise {
   from {
     translate: 0 var(--reveal-rise);
@@ -1625,11 +1627,6 @@ select,
 @keyframes reveal-fade {
   from {
     opacity: 0;
-  }
-}
-@keyframes reveal-edge {
-  from {
-    border-color: transparent;
   }
 }
 [data-reveal="armed"] {
@@ -1642,53 +1639,37 @@ select,
     reveal-rise var(--reveal-time) var(--ease) var(--reveal-delay) both,
     reveal-fade var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
 }
-/* Opacity below 1 would cut a glass pane off from the water behind it, and
-   the blur would snap back at the end. Fade the pane and the print inside
-   it instead, and let the block itself only rise. */
-.river-landing :is(.reading-glass, .story-teaser)[data-reveal="armed"] {
+/* A glass block never moves or fades: its ::before pane carries the
+   backdrop-filter, and WebKit re-renders a blurred backdrop on every frame
+   that the pane (or the element that owns it) translates or changes opacity.
+   Opacity below 1 would also cut the pane off from the water and the blur
+   would snap back at the end. The pane and its edges stay put at full
+   opacity; only the print inside it fades and rises. */
+.river-landing :is(.reading-glass, .story-teaser)[data-reveal] {
+  translate: none;
   opacity: 1;
+  animation: none;
 }
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="armed"]
-  > *,
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="armed"]::before {
+.river-landing :is(.reading-glass, .story-teaser)[data-reveal="armed"] > * {
+  translate: 0 var(--reveal-rise);
   opacity: 0;
 }
-.river-landing :is(.reading-glass, .story-teaser)[data-reveal="shown"] {
+.river-landing :is(.reading-glass, .story-teaser)[data-reveal="shown"] > * {
   animation:
     reveal-rise var(--reveal-time) var(--ease) var(--reveal-delay) both,
-    reveal-edge var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
-}
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
-  > *,
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="shown"]::before {
-  animation: reveal-fade var(--reveal-time) var(--ease-fade)
-    var(--reveal-delay) both;
-}
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
-  > :nth-child(n + 2) {
-  animation-delay: calc(var(--reveal-delay) + var(--reveal-step));
-}
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
-  > :nth-child(n + 3) {
-  animation-delay: calc(var(--reveal-delay) + 2 * var(--reveal-step));
+    reveal-fade var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
 }
 @media (max-width: 42rem) {
   :root {
     --reveal-rise: 8px;
-    --reveal-time: 260ms;
+    --reveal-time: 190ms;
     --reveal-step: 40ms;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   :root {
     --reveal-rise: 0px;
-    --reveal-time: 200ms;
+    --reveal-time: 180ms;
     --reveal-step: 0ms;
   }
 }

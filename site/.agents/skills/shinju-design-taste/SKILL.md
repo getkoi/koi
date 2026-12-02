@@ -15,11 +15,11 @@ Choose the direction by deliverable. A website can combine a quiet editorial int
 ## Motion: the background never flashes
 
 - Change light, gradients, glass and blur only through opacity, over 600–900ms on a symmetric curve. Never animate a blur radius and never swap such a class abruptly. Keep the blur on a fixed layer and fade only that layer.
-- Never fade an element that contains frosted glass or a blend mode: below opacity 1 the glass loses its backdrop and snaps back at the end. Fade the pane and its content separately, and let the block itself only translate.
+- Never fade or move frosted glass, or an element that contains it: below opacity 1 the glass loses its backdrop and snaps back at the end, and a translating or fading backdrop-filter makes WebKit re-render the blur on every frame. Keep the pane still at full opacity and animate only the content inside it.
 - Ambient effects that stop (paused fish, wakes, rings) dissolve over about 600ms. They never vanish between two frames.
 - Replace a still with live drawing only after the first drawn frame is on screen, with a 400ms crossfade. Start optional rendering after load, first paint and an idle period.
 - Usage recordings (real terminal runs, never staged) are the one moving image besides ambient scenes: monochrome, muted, 15–60s, a fixed aspect ratio, playing only while in view, with a visible Pause button, and only the poster under reduced motion or Save-Data. Koi's rules are in the site's `DESIGN.md` › Media.
-- Scroll entrances: each block fades and rises 8–12px over roughly 300ms, once, with a small stagger and no blur. Hide only blocks that start below the viewport, so content is never hidden before or without JavaScript. With reduced motion, fade without moving.
+- Scroll entrances: each block fades and rises 8–12px over roughly 200ms, once, with at most one short stagger step and no blur. Start the entrance before the block reaches the viewport (a positive bottom root margin), so it is finished as it arrives. Hide only blocks that start below the viewport, so content is never hidden before or without JavaScript. With reduced motion, fade without moving.
 
 ## Painterly pixel illustration
 

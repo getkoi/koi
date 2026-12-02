@@ -4,6 +4,13 @@ import { useEffect, type RefObject } from "react";
 // Only blocks that start wholly below the viewport are hidden, and only from
 // an IntersectionObserver callback, so nothing already on screen disappears
 // and no layout is read during hydration. Without JavaScript nothing is armed.
+//
+// The observer looks ahead of the viewport (a positive bottom margin), so the
+// entrance starts while the block is still below the fold and is over, or
+// nearly, when it comes into view. Safari delivers observer callbacks late
+// during momentum scrolling; waiting until a block was already inside the
+// viewport made content appear long after it arrived.
+const lookAhead = "0px 0px 15% 0px";
 export function revealOnScroll(root: HTMLElement) {
   const blocks = root.querySelectorAll<HTMLElement>("[data-reveal]");
   if (!blocks.length || typeof IntersectionObserver !== "function")
@@ -18,7 +25,11 @@ export function revealOnScroll(root: HTMLElement) {
         const first = !seen.has(block);
         seen.add(block);
         if (first) {
-          // innerHeight is the real viewport; the root margin below is not.
+          // Arm only blocks that are outside the observed area (viewport plus
+          // look-ahead) and below the real viewport (innerHeight, not the
+          // margin). A block already inside the look-ahead stays as it is:
+          // the observer will not call again until it leaves, so arming it
+          // would leave it hidden.
           const below = entry.boundingClientRect.top >= innerHeight;
           if (!entry.isIntersecting && below) block.dataset.reveal = "armed";
           else observer.unobserve(block);
@@ -29,12 +40,13 @@ export function revealOnScroll(root: HTMLElement) {
           arriving.push(entry);
         }
       }
-      // Blocks that arrive together follow one another down the page.
+      // Blocks that arrive together follow one another down the page, by one
+      // step at most, so nothing waits behind a long queue.
       arriving
         .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
         .forEach(({ target }, order) => {
           const block = target as HTMLElement;
-          const step = String(Math.min(order, 3));
+          const step = String(Math.min(order, 1));
           block.style.setProperty("--reveal-order", step);
           block.dataset.reveal = "shown";
           // Drop the animation once it is over, so hover and focus styles
@@ -43,11 +55,11 @@ export function revealOnScroll(root: HTMLElement) {
             timers.delete(timer);
             block.dataset.reveal = "";
             block.style.removeProperty("--reveal-order");
-          }, 1200);
+          }, 700);
           timers.add(timer);
         });
     },
-    { rootMargin: "0px 0px -6% 0px" },
+    { rootMargin: lookAhead },
   );
   blocks.forEach((block) => observer.observe(block));
   return () => {
