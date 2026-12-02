@@ -5,6 +5,7 @@
 //! Junji prepares the repository files independently of this executable.
 
 pub mod acts;
+pub mod agent_skills;
 pub mod assessment;
 pub mod backlog;
 pub mod board;
@@ -20,6 +21,7 @@ pub use sensors as gate;
 pub mod highlight;
 pub mod kitsune;
 pub mod ledger;
+pub mod linux_artifact;
 pub mod mascot;
 pub mod preflight;
 pub mod recovery;

@@ -48,7 +48,10 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
-`./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
+`./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin` (contributors;
+`--with-sandbox-artifacts` also builds the Linux sandbox ELF). Users install releases with
+`brew install getkoi/tap/koi` or the `yokai-installer.sh` shell installer; sandbox mode downloads the
+matching Linux `yokai` release asset (driver ADR-0064). See [RELEASE.md](RELEASE.md).
 
 The landing page in the separate [`getkoi/site`](https://github.com/getkoi/site) repository is a Next.js 16 App Router project
 run with Bun: `bun install` from its checkout, then `bun run dev` / `bun run build` /

@@ -80,7 +80,7 @@ are authored as MDX under [`site/src/content/docs/`](site/src/content/docs/), th
 user-facing docs prose. Editorial posts live under
 [`site/src/content/blog/`](site/src/content/blog/).
 Success is a skeptical evaluator leaving convinced koi is rigorous enough to bet a real project on,
-and reaching for `npx skills add getkoi/junji` or `./install.sh`. Not sign-ups, not a mailing list:
+and reaching for `npx skills add getkoi/junji` or `brew install getkoi/tap/koi`. Not sign-ups, not a mailing list:
 earned technical trust, and the install.
 
 ## Brand Personality

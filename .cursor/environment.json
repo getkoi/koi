@@ -1,10 +1,4 @@
 {
   "name": "koi",
-  "install": "./.cursor/install.sh",
-  "terminals": [
-    {
-      "name": "site-dev",
-      "command": "export PATH=\"$HOME/.bun/bin:$PATH\" && cd site && bun run dev"
-    }
-  ]
+  "install": "./.cursor/install.sh"
 }

@@ -129,6 +129,10 @@ execution. Older settings infer the choice from their existing bands.
 The nested `sandbox` mapping accepts `enabled`, `backend` (`docker` or `apple`), `image`, `name`,
 `memory` and `cpus`. Enabled sandboxes require a repo-owned image. The Dockerfile and optional
 `sandbox-setup.sh` hook remain separate files. `--host` bypasses the sandbox for one invocation.
+The launcher copies a Linux `yokai` of the host's version into the VM: on first launch it downloads
+the release's static musl build, checks its sha256 and caches it under `~/.local/share/koi/bin`.
+Dev builds without a release set `YOKAI_LINUX_BINARY` or run `scripts/build-linux-artifacts.sh`.
+`yokai doctor` shows which source the next launch uses (driver ADR-0064).
 Smoke checks and readiness run in the selected environment. Sandbox re-entry never onboards.
 
 ## Sensor preparation and review
