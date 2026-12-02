@@ -1,27 +1,40 @@
 ---
 title: Setup problems
-navLabel: Setup troubleshooting
-description: "Diagnose installation, agent login, and project initialization."
-section: reference
-kind: reference
-order: 50
+description: "Fix installation, agent login and first-run problems. For failures during a Yokai run, see Run troubleshooting."
+order: 60
 ---
 
-If your agent does not recognize `/junji`, check that the skill is installed in that agent. If the board is missing, check the branch and working directory before starting a new run. Older runs may use `BACKLOG.md`.
+Start with the doctor at the repository root. It changes nothing.
 
-For a Yokai setup problem, start with `yokai doctor --probe` at the repository root. For phase, sensor, and sandbox failures, use [yokai troubleshooting](/yokai/docs/troubleshooting).
+```bash
+yokai doctor --probe
+```
 
-## Setup and preflight
+For gate, sandbox, Build and recovery failures during a run, see [Run troubleshooting](/en/docs/yokai/troubleshooting).
+
+## Junji
 
 | Symptom | Cause | Fix |
-|---------|-------|-----|
-| `spawning claude adapter…` / `cursor-agent…` / OpenCode ACP… / `codex-acp` | agent or Node not on PATH | install agent; Node for Claude and Codex; re-run doctor |
-| halts immediately, agent error | agent not configured | log agent in; OpenCode: `/connect`; `yokai doctor --probe` |
-| `doctor` working folder ✗ | no `.koi/run/` or wrong directory | repo root; `/junji begin → plan → refine` |
-| `not a git repo` | cwd not inside git | `git init` + commit |
-| unsupported agent in config | not claude/cursor/opencode/codex | choose an agent with `yokai` |
-| legacy configuration found | old setup files need migration | run `yokai migrate`; resolve reported conflicts explicitly |
-| `tiers.medium must list at least one candidate` | empty band | add a candidate or re-run `yokai` |
+| --- | --- | --- |
+| The agent does not recognize `/junji` | The skill is not installed for this agent, or the agent was not restarted | Run `npx skills add getkoi/junji`, then restart or reload skills |
+| `/junji` with no verb runs `begin` on a project you already started | No `BOARD.json` or `BACKLOG.md` in `.koi/run/` | Check the branch and the directory. A consolidated run has no board |
+| Junji refuses to write: both board formats exist | `BOARD.json` and `BACKLOG.md` are both in `.koi/run/` | Keep the file the run uses and delete the other |
+| `next` stops: two phases in flight | Two cards have `planning`, `building` or `sealing` | Set the one that is not really in progress back to `todo` |
+| Files appear at the repository root (`PLAN.md`, `phases/`) | The agent ignored the path rule | Move them under `.koi/run/` and remind the agent |
+
+## Yokai installation and preflight
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `yokai: command not found` | The install directory is not on `PATH` | Add `~/.cargo/bin` (shell installer) to `PATH`, or reinstall with Homebrew |
+| `spawning claude adapter…` or a `codex-acp` error | Node.js or the agent is missing | Install the agent, and Node.js for Claude Code and Codex. Run the doctor again |
+| `spawning cursor-agent…` | Cursor CLI is not installed | Install Cursor's CLI; Yokai runs `cursor-agent acp` |
+| Halts at once with an agent error | The agent is not signed in | Sign in through the agent (`claude auth login`, OpenCode `/connect`), then `yokai doctor --probe` |
+| Doctor: working folder ✗ | No `.koi/run/`, or you are not at the repository root | Run `/junji begin`, `plan` and `refine` first |
+| `not a git repo` | The directory is not inside Git | `git init` and make a first commit |
+| Unsupported agent in config | `agent` is not `claude`, `cursor`, `opencode` or `codex` | Pick an agent in `yokai setup` |
+| Legacy configuration found | Old `config.yml` or `sandbox.yml` from the Koi CLI | Run `yokai migrate` and resolve any conflicts it lists |
+| `tiers.medium must list at least one candidate` | A tier band is an empty list | Add a candidate, or rerun `yokai setup` |
 
 ## Cards to read next
 

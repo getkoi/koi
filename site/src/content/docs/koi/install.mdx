@@ -1,0 +1,108 @@
+---
+title: "Install"
+description: "For Koi 1.0. Install the Junji skill into your coding agent, and optionally the yokai binary with Homebrew or the shell installer. Then check the setup with yokai doctor."
+order: 15
+---
+
+These instructions are for Koi 1.0. Earlier versions were installed from a clone with `./install.sh`; see [Migrate from the Koi CLI](/en/docs/koi/cli) if you used the old `koi` command.
+
+## What you install
+
+There are two separate installs, and you may only need the first.
+
+- The Junji skill goes into your coding agent. It is all you need to plan and run phases yourself with `/junji next`.
+- The `yokai` binary runs prepared phases unattended. Install it when you want that.
+
+There is no `koi` executable. Koi is the name of the system and of the `.koi/` folder.
+
+<figure class="diagram" aria-labelledby="dg-install-caption">
+<figcaption id="dg-install-caption">Two installs, one check</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-install-caption">
+<svg viewBox="0 0 560 184" width="560" height="184" role="img" aria-labelledby="dg-install-title dg-install-desc">
+<title id="dg-install-title">Installing Yokai and Junji</title>
+<desc id="dg-install-desc">Homebrew or the installer puts the yokai binary on your PATH, and yokai doctor checks the installation. Separately, npx skills add installs the Junji skill into your coding agent. yokai doctor --probe also checks that the agent is signed in.</desc>
+<defs><marker id="dg-install-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="192" height="48" rx="4"/>
+<text class="dg-label" x="96" y="48">Homebrew or installer</text>
+<path class="dg-line" d="M196 48H220" marker-end="url(#dg-install-head)"/>
+<rect class="dg-box" x="224" y="24" width="144" height="48" rx="4"/>
+<text class="dg-label" x="296" y="48">yokai binary</text>
+<path class="dg-line" d="M372 48H396" marker-end="url(#dg-install-head)"/>
+<rect class="dg-box is-solid" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="480" y="48">yokai doctor</text>
+<rect class="dg-box" x="0" y="120" width="192" height="48" rx="4"/>
+<text class="dg-label" x="96" y="144">npx skills add</text>
+<path class="dg-line" d="M196 144H220" marker-end="url(#dg-install-head)"/>
+<rect class="dg-box" x="224" y="120" width="144" height="48" rx="4"/>
+<text class="dg-label" x="296" y="144">Junji skill</text>
+<path class="dg-line" d="M372 144H396" marker-end="url(#dg-install-head)"/>
+<rect class="dg-box" x="400" y="120" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="144">Coding agent</text>
+<path class="dg-line is-dashed" d="M480 76V116" marker-end="url(#dg-install-head)"/>
+<text class="dg-note is-start" x="496" y="96">--probe</text>
+</svg>
+</div>
+</figure>
+
+## 1. Install a coding agent
+
+Install and sign in to one of the agents Yokai supports: Claude Code, Codex, Cursor CLI or OpenCode. If you only use Junji, any agent that loads skills works.
+
+For Yokai, Claude Code and Codex also need Node.js, because Yokai starts their ACP adapters with `npx`. [Yokai commands](/en/docs/yokai/cli#agent-login) lists how each agent signs in.
+
+## 2. Install the Junji skill
+
+From a terminal, in any directory:
+
+```bash
+npx skills add getkoi/junji
+```
+
+Restart your agent, or reload its skills, if it was already open. Type `/junji` in the agent to confirm it sees the skill.
+
+## 3. Install Yokai (optional)
+
+On macOS, with Homebrew:
+
+```bash
+brew install getkoi/tap/koi
+```
+
+The formula is called `koi`, but the command it installs is `yokai`.
+
+On Linux or macOS, with the shell installer:
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+```
+
+The installer puts `yokai` in `$CARGO_HOME/bin`, which is `~/.cargo/bin` unless you changed it. Make sure that directory is on your `PATH`.
+
+## 4. Check the setup
+
+Run the doctor from the root of a Git repository:
+
+```bash
+yokai doctor
+```
+
+It checks Git, the agent and its adapter, the run files and the gate review, and changes nothing. Add `--probe` to also contact the configured agent and confirm it is signed in:
+
+```bash
+yokai doctor --probe
+```
+
+In a repository with no Junji run yet, the doctor reports the missing working folder. That is expected. Run `/junji begin` in your agent first.
+
+## Sandbox mode needs one more file
+
+If you plan to run phases in a Linux sandbox, the launcher also needs a Linux build of `yokai` on the host. See [Sandbox mode](/en/docs/architecture/sandbox#linux-binaries).
+
+## What can go wrong
+
+- `yokai: command not found` after the shell installer. Add `~/.cargo/bin` to your `PATH` and open a new terminal.
+- The agent does not recognize `/junji`. The skill was installed for a different agent, or the agent was not restarted.
+- `yokai doctor --probe` fails for Claude Code or Codex with an adapter error. Install Node.js so `npx` is available, then try again.
+- The doctor says the agent is not configured. Sign in through the agent itself, for example `claude auth login` or `/connect` in OpenCode. Yokai has no login of its own.
+
+Next: [First run](/en/docs/koi/quickstart).

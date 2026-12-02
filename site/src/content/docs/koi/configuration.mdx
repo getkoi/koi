@@ -1,47 +1,60 @@
 ---
 title: Configure the project
-description: Choose where to keep project instructions, required checks, and execution settings so the next agent can reuse them.
+description: "Decide where each rule lives: in CONTEXT.md for this change, in your repository's agent instructions for every change, or in .koi/yokai.yml for how Yokai runs."
 order: 29
 ---
 
-Koi’s tools read configuration from the repository. Junji uses project instructions and test commands to prepare the current effort. If you automate phases with Yokai, the runner also reads its defaults from `.koi/yokai.yml`.
+Koi reads its configuration from files in the repository. There is no global config. Junji takes project rules and test commands from `.koi/run/CONTEXT.md`. Yokai adds its own settings in `.koi/yokai.yml`.
 
-## Tell the agent how to work
+## Tell every agent how to work
 
-For new work, open your agent at the repository root and run `/junji begin`. Junji reads the project instructions and prepares `.koi/run/CONTEXT.md`. If a run is already open, read that file to see which rules are in effect.
-
-During planning, tell the agent which instructions apply to every phase. For a team that reviews commits before pushing, you might write:
+`/junji begin` reads your repository's instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules` and similar) and fills `.koi/run/CONTEXT.md` with what it finds. During `/junji plan`, say which rules apply to every phase:
 
 ```text
 /junji plan Use the test commands that already exist in this repository.
 Commit locally and leave the push to me.
-Show me how you’ll verify each phase before starting.
+Show me how you will verify each phase before starting.
 ```
 
-Check three sections in `.koi/run/CONTEXT.md`:
+Then check these sections of `CONTEXT.md`:
 
 | Section | What to look for |
 | --- | --- |
-| `Verification bar` | Commands that must pass and the directory each runs from. `Toolchain` lists the commands found during the survey. During planning you choose which ones are required. |
-| `Standing overrides` | Instructions another agent must follow when it takes over, such as the working branch and push policy. |
-| `Deliverable spec model` | The location, format, and outline for the final handoff document. |
+| Verification bar | The commands that must pass and the directory each runs from. `Toolchain` lists what `begin` found; the bar is what you chose. |
+| Standing overrides | Rules any agent must follow, such as the branch and the push policy. |
+| Skills | `SKILL.md` files in your repository and the roles that must follow them (`next`, `coder`, `judge`, `seal`, `design`, `plan`). |
+| Deliverable spec model | Where `consolidate` writes the final document, in what format and outline. |
+| Design contract | Points at `.koi/run/DESIGN.md` when the change has an interface. |
 
-Check `Skills` for the skills that apply to particular tasks. For interface work, `Design contract` points to the run’s design document. To carry a rule into future work, record it in the repository’s standing instructions, such as `AGENTS.md`, where the next `begin` can find it.
+`CONTEXT.md` lasts for one effort. To keep a rule for future efforts, write it in your repository's standing instructions, such as `AGENTS.md`, where the next `begin` finds it.
 
-## Choose where a setting belongs
+## Where each setting belongs
 
-| What you want to change | Where to put it |
+| What you want | Where it goes |
 | --- | --- |
-| Requirements, checks, and handoff format for this effort | `.koi/run/CONTEXT.md` |
-| Default Yokai agent, models, timeouts, and environment | `.koi/yokai.yml` |
+| Requirements, checks and handoff format for this change | `.koi/run/CONTEXT.md` |
+| Rules for every future change | `AGENTS.md` or your agent's instruction file |
+| Yokai's default agent, models, timeouts, environment | `.koi/yokai.yml` |
 | A Yokai setting for this effort only | `.koi/run/yokai.yml` |
-| Automated checks for Yokai | Scripts in `.koi/sensors/`, reviewed in setup |
-| Tools installed in the sandbox | Recipe in `.koi/Dockerfile.sandbox` and image tag in `.koi/yokai.yml` |
+| Checks Yokai runs | Scripts in `.koi/sensors/`, reviewed in setup |
+| Tools inside the sandbox | `.koi/Dockerfile.sandbox`, with the image tag in `.koi/yokai.yml` |
+| Order and scope of phases | `/junji refine` (writes `BOARD.json`) |
 
-To reorder phases, use [`refine`](/en/docs/junji/refine). The board tracks progress and the next action. Once you accept the handoff and confirm `consolidate`, Junji removes `.koi/run/`. Project settings, sensors, and the image recipe directly under `.koi/` survive.
+`consolidate` removes `.koi/run/`. Everything directly under `.koi/` survives.
 
-## Configure the execution machine
+## Example: one rule, three places
 
-For unattended phases, start with [Configure Yokai](/en/docs/yokai/configuration). It covers model selection, limits, and which value applies on the next launch.
+Your team never pushes from an agent. Put "commit locally, never push" in `AGENTS.md` so every effort inherits it. During `plan`, ask Junji to record it under `CONTEXT.md › Standing overrides` for the current run. Yokai's Seal prompt tells the agent to honor standing overrides, so unattended phases follow it too.
 
-On the machine that prepares Linux binaries, set `KOI_DATA_DIR` to change the data directory used by the installer and sandbox launcher. It defaults to `~/.local/share/koi`. Use the same value during installation and execution. `KOI_LINUX_BUILD_BACKEND` selects the backend used by the Linux artifact build script: `docker`, `sbx`, or `container`. Choose the project’s actual execution backend separately in [Sandboxes](/en/docs/yokai/sandbox).
+## Settings on the machine that runs Yokai
+
+Yokai's settings are in [Configure Yokai](/en/docs/yokai/configuration). Two environment variables matter for sandbox mode:
+
+- `KOI_DATA_DIR` changes where the sandbox launcher looks for Linux binaries. The default is `~/.local/share/koi`.
+- `KOI_LINUX_BUILD_BACKEND` picks the backend `scripts/build-linux-artifacts.sh` uses in a koi clone: `docker`, `sbx` or `container`. It does not choose the project's sandbox backend; that is `sandbox.backend` in `.koi/yokai.yml`.
+
+## What can go wrong
+
+- A rule you gave in chat is not followed in the next session. It only lived in the chat. Ask the agent to record it under Standing overrides.
+- The bar lists a command that does not exist yet. Make the first phase a bootstrap phase that creates it. No phase can pass until it exists.
+- Yokai asks you to review the checks again after you edited `CONTEXT.md`. You changed the Verification bar section. Edits to other sections do not trigger a review.

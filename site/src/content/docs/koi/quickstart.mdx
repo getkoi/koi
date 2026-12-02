@@ -1,102 +1,70 @@
 ---
-title: Command workflow
-navLabel: Quickstart
-description: "Install the tools, prepare your project, and verify your first phase."
-section: guide
-kind: tutorial
+title: First run
+description: "Plan a change in an existing repository with Junji, run the first phase, and optionally hand the rest to Yokai."
 order: 20
 ---
 
-<span id="outcome"></span>
+This page assumes you have [installed](/en/docs/koi/install) the Junji skill. Starting from an empty repository? Follow the [walkthrough](/en/docs/koi/greenfield) instead.
 
-Start with the free Junji method. Add Yokai when you want automated execution of a prepared project.
-Starting with an empty repository? Follow the [greenfield walkthrough](/koi/docs/greenfield) to build
-a TypeScript task app, including configuration and real checks.
+## Plan and run with Junji
 
-## Junji alone
-
-You need a repository, a coding agent, and the project's build/test tools. No Koi or Yokai executable is required.
-
-```bash
-npx skills add getkoi/junji
-```
-
-In your coding agent:
+Open your coding agent at the repository root and run these verbs in order. They are messages to the agent, not shell commands.
 
 ```text
 /junji begin
-/junji plan
+/junji plan Add CSV export to the orders page. Done when a user can download every order, including later pages, and the file opens in a spreadsheet.
 /junji refine
 /junji next
 ```
 
-`begin` creates `.koi/run/` and surveys the repo. `plan` defines the work and runnable verification
-commands. `refine` creates ordered phases with dependencies and human gates. Repeat `next` to implement,
-verify and commit one phase at a time. Neither sensor scripts nor model-tier tags are mandatory.
+1. `begin` creates `.koi/run/` and records what it finds: languages, build and test commands, skills. It decides nothing.
+2. `plan` asks you questions until the change is pinned down, then writes `PLAN.md` and the verification bar in `CONTEXT.md`: the commands every phase must pass.
+3. `refine` splits the plan into phases, saved as cards in `.koi/run/BOARD.json`, and marks irreversible ones as gated.
+4. `next` runs the first phase: it writes the phase plan, implements it, runs every command in the bar and commits.
 
-When every phase is done, use `/junji consolidate` to produce the repo-native deliverable and remove
-`.koi/run/`. Use `/junji iterate <request>` first to add more work. All documented verification commands
-must pass; destructive or gated actions still require human authorization.
-
-## Add Yokai to a prepared project
-
-Install a Rust toolchain and Git, then clone the [framework repository](https://github.com/getkoi/koi)
-and install Yokai:
+Check the result before you continue:
 
 ```bash
-git clone https://github.com/getkoi/koi.git
-cd koi
-./install.sh
+git log -1 --stat
+cat .koi/run/BOARD.json
 ```
 
-The installer builds only Yokai. Install and log in to a supported coding agent; see
-[agent login](/yokai/docs/cli#agent-login). Return to your prepared project:
+The first card should show `"status": "done"` with a short outcome, and `nextAction` should be `/junji next`. Run `/junji next` again for each phase. You can do this in a new chat each time.
+
+When every phase is done, try the change yourself. To add more work, use `/junji iterate <request>`. When you accept the result, `/junji consolidate` writes the final document to your repository and removes `.koi/run/`.
+
+## Hand the remaining phases to Yokai
+
+With [Yokai installed](/en/docs/koi/install#3-install-yokai-optional) and the agent signed in, run this from the same repository:
 
 ```bash
 yokai setup --once
 ```
 
-Choose **One model** or **Use tiers**, configure the agent/models, then select the host or a sandbox.
-The [model guide](/yokai/docs/models) offers starting recommendations. Missing sensors are generated
-automatically from Junji’s bar and real project commands; existing sensors open for review.
-Choose Approve and test to run the exact scripts and save the gate if they all pass. Yokai then
-proposes missing phase choices. Review them and choose **Approve and continue**. After readiness
-passes, setup offers **Start run** or **Save and exit**.
-Every preparation visit ends at the final review. Use the timeline to revisit earlier steps before
-choosing Start run. Later bare `yokai` launches reuse approved settings and execute directly.
-A failing check stays intact and is reported; setup never weakens it to get a green result.
+Setup opens a wizard with five steps:
 
-Yokai reads the repository's METHOD, CONTEXT, backlog and phase plans. The execution machine does not
-need the Junji skill installed. Yokai does not take raw goals or arbitrary plans.
+1. Configuration. Choose One model or Use tiers, then the agent, the model and the environment (host or sandbox).
+2. Environment. Yokai checks the host or sandbox. A sandbox that needs a new image waits for you to approve the build.
+3. Checks. Yokai proposes sensor scripts from your verification bar, or opens existing ones. Read them, then choose Approve and test. It saves the checks only if every one passes.
+4. Phases. Yokai proposes a model tier and a reason for each unfinished phase. Choose Approve and continue.
+5. Review and start. Choose Start run, or Save and exit to start later.
 
-## Later launches
+`--once` runs a single phase and stops. Later, a bare `yokai` reuses the saved settings and goes straight to work.
 
 ```bash
-yokai                 # reuse settings and continue
-yokai setup           # reopen configuration and review
-# Optional read-only diagnostics:
-yokai doctor --probe
+yokai                   # continue with saved settings
+yokai setup             # reopen the wizard
+yokai doctor --probe    # check tools and the agent's login
 ```
 
-Use **Setup** (`p`) in the cockpit to reopen the [wizard](/yokai/docs/preparation);
-it waits for the current phase to finish. Bare Yokai halts at `[gated]` phases. `--allow-gated` explicitly authorizes them for one invocation;
-standing directives still apply. Configuration, assessments, gate review and plan import do not grant that approval.
+The machine running Yokai does not need the Junji skill. Yokai reads the files Junji wrote.
 
-`--headless` and noninteractive startup never prompt or write setup defaults. Prepare and review the
-gate interactively and save phase choices approved through the helper or wizard. Assessment YAML
-requires no second approval or fingerprint. Changed verification commands or scripts require
-`yokai setup`; reconsider phase choices when scope changes warrant it. Sensor commands are reviewed before temporary smoke checks; approval to save is conditional on passing results.
+## What can go wrong
 
-Settings persist in `.koi/yokai.yml`; `.koi/run/yokai.yml` is an optional differences file.
-Consolidation removes effort overrides, sessions and accounting but preserves reusable settings,
-sensors and sandbox artifacts. See [configuration](/yokai/docs/configuration).
-
-## Existing installations
-
-There is no replacement Koi binary. Run `yokai migrate` for legacy configuration, then `yokai` to review
-the gate and phase assessments. Matching legacy receipts become compact gate fingerprints in durable
-settings; migrated receipts need an environment smoke review, and stale receipts need reconciliation. Migration preserves active plans, customized method documents, progress and sensors.
-[Migration details](/koi/docs/cli).
+- `plan` keeps asking questions. That is the point: it stops when no open question could change the implementation. Answer them, or say which ones to defer.
+- A command in the bar fails during `next`. The phase stays `building` and nothing is committed. Fix the cause in the same chat, or run `next` again. Junji never weakens the bar to pass.
+- Setup reports a missing check, such as "no test command". Add the real check to the project, often as its own phase with `/junji next`, then return to setup. Yokai will not invent a passing script.
+- Yokai halts at a gated phase. That is the default. Review the phase, then relaunch with `--allow-gated` if you approve it.
 
 ## Cards to read next
 
