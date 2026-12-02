@@ -1,4 +1,4 @@
-const mergedTopics = new Map([
+export const mergedTopics = new Map([
   ["koi/decisions", "architecture/files"],
   ["koi/project-home", "architecture/files"],
   ["yokai/architecture", "architecture/phases"],
@@ -11,7 +11,7 @@ const mergedTopics = new Map([
   ["yokai/sensors/wire-your-bar", "yokai/sensors"],
 ]);
 
-const sandboxSections = new Map([
+export const sandboxSections = new Map([
   ["launch", ["iniciar-a-sandbox", "start-the-sandbox"]],
   ["sandbox-yml", ["preparar-a-imagem", "prepare-the-image"]],
   ["host-and-escape", ["rodar-no-host", "run-on-the-host"]],

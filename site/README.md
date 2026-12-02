@@ -23,7 +23,7 @@ bun run build
 bun run start
 ```
 
-TanStack Start and Vite prerender every published page. The Bun server serves the HTML and compressed assets from `dist/client`. It also handles redirects from the former site and uses the Start server entry for unmatched requests. Set `HOST` and `PORT` for your environment. Static-only hosting should configure the redirects in `src/lib/legacy.ts` and serve directory indexes.
+TanStack Start and Vite prerender every published page. The Bun server serves the HTML and compressed assets from `dist/client`. It also handles redirects from the former site and uses the Start server entry for unmatched requests. Set `HOST` and `PORT` for your environment. Vercel serves `dist/client` as static files; `vercel.json` carries the same redirects as `src/lib/legacy.ts`. Run `bun scripts/vercel.ts` after changing them (a test fails when `vercel.json` is stale).
 
 ## Edit the site
 
