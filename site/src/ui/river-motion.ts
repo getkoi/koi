@@ -42,7 +42,7 @@ export function ripple(page: HTMLElement, x: number, y: number) {
     );
     const species = fish.dataset.fish as Fish;
     const direction = species === "sumi" ? -1 : 1;
-    const heading = new DOMMatrixReadOnly(getComputedStyle(fish).transform);
+    const heading = shownPose(fish) ?? new DOMMatrixReadOnly();
     const side = (heading.a * dy - heading.b * dx) / reach;
     // Sumi's engraved snout points up and left. Carry the kick along the
     // actual skull axis, then ease the extra speed back into the live course.
@@ -86,12 +86,25 @@ function fadeRing(mark: HTMLElement) {
 // The transform on screen now: the printed still's pose before any course,
 // otherwise the course and any lead-in still easing on top of it.
 function shownPose(el: HTMLElement) {
-  const transform = getComputedStyle(el).transform;
+  const course = transformOf(el),
+    lead = transformOf(leadLayer(el));
+  return course && lead ? course.multiply(lead) : course;
+}
+
+function transformOf(el: Element | null) {
+  const transform = el ? getComputedStyle(el).transform : "none";
   try {
     return new DOMMatrixReadOnly(transform === "none" ? undefined : transform);
   } catch {
     return undefined;
   }
+}
+
+// The layer inside the fish that carries the lead-in. It has the fish's box
+// and transform origin, so its transform composes after the course, in the
+// fish's own frame: the pose on screen is course · lead.
+function leadLayer(el: HTMLElement) {
+  return el.querySelector<HTMLElement>(".koi-lead");
 }
 
 type Layout = { x: number; y: number; width: number };
@@ -111,17 +124,22 @@ function layoutOf(el: HTMLElement, bounds: DOMRect): Layout {
 
 // The course rarely continues exactly where the fish is on screen: the still
 // is printed elsewhere, a reflow charts a new course, moves the pool or
-// resizes the fish. Add the difference on top of the travel and ease it
-// away, so the fish drifts from the pose the reader saw into the current
-// instead of jumping there. The lead-in starts paused; playback() lets it
-// run with the travel.
+// resizes the fish. Put the difference on the lead layer and ease it away,
+// so the fish drifts from the pose the reader saw into the current instead
+// of jumping there. The travel and the lead-in each replace the transform
+// of their own element. Never `composite: "add"` a second animation onto
+// the fish: that sends every transform animation on it to the main thread,
+// where hydration, scrolling or video decoding make it stutter. The lead-in
+// starts paused; playback() lets it run with the travel. Cancel any earlier
+// lead-in first, so `course` is the travel alone.
 function leadIn(
   el: HTMLElement,
   shown: DOMMatrixReadOnly | undefined,
   from?: Layout,
   to?: Layout,
 ) {
-  const course = shownPose(el);
+  const layer = leadLayer(el);
+  const course = transformOf(el);
   const reflow = from && to && to.width;
   const offset =
     shown &&
@@ -132,14 +150,13 @@ function leadIn(
       reflow ? { x: from.x - to.x, y: from.y - to.y } : undefined,
       reflow ? from.width / to.width : 1,
     );
-  if (!offset) return undefined;
-  const lead = el.animate(leadFrames(offset), {
+  if (!offset || !layer) return undefined;
+  const lead = layer.animate(leadFrames(offset), {
     duration: leadDuration(
       offset,
       Math.hypot(el.offsetWidth, el.offsetHeight) / 2,
     ),
     easing: leadEasing,
-    composite: "add",
   });
   lead.pause();
   return lead;

@@ -20,21 +20,31 @@ export function WaterSpace({ place, fish }: { place: Place; fish?: Fish }) {
             transformOrigin: `${pivot[fish].x * 100}% ${pivot[fish].y * 100}%`,
           }}
         >
-          <div className="koi-response">
-            <img
-              className="koi-still"
-              src={"/art/pond/" + fish + "-480.webp"}
-              srcSet={`/art/pond/${fish}-480.webp 480w, /art/pond/${fish}-960.webp 960w`}
-              sizes={
-                fish === "sumi"
-                  ? "(max-width: 42rem) 51vw, (max-width: 80rem) 42vw, 544px"
-                  : "(max-width: 42rem) 58vw, (max-width: 80rem) 34vw, 416px"
-              }
-              fetchPriority={fish === "sumi" ? "high" : "auto"}
-              width="960"
-              height={fish === "sumi" ? 290 : 258}
-              alt=""
-            />
+          {/* The lead-in moves this layer, the course moves the fish: each
+              element runs one transform animation, so both stay on the
+              compositor. Same box and origin as the fish. */}
+          <div
+            className="koi-lead"
+            style={{
+              transformOrigin: `${pivot[fish].x * 100}% ${pivot[fish].y * 100}%`,
+            }}
+          >
+            <div className="koi-response">
+              <img
+                className="koi-still"
+                src={"/art/pond/" + fish + "-480.webp"}
+                srcSet={`/art/pond/${fish}-480.webp 480w, /art/pond/${fish}-960.webp 960w`}
+                sizes={
+                  fish === "sumi"
+                    ? "(max-width: 42rem) 51vw, (max-width: 80rem) 42vw, 544px"
+                    : "(max-width: 42rem) 58vw, (max-width: 80rem) 34vw, 416px"
+                }
+                fetchPriority={fish === "sumi" ? "high" : "auto"}
+                width="960"
+                height={fish === "sumi" ? 290 : 258}
+                alt=""
+              />
+            </div>
           </div>
         </div>
       )}

@@ -53,8 +53,18 @@ Rules:
   uses `--control`, which clears the 3:1 non-text bar. `--frame` and `--line` are decoration.
 - Translucent chrome (the top bar's blur, the pond's reading glass) falls back to an opaque
   `--page` under `prefers-reduced-transparency`, `prefers-contrast: more` and forced colours.
-- Images are shown in greyscale (`filter: grayscale(1)` on `img`; prose images also take
-  `contrast(0.89)`). Third-party logos opt out (`.vtex img`).
+- Images are grey in their files, not through a CSS filter (WebKit re-applies a filter every
+  time the image repaints, which slows scrolling). The story plates in `public/blog/` are baked
+  with the old `grayscale(1) contrast(0.89)`; the yoru pixel art keeps its colour sources for
+  the TUI and README, and the page shows the `*-grey.svg` copies from `scripts/grey-svg.ts`.
+  The ink prints (koi, verb cards) are shown as drawn. Add a new raster grey, or it shows in
+  colour. The author photo is the one filtered image (`saturate(0.36)`); third-party logos
+  (`.vtex`) keep their own ink.
+- Raster art ships in sized copies with a blurred placeholder behind it, never a skeleton or a
+  shimmer: the verb cards at 160, 320 and 640 px and the story plates at 480 px, with
+  `srcset`/`sizes` from `src/lib/images.ts`. After changing a card or a story image, run
+  `bun add --no-save sharp@0.35.4` and `bun scripts/image-variants.ts`; `scripts/images.test.ts`
+  fails while a copy or placeholder is missing.
 - Usage recordings are encoded grey and take no filter in light mode; in dark mode they are
   inverted (section 10).
 
@@ -128,15 +138,19 @@ keep their own printed-card radius (`6% / 4.3%`).
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off, and
   it has a visible Pause control. It starts after load and an idle period, crossfades from the
   printed still in 400 ms once the first frame is drawn, and rests while the pond is off screen.
+  Inside the pond everything composites normally: the water print is ink with alpha
+  (`water-600-ink.webp`, `water-600-dark.webp`, made from `water-600.webp` as alpha =
+  opacity × (1 − grey)), which looks like the old multiply/screen blend without a blend mode or
+  a filter. The full-height contour lines are `contain: strict` and drawn in translucent ink
+  rather than with element opacity; they are not promoted to a layer of their own.
 - Usage recordings loop only while in view, always beside a Pause button, and stay on their
   poster under reduced motion or Save-Data (section 10).
 - The background never flashes: glass, light and blur change only through opacity over 600 to
   900 ms; paused wakes and rings dissolve in about 600 ms.
-- Scroll entrance on the home page and Stories: a block below the fold fades and rises 12px in
-  320 ms (8px in 260 ms on narrow screens), once, with a 60 ms stagger. Content in view at load is
-  never hidden, and nothing is hidden without JavaScript.
+- No scroll entrances: content is on the page when you scroll to it. They were removed because
+  they made blocks appear late in Safari and added work beside the koi and the glass.
 - Under `prefers-reduced-motion: reduce`: no page entry, no flip transition, no chevron rotation,
-  popups crossfade in 80 ms, scroll entrances only fade, and press states stop scaling. Nothing
+  popups crossfade in 80 ms, and press states stop scaling. Nothing
   stays hidden.
 
 ## 8. Accessibility
@@ -298,8 +312,8 @@ and they follow the same rules as the rest of the page.
 - **Ink on paper.** The terminal is `#fafafa` with `#1b1b1b` ink and grey ANSI slots
   (`examples/videos/settings.tape`); the cockpit records with its light `hiru` palette, and the
   encoder desaturates every frame. Font: Source Code Pro when installed, else SF Mono or Menlo.
-- **Short and small.** 15 to 60 seconds, 1280 × 800 at 24 fps, VP9 WebM plus an H.264 MP4
-  fallback and a WebP poster, each file under 1.5 MB. Files live in `public/media/<name>.*`.
+- **Short and small.** 15 to 60 seconds, 1280 × 800 at 24 fps, an H.264 MP4 (listed first:
+  hardware-decoded everywhere, Safari included) plus a VP9 WebM and a WebP poster, each file under 1.5 MB. Files live in `public/media/<name>.*`.
 - **English, shared.** Commands and output are English in both languages; the caption and the
   description are translated in `src/lib/clips.ts`.
 
@@ -309,7 +323,7 @@ One component, two entry points: `<Clip name="…" />` on its own line in Markdo
 `scripts/content.ts`) and `<Clip name lang />` from `src/ui/Clip.tsx` in a page. Both render
 `clipHtml` from `src/lib/clips.ts`, and `src/ui/clip-player.ts` adds the behaviour.
 
-- `<video muted playsinline loop preload="none" poster>` with WebM then MP4 sources, inside a
+- `<video muted playsinline loop preload="none" poster>` with MP4 then WebM sources, inside a
   `.clip-frame` with a fixed `aspect-ratio: 1280 / 800` so nothing shifts when it loads.
 - It plays only while at least half of it is in view and the tab is visible, and pauses otherwise.
 - A visible Play/Pause button sits in the caption row. Loops without a pause control are not

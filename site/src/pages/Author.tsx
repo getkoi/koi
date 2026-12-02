@@ -8,6 +8,7 @@ import {
   type Language,
 } from "../lib/site";
 import { Icon } from "../ui/Icon";
+import { placeholderStyle } from "../lib/images";
 
 const coffeeUrl = "https://buymeacoffee.com/coutmatheu7";
 export function Author({ lang }: { lang: Language }) {
@@ -21,6 +22,7 @@ export function Author({ lang }: { lang: Language }) {
         <div className="author-id">
           <img
             src="/authors/matheusps.webp"
+            style={placeholderStyle("/authors/matheusps.webp")}
             alt={author}
             width="112"
             height="112"

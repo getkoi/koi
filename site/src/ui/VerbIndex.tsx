@@ -2,6 +2,7 @@ import { useState } from "react";
 import { paths, type Language } from "../lib/site";
 import { starterVerbs, verbs, type Verb } from "../lib/verbs";
 import { Icon } from "./Icon";
+import { cardArt, cardSrc, cardSrcSet, placeholderStyle, sizes } from "../lib/images";
 
 export function VerbIndex({
   lang,
@@ -109,7 +110,10 @@ function VerbCard({
           <span className="card-face card-front" aria-hidden="true">
             <img
               className="card-print"
-              src={`/art/verbs/${verb}-card.webp`}
+              src={cardSrc(verb)}
+              srcSet={cardSrcSet(verb)}
+              sizes={sizes.plate}
+              style={placeholderStyle(cardArt(verb))}
               alt=""
               width="640"
               height="896"

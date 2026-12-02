@@ -10,6 +10,14 @@ import { VerbMap } from "../ui/VerbMap";
 import { verbs, type Verb } from "../lib/verbs";
 import { VerbIndex } from "../ui/VerbIndex";
 import { useClips } from "../ui/Clip";
+import {
+  cardArt,
+  cardSrc,
+  cardSrcSet,
+  placeholderStyle,
+  portraitOf,
+  sizes,
+} from "../lib/images";
 export function Docs({ lang }: { lang: Language }) {
   const pt = lang === "pt",
     p = paths[lang];
@@ -156,12 +164,7 @@ export function Doc({
   const prose = useRef<HTMLDivElement>(null);
   useClips(prose, body.html);
   const [tool, verb] = topic.id.split("/");
-  const card =
-    tool === "junji" && verb && Object.hasOwn(verbs, verb)
-      ? verb
-      : ["junji", "yokai"].includes(topic.id)
-        ? topic.id
-        : undefined;
+  const card = portraitOf(topic.id);
   return (
     <Handbook
       lang={lang}
@@ -183,7 +186,12 @@ export function Doc({
           {card && (
             <img
               className="doc-portrait"
-              src={`/art/verbs/${card}-card.webp`}
+              src={cardSrc(card)}
+              srcSet={cardSrcSet(card)}
+              sizes={sizes.portrait}
+              fetchPriority="high"
+              decoding="async"
+              style={placeholderStyle(cardArt(card))}
               width="640"
               height="896"
               alt=""

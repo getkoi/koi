@@ -33,7 +33,12 @@ export function createWake(page: HTMLElement) {
     const shape = fish.querySelector<HTMLElement>(".koi-response");
     if (!shape) return false;
     const rect = shape.getBoundingClientRect();
-    const outer = new DOMMatrixReadOnly(getComputedStyle(fish).transform);
+    // The course on the fish, then any lead-in on the layer inside it.
+    const course = new DOMMatrixReadOnly(getComputedStyle(fish).transform);
+    const layer = fish.querySelector(".koi-lead");
+    const lead = layer ? getComputedStyle(layer).transform : "none";
+    const outer =
+      lead === "none" ? course : course.multiply(new DOMMatrixReadOnly(lead));
     const inner = getComputedStyle(shape).transform;
     const m =
       inner === "none" ? outer : outer.multiply(new DOMMatrixReadOnly(inner));

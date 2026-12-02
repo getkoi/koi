@@ -3,6 +3,13 @@ import { Doc } from "../pages/Docs";
 import { locale } from "../lib/page-head";
 import { metadata, paths } from "../lib/site";
 import catalog from "../generated/catalog.json";
+import {
+  cardSrc,
+  cardSrcSet,
+  portraitOf,
+  sizes,
+  warmImage,
+} from "../lib/images";
 import type { DocumentBody } from "../lib/catalog";
 const documents = import.meta.glob<DocumentBody>(
   "../generated/docs/**/*.json",
@@ -14,6 +21,8 @@ export const Route = createFileRoute("/$locale/docs/$")({
       id = params._splat;
     const topic = catalog[lang].find((t) => t.id === id);
     if (!topic) throw notFound();
+    const card = portraitOf(topic.id);
+    if (card) warmImage(cardSrc(card), cardSrcSet(card), sizes.portrait);
     const body =
       await documents["../generated/docs/" + lang + "/" + id + ".json"]();
     return { lang, topic, body };

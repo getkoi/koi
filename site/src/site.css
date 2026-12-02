@@ -71,10 +71,6 @@
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   /* Symmetric curve for fades of light, ink and glass. */
   --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
-  /* Scroll entrance: a short rise and fade, once per block. */
-  --reveal-rise: 12px;
-  --reveal-time: 320ms;
-  --reveal-step: 60ms;
   background: var(--page);
   color: var(--ink);
   font: 100%/1.55 var(--sans);
@@ -93,11 +89,12 @@ dl,
 dd {
   margin: 0;
 }
+/* Images are grey in their files (DESIGN.md › Colour tokens), never through a CSS
+   filter: WebKit re-applies a filter whenever the image repaints. */
 img {
   display: block;
   max-inline-size: 100%;
   height: auto;
-  filter: grayscale(1);
 }
 svg {
   flex-shrink: 0;
@@ -480,7 +477,6 @@ kbd {
 .vtex img {
   width: 100%;
   height: auto;
-  filter: none;
 }
 .walk,
 .tools-section {
@@ -650,7 +646,6 @@ h2,
   aspect-ratio: 2.2;
   object-fit: cover;
   object-position: 50% 55%;
-  filter: grayscale(1) contrast(0.87);
 }
 .story-teaser > div {
   flex: 1 1 17rem;
@@ -748,7 +743,6 @@ h2,
 }
 .prose img {
   width: 100%;
-  filter: grayscale(1) contrast(0.89);
 }
 .prose pre,
 .copy-box {
@@ -1047,7 +1041,6 @@ h2,
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: none;
 }
 .card-back {
   transform: rotateY(180deg);
@@ -1615,84 +1608,6 @@ select,
   }
 }
 
-/* Scroll entrance. JavaScript arms only blocks that start below the
-   viewport, so nothing visible is hidden and the page reads without it. */
-@keyframes reveal-rise {
-  from {
-    translate: 0 var(--reveal-rise);
-  }
-}
-@keyframes reveal-fade {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes reveal-edge {
-  from {
-    border-color: transparent;
-  }
-}
-[data-reveal="armed"] {
-  translate: 0 var(--reveal-rise);
-  opacity: 0;
-}
-[data-reveal="shown"] {
-  --reveal-delay: calc(var(--reveal-order, 0) * var(--reveal-step));
-  animation:
-    reveal-rise var(--reveal-time) var(--ease) var(--reveal-delay) both,
-    reveal-fade var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
-}
-/* Opacity below 1 would cut a glass pane off from the water behind it, and
-   the blur would snap back at the end. Fade the pane and the print inside
-   it instead, and let the block itself only rise. */
-.river-landing :is(.reading-glass, .story-teaser)[data-reveal="armed"] {
-  opacity: 1;
-}
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="armed"]
-  > *,
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="armed"]::before {
-  opacity: 0;
-}
-.river-landing :is(.reading-glass, .story-teaser)[data-reveal="shown"] {
-  animation:
-    reveal-rise var(--reveal-time) var(--ease) var(--reveal-delay) both,
-    reveal-edge var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
-}
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
-  > *,
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="shown"]::before {
-  animation: reveal-fade var(--reveal-time) var(--ease-fade)
-    var(--reveal-delay) both;
-}
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
-  > :nth-child(n + 2) {
-  animation-delay: calc(var(--reveal-delay) + var(--reveal-step));
-}
-.river-landing
-  :is(.reading-glass, .story-teaser)[data-reveal="shown"]
-  > :nth-child(n + 3) {
-  animation-delay: calc(var(--reveal-delay) + 2 * var(--reveal-step));
-}
-@media (max-width: 42rem) {
-  :root {
-    --reveal-rise: 8px;
-    --reveal-time: 260ms;
-    --reveal-step: 40ms;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --reveal-rise: 0px;
-    --reveal-time: 200ms;
-    --reveal-step: 0ms;
-  }
-}
-
 .rail-reference {
   font: 600 0.84rem/1.4 var(--sans);
   color: var(--secondary);
@@ -1741,7 +1656,6 @@ select,
 .portrait-reader .reading-head > :not(img) { grid-column: 1; }
 .portrait-reader .doc-portrait {
   border-radius: 6% / 4.3%;
-  filter: none;
   grid-column: 2;
   grid-row: 2 / 5;
   align-self: start;
@@ -1857,7 +1771,6 @@ select,
   height: 3.5rem;
   margin: 0;
   border-radius: 6% / 4.3%;
-  filter: none;
 }
 .prose pre:has(> code.language-text) {
   white-space: pre-wrap;

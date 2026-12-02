@@ -1,5 +1,12 @@
-import { Menu } from "@base-ui/react/menu";
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { NavItem } from "./NavMenu";
 import {
   paths,
   words,
@@ -27,28 +34,57 @@ export function Brand({ lang }: { lang: Language }) {
     </PageLink>
   );
 }
+const NavMenu = lazy(() => import("./NavMenu"));
+// Until a reader reaches for it, the menu is a plain button with the same
+// look. Hover, focus or touch loads the real menu; a click opens it.
 function Popup({
   label,
   trigger,
-  children,
+  items,
   style,
 }: {
   label: string;
   trigger: ReactNode;
-  children: ReactNode;
+  items: NavItem[];
   style: string;
 }) {
+  const [menu, setMenu] = useState<null | { open: number; focus: boolean }>(
+    null,
+  );
+  const standIn = (
+    <button
+      type="button"
+      className={"nav-control " + style}
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={false}
+      onPointerEnter={(event) =>
+        event.pointerType === "mouse" &&
+        setMenu((m) => m ?? { open: 0, focus: false })
+      }
+      // Only keyboard focus swaps the button early: a tap focuses it too, and
+      // replacing it then would swallow the click that follows.
+      onFocus={(event) =>
+        event.currentTarget.matches(":focus-visible") &&
+        setMenu((m) => m ?? { open: 0, focus: true })
+      }
+      onClick={() => setMenu((m) => ({ open: (m?.open ?? 0) + 1, focus: true }))}
+    >
+      {trigger}
+    </button>
+  );
+  if (!menu) return standIn;
   return (
-    <Menu.Root>
-      <Menu.Trigger className={"nav-control " + style} aria-label={label}>
-        {trigger}
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner sideOffset={8} align="end" className="popover-layer">
-          <Menu.Popup className="popup">{children}</Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <Suspense fallback={standIn}>
+      <NavMenu
+        label={label}
+        trigger={trigger}
+        style={style}
+        items={items}
+        open={menu.open}
+        focus={menu.focus}
+      />
+    </Suspense>
   );
 }
 export function Header({ lang, path }: { lang: Language; path: string }) {
@@ -109,23 +145,21 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
                   <Icon name="down" size={12} />
                 </>
               }
-            >
-              {(["pt", "en"] as const).map((l) => (
-                <Menu.LinkItem
-                  key={l}
-                  href={
-                    translatePath(path, l) +
-                    (path.endsWith("/docs/junji/guide") ? verbHash : "")
-                  }
-                  hrefLang={languages[l]}
-                  lang={languages[l]}
-                  closeOnClick
-                >
-                  {l === "pt" ? "Português (Brasil)" : "English (US)"}
-                  {l === lang && <Icon name="check" size={16} />}
-                </Menu.LinkItem>
-              ))}
-            </Popup>
+              items={(["pt", "en"] as const).map((l) => ({
+                key: l,
+                href:
+                  translatePath(path, l) +
+                  (path.endsWith("/docs/junji/guide") ? verbHash : ""),
+                hrefLang: languages[l],
+                lang: languages[l],
+                content: (
+                  <>
+                    {l === "pt" ? "Português (Brasil)" : "English (US)"}
+                    {l === lang && <Icon name="check" size={16} />}
+                  </>
+                ),
+              }))}
+            />
             <a className="repo-link" href={repo}>
               GitHub <Icon name="external" size={14} />
             </a>
@@ -133,16 +167,24 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
               label={t.menu}
               style="mobile-toggle"
               trigger={<Icon name="menu" />}
-            >
-              {(["guide", ...items] as const).map((key) => (
-                <Menu.LinkItem key={key} href={p[key]} closeOnClick>
-                  {t[key]}
-                </Menu.LinkItem>
-              ))}
-              <Menu.LinkItem href={repo}>
-                GitHub <Icon name="external" size={14} />
-              </Menu.LinkItem>
-            </Popup>
+              items={[
+                ...(["guide", ...items] as const).map((key) => ({
+                  key,
+                  href: p[key],
+                  content: t[key],
+                })),
+                {
+                  key: "repo",
+                  href: repo,
+                  external: true,
+                  content: (
+                    <>
+                      GitHub <Icon name="external" size={14} />
+                    </>
+                  ),
+                },
+              ]}
+            />
           </div>
         </div>
       </header>

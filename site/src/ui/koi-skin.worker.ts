@@ -290,9 +290,16 @@ function schedule() {
   const needed =
     runningSince !== null && school.some((a) => a.visible && a.skin);
   if (needed && frame === undefined) {
+    // Without rAF in the worker (a browser with OffscreenCanvas but no worker
+    // rAF; current Chrome, Firefox and Safari all have it), wake on a fixed 60 Hz grid of
+    // performance.now() instead of chaining 16.7 ms timeouts, which add each
+    // callback's lateness to the next one and drift into uneven frames.
     frame = useRAF
       ? self.requestAnimationFrame(tick)
-      : self.setTimeout(() => tick(performance.now()), frameMs);
+      : self.setTimeout(
+          () => tick(performance.now()),
+          Math.max(1, frameMs - (performance.now() % frameMs)),
+        );
   } else if (!needed && frame !== undefined) {
     if (useRAF) self.cancelAnimationFrame(frame);
     else self.clearTimeout(frame);

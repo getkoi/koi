@@ -7,7 +7,9 @@ export function getRouter() {
     routeTree,
     rewrite: { input: rewriteInput, output: rewriteOutput },
     scrollRestoration: true,
-    defaultPreload: false,
+    // Hovering or touching a link fetches the next page's code and data, and
+    // its loader starts the main image, so the page is ready on click.
+    defaultPreload: "intent",
   });
 }
 declare module "@tanstack/react-router" {

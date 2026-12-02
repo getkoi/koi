@@ -3,10 +3,12 @@ import {
   Outlet,
   Scripts,
   createRootRoute,
+  useRouter,
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Footer, Header } from "../ui/Shell";
+import { routePlainLinks } from "../ui/link-intent";
 import { languageOf, languages, paths } from "../lib/site";
 import interfaceFont from "@fontsource-variable/work-sans/files/work-sans-latin-wght-normal.woff2?url";
 import readingFont from "@fontsource/spectral/files/spectral-latin-400-normal.woff2?url";
@@ -54,6 +56,8 @@ function Document({ children }: { children: React.ReactNode }) {
     const done = window.setTimeout(() => setEntering(false), 400);
     return () => window.clearTimeout(done);
   }, []);
+  const router = useRouter();
+  useEffect(() => routePlainLinks(router), [router]);
   return (
     <html lang={languages[lang]}>
       <head>

@@ -31,9 +31,9 @@ rather than record the wrong thing.
 
 | Tape | Shown on | What it records |
 | --- | --- | --- |
-| `home-plan` | Home, walkthrough tab 1 | The plan on disk: `.koi/run/`, `koi board status`, the verification bar |
+| `home-plan` | not on the site (the Home page has no videos: they competed with the koi and the glass for the GPU) | The plan on disk: `.koi/run/`, `koi board status`, the verification bar |
 | `home-build` | not on the site (tab 2 waits for a real agent run) | The board steps and checks `/junji next` takes, typed by hand |
-| `yokai-setup` | Home, walkthrough tab 3; docs › Yokai | `yokai setup` up to Start run and the cockpit opening on P0 |
+| `yokai-setup` | docs › Yokai | `yokai setup` up to Start run and the cockpit opening on P0 |
 | `getting-started` | Getting started | The koi installer, `koi setup --yes`, `koi doctor` |
 | `yokai-run` | not yet on the site (meant for Cockpit and headless, Run on its own, Terminal dashboard, goal and the Harvest story) | A full run of the three phases with a real agent |
 | `settings` | none | Shared size, font and ink-on-paper theme |

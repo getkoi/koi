@@ -1,18 +1,23 @@
 import { paths, storyTitle, words, type Language } from "../lib/site";
 import { Icon } from "./Icon";
+import { placeholderStyle, sizes, storySrcSet } from "../lib/images";
+const teaser = "/blog/harvest-engineering/01-fertile-soil.webp";
 export function StoryTeaser({ lang }: { lang: Language }) {
   const pt = lang === "pt";
   return (
     <a
       className="story-teaser"
       href={paths[lang].article}
-      data-reveal=""
     >
       <img
-        src="/blog/harvest-engineering/01-fertile-soil.webp"
+        src={teaser}
+        srcSet={storySrcSet(teaser)}
+        sizes={sizes.story}
+        style={placeholderStyle(teaser)}
         width="768"
         height="512"
         loading="lazy"
+        decoding="async"
         alt=""
       />
       <div>

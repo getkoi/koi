@@ -1,15 +1,9 @@
-import { useRef } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { paths, repo, type Language } from "../lib/site";
 import { PageLink } from "../ui/PageLink";
 import { Icon } from "../ui/Icon";
 import { WaterSpace, WaterControls } from "../ui/KoiPond";
 import { StoryTeaser } from "../ui/StoryTeaser";
-import { useReveal } from "../ui/reveal";
-import { Clip } from "../ui/Clip";
-// One recording per walkthrough tab, by position: plan, build, run on its own.
-// Tab 2 (Build) gets a clip once an agent run is recorded (examples/videos/yokai-run.tape).
-const tabClips = ["home-plan", null, "yokai-setup"] as const;
 const stages = {
   pt: [
     [
@@ -83,7 +77,7 @@ function Walkthrough({ lang }: { lang: Language }) {
     <section className="walk" id="workflow">
       <div className="wrap">
         <div className="section-intro river-intro">
-          <div className="river-copy reading-glass" data-reveal="">
+          <div className="river-copy reading-glass">
             <h2>
               {pt
                 ? "Exemplo de uma migração de API"
@@ -100,7 +94,7 @@ function Walkthrough({ lang }: { lang: Language }) {
         <Tabs.Root
           defaultValue="0"
           className="demo reading-glass"
-          data-reveal=""
+         
         >
           <Tabs.List
             className="tabs"
@@ -131,7 +125,6 @@ function Walkthrough({ lang }: { lang: Language }) {
                   <dd>{note2}</dd>
                 </dl>
               </div>
-              {tabClips[i] && <Clip name={tabClips[i]} lang={lang} />}
             </Tabs.Panel>
           ))}
         </Tabs.Root>
@@ -142,8 +135,6 @@ function Walkthrough({ lang }: { lang: Language }) {
 export function Home({ lang }: { lang: Language }) {
   const pt = lang === "pt",
     p = paths[lang];
-  const landing = useRef<HTMLDivElement>(null);
-  useReveal(landing);
   const files = pt
     ? [
         ["PLAN.md", "O que precisa mudar e por quê."],
@@ -156,7 +147,7 @@ export function Home({ lang }: { lang: Language }) {
         ["NOTES.md", "Decisions every later phase needs to know."],
       ];
   return (
-    <div className="river-landing" ref={landing}>
+    <div className="river-landing">
       <svg
         className="current-contours"
         viewBox="0 0 1000 2000"
@@ -199,7 +190,7 @@ export function Home({ lang }: { lang: Language }) {
         </div>
         <div className="cover-spread">
           <WaterSpace place="bank" fish="gin" />
-          <div className="specimen reading-glass" data-reveal="">
+          <div className="specimen reading-glass">
             <h2>
               <Icon name="folder" size={19} />
               .koi/run/
@@ -222,7 +213,7 @@ export function Home({ lang }: { lang: Language }) {
             </a>
           </div>
         </div>
-        <div className="cover-credit reading-glass" data-reveal="">
+        <div className="cover-credit reading-glass">
           <span>
             {pt ? "Usado por engenheiros da" : "Trusted by engineers at"}{" "}
             <picture className="vtex">
@@ -249,7 +240,7 @@ export function Home({ lang }: { lang: Language }) {
       <section className="wrap tools-section">
         <div className="section-intro river-intro">
           <WaterSpace place="reeds" />
-          <div className="river-copy reading-glass" data-reveal="">
+          <div className="river-copy reading-glass">
             <h2>
               {pt ? "Onde entram Junji e Yokai" : "Where Junji and Yokai fit"}
             </h2>
@@ -260,7 +251,7 @@ export function Home({ lang }: { lang: Language }) {
             </p>
           </div>
         </div>
-        <div className="tool-index reading-glass" data-reveal="">
+        <div className="tool-index reading-glass">
           {[
             [
               "Junji",
@@ -283,7 +274,7 @@ export function Home({ lang }: { lang: Language }) {
           ].map(([name, key, cmd, desc, art]) => (
             <a className="tool-entry" href={p.docs + "/" + key} key={key}>
               <img
-                src={"/yoru-" + art + ".svg"}
+                src={"/yoru-" + art + "-grey.svg"}
                 alt=""
                 loading="lazy"
                 width="60"
