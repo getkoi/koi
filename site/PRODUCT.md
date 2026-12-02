@@ -15,3 +15,5 @@ The landing page introduces the method through one example. A separate guide lea
 Write for Brazilian Portuguese and US English readers. Use a single top bar, short instructions, monochrome Japanese illustrations, and square-edged layouts inspired by the Box theme. The landing starts with the actual repository folder and the files the next agent reads. Use the site’s intrinsic layouts for the top bar, cover, file list, and reading pages. Reader-facing pages and machine-readable documents share their technical sources.
 
 Engineers at VTEX use Koi. Describe their use at that level. Keep source links visible as the system moves to open source.
+
+The visual system (tokens, type, components, motion, diagrams) is in [DESIGN.md](DESIGN.md).

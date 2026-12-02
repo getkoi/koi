@@ -27,6 +27,7 @@ TanStack Start and Vite prerender every published page. The Bun server serves th
 
 ## Edit the site
 
+- Read `DESIGN.md` before changing anything visual. It lists the colour tokens, type, components, motion and how to draw docs diagrams.
 - React page templates live in `src/pages/`. Base UI supplies the navigation menus, workflow tabs, and copy controls.
 - `src/lib/i18n.ts` maps each route in the generated TanStack route tree to both public pathnames. The same mapping drives router rewrites, language links, and metadata.
 - Edit English technical references in `src/content/docs/` and the Portuguese equivalents in `src/content/pt/docs/`. Each topic has a stable ID across languages.
