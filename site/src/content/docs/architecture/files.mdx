@@ -11,7 +11,7 @@ Koi uses one fixed folder at the repository root. It has two parts with differen
 - `.koi/` is the project home. It keeps what does not change between efforts: Yokai's settings, the reviewed sensor scripts and the sandbox image recipe. It survives `consolidate`.
 - `.koi/run/` is the working folder for one effort. It holds the plan, the board and every record of the run. `/junji consolidate` deletes all of it, with `git rm -r .koi/run/`, in the same commit that adds the final document.
 
-Both folders are committed to Git on purpose. The next session, on any machine, needs them.
+Both folders are committed to Git on purpose. Every phase starts by reading them, so a run can continue in any session, with any agent, on any machine.
 
 <figure class="diagram" aria-labelledby="dg-files-caption">
 <figcaption id="dg-files-caption">What stays and what goes</figcaption>
@@ -109,6 +109,6 @@ The next effort starts with `/junji begin`. It inherits `.koi/yokai.yml`, the se
 ## What can go wrong
 
 - `phases/`, `PLAN.md` or `CONTEXT.md` appear at the repository root or directly in `.koi/`. Paths are always `.koi/run/...`. Move them and tell the agent.
-- `.koi/` is in `.gitignore`. Remove the entry. A run that is not committed cannot be resumed elsewhere.
+- `.koi/` is in `.gitignore`. Remove the entry. A run that is not committed cannot continue in another session or on another machine.
 - Both `BOARD.json` and `BACKLOG.md` exist. Keep the one the run actually uses and delete the other.
 - `consolidate` ran by accident during an unattended run. Restore `.koi/run/` from Git. `METHOD.md` forbids consolidating without a human.

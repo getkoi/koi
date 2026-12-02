@@ -1931,6 +1931,17 @@ select,
 }
 .harvest-budget .effort-two { width: 100%; }
 .harvest-budget .effort-optional { background: transparent; border-style: dashed; }
+/* Two bars per stage: your time (filled) and the machine's (outlined), each named in text. */
+.harvest-split { row-gap: .3em; }
+.harvest-split dt { grid-column: 1; grid-row: span 2; align-self: center; }
+.harvest-split dt:not(:first-child) { margin-top: .6em; }
+.harvest-split dt:not(:first-child) + dd { margin-top: .6em; }
+.harvest-split dd { grid-column: 2; grid-template-columns: 5ch minmax(0, 1fr) 3ch; }
+.harvest-split b { font: inherit; color: var(--secondary); }
+.harvest-budget .effort-half { width: 25%; }
+.harvest-budget .effort-none { width: 0; border-width: 0 0 0 1px; }
+.harvest-budget .is-machine { background: var(--page); }
+.harvest-budget .is-machine.effort-optional { background: transparent; }
 
 .harvest-figure .harvest-path {
   display: grid;

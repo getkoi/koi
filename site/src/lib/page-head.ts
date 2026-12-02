@@ -14,11 +14,11 @@ export function locale(value: string): Language {
 }
 const titles = {
   pt: {
-    home: "Trabalhe com diferentes agentes no mesmo projeto",
+    home: "Planeje a mudança e deixe os agentes trabalharem",
     article: storyTitle,
   },
   en: {
-    home: "Work with different agents in the same repository",
+    home: "Plan the change and let coding agents run it",
     article: storyTitle,
   },
 };

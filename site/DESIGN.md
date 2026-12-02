@@ -110,7 +110,9 @@ keep their own printed-card radius (`6% / 4.3%`).
 - **Menus** (Base UI popups): `--page` with a `--frame` border; the highlighted row inverts.
 - **Figures** (`.harvest-figure`, `.architecture-map`): a `--wash` band between two `--line`
   rules, a bold `figcaption` title on top, then steps or boxes. Hand-drawn SVG figures use the
-  `.diagram` primitives in section 9.
+  `.diagram` primitives in section 9. `.harvest-budget` draws relative weights as bars;
+  `.harvest-split` pairs two bars per stage (filled for the reader's time, outlined for the
+  machine's), each named in text so the fill is never the only cue.
 - **Verb cards**: printed cards that flip (440 ms) to show the verb's summary.
 
 ## 7. Motion

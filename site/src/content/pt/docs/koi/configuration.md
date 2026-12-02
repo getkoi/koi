@@ -54,6 +54,6 @@ As configurações do Yokai estão em [Configurar o Yokai](/docs/yokai/configura
 
 ## O que pode dar errado
 
-- Uma regra que você deu no chat não é seguida na sessão seguinte. Ela só existia no chat. Peça ao agente para registrá-la em Standing overrides.
+- Uma regra que você deu no chat não é seguida quando as fases rodam sozinhas. Ela só existia no chat. Peça ao agente para registrá-la em Standing overrides.
 - A barra lista um comando que ainda não existe. Faça da primeira fase uma fase de bootstrap que o cria. Nenhuma fase passa enquanto ele não existir.
 - O Yokai pede uma nova revisão das verificações depois que você editou o `CONTEXT.md`. Você mudou a seção Verification bar. Edições em outras seções não pedem revisão.

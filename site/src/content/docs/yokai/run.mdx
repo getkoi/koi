@@ -1,6 +1,6 @@
 ---
-title: Run and resume phases
-description: "Start a run with yokai or yokai --once, set limits for the launch, resume after a stop, and read the ledger to see what happened."
+title: Run phases
+description: "Start a run with yokai or yokai --once, set limits so it can run unattended, continue after a stop, and read the ledger to see what happened."
 order: 30
 ---
 
@@ -12,6 +12,8 @@ From the repository root of a prepared project:
 yokai --once     # run one phase, then exit
 yokai            # run phases until a halt or the end of the board
 ```
+
+Without `--once`, Yokai keeps going on its own, phase after phase. You do not need to watch. When it needs you it stops and shows why. To run without the cockpit, on a server or in CI, add `--headless` or see [Run on its own](/en/docs/koi/autonomous).
 
 Each unfinished card needs a reviewed tier, and the gate needs a review that matches the current scripts. If either is missing, an interactive launch opens [setup](/en/docs/yokai/preparation); `--headless` stops with a message.
 
@@ -53,11 +55,11 @@ These flags build one candidate for every turn and skip the tier lists. Leave th
 
 The safety net for unattended work is the gate and Git, not prompts.
 
-## Resume
+## After a stop
 
-If you stopped a phase with `x`, press `r` in the cockpit. If you closed the terminal or the machine restarted, run `yokai` again in the same repository. It reads the card status: a `building` card resumes Build, a `sealing` card resumes Seal. An interrupted agent turn can reattach to its session through `.koi/run/live-session.json`.
+A run continues from the files on disk, so a stop loses nothing that was verified. If you stopped a phase with `x`, press `r` in the cockpit. After a halt, fix the cause and launch again. If you closed the terminal or the machine restarted, run `yokai` again in the same repository. It reads the card status: a `building` card continues in Build, a `sealing` card continues in Seal. An interrupted agent turn can reattach to its session through `.koi/run/live-session.json`.
 
-There is no `--resume` flag. Relaunching is resuming.
+There is no `--resume` flag. Launching again is how a run continues. See [When a run stops](/en/docs/koi/resume).
 
 ## Sessions and token savings
 
@@ -87,7 +89,7 @@ jq -s 'map(select(.kind != "skip") | .cost_usd // 0) | add' .koi/run/ledger.json
 
 `.koi/run/sessions.jsonl` has one row per agent turn, with the act, the iteration and the role. `consolidate` deletes both files; copy them first if you want them outside Git.
 
-In headless mode the exit code tells you the result: `0` when the run advanced or completed, `2` on a halt.
+In headless mode the exit code tells you the result: `0` when the run advanced or completed, `2` on a halt. Yokai sends no notifications; wire the exit code to your own alert if you want one ([recipes](/en/docs/koi/autonomous#recipes)).
 
 ## What can go wrong
 

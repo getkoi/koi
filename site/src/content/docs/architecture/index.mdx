@@ -6,7 +6,7 @@ order: 10
 
 ## The problem Koi solves
 
-A coding agent forgets everything when its chat ends. A change that takes twenty sessions, such as a framework migration, needs somewhere to keep the plan, the decisions, and the position reached so far. Koi keeps all of that in files under `.koi/` in your repository. Any agent, in any session, can read those files and carry on.
+A coding agent forgets everything when its chat ends. A change that takes twenty sessions, such as a framework migration, needs somewhere to keep the plan, the decisions, and the position reached so far. Koi keeps all of that in files under `.koi/` in your repository. Any agent, in any session, can read those files and carry on. That is what lets a run go on unattended, phase after phase.
 
 ## The parts
 
@@ -87,6 +87,6 @@ Each file has one owner. This keeps two tools from fighting over the same field.
 
 ## Read next
 
-- [Work across sessions](/en/docs/architecture/sessions): what the next chat reads, and how a card moves through its states.
+- [Work across sessions](/en/docs/architecture/sessions): what each new session reads, and how a card moves through its states.
 - [How Yokai runs a phase](/en/docs/architecture/phases): Plan, Build and Seal, and the check that closes a phase.
 - [Verification on disk](/en/docs/architecture/verification): why Yokai ignores what the agent says about its own work.

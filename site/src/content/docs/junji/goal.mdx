@@ -1,12 +1,12 @@
 ---
 title: "goal"
-description: "Run several phases in a row without typing next each time. Your agent runs each phase in a fresh child and stops at the phase you name or at the first problem."
+description: "Let the phases run on their own in your agent's chat. Your agent runs each phase in a fresh child and stops at the phase you name or at the first problem."
 order: 38
 ---
 
 ## When to use it
 
-Use it after `refine`, when several phases are ready and you trust the plan. Your agent must support long-running goals and isolated subagents; if it does not, `goal` says so and changes nothing. It never moves `nextAction` itself.
+Use it after `refine`, when several phases are ready and you trust the plan. You can leave it running and do something else; it stops and reports why when it needs you. Your agent must support long-running goals and isolated subagents; if it does not, `goal` says so and changes nothing. It never moves `nextAction` itself.
 
 ## How it works
 
@@ -20,7 +20,7 @@ Options:
 - `--allow-gated` authorizes every gated phase in this goal, subject to standing overrides.
 - `--review` alternates: drain the phases, run `/junji review`, drain the fix phases it adds, review again. It stops on approval, a halt, or after three review rounds.
 
-Unlike Yokai, `goal` has no separate judge, no recovery and no cost ceiling. Each child runs the normal `next`.
+Unlike Yokai, `goal` has no separate judge, no recovery and no cost ceiling, and your agent has to stay open while it runs. Each child runs the normal `next`. For a run in a terminal, on a server or in CI, see [Run on its own](/en/docs/koi/autonomous).
 
 ## Example
 
@@ -28,7 +28,7 @@ Unlike Yokai, `goal` has no separate judge, no recovery and no cost ceiling. Eac
 /junji goal --until P4
 ```
 
-When it stops, ask for a `brief`.
+When it stops, read the reason in its report. At the end of the board, ask for a `brief` and try the change.
 
 ## What can go wrong
 

@@ -64,8 +64,8 @@ export function Docs({ lang }: { lang: Language }) {
                 href: p.docs + "/koi",
                 title: pt ? "Como o Koi funciona" : "How Koi works",
                 detail: pt
-                  ? "Veja o que passa de uma sessão para outra e onde entram Junji e Yokai."
-                  : "See what carries over between sessions and where Junji and Yokai fit.",
+                  ? "Veja como as fases rodam sozinhas e onde entram Junji e Yokai."
+                  : "See how the phases run on their own and where Junji and Yokai fit.",
               },
               ...readingTasks(lang),
             ].map((task) => (

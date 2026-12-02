@@ -244,7 +244,8 @@ assessments and check readiness. New or edited assessments always require this c
 At **Review and start**, review all four summaries. Click a summary or timeline step to go back;
 viewing preserves your choices. A small Kitsune and elapsed time show when work is running, with
 output under Details. Choose **Start run** when ready. Because you launched with `--once`, Yokai drives
-one remaining phase and then stops advancing. You can also choose **Save and exit** and start later.
+one remaining phase and then stops advancing, so you can inspect it. **Save and exit** keeps the
+settings without starting a phase.
 
 After preparation, the project has:
 
@@ -274,7 +275,7 @@ git show --stat HEAD
 npm run test
 ```
 
-Continue the remaining phases:
+If the commit looks right, leave the remaining phases running on their own:
 
 ```bash
 yokai
@@ -283,6 +284,10 @@ yokai
 A prepared project enters the cockpit directly. **Setup** (`p`) is always available in the footer;
 while a phase runs, it queues configuration until the phase boundary. You can also exit and use
 `yokai setup` from your terminal.
+
+Yokai runs phase after phase until a gated phase, a halt, or the end of the board, and stops
+there with the reason. You do not need to watch. To run without the cockpit, in a server or in CI,
+see [Run on its own](/en/docs/koi/autonomous).
 
 <details>
 <summary>What if a check fails or the run stops?</summary>
@@ -293,7 +298,7 @@ while a phase runs, it queues configuration until the phase boundary. You can al
   configured limits. Inspect the failure before changing those limits.
 - **After pressing Stop:** use Resume (`r`) when the cockpit offers it.
 - **After closing the terminal:** relaunch `yokai` in the same repository. It reads the current
-  working folder and resumes according to the recorded phase state.
+  working folder and continues from the recorded phase state.
 - **At a human-gated phase:** review the requested action first. Setup does not authorize it.
   Follow the project's standing directives and [run controls](/yokai/docs/run).
 

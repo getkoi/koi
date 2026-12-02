@@ -1,6 +1,6 @@
 ---
 title: Harvest Engineering
-description: "A crop-cycle rhythm for preparing, planning, driving, validating, and improving long engineering work with koi."
+description: "A crop-cycle rhythm for long engineering work with koi: plan with the agent, leave the phases running, and step in only when you are called."
 publishedAt: 2026-09-02
 author: matheusps
 coverImage: /blog/harvest-engineering/01-fertile-soil.webp
@@ -12,21 +12,21 @@ tags:
   - yokai
 ---
 
-On Monday the finance team needs to add up last week’s sales. Today someone copies orders from the store into a spreadsheet, one page at a time. I want to hand an agent the whole change: let someone pick a week, download its orders, and total the sales.
+Every week the finance team adds up the previous week’s sales. Today someone copies orders from the store into a spreadsheet, one page at a time. I want to hand an agent the whole change: let someone pick a week, download its orders, and total the sales.
 
-Before any code is written, the team and I agree on which orders belong in the file and how we’ll check the total. The agent can then build the query, generate the file, and test the export button. I come back to open the spreadsheet and try closing out the week myself.
+Before any code is written, the team and I agree on which orders belong in the file and how we’ll check the total. Then I leave it running. Phase by phase, the agent builds the query, generates the file, and tests the export button, and each phase is checked before the next one starts. I’m called in when there’s a decision to make, and when the export is ready for me to try closing out the week myself.
 
-That’s how I use **Harvest Engineering**. I can delegate a larger piece of work at once because the outcome, limits, and checks are clear. The phases give the agent a way to check its own work. My part is deciding what’s worth building and finding out whether it solves the user’s problem.
+That’s how I use **Harvest Engineering**. I can delegate a larger piece of work at once because the outcome, limits, and checks are clear. The checks let the agent prove its own work, so it doesn’t need me to tell it to keep going. My part is deciding what’s worth building and finding out whether it solves the user’s problem.
 
 <figure class="harvest-figure">
 <figcaption>One delivery cycle</figcaption>
 <div class="harvest-cycle">
-<strong>Plan</strong>
+<strong>Plan with the agent</strong>
 <span aria-hidden="true">↓</span>
-<strong>Implement and test</strong>
+<strong>The phases run on their own</strong>
 <span aria-hidden="true">↓</span>
 <strong>Try the result</strong>
-<small class="harvest-return"><b aria-hidden="true">↰</b> If something is missing, return to implementation</small>
+<small class="harvest-return"><b aria-hidden="true">↰</b> If something is missing, add a phase and let it run</small>
 <small>↓ Result accepted</small>
 <strong>Consolidate</strong>
 </div>
@@ -59,47 +59,91 @@ If the answer is already documented, I go straight to planning. If the open ques
 
 ![The armored Sentinel plants glowing seed markers in ordered rows while a gardener checks the sequence against a scroll.](/blog/harvest-engineering/03-plant-the-seeds.webp)
 
-For this cycle, the team and I agree to export all orders in the selected date range as a CSV. Scheduling a weekly email can wait. With that boundary in place, I can hand off the whole export as one task. The phases give the agent a way to check its progress without waiting for me to come back and assign the next piece.
+For this cycle, the team and I agree to export all orders in the selected date range as a CSV. Scheduling a weekly email can wait. With that boundary in place, I can hand off the whole export as one task. Each phase carries the check that proves it, so the agent can move to the next one without waiting for me.
 
 With [Junji](/en/docs/junji), I use `begin` to survey the repository, `plan` to choose an approach, and `refine` to break the work into phases. Here’s one way to plan the export:
 
 | Phase | How we’ll know it works |
 | --- | --- |
-| Fetch the orders in the date range | Given three orders inside the range and one outside, the query returns exactly the expected three, even across page boundaries. |
-| Generate the CSV | A test reads the generated file back and recovers the original values, including a name containing a comma. |
-| Connect the export to the orders page | With a date filter applied, clicking export downloads a file containing the orders for that period. |
+| P1. Fetch the orders in the date range | Given three orders inside the range and one outside, the query returns exactly the expected three, even across page boundaries. |
+| P2. Generate the CSV | A test reads the generated file back and recovers the original values, including a name containing a comma. |
+| P3. Connect the export to the orders page | With a date filter applied, clicking export downloads a file containing the orders for that period. |
 
 This is where I tend to save the most time. If I spot the pagination issue now, I can fix a line in the plan. Once the feature is built, the same oversight can mean reworking the query, the file, and the tests.
 
-## Let the agent work
+None of these phases is gated. Nothing in the export is hard to undo. If a phase ran a migration on production data, I’d mark it gated, and the run would stop there until I approved it.
+
+## Let it run
 
 ![At night, the Kitsune watches luminous crop rows while a separate pavilion holds a gardener writing future plans.](/blog/harvest-engineering/04-let-it-grow.webp)
 
-I can take one phase at a time with `/junji next` or hand the prepared plan to [Yokai](/en/docs/yokai/run). The agent implements each change and runs its checks. If a test finds only the orders from the first page, the phase is still open. I can work on something else while the agent fixes the query. If I need the same project, I use a separate worktree.
+Once I approve the plan, I hand off the phases. In my agent’s chat, that’s one line:
 
-<figure class="harvest-figure">
-<figcaption>How a fresh session picks up the export</figcaption>
-<ol class="harvest-path">
-<li><strong>Friday</strong><span>The agent finishes the query and verifies all three orders.</span></li>
-<li><strong>In the repository</strong><span>In <code>.koi/run/</code>, the phase file records the result and the board identifies the next task.</span></li>
-<li><strong>Monday</strong><span>Another agent reads those records and starts generating the CSV.</span></li>
-</ol>
+```text
+/junji goal --until P3
+```
+
+The agent runs each phase in a fresh subagent and reads the board again before it starts the next. For a longer run, or one that shouldn’t depend on my chat staying open, I start [Yokai](/en/docs/koi/autonomous) in a terminal, on a server, or in CI instead:
+
+```bash
+yokai --headless --max-cost 10
+```
+
+Yokai adds a judge that reviews each change, recovery when a phase misses its checks, and a ceiling on what the run may spend.
+
+Either way, I go and do something else. If a test finds only the orders from the first page, the phase stays open and the agent keeps working on the query. That doesn’t need me. If I want to keep working in the same project, I use a separate worktree.
+
+<figure class="diagram" aria-labelledby="dg-loop-caption">
+<figcaption id="dg-loop-caption">Who is in the loop</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-loop-caption">
+<svg viewBox="0 0 560 184" width="560" height="184" role="img" aria-labelledby="dg-loop-title dg-loop-desc">
+<title id="dg-loop-title">Your time and Koi’s time across one cycle</title>
+<desc id="dg-loop-desc">A timeline of one cycle in two rows, you and Koi. You and Koi plan together. Then Koi runs phases P1 to P3 on its own while you are free for other work. When the delivery is ready, Koi calls you and you try it. You find a problem, and Koi runs the fix, P4, on its own. Finally you and Koi consolidate the run together.</desc>
+<defs><marker id="dg-loop-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<text class="dg-note is-start" x="72" y="16">time →</text>
+<text class="dg-label is-start" x="0" y="56">You</text>
+<text class="dg-label is-start" x="0" y="120">Koi</text>
+<rect class="dg-box" x="72" y="32" width="72" height="48" rx="4"/>
+<rect class="dg-box" x="72" y="96" width="72" height="48" rx="4"/>
+<text class="dg-note" x="240" y="56">free for other work</text>
+<rect class="dg-box" x="152" y="96" width="176" height="48" rx="4"/>
+<text class="dg-note" x="240" y="120">P1 → P2 → P3</text>
+<path class="dg-line" d="M332 120H368V84" marker-end="url(#dg-loop-head)"/>
+<rect class="dg-box" x="336" y="32" width="64" height="48" rx="4"/>
+<path class="dg-line" d="M404 56H440V92" marker-end="url(#dg-loop-head)"/>
+<rect class="dg-box" x="408" y="96" width="64" height="48" rx="4"/>
+<text class="dg-note" x="440" y="120">P4</text>
+<rect class="dg-box" x="480" y="32" width="80" height="48" rx="4"/>
+<rect class="dg-box" x="480" y="96" width="80" height="48" rx="4"/>
+<text class="dg-note" x="108" y="168">plan</text>
+<text class="dg-note" x="240" y="168">phases run</text>
+<text class="dg-note" x="368" y="168">try</text>
+<text class="dg-note" x="440" y="168">fix</text>
+<text class="dg-note" x="520" y="168">consolidate</text>
+</svg>
+</div>
 </figure>
+
+Koi doesn’t send me notifications. When it needs me, it stops and says why. Three things bring me back:
+
+- **A gated phase.** The run waits for my approval before it starts that phase.
+- **A halt.** A check stays red, or the run reaches its cost ceiling. `/junji goal` reports the reason in the chat. Headless Yokai prints it and exits with code `2`, which I wire to a notification of my own.
+- **A delivery ready to try.** No phase is left, and Koi points at `/junji consolidate`. It never runs that step on its own.
 
 ## Try what you built
 
 ![A gardener inspects bound rice sheaves beside green verification seals before carrying them into a storehouse.](/blog/harvest-engineering/05-harvest.webp)
 
-I ask for a summary with `/junji brief`, then do what the finance team would do: filter a week, download the file, and open it in their spreadsheet application. Suppose every check passes but the amounts come through as text. The orders are all there. Someone still has to convert the entire column before they can add up sales.
+This time I’m called in because the export is ready. I ask for a summary with `/junji brief`, then do what the finance team would do: filter a week, download the file, and open it in their spreadsheet application. Suppose every check passes but the amounts come through as text. The orders are all there. Someone still has to convert the entire column before they can add up sales.
 
-That discovery belongs in the same cycle. Once the original plan is complete, I ask for a corrective phase:
+No test caught it, because no test opened the file in the team’s spreadsheet. That discovery belongs in the same cycle, so I describe it as a new phase:
 
 ```text
 /junji iterate When I open the CSV in the team's spreadsheet, the amounts
 come through as text. I need to sum the sales column without converting it by hand.
 ```
 
-I open the new file and try the sum again. Once I accept the result, I authorize `/junji consolidate`. Junji records the deliverable in the project’s documentation and closes the current run.
+I send `/junji goal` again, and the fix runs on its own like the other phases. When it’s done, I open the new file and try the sum again. Once I accept the result, I run `/junji consolidate` myself. That step always needs a person. Junji records the deliverable in the project’s documentation and closes the current run.
 
 ## Carry the lesson forward
 
@@ -107,18 +151,26 @@ I open the new file and try the sum again. Once I accept the result, I authorize
 
 For the export, I’d keep a small reference file and record how the team imports the amounts. Next time someone changes an export, we’ll know what to check. On another project, the useful change might be a more representative test or a missing setup instruction.
 
-I set aside time to try the result before starting the next cycle. I use the weights below to budget the effort. Investigation earns a share only when an open question could change the plan.
+I set aside time to try the result before starting the next cycle. I use the weights below to budget a cycle, with my time and the machine’s time side by side. Investigation earns a share only when an open question could change the plan.
 
 <figure class="harvest-figure">
-<figcaption>Relative effort by stage</figcaption>
-<dl class="harvest-budget">
-<dt>Investigate</dt><dd><i class="effort-optional" aria-hidden="true"></i><span>0–1</span></dd>
-<dt>Plan</dt><dd><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
-<dt>Execute</dt><dd><i class="effort-two" aria-hidden="true"></i><span>2</span></dd>
-<dt>Validate</dt><dd><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
+<figcaption>Your time and the machine’s time by stage</figcaption>
+<dl class="harvest-budget harvest-split">
+<dt>Investigate</dt>
+<dd><b>You</b><i class="effort-half effort-optional" aria-hidden="true"></i><span>0–½</span></dd>
+<dd><b>Koi</b><i class="effort-one effort-optional is-machine" aria-hidden="true"></i><span>0–1</span></dd>
+<dt>Plan</dt>
+<dd><b>You</b><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
+<dd><b>Koi</b><i class="effort-one is-machine" aria-hidden="true"></i><span>1</span></dd>
+<dt>Run the phases</dt>
+<dd><b>You</b><i class="effort-none" aria-hidden="true"></i><span>0</span></dd>
+<dd><b>Koi</b><i class="effort-two is-machine" aria-hidden="true"></i><span>2</span></dd>
+<dt>Try and fix</dt>
+<dd><b>You</b><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
+<dd><b>Koi</b><i class="effort-half is-machine" aria-hidden="true"></i><span>½</span></dd>
 </dl>
 </figure>
 
-Preparing the environment and tending to the project between cycles sit outside this budget. When the scope is clear, execution takes two of the four shares. I can spend much of that time on other work, then come back to the question the tests haven’t answered: can the team add up sales in the spreadsheet?
+Preparing the environment and tending to the project between cycles sit outside this budget. Running the phases is still the biggest share of the cycle, but it’s machine time. Unless a gated phase or a halt calls me in, none of it is mine. My shares go to planning and to trying the result, where the question the tests can’t answer lives: can the team add up sales in the spreadsheet?
 
-To try a first cycle, pick a small change whose outcome you can check yourself. The [getting-started guide](/en/getting-started) walks you through the first phase.
+To try a first cycle, pick a small change whose outcome you can check yourself. The [getting-started guide](/en/getting-started) walks you through the first phase and then lets the rest run on its own.

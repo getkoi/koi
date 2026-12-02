@@ -1,6 +1,6 @@
 import { paths, type Language } from "./i18n";
 
-export const taskTopics = ["koi/resume", "yokai/preparation"] as const;
+export const taskTopics = ["koi/autonomous", "yokai/preparation"] as const;
 
 export function readingTasks(lang: Language) {
   const pt = lang === "pt",
@@ -17,10 +17,10 @@ export function readingTasks(lang: Language) {
     {
       id: taskTopics[0],
       href: p.docs + "/" + taskTopics[0],
-      title: pt ? "Retomar o trabalho" : "Resume work",
+      title: pt ? "Rodar sozinho" : "Run on its own",
       detail: pt
-        ? "Abra outro chat e encontre o próximo passo no repositório."
-        : "Open another chat and find the next step in the repository.",
+        ? "Deixe as fases rodando e entre só quando o Koi chamar."
+        : "Leave the phases running and step in only when Koi calls you.",
     },
     {
       id: taskTopics[1],

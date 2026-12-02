@@ -20,7 +20,7 @@ export function Guide({ lang }: { lang: Language }) {
     },
     {
       id: "finish",
-      text: pt ? "Segundo chat" : "Second chat",
+      text: pt ? "Deixar rodar" : "Let it run",
     },
   ];
   return (
@@ -35,8 +35,8 @@ export function Guide({ lang }: { lang: Language }) {
           <h1>{pt ? "Começar com o Koi" : "Get started with Koi"}</h1>
           <p>
             {pt
-              ? "Escolha um problema do seu projeto. No primeiro chat, você vai planejar a mudança e executar uma fase. No segundo, o agente vai consultar o repositório para descobrir de onde continuar."
-              : "Koi saves your progress in the repository. Pick a problem in your project. Plan the change and run a phase in one chat, then open another to pick up where you left off. Start with a Git project, your coding agent, and its test suite."}
+              ? "Escolha um problema do seu projeto. No chat, você planeja a mudança com o agente e acompanha a primeira fase. Depois, deixa o resto rodar sozinho e só entra quando o Koi chamar. Comece com um projeto Git, o seu agente e os testes do projeto."
+              : "Pick a problem in your project. In the chat, you plan the change with the agent and watch the first phase. Then you let the rest run on its own and step in only when Koi calls you. Start with a Git project, your coding agent, and its test suite."}
           </p>
         </header>
         <div className="prose">
@@ -82,26 +82,22 @@ export function Guide({ lang }: { lang: Language }) {
           <h2 id="finish">{sections[3].text}</h2>
           <p>
             {pt
-              ? "Abra um chat novo no mesmo repositório. Você pode até trocar de agente. Cole a mensagem e veja se ele encontra o resultado da última fase e o próximo passo."
-              : "Open a fresh chat in the same repository. You can even switch agents. Paste the message and check whether it finds the last phase’s outcome and the next step."}
+              ? "Se a primeira fase ficou como você esperava, deixe as outras rodarem sozinhas. No mesmo chat, envie:"
+              : "If the first phase looks right, let the remaining phases run on their own. In the same chat, send:"}
           </p>
-          <CopyBox
-            lang={lang}
-            label={pt ? "Prompt de retomada" : "Resume prompt"}
-            text={
-              pt
-                ? "Leia .koi/run/BOARD.json e .koi/run/NOTES.md. O que foi verificado na última fase e qual é o próximo passo? Aguarde minha confirmação."
-                : "Read .koi/run/BOARD.json and .koi/run/NOTES.md. What was verified in the last phase, and what comes next? Wait for my confirmation."
-            }
-          />
+          <CopyBox lang={lang} label={pt ? "No chat" : "In chat"} text="/junji goal" />
           <p>
             {pt
-              ? "Se o resultado estiver de acordo com o que você esperava e houver outra fase no quadro, envie este comando no novo chat."
-              : "If the outcome looks right and the board lists another phase, send this in the new chat."}
+              ? "O agente executa cada fase em um subagente novo e confere as verificações antes de seguir. Ele para quando uma verificação falha, quando chega a uma fase marcada para aprovação ou quando não sobra nenhuma fase, e mostra o motivo. Aí é a sua vez: teste a entrega, acrescente trabalho com /junji iterate ou encerre com /junji consolidate."
+              : "The agent runs each phase in a fresh subagent and checks it before moving on. It stops when a check fails, at a phase you marked as gated, or when no phase is left, and shows you why. Then it’s your turn: try the change, add work with /junji iterate, or close the run with /junji consolidate."}
           </p>
-          <CopyBox lang={lang} label={pt ? "No chat" : "In chat"} text="/junji next" />
-          <a className="text-link" href={p.docs + "/koi/resume"}>
-            {pt ? "Retomar o trabalho" : "Resume work"} <Icon name="arrow" />
+          <p>
+            {pt
+              ? "O goal precisa de um agente com objetivos longos e subagentes. Para rodar em um terminal, em um servidor ou no CI, com juiz, recuperação e teto de custo, use o Yokai."
+              : "goal needs an agent with long-running goals and subagents. To run in a terminal, on a server, or in CI, with a judge, recovery, and a cost ceiling, use Yokai."}
+          </p>
+          <a className="text-link" href={p.docs + "/koi/autonomous"}>
+            {pt ? "Rodar sozinho" : "Run on its own"} <Icon name="arrow" />
           </a>
         </div>
       </div>

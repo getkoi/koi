@@ -4,7 +4,7 @@ Uma chamada executa uma fase do começo ao fim: planeja, implementa, roda todas 
 
 ## Quando usar
 
-Use depois do `refine`, quando houver cartões no quadro e uma barra de verificação no `CONTEXT.md`. Rode uma vez por fase, em um chat novo a cada vez se quiser. Digitar "faça a próxima tarefa" também o executa.
+Use depois do `refine`, quando houver cartões no quadro e uma barra de verificação no `CONTEXT.md`. Rode uma vez por fase, em um chat novo a cada vez se quiser. Digitar "faça a próxima tarefa" também o executa. Para as fases restantes rodarem sozinhas, use o [`goal`](/docs/junji/goal) ou o [Yokai](/docs/koi/autonomous).
 
 ## Como funciona
 

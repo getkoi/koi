@@ -203,7 +203,7 @@ Escolha **Approve and test**. O Yokai roda cópias temporárias no ambiente esco
 
 Em seguida, **Review phases** mostra o tier proposto e o motivo para cada fase restante. Selecione cada linha para revisar. Use **Details** para editar as escolhas. No Daylist, essas fases compartilham o mesmo app e o mesmo modelo de estado. Escolha **Approve and continue** para salvar as avaliações e conferir se está tudo pronto. Avaliações novas ou editadas sempre pedem essa confirmação.
 
-Em **Review and start**, revise os quatro resumos. Clique em um resumo ou em uma etapa da linha do tempo para voltar. Só olhar não muda as suas escolhas. Uma pequena Kitsune e o tempo decorrido aparecem enquanto há trabalho rodando, com a saída em Details. Escolha **Start run** quando estiver pronto. Como você usou `--once`, o Yokai conduz uma fase restante e para de avançar. Você também pode escolher **Save and exit** e começar depois.
+Em **Review and start**, revise os quatro resumos. Clique em um resumo ou em uma etapa da linha do tempo para voltar. Só olhar não muda as suas escolhas. Uma pequena Kitsune e o tempo decorrido aparecem enquanto há trabalho rodando, com a saída em Details. Escolha **Start run** quando estiver pronto. Como você usou `--once`, o Yokai conduz uma fase restante e para de avançar, para você conferir. **Save and exit** guarda as configurações sem iniciar nenhuma fase.
 
 Depois da preparação, o projeto tem:
 
@@ -232,7 +232,7 @@ git show --stat HEAD
 npm run test
 ```
 
-Continue as fases restantes:
+Se o commit estiver certo, deixe as fases restantes rodando sozinhas:
 
 ```bash
 yokai
@@ -240,13 +240,15 @@ yokai
 
 Um projeto preparado entra direto no cockpit. **Setup** (`p`) fica sempre disponível no rodapé. Enquanto uma fase roda, ele guarda as mudanças de configuração para o fim da fase. Você também pode sair e usar `yokai setup` no terminal.
 
+O Yokai executa uma fase depois da outra até uma fase com aprovação, uma parada ou o fim do quadro, e para ali mostrando o motivo. Você não precisa ficar olhando. Para rodar sem o cockpit, num servidor ou no CI, veja [Rodar sozinho](/docs/koi/autonomous).
+
 <details>
 <summary>E se uma verificação falhar ou a execução parar?</summary>
 
 - **Durante o setup:** selecione o sensor que falhou e leia a saída. Corrija o defeito do script ou do ambiente e revise e teste de novo. Uma falha real do app pede uma correção no produto. Mantenha a verificação.
 - **Durante o Build:** o Yokai registra o feedback e pode fazer correção ou recuperação dentro dos limites configurados. Entenda a falha antes de mudar esses limites.
 - **Depois de apertar Stop:** use Resume (`r`) quando o cockpit oferecer.
-- **Depois de fechar o terminal:** rode `yokai` de novo no mesmo repositório. Ele lê a pasta de trabalho atual e retoma conforme o estado registrado da fase.
+- **Depois de fechar o terminal:** rode `yokai` de novo no mesmo repositório. Ele lê a pasta de trabalho atual e continua a partir do estado registrado da fase.
 - **Em uma fase com aprovação:** revise primeiro a ação pedida. O setup não a autoriza. Siga as diretrizes permanentes do projeto e os [controles de execução](/docs/yokai/run).
 
 Use `yokai doctor --probe` para diagnosticar as ferramentas e o acesso ao agente. Veja o [diagnóstico](/docs/yokai/troubleshooting) para falhas específicas de início e de recuperação.

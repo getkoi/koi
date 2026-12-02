@@ -24,7 +24,7 @@ A partir daí, toda fase que entrega algo voltado a pessoas precisa obedecer ao 
 ## O que pode dar errado
 
 - Não há referências nem documento de design do projeto. O Junji pergunta antes de começar. Dê a ele algo em que se apoiar.
-- O design muda no meio do trabalho. Rode `design` ou `grill` de novo para atualizar o `DESIGN.md`. Uma regra que só existe no chat não chega à próxima sessão.
+- O design muda no meio do trabalho. Rode `design` ou `grill` de novo para atualizar o `DESIGN.md`. Uma regra que só existe no chat não chega às fases que rodam sozinhas.
 
 ## Próximas cartas
 

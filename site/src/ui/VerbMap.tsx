@@ -35,12 +35,12 @@ const position: Record<Verb, [string, string]> = {
     "Once the plan is ready, put the phases in order before running the first one.",
   ],
   goal: [
-    "Com o quadro pronto, goal repete next até o ponto que você escolher.",
-    "Once the board is ready, goal repeats next up to the milestone you choose.",
+    "Com o quadro pronto, goal roda as fases sozinho até o ponto que você escolher.",
+    "Once the board is ready, goal runs the phases on its own up to the milestone you choose.",
   ],
   next: [
-    "Execute uma fase por vez. Volte a next enquanto houver fases no quadro.",
-    "Run one phase at a time. Return to next while phases remain on the board.",
+    "Execute uma fase acompanhando de perto, ou deixe goal ou o Yokai rodarem as próximas.",
+    "Run one phase while you watch, or let goal or Yokai run the rest.",
   ],
   brief: [
     "Depois de pelo menos uma fase concluída, você já pode pedir um resumo.",

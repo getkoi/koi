@@ -29,14 +29,14 @@ const stages = {
       "Próxima fase: portar a leitura de pedidos.",
     ],
     [
-      "Retomar",
-      "Abra outro chat amanhã.",
-      "O próximo agente lê o quadro e as decisões no mesmo repositório. Ele sabe onde continuar e quais testes precisam passar.",
-      "/junji next",
+      "Rodar sozinho",
+      "Deixe rodando.",
+      "Com /junji goal, ou com o Yokai no terminal, as outras fases rodam uma depois da outra. Cada uma é verificada antes de a próxima começar. Quando precisa de uma decisão sua, o Koi para e mostra o motivo.",
+      "/junji goal",
       "NOTES.md",
       "Preservar a ordem dos pedidos na resposta.",
       "BOARD.json",
-      "Fase 2: portar a leitura e conferir o contrato.",
+      "Fase 3 pede aprovação: o Koi para e espera você.",
     ],
   ],
   en: [
@@ -61,14 +61,14 @@ const stages = {
       "Next phase: port the order reads.",
     ],
     [
-      "Resume",
-      "Open a fresh chat tomorrow.",
-      "The next agent reads the board and decisions in the same repository. It knows where to continue and which checks must pass.",
-      "/junji next",
+      "Run on its own",
+      "Leave it running.",
+      "With /junji goal, or Yokai in a terminal, the remaining phases run one after another. Each one is checked before the next starts. When Koi needs your decision, it stops and shows why.",
+      "/junji goal",
       "NOTES.md",
       "Keep orders in the same order in the response.",
       "BOARD.json",
-      "Phase 2: port the reads and check the contract.",
+      "Phase 3 is gated: Koi stops and waits for you.",
     ],
   ],
 };
@@ -87,8 +87,8 @@ function Walkthrough({ lang }: { lang: Language }) {
             </h2>
             <p>
               {pt
-                ? "A primeira sessão começa pelos testes da rota de pedidos. A segunda encontra a rota pronta para ser portada."
-                : "The first session writes tests for the orders route. The second picks up the port with those tests in place."}
+                ? "Você planeja com o agente e acompanha a primeira fase. O resto roda sozinho, e o Koi só chama você quando precisa de uma decisão."
+                : "You plan with the agent and watch the first phase. The rest runs on its own, and Koi calls you in only when it needs a decision."}
             </p>
           </div>
           <WaterSpace place="ford" />
@@ -143,12 +143,12 @@ export function Home({ lang }: { lang: Language }) {
     ? [
         ["PLAN.md", "O que precisa mudar e por quê."],
         ["BOARD.json", "As fases e a próxima tarefa."],
-        ["NOTES.md", "As decisões que o próximo agente precisa conhecer."],
+        ["NOTES.md", "As decisões que as próximas fases precisam conhecer."],
       ]
     : [
         ["PLAN.md", "What needs to change and why."],
         ["BOARD.json", "The phases and the next task."],
-        ["NOTES.md", "Decisions the next agent needs to know."],
+        ["NOTES.md", "Decisions every later phase needs to know."],
       ];
   return (
     <div className="river-landing" ref={landing}>
@@ -176,8 +176,8 @@ export function Home({ lang }: { lang: Language }) {
             <div className="cover-lead reading-glass">
               <p>
                 {pt
-                  ? "Planeje a mudança, escolha o que precisa da sua revisão e deixe os agentes escreverem e testarem o código."
-                  : "Plan the change, choose what needs your review, and let coding agents handle implementation and tests."}
+                  ? "Você define o que muda e como provar que funciona. O Koi executa as fases sozinho, verifica cada uma e só chama você quando precisa de uma decisão ou quando a entrega está pronta para você testar."
+                  : "You decide what changes and how to prove it works. Koi runs the phases on its own, checks each one, and only calls you in when it needs a decision or when the delivery is ready for you to try."}
               </p>
               <div className="cover-actions">
                 <PageLink className="action primary" lang={lang} page="guide">
@@ -201,8 +201,8 @@ export function Home({ lang }: { lang: Language }) {
             </h2>
             <p>
               {pt
-                ? "O Junji guarda aqui o plano, os resultados e a próxima tarefa. Um trabalho pode durar dias ou semanas, mesmo que você troque de chat ou de agente no caminho."
-                : "Junji keeps the plan, results, and next task here. Work can span days or weeks, even as you switch chats or coding agents."}
+                ? "O Junji guarda aqui o plano, os resultados e a próxima tarefa. Cada fase começa lendo esses arquivos. Por isso o trabalho segue sozinho por muitas sessões e agentes, sem que você precise carregar o contexto."
+                : "Junji keeps the plan, results, and next task here. Every phase starts by reading these files, so the work keeps going across many sessions and agents without you carrying the context."}
             </p>
             <dl>
               {files.map(([name, note]) => (
@@ -250,8 +250,8 @@ export function Home({ lang }: { lang: Language }) {
             </h2>
             <p>
               {pt
-                ? "Koi é o nome do projeto. Você instala o Junji no seu agente e acrescenta o Yokai quando quiser automatizar as fases."
-                : "Koi is the project name. Install Junji in your coding agent and add Yokai when you want to automate the phases."}
+                ? "Koi é o nome do projeto. Você instala o Junji no seu agente e acrescenta o Yokai quando quiser rodar as fases em um terminal, em um servidor ou no CI."
+                : "Koi is the project name. Install Junji in your coding agent and add Yokai when you want the phases to run in a terminal, on a server, or in CI."}
             </p>
           </div>
         </div>
@@ -262,8 +262,8 @@ export function Home({ lang }: { lang: Language }) {
               "junji",
               "/junji begin",
               pt
-                ? "Planeje e faça a próxima mudança com o agente que você já usa."
-                : "Plan and build the next change with the coding agent you already use.",
+                ? "Planeje a mudança com o agente que você já usa e deixe as fases rodarem com /junji goal."
+                : "Plan the change with the coding agent you already use, then let the phases run with /junji goal.",
               "sentinel",
             ],
             [

@@ -39,20 +39,20 @@ export const words = {
   },
 };
 export const intro = {
-  pt: "Koi reúne ferramentas para trabalhar com agentes de código. Elas guardam o contexto no repositório para você continuar a tarefa em outro chat ou com outro agente.",
-  en: "Koi is a family of tools for coding agents. They save context in your repository so you can continue a task in another chat or with another agent.",
+  pt: "Koi reúne ferramentas para trabalhar com agentes de código. Você define o que muda e como provar que funciona. O Koi executa as fases sozinho, verifica cada uma e só chama você quando precisa de uma decisão ou quando a entrega está pronta para você testar.",
+  en: "Koi is a family of tools for coding agents. You decide what changes and how to prove it works. Koi runs the phases on its own, checks each one, and only calls you in when it needs a decision or when the delivery is ready for you to try.",
 };
 export const prompt = {
   pt: `Use o Junji neste repositório. Quero resolver [problema]. O resultado que espero é [o que deve mudar].
 
-Confira se há trabalho em andamento em .koi/run/. Se houver, mostre o próximo passo e aguarde. Se for um trabalho novo, prepare o plano e me mostre como testar a primeira fase.
+Confira se há trabalho em andamento em .koi/run/. Se houver, mostre em que ponto está e aguarde. Se for um trabalho novo, prepare um plano em fases, com as verificações que provam que cada fase funciona.
 
-Espere minha aprovação. Depois execute só a primeira fase, rode as verificações combinadas e registre o commit e o que ficou para o próximo chat.`,
+Espere minha aprovação. Depois execute a primeira fase, rode as verificações combinadas e faça o commit. Pare aí para eu conferir o resultado antes de deixar o resto rodar.`,
   en: `Use Junji in this repository. I want to solve [problem]. The outcome I want is [what should change].
 
-Check .koi/run/ for work in progress. If you find any, show me the next step and wait. For new work, prepare a plan and show me how to test the first phase.
+Check .koi/run/ for work in progress. If you find any, show me where it stands and wait. For new work, prepare a plan in phases, with the checks that prove each phase works.
 
-Wait for my approval. Then run only the first phase, run the agreed checks, and record the commit and what the next chat should do.`,
+Wait for my approval. Then run the first phase, run the agreed checks, and commit. Stop there so I can check the result before the rest runs on its own.`,
 };
 export function metadata(
   lang: Language,

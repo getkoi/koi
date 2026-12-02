@@ -1,6 +1,6 @@
-# Executar e retomar fases
+# Executar fases
 
-Comece uma execução com yokai ou yokai --once, defina limites para essa execução, retome depois de uma parada e leia o ledger para ver o que aconteceu.
+Comece uma execução com yokai ou yokai --once, defina limites para ela rodar sem ninguém olhando, continue depois de uma parada e leia o ledger para ver o que aconteceu.
 
 ## Comece
 
@@ -10,6 +10,8 @@ Na raiz de um projeto preparado:
 yokai --once     # executa uma fase e sai
 yokai            # executa fases até uma parada ou o fim do quadro
 ```
+
+Sem `--once`, o Yokai segue sozinho, uma fase depois da outra. Você não precisa ficar olhando. Quando precisa de você, ele para e mostra o motivo. Para rodar sem o cockpit, num servidor ou no CI, acrescente `--headless` ou veja [Rodar sozinho](/docs/koi/autonomous).
 
 Cada cartão não concluído precisa de um tier revisado, e o gate precisa de uma revisão que bata com os scripts atuais. Se faltar algum dos dois, uma execução interativa abre o [setup](/docs/yokai/preparation). Com `--headless`, ela para com uma mensagem.
 
@@ -51,11 +53,11 @@ Essas flags montam um candidato para todos os turnos e ignoram as listas de tier
 
 A rede de segurança do trabalho sem supervisão é o gate e o Git, não os prompts.
 
-## Retome
+## Depois de uma parada
 
-Se você parou uma fase com `x`, aperte `r` no cockpit. Se fechou o terminal ou a máquina reiniciou, rode `yokai` de novo no mesmo repositório. Ele lê o status do cartão: um cartão `building` retoma o Build, um cartão `sealing` retoma o Seal. Um turno de agente interrompido pode se religar à sessão dele por meio de `.koi/run/live-session.json`.
+A execução continua a partir dos arquivos no disco, então uma parada não perde nada que já foi verificado. Se você parou uma fase com `x`, aperte `r` no cockpit. Depois de um HALT, corrija a causa e rode de novo. Se fechou o terminal ou a máquina reiniciou, rode `yokai` de novo no mesmo repositório. Ele lê o status do cartão: um cartão `building` continua no Build, um cartão `sealing` continua no Seal. Um turno de agente interrompido pode se religar à sessão dele por meio de `.koi/run/live-session.json`.
 
-Não existe flag `--resume`. Rodar de novo é retomar.
+Não existe flag `--resume`. Rodar de novo é o que faz a execução continuar. Veja [Quando a execução para](/docs/koi/resume).
 
 ## Sessões e economia de tokens
 
@@ -85,7 +87,7 @@ jq -s 'map(select(.kind != "skip") | .cost_usd // 0) | add' .koi/run/ledger.json
 
 `.koi/run/sessions.jsonl` tem uma linha por turno de agente, com o ato, a iteração e o papel. O `consolidate` apaga os dois arquivos. Copie-os antes se quiser guardá-los fora do Git.
 
-No modo headless, o código de saída diz o resultado: `0` quando a execução avançou ou terminou, `2` em uma parada.
+No modo headless, o código de saída diz o resultado: `0` quando a execução avançou ou terminou, `2` em uma parada. O Yokai não manda notificações. Se quiser um alerta, ligue o código de saída ao seu ([receitas](/docs/koi/autonomous#receitas)).
 
 ## O que pode dar errado
 
