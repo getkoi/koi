@@ -1,0 +1,6 @@
+# Extra steps dist inserts into every build job (see `github-build-setup` in
+# dist-workspace.toml). apt translation indexes are not needed to install
+# musl-tools, and a mirror mid-sync can make `apt-get update` fail on them.
+- name: Skip apt translation indexes
+  if: runner.os == 'Linux'
+  run: echo 'Acquire::Languages "none";' | sudo tee /etc/apt/apt.conf.d/99-no-translations

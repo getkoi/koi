@@ -25,3 +25,5 @@ create-release = false
 # Releases are started by workflow_dispatch from release-please.yml, because a
 # tag pushed with GITHUB_TOKEN does not trigger other workflows.
 dispatch-releases = true
+# Steps added to each build job before dependencies are installed.
+github-build-setup = "../build-setup.yml"
