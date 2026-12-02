@@ -1,0 +1,30 @@
+[workspace]
+members = ["cargo:."]
+
+# Config for 'dist' (https://axodotdev.github.io/cargo-dist/). See RELEASE.md.
+[dist]
+# The preferred dist version to use in CI (Cargo.toml SemVer syntax)
+cargo-dist-version = "0.34.0"
+# CI backends to support
+ci = "github"
+# The installers to generate for each app
+installers = ["shell", "homebrew"]
+# Target platforms to build apps for (Rust target-triple syntax).
+# Linux builds are static musl so the same ELF runs inside sandbox VMs.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl"]
+# Path that installers should place binaries in
+install-path = "CARGO_HOME"
+# Where to host releases
+hosting = "github"
+# Whether to install an updater program
+install-updater = false
+# A GitHub repo to push Homebrew formulas to
+tap = "getkoi/homebrew-tap"
+# Publish jobs to run in CI
+publish-jobs = ["homebrew"]
+# release-please creates the tag and the GitHub Release (with the changelog);
+# dist only uploads artifacts to that existing release.
+create-release = false
+# Releases are started by workflow_dispatch from release-please.yml, because a
+# tag pushed with GITHUB_TOKEN does not trigger other workflows.
+dispatch-releases = true

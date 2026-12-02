@@ -81,6 +81,10 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
         }
     }
 
+    // Skills the agent uses to prepare work (junji) and helper operations (yokai).
+    // Reported with the install command; yokai never installs them.
+    checks.extend(skill_checks(cfg));
+
     // git — the supervisor proves commits via HEAD before/after.
     match probe_version("git", &["--version"]).await {
         Some(v) => checks.push(Check::ok("git", v)),
@@ -152,10 +156,15 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     }
 
     let backlog = cfg.backlog_path();
+    let label = if crate::board::is_board(&backlog) {
+        "board"
+    } else {
+        "backlog"
+    };
     if backlog.is_file() {
         match crate::backlog::parse(&backlog) {
             Ok(ph) if ph.is_empty() => checks.push(Check::fail(
-                "backlog",
+                label,
                 "no phases — prepare the project with /junji plan → refine",
             )),
             Ok(ph) => {
@@ -164,15 +173,15 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
                     .filter(|p| p.status.is_inflight() || p.status == PhaseStatus::Todo)
                     .count();
                 checks.push(Check::ok(
-                    "backlog",
+                    label,
                     format!("{} phases, {runnable} runnable", ph.len()),
                 ));
             }
-            Err(e) => checks.push(Check::fail("backlog", format!("unreadable: {e}"))),
+            Err(e) => checks.push(Check::fail(label, format!("{e:#}"))),
         }
     } else {
         checks.push(Check::fail(
-            "backlog",
+            label,
             format!("{} not found", backlog.display()),
         ));
     }
@@ -279,19 +288,7 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
             }
         }
 
-        let yokai_linux = crate::sandbox::linux_artifact_path("yokai");
-        if yokai_linux.is_file() {
-            checks.push(Check::ok("linux yokai", yokai_linux.display().to_string()));
-        } else {
-            checks.push(Check::warn(
-                "linux yokai",
-                format!(
-                    "{} missing — ./install.sh or the first `yokai` run builds it via \
-                     docker / sbx / container (scripts/build-linux-artifacts.sh)",
-                    yokai_linux.display()
-                ),
-            ));
-        }
+        checks.push(linux_yokai_check(&crate::sandbox::linux_resolver()));
 
         let setup = cfg.sandbox_setup_script();
         if setup.is_file() {
@@ -317,6 +314,65 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     }
 
     checks
+}
+
+/// Installed-skill checks for every agent in use. Missing skills warn, never fail:
+/// execution reads repository files and needs no installed skill.
+fn skill_checks(cfg: &RunConfig) -> Vec<Check> {
+    let Some(homes) = crate::agent_skills::Homes::from_env() else {
+        return Vec::new();
+    };
+    let mut checks = Vec::new();
+    for agent in cfg.agents_in_use() {
+        if crate::agent_skills::skill_dirs(&agent, &cfg.repo, &homes).is_empty() {
+            continue;
+        }
+        for skill in crate::agent_skills::ALL {
+            let label = format!("{} skill ({agent})", skill.name);
+            match crate::agent_skills::find(&skill, &agent, &cfg.repo, &homes) {
+                Some(path) => checks.push(Check::ok(label, path.display().to_string())),
+                None if skill.optional => checks.push(Check::warn(
+                    label,
+                    format!("not installed (optional helper) — {}", skill.install),
+                )),
+                None => checks.push(Check::warn(
+                    label,
+                    format!("not installed — {}", skill.install),
+                )),
+            }
+        }
+    }
+    checks
+}
+
+/// Which Linux `yokai` the next sandbox launch copies into the VM (ADR-0064). No network.
+fn linux_yokai_check(resolver: &crate::linux_artifact::Resolver) -> Check {
+    use crate::linux_artifact::{asset_url, musl_target, Source, OVERRIDE_ENV};
+    match resolver.local() {
+        Ok(Some(Source::Override(p))) => {
+            Check::ok("linux yokai", format!("{} ({OVERRIDE_ENV})", p.display()))
+        }
+        Ok(Some(source)) => Check::ok("linux yokai", source.path().display().to_string()),
+        Ok(None) => match musl_target(&resolver.arch) {
+            Ok(target) => Check::ok(
+                "linux yokai",
+                format!(
+                    "downloaded on first sandbox launch from {} (sha256-verified){}",
+                    asset_url(&resolver.version, target),
+                    if resolver.local_build_path().is_file() {
+                        format!(
+                            "; falls back to local build {}",
+                            resolver.local_build_path().display()
+                        )
+                    } else {
+                        String::new()
+                    }
+                ),
+            ),
+            Err(e) => Check::warn("linux yokai", e.to_string()),
+        },
+        Err(e) => Check::fail("linux yokai", e.to_string()),
+    }
 }
 
 /// In-VM probes for `yokai doctor --probe` (ADR-0027).

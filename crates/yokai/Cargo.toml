@@ -4,6 +4,12 @@ version = "0.1.0"
 edition = "2021"
 description = "Setup, diagnostics and supervisor that runs a junji project's phases through a coding agent (over ACP), verifying each on disk."
 license = "MIT"
+repository = "https://github.com/getkoi/koi"
+homepage = "https://github.com/getkoi/koi"
+
+[package.metadata.dist]
+# Homebrew formula name: `brew install getkoi/tap/koi` installs the `yokai` binary.
+formula = "koi"
 
 [lib]
 name = "yokai"
@@ -17,7 +23,7 @@ path = "src/main.rs"
 tori = { path = "../tori" }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
 anyhow = "1"
 thiserror = "2"

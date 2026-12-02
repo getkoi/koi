@@ -1,6 +1,7 @@
 # 0024 — Apple Container as a second sandbox backend
 
 Status: accepted — see [0027](0027-repo-owned-sandbox-image.md) for repo-owned image provision.
+Amended by [0064](0064-download-release-linux-yokai.md): Linux artifacts come from the release; the build script is for dev builds only.
 Glossary: **Sandbox backend** in [`CONTEXT.md`](../../CONTEXT.md).
 
 ## Decision

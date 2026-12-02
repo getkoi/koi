@@ -280,6 +280,19 @@ async fn main() -> Result<()> {
     if let Some(Command::Doctor { probe }) = a.command {
         return onboarding::doctor(&cfg, probe).await;
     }
+    if interactive && a.command.is_none() {
+        // First bare run only: point at missing skills; never install them.
+        if let Some(homes) = yokai::agent_skills::Homes::from_env() {
+            for line in yokai::agent_skills::first_run_hint(
+                &cfg.agents_in_use(),
+                &cfg.repo,
+                &homes,
+                &yokai::sandbox::dirs_data_koi(),
+            ) {
+                eprintln!("{line}");
+            }
+        }
+    }
     if !setup {
         onboarding::require_prepared(&cfg.working_folder)?;
     }

@@ -35,10 +35,16 @@ pub fn plan(hww: &str, gated: bool, phase_id: &str, file: &str) -> String {
 }
 
 /// Seal-act turn prompt: METHOD completion steps 6–7.
-pub fn seal(phase_id: &str, hww: &str) -> String {
+/// `gated` is true only when the phase is gated and this run pre-authorized it.
+pub fn seal(phase_id: &str, hww: &str, gated: bool) -> String {
+    let gated = if gated {
+        " This [gated] phase is pre-authorized for this run: pass --allow-gated to board move."
+    } else {
+        ""
+    };
     fill(
         include_str!("../../prompts/seal.md"),
-        &[("id", phase_id), ("hww", hww)],
+        &[("id", phase_id), ("hww", hww), ("gated", gated)],
     )
     .trim()
     .to_string()
@@ -113,9 +119,14 @@ mod tests {
 
     #[test]
     fn seal_names_the_phase() {
-        let p = seal("P3", "/hww");
+        let p = seal("P3", "/hww", false);
         assert!(p.contains("Phase P3"));
         assert!(p.contains("COMPLETION steps"));
+        assert!(
+            !p.contains("{{gated}}") && !p.contains("pre-authorized"),
+            "{p}"
+        );
+        assert!(seal("P3", "/hww", true).contains("pass --allow-gated"));
     }
 
     #[test]
@@ -159,7 +170,7 @@ mod tests {
 
     #[test]
     fn seal_points_at_skills_for_seal() {
-        let p = seal("P3", "/hww");
+        let p = seal("P3", "/hww", false);
         assert!(p.contains("Skills"));
         assert!(p.contains("**seal**"));
     }

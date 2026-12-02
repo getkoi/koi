@@ -1,0 +1,72 @@
+# Contributing to koi
+
+Thanks for helping. This repository holds the Yokai runtime (`crates/yokai/`), the shared ACP
+connector (`crates/tori/`), the optional `/yokai` helper skill (`skills/yokai/`) and the framework
+decision records (`docs/adr/`). The Junji method skill lives in
+[getkoi/junji](https://github.com/getkoi/junji) and the website in
+[getkoi/site](https://github.com/getkoi/site).
+
+Terminology starts at [CONTEXT-MAP.md](CONTEXT-MAP.md). [AGENTS.md](AGENTS.md) describes the repo
+layout and conventions in more detail.
+
+## Build and test
+
+You need a recent stable Rust toolchain (the workspace uses dependencies that require Rust 1.85 or
+newer). From the repository root:
+
+```bash
+cargo build --locked
+cargo test --locked
+cargo fmt --all --check
+cargo clippy --all-targets --all-features --locked -- -D warnings
+```
+
+`./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
+`bash scripts/link-skills.sh` symlinks the local skills into `~/.claude/skills` for manual testing.
+
+## Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org/). This is required:
+release-please reads the commit history to choose the next version and write the changelog.
+
+```text
+feat(yokai): add --until to the run loop
+fix(tori): retry when the agent closes the stream early
+docs: explain sandbox templates
+chore: bump dependencies
+```
+
+- Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`.
+- Scope is optional; use the crate or area (`yokai`, `tori`, `skill`, `adr`).
+- Mark breaking changes with `!` (`feat(yokai)!: ...`) or a `BREAKING CHANGE:` footer.
+- Give the PR title the same form: when a PR is squash-merged, its title becomes the commit.
+
+## Pull requests
+
+1. Fork the repository (or create a branch if you have write access) from `main`.
+2. Keep each PR focused on one change. Add or update tests for behavior changes.
+3. Run the four commands above before pushing.
+4. Open the PR against `main` and fill in the template. Link related issues.
+5. A maintainer reviews it. Address feedback with new commits that also follow the convention.
+
+For large or behavior-changing work, open an issue first so we can agree on the approach.
+
+## Decisions are ADRs
+
+Decisions that change behavior are recorded as Architecture Decision Records, numbered
+sequentially (`NNNN-short-title.md`), with a short status line and the decision in plain prose:
+
+- Yokai driver behavior: `crates/yokai/docs/adr/`.
+- The shared skill and driver on-disk convention (`.koi/`): `docs/adr/`.
+- Junji method packaging: `skills/junji/docs/adr/` in [getkoi/junji](https://github.com/getkoi/junji).
+
+When a decision replaces or narrows an earlier one, say so in the new ADR ("Amends ADR-0007")
+instead of rewriting history in the old record.
+
+## Reporting security issues
+
+Do not open a public issue for vulnerabilities. See [SECURITY.md](SECURITY.md).
+
+## License
+
+By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).

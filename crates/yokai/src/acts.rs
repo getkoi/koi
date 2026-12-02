@@ -407,7 +407,11 @@ async fn seal(
     tx: &Sender<SupervisorEvent>,
 ) -> Result<TurnSummary> {
     let hww = abs(cfg.method_path());
-    let prompt = crate::build::seal(&phase.id, &hww.display().to_string());
+    let prompt = crate::build::seal(
+        &phase.id,
+        &hww.display().to_string(),
+        phase.gated && cfg.allow_gated,
+    );
     agent_turn(connector, cfg, phase, RoleKind::Seal, prompt, tx).await
 }
 

@@ -48,7 +48,10 @@ cargo fmt --all
 cargo clippy --all-targets -- -D warnings
 ```
 
-`./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin`.
+`./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin` (contributors;
+`--with-sandbox-artifacts` also builds the Linux sandbox ELF). Users install releases with
+`brew install getkoi/tap/koi` or the `yokai-installer.sh` shell installer; sandbox mode downloads the
+matching Linux `yokai` release asset (driver ADR-0064). See [RELEASE.md](RELEASE.md).
 
 The landing page in the separate [`getkoi/site`](https://github.com/getkoi/site) repository is a TanStack Start project
 run with Bun: `bun install` from its checkout, then `bun run dev` / `bun run build` /
@@ -90,7 +93,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 
 - Follow framework ADR-0007/0008/0009/0010/0012 and driver ADR-0053/0054/0055/0056/0062. A reviewed phase mapping is tier and reason only. Every Build phase is one coder and one judge. Never reintroduce a shared setup binary or require
   Yokai settings from Junji verbs. The repository-file handoff must work without installed skill files.
-- Durable settings are `.koi/yokai.yml`; `.koi/run/yokai.yml` stores reviewed phase assessments and effort differences. Merge
+- Durable settings are `.koi/yokai.yml`; `.koi/run/yokai.yml` stores effort differences and legacy Markdown-run assessments. Merge
   nested mappings field by field, replace lists, and preserve unedited YAML fields in wizard saves.
 - Headless startup and sandbox re-entry never onboard or write defaults. Distinguish missing,
   malformed and unreadable files. Migration must retain recoverable originals and expose conflicts.
@@ -101,14 +104,14 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   in the selected environment, then approve saving. Existing sensors can be reviewed directly without
   agent generation; missing metadata does not imply missing scripts. Reviewed removals need reasons.
 - Keep compact `gate_review` metadata in durable settings, not a separate receipt. Migrate only exact
-  matching legacy receipts. Human-approved assessment tier and reason belong in effort YAML,
+  matching legacy receipts. Human-approved assessments use yokai.model-tier and yokai.reason on JSON cards or tier/reason under phases in legacy effort YAML,
   never plan Markdown. Complete skill-written mappings are authoritative: do not require assessment
   fingerprints, duplicate CLI approval or automatic stale-scope checks. Headless stops for missing or
   incomplete mappings. Reconsider choices through the helper or preparation menu when scope warrants it.
 - TUI phase labels and rail decisions must apply the same resolved YAML overrides as execution;
-  raw backlog defaults are not the displayed runtime choices.
+  JSON cards supply the live tier directly when BOARD.json exists.
 - Backlog progress edits preserve user content and optional legacy tags. New execution overrides
-  belong in effort configuration. Setup and plan import do not authorize human-gated actions.
+  belong on JSON board cards or in legacy effort configuration. Setup and plan import do not authorize human-gated actions.
 - Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.
 
 - Bare `yokai`, `yokai setup`, and the cockpit Setup control share interactive preparation (ADR-0059).
