@@ -6,7 +6,6 @@ export function StoryTeaser({ lang }: { lang: Language }) {
     <a
       className="story-teaser"
       href={paths[lang].article}
-      data-reveal=""
     >
       <img
         src="/blog/harvest-engineering/01-fertile-soil.webp"

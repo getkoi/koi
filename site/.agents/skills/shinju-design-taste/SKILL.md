@@ -19,7 +19,7 @@ Choose the direction by deliverable. A website can combine a quiet editorial int
 - Ambient effects that stop (paused fish, wakes, rings) dissolve over about 600ms. They never vanish between two frames.
 - Replace a still with live drawing only after the first drawn frame is on screen, with a 400ms crossfade. Start optional rendering after load, first paint and an idle period.
 - Usage recordings (real terminal runs, never staged) are the one moving image besides ambient scenes: monochrome, muted, 15–60s, a fixed aspect ratio, playing only while in view, with a visible Pause button, and only the poster under reduced motion or Save-Data. Koi's rules are in the site's `DESIGN.md` › Media.
-- Scroll entrances: each block fades and rises 8–12px over roughly 200ms, once, with at most one short stagger step and no blur. Start the entrance before the block reaches the viewport (a positive bottom root margin), so it is finished as it arrives. Hide only blocks that start below the viewport, so content is never hidden before or without JavaScript. With reduced motion, fade without moving.
+- No scroll entrances: blocks are simply there when the reader scrolls to them. Appear-on-scroll effects made content arrive late in Safari and added work beside ambient motion.
 
 ## Painterly pixel illustration
 

@@ -71,10 +71,6 @@
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   /* Symmetric curve for fades of light, ink and glass. */
   --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
-  /* Scroll entrance: a short rise and fade, once per block. */
-  --reveal-rise: 12px;
-  --reveal-time: 220ms;
-  --reveal-step: 50ms;
   background: var(--page);
   color: var(--ink);
   font: 100%/1.55 var(--sans);
@@ -1609,65 +1605,6 @@ select,
   main[data-entering]
     :is(.handbook-page, main > :first-child:not(.handbook, .river-landing)) {
     animation: reading-enter 180ms var(--ease);
-  }
-}
-
-/* Scroll entrance. JavaScript arms only blocks that start below the
-   viewport, so nothing visible is hidden and the page reads without it. The
-   observer starts the entrance just before the block arrives, so it is short
-   and has at most one stagger step. */
-@keyframes reveal-rise {
-  from {
-    translate: 0 var(--reveal-rise);
-  }
-}
-@keyframes reveal-fade {
-  from {
-    opacity: 0;
-  }
-}
-[data-reveal="armed"] {
-  translate: 0 var(--reveal-rise);
-  opacity: 0;
-}
-[data-reveal="shown"] {
-  --reveal-delay: calc(var(--reveal-order, 0) * var(--reveal-step));
-  animation:
-    reveal-rise var(--reveal-time) var(--ease) var(--reveal-delay) both,
-    reveal-fade var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
-}
-/* A glass block never moves or fades: its ::before pane carries the
-   backdrop-filter, and WebKit re-renders a blurred backdrop on every frame
-   that the pane (or the element that owns it) translates or changes opacity.
-   Opacity below 1 would also cut the pane off from the water and the blur
-   would snap back at the end. The pane and its edges stay put at full
-   opacity; only the print inside it fades and rises. */
-.river-landing :is(.reading-glass, .story-teaser)[data-reveal] {
-  translate: none;
-  opacity: 1;
-  animation: none;
-}
-.river-landing :is(.reading-glass, .story-teaser)[data-reveal="armed"] > * {
-  translate: 0 var(--reveal-rise);
-  opacity: 0;
-}
-.river-landing :is(.reading-glass, .story-teaser)[data-reveal="shown"] > * {
-  animation:
-    reveal-rise var(--reveal-time) var(--ease) var(--reveal-delay) both,
-    reveal-fade var(--reveal-time) var(--ease-fade) var(--reveal-delay) both;
-}
-@media (max-width: 42rem) {
-  :root {
-    --reveal-rise: 8px;
-    --reveal-time: 190ms;
-    --reveal-step: 40ms;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --reveal-rise: 0px;
-    --reveal-time: 180ms;
-    --reveal-step: 0ms;
   }
 }
 

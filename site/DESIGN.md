@@ -142,15 +142,10 @@ keep their own printed-card radius (`6% / 4.3%`).
   poster under reduced motion or Save-Data (section 10).
 - The background never flashes: glass, light and blur change only through opacity over 600 to
   900 ms; paused wakes and rings dissolve in about 600 ms.
-- Scroll entrance on the home page and Stories: a block below the fold fades and rises 12px in
-  220 ms (8px in 190 ms on narrow screens), once, with at most one 50 ms stagger step. It starts
-  while the block is still 15% of a viewport below the fold, so it is done as the block arrives
-  (Safari delivers the observer late during momentum scrolling). On a glass block the pane stays
-  put at full opacity and only its content fades and rises: moving or fading a backdrop-filter
-  makes WebKit re-render the blur every frame. Content in view at load is never hidden, and
-  nothing is hidden without JavaScript.
+- No scroll entrances: content is on the page when you scroll to it. They were removed because
+  they made blocks appear late in Safari and added work beside the koi and the glass.
 - Under `prefers-reduced-motion: reduce`: no page entry, no flip transition, no chevron rotation,
-  popups crossfade in 80 ms, scroll entrances only fade, and press states stop scaling. Nothing
+  popups crossfade in 80 ms, and press states stop scaling. Nothing
   stays hidden.
 
 ## 8. Accessibility
