@@ -8,7 +8,12 @@ import { Icon } from "./Icon";
 import { ArticleContents, type Section } from "./ArticleContents";
 
 const exactPage = { exact: true, includeSearch: false };
-const groups = ["Koi", "Junji", "Yokai"] as const;
+const groups = [
+  { id: "koi", en: "Koi", pt: "Koi" },
+  { id: "architecture", en: "Architecture", pt: "Arquitetura" },
+  { id: "junji", en: "Junji", pt: "Junji" },
+  { id: "yokai", en: "Yokai", pt: "Yokai" },
+] as const;
 
 export function Handbook({
   lang,
@@ -85,8 +90,9 @@ export function Handbook({
             </li>
           </ul>
           <h3 className="rail-reference">{pt ? "Referência" : "Reference"}</h3>
-          {groups.map((name) => {
-            const group = name.toLowerCase();
+          {groups.map((entry) => {
+            const group = entry.id,
+              name = entry[lang];
             const topics = catalog[lang].filter(
               (topic) =>
                 topic.group === group &&

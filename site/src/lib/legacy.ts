@@ -1,5 +1,9 @@
 const mergedTopics = new Map([
-  ["koi/decisions", "koi/project-home"],
+  ["koi/decisions", "architecture/files"],
+  ["koi/project-home", "architecture/files"],
+  ["yokai/architecture", "architecture/phases"],
+  ["yokai/build", "architecture/build-loop"],
+  ["yokai/recovery", "architecture/recovery"],
   ["junji/skills", "junji"],
   ["yokai/sessions", "yokai/run"],
   ["yokai/cheatsheet", "yokai/cli"],

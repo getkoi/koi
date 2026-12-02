@@ -98,7 +98,9 @@ export function Docs({ lang }: { lang: Language }) {
         <div className="doc-list">
           {result.slice(0, limit).map((it) => (
             <a key={it.id} href={p.docs + "/" + it.id}>
-              <span className="topic-group">{it.group}</span>
+              <span className="topic-group">
+                {it.group === "architecture" && pt ? "arquitetura" : it.group}
+              </span>
               <div>
                 <h3>{it.title}</h3>
                 <p>{it.description}</p>
