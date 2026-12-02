@@ -136,7 +136,8 @@ keep their own printed-card radius (`6% / 4.3%`).
   Inside the pond everything composites normally: the water print is ink with alpha
   (`water-600-ink.webp`, `water-600-dark.webp`, made from `water-600.webp` as alpha =
   opacity × (1 − grey)), which looks like the old multiply/screen blend without a blend mode or
-  a filter.
+  a filter. The full-height contour lines are `contain: strict` and drawn in translucent ink
+  rather than with element opacity; they are not promoted to a layer of their own.
 - Usage recordings loop only while in view, always beside a Pause button, and stay on their
   poster under reduced motion or Save-Data (section 10).
 - The background never flashes: glass, light and blur change only through opacity over 600 to
