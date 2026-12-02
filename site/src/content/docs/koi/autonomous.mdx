@@ -71,6 +71,7 @@ When it ends, the exit code says how:
 
 - `0`: no runnable phase is left, or `--once` advanced one phase.
 - `2`: a halt. The reason is on stderr, after `⚠ halt —`.
+- `141`: whatever read stdout closed the pipe, for example `| head`. Yokai stops the run, kills the agent and exits without a message. The next launch picks the phase up again. To keep a run going without a reader, write to a file, as in the `nohup` recipe below.
 - Any other non-zero code: Yokai could not start, for example because preparation is missing or preflight failed. No phase ran.
 
 More flags are in [Run phases](/en/docs/yokai/run) and [Cockpit and headless](/en/docs/architecture/interfaces).
