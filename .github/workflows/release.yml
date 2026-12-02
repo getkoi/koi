@@ -131,6 +131,9 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
+      - name: "Skip apt translation indexes"
+        if: "runner.os == 'Linux'"
+        run: "echo 'Acquire::Languages \"none\";' | sudo tee /etc/apt/apt.conf.d/99-no-translations"
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest
