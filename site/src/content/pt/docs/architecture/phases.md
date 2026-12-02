@@ -68,6 +68,38 @@ Se uma ferramenta pedir permissão, o Tori responde a `session/request_permissio
 </ol>
 </figure>
 
+<figure class="diagram" aria-labelledby="dg-acts-caption">
+<figcaption id="dg-acts-caption">A fase termina na checagem do contrato</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-acts-caption">
+<svg viewBox="0 0 560 200" width="560" height="200" role="img" aria-labelledby="dg-acts-title dg-acts-desc">
+<title id="dg-acts-title">Plan, Build, Seal e a checagem do contrato</title>
+<desc id="dg-acts-desc">Plan leva ao Build, o Build ao Seal e o Seal à checagem do contrato. Quando os quatro fatos do contrato conferem, o supervisor passa para a próxima fase. Quando o Build não converge, ou uma checagem falha, a fase vai para a recuperação, que pode conceder outro Build.</desc>
+<defs><marker id="dg-acts-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="96" height="48" rx="4"/>
+<text class="dg-label" x="48" y="48">Plan</text>
+<path class="dg-line" d="M100 48H124" marker-end="url(#dg-acts-head)"/>
+<rect class="dg-box" x="128" y="24" width="96" height="48" rx="4"/>
+<text class="dg-label" x="176" y="48">Build</text>
+<path class="dg-line" d="M228 48H252" marker-end="url(#dg-acts-head)"/>
+<rect class="dg-box" x="256" y="24" width="96" height="48" rx="4"/>
+<text class="dg-label" x="304" y="48">Seal</text>
+<path class="dg-line" d="M356 48H380" marker-end="url(#dg-acts-head)"/>
+<rect class="dg-box is-solid" x="384" y="24" width="176" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="472" y="48">Checagem do contrato</text>
+<path class="dg-line" d="M520 76V132" marker-end="url(#dg-acts-head)"/>
+<text class="dg-note is-end" x="504" y="104">tudo confere</text>
+<rect class="dg-box" x="384" y="136" width="176" height="48" rx="4"/>
+<text class="dg-label" x="472" y="160">Próxima fase</text>
+<path class="dg-line is-dashed" d="M176 76V132" marker-start="url(#dg-acts-head)" marker-end="url(#dg-acts-head)"/>
+<text class="dg-note is-start" x="192" y="104">não convergiu · novo Build</text>
+<path class="dg-line is-dashed" d="M400 76V160H308" marker-end="url(#dg-acts-head)"/>
+<text class="dg-note" x="354" y="144">falha</text>
+<rect class="dg-box" x="128" y="136" width="176" height="48" rx="4"/>
+<text class="dg-label" x="216" y="160">Recuperação</text>
+</svg>
+</div>
+</figure>
+
 No exemplo dos pedidos, um sensor pode testar uma consulta que devolve duas páginas. Se a exportação contiver apenas a primeira, o Yokai registra a falha em `.koi/run/FEEDBACK.md`. Enquanto houver tentativas disponíveis, o agente recebe esse resultado para corrigir a consulta. Quando a revisão por outro agente está ativa, um problema apontado como impeditivo também precisa ser resolvido.
 
 Depois de Seal, o supervisor confere se a fase consta como concluída, se há um commit que comprova a mudança, se os sensores passaram e se a árvore de trabalho está limpa. Só então pode avançar. Se a fase não fechar, o Yokai pode iniciar a [recuperação](/docs/yokai/recovery) ou parar para que você intervenha.
