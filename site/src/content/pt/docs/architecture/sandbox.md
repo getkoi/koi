@@ -34,7 +34,7 @@ Dois processos `yokai` participam. O que você inicia no host é o lançador. O 
 <rect class="dg-box" x="216" y="152" width="144" height="48" rx="4"/>
 <text class="dg-label" x="288" y="176">Sensores</text>
 <path class="dg-line" d="M80 108V260" marker-end="url(#dg-sandbox-head)"/>
-<text class="dg-note is-start" x="96" y="184">lê configurações</text>
+<text class="dg-note is-start" x="96" y="184">lê ajustes</text>
 <path class="dg-line" d="M472 108V260" marker-end="url(#dg-sandbox-head)"/>
 <text class="dg-note is-end" x="456" y="184">edita</text>
 <path class="dg-line" d="M288 204V260" marker-end="url(#dg-sandbox-head)"/>
