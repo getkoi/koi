@@ -7,7 +7,7 @@ next task"; an autonomous driver calls this in a loop. Driver loop, harnesses, a
 Chat like `references/chat.md`. Report per `.koi/run/METHOD.md › Report`. Write the phase plan as a
 **how-to contract** per `references/docs.md` (numbered Approach).
 
-Backlog headings use tags. Pick **first_runnable**: the first
+On a JSON run, inspect `junji-tools board status` and read `NOTES.md`. Use `board move` at the matching status changes below. Supply the verified summary with `--outcome` when sealing. If a driver already recorded a transition, resume from the current status. Preserve every other card field. Legacy Markdown runs use heading tags. Pick **first_runnable**: the first
 `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. Two in-flight tags → stop and tell
 the human to leave only one. Yokai writes the same tags before each act; this verb writes them at the
 matching steps below. A **fix phase** appended by `review` is an ordinary phase: same tags, same
@@ -29,7 +29,7 @@ below in this window.
   in the child task. Bare `/junji next --subagent` does not invent authorization. Do not write it to
   CONTEXT, METHOD, or the backlog. Without that sentence, a `[gated]` phase still halts inside the child.
 
-1. **Load state.** Read `.koi/run/CONTEXT.md` (including **Skills**), `.koi/run/BACKLOG.md` (status + Carry-forward), and
+1. **Load state.** Read `.koi/run/CONTEXT.md` (including **Skills**), the active progress files (`BOARD.json` and `NOTES.md`, or legacy `BACKLOG.md`), and
    `.koi/run/METHOD.md`. If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it),
    **read it**: binding for any human-facing output in this phase. Pick `first_runnable`.
    **If it is `[gated]`, stop and ask the human: do not proceed** (unless this run pre-authorized gated

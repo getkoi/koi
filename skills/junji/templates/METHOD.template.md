@@ -1,7 +1,7 @@
 # Method
 
 **How-to: the recipe for "do the next task."** Stable: copied verbatim by `begin`, never edited per
-phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in `.koi/run/BACKLOG.md`.
+phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in the active board under `.koi/run/`.
 
 > The filesystem is the durable memory. The context window is a disposable cache.
 > Write every decision, plan, and learning to `.koi/run/` *before* the window ends.
@@ -9,13 +9,19 @@ phase. Project facts live in `.koi/run/CONTEXT.md`; position lives in `.koi/run/
 > `CONTEXT.md`, `BACKLOG.md`, or `sensors/` at the repo root.
 
 This file governs the **execution** loop. Getting here is `begin` (scaffold) → `plan` (write
-`.koi/run/PLAN.md`, define the verification bar) → `refine` (decompose `.koi/run/PLAN.md` into the phase list
+the project plan and define the verification bar) → `refine` (decompose the plan into the phase list
 below); from then on every "do the next task" runs `next`. After every phase is `[done]`, a human may
 `/junji iterate` to grill more work onto the backlog, then `next` again.
 
+## Working files for this run
+
+Use `BOARD.json` when present. References below to backlog headings mean cards in its ordered `tasks` array. The heading ID, title, status, optional gate, and body correspond to `id`, `title`, `status`, `gated`, and `description`. The next-action pointer is `nextAction`. Read and update carry-forward text in `NOTES.md`. Preserve all unrelated fields including `yokai`. Legacy runs use `BACKLOG.md` with its embedded notes. Use the existing `PLAN.md` or `PLAN.html`.
+
+On JSON boards, use `junji-tools board status` to inspect and `junji-tools board move` once per completed workflow step. A pending phase with an existing phase plan enters building directly. From sealing, pass `--outcome` with the verified summary. A gated move requires prior authorization and `--allow-gated`. Inspect status before retrying an interrupted call. When Yokai already recorded a step, resume from the recorded status. With no binary installed, edit the same fields following the steps below.
+
 ## On "do the next task" (= `/junji next`)
 
-1. **Load state.** Read `.koi/run/CONTEXT.md` (including **Skills**), `.koi/run/BACKLOG.md` (status + "Carry-forward decisions"), and
+1. **Load state.** Read `.koi/run/CONTEXT.md` (including **Skills**), the active board and its carry-forward notes, and
    this file (`.koi/run/METHOD.md`). If `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract`
    names it), read it: binding for human-facing output. Pick **first_runnable**: the first
    `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. Two in-flight tags → stop.

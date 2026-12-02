@@ -49,10 +49,11 @@ All three may be set, in any order.
 
 ## Protocol
 
-1. **Read the backlog.** Read `.koi/run/BACKLOG.md` only. If it is missing, say so and stop: point at
-   `/junji begin`. Do not scaffold. Do not create the goal. Pick **first_runnable** the same way
+1. **Read the backlog.** Read the active board only: `.koi/run/BOARD.json` (cards in `tasks`), else
+   legacy `.koi/run/BACKLOG.md`. If neither exists, say so and stop: point at `/junji begin`. If both
+   exist, stop and surface the conflict. Do not scaffold. Do not create the goal. Pick **first_runnable** the same way
    `next` does: the first `[planning]` / `[building]` / `[sealing]`, else the first `[todo]`. The
-   phase id is the `P` plus digits on that heading, ignoring other bracket tags. Two in-flight tags →
+   phase id is the card `id`, or the `P` plus digits on a legacy heading, ignoring other bracket tags. Two in-flight tags →
    stop and tell the human to leave only one. Do not create the goal.
 2. **Resolve options before the goal exists.** Apply **Options**. A failed `--until` check stops
    here: the id is not on a heading, or the first runnable id is already greater. Name the phase
@@ -67,7 +68,7 @@ All three may be set, in any order.
 One objective. Include only the parts that apply.
 
 - Always: complete runnable phases one by one. For each phase, run `/junji next --subagent` and wait
-  for that child's Report. Then read `.koi/run/BACKLOG.md` again. One phase per `next`. On a halt
+  for that child's Report. Then read the active board again. One phase per `next`. On a halt
   (red gate, gated stop, missing subagent, child failure), stop the goal. Do not retry. Do not run
   `consolidate` or `iterate`. When no runnable phase remains, surface `/junji consolidate` and stop
   (under `--review`, review first).
