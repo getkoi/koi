@@ -1,7 +1,9 @@
 import { createKoiRenderer } from "./koi-skin";
 import { createWake } from "./koi-wake";
 import { nextIdle, whenSettled } from "./idle";
+import { leadDuration, leadEasing, leadFrames, leadOffset } from "./swim-lead";
 import {
+  pivot,
   planSwim,
   skullAxis,
   type Fish,
@@ -68,14 +70,22 @@ function fadeRing(mark: HTMLElement) {
   mark.dataset.fading = "";
   const { opacity, transform } = getComputedStyle(mark);
   mark.getAnimations().forEach((wave) => wave.cancel());
-  mark.animate([{ opacity, transform }, { opacity: 0, transform }], {
-    duration: 600,
-    easing: "cubic-bezier(.4, 0, .2, 1)",
-    fill: "forwards",
-  }).onfinish = () => mark.remove();
+  mark.animate(
+    [
+      { opacity, transform },
+      { opacity: 0, transform },
+    ],
+    {
+      duration: 600,
+      easing: "cubic-bezier(.4, 0, .2, 1)",
+      fill: "forwards",
+    },
+  ).onfinish = () => mark.remove();
 }
 
-function restingPose(el: HTMLElement) {
+// The transform on screen now: the printed still's pose before any course,
+// otherwise the course and any lead-in still easing on top of it.
+function shownPose(el: HTMLElement) {
   const transform = getComputedStyle(el).transform;
   try {
     return new DOMMatrixReadOnly(transform === "none" ? undefined : transform);
@@ -84,33 +94,55 @@ function restingPose(el: HTMLElement) {
   }
 }
 
-// The course rarely begins exactly where the still is printed. Add the
-// difference on top of the travel and ease it away, so the fish drifts from
-// its printed pose into the current instead of jumping there.
-function leadIn(el: HTMLElement, first: Keyframe, rest: DOMMatrixReadOnly) {
-  try {
-    const delta = new DOMMatrixReadOnly(String(first.transform))
-      .inverse()
-      .multiply(rest);
-    const turn = Math.atan2(delta.b, delta.a),
-      size = Math.hypot(delta.a, delta.b);
-    if (!Number.isFinite(turn) || !size) return undefined;
-    return el.animate(
-      [
-        {
-          transform: `translate(${delta.e}px, ${delta.f}px) rotate(${turn}rad) scale(${size})`,
-        },
-        { transform: "translate(0px, 0px) rotate(0rad) scale(1)" },
-      ],
-      {
-        duration: 1800,
-        easing: "cubic-bezier(.45, 0, .25, 1)",
-        composite: "add",
-      },
+type Layout = { x: number; y: number; width: number };
+
+// Where the fish turns about, in page coordinates (the centre of its pool,
+// where the fish is centred, moved to the engraved pivot), and its width.
+function layoutOf(el: HTMLElement, bounds: DOMRect): Layout {
+  const pool = el.closest<HTMLElement>("[data-water]")!.getBoundingClientRect();
+  const at = pivot[el.dataset.fish as Fish];
+  const width = el.offsetWidth;
+  return {
+    x: pool.left - bounds.left + pool.width / 2 + (at.x - 0.5) * width,
+    y: pool.top - bounds.top + pool.height / 2 + (at.y - 0.5) * el.offsetHeight,
+    width,
+  };
+}
+
+// The course rarely continues exactly where the fish is on screen: the still
+// is printed elsewhere, a reflow charts a new course, moves the pool or
+// resizes the fish. Add the difference on top of the travel and ease it
+// away, so the fish drifts from the pose the reader saw into the current
+// instead of jumping there. The lead-in starts paused; playback() lets it
+// run with the travel.
+function leadIn(
+  el: HTMLElement,
+  shown: DOMMatrixReadOnly | undefined,
+  from?: Layout,
+  to?: Layout,
+) {
+  const course = shownPose(el);
+  const reflow = from && to && to.width;
+  const offset =
+    shown &&
+    course &&
+    leadOffset(
+      shown,
+      course,
+      reflow ? { x: from.x - to.x, y: from.y - to.y } : undefined,
+      reflow ? from.width / to.width : 1,
     );
-  } catch {
-    return undefined;
-  }
+  if (!offset) return undefined;
+  const lead = el.animate(leadFrames(offset), {
+    duration: leadDuration(
+      offset,
+      Math.hypot(el.offsetWidth, el.offsetHeight) / 2,
+    ),
+    easing: leadEasing,
+    composite: "add",
+  });
+  lead.pause();
+  return lead;
 }
 
 export function swimCurrent(page: HTMLElement) {
@@ -123,6 +155,8 @@ export function swimCurrent(page: HTMLElement) {
     duration: number;
     animation: Animation;
     lead?: Animation;
+    // The layout the fish's transform was last laid against.
+    layout: Layout;
   }[] = [];
   let renderer: ReturnType<typeof createKoiRenderer> | undefined;
   let water: ReturnType<typeof createWake> | undefined;
@@ -219,8 +253,10 @@ export function swimCurrent(page: HTMLElement) {
       seed,
       { seconds: renderer?.elapsedSeconds() ?? 0, progress },
     );
-    // Where the printed still rests before the course takes over.
-    const rest = old ? undefined : restingPose(el);
+    // Whatever is on screen now (the printed still, or the old course and
+    // its lead-in) is where the new course starts from.
+    const shown = shownPose(el);
+    const layout = layoutOf(el, page.getBoundingClientRect());
     old?.animation.cancel();
     old?.lead?.cancel();
     const animation = el.animate(plan.travel, {
@@ -231,8 +267,7 @@ export function swimCurrent(page: HTMLElement) {
     });
     animation.pause();
     animation.currentTime = progress * plan.duration;
-    const lead = rest && leadIn(el, plan.travel[0], rest);
-    lead?.pause();
+    const lead = leadIn(el, shown, old?.layout, layout);
     renderer?.setCourse(
       el.dataset.fish as Fish,
       plan.duration,
@@ -240,9 +275,33 @@ export function swimCurrent(page: HTMLElement) {
       plan.turns,
       plan.spineAngles,
     );
-    return { duration: plan.duration, animation, lead };
+    return { duration: plan.duration, animation, lead, layout };
+  }
+  // A reflow moves the pools and resizes the fish a frame or more before
+  // the new course is charted. In this same frame, after layout and before
+  // paint, hold each fish where and as large as it was on the page, then
+  // ease it back into its course.
+  function realign() {
+    const bounds = page.getBoundingClientRect();
+    for (const [index, school] of schools.entries()) {
+      if (!school) continue;
+      const el = fish[index];
+      const was = school.layout,
+        now = layoutOf(el, bounds);
+      if (
+        Math.hypot(was.x - now.x, was.y - now.y) < 0.5 &&
+        Math.abs(was.width - now.width) < 0.5
+      )
+        continue;
+      const shown = shownPose(el);
+      school.lead?.cancel();
+      school.lead = leadIn(el, shown, was, now);
+      school.layout = now;
+    }
+    playback();
   }
   const resize = new ResizeObserver(() => {
+    if (schools.length) realign();
     if (!pending) pending = requestAnimationFrame(measure);
   });
 
