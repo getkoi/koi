@@ -1,8 +1,14 @@
 # Junji
 
-O Junji é uma skill que ensina seu agente a conduzir uma mudança em fases. Você descreve o que quer entregar e pode conferir cada parte assim que ela fica pronta.
+O Junji é uma skill para o seu agente de código. Ele planeja uma mudança com você, divide em fases e executa uma fase por vez até as verificações passarem e o commit ser feito. O plano e o progresso ficam no seu repositório.
 
-## Experimente no seu projeto
+## O que é
+
+O Junji é a parte de método do Koi: uma skill com doze verbos que o agente carrega quando você digita `/junji`. Ele não precisa de programa nem de configuração. Tudo o que descobre sobre o projeto ele grava em `.koi/run/`, para que um chat novo, ou outro agente, continue de onde o último parou.
+
+Use para trabalhos que não cabem em um chat: uma migração, um port, uma refatoração grande, um app novo.
+
+## Experimente
 
 Instale a skill pelo terminal:
 
@@ -10,32 +16,33 @@ Instale a skill pelo terminal:
 npx skills add getkoi/junji
 ```
 
-Abra o agente na pasta do projeto e peça ao Junji que identifique as ferramentas e os testes.
+Abra o agente na raiz do repositório e comece:
 
 ```text
 /junji begin
-```
-
-Com o levantamento pronto, descreva a mudança que você quer fazer.
-
-```text
-/junji plan Quero resolver [problema]. A mudança estará pronta quando [resultado esperado].
+/junji plan Quero resolver [problema]. A mudança está pronta quando [resultado esperado].
 ```
 
 <figure class="harvest-figure">
 <figcaption>Do plano à entrega</figcaption>
 <ol class="harvest-path">
-<li><strong>Dividir</strong><span>Com <a href="/docs/junji/refine"><code>refine</code></a>, o agente divide o plano em fases. Cada fase precisa de um resultado que você consiga verificar.</span></li>
-<li><strong>Executar</strong><span><a href="/docs/junji/next"><code>next</code></a> executa uma fase, roda os testes e registra o resultado.</span></li>
-<li><strong>Conferir</strong><span>Quando as fases terminarem, experimente a mudança. Se faltar algo, use <a href="/docs/junji/iterate"><code>iterate</code></a>.</span></li>
+<li><strong>Dividir</strong><span><a href="/docs/junji/refine"><code>refine</code></a> divide o plano em fases, cada uma com um resultado que dá para conferir.</span></li>
+<li><strong>Implementar</strong><span><a href="/docs/junji/next"><code>next</code></a> executa uma fase, roda as verificações e faz o commit.</span></li>
+<li><strong>Encerrar</strong><span>Teste a mudança. Acrescente trabalho com <a href="/docs/junji/iterate"><code>iterate</code></a>, ou encerre a execução com <a href="/docs/junji/consolidate"><code>consolidate</code></a>.</span></li>
 </ol>
 </figure>
 
-Se precisar trocar de chat ou de agente entre fases, abra o mesmo repositório com a skill instalada. O quadro indica de onde continuar.
+## As regras que ele segue
 
-[Abra o baralho](/docs/junji/guide) para escolher um verbo ou [experimente o prompt da primeira fase](/guia).
+- Uma fase por `next`. Ele nunca começa a fase seguinte.
+- Todo comando da barra de verificação precisa passar. A barra nunca é afrouxada para conseguir passar.
+- Fases com aprovação esperam a sua autorização explícita.
+- As diretrizes permanentes em `CONTEXT.md`, como "faça commit local, nunca faça push", são seguidas à risca.
+- O `consolidate` nunca roda sem uma pessoa pedir.
+
+[Verbos do Junji](/docs/junji/guide) lista todos os verbos. [Trabalho entre sessões](/docs/architecture/sessions) explica os arquivos. Para executar fases preparadas sem supervisão, acrescente o [Yokai](/docs/yokai).
 
 ## Próximas cartas
 
-- [![](/art/verbs/begin-card.webp) begin · Começar no repositório](/docs/junji/begin)
+- [![](/art/verbs/begin-card.webp) begin · Começar no seu repositório](/docs/junji/begin)
 - [![](/art/verbs/plan-card.webp) plan · Descrever a mudança](/docs/junji/plan)

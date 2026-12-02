@@ -1,18 +1,34 @@
 # plan
 
-Conte ao Junji o que você espera conseguir fazer quando a mudança estiver pronta. O plano descreve como chegar lá e como conferir se deu certo.
+Descreva a mudança e o que significa estar pronta. O Junji raciocina sobre ela, faz perguntas até nada importante ficar em aberto e grava o plano e a barra de verificação.
 
-Antes de planejar, rode [`begin`](/docs/junji/begin) para levantar os comandos e as convenções do projeto. Se já tiver feito uma pesquisa ou definido a interface com [`design`](/docs/junji/design), o Junji aproveita esse material.
+## Quando usar
 
-## Exemplo de uso
+Rode depois do `begin`. É aqui que as decisões que sustentam o trabalho são tomadas, então ele leva mais tempo que os outros verbos. Traga o ticket, a RFC ou uma descrição simples.
 
-Explique qual problema você quer resolver e o que espera conseguir fazer depois da mudança. Se já tem um ticket, cole o texto dele no chat.
+## Como funciona
+
+1. O Junji lê a sua fonte, passa os olhos no código que a mudança toca e lê as notas de pesquisa e o `DESIGN.md`, se existirem.
+2. Se o trabalho tem interface e não existe `DESIGN.md`, ele roda o `design` primeiro.
+3. Forma a própria opinião e depois faz perguntas a você: cada questão aberta que pode mudar a implementação, numerada e com uma resposta recomendada.
+4. Grava `.koi/run/PLAN.md`: o problema, a abordagem e cada decisão importante com o motivo.
+5. Preenche o `CONTEXT.md`: decisões travadas, diretrizes permanentes como a política de branch e de push, o formato da entrega e a barra de verificação, com os comandos exatos que toda fase precisa passar.
+
+Com `--html` e a skill html-artifact instalada (`npx skills add getkoi/html-artifact --skill html-artifact`), o plano vira um único `PLAN.html` offline que você lê ao lado do agente. Os verbos seguintes editam esse mesmo arquivo. Uma execução tem um plano, em um formato.
+
+## Exemplo
 
 ```text
-/junji plan Me ajude a planejar a mudança que descrevi e a definir como verificar o resultado.
+/junji plan A exportação de pedidos perde todas as páginas depois da primeira. Corrija para que a exportação CSV tenha todos os pedidos. Pronto quando uma exportação de 250 pedidos tiver 250 linhas.
 ```
 
-Leia a proposta em `PLAN.md`. Os comandos para verificar a entrega ficam em `CONTEXT.md`. Com a skill html-artifact instalada, a opção `--html` gera um plano para ler no navegador. Se ainda houver dúvidas, use [`grill`](/docs/junji/grill). Quando o plano estiver pronto, siga para [`refine`](/docs/junji/refine).
+Leia o `PLAN.md` para ver a abordagem e `CONTEXT.md › Verification bar` para ver os comandos. Se falta na barra uma verificação que importa para você, diga agora.
+
+## O que pode dar errado
+
+- A barra cita um comando que ainda não existe. Tudo bem se a primeira fase o criar, como fase de bootstrap. Nenhuma fase passa enquanto ele não existir.
+- O plano parece raso. Rode `grill` para mais uma rodada.
+- `PLAN.md` e `CONTEXT.md` discordam. Na execução vale o `CONTEXT.md`. Corrija o que estiver errado.
 
 ## Próximas cartas
 

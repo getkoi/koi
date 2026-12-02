@@ -1,20 +1,38 @@
 # goal
 
-Se várias fases já estão prontas para começar, você pode pedir ao agente que as execute em sequência e pare em um ponto escolhido por você.
+Execute várias fases seguidas sem digitar next a cada vez. O agente executa cada fase em um filho novo e para na fase que você indicar ou no primeiro problema.
 
-Use depois de [`refine`](/docs/junji/refine). Seu agente precisa oferecer objetivos de longa duração e conseguir abrir subagentes. Cada subagente roda uma fase com [`next`](/docs/junji/next). O agente principal espera o relatório e consulta o quadro antes de iniciar a seguinte.
+## Quando usar
 
-## Exemplo de uso
+Use depois do `refine`, quando várias fases estiverem prontas e você confiar no plano. O agente precisa aceitar objetivos de longa duração e subagentes isolados. Se não aceitar, o `goal` avisa e não muda nada. Ele mesmo nunca muda o `nextAction`.
 
-Escolha no quadro a última fase que quer executar agora. No comando abaixo, substitua o trecho entre colchetes pelo identificador desse cartão.
+## Como funciona
+
+1. O Junji passa um objetivo ao agente: executar as fases prontas, uma por vez.
+2. Para cada fase, o agente inicia um filho novo com `/junji next --subagent`, espera o relato e relê o quadro.
+3. Ele para na fase indicada em `--until` (inclusive), em uma verificação vermelha, em uma fase com aprovação ou quando não sobra fase pronta. Nunca tenta de novo e nunca roda `consolidate` nem `iterate`.
+
+Opções:
+
+- `--until P4` para depois da P4. `4` e `p4` também funcionam. `--until=p4` não.
+- `--allow-gated` autoriza todas as fases com aprovação deste goal, respeitando as diretrizes permanentes.
+- `--review` alterna: esgota as fases, roda `/junji review`, esgota as fases de correção que ele acrescenta e revisa de novo. Para na aprovação, em uma parada ou depois de três rodadas de revisão.
+
+Ao contrário do Yokai, o `goal` não tem juiz separado, recuperação nem teto de custo. Cada filho roda o `next` normal.
+
+## Exemplo
 
 ```text
-/junji goal --until [ID da fase]
+/junji goal --until P4
 ```
 
-A execução inclui a fase indicada. Se um teste falhar ou faltar uma autorização, o agente para antes. Depois, peça um [`brief`](/docs/junji/brief) para conferir a entrega.
+Quando ele parar, peça um `brief`.
 
-A opção `--review` inclui até três rodadas de revisão. Use `--allow-gated` apenas se quiser autorizar as fases marcadas nessa execução.
+## O que pode dar errado
+
+- O agente não tem ferramenta de objetivo ou de subagente. Use `next` várias vezes, ou o Yokai.
+- Ele para em uma fase com aprovação. Esse é o padrão. Rode de novo com `--allow-gated` se aprovar.
+- `--until` cita uma fase que não está no quadro. O goal não é criado.
 
 ## Próximas cartas
 
