@@ -48,7 +48,7 @@ There is no `koi` executable. Koi is the name of the system and of the `.koi/` f
 
 Install and sign in to one of the agents Yokai supports: Claude Code, Codex, Cursor CLI or OpenCode. If you only use Junji, any agent that loads skills works.
 
-For Yokai, Claude Code and Codex also need Node.js, because Yokai starts their ACP adapters with `npx`. [Yokai commands](/en/docs/yokai/cli#agent-login) lists how each agent signs in.
+For Yokai, Claude Code and Codex also need Node.js. Yokai starts their ACP adapter (`claude-agent-acp` or `codex-acp`) from your `PATH` if it is installed, and otherwise through `npx -y`. [Yokai commands](/en/docs/yokai/cli#agent-login) lists how each agent signs in.
 
 ## 2. Install the Junji skill
 
@@ -86,7 +86,7 @@ Run the doctor from the root of a Git repository:
 yokai doctor
 ```
 
-It checks Git, the agent and its adapter, the run files and the gate review, and changes nothing. Add `--probe` to also contact the configured agent and confirm it is signed in:
+It checks Git, the agent and its adapter, the run files and the gate review, and changes nothing. It also warns when the Junji skill is missing and prints the command, `npx skills add getkoi/junji`. The Yokai helper skill is optional; the doctor mentions it with `npx skills add getkoi/koi --skill yokai`. Add `--probe` to also contact the configured agent and confirm it is signed in:
 
 ```bash
 yokai doctor --probe
@@ -94,9 +94,9 @@ yokai doctor --probe
 
 In a repository with no Junji run yet, the doctor reports the missing working folder. That is expected. Run `/junji begin` in your agent first.
 
-## Sandbox mode needs one more file
+## Sandbox mode
 
-If you plan to run phases in a Linux sandbox, the launcher also needs a Linux build of `yokai` on the host. See [Sandbox mode](/en/docs/architecture/sandbox#linux-binaries).
+Sandbox mode needs nothing extra from you. On the first sandbox launch, Yokai downloads the Linux `yokai` for its own version from the GitHub release, checks its sha256 and caches it. `yokai doctor` shows which copy it will use. See [Sandbox mode](/en/docs/architecture/sandbox#linux-binaries).
 
 ## What can go wrong
 

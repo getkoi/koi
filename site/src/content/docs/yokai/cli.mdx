@@ -16,7 +16,7 @@ yokai guidance sensors|assess|sandbox # print the bundled helper rules
 
 There are no `configure`, `sensors` or `assess` subcommands. Preparation happens in the [wizard](/en/docs/yokai/preparation) or through the `/yokai` helper skill.
 
-`setup` needs an interactive terminal on the host and a Git repository. `doctor` checks tools, the run files and the gate review; `--probe` also contacts the configured agents to confirm they are signed in. `guidance` needs no project.
+`setup` needs an interactive terminal on the host and a Git repository. `doctor` checks tools, the run files, the gate review, the installed skills and which Linux `yokai` a sandbox launch will use; `--probe` also contacts the configured agents to confirm they are signed in. `guidance` needs no project.
 
 ## Options
 
@@ -54,7 +54,8 @@ When `sandbox.enabled` is true and `--host` is not given, this process becomes t
 | `YOKAI_THEME` | Starting cockpit theme |
 | `YOKAI_REDUCED_MOTION` | `1` keeps the setup animation still |
 | `YOKAI_SANDBOX_INNER` | Set on the supervisor inside a sandbox; stops it from launching another sandbox or opening setup |
-| `KOI_DATA_DIR` | Where the sandbox launcher finds Linux binaries; default `~/.local/share/koi` |
+| `KOI_DATA_DIR` | Where the sandbox launcher caches Linux binaries; default `~/.local/share/koi` |
+| `YOKAI_LINUX_BINARY` | Path to a Linux `yokai` for the sandbox; wins over the cached and downloaded copies |
 | `ANTHROPIC_API_KEY` | Optional key for Claude Code; `doctor` warns when unset, but `claude auth login` works too |
 | `CODEX_API_KEY`, `OPENAI_API_KEY` | Keys for Codex; `CODEX_API_KEY` wins |
 | `NO_BROWSER` | `1` hides Codex's browser login, useful in a sandbox |
@@ -65,8 +66,8 @@ Yokai has no login of its own. Credentials live in each agent, and Yokai reaches
 
 | Agent | How it connects | Sign in |
 | --- | --- | --- |
-| `claude` (default) | Adapter `@agentclientprotocol/claude-agent-acp` via `npx`; needs Node.js | `claude auth login`, `claude setup-token`, or `ANTHROPIC_API_KEY` |
-| `codex` | Adapter `@agentclientprotocol/codex-acp` via `npx`; needs Node.js | ChatGPT login, or `CODEX_API_KEY` / `OPENAI_API_KEY`. In a sandbox, prefer a key and `NO_BROWSER=1` |
+| `claude` (default) | `claude-agent-acp` if it is on `PATH`, else `npx -y @agentclientprotocol/claude-agent-acp`; needs Node.js | `claude auth login`, `claude setup-token`, or `ANTHROPIC_API_KEY` |
+| `codex` | `codex-acp` if it is on `PATH`, else `npx -y @agentclientprotocol/codex-acp`; needs Node.js. Inside a sandbox the image must install `codex-acp` | ChatGPT login, or `CODEX_API_KEY` / `OPENAI_API_KEY`. In a sandbox, prefer a key and `NO_BROWSER=1` |
 | `cursor` | `cursor-agent acp` | Cursor CLI credentials |
 | `opencode` | `opencode acp` | Run `opencode`, then `/connect` to a provider |
 

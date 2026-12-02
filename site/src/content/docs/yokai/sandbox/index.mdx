@@ -40,15 +40,16 @@ The [sandbox recipes](/en/recipes#sandboxes) have example Dockerfiles.
 
 ## Linux binaries
 
-The launcher copies a Linux `yokai` into the VM from `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>`, where `<arch>` is `aarch64` or `x86_64`. With a Homebrew or installer setup, put it there yourself from the 1.0 release. On an Apple silicon Mac:
+The launcher copies a Linux `yokai` of the same version as your host binary into the VM. You do not need to fetch it. It looks in this order:
 
-```bash
-mkdir -p ~/.local/share/koi/bin
-curl -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-aarch64-unknown-linux-musl.tar.xz | tar -xJ -C /tmp
-cp /tmp/yokai-aarch64-unknown-linux-musl/yokai ~/.local/share/koi/bin/yokai-linux-aarch64
-```
+1. `YOKAI_LINUX_BINARY`, an explicit path. It wins over everything else. Use it for dev builds or an offline mirror.
+2. A cached copy for this version: `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>-v<version>`.
+3. A download of `yokai-<arch>-unknown-linux-musl.tar.xz` from `https://github.com/getkoi/koi/releases/download/v<version>/`. The launcher checks it against the published `.sha256`, refuses a mismatch, and caches it under the name above.
+4. An older local build at `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>`, used only when the download fails.
 
-Use `x86_64` in both names on an Intel host. If you work from a clone of the koi repository, the launcher builds the file for you with `scripts/build-linux-artifacts.sh` when it is missing.
+`<arch>` is the host's: `aarch64` on Apple silicon, `x86_64` on Intel. The first sandbox launch of a release therefore needs network access to GitHub. `yokai doctor` shows which copy the next launch will use, without touching the network.
+
+If nothing works, for example an unreleased dev build with no network, build the file once from a koi clone with `scripts/build-linux-artifacts.sh`, or point `YOKAI_LINUX_BINARY` at a Linux `yokai`. `yokai --host` runs without the sandbox.
 
 ## Start the sandbox
 
@@ -101,7 +102,7 @@ The next launch uses the sandbox again. Set `sandbox.enabled: false` to make the
 | `sbx` or `container` not found | Install the backend's CLI, or use `--host` |
 | Agent not found inside the VM | Install it in the Dockerfile, rebuild, recreate |
 | `chmod … /usr/local/bin/yokai: Operation not permitted` (Apple) | End the Dockerfile as `root`, rebuild, recreate |
-| `Linux yokai missing` | Place the Linux binary as shown above |
+| `no release asset at …` or `could not download …` | Check the network, or set `YOKAI_LINUX_BINARY`; see [Linux binaries](#linux-binaries) |
 | Tools unchanged after editing the Dockerfile | Recreate the sandbox |
 | Out of memory on Apple | Raise `memory` and `cpus`, then recreate; limits are fixed at creation |
 

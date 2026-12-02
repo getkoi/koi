@@ -56,7 +56,7 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 | `image` mismatch | `sandbox.image` differs from the tag you built | Use the same tag in both places |
 | `chmod … /usr/local/bin/yokai: Operation not permitted` | The Apple image ends as a non-root user | End the Dockerfile as `root` |
 | Copy to `/home/agent/.local/bin` fails (Docker) | The final user cannot write there | Use the template's `agent` user |
-| `Linux yokai missing` | No Linux binary on the host | Place it at `~/.local/share/koi/bin/yokai-linux-<arch>`; see [Sandboxes](/en/docs/yokai/sandbox#linux-binaries) |
+| `no release asset at …` or `could not download …` | The launcher could not download the Linux `yokai` for this version | Check the network, or set `YOKAI_LINUX_BINARY`; see [Sandboxes](/en/docs/yokai/sandbox#linux-binaries) |
 | Login works on the host, fails in the VM (Apple) | Apple VMs need their own login | `container exec -it yokai-<repo> opencode`, then `/connect` |
 | `sbx` secret errors | Not logged in, or a missing secret | `sbx login`, then `sbx secret set` |
 | Sandbox not created yet (probe warning) | Yokai has not run since you enabled the sandbox | Run `yokai` once, then the probe again |

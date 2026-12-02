@@ -78,13 +78,14 @@ sandbox:
 
 ## Linux binaries
 
-The VM needs a Linux `yokai`. The launcher looks for it on the host at:
+The VM needs a Linux `yokai` of the same version as the host binary. The launcher finds one in this order:
 
-```text
-${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>
-```
+1. The path in `YOKAI_LINUX_BINARY`, if set.
+2. A cached copy for this version at `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>-v<version>`.
+3. A download of `yokai-<arch>-unknown-linux-musl.tar.xz` from the GitHub release `v<version>`, checked against its `.sha256` and then cached.
+4. An older local build at `${KOI_DATA_DIR:-~/.local/share/koi}/bin/yokai-linux-<arch>`, only if the download fails.
 
-`<arch>` is `aarch64` or `x86_64`. If the file is missing and you are inside a clone of the koi repository, the launcher builds it with `scripts/build-linux-artifacts.sh` (natively on Linux; with Docker, `sbx` or `container` on macOS). With a Homebrew or installer setup there is no clone, so place the file yourself. The 1.0 release publishes static Linux builds, `yokai-aarch64-unknown-linux-musl.tar.xz` and `yokai-x86_64-unknown-linux-musl.tar.xz`. Extract `yokai` from the one that matches the VM and copy it to the path above. [Sandboxes](/en/docs/yokai/sandbox#linux-binaries) has the commands.
+`<arch>` is the host's architecture, `aarch64` or `x86_64`, because the VM runs the host's. Pinning the version keeps the supervisor inside the VM identical to the one on the host. `yokai doctor` reports which copy the next launch will use. [Sandboxes](/en/docs/yokai/sandbox#linux-binaries) covers the dev-build case.
 
 ## Gate review and the environment
 
@@ -94,7 +95,7 @@ Sensors are reviewed in the environment they will run in. The review fingerprint
 
 - `opencode not found` inside the VM. The image does not install the agent. Add it to the Dockerfile, rebuild and recreate the sandbox.
 - The image changed but the tools did not. An existing sandbox keeps its old filesystem. Recreate it through setup, or remove it with `sbx rm` (Docker) or `container stop` and `container rm` (Apple).
-- `Linux yokai missing`. Place the Linux binary as described above.
+- `no release asset at …` or `could not download …`. The launcher could not fetch the Linux `yokai`. Check the network, or set `YOKAI_LINUX_BINARY` to a Linux build.
 - The host login works and the VM login fails. With Apple Container, sign in inside the VM, for example `container exec -it yokai-daylist opencode` and then `/connect`.
 
 To run one launch on the host anyway, use `yokai --host`. [Sandboxes](/en/docs/yokai/sandbox) is the step-by-step guide.
