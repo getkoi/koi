@@ -10,7 +10,7 @@ coding agent through each phase and verifies the result on disk instead of trust
 report.
 
 Koi is the product umbrella, the `.koi/` convention, and the `koi` command that installs, updates
-and checks everything. Documentation lives at [koi.deno.dev](https://koi.deno.dev).
+and checks everything. Documentation lives at [getkoi.vercel.app](https://getkoi.vercel.app).
 
 ## Install (Koi 1.0 alpha)
 
@@ -53,13 +53,13 @@ a red check, a gated phase or the end of the board) or `yokai --headless` (see b
 phases are done, try the result, then use `consolidate` to produce the durable deliverable; use
 `iterate <request>` first if there is more work to add. Koi sends no notifications: when it needs
 you it stops and says why, and headless `yokai` exits with code `2` on a halt, which you can wire
-to your own alert. See [Run on its own](https://koi.deno.dev/en/docs/koi/autonomous).
+to your own alert. See [Run on its own](https://getkoi.vercel.app/en/docs/koi/autonomous).
 
 Junji requires the `koi` CLI for its board commands (`koi board status`, `koi board move`); when
 `koi` is missing it stops and shows the install command above. It needs no sensor scripts, model
 tiers or sandbox settings. It runs every
 command in its documented verification bar and respects human gates and standing directives.
-See the [Junji guide](https://koi.deno.dev/junji/docs/guide).
+See the [Junji guide](https://getkoi.vercel.app/en/docs/junji/guide).
 
 ## Add Yokai automation
 
@@ -106,8 +106,8 @@ Its approved mappings and environment-bound gate metadata need no second wizard 
 Other commands are `yokai doctor [--probe]`, `yokai migrate` and `yokai guidance <operation>`.
 There are no `configure`, `sensors` or `assess` CLI subcommands.
 See [preparation, settings and migration](docs/yokai-settings.md).
-The site has a [greenfield walkthrough](https://koi.deno.dev/koi/docs/greenfield) and
-[model recommendations](https://koi.deno.dev/yokai/docs/models).
+The site has a [greenfield walkthrough](https://getkoi.vercel.app/en/docs/koi/greenfield) and
+[model recommendations](https://getkoi.vercel.app/en/docs/yokai/models).
 Junji's source is [`skills/junji/`](skills/junji/). Releases and versioning are in [RELEASE.md](RELEASE.md).
 
 ## On-disk contract
