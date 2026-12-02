@@ -14,12 +14,14 @@ Koi is the name of the whole system and of the `.koi/` folder convention. There 
 
 | Part | What it is | What it owns |
 | --- | --- | --- |
-| Junji | A skill you install into your coding agent with `npx skills add getkoi/junji` | The method: the twelve verbs, the plan, the board, the notes, the verification commands in `CONTEXT.md` |
+| Junji | A skill you install into your coding agent with `npx skills add getkoi/koi --skill junji` | The method: the twelve verbs, the plan, the board, the notes, the verification commands in `CONTEXT.md` |
 | Yokai | A Rust program, the `yokai` binary | Unattended execution: picking the next phase, running it through an agent, checking the result on disk, recovery, the cockpit |
 | Tori | A Rust library inside Yokai | The connection to the agent over the Agent Client Protocol (ACP), one turn at a time |
 | The agent | Claude Code, Codex, Cursor CLI or OpenCode | Reading code, editing files, running commands, committing |
 
 You can use Junji alone. You type `/junji next` in your agent and it runs one phase while you watch. Yokai is optional. It reads the same files and runs the phases for you, with a second agent turn reviewing each change and scripts on disk deciding whether it passed.
+
+All of it lives in one repository, [getkoi/koi](https://github.com/getkoi/koi): the skills in `skills/`, Yokai and Tori in `crates/`, this site in `site/` and the decision records in `docs/adr/`. A release has one version and one tag, so Yokai 1.0.0 and the 1.0.0 skills come from the same commit. Only `yokai` ships as a binary; Junji's board commands are a small Node.js script inside the skill.
 
 <figure class="diagram" aria-labelledby="dg-system-caption">
 <figcaption id="dg-system-caption">Two ways to drive the same files</figcaption>

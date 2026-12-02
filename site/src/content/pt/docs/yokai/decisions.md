@@ -17,9 +17,10 @@ Estas tratam da convenção `.koi/` que o Junji e o Yokai compartilham. Ficam em
 | [0008](https://github.com/getkoi/koi/blob/main/docs/adr/0008-reviewed-sensors-and-phase-assessments.md) | Sensores e avaliações de fase são revisados por uma pessoa |
 | [0009](https://github.com/getkoi/koi/blob/main/docs/adr/0009-authoritative-phase-assessment-yaml.md) | Uma avaliação de fase salva é a referência |
 | [0010](https://github.com/getkoi/koi/blob/main/docs/adr/0010-shared-environment-bound-gate-review.md) | A aprovação dos sensores fica presa ao ambiente de execução e é compartilhada pelo assistente e pela skill auxiliar |
-| [0011](https://github.com/getkoi/koi/blob/main/docs/adr/0011-junji-repository.md) | O Junji fica em um repositório próprio |
+| [0011](https://github.com/getkoi/koi/blob/main/docs/adr/0011-junji-repository.md) | Histórico: o Junji ficava em um repositório próprio (substituído pelo 0014) |
 | [0012](https://github.com/getkoi/koi/blob/main/docs/adr/0012-assessment-tier-and-reason-only.md) | Uma avaliação de fase é um tier e um motivo, nada mais |
 | [0013](https://github.com/getkoi/koi/blob/main/docs/adr/0013-format-aware-run-files.md) | Uma execução tem um plano e um arquivo de progresso; execuções novas usam `BOARD.json` e `NOTES.md` |
+| [0014](https://github.com/getkoi/koi/blob/main/docs/adr/0014-one-repository.md) | O koi é um repositório só, com uma versão; a ferramenta de quadro do Junji é um script Node dentro da skill |
 
 ## Decisões da execução
 
@@ -83,4 +84,4 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 | [0062](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0062-remove-swarms.md) | Toda fase de Build é um coder e um juiz (substitui do 0045 ao 0048) |
 | [0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md) | As edições de progresso seguem o formato do quadro da execução; quadros JSON são travados e substituídos de forma atômica |
 
-As decisões de empacotamento do próprio Junji estão no [repositório do Junji](https://github.com/getkoi/junji/tree/main/skills/junji/docs/adr).
+As decisões de empacotamento do próprio Junji estão em [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), fora da skill instalada.

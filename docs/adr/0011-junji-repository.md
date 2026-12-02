@@ -1,6 +1,8 @@
 # Junji lives in its own repository
 
-Status: accepted.
+Status: superseded by [ADR-0014](0014-one-repository.md). Junji is back in this repository under
+`skills/junji/`; getkoi/junji is archived and the install command is
+`npx skills add getkoi/koi --skill junji`.
 
 The method skill's source is [getkoi/junji](https://github.com/getkoi/junji). This repository keeps
 the shared `.koi/` convention and the Yokai driver. Yokai still does not embed the skill; it reads

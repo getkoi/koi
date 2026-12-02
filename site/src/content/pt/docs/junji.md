@@ -13,8 +13,10 @@ Use para trabalhos que não cabem em um chat: uma migração, um port, uma refat
 Instale a skill pelo terminal:
 
 ```sh
-npx skills add getkoi/junji
+npx skills add getkoi/koi --skill junji
 ```
+
+No Claude Code, você também pode instalar como plugin: `/plugin marketplace add getkoi/koi` e depois `/plugin install junji@getkoi`. Os comandos de quadro da skill rodam um pequeno script Node.js (Node 18 ou mais novo). Sem Node, o agente edita os mesmos campos do quadro.
 
 Abra o agente na raiz do repositório e comece:
 

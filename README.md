@@ -14,7 +14,14 @@ Documentation lives at [koi.deno.dev](https://koi.deno.dev).
 Install the free method skill in your coding agent:
 
 ```bash
-npx skills add getkoi/junji
+npx skills add getkoi/koi --skill junji
+```
+
+In Claude Code you can install it as a plugin instead:
+
+```text
+/plugin marketplace add getkoi/koi
+/plugin install junji@getkoi
 ```
 
 In the project you want to work on:
@@ -40,11 +47,12 @@ See the [Junji guide](https://koi.deno.dev/junji/docs/guide).
 Prepare the project with Junji, install and authenticate a supported coding agent, and install Yokai:
 
 ```bash
-brew install getkoi/tap/koi     # macOS; installs `yokai`
+brew install getkoi/tap/koi                  # macOS; installs `yokai`
 # or, on Linux or macOS:
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
-npx skills add getkoi/junji     # if you skipped it above
-yokai doctor                    # checks tools, skills and project files
+npx skills add getkoi/koi --skill junji      # if you skipped it above
+npx skills add getkoi/koi --skill yokai      # optional helper skill
+yokai doctor                                 # checks tools, skills and project files
 ```
 
 Sandbox mode downloads the matching Linux `yokai` from the same release on first launch.
@@ -88,7 +96,7 @@ There are no `configure`, `sensors` or `assess` CLI subcommands.
 See [preparation, settings and migration](docs/yokai-settings.md).
 The site has a [greenfield walkthrough](https://koi.deno.dev/koi/docs/greenfield) and
 [model recommendations](https://koi.deno.dev/yokai/docs/models).
-Junji's source is [`skills/junji/`](skills/junji/).
+Junji's source is [`skills/junji/`](skills/junji/). Releases and versioning are in [RELEASE.md](RELEASE.md).
 
 ## On-disk contract
 
@@ -110,9 +118,13 @@ sessions, recovery and accounting. Both paths require verified work and commits.
 
 ## Repository
 
-- `skills/junji/`: the method skill, templates and public handoff convention.
+Everything ships from this one repository, under one version and one `vX.Y.Z` tag
+([ADR-0014](docs/adr/0014-one-repository.md)).
+
+- `skills/junji/`: the method skill, templates, public handoff convention and the zero-dependency
+  JSON board script (`scripts/junji-tools.cjs`, Node 18+).
 - `skills/yokai/`: optional project-home helper for sensor, phase assessment and sandbox work.
-- `crates/junji-tools/`: Junji package check and JSON board CLI (`junji-tools`).
+- `tests/junji/`: `node --test` suites for the junji package and its board script.
 - `crates/yokai/`: onboarding, diagnostics, supervisor, TUI, Build loop and recovery.
 - `crates/tori/`: shared ACP connector.
 - `docs/adr/`: framework decisions; `docs/adr/junji/` holds the method ADRs, and driver ADRs live
@@ -132,7 +144,7 @@ cargo build --locked
 cargo test --locked
 cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo run --locked -p junji-tools -- check-package
+node --test tests/junji/*.test.cjs     # junji package check and board script
 (cd site && bun install --frozen-lockfile && bun run check && bun test && bun run build)
 ```
 

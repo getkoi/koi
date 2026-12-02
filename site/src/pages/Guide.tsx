@@ -46,8 +46,16 @@ export function Guide({ lang }: { lang: Language }) {
           <CopyBox
             lang={lang}
             label="Terminal"
-            text="npx skills add getkoi/junji"
+            text="npx skills add getkoi/koi --skill junji"
           />
+          <p>
+            {pt
+              ? "No Claude Code, você também pode instalar como plugin: "
+              : "In Claude Code you can install it as a plugin instead: "}
+            <code>/plugin marketplace add getkoi/koi</code>
+            {pt ? ", depois " : ", then "}
+            <code>/plugin install junji@getkoi</code>.
+          </p>
           <h2 id="prompt">{sections[1].text}</h2>
           <p>
             {pt

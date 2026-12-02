@@ -3,6 +3,9 @@
 Status: accepted — method [ADR-0006](https://github.com/getkoi/junji/blob/main/skills/junji/docs/adr/0006-skill-scout-and-context-skills.md)
 puts the map on disk; this ADR is how yokai turns see it.
 
+Amended by framework [ADR-0014](../../../../docs/adr/0014-one-repository.md): method ADR-0006 now lives at
+[`docs/adr/junji/0006-skill-scout-and-context-skills.md`](../../../../docs/adr/junji/0006-skill-scout-and-context-skills.md); the getkoi/junji link above is archived.
+
 ## Decision
 
 The judge turn prompt tells the agent to read `.koi/run/CONTEXT.md › Skills` for **`judge`** and use

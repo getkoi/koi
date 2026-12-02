@@ -26,13 +26,15 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
-  - `crates/junji-tools/` — the `junji-tools` binary: `check-package` validates `skills/junji/`, and
-    `board status` / `board move` read and advance a JSON board.
 - [`skills/`](skills/) — the exported skills:
   - `skills/junji/` — the **junji** method skill: thin `SKILL.md` + `verbs/` (progressive
     disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
-    (autonomous-driver). Everything in this folder ships to users, so links out of it stay absolute URLs.
+    (autonomous-driver), and `scripts/` (zero-dependency Node 18+ CommonJS: `junji-tools.cjs` reads and advances
+    a JSON board with `board status` / `board move`; `create-html-plan.cjs`). Everything in this folder ships to
+    users, so links out of it stay absolute URLs.
   - `skills/yokai/` — the yokai helper skill.
+- [`tests/junji/`](tests/junji/) — `node --test` suites: the junji package check (templates and the verbs
+  that quote them) and the board script's CLI behaviour.
 - [`docs/`](docs/) — decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
   - `docs/adr/junji/` — **method** ADRs (skill packaging, verbs), kept outside the installed skill.
@@ -54,7 +56,7 @@ cargo build
 cargo test
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
-cargo run --locked -p junji-tools -- check-package   # after touching skills/junji/
+node --test tests/junji/*.test.cjs                   # after touching skills/junji/ (package check + board script)
 ```
 
 Some yokai TUI tests need a real terminal; run the suite under a pty when there is none
@@ -62,8 +64,12 @@ Some yokai TUI tests need a real terminal; run the suite under a pty when there 
 
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin` (contributors;
 `--with-sandbox-artifacts` also builds the Linux sandbox ELF). Users install releases with
-`brew install getkoi/tap/koi` or the `yokai-installer.sh` shell installer; sandbox mode downloads the
-matching Linux `yokai` release asset (driver ADR-0064). See [RELEASE.md](RELEASE.md).
+`brew install getkoi/tap/koi` or the `yokai-installer.sh` shell installer, and the skills with
+`npx skills add getkoi/koi --skill junji` (or `--skill yokai`) or, in Claude Code,
+`/plugin marketplace add getkoi/koi` then `/plugin install junji@getkoi`; sandbox mode downloads the
+matching Linux `yokai` release asset (driver ADR-0064). One repository, one version and one `vX.Y.Z`
+tag cover the crates, both skills, the board script and the plugin manifests (framework ADR-0014); only
+`yokai` ships as a binary. See [RELEASE.md](RELEASE.md).
 
 The site in [`site/`](site/) is a TanStack Start project run with Bun: from `site/`,
 `bun install --frozen-lockfile`, then `bun run dev` / `bun run check` / `bun test` / `bun run build` /

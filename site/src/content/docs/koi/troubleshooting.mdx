@@ -16,18 +16,20 @@ For gate, sandbox, Build and recovery failures during a run, see [Run troublesho
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The agent does not recognize `/junji` | The skill is not installed for this agent, or the agent was not restarted | Run `npx skills add getkoi/junji`, then restart or reload skills |
+| The agent does not recognize `/junji` | The skill is not installed for this agent, or the agent was not restarted | Run `npx skills add getkoi/koi --skill junji` (or, in Claude Code, `/plugin marketplace add getkoi/koi` then `/plugin install junji@getkoi`), then restart or reload skills |
 | `/junji` with no verb runs `begin` on a project you already started | No `BOARD.json` or `BACKLOG.md` in `.koi/run/` | Check the branch and the directory. A consolidated run has no board |
 | Junji refuses to write: both board formats exist | `BOARD.json` and `BACKLOG.md` are both in `.koi/run/` | Keep the file the run uses and delete the other |
 | `next` stops: two phases in flight | Two cards have `planning`, `building` or `sealing` | Set the one that is not really in progress back to `todo` |
 | Files appear at the repository root (`PLAN.md`, `phases/`) | The agent ignored the path rule | Move them under `.koi/run/` and remind the agent |
+| `junji-tools.cjs`: `node: command not found` | The board script needs Node.js 18 or newer | Install Node.js, or let the agent edit the same `BOARD.json` fields by hand |
+| `Another board move holds …BOARD.json.move.lock` | A board move was killed while it held the lock | Check that no agent is moving the board, then delete the lock file |
 
 ## Yokai installation and preflight
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `yokai: command not found` | The install directory is not on `PATH` | Add `~/.cargo/bin` (shell installer) to `PATH`, or reinstall with Homebrew |
-| Doctor: `junji` skill not installed | The doctor did not find the skill in the agent's skill folders | Run `npx skills add getkoi/junji`. The `yokai` helper skill is optional: `npx skills add getkoi/koi --skill yokai` |
+| Doctor: `junji` skill not installed | The doctor did not find the skill in the agent's skill folders | Run `npx skills add getkoi/koi --skill junji`. The `yokai` helper skill is optional: `npx skills add getkoi/koi --skill yokai` |
 | `spawning claude adapter…` or a `codex-acp` error | Node.js or the agent is missing | Install the agent, and Node.js for Claude Code and Codex. Run the doctor again |
 | `spawning cursor-agent…` | Cursor CLI is not installed | Install Cursor's CLI; Yokai runs `cursor-agent acp` |
 | Halts at once with an agent error | The agent is not signed in | Sign in through the agent (`claude auth login`, OpenCode `/connect`), then `yokai doctor --probe` |

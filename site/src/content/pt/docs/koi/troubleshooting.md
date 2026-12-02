@@ -14,18 +14,20 @@ Para falhas de gate, de sandbox, de Build e de recuperação durante uma execuç
 
 | Sintoma | Causa | Correção |
 | --- | --- | --- |
-| O agente não reconhece `/junji` | A skill não está instalada para esse agente, ou o agente não foi reiniciado | Rode `npx skills add getkoi/junji` e reinicie o agente ou recarregue as skills |
+| O agente não reconhece `/junji` | A skill não está instalada para esse agente, ou o agente não foi reiniciado | Rode `npx skills add getkoi/koi --skill junji` (ou, no Claude Code, `/plugin marketplace add getkoi/koi` e depois `/plugin install junji@getkoi`) e reinicie o agente ou recarregue as skills |
 | `/junji` sem verbo roda `begin` em um projeto que você já começou | Não há `BOARD.json` nem `BACKLOG.md` em `.koi/run/` | Confira a branch e a pasta. Uma execução consolidada não tem quadro |
 | O Junji se recusa a gravar: os dois formatos de quadro existem | `BOARD.json` e `BACKLOG.md` estão os dois em `.koi/run/` | Mantenha o arquivo que a execução usa e apague o outro |
 | O `next` para: duas fases em andamento | Dois cartões estão em `planning`, `building` ou `sealing` | Volte para `todo` o que não está de fato em andamento |
 | Aparecem arquivos na raiz do repositório (`PLAN.md`, `phases/`) | O agente ignorou a regra de caminhos | Mova-os para `.koi/run/` e lembre o agente |
+| `junji-tools.cjs`: `node: command not found` | O script do quadro precisa do Node.js 18 ou mais novo | Instale o Node.js, ou deixe o agente editar à mão os mesmos campos do `BOARD.json` |
+| `Another board move holds …BOARD.json.move.lock` | Um movimento do quadro foi interrompido enquanto segurava a trava | Confira que nenhum agente está movendo o quadro e apague o arquivo da trava |
 
 ## Instalação e verificação inicial do Yokai
 
 | Sintoma | Causa | Correção |
 | --- | --- | --- |
 | `yokai: command not found` | A pasta de instalação não está no `PATH` | Adicione `~/.cargo/bin` (instalador de shell) ao `PATH`, ou reinstale com o Homebrew |
-| Doctor: skill `junji` não instalada | O doctor não achou a skill nas pastas de skills do agente | Rode `npx skills add getkoi/junji`. A skill auxiliar `yokai` é opcional: `npx skills add getkoi/koi --skill yokai` |
+| Doctor: skill `junji` não instalada | O doctor não achou a skill nas pastas de skills do agente | Rode `npx skills add getkoi/koi --skill junji`. A skill auxiliar `yokai` é opcional: `npx skills add getkoi/koi --skill yokai` |
 | `spawning claude adapter…` ou um erro de `codex-acp` | Falta o Node.js ou o agente | Instale o agente e, para o Claude Code e o Codex, o Node.js. Rode o doctor de novo |
 | `spawning cursor-agent…` | O Cursor CLI não está instalado | Instale o CLI do Cursor. O Yokai roda `cursor-agent acp` |
 | Para logo com erro do agente | O agente não está logado | Faça login pelo agente (`claude auth login`, `/connect` no OpenCode) e rode `yokai doctor --probe` |

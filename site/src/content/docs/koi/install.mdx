@@ -55,10 +55,21 @@ For Yokai, Claude Code and Codex also need Node.js. Yokai starts their ACP adapt
 From a terminal, in any directory:
 
 ```bash
-npx skills add getkoi/junji
+npx skills add getkoi/koi --skill junji
 ```
 
 Restart your agent, or reload its skills, if it was already open. Type `/junji` in the agent to confirm it sees the skill.
+
+In Claude Code you can install the skill as a plugin instead. Junji, Yokai and this site all live in one repository, [getkoi/koi](https://github.com/getkoi/koi), which is also the plugin marketplace:
+
+```text
+/plugin marketplace add getkoi/koi
+/plugin install junji@getkoi
+```
+
+The optional Yokai helper skill installs the same way, with `npx skills add getkoi/koi --skill yokai` or `/plugin install yokai@getkoi`.
+
+Junji's board commands run a small script inside the skill, so the agent needs Node.js 18 or newer to use them. Without Node, the agent edits the same board fields by hand.
 
 ## 3. Install Yokai (optional)
 
@@ -86,7 +97,7 @@ Run the doctor from the root of a Git repository:
 yokai doctor
 ```
 
-It checks Git, the agent and its adapter, the run files and the gate review, and changes nothing. It also warns when the Junji skill is missing and prints the command, `npx skills add getkoi/junji`. The Yokai helper skill is optional; the doctor mentions it with `npx skills add getkoi/koi --skill yokai`. Add `--probe` to also contact the configured agent and confirm it is signed in:
+It checks Git, the agent and its adapter, the run files and the gate review, and changes nothing. It also warns when the Junji skill is missing and prints the command, `npx skills add getkoi/koi --skill junji` (for Claude Code it also names the plugin, `/plugin install junji@getkoi`). The Yokai helper skill is optional; the doctor mentions it with `npx skills add getkoi/koi --skill yokai`. Add `--probe` to also contact the configured agent and confirm it is signed in:
 
 ```bash
 yokai doctor --probe

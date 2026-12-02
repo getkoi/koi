@@ -7,6 +7,7 @@
 #   brew install getkoi/tap/koi                     # macOS (installs `yokai`)
 #   curl --proto '=https' --tlsv1.2 -LsSf \
 #     https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+#   npx skills add getkoi/koi --skill junji         # the method skill
 #
 # This script runs `cargo install`, which compiles a release build into cargo's
 # bin dir (~/.cargo/bin). Re-run any time to upgrade in place.
@@ -91,12 +92,13 @@ EOT
 fi
 
 # 5. Runtime dependencies — not needed to build, but needed to run a real phase.
-command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude ACP adapter (Cursor needs none)"
+command -v node >/dev/null 2>&1 || echo "⚠ node not found — needed at runtime for the Claude and Codex ACP adapters and Junji's board script (Cursor needs none)"
 command -v git >/dev/null 2>&1 || echo "⚠ git not found — needed at runtime for yokai"
 
 cat <<EOT
 
 Next:
-  npx skills add getkoi/junji   # the method skill for your coding agent
-  yokai doctor                  # check tools, skills and project files
+  npx skills add getkoi/koi --skill junji   # the method skill for your coding agent
+  npx skills add getkoi/koi --skill yokai   # optional Yokai helper skill
+  yokai doctor                              # check tools, skills and project files
 EOT

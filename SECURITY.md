@@ -15,7 +15,7 @@ work on a fix, and credit you in the advisory unless you prefer otherwise.
 ## Scope
 
 This policy covers the code in this repository: the `yokai` binary, the `tori` connector, the
-`junji-tools` binary, the `/junji` and `/yokai` skills, the website in `site/` and the install
+`/junji` and `/yokai` skills (including the scripts they ship), the website in `site/` and the install
 scripts. Issues in a coding agent that Yokai drives, or in a
 sandbox provider, should go to that project; tell us too if Yokai's use of it makes the problem worse.
 

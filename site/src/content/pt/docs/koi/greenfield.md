@@ -42,7 +42,7 @@ Crie o repositório do app e instale a skill do método:
 mkdir daylist
 cd daylist
 git init
-npx skills add getkoi/junji
+npx skills add getkoi/koi --skill junji
 ```
 
 Abra o agente de código nesta pasta. Se ele já estava aberto quando você instalou a skill, recarregue as skills ou reinicie o agente.
