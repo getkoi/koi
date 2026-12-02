@@ -1,10 +1,14 @@
+import { useRef } from "react";
 import { storyTitle } from "../lib/site";
 import { paths, words, author, type Language } from "../lib/site";
 import { StoryTeaser } from "../ui/StoryTeaser";
+import { useReveal } from "../ui/reveal";
 import { storyHtml } from "../generated/stories.json";
 export function Stories({ lang }: { lang: Language }) {
+  const list = useRef<HTMLDivElement>(null);
+  useReveal(list);
   return (
-    <div className="wrap stories">
+    <div className="wrap stories" ref={list}>
       <header className="reading-head">
         <h1>{words[lang].stories}</h1>
         <p>

@@ -179,28 +179,29 @@
   position: absolute;
   max-width: none;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 400ms var(--ease-fade);
 }
 .koi-film {
-  visibility: hidden;
   overflow: hidden;
 }
 .koi-film img {
   display: block;
   max-width: none;
 }
+/* The printed still holds the page until the first drawn frame is on screen.
+   Then the drawing fades in over it, and the still fades out a little later,
+   so the fish never thins out during the swap. */
+[data-ink="swim"] .koi-skin,
 [data-ink="film"] .koi-film {
-  visibility: visible;
+  opacity: 1;
 }
-/* Keep the original ink while the first worker frame reaches the compositor. */
-[data-ink="swim"] .koi-still {
+[data-ink] .koi-still {
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 180ms ease-out 90ms,
-    visibility 0s linear 270ms;
-}
-[data-ink="film"] .koi-still {
-  visibility: hidden;
+    opacity 400ms var(--ease-fade) 200ms,
+    visibility 0s linear 600ms;
 }
 .water-controls {
   margin-inline-start: auto;

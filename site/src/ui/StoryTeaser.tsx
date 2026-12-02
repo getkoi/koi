@@ -3,7 +3,11 @@ import { Icon } from "./Icon";
 export function StoryTeaser({ lang }: { lang: Language }) {
   const pt = lang === "pt";
   return (
-    <a className="story-teaser" href={paths[lang].article}>
+    <a
+      className="story-teaser"
+      href={paths[lang].article}
+      data-reveal=""
+    >
       <img
         src="/blog/harvest-engineering/01-fertile-soil.webp"
         width="768"

@@ -51,6 +51,6 @@ Align the first sidebar label with the left edge of the topbar logo. Extend the 
 
 Separate navigation between documents from the table of contents within a document. Show one active document. Give the local contents one heading, with short links derived from the actual sections. On narrow screens, collapse navigation without repeating its title or squeezing the reading column.
 
-Reserve the scrollbar gutter and column geometry even when article length or heading count changes. Keep the shell in place during transitions. Animate the arriving content briefly with opacity and a small translation; ensure the outgoing article cannot overlap the new one. Reduced-motion users should get the same destination immediately.
+Reserve the scrollbar gutter and column geometry even when article length or heading count changes. Keep the shell in place during transitions. Let the first page of a visit settle in briefly with opacity and a small translation; later client navigations swap the article in place, so moving between pages never blinks. Ensure the outgoing article cannot overlap the new one. Reduced-motion users should get the same destination immediately.
 
 Walk from a short page to a long page, to a subsection, then back. Watch the logo and the first rail label for sideways movement. Count active document links. Test deep links under the fixed header, keyboard focus, long Portuguese labels, narrow screens, dark mode and reduced motion.
