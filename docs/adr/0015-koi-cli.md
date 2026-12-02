@@ -31,7 +31,8 @@ different locks (a directory `flock` versus a `.move.lock` file).
    (`scripts/package-skills.sh`: `junji/` and `yokai/` at the root). `koi setup` detects Claude Code,
    Codex, Cursor, OpenCode and Gemini CLI (config folder or program on PATH), lets the user pick
    agents and the optional helper skill, and copies the skills into each agent's user skill folder.
-   It refuses an archive whose skills carry another version. `npx skills add` stays an offered
+   It verifies the archive against `koi-skills.tar.gz.sha256` from the same release and refuses an
+   archive whose skills carry another version. `npx skills add` stays an offered
    alternative when Node exists. `--yes` and flags make setup non-interactive; without a terminal and
    without `--yes` it refuses to guess. Prompts use `inquire`; `NO_COLOR` selects a plain render.
 5. **Updates are explicit.** `koi update` uses axoupdater with the installers' receipts: it updates
@@ -62,8 +63,9 @@ different locks (a directory `flock` versus a `.move.lock` file).
 - Junji's board commands no longer need Node, but the skill now needs `koi` on PATH; agents that
   cannot run it ask the user instead of silently editing JSON.
 - JSON numbers keep their written form (`1.0` stays `1.0`), unlike the Node script.
-- The skills archive has no dist checksum; it is fetched over HTTPS from the same release as the
-  installer that installed koi, which is the same trust the installer itself has.
+- `scripts/package-skills.sh` also writes `koi-skills.tar.gz.sha256`, published as a second extra
+  artifact. `koi setup` and `koi update` download it and verify the archive before extracting; a
+  missing, malformed or mismatching checksum fails closed and installs nothing.
 - Released `koi` binaries download `koi-skills.tar.gz` and `yokai-installer.sh` by name: keep those
   asset names stable, like the sandbox's Linux archives.
 - Docs, the site and the junji skill show `curl … koi-installer.sh | sh` then `koi setup`; updates are

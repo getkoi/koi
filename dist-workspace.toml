@@ -31,7 +31,8 @@ dispatch-releases = true
 github-build-setup = "../build-setup.yml"
 
 # The skills archive `koi setup` and `koi update` copy from, so installed skills always match
-# the binaries of the same release (framework ADR-0015).
+# the binaries of the same release, and its checksum, which koi verifies before extracting
+# (framework ADR-0015).
 [[dist.extra-artifacts]]
-artifacts = ["koi-skills.tar.gz"]
+artifacts = ["koi-skills.tar.gz", "koi-skills.tar.gz.sha256"]
 build = ["bash", "scripts/package-skills.sh"]

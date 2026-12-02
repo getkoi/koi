@@ -58,15 +58,81 @@ pub fn download(url: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Fetch (when remote) and unpack the skills archive; check it carries this version's skills.
+/// Downloads a URL to a local file. Production uses curl; tests use a stub.
+pub trait Fetch {
+    fn fetch(&self, url: &str, dest: &Path) -> Result<()>;
+}
+
+/// The production fetcher: `curl`, HTTPS-only for `https://` URLs.
+pub struct Curl;
+
+impl Fetch for Curl {
+    fn fetch(&self, url: &str, dest: &Path) -> Result<()> {
+        download(url, dest)
+    }
+}
+
+/// Lowercase hex sha256 of a file.
+fn sha256_file(path: &Path) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    let mut file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    std::io::copy(&mut file, &mut hasher)?;
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// Check `archive` against a `<hash>  <name>` checksum file (the format `sha256sum` and
+/// `scripts/package-skills.sh` write). Fails closed on a malformed file or a mismatch.
+fn verify(archive: &Path, checksum: &Path, location: &str) -> Result<()> {
+    let text = fs::read_to_string(checksum)
+        .with_context(|| format!("reading the checksum for {location}"))?;
+    let expected = text
+        .split_whitespace()
+        .next()
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .with_context(|| format!("{location}.sha256 is not a sha256 checksum"))?
+        .to_ascii_lowercase();
+    let actual = sha256_file(archive)?;
+    ensure!(
+        actual == expected,
+        "checksum mismatch for {location}: expected {expected}, got {actual}; nothing was installed"
+    );
+    Ok(())
+}
+
+/// Fetch (when remote), verify and unpack the skills archive; check it carries this version's
+/// skills. A remote archive must come with `<url>.sha256`; a local one is checked against a
+/// sibling `.sha256` file when there is one.
 pub fn unpack(location: &str) -> Result<Unpacked> {
+    unpack_with(location, &Curl)
+}
+
+pub fn unpack_with(location: &str, fetcher: &dyn Fetch) -> Result<Unpacked> {
     let staging = tempfile::tempdir()?;
     let archive = if is_url(location) {
         let file = staging.path().join(koi_shared::SKILLS_ARCHIVE);
-        download(location, &file)?;
+        let checksum = staging
+            .path()
+            .join(format!("{}.sha256", koi_shared::SKILLS_ARCHIVE));
+        fetcher.fetch(location, &file)?;
+        fetcher
+            .fetch(&format!("{location}.sha256"), &checksum)
+            .with_context(|| {
+                format!("{location}.sha256 is missing; refusing an unverified archive")
+            })?;
+        verify(&file, &checksum, location)?;
         file
     } else {
-        PathBuf::from(location)
+        let file = PathBuf::from(location);
+        let checksum = PathBuf::from(format!("{location}.sha256"));
+        if checksum.is_file() {
+            verify(&file, &checksum, location)?;
+        }
+        file
     };
     let dir = tempfile::tempdir()?;
     let file =
@@ -228,6 +294,81 @@ pub mod tests {
             .filter(|n| n.starts_with('.'))
             .collect();
         assert!(names.is_empty(), "no staging leftovers: {names:?}");
+    }
+
+    /// Serves files from a map of URL to local path, like a release.
+    struct Stub(std::collections::HashMap<String, PathBuf>);
+
+    impl Fetch for Stub {
+        fn fetch(&self, url: &str, dest: &Path) -> Result<()> {
+            let src = self.0.get(url).with_context(|| format!("404 {url}"))?;
+            fs::copy(src, dest)?;
+            Ok(())
+        }
+    }
+
+    const URL: &str = "https://example.test/v1/koi-skills.tar.gz";
+
+    fn release(archive: &Path, checksum: Option<&str>) -> Stub {
+        let mut files = std::collections::HashMap::new();
+        files.insert(URL.to_string(), archive.to_path_buf());
+        if let Some(text) = checksum {
+            let sum = archive.with_file_name("served.sha256");
+            fs::write(&sum, text).unwrap();
+            files.insert(format!("{URL}.sha256"), sum);
+        }
+        Stub(files)
+    }
+
+    #[test]
+    fn remote_archives_are_verified_before_unpacking() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = archive(tmp.path());
+        let good = format!("{}  koi-skills.tar.gz\n", sha256_file(&archive).unwrap());
+        let unpacked = unpack_with(URL, &release(&archive, Some(&good))).unwrap();
+        assert!(unpacked.path(&agents::JUNJI).join("SKILL.md").is_file());
+
+        let bad = format!("{}  koi-skills.tar.gz\n", "0".repeat(64));
+        let err = format!(
+            "{:#}",
+            unpack_with(URL, &release(&archive, Some(&bad)))
+                .err()
+                .unwrap()
+        );
+        assert!(err.contains("checksum mismatch"), "{err}");
+
+        let err = format!(
+            "{:#}",
+            unpack_with(URL, &release(&archive, None)).err().unwrap()
+        );
+        assert!(err.contains("refusing an unverified archive"), "{err}");
+
+        let err = format!(
+            "{:#}",
+            unpack_with(URL, &release(&archive, Some("not a hash")))
+                .err()
+                .unwrap()
+        );
+        assert!(err.contains("not a sha256 checksum"), "{err}");
+    }
+
+    #[test]
+    fn local_archives_with_a_checksum_file_are_verified() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = archive(tmp.path());
+        let location = archive.to_str().unwrap().to_string();
+        fs::write(
+            format!("{location}.sha256"),
+            format!("{}  x\n", "a".repeat(64)),
+        )
+        .unwrap();
+        assert!(unpack(&location).is_err());
+        fs::write(
+            format!("{location}.sha256"),
+            format!("{}  x\n", sha256_file(&archive).unwrap()),
+        )
+        .unwrap();
+        unpack(&location).unwrap();
     }
 
     #[test]

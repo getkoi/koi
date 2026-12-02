@@ -24,7 +24,7 @@ Two tools do the work:
   GitHub Release with the changelog section.
 - **[dist](https://axodotdev.github.io/cargo-dist/)** (cargo-dist 0.34) builds the `koi` and
   `yokai` binaries, their shell installers (`koi-installer.sh`, `yokai-installer.sh`) and updaters,
-  and the `koi-skills.tar.gz` extra artifact (`scripts/package-skills.sh`), and uploads them to that
+  and the `koi-skills.tar.gz` and `koi-skills.tar.gz.sha256` extra artifacts (`scripts/package-skills.sh`), and uploads them to that
   release.
 
 ## What a release PR bumps
@@ -189,6 +189,7 @@ At each phase change also update the human labels by hand: "Koi 1.0 alpha" in
 | `koi-<target>.tar.xz` (+ `.sha256`) | `koi` for the same four targets as `yokai` |
 | `koi-<target>-update` | `koi-update`, kept for older installs (`koi update` is the documented path) |
 | `koi-skills.tar.gz` | the junji and yokai skills (`junji/`, `yokai/` at the root) that `koi setup` copies |
+| `koi-skills.tar.gz.sha256` | its checksum; `koi` verifies it before extracting and refuses the archive without it |
 | `yokai-aarch64-apple-darwin.tar.xz` | `yokai` for Apple Silicon |
 | `yokai-x86_64-apple-darwin.tar.xz` | `yokai` for Intel Macs |
 | `yokai-aarch64-unknown-linux-musl.tar.xz` | static `yokai` ELF, arm64 Linux |
@@ -199,7 +200,7 @@ At each phase change also update the human labels by hand: "Koi 1.0 alpha" in
 | `source.tar.gz` | source archive |
 
 Each binary archive unpacks to `<app>-<target>/<app>` plus `README.md`, `LICENSE` and `CHANGELOG.md`.
-Keep `koi-skills.tar.gz` and `yokai-installer.sh` named as they are: released `koi` binaries download
+Keep `koi-skills.tar.gz`, `koi-skills.tar.gz.sha256` and `yokai-installer.sh` named as they are: released `koi` binaries download
 them by name.
 
 The Linux builds are statically linked against musl, so the same ELF also runs inside a

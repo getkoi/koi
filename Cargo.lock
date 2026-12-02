@@ -1699,6 +1699,7 @@ dependencies = [
  "koi-shared",
  "semver",
  "serde_json",
+ "sha2",
  "tar",
  "tempfile",
 ]
