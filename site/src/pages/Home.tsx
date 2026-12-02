@@ -6,10 +6,6 @@ import { Icon } from "../ui/Icon";
 import { WaterSpace, WaterControls } from "../ui/KoiPond";
 import { StoryTeaser } from "../ui/StoryTeaser";
 import { useReveal } from "../ui/reveal";
-import { Clip } from "../ui/Clip";
-// One recording per walkthrough tab, by position: plan, build, run on its own.
-// Tab 2 (Build) gets a clip once an agent run is recorded (examples/videos/yokai-run.tape).
-const tabClips = ["home-plan", null, "yokai-setup"] as const;
 const stages = {
   pt: [
     [
@@ -131,7 +127,6 @@ function Walkthrough({ lang }: { lang: Language }) {
                   <dd>{note2}</dd>
                 </dl>
               </div>
-              {tabClips[i] && <Clip name={tabClips[i]} lang={lang} />}
             </Tabs.Panel>
           ))}
         </Tabs.Root>
