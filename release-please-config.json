@@ -58,7 +58,6 @@
       "hidden": true
     }
   ],
-  "bootstrap-sha": "e63488c146f2546bca3055c81dc31edfe6a42b39",
   "packages": {
     ".": {
       "release-type": "simple",
@@ -67,7 +66,6 @@
       "versioning": "prerelease",
       "prerelease": true,
       "prerelease-type": "alpha",
-      "release-as": "1.0.0-alpha.1",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         {
