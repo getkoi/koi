@@ -1,15 +1,15 @@
 # Migrar da CLI do Koi
 
-O comando koi não existe mais. Use o Junji para o trabalho do método e o yokai para setup e diagnóstico. Rode yokai migrate uma vez para levar as configurações antigas.
+O antigo comando koi de preparação de projeto não existe mais; o koi de hoje instala e confere as ferramentas. Use o Junji para o trabalho do método e o yokai para preparar o projeto. Rode yokai migrate uma vez para levar as configurações antigas.
 
-Versões anteriores traziam um executável `koi` para o setup. Ele foi removido, sem camada de compatibilidade. Agora Koi é só o nome do sistema e da convenção `.koi/`.
+Versões anteriores traziam um executável `koi` que preparava projetos. Esse comando foi removido, sem camada de compatibilidade. Desde o 1.0 alpha existe um novo executável `koi`, com outra função: ele instala a skill Junji e o Yokai (`koi setup`), atualiza os dois (`koi update`), confere a instalação (`koi doctor`) e move os cartões do quadro (`koi board`). Ele nunca prepara um projeto nem grava configurações do Yokai. Veja [Instalação](/docs/koi/install).
 
 ## O que mudou nos comandos
 
 | Antes | Agora |
 | --- | --- |
-| `koi setup`, `koi init` | `yokai setup` (ou só `yokai`, que prepara o que falta) |
-| `koi doctor` | `yokai doctor`, com `--probe` opcional |
+| `koi setup`, `koi init` (preparação do projeto) | `yokai setup` (ou só `yokai`, que prepara o que falta). O `koi setup` de hoje instala as skills e o Yokai |
+| `koi doctor` (checagens do projeto) | `yokai doctor`, com `--probe` opcional. O `koi doctor` de hoje confere a instalação e roda o `yokai doctor` dentro de um projeto |
 | Criar a pasta de trabalho | `/junji begin`, sem executável |
 
 ## Leve as configurações antigas

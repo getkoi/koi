@@ -26,34 +26,39 @@ Junji commands work in the agent that has the skill installed; they are not shel
 
 ## 1. Install the tools
 
-You need Git, Node.js 24 LTS with npm, and a supported coding agent. Install and sign in to Claude Code, Codex, Cursor CLI or OpenCode; the [agent login guide](/yokai/docs/cli#agent-login) lists the commands. Then install Yokai (Koi 1.0 alpha):
+You need Git, Node.js 24 LTS with npm, and a supported coding agent. Install and sign in to Claude Code, Codex, Cursor CLI or OpenCode; the [agent login guide](/yokai/docs/cli#agent-login) lists the commands. Then install koi (Koi 1.0 alpha):
 
 **Terminal:**
 
 <!-- x-release-please-start-version -->
 ```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh
 ```
 <!-- x-release-please-end -->
+
+Then let `koi setup` install the Junji skill for your agent and the `yokai` driver, both at the same version:
+
+```bash
+koi setup
+```
 
 Confirm the tools:
 
 ```bash
-yokai --help
+koi doctor
 node --version
 npm --version
 ```
 
-Create your app repository and install the method skill:
+Create your app repository:
 
 ```bash
 mkdir daylist
 cd daylist
 git init
-npx skills add getkoi/koi --skill junji
 ```
 
-Open your coding agent in this directory. If it was already open when you installed the skill,
+Open your coding agent in this directory. If it was already open when you ran `koi setup`,
 reload its skills or restart it.
 
 ## 2. Configure once

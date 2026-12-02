@@ -3,7 +3,9 @@
 Status: accepted. Amends framework ADR-0004/0005 and supersedes driver ADR-0015/0032.
 
 Amended by [ADR-0014](0014-one-repository.md): the method skill's source is `skills/junji/` in this
-repository again, not getkoi/junji.
+repository again, not getkoi/junji. Amended by [ADR-0015](0015-koi-cli.md): there is now a `koi`
+executable that installs the skills and Yokai, diagnoses installs and moves board cards; it does not
+prepare projects, and "without an executable" / "no replacement installer" below no longer hold.
 
 Preparation and receipt details below are amended by [0008](0008-reviewed-sensors-and-phase-assessments.md).
 A reviewed phase mapping is tier and reason only ([0012](0012-assessment-tier-and-reason-only.md)).

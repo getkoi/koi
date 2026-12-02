@@ -1,8 +1,9 @@
 # Context Map
 
 **koi** is a multi-context repository. The product ships the **junji** method (the skill in
-[`skills/junji/`](./skills/junji/)) plus runtime components that can drive it: **yokai**
-(setup, diagnostics and the fail-fast driver), a shared **tori** crate (the ACP connector port), and a
+[`skills/junji/`](./skills/junji/)) plus runtime components: the **koi** CLI (installs the skills and yokai at one version, updates,
+diagnoses, and is the board tool), **yokai** (project setup, diagnostics and the fail-fast driver), a
+shared **tori** crate (the ACP connector port), and a
 marketing **site**. Each context below keeps its own ubiquitous language; this map ties them together.
 
 > Start here for terminology, then open the glossary for the context you're working in.
@@ -20,6 +21,11 @@ marketing **site**. Each context below keeps its own ubiquitous language; this m
   agent-facing ACP port yokai uses. Its vocabulary (Connector, Turn, Session, ACP adapter, Agent,
   Model, Effort, Progress event) is defined in the **Driver** glossary and shared from there. It is
   not duplicated into a separate file.
+- **koi CLI** (supporting): [`crates/koi/`](./crates/koi/) with the shared
+  [`crates/koi-board/`](./crates/koi-board/) (the JSON board both binaries edit) and
+  [`crates/koi-shared/`](./crates/koi-shared/) (agent skill folders, release notice). It uses the Method's
+  board vocabulary (card, `nextAction`, status) and the Driver's agent names; it has no glossary of its own.
+  See [framework ADR-0015](docs/adr/0015-koi-cli.md).
 - **Site** (supporting): [`site/`](./site/), the bilingual TanStack Start site for **koi** plus
   the `/docs` handbook (English MDX under `site/src/content/docs/`, Portuguese under
   `site/src/content/pt/docs/`; glossaries at `/docs/koi/glossary` and `/docs/yokai/glossary`). Product and brand language live in [`PRODUCT.md`](./PRODUCT.md).
@@ -76,6 +82,7 @@ decisions under the context they belong to:
 
 The ownership boundary is [framework ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md).
 [ADR-0011](docs/adr/0011-junji-repository.md) records the earlier separate Junji repository; [ADR-0014](docs/adr/0014-one-repository.md) superseded it: koi is one repository with one version.
-Koi is the umbrella, with no executable. Junji prepares the method documents independently. Yokai
+Koi is the umbrella and, since [ADR-0015](docs/adr/0015-koi-cli.md), also the `koi` installer and board
+CLI. Junji prepares the method documents independently and moves board cards with `koi board`. Yokai
 consumes them without an installed skill and owns its durable settings, optional effort overrides,
 reviewed sensors and diagnostics. Consolidation removes effort state but preserves project settings.

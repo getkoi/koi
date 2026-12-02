@@ -8,25 +8,26 @@ Um agente de código esquece tudo quando o chat termina. Uma mudança que leva v
 
 ## As partes
 
-Koi é o nome do sistema inteiro e da convenção da pasta `.koi/`. Não existe um programa `koi` para rodar. O trabalho é feito por quatro partes.
+Koi é o nome do sistema inteiro, da convenção da pasta `.koi/` e do comando `koi`, que instala e confere tudo. O trabalho é feito por cinco partes.
 
 | Parte | O que é | Do que cuida |
 | --- | --- | --- |
-| Junji | Uma skill que você instala no agente de código com `npx skills add getkoi/koi --skill junji` | O método: os doze verbos, o plano, o quadro, as notas, os comandos de verificação em `CONTEXT.md` |
+| koi | Um programa em Rust, o binário `koi`, instalado pelo `koi-installer.sh` | Instalar as skills e o `yokai` na mesma versão (`koi setup`), as atualizações (`koi update`), o diagnóstico (`koi doctor`) e os comandos de quadro que o Junji e os turnos do Yokai chamam (`koi board status`, `koi board move`) |
+| Junji | Uma skill que você instala no agente de código com `koi setup` | O método: os doze verbos, o plano, o quadro, as notas, os comandos de verificação em `CONTEXT.md` |
 | Yokai | Um programa em Rust, o binário `yokai` | A execução sem supervisão: escolher a próxima fase, executá-la por meio de um agente, conferir o resultado no disco, a recuperação, o cockpit |
 | Tori | Uma biblioteca em Rust dentro do Yokai | A conexão com o agente pelo Agent Client Protocol (ACP), um turno por vez |
 | O agente | Claude Code, Codex, Cursor CLI ou OpenCode | Ler código, editar arquivos, rodar comandos, fazer commits |
 
 Você pode usar só o Junji. Digita `/junji next` no agente e ele executa uma fase enquanto você acompanha. O Yokai é opcional. Ele lê os mesmos arquivos e executa as fases por você, com um segundo turno de agente revisando cada mudança e scripts no disco decidindo se ela passou.
 
-Tudo isso fica em um repositório só, o [getkoi/koi](https://github.com/getkoi/koi): as skills em `skills/`, o Yokai e o Tori em `crates/`, este site em `site/` e os registros de decisão em `docs/adr/`. Cada versão sai com um número e uma tag só, então o Yokai 1.0.0 e as skills 1.0.0 saem do mesmo commit. Só o `yokai` é distribuído como binário. Os comandos de quadro do Junji são um pequeno script Node.js dentro da skill.
+Tudo isso fica em um repositório só, o [getkoi/koi](https://github.com/getkoi/koi): as skills em `skills/`, o Yokai e o Tori em `crates/`, este site em `site/` e os registros de decisão em `docs/adr/`. Cada versão sai com um número e uma tag só, então o koi 1.0.0, o Yokai 1.0.0 e as skills 1.0.0 saem do mesmo commit. O `koi` e o `yokai` são distribuídos como binários, ao lado de um arquivo `koi-skills.tar.gz` de onde o `koi setup` copia as skills. O `koi board` e o Yokai usam a mesma implementação do quadro.
 
 <figure class="diagram" aria-labelledby="dg-system-caption">
 <figcaption id="dg-system-caption">Duas formas de conduzir os mesmos arquivos</figcaption>
 <div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-system-caption">
 <svg viewBox="0 0 560 376" width="560" height="376" role="img" aria-labelledby="dg-system-title dg-system-desc">
 <title id="dg-system-title">Como Junji, Yokai, Tori e o agente de código se ligam</title>
-<desc id="dg-system-desc">Você digita os verbos do Junji no agente de código, que carrega a skill Junji. O Yokai pode conduzir o mesmo agente: ele envia turnos pelo Tori, e o Tori fala com o agente por ACP. Nos dois casos o agente edita o código e faz commits no repositório, e o Yokai lê e verifica o repositório depois de cada fase.</desc>
+<desc id="dg-system-desc">Você digita os verbos do Junji no agente de código, que carrega a skill Junji. O Yokai pode conduzir o mesmo agente: ele envia turnos pelo Tori, e o Tori fala com o agente por ACP. Nos dois casos o agente edita o código e faz commits no repositório, move os cartões do BOARD.json pela CLI koi, e o Yokai lê e verifica o repositório depois de cada fase.</desc>
 <defs><marker id="dg-system-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
 <rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
 <text class="dg-label" x="80" y="48">Você</text>
@@ -48,13 +49,18 @@ Tudo isso fica em um repositório só, o [getkoi/koi](https://github.com/getkoi/
 <text class="dg-note is-end" x="264" y="240">edita, faz commit</text>
 <path class="dg-line" d="M480 308V268" marker-end="url(#dg-system-head)"/>
 <text class="dg-note is-end" x="464" y="288">lê, verifica</text>
+<path class="dg-line" d="M216 172V192H72V212" marker-end="url(#dg-system-head)"/>
+<rect class="dg-box" x="0" y="216" width="144" height="48" rx="4"/>
+<text class="dg-label" x="72" y="240">CLI koi</text>
+<path class="dg-line" d="M72 268V308" marker-end="url(#dg-system-head)"/>
+<text class="dg-note is-start" x="88" y="288">BOARD.json</text>
 <rect class="dg-box is-solid" x="0" y="312" width="560" height="48" rx="4"/>
 <text class="dg-label is-reverse" x="280" y="336">Repositório: código, .koi/, histórico Git</text>
 </svg>
 </div>
 </figure>
 
-O repositório é a única coisa que as partes compartilham. O Junji nunca chama o Yokai, e o Yokai nunca chama o Junji. O Yokai nem precisa da skill Junji instalada: ele lê `.koi/run/BOARD.json`, os planos das fases e o `CONTEXT.md` como arquivos comuns. Por isso você pode planejar em um agente no seu notebook e executar as fases com o Yokai em outra máquina.
+O repositório é a única coisa que as partes compartilham. O Junji nunca chama o Yokai, e o Yokai nunca chama o Junji. Os dois movem os cartões do quadro com o mesmo código: o `koi board`, para os agentes, e a cópia embutida no Yokai. O Yokai nem precisa da skill Junji instalada: ele lê `.koi/run/BOARD.json`, os planos das fases e o `CONTEXT.md` como arquivos comuns. Por isso você pode planejar em um agente no seu notebook e executar as fases com o Yokai em outra máquina.
 
 ## Quem grava o quê
 

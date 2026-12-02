@@ -4,7 +4,7 @@ As palavras que o Junji e o Yokai usam, o que cada uma quer dizer e a palavra co
 
 | Termo | O que significa | Não confunda com |
 | --- | --- | --- |
-| Koi | O sistema inteiro e a convenção da pasta `.koi/`. Não existe comando `koi`. | O repositório `koi`, que publica o binário `yokai` |
+| Koi | O sistema inteiro e a convenção da pasta `.koi/`. | O comando `koi`, que instala, atualiza e confere as skills e o Yokai, e move os cartões do quadro |
 | Junji | A skill do método que o seu agente carrega. Doze verbos. | Yokai, o programa |
 | Yokai | O programa que executa fases sem supervisão e as verifica. | A skill auxiliar `/yokai`, que só prepara sensores, tiers e sandboxes |
 | Tori | A biblioteca dentro do Yokai que conversa com os agentes por ACP. | O adaptador ACP, a peça do lado do agente |

@@ -3,25 +3,29 @@
 koi is one repository with one version ([ADR-0014](docs/adr/0014-one-repository.md)). A release
 `vX.Y.Z` covers, from the same commit:
 
-- the `yokai` binary (`crates/yokai`; `crates/tori` is internal and `publish = false`),
-- the junji method skill (`skills/junji`, including its board script `scripts/junji-tools.cjs`),
-- the yokai helper skill (`skills/yokai`),
+- the `koi` binary (`crates/koi`: `setup`, `update`, `doctor`, `board`; [ADR-0015](docs/adr/0015-koi-cli.md)),
+- the `yokai` binary (`crates/yokai`; `crates/tori`, `crates/koi-board` and `crates/koi-shared` are
+  internal and `publish = false`),
+- the junji method skill (`skills/junji`) and the yokai helper skill (`skills/yokai`), also packed
+  as the release asset `koi-skills.tar.gz`,
 - the Claude Code marketplace (`.claude-plugin/marketplace.json`, plugins `junji` and `yokai`) and
   the Codex plugin (`.codex-plugin/plugin.json`, listed in `.agents/plugins/marketplace.json`),
 - the site in `site/`, which Vercel deploys from `main` with root directory `site/` (not tied to tags).
 
-Only `yokai` ships as a binary. Nothing junji-related is a release asset: users install the skills
-from this repository with `npx skills add getkoi/koi --skill junji` (or `--skill yokai`), or as
-Claude Code plugins, at whatever commit the default branch holds.
+`koi` and `yokai` ship as binaries of the same version. Users run `koi-installer.sh`, then
+`koi setup`, which copies the skills from that release's `koi-skills.tar.gz` and runs the same
+release's `yokai-installer.sh`. `npx skills add getkoi/koi --skill junji` (or `--skill yokai`) and the
+Claude Code plugins still work, at whatever commit the default branch holds.
 
 Two tools do the work:
 
 - **[release-please](https://github.com/googleapis/release-please)** reads conventional
   commits on `main`, keeps a release PR open, and on merge tags `vX.Y.Z` and creates the
   GitHub Release with the changelog section.
-- **[dist](https://axodotdev.github.io/cargo-dist/)** (cargo-dist 0.34) builds the `yokai`
-  binaries, the `yokai-installer.sh` shell installer and the `yokai-update` updater, and uploads
-  them to that release.
+- **[dist](https://axodotdev.github.io/cargo-dist/)** (cargo-dist 0.34) builds the `koi` and
+  `yokai` binaries, their shell installers (`koi-installer.sh`, `yokai-installer.sh`) and updaters,
+  and the `koi-skills.tar.gz` extra artifact (`scripts/package-skills.sh`), and uploads them to that
+  release.
 
 ## What a release PR bumps
 
@@ -31,10 +35,9 @@ sets the same version in:
 
 | File | Field |
 |------|-------|
-| `crates/yokai/Cargo.toml`, `crates/tori/Cargo.toml` | `package.version` |
-| `Cargo.lock` | the `yokai` and `tori` entries |
-| `skills/junji/SKILL.md` | `metadata.version` (inside a release-please version block) |
-| `skills/junji/scripts/junji-tools.cjs` | `VERSION` (marked line; `--version` prints it) |
+| `crates/{koi,koi-board,koi-shared,yokai,tori}/Cargo.toml` | `package.version` |
+| `Cargo.lock` | the `koi`, `koi-board`, `koi-shared`, `yokai` and `tori` entries |
+| `skills/junji/SKILL.md` | `metadata.version` and the pinned `koi-installer.sh` URL in **Requires koi** (inside version blocks) |
 | `skills/yokai/SKILL.md` | `metadata.version` (marked line) |
 | `.claude-plugin/marketplace.json` | every `plugins[].version` |
 | `.codex-plugin/plugin.json` | `version` |
@@ -42,8 +45,9 @@ sets the same version in:
 | `CHANGELOG.md`, `version.txt`, `.release-please-manifest.json` | release-please's own files |
 
 The root `Cargo.toml` is a virtual workspace, which release-please's `rust` strategy cannot bump,
-hence `simple` plus `extra-files`. A test in `tests/junji/` fails if the board script's version
-drifts from the junji `SKILL.md`. When you add a crate or a versioned manifest, add it to
+hence `simple` plus `extra-files`. A test in `crates/koi-shared` fails if a skill's `SKILL.md`
+version drifts from the crates (`koi doctor` compares installed skills against the binary), and one in
+`tests/junji/` fails if the skill's koi install URL is not pinned to its version. When you add a crate or a versioned manifest, add it to
 `extra-files`.
 
 Text files use release-please's generic updater: a line carrying the inline marker comment, or
@@ -152,19 +156,25 @@ At each phase change also update the human labels by hand: "Koi 1.0 alpha" in
    becomes *Latest*.
 3. In a follow-up PR, delete `release-as` (and `bootstrap-sha` if still there). From then on
    release-please bumps by conventional commits as usual.
-4. Drop "alpha" from the install page labels and `--prerelease` from the `yokai-update` hints
-   (README, cheatsheets, install pages, AGENTS.md, this file).
+4. Drop "alpha" from the install page labels (README, cheatsheets, install pages). `koi update`
+   follows prereleases only while the installed koi is a prerelease, so it needs no change.
 5. Archive getkoi/junji and getkoi/site with a README pointing at this repository, if not done.
 
 ### Installing during prereleases
 
 - GitHub's `releases/latest/download/...` URLs skip prereleases (and return 404 while only
   prereleases exist), so every install snippet pins the version:
-  `https://github.com/getkoi/koi/releases/download/v<version>/yokai-installer.sh`. Each release PR
+  `https://github.com/getkoi/koi/releases/download/v<version>/koi-installer.sh`. `koi setup` also
+  pins its downloads (`koi-skills.tar.gz`, `yokai-installer.sh`) to its own version. Each release PR
   rewrites the version in those snippets (see [What a release PR bumps](#what-a-release-pr-bumps)),
   so `main` and the site always point at the newest release once the PR merges.
-- `yokai-update` (installed next to `yokai`) only looks at full releases by default. During the
-  prereleases users run `yokai-update --prerelease`, or re-run the pinned installer command.
+- `koi update` (axoupdater over the installers' receipts) follows prereleases while the installed
+  koi is a prerelease, moves `koi` and `yokai` to the same tag, then runs the new `koi setup --sync`
+  to re-copy the installed skills. `--prerelease` forces prereleases from a final release. The
+  standalone `koi-update`/`yokai-update` binaries stay for older installs.
+- `koi` and `yokai` print "koi X available — run `koi update`" at most once a day, from a cached
+  check refreshed by a detached `curl` (never in CI, headless runs, the sandbox or without a
+  terminal; `KOI_NO_UPDATE_CHECK=1` turns it off).
 - The sandbox's Linux `yokai` download uses the exact tag `v<version>` of the running binary, so
   prereleases work the same as final releases.
 - Homebrew is not shipped. It can come back later by adding `"homebrew"` to `installers`, a `tap`
@@ -175,16 +185,22 @@ At each phase change also update the human labels by hand: "Koi 1.0 alpha" in
 
 | Asset | Contents |
 |-------|----------|
+| `koi-installer.sh` | the user-facing shell installer: puts `koi` in `$CARGO_HOME/bin`, then says to run `koi setup` |
+| `koi-<target>.tar.xz` (+ `.sha256`) | `koi` for the same four targets as `yokai` |
+| `koi-<target>-update` | `koi-update`, kept for older installs (`koi update` is the documented path) |
+| `koi-skills.tar.gz` | the junji and yokai skills (`junji/`, `yokai/` at the root) that `koi setup` copies |
 | `yokai-aarch64-apple-darwin.tar.xz` | `yokai` for Apple Silicon |
 | `yokai-x86_64-apple-darwin.tar.xz` | `yokai` for Intel Macs |
 | `yokai-aarch64-unknown-linux-musl.tar.xz` | static `yokai` ELF, arm64 Linux |
 | `yokai-x86_64-unknown-linux-musl.tar.xz` | static `yokai` ELF, x86_64 Linux |
 | `*.tar.xz.sha256`, `sha256.sum` | checksums |
-| `yokai-installer.sh` | shell installer (installs into `$CARGO_HOME/bin`) |
+| `yokai-installer.sh` | yokai's shell installer (installs into `$CARGO_HOME/bin`); `koi setup` runs the one of its own version |
 | `yokai-<target>-update` | `yokai-update`, the updater the installer puts next to `yokai` |
 | `source.tar.gz` | source archive |
 
-Each archive unpacks to `yokai-<target>/yokai` plus `README.md` and `LICENSE`.
+Each binary archive unpacks to `<app>-<target>/<app>` plus `README.md`, `LICENSE` and `CHANGELOG.md`.
+Keep `koi-skills.tar.gz` and `yokai-installer.sh` named as they are: released `koi` binaries download
+them by name.
 
 The Linux builds are statically linked against musl, so the same ELF also runs inside a
 sandbox VM. On first sandbox launch, `yokai` downloads
@@ -198,16 +214,16 @@ Install commands for users:
 
 <!-- x-release-please-start-version -->
 ```bash
-npx skills add getkoi/koi --skill junji       # the method skill, any agent
-npx skills add getkoi/koi --skill yokai       # optional helper skill
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
-yokai-update --prerelease                     # later updates (plain yokai-update once 1.0 is final)
-yokai doctor                                  # reports missing skills with their install commands
+  https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh
+koi setup                                     # junji (+ yokai helper skill) for your agents, and yokai
+koi update                                    # later updates of koi, yokai and the skills
+koi doctor                                    # versions, skills per agent, PATH, yokai doctor
 ```
 <!-- x-release-please-end -->
 
-In Claude Code: `/plugin marketplace add getkoi/koi`, then `/plugin install junji@getkoi`
+Alternatives: `npx skills add getkoi/koi --skill junji` (or `--skill yokai`); in Claude Code:
+`/plugin marketplace add getkoi/koi`, then `/plugin install junji@getkoi`
 (and `/plugin install yokai@getkoi`). In Codex: `codex plugin marketplace add getkoi/koi`, then
 `codex plugin add koi@getkoi`.
 
@@ -216,12 +232,11 @@ In Claude Code: `/plugin marketplace add getkoi/koi`, then `/plugin install junj
 <!-- x-release-please-start-version -->
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh
-~/.cargo/bin/yokai --version                       # prints the version you just released
-~/.cargo/bin/yokai-update --prerelease             # "already up to date"
-
-npx skills add getkoi/koi --skill junji            # pick an agent; /junji appears after a reload
-node ~/.claude/skills/junji/scripts/junji-tools.cjs --version   # path depends on the agent
+  https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/koi-installer.sh | sh
+~/.cargo/bin/koi --version                         # prints the version you just released
+~/.cargo/bin/koi setup                             # pick an agent; installs yokai of the same version
+~/.cargo/bin/koi doctor                            # koi and yokai match; skills show the same version
+~/.cargo/bin/koi update                            # "is the newest release"
 
 # The sandbox download that yokai performs on first sandbox launch:
 curl -LO https://github.com/getkoi/koi/releases/download/vX.Y.Z/yokai-x86_64-unknown-linux-musl.tar.xz
@@ -232,8 +247,8 @@ tar xf yokai-x86_64-unknown-linux-musl.tar.xz && file yokai-x86_64-unknown-linux
 ```
 <!-- x-release-please-end -->
 
-Also confirm that `yokai doctor` in a fresh environment prints the `npx skills add getkoi/koi
---skill junji` hint, and that the site's install pages (`/en/docs/koi/install` and
+Also confirm that `koi doctor` in a fresh environment fails with the `koi setup` hint, and that the
+site's install pages (`/en/docs/koi/install` and
 `/docs/koi/install`) show the same commands.
 
 ## Hotfixes
@@ -272,7 +287,7 @@ dist plan                                            # shows what a release woul
 ```
 
 `release.yml` is generated. Edit `dist-workspace.toml` (and `[package.metadata.dist]` in
-`crates/yokai/Cargo.toml`), then run `dist generate` to rewrite it. Install dist from its
+`crates/koi/Cargo.toml` or `crates/yokai/Cargo.toml`), then run `dist generate` to rewrite it. Install dist from its
 [releases](https://github.com/axodotdev/cargo-dist/releases) (the version is pinned in
 `dist-workspace.toml` as `cargo-dist-version`). The release workflow runs `dist plan` on every
 pull request, so a broken config fails before a tag exists.
