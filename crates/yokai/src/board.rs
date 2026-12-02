@@ -103,7 +103,7 @@ impl Board {
     }
 }
 
-/// Serialize with junji-tools writers; replace the file only after the entire edit succeeds.
+/// Serialize like the junji skill's `scripts/junji-tools.cjs` (pretty JSON, trailing newline); replace the file only after the entire edit succeeds.
 pub(crate) fn update(path: &Path, edit: impl FnOnce(&mut Value) -> Result<bool>) -> Result<bool> {
     let path = path.canonicalize()?;
     let dir = path.parent().context("Missing board directory")?;

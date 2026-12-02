@@ -38,7 +38,7 @@ New runs use `BOARD.json` and `NOTES.md`. In the method and verb recipes below, 
 | Read, append, reorder or compact phase headings and bodies | Use the ordered `tasks` array. A card has `id`, `title`, `status` (without brackets), and `description` (the entire original body). Preserve IDs when moving cards and keep all existing fields. |
 | Mark a phase gated | Set `gated: true` on the card. Record human authorization separately under the existing run rules. |
 | Read or update Carry-forward decisions | Read or edit the existing Markdown text in `NOTES.md`. |
-| Inspect or advance progress | `junji-tools board status` shows the next action, progress and selected card. `junji-tools board move` takes one step. If the tool is unavailable, make the same targeted file edits. |
+| Inspect or advance progress | `node <junji-skill>/scripts/junji-tools.cjs board status` shows the next action, progress and selected card. `node <junji-skill>/scripts/junji-tools.cjs board move` takes one step. `<junji-skill>` is this skill's installed directory; the script needs Node 18 or newer. If the script or Node is unavailable, make the same targeted file edits. |
 
 Optional `task.yokai` belongs to the driver. Preserve it during every Junji edit. Existing runs with only `BACKLOG.md` keep using the Markdown recipes and their original carry-forward section. If both board formats or both plan formats exist, surface the conflict before writing. Never initialize another format over active work.
 
