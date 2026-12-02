@@ -37,7 +37,7 @@ not spawn a fresh process per phase, does not recover, and has no cost ceiling. 
 
 This is a minimal custom-driver example. The shipped Yokai driver uses ACP and enables recovery by default, as described below.
 
-1. Parse `.koi/run/BACKLOG.md`; find first_runnable (`[planning]`/`[building]`/`[sealing]`, else first `[todo]`). None left → go to step 4.
+1. Parse the active board (`.koi/run/BOARD.json` cards, else legacy `.koi/run/BACKLOG.md` headings); find first_runnable (`[planning]`/`[building]`/`[sealing]`, else first `[todo]`). None left → go to step 4.
 2. If it's `[gated]`, **halt for a human**: never auto-run an irreversible/terminal phase *unless a human
    explicitly pre-authorized it*, such as `yokai --allow-gated`. Bare Yokai halts at human gates.
    Standing directives remain binding even with that flag.
@@ -51,7 +51,7 @@ This is a minimal custom-driver example. The shipped Yokai driver uses ACP and e
    ```
 
    Then **verify the contract held**:
-   - the phase is now `[done]` in `.koi/run/BACKLOG.md`,
+   - the phase is now done in the active board (`"status": "done"` or a `[done]` heading),
    - a new commit exists (`git HEAD` advanced),
    - the verification bar from `.koi/run/CONTEXT.md` re-runs green (via every `.koi/sensors/*.sh`).
 

@@ -9,16 +9,17 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
 
 **Guard.** Stop unless all of these hold: name the miss and the verb to run instead:
 
-- `.koi/run/PLAN.md` exists (else `/junji plan`).
-- `.koi/run/BACKLOG.md` has **at least one** phase heading (else `/junji refine`).
+- `.koi/run/PLAN.md` or `PLAN.html` exists (else `/junji plan`).
+- The active board (`BOARD.json` cards, else legacy `BACKLOG.md` headings) has **at least one** phase
+  (else `/junji refine`).
 - **Every** phase is `[done]`: no `[todo]`, no in-flight tag (`[planning]` / `[building]` / `[sealing]`)
   (else `/junji next` / yokai). Serial: illegal while any phase is not done.
 - The user named a request. Missing → ask what to iterate, one line, stop.
 
 `iterate` never occupies Next action.
 
-1. **Gather.** Read `.koi/run/CONTEXT.md` (including **Skills**), `.koi/run/PLAN.md`, `.koi/run/BACKLOG.md` (Carry-forward +
-   compacted phases). If `.koi/run/researches/` exists, **read every research note**. If
+1. **Gather.** Read `.koi/run/CONTEXT.md` (including **Skills**), the project plan, and the active board with its carry-forward
+   (`BOARD.json` + `NOTES.md`, or legacy `BACKLOG.md`). If `.koi/run/researches/` exists, **read every research note**. If
    `.koi/run/DESIGN.md` exists (or `CONTEXT.md › Design contract` names it), **read it**. Skim the
    implemented code enough to name what the request would change.
 1b. **Activate design when needed.** Same as **`verbs/plan.md` step 1b**: human-facing surface and no

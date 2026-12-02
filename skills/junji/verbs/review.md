@@ -39,8 +39,9 @@ Both may be set, in either order.
 
 Stop unless all of these hold; name the miss and the verb to run instead:
 
-- `.koi/run/BACKLOG.md` and `.koi/run/CONTEXT.md` exist (else `/junji begin`). `.koi/run/PLAN.md`
-  exists (else `/junji plan`). The backlog has at least one phase heading (else `/junji refine`).
+- The active board (`.koi/run/BOARD.json`, else legacy `.koi/run/BACKLOG.md`) and `.koi/run/CONTEXT.md`
+  exist (else `/junji begin`). `.koi/run/PLAN.md` or `PLAN.html` exists (else `/junji plan`). The board
+  has at least one phase card or heading (else `/junji refine`).
 - **Clean tree.** `git status --porcelain` prints nothing. A dirty tree stops the verb: name the paths.
   Do not stash or commit them.
 - **No phase in flight.** No `[planning]` / `[building]` / `[sealing]` heading (else `/junji next`
@@ -52,7 +53,8 @@ Stop unless all of these hold; name the miss and the verb to run instead:
 
 1. **Load state.** Read `.koi/run/CONTEXT.md` (Locked decisions, Design contract, Verification bar,
    Toolchain, Standing overrides), `.koi/run/PLAN.md` (approach and Key decisions), and
-   `.koi/run/BACKLOG.md` (headings, tier tags, Carry-forward). If `.koi/run/DESIGN.md` exists (or
+   the active board and its carry-forward (`BOARD.json` + `NOTES.md`, or legacy `BACKLOG.md` headings,
+   tier tags and Carry-forward). If `.koi/run/DESIGN.md` exists (or
    `CONTEXT.md › Design contract` names it), **read it**. Read every `[done]` phase plan's **Goal &
    scope** (In scope, Explicitly out) and **Outcome**. Read earlier `.koi/run/reviews/review-*.md`
    to see what a previous round already scheduled and which of those fix phases are still `[todo]`.

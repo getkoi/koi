@@ -50,3 +50,31 @@ fn moves_preserve_card_content_and_finish_the_run() {
     assert_eq!(done["nextAction"], "/junji consolidate");
     assert_eq!(response(&["status"])["phase"], Value::Null);
 }
+
+#[test]
+fn refuses_missing_malformed_conflicting_and_paused_boards_without_writing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("BOARD.json");
+    let failure = |args: &[&str]| {
+        let out = board(&path, args);
+        assert!(!out.status.success());
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    assert!(failure(&["status"]).contains("Opening"));
+    fs::write(&path, "{\"nextAction\": ").unwrap();
+    failure(&["status"]);
+    let paused =
+        json!({"nextAction":"/junji refine","tasks":[{"id":"P0","title":"A","status":"todo"}]})
+            .to_string();
+    fs::write(&path, &paused).unwrap();
+    assert!(failure(&["move"]).contains("/junji refine"));
+    let two = json!({"nextAction":"/junji next","tasks":[
+        {"id":"P0","title":"A","status":"building"},
+        {"id":"P1","title":"B","status":"sealing"}]})
+    .to_string();
+    fs::write(&path, &two).unwrap();
+    assert!(failure(&["move"]).contains("Multiple phases"));
+    fs::write(tmp.path().join("BACKLOG.md"), "# legacy\n").unwrap();
+    assert!(failure(&["status"]).contains("BACKLOG.md"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), two);
+}
