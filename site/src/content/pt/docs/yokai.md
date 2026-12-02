@@ -13,7 +13,7 @@ Yokai é o programa opcional que lê um plano preparado pelo Junji, chama um age
 
 Se uma fase exigir sua aprovação, o Yokai espera sua autorização antes de iniciá-la. Quando o plano terminar, experimente o resultado e decida se a entrega está pronta.
 
-[Como o Yokai funciona](/docs/yokai/architecture) mostra como o supervisor chama um agente via ACP e verifica a fase antes de avançar.
+[Como o Yokai funciona](/docs/architecture/phases) mostra como o supervisor chama um agente via ACP e verifica a fase antes de avançar.
 
 ## Primeira execução
 

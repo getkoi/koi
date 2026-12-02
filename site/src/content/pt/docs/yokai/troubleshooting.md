@@ -10,4 +10,4 @@ Comece com `yokai doctor --probe` no projeto e no ambiente escolhidos. Localize 
 | Fase aguarda uma pessoa | Revise a ação e as instruções permanentes. |
 | Limite de consumo atingido | Confira o histórico e o orçamento antes de retomar. |
 
-Se o código já mudou, confira o diff e o commit para evitar repetir a alteração. O [guia de recuperação](/docs/yokai/recovery) explica como localizar o diagnóstico salvo.
+Se o código já mudou, confira o diff e o commit para evitar repetir a alteração. O [guia de recuperação](/docs/architecture/recovery) explica como localizar o diagnóstico salvo.

@@ -16,7 +16,7 @@ Digamos que a primeira sessão adicionou um teste para uma rota da sua API. Conf
 
 Quando o próximo passo fizer sentido, rode `/junji next`. O agente pega a próxima fase do quadro. Se não houver trabalho pendente, confira a entrega antes de autorizar `/junji consolidate`.
 
-Se o agente não encontrar o quadro, confira o diretório e a branch. Uma execução concluída pode já ter sido consolidada. Veja [os arquivos do projeto](/docs/koi/project-home) para entender o que permanece.
+Se o agente não encontrar o quadro, confira o diretório e a branch. Uma execução concluída pode já ter sido consolidada. Veja [os arquivos do projeto](/docs/architecture/files) para entender o que permanece.
 
 ## Próximas cartas
 

@@ -40,4 +40,4 @@ Os sensores rodam os comandos que o projeto definiu. Se houver falha, a saída i
 
 ## Ao fechar a fase
 
-O driver verifica o commit, as alterações pendentes e os sensores. Uma falha depois do fechamento pode reabrir a fase. Veja [recuperação](/docs/yokai/recovery) para entender a próxima tentativa.
+O driver verifica o commit, as alterações pendentes e os sensores. Uma falha depois do fechamento pode reabrir a fase. Veja [recuperação](/docs/architecture/recovery) para entender a próxima tentativa.

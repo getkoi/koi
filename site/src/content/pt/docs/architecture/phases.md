@@ -93,7 +93,7 @@ Se uma ferramenta pedir permissão, o Tori responde a `session/request_permissio
 <path class="dg-line is-dashed" d="M176 76V132" marker-start="url(#dg-acts-head)" marker-end="url(#dg-acts-head)"/>
 <text class="dg-note is-start" x="192" y="104">não convergiu · novo Build</text>
 <path class="dg-line is-dashed" d="M400 76V160H308" marker-end="url(#dg-acts-head)"/>
-<text class="dg-note" x="354" y="144">falha</text>
+<text class="dg-note is-start" x="316" y="176">falha</text>
 <rect class="dg-box" x="128" y="136" width="176" height="48" rx="4"/>
 <text class="dg-label" x="216" y="160">Recuperação</text>
 </svg>
@@ -102,7 +102,7 @@ Se uma ferramenta pedir permissão, o Tori responde a `session/request_permissio
 
 No exemplo dos pedidos, um sensor pode testar uma consulta que devolve duas páginas. Se a exportação contiver apenas a primeira, o Yokai registra a falha em `.koi/run/FEEDBACK.md`. Enquanto houver tentativas disponíveis, o agente recebe esse resultado para corrigir a consulta. Quando a revisão por outro agente está ativa, um problema apontado como impeditivo também precisa ser resolvido.
 
-Depois de Seal, o supervisor confere se a fase consta como concluída, se há um commit que comprova a mudança, se os sensores passaram e se a árvore de trabalho está limpa. Só então pode avançar. Se a fase não fechar, o Yokai pode iniciar a [recuperação](/docs/yokai/recovery) ou parar para que você intervenha.
+Depois de Seal, o supervisor confere se a fase consta como concluída, se há um commit que comprova a mudança, se os sensores passaram e se a árvore de trabalho está limpa. Só então pode avançar. Se a fase não fechar, o Yokai pode iniciar a [recuperação](/docs/architecture/recovery) ou parar para que você intervenha.
 
 ## Se a execução parar
 

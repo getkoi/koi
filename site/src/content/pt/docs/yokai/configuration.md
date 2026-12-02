@@ -73,7 +73,7 @@ Neste exemplo, a revisão usa a faixa `high`. A seção `roles` também aceita c
 | Incluir instruções do projeto em cada fase | Em `build.guides`, liste os caminhos dos guias que o agente deve consultar. |
 | Revisar a implementação | `build.judge` vem ativo. Com `token_savings: true`, a revisão é obrigatória. |
 | Reutilizar o contexto dentro da fase | `token_savings: true` mantém uma conversa para implementar e outra para revisar. O padrão é `false`. |
-| Parar quando a fase falhar na verificação final | Use `recovery: false`. O padrão é tentar a [recuperação](/docs/yokai/recovery). |
+| Parar quando a fase falhar na verificação final | Use `recovery: false`. O padrão é tentar a [recuperação](/docs/architecture/recovery). |
 | Mudar as permissões das ferramentas do agente | `permission` aceita `approve-all` (padrão), `approve-reads` e `deny-all`. A autorização de fases marcadas é separada. |
 | Rodar os testes em Linux | Use `sandbox.enabled`, `backend` e `image`. O [guia de sandboxes](/docs/yokai/sandbox) explica como preparar e verificar a imagem. |
 | Limitar custo ou tokens | Passe `--max-cost` ou `--max-tokens` no terminal. Esses limites valem só para aquela execução. |
