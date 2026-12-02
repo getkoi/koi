@@ -252,6 +252,10 @@ Also confirm that `koi doctor` in a fresh environment fails with the `koi setup`
 site's install pages (`/en/docs/koi/install` and
 `/docs/koi/install`) show the same commands.
 
+If the release changes what `koi` or `yokai` print, re-record the site's usage videos with
+`bash scripts/record-videos.sh` (it installs the released version under a throwaway `HOME`), review
+them and open a `docs(site):` PR. See [examples/videos/README.md](examples/videos/README.md).
+
 ## Hotfixes
 
 Normal path: merge a `fix:` commit to `main`; the release PR becomes `X.Y.(Z+1)`; merge it.

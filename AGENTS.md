@@ -51,6 +51,9 @@ disposable context windows. It ships as method + runtimes:
   - `docs/adr/junji/` — **method** ADRs (skill packaging, verbs), kept outside the installed skill.
 - [`site/`](site/) — the marketing site and human guides (TanStack Start + Bun; product brand **koi**).
   `site/vercel.json` makes `site/` the Vercel root directory. See **Design context** below.
+- [`examples/`](examples/) — the demo repository (`demo-orders-export/`, a prepared `.koi/`) and the
+  VHS tapes (`videos/`) behind the site's usage videos; `scripts/record-videos.sh` re-records them
+  under a throwaway `HOME` ([examples/videos/README.md](examples/videos/README.md)).
 - Plugin manifests: [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) lists the
   `junji` and `yokai` Claude Code plugins; [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json)
   and [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) publish one Codex plugin with both skills.

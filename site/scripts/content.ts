@@ -15,6 +15,7 @@ import type { Catalog, DocumentBody, RecipeCard } from "../src/lib/catalog.ts";
 import { RECIPES } from "../src/data/recipes.ts";
 import { localRecipe } from "./recipes-pt.ts";
 import { verbs } from "../src/lib/verbs.ts";
+import { clipNames, withClips } from "../src/lib/clips.ts";
 
 const langs = ["pt", "en"] as const;
 function write(name: string, data: string) {
@@ -102,6 +103,13 @@ export function checkDiagrams(id: string, en: string, pt: string) {
       if (problem) throw new Error(`${id} (${lang}): a diagram ${problem}`);
     }
 }
+// Clips follow DESIGN.md › Media: the same recordings, in the same order, in both languages.
+export function checkClips(id: string, en: string, pt: string) {
+  const [a, b] = [clipNames(en), clipNames(pt)];
+  if (a.join() !== b.join())
+    throw new Error(`${id}: clips ${a.join(", ")} in English, ${b.join(", ")} in Portuguese`);
+  for (const name of a) withClips(`<Clip name="${name}" />`, "en");
+}
 export function generateContent() {
   const catalog: Catalog = { pt: [], en: [] },
     full: Record<Language, string[]> = { pt: [], en: [] },
@@ -117,6 +125,7 @@ export function generateContent() {
       .trim()
       .split("\n\n");
     checkDiagrams(id, en.content, pt.join("\n\n"));
+    checkClips(id, en.content, pt.join("\n\n"));
     for (const l of langs) {
       const body =
         l === "pt" ? pt.slice(1).join("\n\n") : normalize(en.content.trim());
@@ -136,13 +145,13 @@ export function generateContent() {
         id === "koi" || id === "yokai" || id.split("/")[0] === "junji";
       const article =
         headerLead && l === "pt" ? pt.slice(2).join("\n\n") : body;
-      json("docs/" + l + "/" + id, render(article));
+      json("docs/" + l + "/" + id, render(withClips(article, l)));
       const markdown =
         "# " +
         title +
         "\n\n" +
         (l === "en" ? description + "\n\n" : "") +
-        body +
+        withClips(body, l, "text") +
         (verbGuide
           ? "\n\n" +
             Object.entries(verbs)
@@ -192,7 +201,7 @@ export function generateContent() {
         : normalize(
             matter(read("src/content/blog/harvest-engineering.mdx")).content,
           );
-    storyHtml[l] = render(story).html;
+    storyHtml[l] = render(withClips(story, l)).html;
     const recipes: RecipeCard[] = RECIPES.map((r) => ({
       id: r.id,
       kind: r.kind,

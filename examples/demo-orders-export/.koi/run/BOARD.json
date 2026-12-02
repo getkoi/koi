@@ -1,0 +1,35 @@
+{
+  "nextAction": "/junji next",
+  "tasks": [
+    {
+      "id": "P0",
+      "title": "Fetch the orders in the date range",
+      "status": "todo",
+      "description": "Add `ordersInRange(from, to)` to `src/export.js`: every order placed in the range, across all pages of `listOrders`.\n\n**Done when:** given three orders inside the range and one outside, the function returns exactly the three, even when they span two pages. `npm test` exits 0.",
+      "yokai": {
+        "model-tier": "medium",
+        "reason": "One small query function and its test."
+      }
+    },
+    {
+      "id": "P1",
+      "title": "Generate the CSV",
+      "status": "todo",
+      "description": "Add `toCsv(orders)` to `src/export.js`: a header row, then one row per order (`id,customer,placedOn,amount`), quoting fields that contain commas or quotes.\n\n**Done when:** a test parses the generated CSV back and recovers the original values, including `Ota, Sato & Co`. `npm test` exits 0.",
+      "yokai": {
+        "model-tier": "medium",
+        "reason": "A pure function with a round-trip test."
+      }
+    },
+    {
+      "id": "P2",
+      "title": "Connect the export to the orders page",
+      "status": "todo",
+      "description": "Add `exportWeek(from, to)` to `src/export.js`, returning `{ filename, body }` for the orders page's download button.\n\n**Done when:** with a date filter applied, the export holds the orders for that period and the filename names the range. `npm test` exits 0.",
+      "yokai": {
+        "model-tier": "medium",
+        "reason": "Wires the two earlier phases together."
+      }
+    }
+  ]
+}

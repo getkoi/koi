@@ -22,7 +22,8 @@ glow, and an Astryx theme inside the site) is retired. Do not bring back its tok
 - **Shape.** Square surfaces, 1px rules, one radius (`--corner: 0.3rem`) for popups and figure
   boxes. No shadows, glows or gradients.
 - **Imagery.** Monochrome Japanese ink prints (the koi, the verb cards, the story plates). Photos
-  are greyscaled.
+  are greyscaled. Short grey terminal recordings of real runs show the tools at work; they loop
+  only in view, beside a Pause button (`site/DESIGN.md` › Media).
 - **Motion.** Feedback in 120 to 180 ms with one easing curve. The landing's koi pond is the only
   ambient motion; it stops under `prefers-reduced-motion` or Save-Data and has a Pause control.
 - **Diagrams.** Hand-written inline SVG in the docs Markdown, styled by the site's `.diagram` and

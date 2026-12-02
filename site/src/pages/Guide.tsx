@@ -2,6 +2,7 @@ import { paths, prompt, type Language } from "../lib/site";
 import { CopyBox } from "../ui/CopyBox";
 import { Icon } from "../ui/Icon";
 import { Handbook } from "../ui/Handbook";
+import { Clip } from "../ui/Clip";
 // The koi installer for the current release; release PRs bump the version on the marked line.
 const install =
   "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.3/koi-installer.sh | sh"; // x-release-please-version
@@ -51,6 +52,7 @@ export function Guide({ lang }: { lang: Language }) {
             label="Terminal"
             text={`${install}\nkoi setup`}
           />
+          <Clip name="getting-started" lang={lang} />
           <p>
             {pt
               ? "Sem o koi, use npx skills add getkoi/koi --skill junji (o Junji vai pedir o koi para os comandos de quadro). No Claude Code, você também pode instalar como plugin: "
