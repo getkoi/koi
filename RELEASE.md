@@ -76,10 +76,12 @@ conventional are left out of the changelog, so squash-merge with a conventional 
 Each archive unpacks to `yokai-<target>/yokai` plus `README.md` and `LICENSE`.
 
 The Linux builds are statically linked against musl, so the same ELF also runs inside a
-sandbox VM. Sandbox mode can download
+sandbox VM. On first sandbox launch, `yokai` downloads
 `https://github.com/getkoi/koi/releases/download/vX.Y.Z/yokai-<arch>-unknown-linux-musl.tar.xz`
-(`<arch>` is `aarch64` or `x86_64`) instead of building with
-`scripts/build-linux-artifacts.sh`.
+for its own version (`<arch>` is `aarch64` or `x86_64`), checks it against the `.sha256`
+asset and caches it (driver ADR-0064). Keep these asset names stable: renaming them breaks
+sandbox mode for every released `yokai`. Dev builds use `scripts/build-linux-artifacts.sh`
+or `YOKAI_LINUX_BINARY` instead.
 
 Install commands for users:
 
@@ -87,7 +89,11 @@ Install commands for users:
 brew install getkoi/tap/koi            # macOS or Linux; installs `yokai`
 curl --proto '=https' --tlsv1.2 -LsSf \
   https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+npx skills add getkoi/junji            # the method skill
+yokai doctor                           # reports missing skills with their install commands
 ```
+
+The optional yokai helper skill installs with `npx skills add getkoi/koi --skill yokai`.
 
 ## Cutting 1.0.0
 

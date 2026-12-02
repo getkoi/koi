@@ -32,12 +32,18 @@ See the [Junji guide](https://koi.deno.dev/junji/docs/guide).
 
 ## Add Yokai automation
 
-Prepare the project with Junji, install and authenticate a supported coding agent, and install Yokai
-from this checkout:
+Prepare the project with Junji, install and authenticate a supported coding agent, and install Yokai:
 
 ```bash
-./install.sh
+brew install getkoi/tap/koi     # macOS; installs `yokai`
+# or, on Linux or macOS:
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+npx skills add getkoi/junji     # if you skipped it above
+yokai doctor                    # checks tools, skills and project files
 ```
+
+Sandbox mode downloads the matching Linux `yokai` from the same release on first launch.
+Contributors can build from this checkout with `./install.sh` (see [Build and check](#build-and-check)).
 
 Then return to your prepared project and run:
 
@@ -119,4 +125,6 @@ cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-`./install.sh` installs only Yokai. Linux sandbox artifacts also contain only Yokai.
+`./install.sh` installs Yokai from this checkout; add `--with-sandbox-artifacts` to also build the
+Linux sandbox ELF, which an unreleased version needs because it has no release asset to download.
+Linux sandbox artifacts contain only Yokai.

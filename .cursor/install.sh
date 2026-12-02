@@ -2,9 +2,8 @@
 #
 # Cloud Agent environment bootstrap for koi.
 #
-# Idempotent: safe to re-run. Prepares both apps in this repo —
-#   1. the Rust workspace (koi / yokai / tori binaries)
-#   2. the Next.js + Bun marketing/docs site under site/
+# Idempotent: safe to re-run. Prepares the Rust workspace (yokai / tori).
+# The marketing/docs site lives in the separate getkoi/site repository.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -17,19 +16,8 @@ if command -v rustup >/dev/null 2>&1; then
   rustup component add clippy rustfmt
 fi
 
-# 2. Bun. Required to install, build, and serve the Next.js site.
-export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
-export PATH="$BUN_INSTALL/bin:$PATH"
-if ! command -v bun >/dev/null 2>&1; then
-  curl -fsSL https://bun.sh/install | bash
-  export PATH="$BUN_INSTALL/bin:$PATH"
-fi
-
-# 3. Rust workspace: fetch + compile so the cargo cache is warm and any
+# 2. Rust workspace: fetch + compile so the cargo cache is warm and any
 #    breakage fails setup early rather than at first use.
 cargo build
 
-# 4. Site dependencies.
-(cd site && bun install)
-
-echo "✓ koi environment ready — cargo workspace built, Bun + site deps installed"
+echo "✓ koi environment ready — cargo workspace built"
