@@ -64,7 +64,10 @@
       "release-type": "simple",
       "package-name": "koi",
       "component": "koi",
-      "release-as": "1.0.0",
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "alpha",
+      "release-as": "1.0.0-alpha.1",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         {
@@ -103,6 +106,46 @@
         {
           "type": "generic",
           "path": "skills/junji/scripts/junji-tools.cjs"
+        },
+        {
+          "type": "generic",
+          "path": "README.md"
+        },
+        {
+          "type": "generic",
+          "path": "RELEASE.md"
+        },
+        {
+          "type": "generic",
+          "path": "install.sh"
+        },
+        {
+          "type": "generic",
+          "path": "AGENTS.md"
+        },
+        {
+          "type": "generic",
+          "path": "site/src/content/docs/koi/install.mdx"
+        },
+        {
+          "type": "generic",
+          "path": "site/src/content/docs/koi/greenfield.mdx"
+        },
+        {
+          "type": "generic",
+          "path": "site/src/content/docs/koi/cheatsheet.mdx"
+        },
+        {
+          "type": "generic",
+          "path": "site/src/content/pt/docs/koi/install.md"
+        },
+        {
+          "type": "generic",
+          "path": "site/src/content/pt/docs/koi/greenfield.md"
+        },
+        {
+          "type": "generic",
+          "path": "site/src/content/pt/docs/koi/cheatsheet.md"
         }
       ]
     }

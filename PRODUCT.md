@@ -36,7 +36,7 @@ commit), never trusted from the agent's own report.
   then `/plugin install junji@getkoi`.
 - **Yokai** is the optional driver CLI. It runs prepared phases through a configured coding agent
   (Plan → Build → Seal, plus recovery) and checks each outcome in the repository. Install:
-  `brew install getkoi/tap/koi` or the `yokai-installer.sh` shell installer.
+  the `yokai-installer.sh` shell installer from the GitHub Release (update with `yokai-update`).
 - **Tori**, the ACP client inside Yokai, is an implementation detail and never a first-screen name.
 
 The user keeps the calls that need a human: the plan, the grilling, gated phases, sensors.
@@ -58,7 +58,7 @@ is at the root and English under `/en`. Every page exists in both languages with
 Machine-readable editions (`/llms.txt`, `/llms-pt.txt`, full-text files, per-page Markdown) are
 built from the same sources as the pages. Success is a skeptical evaluator leaving convinced Koi
 is rigorous enough to bet a real project on, and reaching for `npx skills add getkoi/koi --skill junji` or
-`brew install getkoi/tap/koi`. Not sign-ups or a mailing list: earned technical trust, and the
+the `yokai-installer.sh` one-liner. Not sign-ups or a mailing list: earned technical trust, and the
 install.
 
 ## Brand personality

@@ -26,7 +26,7 @@ Para falhas de gate, de sandbox, de Build e de recuperação durante uma execuç
 
 | Sintoma | Causa | Correção |
 | --- | --- | --- |
-| `yokai: command not found` | A pasta de instalação não está no `PATH` | Adicione `~/.cargo/bin` (instalador de shell) ao `PATH`, ou reinstale com o Homebrew |
+| `yokai: command not found` | A pasta de instalação não está no `PATH` | Adicione `~/.cargo/bin` (onde o instalador de shell o coloca) ao `PATH`, ou rode o instalador de novo |
 | Doctor: skill `junji` não instalada | O doctor não achou a skill nas pastas de skills do agente | Rode `npx skills add getkoi/koi --skill junji`. A skill auxiliar `yokai` é opcional: `npx skills add getkoi/koi --skill yokai` |
 | `spawning claude adapter…` ou um erro de `codex-acp` | Falta o Node.js ou o agente | Instale o agente e, para o Claude Code e o Codex, o Node.js. Rode o doctor de novo |
 | `spawning cursor-agent…` | O Cursor CLI não está instalado | Instale o CLI do Cursor. O Yokai roda `cursor-agent acp` |

@@ -62,14 +62,18 @@ node --test tests/junji/*.test.cjs                   # after touching skills/jun
 Some yokai TUI tests need a real terminal; run the suite under a pty when there is none
 (`script -q /dev/null cargo test --locked` on macOS).
 
+<!-- x-release-please-start-version -->
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin` (contributors;
 `--with-sandbox-artifacts` also builds the Linux sandbox ELF). Users install releases with
-`brew install getkoi/tap/koi` or the `yokai-installer.sh` shell installer, and the skills with
+the shell installer
+(`curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh`;
+update with `yokai-update`, or `yokai-update --prerelease` during the 1.0 prereleases), and the skills with
 `npx skills add getkoi/koi --skill junji` (or `--skill yokai`) or, in Claude Code,
 `/plugin marketplace add getkoi/koi` then `/plugin install junji@getkoi`; sandbox mode downloads the
 matching Linux `yokai` release asset (driver ADR-0064). One repository, one version and one `vX.Y.Z`
 tag cover the crates, both skills, the board script and the plugin manifests (framework ADR-0014); only
 `yokai` ships as a binary. See [RELEASE.md](RELEASE.md).
+<!-- x-release-please-end -->
 
 The site in [`site/`](site/) is a TanStack Start project run with Bun: from `site/`,
 `bun install --frozen-lockfile`, then `bun run dev` / `bun run check` / `bun test` / `bun run build` /

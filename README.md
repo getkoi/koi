@@ -46,14 +46,14 @@ See the [Junji guide](https://koi.deno.dev/junji/docs/guide).
 
 Prepare the project with Junji, install and authenticate a supported coding agent, and install Yokai:
 
+<!-- x-release-please-start-version -->
 ```bash
-brew install getkoi/tap/koi                  # macOS; installs `yokai`
-# or, on Linux or macOS:
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.1/yokai-installer.sh | sh   # macOS or Linux
 npx skills add getkoi/koi --skill junji      # if you skipped it above
 npx skills add getkoi/koi --skill yokai      # optional helper skill
 yokai doctor                                 # checks tools, skills and project files
 ```
+<!-- x-release-please-end -->
 
 Sandbox mode downloads the matching Linux `yokai` from the same release on first launch.
 Contributors can build from this checkout with `./install.sh` (see [Build and check](#build-and-check)).
