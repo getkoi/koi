@@ -1,6 +1,6 @@
 {
   "name": "koi",
-  "version": "0.1.0",
+  "version": "1.0.0-alpha.1",
   "description": "The Junji method skill for long, multi-session engineering projects, plus the optional Yokai helper skill.",
   "author": {
     "name": "matheusps",
@@ -9,6 +9,13 @@
   "homepage": "https://github.com/getkoi/koi",
   "repository": "https://github.com/getkoi/koi",
   "license": "MIT",
-  "keywords": ["junji", "yokai", "planning", "engineering", "agents", "method"],
+  "keywords": [
+    "junji",
+    "yokai",
+    "planning",
+    "engineering",
+    "agents",
+    "method"
+  ],
   "skills": "./skills/"
 }

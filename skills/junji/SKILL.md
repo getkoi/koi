@@ -10,7 +10,7 @@ user-invocable: true
 metadata:
   author: matheusps
   # x-release-please-start-version
-  version: "0.16.0"
+  version: "1.0.0-alpha.1"
   # x-release-please-end
 ---
 

@@ -13,7 +13,7 @@
       "name": "junji",
       "source": "./",
       "strict": false,
-      "version": "0.1.0",
+      "version": "1.0.0-alpha.1",
       "description": "A method skill for long, multi-session engineering projects. Plans, decisions, and progress live in the repository.",
       "author": {
         "name": "matheusps",
@@ -22,14 +22,22 @@
       "homepage": "https://github.com/getkoi/koi",
       "repository": "https://github.com/getkoi/koi",
       "license": "MIT",
-      "keywords": ["junji", "planning", "engineering", "agents", "method"],
-      "skills": ["./skills/junji"]
+      "keywords": [
+        "junji",
+        "planning",
+        "engineering",
+        "agents",
+        "method"
+      ],
+      "skills": [
+        "./skills/junji"
+      ]
     },
     {
       "name": "yokai",
       "source": "./",
       "strict": false,
-      "version": "0.1.0",
+      "version": "1.0.0-alpha.1",
       "description": "Optional helpers for Yokai-owned verification, phase assessment and sandbox setup.",
       "author": {
         "name": "matheusps",
@@ -38,8 +46,15 @@
       "homepage": "https://github.com/getkoi/koi",
       "repository": "https://github.com/getkoi/koi",
       "license": "MIT",
-      "keywords": ["yokai", "sensors", "sandbox", "agents"],
-      "skills": ["./skills/yokai"]
+      "keywords": [
+        "yokai",
+        "sensors",
+        "sandbox",
+        "agents"
+      ],
+      "skills": [
+        "./skills/yokai"
+      ]
     }
   ]
 }
