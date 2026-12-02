@@ -32,7 +32,7 @@ rather than record the wrong thing.
 | Tape | Shown on | What it records |
 | --- | --- | --- |
 | `home-plan` | Home, walkthrough tab 1 | The plan on disk: `.koi/run/`, `koi board status`, the verification bar |
-| `home-build` | Home, walkthrough tab 2 | The board steps and checks `/junji next` takes, typed by hand |
+| `home-build` | not on the site (tab 2 waits for a real agent run) | The board steps and checks `/junji next` takes, typed by hand |
 | `yokai-setup` | Home, walkthrough tab 3; docs › Yokai | `yokai setup` up to Start run and the cockpit opening on P0 |
 | `getting-started` | Getting started | The koi installer, `koi setup --yes`, `koi doctor` |
 | `yokai-run` | not yet on the site (meant for Cockpit and headless, Run on its own, Terminal dashboard, goal and the Harvest story) | A full run of the three phases with a real agent |

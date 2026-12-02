@@ -12,16 +12,6 @@ export const clips = {
       pt: "Um terminal no repositório de exemplo. ls .koi/run lista BOARD.json, CONTEXT.md, METHOD.md, NOTES.md e PLAN.md. koi board status mostra três fases, todas a fazer: buscar os pedidos do período, gerar o CSV e ligar a exportação à página de pedidos. O CONTEXT.md define a verificação: npm test termina com 0.",
     },
   },
-  "home-build": {
-    caption: {
-      en: "One phase on the board, typed by hand",
-      pt: "Uma fase no quadro, digitada à mão",
-    },
-    description: {
-      en: "The board steps /junji next takes around a phase, typed by hand with no agent: koi board move takes P0 from todo to planning and building, the check script runs the tests and both pass, then koi board move takes P0 to sealing and, with an outcome, to done. koi board status then selects P1, Generate the CSV.",
-      pt: "Os passos de quadro que o /junji next dá em uma fase, digitados à mão, sem agente: koi board move leva a P0 de a fazer para planejamento e construção, o script de verificação roda os testes e os dois passam, e koi board move leva a P0 para selagem e, com um resultado, para concluída. Depois, koi board status seleciona a P1, Gerar o CSV.",
-    },
-  },
   "yokai-setup": {
     caption: {
       en: "yokai setup, up to Start run",
