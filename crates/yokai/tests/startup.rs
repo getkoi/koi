@@ -160,6 +160,31 @@ fn prepared_files_work_without_a_skill_and_do_not_authorize_human_gates() {
         std::fs::read(cfg.working_folder.join("yokai.yml")).unwrap(),
         mapping
     );
+    // A new-format project makes the same gate decision using its board alone.
+    std::fs::remove_file(cfg.backlog_path()).unwrap();
+    std::fs::remove_file(cfg.working_folder.join("yokai.yml")).unwrap();
+    std::fs::write(
+        cfg.working_folder.join("PLAN.html"),
+        "<article>Plan</article>",
+    )
+    .unwrap();
+    std::fs::write(
+        cfg.working_folder.join("NOTES.md"),
+        "## Carry-forward decisions\n",
+    )
+    .unwrap();
+    let source = r#"{"nextAction":"/junji next","tasks":[{"id":"P0","title":"Human decision","description":"Await sign-off","status":"todo","gated":true,"yokai":{"model-tier":"medium","reason":"Human decision fixture"}}]}"#;
+    let board = cfg.working_folder.join("BOARD.json");
+    std::fs::write(&board, source).unwrap();
+    let gated = run(repo.path(), &["--headless"]);
+    assert_eq!(
+        gated.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&gated.stderr)
+    );
+    assert!(String::from_utf8_lossy(&gated.stderr).contains("gated"));
+    assert_eq!(std::fs::read_to_string(board).unwrap(), source);
     assert!(!cfg.ledger_path().exists());
 }
 

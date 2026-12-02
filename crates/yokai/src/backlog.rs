@@ -6,6 +6,13 @@ use anyhow::{bail, Context, Result};
 use std::path::Path;
 
 pub fn parse(path: &Path) -> Result<Vec<Phase>> {
+    if crate::board::is_board(path) {
+        return Ok(crate::board::Board::read(path)?
+            .tasks
+            .iter()
+            .map(|t| t.phase())
+            .collect());
+    }
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading backlog {}", path.display()))?;
     Ok(parse_str(&text))
@@ -126,6 +133,9 @@ pub fn is_done(phases: &[Phase], id: &str) -> bool {
 /// trailing date. A leftover `[plain]` or `[swarm]` token is removed. Returns whether a
 /// heading was rewritten.
 pub fn set_status(path: &Path, id: &str, status: PhaseStatus) -> Result<bool> {
+    if crate::board::is_board(path) {
+        return crate::board::set_status(path, id, status, false);
+    }
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading backlog {}", path.display()))?;
     let mut changed = false;
@@ -181,6 +191,9 @@ fn strip_legacy_strategy_tags(prefix: &str) -> String {
 /// Turn a done phase heading back to `[todo]` (ADR-0036). Leaves the file dirty —
 /// no commit. Returns whether a heading was rewritten.
 pub fn unmark_done(path: &Path, id: &str) -> Result<bool> {
+    if crate::board::is_board(path) {
+        return crate::board::set_status(path, id, PhaseStatus::Todo, true);
+    }
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading backlog {}", path.display()))?;
     let Some(phase) = parse_str(&text).into_iter().find(|p| p.id == id) else {

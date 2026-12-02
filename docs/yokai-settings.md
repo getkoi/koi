@@ -98,7 +98,7 @@ sandbox:
   enabled: false
 ```
 
-The effort file holds reviewed phase assessments and any effort-specific differences:
+The effort file holds effort-specific settings. The following example includes the phase mapping used by legacy Markdown runs. JSON runs store each reviewed choice on its board card under `yokai.model-tier` and `yokai.reason`.
 
 ```yaml
 # .koi/run/yokai.yml
@@ -179,7 +179,7 @@ each unfinished BACKLOG phase. Low fits mechanical edits; medium fits bounded im
 high fits substantial cross-module reasoning; ultra is for unusually difficult, tightly coupled work.
 Every Build phase is one coder and then one judge.
 
-Review `phases.<ID>.tier` and a short `reason` before saving `.koi/run/yokai.yml`.
+Review the tier and reason before saving them on the selected phase in `BOARD.json`. For a legacy Markdown run, save the mapping under `phases.<ID>` in the effort YAML.
 Approval through the helper skill is sufficient: complete saved choices are authoritative. Startup
 does not request a second approval, agent proposal or assessment fingerprint. Junji alone does not
 require the mapping. A leftover `swarm` block or `phases.*.strategy` still loads and is ignored;

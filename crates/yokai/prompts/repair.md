@@ -4,7 +4,7 @@ Restore a **clean tree** and/or transcribe `[done]` — this is bookkeeping, not
 
 Diagnosis guidance: {{diagnosis}}
 
-If the phase is unmarked `[done]` but a commit already exists and the gate is green: write `[done]` on the backlog heading (transcribe what the gate decided). Never `--amend`.
+If the phase is unmarked `[done]` but a commit already exists and the gate is green: update the selected JSON card to done and its nextAction pointer (or write `[done]` on a legacy backlog heading) (transcribe what the gate decided). Never `--amend`.
 
 If the working tree is dirty, for each dirty path classify and act:
 

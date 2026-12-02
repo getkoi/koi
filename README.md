@@ -98,8 +98,8 @@ Junji's source is [getkoi/junji](https://github.com/getkoi/junji).
   sensors/*.sh                  optional for Junji; Yokai's reviewed executable gate
   Dockerfile.sandbox?            separate repo-owned image recipe
   run/                          working folder — consolidation removes all of this
-    CONTEXT.md · PLAN.md · METHOD.md · BACKLOG.md · phases/
-    yokai.yml?                    reviewed phase assessments and effort differences
+    CONTEXT.md · PLAN.md or PLAN.html · METHOD.md · BOARD.json · NOTES.md · phases/
+    yokai.yml?                    effort differences (legacy Markdown runs also store phase assessments here)
     ledger.jsonl · sessions.jsonl · FEEDBACK.md · RECOVERY.md · saves/ …
 ```
 
