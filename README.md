@@ -88,7 +88,7 @@ There are no `configure`, `sensors` or `assess` CLI subcommands.
 See [preparation, settings and migration](docs/yokai-settings.md).
 The site has a [greenfield walkthrough](https://koi.deno.dev/koi/docs/greenfield) and
 [model recommendations](https://koi.deno.dev/yokai/docs/models).
-Junji's source is [getkoi/junji](https://github.com/getkoi/junji).
+Junji's source is [`skills/junji/`](skills/junji/).
 
 ## On-disk contract
 
@@ -110,12 +110,16 @@ sessions, recovery and accounting. Both paths require verified work and commits.
 
 ## Repository
 
-- [getkoi/junji](https://github.com/getkoi/junji): standalone method skill, templates and public handoff convention.
+- `skills/junji/`: the method skill, templates and public handoff convention.
 - `skills/yokai/`: optional project-home helper for sensor, phase assessment and sandbox work.
+- `crates/junji-tools/`: Junji package check and JSON board CLI (`junji-tools`).
 - `crates/yokai/`: onboarding, diagnostics, supervisor, TUI, Build loop and recovery.
 - `crates/tori/`: shared ACP connector.
-- `docs/adr/`: framework decisions; context-specific ADRs live with their context.
-- [getkoi/site](https://github.com/getkoi/site): website and human guides.
+- `docs/adr/`: framework decisions; `docs/adr/junji/` holds the method ADRs, and driver ADRs live
+  in `crates/yokai/docs/adr/`.
+- `site/`: website and human guides (TanStack Start + Bun; the Vercel root directory).
+- `.claude-plugin/marketplace.json`: Claude Code marketplace with the `junji` and `yokai` plugins;
+  `.codex-plugin/plugin.json` and `.agents/plugins/marketplace.json`: the Codex plugin.
 
 Terminology starts at [CONTEXT-MAP.md](CONTEXT-MAP.md). The shared ownership decision is
 [ADR-0007](docs/adr/0007-independent-junji-and-yokai-setup.md), amended by
@@ -128,6 +132,8 @@ cargo build --locked
 cargo test --locked
 cargo fmt --all --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo run --locked -p junji-tools -- check-package
+(cd site && bun install --frozen-lockfile && bun run check && bun test && bun run build)
 ```
 
 `./install.sh` installs Yokai from this checkout; add `--with-sandbox-artifacts` to also build the

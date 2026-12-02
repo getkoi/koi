@@ -1,0 +1,86 @@
+import type { FileRoutesByTo } from "../routeTree.gen";
+export type Language = "pt" | "en";
+export const languages = { pt: "pt-BR", en: "en-US" } as const;
+type Routes = Exclude<keyof FileRoutesByTo, "/">;
+// A new file route requires a public pathname in each language.
+export const translated = {
+  "/$locale": { pt: "/", en: "/en" },
+  "/$locale/getting-started": { pt: "/guia", en: "/en/getting-started" },
+  "/$locale/docs": { pt: "/docs", en: "/en/docs" },
+  "/$locale/docs/$": { pt: "/docs/$", en: "/en/docs/$" },
+  "/$locale/stories": { pt: "/historias", en: "/en/stories" },
+  "/$locale/stories/harvest-engineering": {
+    pt: "/historias/engenharia-em-ciclos",
+    en: "/en/stories/harvest-engineering",
+  },
+  "/$locale/author": { pt: "/autor", en: "/en/author" },
+  "/$locale/recipes": { pt: "/receitas", en: "/en/recipes" },
+} as const satisfies Record<Routes, Record<Language, string>>;
+export type Page =
+  "home" | "guide" | "docs" | "stories" | "article" | "author" | "recipes";
+export const sections = {
+  home: "/$locale",
+  guide: "/$locale/getting-started",
+  docs: "/$locale/docs",
+  stories: "/$locale/stories",
+  article: "/$locale/stories/harvest-engineering",
+  author: "/$locale/author",
+  recipes: "/$locale/recipes",
+} as const satisfies Record<Page, Routes>;
+function localized(lang: Language) {
+  return Object.fromEntries(
+    Object.entries(sections).map(([name, key]) => [
+      name,
+      translated[key][lang],
+    ]),
+  ) as Record<Page, string>;
+}
+export const paths = { pt: localized("pt"), en: localized("en") };
+export function languageOf(path: string): Language {
+  return /^\/en(\/|$)/.test(path) ? "en" : "pt";
+}
+function match(pattern: string, path: string) {
+  if (pattern.endsWith("/$")) {
+    const prefix = pattern.slice(0, -1);
+    return path.startsWith(prefix) && path.length > prefix.length
+      ? path.slice(prefix.length)
+      : null;
+  }
+  return path === pattern ? "" : null;
+}
+function fill(pattern: string, tail: string) {
+  return pattern.endsWith("/$") ? pattern.slice(0, -1) + tail : pattern;
+}
+export function rewriteInput({ url }: { url: URL }) {
+  const path = url.pathname.replace(/\/$/, "") || "/",
+    lang = languageOf(path);
+  for (const [key, names] of Object.entries(translated)) {
+    const tail = match(names[lang], path);
+    if (tail !== null) {
+      url.pathname = fill(key.replace("$locale", lang), tail);
+      return url;
+    }
+  }
+  return url;
+}
+export function rewriteOutput({ url }: { url: URL }) {
+  const path = url.pathname.replace(/\/$/, "") || "/",
+    lang = languageOf(path);
+  for (const [key, names] of Object.entries(translated)) {
+    const tail = match(key.replace("$locale", lang), path);
+    if (tail !== null) {
+      url.pathname = fill(names[lang], tail);
+      break;
+    }
+  }
+  return url;
+}
+export function translatePath(path: string, to: Language) {
+  const from = languageOf(path),
+    clean = path.replace(/\/$/, "") || "/";
+  for (const names of Object.values(translated)) {
+    const tail = match(names[from], clean);
+    if (tail !== null) return fill(names[to], tail);
+  }
+  return paths[to].home;
+}

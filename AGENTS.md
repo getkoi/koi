@@ -8,7 +8,7 @@ Orientation for AI coding agents working in this repository. Humans: start with 
 **koi** — the project: a framework for driving long, multi-session engineering projects across
 disposable context windows. It ships as method + runtimes:
 
-- **junji** (method): the agent skill in [getkoi/junji](https://github.com/getkoi/junji) — the only *method* skill.
+- **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the only *method* skill.
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
   (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
 - **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images; not a second method beside junji.
@@ -26,16 +26,24 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
-- [getkoi/junji](https://github.com/getkoi/junji) — the exported **junji** skill: thin `SKILL.md` + `verbs/` (progressive
-  disclosure), method glossary ([`CONTEXT.md`](https://github.com/getkoi/junji/blob/main/skills/junji/CONTEXT.md)), `templates/`, thin `references/`
-  (autonomous-driver), human guide (MDX in the separate `getkoi/site` repository). Method ADRs under
-  `skills/junji/docs/adr/` in that repository.
-- [`docs/`](docs/) — **system-wide** decision records:
+  - `crates/junji-tools/` — the `junji-tools` binary: `check-package` validates `skills/junji/`, and
+    `board status` / `board move` read and advance a JSON board.
+- [`skills/`](skills/) — the exported skills:
+  - `skills/junji/` — the **junji** method skill: thin `SKILL.md` + `verbs/` (progressive
+    disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
+    (autonomous-driver). Everything in this folder ships to users, so links out of it stay absolute URLs.
+  - `skills/yokai/` — the yokai helper skill.
+- [`docs/`](docs/) — decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
-- [`getkoi/site`](https://github.com/getkoi/site) — the separate marketing site (Next.js App Router + Bun; product brand **koi**). See **Design context** below.
+  - `docs/adr/junji/` — **method** ADRs (skill packaging, verbs), kept outside the installed skill.
+- [`site/`](site/) — the marketing site and human guides (TanStack Start + Bun; product brand **koi**).
+  `site/vercel.json` makes `site/` the Vercel root directory. See **Design context** below.
+- Plugin manifests: [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) lists the
+  `junji` and `yokai` Claude Code plugins; [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json)
+  and [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) publish one Codex plugin with both skills.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
-  [`skills/junji/CONTEXT.md`](https://github.com/getkoi/junji/blob/main/skills/junji/CONTEXT.md).
+  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md).
 
 ## Build, test, lint
 
@@ -46,26 +54,30 @@ cargo build
 cargo test
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
+cargo run --locked -p junji-tools -- check-package   # after touching skills/junji/
 ```
+
+Some yokai TUI tests need a real terminal; run the suite under a pty when there is none
+(`script -q /dev/null cargo test --locked` on macOS).
 
 `./install.sh` release-builds and installs the `yokai` binary into `~/.cargo/bin` (contributors;
 `--with-sandbox-artifacts` also builds the Linux sandbox ELF). Users install releases with
 `brew install getkoi/tap/koi` or the `yokai-installer.sh` shell installer; sandbox mode downloads the
 matching Linux `yokai` release asset (driver ADR-0064). See [RELEASE.md](RELEASE.md).
 
-The landing page in the separate [`getkoi/site`](https://github.com/getkoi/site) repository is a TanStack Start project
-run with Bun: `bun install` from its checkout, then `bun run dev` / `bun run build` /
+The site in [`site/`](site/) is a TanStack Start project run with Bun: from `site/`,
+`bun install --frozen-lockfile`, then `bun run dev` / `bun run check` / `bun test` / `bun run build` /
 `bun run start`. Docs prose lives in
-[`src/content/docs/`](https://github.com/getkoi/site/tree/main/src/content/docs) (MDX in three sections: koi · junji · yokai; Portuguese twins in
-`src/content/pt/docs/`). LLM feeds: `/llms.txt`, `/llms-pt.txt` and their full-text editions.
+[`site/src/content/docs/`](site/src/content/docs/) (MDX in three sections: koi · junji · yokai; Portuguese twins in
+`site/src/content/pt/docs/`). LLM feeds: `/llms.txt`, `/llms-pt.txt` and their full-text editions.
 
 ## Design context
 
-Before touching UI in the separate [`getkoi/site`](https://github.com/getkoi/site) repository, read:
+Before touching UI in [`site/`](site/), read:
 
 - [`PRODUCT.md`](PRODUCT.md): who the site is for, what it must prove, the site map, brand
   personality (exacting, quiet, hand-made), anti-references and design principles.
-- The site's own [`DESIGN.md`](https://github.com/getkoi/site/blob/main/DESIGN.md): the canonical
+- The site's own [`site/DESIGN.md`](site/DESIGN.md): the canonical
   design system. A printed-handbook theme: monochrome `light-dark()` grey tokens, Work Sans for
   interface, Spectral for reading, Source Code Pro for code, square surfaces with 1px rules, ink
   prints, short feedback motion, and a Diagrams chapter for hand-drawn SVG in the docs.
@@ -77,14 +89,14 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 ## Conventions
 
 - **Skills.** **junji** is the only exported *method* skill (twelve verbs via progressive disclosure under
-  `verbs/`), and its source is [getkoi/junji](https://github.com/getkoi/junji). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`) — not a second
-  method. Keep `skills/yokai/`, the `skills` array in
-  [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), and the README in sync. Run
+  `verbs/`), and its source is [`skills/junji/`](skills/junji/). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`) — not a second
+  method. Keep `skills/`, the plugin entries in
+  [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) and
+  [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), and the README in sync. Run
   `bash scripts/link-skills.sh` to symlink local skills into `~/.claude/skills` for local testing.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`; a method-skill
-  packaging decision → `skills/junji/docs/adr/` in [getkoi/junji](https://github.com/getkoi/junji); a site design decision → the
-  [getkoi/site](https://github.com/getkoi/site) repository.
+  packaging decision → `docs/adr/junji/`; a site design decision → `site/`.
 - **The working folder.** `.koi/run/` holds volatile junji/driver scaffolding; `.koi/` project home
   (`sensors/`, sandbox) survives `consolidate`. Both are git-committed — deliberately *not* ignored.
   Method documents live in the working folder; yokai reads and verifies those repository files (ADR-0013, ADR-0004).
@@ -112,7 +124,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   JSON cards supply the live tier directly when BOARD.json exists.
 - Backlog progress edits preserve user content and optional legacy tags. New execution overrides
   belong on JSON board cards or in legacy effort configuration. Setup and plan import do not authorize human-gated actions.
-- Keep method templates, public guides in `getkoi/site`, diagnostics and installers in agreement.
+- Keep method templates, public guides in `site/`, diagnostics and installers in agreement.
 
 - Bare `yokai`, `yokai setup`, and the cockpit Setup control share interactive preparation (ADR-0059).
   Every preparation visit ends at a timeline summary with explicit Start run (ADR-0061); already

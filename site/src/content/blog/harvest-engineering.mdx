@@ -1,0 +1,124 @@
+---
+title: Harvest Engineering
+description: "A crop-cycle rhythm for preparing, planning, driving, validating, and improving long engineering work with koi."
+publishedAt: 2026-09-02
+author: matheusps
+coverImage: /blog/harvest-engineering/01-fertile-soil.webp
+coverAlt: "A gardener works a terraced field at first light while a small shrine and irrigation channels wait above the soil."
+ogImage: /blog/harvest-engineering/harvest-engineering-og.png
+tags:
+  - method
+  - junji
+  - yokai
+---
+
+On Monday the finance team needs to add up last week’s sales. Today someone copies orders from the store into a spreadsheet, one page at a time. I want to hand an agent the whole change: let someone pick a week, download its orders, and total the sales.
+
+Before any code is written, the team and I agree on which orders belong in the file and how we’ll check the total. The agent can then build the query, generate the file, and test the export button. I come back to open the spreadsheet and try closing out the week myself.
+
+That’s how I use **Harvest Engineering**. I can delegate a larger piece of work at once because the outcome, limits, and checks are clear. The phases give the agent a way to check its own work. My part is deciding what’s worth building and finding out whether it solves the user’s problem.
+
+<figure class="harvest-figure">
+<figcaption>One delivery cycle</figcaption>
+<div class="harvest-cycle">
+<strong>Plan</strong>
+<span aria-hidden="true">↓</span>
+<strong>Implement and test</strong>
+<span aria-hidden="true">↓</span>
+<strong>Try the result</strong>
+<small class="harvest-return"><b aria-hidden="true">↰</b> If something is missing, return to implementation</small>
+<small>↓ Result accepted</small>
+<strong>Consolidate</strong>
+</div>
+</figure>
+
+## Prepare the ground
+
+![A gardener works a terraced field at first light while a small shrine and irrigation channels wait above the soil.](/blog/harvest-engineering/01-fertile-soil.webp)
+
+Before planning the export, I open the project, place a test order, and find the command that runs the existing tests. Now I have a starting point another developer or agent can reproduce. On a new project, getting this far can be a small piece of work in its own right.
+
+## Find the question that matters
+
+![A gardener studies a small field map beside a lantern while paper markers show a few possible planting rows.](/blog/harvest-engineering/02-walk-the-field.webp)
+
+Before writing the plan, I ask the person who uses the spreadsheet, “What happens when the week’s orders span two pages?” Their answer changes what we need to test.
+
+<figure class="harvest-figure">
+<figcaption>Which orders belong in the file?</figcaption>
+<ol class="harvest-path">
+<li><strong>The filter finds</strong><span>Three orders for the week: A, B, and C.</span></li>
+<li><strong>The screen splits</strong><span>A and B on the first page. C on the second.</span></li>
+<li><strong>The CSV includes</strong><span>A, B, and C in one file, whichever page is open.</span></li>
+</ol>
+</figure>
+
+If the answer is already documented, I go straight to planning. If the open question is about the code, I can use `/junji research` to find out where the date filter is applied.
+
+## Plan in phases
+
+![The armored Sentinel plants glowing seed markers in ordered rows while a gardener checks the sequence against a scroll.](/blog/harvest-engineering/03-plant-the-seeds.webp)
+
+For this cycle, the team and I agree to export all orders in the selected date range as a CSV. Scheduling a weekly email can wait. With that boundary in place, I can hand off the whole export as one task. The phases give the agent a way to check its progress without waiting for me to come back and assign the next piece.
+
+With [Junji](/en/docs/junji), I use `begin` to survey the repository, `plan` to choose an approach, and `refine` to break the work into phases. Here’s one way to plan the export:
+
+| Phase | How we’ll know it works |
+| --- | --- |
+| Fetch the orders in the date range | Given three orders inside the range and one outside, the query returns exactly the expected three, even across page boundaries. |
+| Generate the CSV | A test reads the generated file back and recovers the original values, including a name containing a comma. |
+| Connect the export to the orders page | With a date filter applied, clicking export downloads a file containing the orders for that period. |
+
+This is where I tend to save the most time. If I spot the pagination issue now, I can fix a line in the plan. Once the feature is built, the same oversight can mean reworking the query, the file, and the tests.
+
+## Let the agent work
+
+![At night, the Kitsune watches luminous crop rows while a separate pavilion holds a gardener writing future plans.](/blog/harvest-engineering/04-let-it-grow.webp)
+
+I can take one phase at a time with `/junji next` or hand the prepared plan to [Yokai](/en/docs/yokai/run). The agent implements each change and runs its checks. If a test finds only the orders from the first page, the phase is still open. I can work on something else while the agent fixes the query. If I need the same project, I use a separate worktree.
+
+<figure class="harvest-figure">
+<figcaption>How a fresh session picks up the export</figcaption>
+<ol class="harvest-path">
+<li><strong>Friday</strong><span>The agent finishes the query and verifies all three orders.</span></li>
+<li><strong>In the repository</strong><span>In <code>.koi/run/</code>, the phase file records the result and the board identifies the next task.</span></li>
+<li><strong>Monday</strong><span>Another agent reads those records and starts generating the CSV.</span></li>
+</ol>
+</figure>
+
+## Try what you built
+
+![A gardener inspects bound rice sheaves beside green verification seals before carrying them into a storehouse.](/blog/harvest-engineering/05-harvest.webp)
+
+I ask for a summary with `/junji brief`, then do what the finance team would do: filter a week, download the file, and open it in their spreadsheet application. Suppose every check passes but the amounts come through as text. The orders are all there. Someone still has to convert the entire column before they can add up sales.
+
+That discovery belongs in the same cycle. Once the original plan is complete, I ask for a corrective phase:
+
+```text
+/junji iterate When I open the CSV in the team's spreadsheet, the amounts
+come through as text. I need to sum the sales column without converting it by hand.
+```
+
+I open the new file and try the sum again. Once I accept the result, I authorize `/junji consolidate`. Junji records the deliverable in the project’s documentation and closes the current run.
+
+## Carry the lesson forward
+
+![At sunrise, a gardener repairs an irrigation gate, records notes, and clears stones before the next planting.](/blog/harvest-engineering/06-care-for-the-field.webp)
+
+For the export, I’d keep a small reference file and record how the team imports the amounts. Next time someone changes an export, we’ll know what to check. On another project, the useful change might be a more representative test or a missing setup instruction.
+
+I set aside time to try the result before starting the next cycle. I use the weights below to budget the effort. Investigation earns a share only when an open question could change the plan.
+
+<figure class="harvest-figure">
+<figcaption>Relative effort by stage</figcaption>
+<dl class="harvest-budget">
+<dt>Investigate</dt><dd><i class="effort-optional" aria-hidden="true"></i><span>0–1</span></dd>
+<dt>Plan</dt><dd><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
+<dt>Execute</dt><dd><i class="effort-two" aria-hidden="true"></i><span>2</span></dd>
+<dt>Validate</dt><dd><i class="effort-one" aria-hidden="true"></i><span>1</span></dd>
+</dl>
+</figure>
+
+Preparing the environment and tending to the project between cycles sit outside this budget. When the scope is clear, execution takes two of the four shares. I can spend much of that time on other work, then come back to the question the tests haven’t answered: can the team add up sales in the spreadsheet?
+
+To try a first cycle, pick a small change whose outcome you can check yourself. The [getting-started guide](/en/getting-started) walks you through the first phase.

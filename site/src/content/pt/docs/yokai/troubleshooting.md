@@ -1,0 +1,77 @@
+# Diagnóstico da execução
+
+Procure uma mensagem ou um sintoma de uma execução do Yokai e encontre a causa e a correção: falhas de gate e de contrato, Build, recuperação, timeouts e sandboxes.
+
+Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de instalação e da primeira execução, veja [Problemas de instalação](/docs/koi/troubleshooting).
+
+## Gate e contrato
+
+| Mensagem ou sintoma | Causa | Correção |
+| --- | --- | --- |
+| Avaliação de fase ausente ou incompleta | Um cartão não tem `yokai.model-tier` ou `yokai.reason` | Aprove os tiers no `yokai setup` ou com `/yokai assess` |
+| Revisão do gate mudou ou falta | A barra, um sensor ou o ambiente mudou, ou um recibo antigo precisa de migração | `yokai migrate` para um recibo antigo; senão, revise as verificações no `yokai setup` |
+| A revisão de fumaça falha com erro de script | Sintaxe errada, pasta de trabalho errada, ferramenta faltando | Corrija o script ou o ambiente e teste de novo. Mantenha como estão as falhas reais do produto |
+| Gate vermelho em toda fase | Não há sensores, ou uma verificação sempre falha | Rode cada script com `bash .koi/sensors/NN-nome.sh` e corrija o que ele apontar. Veja [Sensores](/docs/yokai/sensors) |
+| `gate red after phase P2 (sensor …)` mesmo com o Build verde | O Seal mudou código de produto, ou um teste é instável | O cartão volta para `todo` e o `nextAction` vira `/junji next`. Corrija a causa e inicie de novo. O commit do Seal fica |
+| `phase P2 marked done but produced no commit` | O agente marcou o cartão e não fez commit | Com a recuperação ligada, o Repair faz o commit se o gate estiver verde |
+| `phase P2 left uncommitted changes` | Saída de build ou um arquivo perdido na árvore | O Repair ignora ruído que pode ser gerado de novo. Faça commit ou apague o resto você mesmo |
+| `phase P2 made no progress in 2 runs` | Um travamento | A recuperação diagnostica. Ou divida a fase com `/junji refine` |
+| Parada em uma fase com aprovação | Fases com aprovação nunca rodam por padrão | Revise a fase e inicie de novo com `--allow-gated` |
+| `Both BOARD.json and BACKLOG.md exist` | Dois arquivos de progresso | Mantenha o que a execução usa |
+
+## Build e recuperação
+
+| Mensagem ou sintoma | Causa | Correção |
+| --- | --- | --- |
+| Parada antes do Seal com `FEEDBACK.md` presente | O Build não convergiu e a recuperação está desligada | Leia `.koi/run/FEEDBACK.md`. Corrija o plano ou o código, ou defina `recovery: true` |
+| O Diagnose continua concedendo Build | Os sensores continuam vermelhos | Leia `.koi/run/saves/`. Corrija o plano ou a verificação. Use `--max-cost` em execuções sem supervisão |
+| O juiz nunca roda | Esperado enquanto algum sensor está vermelho | Corrija primeiro o que os sensores apontam |
+| O juiz bloqueia várias vezes | Um problema real, ou uma preferência que o coder não conhece | Corrija o achado, ou escreva a regra em uma skill ou em um arquivo de `build.guides` |
+| Repair pulado | `recovery: false` | Ligue a recuperação, ou faça o commit manualmente |
+| Um cartão reaberto perdeu o escopo | O Seal trocou a descrição pelo resultado | O escopo está em `.koi/run/phases/phase-NN-*.md`, e o Plan o reaproveita |
+
+## Timeouts e telas quietas
+
+| Mensagem ou sintoma | Causa | Correção |
+| --- | --- | --- |
+| `waiting on sensors…` e um fluxo quieto | Uma verificação longa está rodando | Espere, ou aumente `sensor_timeout_secs` (padrão 900) |
+| `waiting on agent…`, medidor parado com o Cursor | O Cursor não envia uso ao vivo | Normal. Acompanhe o fluxo |
+| `HALT: agent turn … timed out` | O turno passou de `agent_timeout_secs` (padrão 1800) | Aumente o valor, ou descubra por que o agente travou |
+| Aviso: `effort … exposes no … selection` | `effort` em um agente sem seletor de raciocínio, muitas vezes o Cursor | Tire `effort` desse candidato. Use `speed` ou `session_options` |
+| `cost ceiling reached`, `token ceiling reached` | `--max-cost` ou `--max-tokens` | Aumente ou retire a flag |
+| Todos os candidatos pulados | Problema de login ou de cota em todos os candidatos | Corrija o agente, ou espere `tiers.retry_after_secs` |
+
+## Sandbox
+
+| Mensagem ou sintoma | Causa | Correção |
+| --- | --- | --- |
+| `failed to connect to the docker API` | O Docker Desktop não está rodando | Abra-o e tente de novo |
+| Erro de `docker.sock` com o backend Apple | Você rodou `docker build` | Use `container build -f .koi/Dockerfile.sandbox -t <tag> .` |
+| `sbx` ou `container` não encontrado | A CLI do backend não está instalada | Instale-a, ou use `--host` |
+| Aviso de `container system` no doctor | O serviço Apple está parado | `container system start` |
+| Agente não encontrado dentro da VM | A imagem não tem o agente | Instale-o em `.koi/Dockerfile.sandbox`, refaça o build e recrie a sandbox |
+| Ferramentas iguais depois de editar o Dockerfile | A sandbox nomeada não foi recriada | Recrie-a pelo setup, ou com `sbx rm` / `container rm` |
+| `image` diferente | `sandbox.image` é diferente da tag que você construiu | Use a mesma tag nos dois lugares |
+| `chmod … /usr/local/bin/yokai: Operation not permitted` | A imagem Apple termina com um usuário que não é root | Termine o Dockerfile como `root` |
+| A cópia para `/home/agent/.local/bin` falha (Docker) | O usuário final não consegue gravar lá | Use o usuário `agent` do template |
+| `no release asset at …` ou `could not download …` | O lançador não conseguiu baixar o `yokai` para Linux desta versão | Confira a rede, ou defina `YOKAI_LINUX_BINARY`. Veja [Sandboxes](/docs/yokai/sandbox#binários-linux) |
+| O login funciona no host e falha na VM (Apple) | As VMs Apple precisam de login próprio | `container exec -it yokai-<repo> opencode` e depois `/connect` |
+| Erros de secret do `sbx` | Sem login, ou falta um secret | `sbx login` e depois `sbx secret set` |
+| Sandbox ainda não criada (aviso do probe) | O Yokai não rodou desde que você ligou a sandbox | Rode `yokai` uma vez e depois o probe de novo |
+| Falta de memória, VM lenta (Apple) | VM pequena demais | Aumente `memory` e `cpus` e recrie. O tamanho é fixado na criação |
+| Janela do Gatekeeper sobre `mkfs.ext4` | O formatador que vem com o Docker Sandboxes, no primeiro `sbx create` | Abra o Docker Desktop antes. Aprove só se confiar nessa instalação do `sbx` |
+
+## Acidentes na pasta de trabalho
+
+| Sintoma | Causa | Correção |
+| --- | --- | --- |
+| `BOARD.json` sumiu no meio da execução | Um agente rodou o consolidate durante um turno | Restaure `.koi/run/` pelo Git |
+| Arquivos na raiz do repositório em vez de `.koi/run/` | O agente ignorou a regra de caminhos | Mova-os e inicie de novo |
+
+## Lista para escalar o problema
+
+1. `yokai doctor --probe` na raiz do repositório.
+2. Rode cada `.koi/sensors/*.sh` manualmente.
+3. Leia a última linha de `.koi/run/ledger.jsonl` e, se existirem, `.koi/run/RECOVERY.md` e `saves/`.
+4. Em falhas de Build, leia `.koi/run/FEEDBACK.md`.
+5. Confira as [flags de execução](/docs/yokai/run) e a [recuperação](/docs/architecture/recovery).

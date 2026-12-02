@@ -1,0 +1,64 @@
+.koi-wake {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  width: 128px;
+  height: 112px;
+  margin: -56px 0 0 -64px;
+  pointer-events: none;
+  color: light-dark(#666e6d, #bbc4c2);
+}
+.koi-wake > i {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.koi-wake > i::before,
+.koi-wake > i::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: currentColor;
+}
+/* The open outer lip and the tightening inner hook are two tapered ink strokes. */
+.koi-wake-eddy::before {
+  clip-path: path(
+    "M 14 38 C 31 41 40 36 53 35 C 75 31 93 43 92 60 C 92 74 78 84 64 81 C 51 78 46 68 51 59 C 54 53 61 51 67 54 C 71 56 73 60 72 64 C 72 58 67 54 62 54 C 54 54 50 61 51 67 C 54 77 65 81 75 78 C 87 75 93 64 89 53 C 85 41 71 35 55 37 C 40 38 30 43 14 38 Z"
+  );
+}
+.koi-wake-eddy::after {
+  opacity: 0.57;
+  clip-path: path(
+    "M 48 78 C 54 88 74 92 88 81 C 82 87 76 90 68 90 C 58 90 50 85 48 78 Z"
+  );
+}
+.koi-wake-crest::before {
+  clip-path: path(
+    "M 11 40 C 32 10 70 9 96 24 C 117 35 124 57 117 77 C 114 85 110 90 102 96 C 110 88 113 83 115 77 C 122 55 113 37 94 26 C 69 12 34 14 11 40 Z"
+  );
+}
+.koi-wake-crest::after {
+  opacity: 0.6;
+  clip-path: path(
+    "M 40 25 C 58 17 84 19 98 34 C 80 21 61 20 40 25 Z M 34 94 C 49 103 70 106 88 98 C 73 107 50 106 34 94 Z"
+  );
+}
+@supports not (clip-path: path("M 0 0 H 1 V 1 Z")) {
+  .koi-wake > i::before,
+  .koi-wake > i::after {
+    background: none;
+    border: 1px solid currentColor;
+    border-color: currentColor currentColor transparent transparent;
+    border-radius: 49% 56% 48% 51%;
+  }
+  .koi-wake-eddy::before {
+    inset: 29% 25% 24% 28%;
+  }
+  .koi-wake-eddy::after {
+    inset: 41% 35% 35% 41%;
+  }
+  .koi-wake-crest::after {
+    inset: 7% 6% 15% 14%;
+  }
+}

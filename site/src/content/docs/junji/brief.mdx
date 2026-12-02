@@ -1,0 +1,32 @@
+---
+title: "brief"
+description: "Get a plain-language summary of what works now, how to try it and what to watch. Junji reads the finished phases and answers in the chat. It writes nothing."
+order: 37
+---
+
+## When to use it
+
+Use it when you or a teammate wants to try the work: after a `next`, after a `goal` finishes, before a demo. At least one phase must be done. It never moves `nextAction`.
+
+## How it works
+
+1. Junji reads the board, the Outcome and "Explicitly out" sections of every finished phase, and the commands in `CONTEXT.md`. It does not read the plan or invent commands from the source.
+2. It replies in three short blocks: Shipped (what the product does now), Use and check (the commands to run it and test it), Watch (what is not there yet or needs a human eye).
+
+The first line is the count and the pointer, for example `2 of 4 landed. Next action: /junji next`.
+
+## Example
+
+```text
+/junji brief
+```
+
+## What can go wrong
+
+- `0 of M landed`. Nothing is done yet; there is nothing to brief.
+- The brief mentions a command that does not work. It comes from `CONTEXT.md`; fix it there.
+
+## Cards to read next
+
+- [![](/art/verbs/next-card.webp) next · Run one phase](/en/docs/junji/next)
+- [![](/art/verbs/review-card.webp) review · Review the branch](/en/docs/junji/review)

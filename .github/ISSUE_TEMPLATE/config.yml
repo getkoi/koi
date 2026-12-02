@@ -1,8 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Junji method skill
-    url: https://github.com/getkoi/junji/issues
-    about: Issues with the /junji skill, its verbs or templates belong in getkoi/junji.
   - name: Security vulnerability
     url: https://github.com/getkoi/koi/security/advisories/new
     about: Report vulnerabilities privately, not as public issues.

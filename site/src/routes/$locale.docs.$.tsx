@@ -1,0 +1,31 @@
+import { createFileRoute, notFound } from "@tanstack/react-router";
+import { Doc } from "../pages/Docs";
+import { locale } from "../lib/page-head";
+import { metadata, paths } from "../lib/site";
+import catalog from "../generated/catalog.json";
+import type { DocumentBody } from "../lib/catalog";
+const documents = import.meta.glob<DocumentBody>(
+  "../generated/docs/**/*.json",
+  { import: "default" },
+);
+export const Route = createFileRoute("/$locale/docs/$")({
+  loader: async ({ params }) => {
+    const lang = locale(params.locale),
+      id = params._splat;
+    const topic = catalog[lang].find((t) => t.id === id);
+    if (!topic) throw notFound();
+    const body =
+      await documents["../generated/docs/" + lang + "/" + id + ".json"]();
+    return { lang, topic, body };
+  },
+  head: ({ loaderData: d }) =>
+    d
+      ? metadata(
+          d.lang,
+          paths[d.lang].docs + "/" + d.topic.id,
+          d.topic.title,
+          d.topic.description,
+        )
+      : {},
+  component: () => <Doc {...Route.useLoaderData()} />,
+});

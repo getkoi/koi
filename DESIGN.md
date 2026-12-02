@@ -1,7 +1,7 @@
 # Design
 
 The canonical design system for Koi's web surfaces lives with the site:
-**[getkoi/site `DESIGN.md`](https://github.com/getkoi/site/blob/main/DESIGN.md)**. Read it before
+**[`site/DESIGN.md`](site/DESIGN.md)**. Read it before
 changing anything visual on the site or drawing a diagram for the docs. This file is a summary
 for people working in this repository, plus the terminal palette that the `yokai` binary owns.
 
@@ -50,4 +50,4 @@ The cockpit cannot load fonts or read CSS, so it keeps its own palette in
   drawings.
 
 Decisions about the terminal palette are ADRs in [`crates/yokai/docs/adr/`](crates/yokai/docs/adr/)
-(see 0042 and 0052). Decisions about the site theme belong in the site repository.
+(see 0042 and 0052). Decisions about the site theme belong in `site/`.

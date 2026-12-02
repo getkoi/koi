@@ -2,8 +2,8 @@
 #
 # Cloud Agent environment bootstrap for koi.
 #
-# Idempotent: safe to re-run. Prepares the Rust workspace (yokai / tori).
-# The marketing/docs site lives in the separate getkoi/site repository.
+# Idempotent: safe to re-run. Prepares the Rust workspace (yokai / tori / junji-tools).
+# The marketing/docs site lives in site/ (Bun); this script does not set it up.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
