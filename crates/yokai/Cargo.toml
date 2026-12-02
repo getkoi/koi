@@ -5,6 +5,11 @@ edition = "2021"
 description = "Setup, diagnostics and supervisor that runs a junji project's phases through a coding agent (over ACP), verifying each on disk."
 license = "MIT"
 repository = "https://github.com/getkoi/koi"
+homepage = "https://github.com/getkoi/koi"
+
+[package.metadata.dist]
+# Homebrew formula name: `brew install getkoi/tap/koi` installs the `yokai` binary.
+formula = "koi"
 
 [lib]
 name = "yokai"
