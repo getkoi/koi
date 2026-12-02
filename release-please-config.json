@@ -83,7 +83,12 @@
         },
         {
           "type": "json",
-          "path": ".claude-plugin/plugin.json",
+          "path": ".claude-plugin/marketplace.json",
+          "jsonpath": "$.plugins[*].version"
+        },
+        {
+          "type": "json",
+          "path": ".codex-plugin/plugin.json",
           "jsonpath": "$.version"
         },
         {

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "getkoi",
+  "owner": {
+    "name": "matheusps",
+    "url": "https://github.com/matheusps"
+  },
+  "metadata": {
+    "description": "Koi: the Junji method skill and the Yokai helper skill."
+  },
+  "plugins": [
+    {
+      "name": "junji",
+      "source": "./",
+      "strict": false,
+      "version": "0.1.0",
+      "description": "A method skill for long, multi-session engineering projects. Plans, decisions, and progress live in the repository.",
+      "author": {
+        "name": "matheusps",
+        "url": "https://github.com/matheusps"
+      },
+      "homepage": "https://github.com/getkoi/koi",
+      "repository": "https://github.com/getkoi/koi",
+      "license": "MIT",
+      "keywords": ["junji", "planning", "engineering", "agents", "method"],
+      "skills": ["./skills/junji"]
+    },
+    {
+      "name": "yokai",
+      "source": "./",
+      "strict": false,
+      "version": "0.1.0",
+      "description": "Optional helpers for Yokai-owned verification, phase assessment and sandbox setup.",
+      "author": {
+        "name": "matheusps",
+        "url": "https://github.com/matheusps"
+      },
+      "homepage": "https://github.com/getkoi/koi",
+      "repository": "https://github.com/getkoi/koi",
+      "license": "MIT",
+      "keywords": ["yokai", "sensors", "sandbox", "agents"],
+      "skills": ["./skills/yokai"]
+    }
+  ]
+}
