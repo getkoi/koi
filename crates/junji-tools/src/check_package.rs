@@ -258,7 +258,7 @@ pub fn run(root: Option<PathBuf>) -> Result<()> {
                 .map(|dir| dir.join("skills/junji"))
                 .find(|dir| dir.join("SKILL.md").is_file())
                 .context(
-                    "Cannot find skills/junji/SKILL.md. Pass --root to select a Junji checkout",
+                    "Cannot find skills/junji/SKILL.md. Pass --root to select a koi checkout",
                 )?
         }
     };

@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(version, about = "Junji repository tools")]
+#[command(version, about = "Junji tools: package check and JSON board")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -16,7 +16,7 @@ struct Cli {
 enum Command {
     /// Check the packaged skill templates and the verbs that quote them.
     CheckPackage {
-        /// Junji repository root. Defaults to the checkout containing the working directory.
+        /// Repository root that contains skills/junji. Defaults to the checkout containing the working directory.
         #[arg(long)]
         root: Option<PathBuf>,
     },

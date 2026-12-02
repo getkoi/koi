@@ -8,8 +8,7 @@ publish = false
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 icu_properties = "2.3"
-serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+# Not `arbitrary_precision`: workspace feature unification would turn it on for tori, whose
+# ACP decoding (internally tagged enums) then drops floats such as usage cost.
+serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
-
-[profile.release]
-strip = true
