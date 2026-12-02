@@ -1,22 +1,40 @@
 ---
 title: "goal"
-description: "When several phases are ready, ask the agent to run them in sequence and stop at a milestone you choose."
+description: "Run several phases in a row without typing next each time. Your agent runs each phase in a fresh child and stops at the phase you name or at the first problem."
 order: 38
 ---
 
-Start after [`refine`](/en/docs/junji/refine). Your harness must support long-running goals and isolated subagents. Each child runs one phase with [`next`](/en/docs/junji/next). The parent waits for the report and reads the board before starting another.
+## When to use it
+
+Use it after `refine`, when several phases are ready and you trust the plan. Your agent must support long-running goals and isolated subagents; if it does not, `goal` says so and changes nothing. It never moves `nextAction` itself.
+
+## How it works
+
+1. Junji hands your agent one objective: run runnable phases one at a time.
+2. For each phase the agent starts a fresh child with `/junji next --subagent`, waits for its report, then rereads the board.
+3. It stops at the phase named by `--until` (inclusive), at a red check, at a gated phase, or when no runnable phase is left. It never retries, never runs `consolidate` or `iterate`.
+
+Options:
+
+- `--until P4` stops after P4. `4` and `p4` also work; `--until=p4` does not.
+- `--allow-gated` authorizes every gated phase in this goal, subject to standing overrides.
+- `--review` alternates: drain the phases, run `/junji review`, drain the fix phases it adds, review again. It stops on approval, a halt, or after three review rounds.
+
+Unlike Yokai, `goal` has no separate judge, no recovery and no cost ceiling. Each child runs the normal `next`.
 
 ## Example
 
-Choose the last phase you want to run now. Replace the bracketed text with its ID from the board.
-
 ```text
-/junji goal --until [phase ID]
+/junji goal --until P4
 ```
 
-The run includes the phase you named. A failed check or missing approval stops it sooner. Ask for a [`brief`](/en/docs/junji/brief) to see what finished.
+When it stops, ask for a `brief`.
 
-The optional `--review` adds up to three review rounds. Use `--allow-gated` only if you intend to authorize gated phases for this run.
+## What can go wrong
+
+- Your agent has no goal or subagent tool. Use `next` repeatedly, or Yokai.
+- It stops at a gated phase. That is the default. Rerun with `--allow-gated` if you approve.
+- `--until` names a phase that is not on the board. The goal is not created.
 
 ## Cards to read next
 

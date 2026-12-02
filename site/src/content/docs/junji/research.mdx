@@ -1,20 +1,33 @@
 ---
 title: "research"
-description: "Use research when a question needs a reliable source before you can write or revise the plan."
+description: "Answer a factual question from primary sources before you plan. Junji writes one cited note per question and leaves the plan and the board alone."
 order: 31
 ---
 
-Once [`begin`](/en/docs/junji/begin) has created the working folder, you can research a question at any time. Questions often come up during [`plan`](/en/docs/junji/plan) or [`grill`](/en/docs/junji/grill). Research leaves the next action on the board unchanged.
+## When to use it
+
+Use it when a plan depends on a fact you are not sure of: how an API paginates, what a library version supports, what the current code actually does. Run it any time after `begin`, as often as you like. It never moves `nextAction`. `plan` and `grill` also call it on their own when they hit a factual gap.
+
+## How it works
+
+1. Junji takes your questions from the message. If you only point at a document, it proposes a short list of factual gaps and asks before researching.
+2. It investigates primary sources only: official docs, source code, specs, first-party APIs. Not blog posts about them.
+3. It writes one note per question to `.koi/run/researches/NN-<slug>.md`, with the claims and their sources.
+
+Notes are context, not decisions. `plan` and `grill` read every note before reasoning.
 
 ## Example
 
-Write down the question you need answered. Replace the bracketed text with your question.
-
 ```text
-/junji research [What do you need to find out?]
+/junji research Does the orders API return a cursor or a page number, and what is the maximum page size?
 ```
 
-Junji saves the answer and its sources in `.koi/run/researches/`. Check that the findings apply to your project, then pick up the plan where you left off.
+Check the note's sources, then continue planning.
+
+## What can go wrong
+
+- You asked a question that is really a decision ("should we use cursors?"). Research answers facts. Take decisions to `plan` or `grill`.
+- No `.koi/run/` yet. Run `begin` first; `research` will not create the working folder.
 
 ## Cards to read next
 

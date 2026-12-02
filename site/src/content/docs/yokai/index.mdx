@@ -1,36 +1,43 @@
 ---
 title: Yokai
-navLabel: Overview
-description: Run prepared phases with a coding agent and verify the results in your repository.
-section: overview
-kind: hub
+description: "Yokai runs the phases Junji prepared, one at a time, through a coding agent. It checks each result on disk and moves on only when the checks pass and the work is committed."
 order: 10
 ---
 
 <figure class="harvest-figure">
 <figcaption>Who does what in a phase</figcaption>
 <ol class="harvest-path">
-<li><strong>You prepare</strong><span>Choose the phase and review the commands that will check the code.</span></li>
-<li><strong>The agent implements</strong><span>Yokai starts the selected agent, which reads the phase plan and edits the project files.</span></li>
-<li><strong>Yokai verifies</strong><span>It checks the tests, commit, and board. A failed check keeps the phase open.</span></li>
+<li><strong>You prepare</strong><span>Review the checks Yokai will run and the model tier for each phase.</span></li>
+<li><strong>The agent works</strong><span>Yokai sends the phase to the agent, which plans it, edits the code and commits.</span></li>
+<li><strong>Yokai verifies</strong><span>It runs the checks itself and reads the board and Git. A failed check keeps the phase open.</span></li>
 </ol>
 </figure>
 
-You can require approval before a particular phase runs. When the plan is complete, try the result and decide whether to accept it.
+## When to use it
 
-[How Yokai works](/en/docs/yokai/architecture) follows a request from the supervisor through ACP to the coding agent and shows how the phase is verified.
+Use Yokai when the plan is reviewed, the phases are on the board, and you would rather not sit through each `/junji next`. It suits overnight runs, long migrations and CI. For a single phase you want to watch closely, `/junji next` in your agent is simpler.
+
+Yokai is a Rust program, the `yokai` command. It works with Claude Code, Codex, Cursor CLI and OpenCode. It does not need the Junji skill installed; it reads the files Junji wrote.
+
+## What it adds over Junji alone
+
+- A second agent turn, the judge, reviews every change before Seal.
+- Checks run as reviewed scripts that Yokai executes itself, so the agent cannot report a pass it did not get.
+- Each phase can use a different model, chosen by tier.
+- Bookkeeping misses, such as a forgotten commit, are repaired automatically.
+- Runs can happen in a Linux sandbox built from a Dockerfile in your repository.
+
+[How Yokai runs a phase](/en/docs/architecture/phases) explains the mechanism.
 
 ## Your first run
 
-Start in the repository that holds the plan. You need Git, an authenticated agent, and project commands that can verify the change. Yokai works with Claude, Codex, Cursor, and OpenCode.
+You need Git, a signed-in agent, and a repository where Junji has run `begin`, `plan` and `refine`.
 
-1. [Prepare the project](/en/docs/yokai/preparation). Install Yokai, choose the agent and environment, and review the phases.
-2. [Check the sensors](/en/docs/yokai/sensors). Confirm which scripts run and what each one verifies.
-3. [Run one phase](/en/docs/yokai/run). Inspect the result. If you close the terminal, the same guide shows how to resume.
+1. [Install Yokai](/en/docs/koi/install#3-install-yokai-optional).
+2. [Prepare the project](/en/docs/yokai/preparation) with `yokai setup --once`: choose the agent and model, review the checks and the phase tiers.
+3. [Run one phase](/en/docs/yokai/run) and inspect the commit. Then run `yokai` to continue.
 
-For individual flags, use the [command reference](/en/docs/yokai/cli). If the work stops unexpectedly, look up the symptom in [troubleshooting](/en/docs/yokai/troubleshooting).
-
-To select models, set limits, or override one run, see [Configure Yokai](/en/docs/yokai/configuration).
+If something stops, look up the message in [Run troubleshooting](/en/docs/yokai/troubleshooting).
 
 ## Cards to read next
 

@@ -1,20 +1,36 @@
 ---
 title: "plan"
-description: "Describe what someone should be able to do once the change ships. The plan explains how to get there and how you’ll know it works."
+description: "Describe the change and what done looks like. Junji reasons about it, questions you until nothing important is open, and writes the plan and the verification bar."
 order: 33
 ---
 
-Run [`begin`](/en/docs/junji/begin) first so Junji knows the project’s tools and conventions. If you’ve already answered a question with [`research`](/en/docs/junji/research) or worked out an interaction with [`design`](/en/docs/junji/design), Junji uses those notes.
+## When to use it
+
+Run it after `begin`. This is where the load-bearing decisions are made, so it takes longer than the other verbs. Bring the ticket, RFC or a plain description.
+
+## How it works
+
+1. Junji reads your source, skims the code it touches, and reads any research notes and `DESIGN.md`.
+2. If the work has an interface and there is no `DESIGN.md`, it runs `design` first.
+3. It forms its own position, then grills you: every open question that could change the implementation, numbered, each with a recommended answer.
+4. It writes `.koi/run/PLAN.md`: the problem, the approach, and each key decision with its reason.
+5. It fills `CONTEXT.md`: locked decisions, standing overrides such as branch and push policy, the deliverable format, and the verification bar, the exact commands every phase must pass.
+
+With `--html`, and the html-artifact skill installed (`npx skills add getkoi/html-artifact --skill html-artifact`), the plan is a single offline `PLAN.html` you can read beside the agent. Later verbs edit that same file. A run has one plan, in one format.
 
 ## Example
 
-Describe the problem and what you want to be able to do once it’s solved. If you have a ticket, paste it into the chat.
-
 ```text
-/junji plan Help me plan the change I described and work out how to verify it.
+/junji plan Orders export misses every page after the first. Fix it so a CSV export contains all orders. Done when an export of 250 orders has 250 rows.
 ```
 
-Read the proposal in `PLAN.md` and the verification commands in `CONTEXT.md`. With the html-artifact skill installed, `--html` produces an offline plan. Use [`grill`](/en/docs/junji/grill) for open questions or [`refine`](/en/docs/junji/refine) when the plan is ready.
+Read `PLAN.md` for the approach and `CONTEXT.md › Verification bar` for the commands. If the bar is missing a check you care about, say so now.
+
+## What can go wrong
+
+- The bar names a command that does not exist yet. That is fine if the first phase creates it, as a bootstrap phase. No phase can pass until it exists.
+- The plan feels thin. Run `grill` for another round.
+- `PLAN.md` and `CONTEXT.md` disagree. `CONTEXT.md` wins for execution; fix whichever is wrong.
 
 ## Cards to read next
 

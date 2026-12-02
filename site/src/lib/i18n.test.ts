@@ -23,3 +23,15 @@ test("old story, guide and recipe links keep their destinations", () => {
   );
   expect(legacyTarget("/yokai/recipes")).toBe("/en/recipes");
 });
+test("pages moved into Architecture keep their old links", () => {
+  expect(legacyTarget("/en/docs/yokai/build")).toBe(
+    "/en/docs/architecture/build-loop",
+  );
+  expect(legacyTarget("/docs/koi/project-home")).toBe("/docs/architecture/files");
+  expect(legacyTarget("/read/en/yokai/recovery.md")).toBe(
+    "/read/en/architecture/recovery.md",
+  );
+  expect(legacyTarget("/yokai/docs/architecture")).toBe(
+    "/en/docs/architecture/phases",
+  );
+});

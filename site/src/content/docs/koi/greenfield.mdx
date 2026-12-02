@@ -1,7 +1,7 @@
 ---
-title: New projects
+title: "Walkthrough: a new project"
 navLabel: Greenfield walkthrough
-description: "Build a TypeScript task app from an empty repository: configure Yokai, plan with Junji, bootstrap real checks, verify phases, and consolidate."
+description: "Build a small TypeScript task app from an empty repository. You configure Yokai, plan with Junji, bootstrap real checks in the first phase, let Yokai run the rest, and consolidate."
 section: guide
 kind: tutorial
 order: 25
@@ -26,20 +26,17 @@ Junji commands work in the agent that has the skill installed; they are not shel
 
 ## 1. Install the tools
 
-You need Git, a current Rust toolchain for the Yokai installer, Node.js 24 LTS with npm, and a
-supported coding agent. Install and sign in to Claude Code, Codex, Cursor CLI, or OpenCode using
-the [agent login guide](/yokai/docs/cli#agent-login).
+You need Git, Node.js 24 LTS with npm, and a supported coding agent. Install and sign in to Claude Code, Codex, Cursor CLI or OpenCode; the [agent login guide](/yokai/docs/cli#agent-login) lists the commands. Then install Yokai (Koi 1.0):
 
-**Terminal — install Yokai in a separate tools directory:**
+**Terminal:**
 
 ```bash
-git clone https://github.com/getkoi/koi.git koi-tools
-cd koi-tools
-./install.sh
-cd ..
+brew install getkoi/tap/koi
+# or, on Linux or macOS:
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
 ```
 
-Make sure `~/.cargo/bin` is on your `PATH`. Confirm the installation:
+Confirm the tools:
 
 ```bash
 yokai --help
@@ -61,7 +58,7 @@ reload its skills or restart it.
 
 ## 2. Configure once
 
-**Terminal — inside `daylist`:**
+**Terminal, inside `daylist`:**
 
 ```bash
 yokai setup
@@ -79,14 +76,14 @@ handoff. The repository does not have a method plan or executable checks yet, so
 For example, choosing Claude Code and its Sonnet alias produces runtime preferences equivalent to:
 
 ```yaml
-# .koi/yokai.yml — relevant settings, not the complete generated file
+# .koi/yokai.yml: relevant settings, not the complete generated file
 agent: claude
 model: sonnet
 sandbox:
   enabled: false
 ```
 
-Use the model ID your agent actually offers. Yokai may also write explicit tier lists when you
+Use a model ID your agent actually offers. Yokai may also write explicit tier lists when you
 change the simple agent/model selection. Those lists use the same chosen model initially.
 
 <details>
@@ -153,17 +150,17 @@ phase creates the application and its commands.
 /junji refine
 ```
 
-Ask for a backlog along these lines if the proposed split is too broad:
+Ask for phases along these lines if the proposed split is too broad:
 
-- **P0 — Bootstrap:** app shell, toolchain, four real check commands, and a test that renders the
+- P0, Bootstrap: app shell, toolchain, four real check commands, and a test that renders the
   heading and labeled task input.
-- **P1 — Task behavior:** add, complete, delete, and filter; tests for blank input and each state change.
-- **P2 — Persistence:** local storage, reload behavior, and recovery from malformed data; tests for
+- P1, Task behavior: add, complete, delete, and filter; tests for blank input and each state change.
+- P2, Persistence: local storage, reload behavior, and recovery from malformed data; tests for
   valid, missing, and invalid stored values.
-- **P3 — Finish:** responsive layout, keyboard and focus review, remaining regression tests, and README.
+- P3, Finish: responsive layout, keyboard and focus review, remaining regression tests, and README.
 
-Check that each phase has a clear completion condition. Keep human visual review explicit where
-automated checks cannot prove the design. Runtime tiers belong in Yokai's YAML, not in this backlog.
+Check that each card in `.koi/run/BOARD.json` has a clear completion condition. Keep human visual review explicit where
+automated checks cannot prove the design. Yokai's model tiers are added to the cards later, during setup.
 
 ## 4. Bootstrap the real checks
 
@@ -192,7 +189,7 @@ The app needs the corresponding dependencies, TypeScript project files, ESLint c
 Vitest DOM setup. Junji supplies these during P0. The initial test must assert real app behavior,
 such as the accessible heading and task input. Later phases add tests as their behavior appears.
 
-**Terminal — confirm the bootstrap:**
+**Terminal, confirm the bootstrap:**
 
 ```bash
 npm run lint
@@ -203,7 +200,7 @@ git log -1 --oneline
 git status --short
 ```
 
-**Checkpoint:** all four commands pass, P0 is marked done, and the bootstrap commit exists. If a
+**Checkpoint:** all four commands pass, P0's card shows `"status": "done"`, and the bootstrap commit exists. If a
 command fails, return to the agent and fix P0 before handing the remaining work to Yokai. There is
 no bootstrap exemption from verification.
 
@@ -257,13 +254,12 @@ After preparation, the project has:
     BOARD.json               next action, phase cards, and reviewed tiers
     NOTES.md                 carry-forward decisions
     phases/                  phase plans and outcomes as work runs
-    yokai.yml                effort-specific runtime settings
 ```
 
 ## 6. Inspect, then continue
 
-Yokai runs Plan → Build → Seal and verifies the result on disk. A phase counts as done only when
-the gate passes, the backlog advances, a new commit exists, and the contract-attributed paths are clean.
+Yokai runs Plan, Build and Seal, then verifies the result on disk. A phase counts as done only when
+its card is `done`, a new commit exists, the gate passes and the tree is clean. [How Yokai runs a phase](/en/docs/architecture/phases) explains each step.
 
 Use the cockpit's **View** control to inspect Sessions and Deliverable. After exiting, check:
 

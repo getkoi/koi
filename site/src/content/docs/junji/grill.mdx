@@ -1,20 +1,33 @@
 ---
 title: "grill"
-description: "Two people can read the same requirement and build different things. Use grill to settle that ambiguity while the change is still on paper."
+description: "Two people can read one requirement and build different things. grill finds those gaps while the change is still on paper and writes each answer to disk."
 order: 34
 ---
 
-Start with an existing [`plan`](/en/docs/junji/plan). Junji asks focused questions about the part that’s unclear and waits for your answers before updating the working files.
+## When to use it
+
+Use it when the plan feels soft, the scope is fuzzy, or terms drift ("order" meaning two different things). It needs an existing plan. It never moves `nextAction`. The same method runs inside `plan`, `design` and `iterate`.
+
+## How it works
+
+1. Junji reads the plan, `CONTEXT.md`, research notes and `DESIGN.md`.
+2. It asks about the whole frontier of open questions at once, numbered, each with its recommended answer. A round over about five questions puts the decisions that deserve an ADR first.
+3. As answers settle, it writes them down: new terms in `CONTEXT.md › Language`, rationale in `PLAN.md › Key decisions`, binding facts in `CONTEXT.md › Locked decisions`, visual choices in `DESIGN.md`.
+
+Nothing settled stays only in the chat.
 
 ## Example
-
-If the plan leaves room for different interpretations, ask Junji to identify what still needs an answer.
 
 ```text
 /junji grill Read the plan and ask me about anything that could change how we implement it.
 ```
 
-Answer with the outcome you want in mind. Junji updates the plan and context, along with the run’s design document if the answers affect the interface. Once the requirements are clear, move on to [`refine`](/en/docs/junji/refine).
+A typical question: "3. Should an export of zero orders produce an empty file or a header row? Recommended: header row, so spreadsheets still show columns."
+
+## What can go wrong
+
+- Answers given loosely ("whatever you think") get recorded as decisions. Say so when you do not care, and Junji takes its recommendation.
+- The grill keeps going. It stops when no open question could change the implementation. Defer what can wait, explicitly.
 
 ## Cards to read next
 

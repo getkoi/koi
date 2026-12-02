@@ -67,7 +67,7 @@ export function localRecipe(r: Recipe) {
         r.launcher === "apple"
           ? "Use macOS 26 em Apple Silicon com o serviço Apple Container ativo."
           : "Abra o Docker Desktop e entre na conta do sbx.",
-        "Prepare o artefato Linux do Yokai com ./install.sh.",
+        "Na primeira execução, deixe o acesso ao GitHub liberado para o Yokai baixar a versão Linux dele (ou defina YOKAI_LINUX_BINARY).",
         r.agent === "cursor"
           ? "Inclua cursor-agent no PATH da imagem. A receita para até o binário estar disponível."
           : "Autentique o agente dentro da sandbox.",

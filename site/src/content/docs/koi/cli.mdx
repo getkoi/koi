@@ -1,50 +1,47 @@
 ---
 title: Migrate from the Koi CLI
-navLabel: Migration
-description: "Set up a project home, initialize driver settings, and check readiness."
-section: reference
-kind: reference
-order: 20
+description: "The koi command is gone. Use Junji for method work and yokai for setup and diagnostics, and run yokai migrate once to move old settings."
+order: 70
 ---
 
-The Koi executable has been retired. Koi remains the product umbrella and public repository-file
-convention. Use Junji directly for method work and Yokai for runtime setup and diagnostics.
+Earlier versions shipped a `koi` executable for setup. It has been removed, with no compatibility wrapper. Koi is now only the name of the system and the `.koi/` convention.
 
 ## Command changes
 
-- `koi setup` and `koi init` become `yokai setup`. Bare `yokai` also prepares missing inputs before execution.
-- `koi doctor` becomes `yokai doctor` (`--probe` remains optional).
-- `/junji begin` works without installing an executable.
+| Old | New |
+| --- | --- |
+| `koi setup`, `koi init` | `yokai setup` (or bare `yokai`, which prepares what is missing) |
+| `koi doctor` | `yokai doctor`, with optional `--probe` |
+| Scaffolding the working folder | `/junji begin`, with no executable |
 
-There is no compatibility wrapper, shared installer or generic Koi configuration file.
-The normal workflow is Junji preparation followed by either `/junji next` or `yokai`.
+## Move old settings
 
-## Migrate existing settings
+From the repository root:
 
 ```bash
 yokai migrate
 ```
 
-Migration moves `.koi/run/config.yml` and `.koi/sandbox.yml` into the new layered model:
-`.koi/yokai.yml` holds reusable preferences and a nested `sandbox` mapping; optional
-`.koi/run/yokai.yml` holds effort differences. JSON boards store phase assessments on their cards.
+Migration reads `.koi/run/config.yml` and `.koi/sandbox.yml`. Reusable values go to `.koi/yokai.yml`, with sandbox settings under its `sandbox:` key. Effort-only values go to `.koi/run/yokai.yml`. The originals stay, byte for byte, as `config.yml.legacy` and `sandbox.yml.legacy`.
 
-Every supported field survives, including timeouts, guides, tier cooldowns and custom sandbox fields.
-Original bytes are retained in `config.yml.legacy` and `sandbox.yml.legacy`. Active plans, customized
-METHOD/CONTEXT documents, progress and sensors are not regenerated.
+Every supported field survives: timeouts, guides, tier cooldowns, custom sandbox fields. Unreadable files, malformed YAML and unknown settings are errors, never silently replaced with defaults.
 
-Conflicts with new files list the affected field paths and require resolution. Edit the files to
-reconcile them, or explicitly choose `yokai migrate --prefer legacy` or `--prefer new`. Nonconflicting
-fields survive either choice. Malformed or unreadable files are errors, never defaults. Migration is
-repeatable and interrupted writes retain recoverable originals. A different existing backup blocks
-migration rather than being overwritten.
+If a legacy value conflicts with a value already in the new files, migration lists the field paths and changes nothing. Edit the files to reconcile them, or choose a side:
 
-Run `yokai` afterward to review the executable gate. Existing annotated plans remain supported.
-To adopt the new method during an active effort, merge template changes into your copied method
-documents deliberately; preserve custom sections and standing directives. Fresh efforts use the
-simplified templates automatically.
+```bash
+yokai migrate --prefer legacy
+yokai migrate --prefer new
+```
 
-[Configuration reference](/yokai/docs/configuration) · [Yokai CLI](/yokai/docs/cli)
+The choice only settles conflicting fields. You can rerun migration safely; it accepts an identical backup from an interrupted run but never overwrites a different one.
+
+An old `.koi/gate-review.yml` receipt becomes compact fingerprints in `.koi/yokai.yml` only if it exactly matches the current verification bar and sensors. A stale receipt stays and is reported. Even a matching one cannot prove which environment it was tested in, so open `yokai setup` afterwards and run the smoke review once.
+
+## What migration does not touch
+
+Your plan, customized `METHOD.md` and `CONTEXT.md`, progress and sensors stay as they are. Migration does not invent phase assessments; approve them in the Phases step of `yokai setup`. Headless startup never migrates.
+
+To adopt newer Junji templates in an active effort, merge the changes into your copies by hand and keep your custom sections. A new effort gets the current templates from `/junji begin`.
 
 ## Cards to read next
 

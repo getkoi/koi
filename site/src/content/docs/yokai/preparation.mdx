@@ -1,108 +1,63 @@
 ---
-title: Automate phases
-navLabel: Setup
-description: "Choose an agent and model, review checks, and prepare phases in one setup screen."
-section: guide
-kind: how-to
+title: Prepare a project
+description: "yokai setup opens one wizard: choose an agent and model, check the environment, review the sensor scripts and the phase tiers, then start the run or save and exit."
 order: 15
 ---
 
-Once Junji has split a reviewed plan into phases, Yokai can run them and check the results. To keep working manually, use `/junji next` in your chat.
+## When you need it
 
-For a first installation, sign in to your coding agent and install Git and the Rust toolchain. Clone the [Koi repository](https://github.com/getkoi/koi), run `./install.sh` inside the clone, then return to the project containing your plan.
+Yokai will not run a phase until a human has reviewed what it is about to do. Setup is where that happens. You open it once per project, and again when the checks, the environment or the phase list change.
 
-Run `yokai setup` to open configuration at any time. It uses the same preparation screen as startup
-and the cockpit's **Setup** control (`p`) while stopped. Active execution shows run controls instead.
-The `/yokai` helper skill remains an alternative.
+Three ways open the same wizard:
 
 ```bash
-yokai setup         # configure, then choose Start run or Save and exit
-yokai setup --once  # start at most one phase after review
-yokai               # prepare missing inputs, or run directly if already prepared
+yokai setup         # always opens the wizard
+yokai setup --once  # same, and Start run runs at most one phase
+yokai               # opens it only if something needs attention; otherwise runs
 ```
 
-## Choose a runtime
+In the cockpit, Setup (`p`) opens it while the run is stopped. During a phase it waits for the phase to finish.
 
-First choose **One model** or **Use tiers**. The saved choice is prefilled. One model uses the same
-agent/model for every phase; tiers exposes Low, Medium, High, and Ultra. Select a band to edit it.
-Choose **Agent** (`a`), **Model** (`m`), and **Environment** (`e`). Uppercase keys
-also work; `i` edits a sandbox image. One agent and model are
-enough to start. The searchable model picker loads the agent's ACP menu without sending a prompt.
-It also offers **Agent default**, a custom ID, and F5 to retry discovery. Sign in to your agent first.
+Setup needs an interactive terminal on the host and a Git repository. In a new repository with no Junji plan yet, it can save your agent and model choices, then shows the Junji commands to run next. Checks, phase tiers and execution wait until the plan exists.
 
-**Tiers** opens the four bands. **Model style** returns to the first choice.
-**Details → More settings** exposes fallback candidates, permissions, and limits, keeping your draft.
-Saving One model applies that pair to all four tiers. Unedited settings remain intact. See [Models and tiers](/yokai/docs/models)
-for named recommendations and [Configuration](/yokai/docs/configuration) for YAML details.
+## The five steps
 
-In a new Git repository, setup can save `.koi/yokai.yml` before a Junji plan exists. It then shows
-the next Junji commands. Use `/junji begin → plan → refine`, followed by `/junji next` for a bootstrap
-phase if real project checks do not exist yet. Return to `yokai setup` after those checks pass.
-The [greenfield walkthrough](/koi/docs/greenfield) covers this entire path.
+A vertical timeline on the left shows each step and its state. Click a step, or press `1` to `5`, to revisit it. Looking at a step does not restart its work.
 
-## Review preparation
+1. Configuration. First choose One model (one agent and model for everything) or Use tiers (a choice per band: Low, Medium, High, Ultra). Then pick the agent (`a`), model (`m`) and environment (`e`). The model menu is searched live from the agent over ACP, without sending a prompt. It also offers the agent's default, a custom ID, and F5 to retry. Details, then More settings, holds permissions, limits and fallback candidates.
+2. Environment. Yokai checks the host or the sandbox. If a sandbox needs an image, it proposes `.koi/Dockerfile.sandbox`. Approve and build saves the file, builds the image and replaces the named sandbox. Nothing builds without that approval.
+3. Checks. Missing sensors are proposed automatically from your verification bar, CI and package scripts. Existing sensors open for review without an agent turn. Select each row to see the script, the command it wraps, what it covers and what it needs. Approve and test runs temporary copies in the selected environment and saves the whole gate only if every check passes. Request changes asks for a new proposal.
+4. Phases. Missing tiers are proposed automatically, each with a reason. Select a row to read it; edit in Details. Approve and continue saves new or edited choices on the board cards. Choices you approved before need no second approval.
+5. Review and start. Readiness checks run. The summary links back to each step. Choose Start run, Back, or Save and exit. Every visit to setup ends here, even one that bare `yokai` opened.
 
-The clickable vertical timeline shows Configuration, Environment, Checks, Phases, and Review and
-start. Each step shows its status. Click a visited or completed step, or press `1`–`5`, to inspect it.
-Viewing preserves drafts and does not restart work. Every preparation visit ends with a final review
-and an explicit choice to start or exit. Already prepared bare launches still execute directly.
+## Moving around
 
-- **Environment:** readiness is inspected automatically. If a sandbox needs repair, Yokai proposes a
-  repository-backed Dockerfile. Review it, then choose **Approve and build** to save it, build the
-  image, and replace the named sandbox. Builds require that approval.
-- **Sensors:** existing scripts open for review; missing scripts are generated automatically. Review
-  each row's exact script, source, coverage, and prerequisites. **Review notes** contains the bar,
-  gaps, and exclusions. Choose **Approve and test** to smoke-run temporary copies and save the whole
-  gate only if every check passes. **Request changes** revises the proposal; **Details** adds diffs
-  and script editing. Failed checks remain open with per-script output.
-- **Review phases:** missing assessments are proposed automatically. Select each phase to review its
-  tier and reason, then choose **Approve and continue**. New and edited choices wait for
-   this approval. **Details** lets you edit choices and inspect the full scope.
-  Previously approved, complete mappings need no second approval.
-- **Review and start:** readiness checks run automatically. Successful smoke results from this preparation session are
-  reused only while the product tree, scripts, verification bar, and environment remain unchanged.
-   Other preflight checks still run. Review the configuration, environment, check results, and phase
-   choices. Each summary links back to its step. Choose **Start run**, **Back**, or **Save and exit**.
+Up and down move between fields and buttons. Left and right change simple choices. Enter opens a picker or presses a button. Tab, the mouse and the letter shortcuts also work. Escape closes Details, leaves a tier editor, cancels running work, or exits from an idle screen.
 
-## Controls and recovery
+Long jobs show an animated Kitsune, the elapsed time and what is running. `YOKAI_REDUCED_MOTION=1` keeps the Kitsune still. Raw output is under Details.
 
-Up/down moves through configuration fields and actions; left/right changes simple agent and
-environment choices. Enter opens a picker or activates a button. Tab also moves focus. In review,
-up/down selects a script or phase; Page Up/Page Down scrolls its inspector. Wide terminals show the list and inspector
-side by side; compact terminals stack them. Rows, fields, and action buttons are clickable.
+Approved steps survive if you exit. Unapproved drafts belong to the current visit.
 
-Escape closes a picker or Details, returns from a tier editor or job preview, cancels active work,
-or exits from the main screen. Approved checkpoints survive exit; unapproved drafts belong to the
-current visit. Details holds paths, theme, permissions, and limits. Runtime fields show draft values.
+## Prepare from chat instead
 
-Generation, builds, and checks show a small animated Kitsune, elapsed time, and a clear activity
-message. Smoke progress names the running check and its position. Details reveals captured output.
-`YOKAI_REDUCED_MOTION=1` keeps the Kitsune static while time and messages update. You can inspect
-another step while work continues; **Edit (cancel work)** stops the job before opening that step.
-Cancellation preserves the pre-job draft. Environment changes retain commands and require fresh smoke.
-A failed proposal gets one automatic read-only retry, then a specific error and recovery action.
-Script defects and coverage gaps block saving; genuine product failures require explicit review to
-save a failing gate and still block readiness. They are never automatically repaired or weakened.
-Edits invalidate smoke results. Cancellation stops local process groups and removes temporary
-scripts; sandbox jobs detect removed shared leases. Completed backend changes are not rolled back.
-An external editor temporarily owns the terminal; other preparation stays in the TUI.
+The optional `/yokai` helper skill does the same reviews from your agent:
 
-If the repository lacks a required check, Yokai reports the gap. Add that real project check as
-separate work, then return to Sensors. It never invents a passing script to finish the wizard.
-
-
-## Prepare from chat
-
-If you prefer to prepare a run with your coding agent, install the optional helper:
-
-```sh
+```bash
 npx skills add getkoi/koi --skill yokai
 ```
 
-| In chat | What to review |
+| In chat | What you review |
 | --- | --- |
-| `/yokai sensors` | The [scripts and checks](/en/docs/yokai/sensors) the project will run. |
-| `/yokai assess` | The [model tier and reason](/en/docs/yokai/configuration#phase-assessment) for each unfinished phase. |
-| `/yokai sandbox` | The [image and prerequisites](/en/docs/yokai/sandbox#prepare-the-image) for the chosen backend. |
+| `/yokai sensors` | The [sensor scripts](/en/docs/yokai/sensors) |
+| `/yokai assess` | The [model tier and reason](/en/docs/architecture/models) for each unfinished phase |
+| `/yokai sandbox` | The [image and its prerequisites](/en/docs/yokai/sandbox) |
 
-The helper and setup wizard share the same review records. Existing approvals apply until the checks or environment change. Preparing the files does not authorize gated phases. To read the bundled instructions from a terminal, run `yokai guidance` followed by `sensors`, `assess`, or `sandbox`.
+The helper and the wizard write the same records, so an approval in one counts in the other. `yokai guidance sensors`, `assess` or `sandbox` prints the helper's rules in a terminal.
+
+## What can go wrong
+
+- A required check does not exist, for example the project has no test command. Setup reports a gap and will not save a complete gate. Add the real check as separate work, often a bootstrap phase run with `/junji next`, and come back.
+- A check fails during smoke. If the script is wrong (a typo, the wrong directory, a missing tool), fix it and test again. If the product is genuinely failing, the check stays as it is. You can record the review, but readiness stays red and no phase can complete.
+- The model picker is empty. The agent is not signed in. Sign in, then press F5.
+- A proposal fails. Yokai retries once, read-only, then shows the error and what to do.
+- Approving setup does not approve gated phases. Use `--allow-gated` at launch for that.

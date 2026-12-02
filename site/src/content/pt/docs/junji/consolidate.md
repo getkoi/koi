@@ -1,22 +1,36 @@
 # consolidate
 
-Quando você aceita a entrega, o Junji reúne o que vale a pena guardar na documentação do projeto e encerra o trabalho.
+Encerre a execução. O Junji transforma os registros das fases em um único documento na pasta de especificações do repositório e remove .koi/run/ no mesmo commit.
 
-Use depois que todas as fases de [`next`](/docs/junji/next) ou [`goal`](/docs/junji/goal) terminarem. Se fez uma revisão, resolva as correções obrigatórias primeiro. Se ainda quiser mudar o comportamento, use [`iterate`](/docs/junji/iterate) enquanto o quadro está aberto.
+## Quando usar
 
-## Exemplo de uso
+Use quando todas as fases estiverem concluídas e você aceitar o resultado. Se uma revisão pediu correções, faça-as primeiro. Se ainda quer mudanças, use o `iterate` enquanto a execução está aberta. A consolidação apaga a pasta de trabalho, por isso o Junji pede a sua confirmação.
 
-Com todas as fases concluídas e a entrega aceita, peça ao Junji que prepare a documentação final.
+## Como funciona
+
+1. Recusa se algum cartão não estiver `done`.
+2. Lê cada arquivo de fase (principalmente os Outcomes), o `NOTES.md`, o plano e o `CONTEXT.md`, inclusive o formato da entrega.
+3. Escreve um documento com a estrutura registrada em `CONTEXT.md › Deliverable spec model`: o que o sistema é, as decisões, uma história curta das fases e as armadilhas. É documentação, não changelog.
+4. Salva onde o modelo de especificação manda (seu `docs/adr/`, `rfcs/` ou `specs/`), com um nome tirado do que foi entregue.
+5. Em um único commit, acrescenta o documento e roda `git rm -r .koi/run/`.
+
+Todo o resto em `.koi/` continua: configurações do Yokai, sensores, a receita da sandbox. O histórico do Git guarda os registros das fases.
+
+## Exemplo
 
 ```text
 /junji consolidate
 ```
 
-Leia o documento antes de confirmar. Ele deve explicar o que mudou e como verificar a entrega.
+O Junji mostra o documento proposto. Leia, confirme e confira o commit: um arquivo novo, e `.koi/run/` removida.
 
-Com a sua confirmação, o Junji salva a documentação e remove `.koi/run/` no mesmo commit. As fases ficam no histórico do Git. As configurações e os sensores reutilizáveis continuam em `.koi/`. Para começar outro trabalho, volte a [`begin`](/docs/junji/begin).
+## O que pode dar errado
+
+- Um cartão não está concluído. O Junji recusa e diz qual é.
+- Uma execução sem supervisão nunca deve consolidar. O `METHOD.md` proíbe isso. Se acontecer, restaure `.koi/run/` pelo Git.
+- Você quer o registro de custos. Copie `.koi/run/ledger.jsonl` antes de confirmar.
 
 ## Próximas cartas
 
-- [![](/art/verbs/iterate-card.webp) iterate · Ampliar o trabalho](/docs/junji/iterate)
-- [![](/art/verbs/begin-card.webp) begin · Conhecer o projeto](/docs/junji/begin)
+- [![](/art/verbs/iterate-card.webp) iterate · Estender uma execução aberta](/docs/junji/iterate)
+- [![](/art/verbs/begin-card.webp) begin · Examinar um repositório](/docs/junji/begin)

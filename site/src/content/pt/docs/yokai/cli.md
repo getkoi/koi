@@ -1,18 +1,81 @@
 # Comandos do Yokai
 
-O executável usa a raiz do repositório e, por padrão, lê o trabalho em `.koi/run/`.
+Todos os subcomandos e flags do yokai, as variáveis de ambiente que ele lê e como cada agente aceito faz login.
 
-| Comando | Efeito |
+## Sinopse
+
+```bash
+yokai [OPTIONS]                       # prepara se preciso e executa fases
+yokai setup [OPTIONS]                 # abre o assistente de preparação
+yokai doctor [--probe]                # verificações somente leitura
+yokai migrate [--prefer legacy|new]   # converte configurações da CLI do Koi
+yokai guidance sensors|assess|sandbox # mostra as regras da skill auxiliar
+```
+
+Não existem os subcomandos `configure`, `sensors` nem `assess`. A preparação acontece no [assistente](/docs/yokai/preparation) ou pela skill auxiliar `/yokai`.
+
+O `setup` precisa de um terminal interativo no host e de um repositório Git. O `doctor` confere as ferramentas, os arquivos da execução, a revisão do gate, as skills instaladas e qual `yokai` para Linux uma execução em sandbox vai usar. Com `--probe`, também contata os agentes configurados para confirmar que estão logados. O `guidance` não precisa de projeto.
+
+## Opções
+
+Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`.
+
+| Flag | Substitui | Padrão e observações |
+| --- | --- | --- |
+| `--working-folder <path>` | nada | `.koi/run` |
+| `--repo <path>` | nada | `.` |
+| `--agent <name>` | listas de tiers | Fixa nesta execução: `claude`, `cursor`, `opencode` ou `codex` |
+| `--model <id>` | listas de tiers | Fixa nesta execução; ID opaco |
+| `--effort <level>` | listas de tiers | Fixa nesta execução; nível opaco |
+| `--permission <mode>` | `permission` | `approve-all`; também `approve-reads`, `deny-all` |
+| `--max-iters <n>` | `build.max_iters` | Sem limite quando não definido em lugar nenhum |
+| `--token-savings` | `token_savings` | Duas sessões por fase, com revisão obrigatória |
+| `--no-token-savings` | `token_savings` | Desliga um `true` salvo |
+| `--allow-gated` | nada | Autoriza fases com aprovação nesta execução; as diretrizes permanentes continuam valendo |
+| `--guarded` | nada | Para em cada fase com aprovação. Isso já é o padrão; a flag continua por causa de scripts antigos |
+| `--once` | nada | Executa uma fase e sai |
+| `--headless` | nada | Texto simples. Também liga quando a saída não é um terminal |
+| `--max-cost <usd>` | nada | Para antes de um turno quando a execução já gastou esse valor |
+| `--max-tokens <n>` | nada | O mesmo, em tokens, para agentes que não informam custo |
+| `--theme <name>` | `YOKAI_THEME` | `terminal`, `yoru`, `hiru` (`yoi` e `asa` são apelidos de `yoru`) |
+| `--host` | `sandbox.enabled` | Roda no host nesta execução |
+| `--detail` | nada | Mantida por compatibilidade; o setup sempre termina com uma revisão |
+
+Códigos de saída: `0` quando a execução avançou ou terminou, `2` em uma parada no modo headless, diferente de zero em erro na verificação inicial.
+
+Quando `sandbox.enabled` é true e `--host` não foi passado, este processo vira o lançador e inicia um `yokai` interno na VM com `YOKAI_SANDBOX_INNER=1`.
+
+## Variáveis de ambiente
+
+| Variável | Para que serve |
 | --- | --- |
-| `yokai setup` | Abrir a configuração interativa. |
-| `yokai doctor --probe` | Conferir arquivos, ambiente e disponibilidade do agente. |
-| `yokai --once` | Executar uma fase preparada. |
-| `yokai --host` | Executar no host nessa chamada. |
-| `yokai --headless` | Enviar a saída em texto para o terminal. |
-| `yokai migrate` | Migrar configurações antigas. |
+| `YOKAI_THEME` | Tema inicial do cockpit |
+| `YOKAI_REDUCED_MOTION` | `1` deixa a animação do setup parada |
+| `YOKAI_SANDBOX_INNER` | Definida no supervisor dentro da sandbox; impede que ele abra outra sandbox ou o setup |
+| `KOI_DATA_DIR` | Onde o lançador da sandbox guarda os binários Linux; padrão `~/.local/share/koi` |
+| `YOKAI_LINUX_BINARY` | Caminho para um `yokai` para Linux usado na sandbox; tem prioridade sobre as cópias guardadas e baixadas |
+| `ANTHROPIC_API_KEY` | Chave opcional do Claude Code; o `doctor` avisa quando não está definida, mas `claude auth login` também funciona |
+| `CODEX_API_KEY`, `OPENAI_API_KEY` | Chaves do Codex; `CODEX_API_KEY` tem prioridade |
+| `NO_BROWSER` | `1` esconde o login do Codex pelo navegador, útil em sandbox |
 
-Se você selecionar **Start run** em `yokai setup --once`, a primeira fase já começa. Confira o resultado antes de chamar `yokai --once`, que inicia outra fase disponível.
+## Login dos agentes
 
-## Login do agente
+O Yokai não tem login próprio. As credenciais ficam em cada agente, e o Yokai chega ao agente pelo adaptador ACP dele.
 
-Autentique o agente no ambiente em que ele vai executar. Uma conta conectada no host pode precisar de autenticação própria na sandbox. Consulte `yokai --help` para as opções da versão instalada.
+| Agente | Como se conecta | Login |
+| --- | --- | --- |
+| `claude` (padrão) | `claude-agent-acp` se estiver no `PATH`; senão, `npx -y @agentclientprotocol/claude-agent-acp`. Precisa do Node.js | `claude auth login`, `claude setup-token` ou `ANTHROPIC_API_KEY` |
+| `codex` | `codex-acp` se estiver no `PATH`; senão, `npx -y @agentclientprotocol/codex-acp`. Precisa do Node.js. Dentro da sandbox, a imagem precisa instalar o `codex-acp` | Login do ChatGPT, ou `CODEX_API_KEY` / `OPENAI_API_KEY`. Na sandbox, prefira uma chave e `NO_BROWSER=1` |
+| `cursor` | `cursor-agent acp` | Credenciais do Cursor CLI |
+| `opencode` | `opencode acp` | Rode `opencode` e depois `/connect` em um provedor |
+
+Faça login antes de uma execução sem supervisão. Uma execução sem credenciais falha logo, em vez de travar. Gemini e arquivos de política não são aceitos.
+
+## Rodar a partir de um clone do koi
+
+Para desenvolver o próprio Yokai:
+
+```bash
+cargo run -p yokai -- doctor --probe
+cargo run -p yokai --
+```

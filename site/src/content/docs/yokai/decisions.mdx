@@ -1,19 +1,33 @@
 ---
 title: Yokai decisions
-navLabel: Driver decisions
-description: "Architecture decisions for the yokai driver."
-section: reference
-kind: reference
-order: 70
+description: "The architecture decision records behind Yokai and the shared .koi/ convention, with a one-line summary of each and which ones are now only history."
+order: 90
 ---
 
-See [project files](/en/docs/koi/project-home) for the workspace shared with Junji.
+Decisions that change behaviour are recorded as numbered ADRs in the koi repository. Read them when you want to know why Yokai insists on something, such as reviewed sensors or one coder and one judge per Build. Later records amend or replace earlier ones; the table says which.
 
-## Driver (yokai)
+## Framework decisions
 
-Supervisor, TUI, sandbox, setup split, Build loop, recovery.
+These cover the `.koi/` convention that Junji and Yokai share. They live in [`docs/adr/`](https://github.com/getkoi/koi/tree/main/docs/adr).
 
-| ADR | Title |
+| ADR | Decision |
+|-----|----------|
+| [0004](https://github.com/getkoi/koi/blob/main/docs/adr/0004-project-home-and-run-working-folder.md) | `.koi/` is the project home; `.koi/run/` is the working folder that `consolidate` removes |
+| [0005](https://github.com/getkoi/koi/blob/main/docs/adr/0005-atomic-sensors-folder.md) | One script per check in `.koi/sensors/` |
+| [0006](https://github.com/getkoi/koi/blob/main/docs/adr/0006-method-and-backlog-filenames.md) | `METHOD.md` and `BACKLOG.md` file names |
+| [0007](https://github.com/getkoi/koi/blob/main/docs/adr/0007-independent-junji-and-yokai-setup.md) | Junji and Yokai are set up independently and meet only through repository files |
+| [0008](https://github.com/getkoi/koi/blob/main/docs/adr/0008-reviewed-sensors-and-phase-assessments.md) | Sensors and phase assessments are reviewed by a human |
+| [0009](https://github.com/getkoi/koi/blob/main/docs/adr/0009-authoritative-phase-assessment-yaml.md) | A saved phase assessment is authoritative |
+| [0010](https://github.com/getkoi/koi/blob/main/docs/adr/0010-shared-environment-bound-gate-review.md) | Sensor approval is bound to the execution environment and shared by the wizard and the helper |
+| [0011](https://github.com/getkoi/koi/blob/main/docs/adr/0011-junji-repository.md) | Junji lives in its own repository |
+| [0012](https://github.com/getkoi/koi/blob/main/docs/adr/0012-assessment-tier-and-reason-only.md) | A phase assessment is a tier and a reason, nothing else |
+| [0013](https://github.com/getkoi/koi/blob/main/docs/adr/0013-format-aware-run-files.md) | A run has one plan and one progress file; new runs use `BOARD.json` and `NOTES.md` |
+
+## Driver decisions
+
+These live in [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main/crates/yokai/docs/adr).
+
+| ADR | Decision |
 |-----|-------|
 | [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Native ACP connector only |
 | [0004](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0004-autonomous-by-default.md) | Autonomous pacing; human gates now halt by default (amended by ADR-0053) |
@@ -51,37 +65,24 @@ Supervisor, TUI, sandbox, setup split, Build loop, recovery.
 | [0042](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0042-terminal-theme.md) | `terminal` theme inherits the emulator palette (amends 0023) |
 | [0043](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0043-judge-reads-context-skills.md) | Judge (and thin coder/seal) read CONTEXT › Skills |
 | [0044](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0044-recovery-continue-and-saves.md) | Recovery continue cycle and saves (amends 0010) |
-| [0045](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0045-swarm-inside-build.md) | Historical record of optional fan-out inside one Build act (amended by 0047, 0048) |
-| [0046](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0046-swarm-cockpit-roster.md) | Historical record of a Cockpit roster during fan-out |
-| [0047](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0047-per-phase-build-strategy.md) | Historical record of a per-phase build strategy |
-| [0048](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0048-swarm-every-iteration.md) | Historical record of fan-out on every Build iteration |
+| [0045](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0045-swarm-inside-build.md) | History: optional fan-out inside one Build act (amended by 0047, 0048) |
+| [0046](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0046-swarm-cockpit-roster.md) | History: a Cockpit roster during fan-out |
+| [0047](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0047-per-phase-build-strategy.md) | History: a per-phase build strategy |
+| [0048](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0048-swarm-every-iteration.md) | History: fan-out on every Build iteration |
 | [0049](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0049-model-tiers.md) | Model tiers: candidate lists, turn-open walk, skip rows |
 | [0050](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0050-token-savings.md) | Token savings: reusable implementation, review, and seal conversations per phase |
 | [0051](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0051-two-session-savings-and-context-display.md) | Two-session savings, session-aware context bars and recovery bookkeeping |
 | [0052](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0052-two-pastel-hours.md) | Two pastel hours (yoru / hiru); yoi and asa alias to yoru |
+| [0053](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0053-owned-onboarding-and-reviewed-gate.md) | Yokai owns onboarding and a reviewed executable gate (replaces 0015 and 0032) |
+| [0054](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0054-skill-backed-preparation.md) | Sensor preparation and phase assessment backed by the helper's policies |
+| [0055](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0055-authoritative-assessment-mapping.md) | Phase choices approved through the helper skill are accepted as is |
+| [0056](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0056-tui-preparation-wizard.md) | One terminal wizard owns interactive preparation |
+| [0057](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0057-sequential-preparation.md) | Preparation asks for decisions one step at a time |
+| [0058](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0058-flow-pace.md) | Flow pace is the happy path |
+| [0059](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0059-discoverable-project-setup.md) | `yokai setup` shares the preparation engine with startup and the cockpit |
+| [0060](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0060-explicit-assessment-review.md) | New and edited assessments need explicit approval |
+| [0061](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0061-setup-timeline-and-final-review.md) | Setup timeline, model style choice and a final review with Start run |
+| [0062](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0062-remove-swarms.md) | Every Build phase is one coder and one judge (replaces 0045 to 0048) |
+| [0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md) | Progress edits follow the run's board format; JSON boards are locked and replaced atomically |
 
-Directory: [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main/crates/yokai/docs/adr).
-
-## Independent entry points
-
-[Framework ADR-0007](https://github.com/getkoi/koi/blob/main/docs/adr/0007-independent-junji-and-yokai-setup.md) defines standalone Junji and the file handoff. [Driver ADR-0053](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0053-owned-onboarding-and-reviewed-gate.md) supersedes ADR-0015/0032 with Yokai-owned onboarding, layered settings and reviewed sensors.
-
-[Framework ADR-0008](https://github.com/getkoi/koi/blob/main/docs/adr/0008-reviewed-sensors-and-phase-assessments.md) and [driver ADR-0054](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0054-skill-backed-preparation.md) add shared helper policies, reviewed temporary smoke checks, compact gate fingerprints and reviewed phase assessments.
-
-[Authoritative assessment YAML](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0055-authoritative-assessment-mapping.md) removes assessment fingerprints and duplicate runtime approval. Complete skill-approved mappings are immediately usable by the driver.
-
-[Preparation wizard](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0056-tui-preparation-wizard.md)
-puts interactive preparation in one shared wizard. The helper and
-wizard share [environment-bound gate approval](https://github.com/getkoi/koi/blob/main/docs/adr/0010-shared-environment-bound-gate-review.md).
-
-[Discoverable setup](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0059-discoverable-project-setup.md)
-adds `yokai setup`, runtime configuration before a method plan, and list/detail review panes.
-It shares one preparation engine with startup and the cockpit's Setup control.
-
-[Explicit assessment review](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0060-explicit-assessment-review.md)
-requires approval for new and edited assessments in both paces and gives setup a compact current-step
-layout with consistent keyboard, focus, and click controls.
-
-[Setup timeline and final review](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0061-setup-timeline-and-final-review.md)
-adds the model-style choice, clickable steps, and visible background activity. Every preparation
-visit ends with Start run, Back, or Save and exit. Already prepared bare launches still execute directly.
+Junji's own packaging decisions are in the [Junji repository](https://github.com/getkoi/junji/tree/main/skills/junji/docs/adr).

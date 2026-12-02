@@ -1,20 +1,33 @@
 # research
 
-Se falta uma informação para planejar a mudança, peça ao Junji que investigue. Ele guarda a resposta e as fontes junto ao projeto.
+Responda a uma pergunta factual com fontes primárias antes de planejar. O Junji grava uma nota com fontes para cada pergunta e não mexe no plano nem no quadro.
 
-Depois de [`begin`](/docs/junji/begin), você já pode pesquisar. Se a dúvida aparecer durante [`plan`](/docs/junji/plan) ou [`grill`](/docs/junji/grill), faça a pesquisa e volte à conversa de onde parou. O quadro mantém a mesma próxima ação.
+## Quando usar
 
-## Exemplo de uso
+Use quando o plano depende de um fato de que você não tem certeza: como uma API pagina, o que uma versão de biblioteca aceita, o que o código atual realmente faz. Rode a qualquer momento depois do `begin`, quantas vezes quiser. Ele nunca muda o `nextAction`. O `plan` e o `grill` também o chamam sozinhos quando esbarram em uma lacuna factual.
 
-Escreva a pergunta que precisa responder para seguir com o trabalho. Substitua o trecho entre colchetes pela sua dúvida.
+## Como funciona
+
+1. O Junji tira as perguntas da sua mensagem. Se você só aponta um documento, ele propõe uma lista curta de lacunas factuais e pergunta antes de pesquisar.
+2. Pesquisa só em fontes primárias: documentação oficial, código-fonte, especificações, APIs do próprio fornecedor. Não usa posts de blog sobre elas.
+3. Grava uma nota por pergunta em `.koi/run/researches/NN-<slug>.md`, com as afirmações e as fontes.
+
+As notas são contexto, não decisões. O `plan` e o `grill` leem todas as notas antes de raciocinar.
+
+## Exemplo
 
 ```text
-/junji research [O que você precisa descobrir?]
+/junji research A API de pedidos devolve um cursor ou um número de página, e qual é o tamanho máximo da página?
 ```
 
-O Junji salva a resposta e as fontes em `.koi/run/researches/`. Confira se a informação se aplica ao seu projeto. Depois, retome o plano do ponto em que parou.
+Confira as fontes da nota e continue o planejamento.
+
+## O que pode dar errado
+
+- Você fez uma pergunta que na verdade é uma decisão ("devemos usar cursores?"). O research responde fatos. Leve decisões para o `plan` ou o `grill`.
+- Ainda não existe `.koi/run/`. Rode o `begin` primeiro. O `research` não cria a pasta de trabalho.
 
 ## Próximas cartas
 
-- [![](/art/verbs/plan-card.webp) plan · Preparar o plano](/docs/junji/plan)
-- [![](/art/verbs/design-card.webp) design · Desenhar a interação](/docs/junji/design)
+- [![](/art/verbs/plan-card.webp) plan · Escrever o plano](/docs/junji/plan)
+- [![](/art/verbs/design-card.webp) design · Definir uma interação](/docs/junji/design)

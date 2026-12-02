@@ -1,20 +1,30 @@
 ---
 title: "brief"
-description: "Ask for a briefing when you or a teammate wants to try what’s ready. Junji reads the completed phases and replies in the chat."
+description: "Get a plain-language summary of what works now, how to try it and what to watch. Junji reads the finished phases and answers in the chat. It writes nothing."
 order: 37
 ---
 
-At least one phase must be done. Ask right after [`next`](/en/docs/junji/next) or after a sequence finishes with [`goal`](/en/docs/junji/goal). The briefing leaves the board and working files as they were.
+## When to use it
+
+Use it when you or a teammate wants to try the work: after a `next`, after a `goal` finishes, before a demo. At least one phase must be done. It never moves `nextAction`.
+
+## How it works
+
+1. Junji reads the board, the Outcome and "Explicitly out" sections of every finished phase, and the commands in `CONTEXT.md`. It does not read the plan or invent commands from the source.
+2. It replies in three short blocks: Shipped (what the product does now), Use and check (the commands to run it and test it), Watch (what is not there yet or needs a human eye).
+
+The first line is the count and the pointer, for example `2 of 4 landed. Next action: /junji next`.
 
 ## Example
-
-Once at least one phase is complete, ask for a summary you can share with someone trying the change.
 
 ```text
 /junji brief
 ```
 
-The reply explains what works, how to try it, and what’s still pending. Use [`next`](/en/docs/junji/next) to continue the work, or [`review`](/en/docs/junji/review) to inspect the committed changes.
+## What can go wrong
+
+- `0 of M landed`. Nothing is done yet; there is nothing to brief.
+- The brief mentions a command that does not work. It comes from `CONTEXT.md`; fix it there.
 
 ## Cards to read next
 

@@ -1,39 +1,43 @@
 ---
 title: "How Koi works"
-description: "Koi is a family of tools for working with coding agents. They share a folder in your repository so you can switch tools and keep working on the same task."
+description: "Koi keeps a long change in your repository so any coding agent, in any session, can pick it up. Junji plans and runs the work inside your agent. Yokai can run the prepared phases for you."
 order: 10
 ---
 
-## What carries over
+## What carries over between chats
 
-You asked for tests for two API cases: an order exists, or it doesn’t. The first test passes and you close the chat. Where should the next agent start?
+Say you ask an agent for tests covering two API cases: an order exists, or it does not. The first test passes and you close the chat. Tomorrow a new chat knows nothing about it.
+
+With Koi, the first session leaves a record on disk:
 
 <figure class="harvest-figure">
 <figcaption>Picking up the second test</figcaption>
 <ol class="harvest-path">
-<li><strong>First session</strong><span>The agent records the passing test and the commit containing the change.</span></li>
-<li><strong>In the repository</strong><span>The phase file holds the result. The board in <code>.koi/run/BOARD.json</code> identifies the remaining case.</span></li>
-<li><strong>New session</strong><span>The agent checks the test in the code and picks up the missing-order case.</span></li>
+<li><strong>First session</strong><span>The agent commits the passing test and writes the outcome into the phase file.</span></li>
+<li><strong>In the repository</strong><span><code>.koi/run/BOARD.json</code> marks the first phase done and lists the missing-order case as next.</span></li>
+<li><strong>New session</strong><span>The agent reads the board, checks the test, and starts the missing-order case.</span></li>
 </ol>
 </figure>
 
-These records let you resume days or weeks later. If you switch machines, bring the branch and the run files with you.
+These files are committed with your code. You can resume days later, or on another machine, by checking out the branch.
 
-## Two tools, one workspace
+## Two tools, one folder
 
-[Junji](/en/docs/junji) works inside your coding agent. It surveys the repository, helps you plan the change, and records the phases in `.koi/run/BOARD.json`. For one phase at a time, ask Junji to run `/junji next`.
+[Junji](/en/docs/junji) is a skill for your coding agent. It surveys the repository, plans the change with you, and splits it into phases on the board. You run one phase at a time with `/junji next`. Each phase ends with your project's checks passing and a commit.
 
-[Yokai](/en/docs/yokai) can take over execution once those phases are ready. It reads the same board, runs an agent, and checks its work with scripts you've reviewed. You can start with Junji alone and add Yokai when you want to run prepared phases unattended.
+[Yokai](/en/docs/yokai) is an optional program that runs those phases without you. It reads the same board, drives an agent through each phase, has a second agent turn review the change, and decides whether the phase passed by running reviewed scripts and checking Git. It never takes the agent's word for it.
 
-You decide which phases need human review. For an API migration, you might let the agent implement and test the changes and require approval for the phase that changes the public contract. You can also use an inexpensive model for repetitive edits and a different one for the harder work. [Yokai’s model tiers](/en/docs/yokai/models) let you choose models and agent harnesses such as Codex and Claude Code for each kind of phase.
+Start with Junji alone. Add Yokai when you have a reviewed plan and want phases to run overnight. You stay in charge of the risky parts: mark a phase as gated and neither tool runs it without your explicit approval.
 
-## Open the next chat
+[System overview](/en/docs/architecture) shows how the parts connect.
 
-Ask the agent to read the board for the next phase and `.koi/run/CONTEXT.md` for the commands that verify it. The phase file records what passed. Notes worth keeping for the next session go in `NOTES.md`. After you accept the work, Junji can write the handoff into the project's docs and close the run. Reusable project settings stay in `.koi/`.
+## Start
 
-Try the [first-run prompt](/en/getting-started), or [resume a change](/en/docs/koi/resume) if your checkout already has a board.
+1. [Install](/en/docs/koi/install) the Junji skill, and Yokai if you want it.
+2. Follow [First run](/en/docs/koi/quickstart) in an existing repository, or the [walkthrough](/en/docs/koi/greenfield) to build a small app from an empty one.
+3. Open a new chat and [resume the work](/en/docs/koi/resume).
 
-See [project configuration](/en/docs/koi/configuration) to set required checks and instructions every agent should follow.
+If you just want to try it, the [first-run prompt](/en/getting-started) is a single message you paste into your agent.
 
 ## Cards to read next
 

@@ -204,7 +204,7 @@ export function Home({ lang }: { lang: Language }) {
                 </div>
               ))}
             </dl>
-            <a className="underlink" href={p.docs + "/koi/project-home"}>
+            <a className="underlink" href={p.docs + "/architecture/files"}>
               {pt ? "Consultar os arquivos" : "Browse the files"}
             </a>
           </div>

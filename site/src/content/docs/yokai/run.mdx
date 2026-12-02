@@ -1,165 +1,103 @@
 ---
 title: Run and resume phases
-navLabel: Run
-description: "Start or continue a run, choose limits, and check the result."
-section: guide
-kind: how-to
+description: "Start a run with yokai or yokai --once, set limits for the launch, resume after a stop, and read the ledger to see what happened."
 order: 30
 ---
 
-## Launch
+## Start
 
-From the repository that holds the plan, run one phase:
+From the repository root of a prepared project:
 
-```sh
-yokai --once
+```bash
+yokai --once     # run one phase, then exit
+yokai            # run phases until a halt or the end of the board
 ```
 
-The board must contain an unfinished phase with a reviewed assessment. If the checks or environment still need review, open [setup](/en/docs/yokai/preparation). During a run, press **p** to request setup at the next phase boundary. Headless runs require this preparation in advance.
+Each unfinished card needs a reviewed tier, and the gate needs a review that matches the current scripts. If either is missing, an interactive launch opens [setup](/en/docs/yokai/preparation); `--headless` stops with a message.
 
-Use bare `yokai` to keep going through runnable phases. Use `--headless` for plain-text output or `--host` to run on the host for this launch. A gated phase requires explicit authorization. The default working folder is `.koi/run` in the current repository. The machine running Yokai does not need the Junji skill installed.
+Yokai stops at a card with `"gated": true`. To authorize gated phases for this launch only:
 
-## Sessions and resuming work
-
-A phase can involve several conversations with the coding agent. By default, each completed turn ends its session. The next agent reads the phase plan, working tree, and feedback from disk.
-
-To resume after an interruption, open the same checkout and run:
-
-```sh
-yokai
+```bash
+yokai --allow-gated
 ```
 
-Yokai reads the board to find the phase in progress. If the phase was building, it resumes Build. If it was sealing, it resumes Seal. An interrupted turn may reconnect to its session even when token savings is off. The [sessions view](/en/docs/yokai/tui) and `.koi/run/sessions.jsonl` show individual turns. Several turns can belong to the same conversation.
+Standing overrides in `CONTEXT.md` still apply. Nothing you do in setup counts as that authorization.
 
-### Reuse context with token savings
+## Limits for one launch
 
-Run `yokai --token-savings` to keep one conversation for the coding work and another for review within each phase. Review is required and the agent cannot delegate. Yokai starts fresh conversations for the next phase. If an existing conversation cannot resume or runs out of context, Yokai may open a replacement. For persistent settings, see [configuration](/en/docs/yokai/configuration#token-savings).
+```bash
+yokai --max-iters 3        # Build iterations per phase
+yokai --max-cost 5.00      # stop before a turn once $5 is spent
+yokai --max-tokens 2000000 # the same, in tokens, when the agent reports no cost
+```
 
-## Launch options
+The cost and token ceilings exist only as flags. Before each turn Yokai sums the ledger and halts if the ceiling is reached. A turn already running can go past it. Leave both out for no ceiling.
 
-A command-line flag overrides the run settings in `.koi/run/yokai.yml`, which override the project settings in `.koi/yokai.yml`.
+`--max-iters` overrides `build.max_iters` from the settings. Settings resolve as: built-in defaults, then `.koi/yokai.yml`, then `.koi/run/yokai.yml`, then flags.
 
-### Agent, model, effort (pin)
+## Pin an agent for one launch
 
 ```bash
 yokai --agent claude --model opus --effort high
 ```
 
-These flags **pin** this launch: yokai composes one candidate and does not walk `tiers:`. Omit them
-to walk the phase's band (role lift, else ultra for repair/fix/triage, else the reviewed phase assessment). Unknown
-model or effort ⇒ notice (ADR-0033), not a skip. Session-open failure (`unreachable` / `limited` /
-`unstable`) records a skip row and tries the next candidate for that same turn. Mid-turn death stays
-interrupt / reattach. All candidates skipped → Halt.
+These flags build one candidate for every turn and skip the tier lists. Leave them out to use the [tiers](/en/docs/architecture/models).
 
-The cockpit shows the active Agent · Model, plus a notice when the chosen candidate is not first in
-the list.
+## Permissions
 
-### Permissions
+| `--permission` | Effect |
+| --- | --- |
+| `approve-all` | Approve every tool request (default) |
+| `approve-reads` | Approve reads, deny writes |
+| `deny-all` | Deny everything, a dry run |
 
-Unattended default is `--permission approve-all`. The safety net is gate + git, not prompts.
+The safety net for unattended work is the gate and Git, not prompts.
 
-| Value | Effect |
-|-------|--------|
-| `approve-all` | auto-approve everything (default) |
-| `approve-reads` | approve reads; deny writes |
-| `deny-all` | deny all; dry run |
+## Resume
 
-Headless runs deny anything that would need an interactive prompt. `--policy-file` is not supported.
+If you stopped a phase with `x`, press `r` in the cockpit. If you closed the terminal or the machine restarted, run `yokai` again in the same repository. It reads the card status: a `building` card resumes Build, a `sealing` card resumes Seal. An interrupted agent turn can reattach to its session through `.koi/run/live-session.json`.
 
-Set once in `yokai.yml`; flags override for one run.
+There is no `--resume` flag. Relaunching is resuming.
 
-### Build budget
+## Sessions and token savings
+
+By default each agent turn gets a fresh session and reads what it needs from disk. With token savings, a phase keeps two sessions: one for planning, coding and sealing, one for reviews.
 
 ```bash
-yokai --max-iters 3
+yokai --token-savings      # this launch
+yokai --no-token-savings   # override a saved true
 ```
 
-Overrides `.koi/yokai.yml` `build.max_iters`. Each phase runs Plan → Build → Seal (see
-[Build](/yokai/docs/build)). Non-convergence enters [recovery](/yokai/docs/recovery) by default
-(Diagnose → grant Build) and leaves `.koi/run/FEEDBACK.md`. `recovery: false` Halts immediately.
+Token savings always runs the judge and forbids the agent from delegating to subagents. The next phase starts new sessions. See [Configure Yokai](/en/docs/yokai/configuration#token-savings).
 
-### Run-wide cost ceiling
+## Read what happened
 
-Launch only, not in `yokai.yml`:
+`.koi/run/ledger.jsonl` has one row per phase run:
 
-```bash
-yokai --max-cost 5.00
-yokai --max-tokens 2000000
+```json
+{"phase":"P2","agent":"claude","model":"sonnet","session_id":"...","tokens":131526,"cost_usd":0.41,"gate_passed":true,"advanced":true,"commit_made":true,"head_before":"07fe780...","head_after":"7e534a0...","ended_at_unix":1790357649}
 ```
 
-Before each phase turn the driver sums the ledger and halts pre-turn at the ceiling. Cost is
-preferred; tokens are the fallback when the agent reports no cost. Both unset ⇒ unbounded.
-
-### Theme
+Skip rows (`"kind": "skip"`) record a candidate that could not open a session; totals ignore them.
 
 ```bash
-yokai --theme hiru
-# or: YOKAI_THEME=yoru yokai
-```
-
-Hours: `yoru` | `hiru`. `yoi` and `asa` alias to `yoru`. `terminal` (default) inherits the emulator palette (not an hour).
-See [TUI](/yokai/docs/tui).
-
-## What "done" means
-
-After each phase the supervisor checks the **contract**:
-
-1. phase marked `[done]` in `BOARD.json`
-2. new commit (`HEAD` moved)
-3. gate green (every `.koi/sensors/*.sh` exit 0)
-4. clean working tree
-
-Failure ⇒ [recovery](/yokai/docs/recovery) by default (Diagnose cycle). `recovery: false` Halts immediately.
-
-**Stall:** two consecutive runs fail to advance the same phase. With recovery on, that miss enters the cycle; with recovery off, Halt.
-
-## Sandbox mode
-
-With a sandbox enabled, Yokai runs the agent and sensors inside the project's named Linux VM. See [Sandboxes](/en/docs/yokai/sandbox) to prepare the image, start the instance, or run on the host for a single invocation.
-
-## Run ledger
-
-Two JSON line kinds in `.koi/run/ledger.jsonl`. **Phase** rows stay one-per-phase (cost, gate, commit).
-**Skip** rows are the cooldown clock (`kind: skip`, candidate tuple, `unreachable` / `limited` /
-`unstable`, `ended_at_unix`). `jq` totals and the TUI run list ignore skips.
-
-```bash
-jq -r 'select(.kind != "skip") | "\(.phase)  gate=\(.gate_passed)  commit=\(.commit_made)  $\(.cost_usd // 0)"' \
-  .koi/run/ledger.jsonl
+jq -r 'select(.kind != "skip") | "\(.phase) gate=\(.gate_passed) commit=\(.commit_made) $\(.cost_usd // 0)"' .koi/run/ledger.jsonl
 jq -s 'map(select(.kind != "skip") | .cost_usd // 0) | add' .koi/run/ledger.jsonl
 ```
 
-Phase fields include: `phase`, `agent`, `model`, `session_id`, `tokens`, `cost_usd`, `gate_passed`,
-`advanced`, `commit_made`, `head_before`, `head_after`, `ended_at_unix`. Old lines without `kind`
-parse as phase rows.
+`.koi/run/sessions.jsonl` has one row per agent turn, with the act, the iteration and the role. `consolidate` deletes both files; copy them first if you want them outside Git.
 
-Per-turn detail: `.koi/run/sessions.jsonl` (see [TUI](/yokai/docs/tui)).
+In headless mode the exit code tells you the result: `0` when the run advanced or completed, `2` on a halt.
 
-`/junji consolidate` removes `.koi/run/`. Copy the ledger first if you want it outside git.
+## What can go wrong
 
-## Verify a run
+| Message or symptom | What to do |
+| --- | --- |
+| Preflight fails at launch | Run `yokai doctor --probe` |
+| Missing or incomplete phase assessment | Approve the tier and reason in `yokai setup` |
+| Halt at a gated phase | Expected. Review the phase, then use `--allow-gated` if you approve it |
+| `cost ceiling reached` | Raise or drop `--max-cost` / `--max-tokens` |
+| Every candidate skipped | Fix the agent's login or quota, or wait `retry_after_secs` (3600 by default) |
+| Gate red on every phase | Run each sensor by hand; see [Sensors](/en/docs/yokai/sensors) |
 
-- TUI header: cumulative cost, model, phase progress
-- `ledger.jsonl` last line: `gate_passed`, `commit_made`, `advanced`
-- headless exit: `0` on advance/complete, `2` on halt
-
-## Common failures
-
-| Symptom | Fix |
-|---------|-----|
-| preflight ✗ on launch | run `yokai doctor --probe` |
-| missing or incomplete phase assessment | save approved tier and reason through the helper or wizard; no fingerprint is required |
-| every phase gate red | fix the underlying failing check; review intentional sensor changes interactively |
-| halt at [gated] | expected by default; review the phase and explicitly use `--allow-gated` if authorized |
-| `cost ceiling reached` | raise or omit `--max-cost` / `--max-tokens` |
-| explicitly empty tier band | re-run `yokai` |
-| every candidate skipped | wait `retry_after_secs` (default 3600) or fix auth/quota |
-| sandbox agent not found | build `.koi/Dockerfile.sandbox`; recreate VM |
-
-More: [Troubleshooting](/yokai/docs/troubleshooting).
-
-## Next
-
-- [TUI](/yokai/docs/tui): observe a live run
-- [Recovery](/yokai/docs/recovery): repair, Diagnose, Fix
-- [Reference: yokai flags](/yokai/docs/cli): full flag list
+More in [Run troubleshooting](/en/docs/yokai/troubleshooting).

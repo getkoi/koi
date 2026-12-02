@@ -1,47 +1,66 @@
 ---
-title: Setup cheatsheet
-navLabel: Setup cheatsheet
-description: "Install and initialize a project for a first run."
-section: reference
-kind: reference
-order: 10
+title: Command cheatsheet
+description: "Every Junji verb and Yokai command on one page, with the file each one reads or writes."
+order: 40
 ---
 
-## Junji alone
+## Install (Koi 1.0)
 
 ```bash
-npx skills add getkoi/junji
+npx skills add getkoi/junji      # Junji skill for your agent
+brew install getkoi/tap/koi       # macOS: installs the yokai command
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/latest/download/yokai-installer.sh | sh
+yokai doctor --probe              # check tools and agent login
 ```
+
+## Junji, in your agent
 
 ```text
-/junji begin
-/junji plan
-/junji refine
-/junji next          # repeat per phase
-/junji next --subagent  # same phase in an isolated child; this window posts the Report
-/junji consolidate  # all phases done; human-approved collapse
+/junji begin                 create .koi/run/, survey the repository
+/junji research <question>   cited notes in .koi/run/researches/
+/junji design <task>         visual contract in .koi/run/DESIGN.md
+/junji plan <change>         PLAN.md (or --html for PLAN.html) and the verification bar
+/junji grill                 another round of questions on the plan
+/junji refine                phases as cards in BOARD.json
+/junji next                  run one phase; --subagent runs it in an isolated child
+/junji brief                 chat summary of what is done; writes nothing
+/junji goal --until P4       run phases one by one up to P4; --review, --allow-gated
+/junji review                review the branch; --base main; findings become phases
+/junji iterate <request>     add phases after all are done
+/junji consolidate           write the final document, remove .koi/run/
 ```
 
-Run the documented verification commands and commit each phase. Sensor scripts and runtime tags are
-optional. Human gates, dependency order and standing directives remain binding.
+`research`, `design`, `grill`, `brief` and `goal` never move `nextAction`.
 
-## Optional Yokai
-
-From the framework checkout, `./install.sh` installs Yokai. Then, in the Junji-prepared project:
+## Yokai, in your terminal
 
 ```bash
-yokai setup --once      # configure, review, then choose to run one phase
-yokai                   # later runs reuse settings
-yokai setup             # revisit the timeline and final review
-yokai doctor --probe    # optional diagnostics
-yokai migrate           # existing legacy settings only
+yokai setup --once        # wizard, then run at most one phase
+yokai                     # run phases with saved settings
+yokai --once              # run one phase
+yokai --headless          # plain text output; exit 2 on a halt
+yokai --allow-gated       # authorize gated phases for this launch
+yokai --host              # ignore the sandbox for this launch
+yokai --max-cost 5        # stop before a turn once $5 is spent
+yokai doctor [--probe]    # read-only checks
+yokai migrate             # convert legacy config.yml and sandbox.yml
+yokai guidance sensors    # print the helper policy (also assess, sandbox)
 ```
 
-Reusable settings: `.koi/yokai.yml`. Optional effort differences: `.koi/run/yokai.yml`.
-Headless startup never prompts or authors setup. Bare runs halt at human-gated phases; explicit
-`--allow-gated` authorizes them for that invocation without overriding standing directives.
+In the cockpit: `w` cycles views, `x` stops, `r` resumes, `p` opens setup, `t` changes theme, `q` quits.
 
-[Quickstart](/koi/docs/quickstart) · [Greenfield walkthrough](/koi/docs/greenfield) · [Configuration](/yokai/docs/configuration)
+## Files
+
+| File | Holds |
+| --- | --- |
+| `.koi/run/BOARD.json` | `nextAction` and the phase cards |
+| `.koi/run/CONTEXT.md` | Verification bar, locked decisions, standing overrides |
+| `.koi/run/NOTES.md` | Carry-forward decisions |
+| `.koi/yokai.yml` | Yokai settings and gate review |
+| `.koi/run/yokai.yml` | Yokai settings for this effort only |
+| `.koi/sensors/*.sh` | Reviewed checks |
+
+Full details: [Yokai commands](/en/docs/yokai/cli), [Junji verbs](/en/docs/junji/guide), [What lives in .koi/](/en/docs/architecture/files).
 
 ## Cards to read next
 
