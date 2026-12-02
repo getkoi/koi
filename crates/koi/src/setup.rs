@@ -66,6 +66,10 @@ pub fn run(args: &Args) -> Result<ExitCode> {
     let homes = crate::homes()?;
     let location = skills::archive_location(args.skills_archive.as_deref());
     if args.sync {
+        if skills::installed_copies(&homes).is_empty() {
+            println!("{}", nothing_to_sync(&homes));
+            return Ok(ExitCode::SUCCESS);
+        }
         let refreshed = skills::sync(&homes, &location)?;
         if refreshed.is_empty() {
             println!("✓ installed koi skills already match koi {VERSION}");
@@ -162,6 +166,27 @@ pub fn run(args: &Args) -> Result<ExitCode> {
          Check everything with `koi doctor`; update later with `koi update`."
     );
     Ok(ExitCode::SUCCESS)
+}
+
+/// What `--sync` says when there is no koi-installed skill copy to refresh: either the skills
+/// come from somewhere koi does not manage (a symlink, `npx skills`, a Claude Code plugin), or
+/// there are none and `koi setup` installs them.
+fn nothing_to_sync(homes: &Homes) -> String {
+    // User-level folders only: the home doubles as the "project" so no checkout is searched.
+    let elsewhere = agents::AGENTS.iter().find_map(|agent| {
+        agents::ALL
+            .iter()
+            .find_map(|skill| agents::find(skill, agent.id, &homes.home, homes))
+    });
+    match elsewhere {
+        Some(path) => format!(
+            "· no koi-installed skill copies to re-sync; {} is managed outside koi \
+             (a symlink, `npx skills` or a Claude Code plugin) — update it there, \
+             or run `koi setup` to install koi's copies",
+            tilde(&path, homes)
+        ),
+        None => "· no koi skills are installed — run `koi setup` to install them".to_string(),
+    }
 }
 
 fn chosen_agents(ids: &[String]) -> Vec<Agent> {

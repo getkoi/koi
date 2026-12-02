@@ -190,3 +190,45 @@ fn doctor_reports_skills_of_named_agents_without_config_folders() {
         );
     }
 }
+
+/// `koi update` runs `koi setup --sync`; with nothing installed it must not claim the skills match.
+#[test]
+fn sync_without_installed_skills_points_at_setup() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let out = koi(
+        &home,
+        tmp.path(),
+        &["setup", "--sync", "--skills-archive", "/nonexistent.tar.gz"],
+    );
+    let message = text(&out);
+    assert!(out.status.success(), "{message}");
+    assert!(
+        message.contains("no koi skills are installed — run `koi setup`"),
+        "{message}"
+    );
+    assert!(!message.contains('✓'), "{message}");
+
+    // A skill koi does not manage (a symlink into a checkout) is named, not refreshed.
+    #[cfg(unix)]
+    {
+        let checkout = tmp.path().join("checkout/junji");
+        fs::create_dir_all(&checkout).unwrap();
+        fs::write(checkout.join("SKILL.md"), "---\nversion: \"0.0.1\"\n---\n").unwrap();
+        fs::create_dir_all(home.join(".claude/skills")).unwrap();
+        std::os::unix::fs::symlink(&checkout, home.join(".claude/skills/junji")).unwrap();
+        let out = koi(
+            &home,
+            tmp.path(),
+            &["setup", "--sync", "--skills-archive", "/nonexistent.tar.gz"],
+        );
+        let message = text(&out);
+        assert!(out.status.success(), "{message}");
+        assert!(
+            message.contains("~/.claude/skills/junji is managed outside koi"),
+            "{message}"
+        );
+        assert!(!message.contains('✓'), "{message}");
+    }
+}

@@ -38,7 +38,8 @@ different locks (a directory `flock` versus a `.move.lock` file).
 5. **Updates are explicit.** `koi update` uses axoupdater with the installers' receipts: it updates
    koi (following prereleases while koi is a prerelease), moves yokai to exactly the same tag, then
    runs the new binary's `koi setup --sync`, which re-copies koi-managed skill folders (real folders,
-   not symlinks) whose version differs. koi and yokai print "koi X available — run `koi update`" at
+   not symlinks) whose version differs. With no koi-managed copy it says so (pointing at `koi setup`,
+   or naming the symlink or plugin copy koi does not manage) rather than reporting a match. koi and yokai print "koi X available — run `koi update`" at
    most once a day from a cache refreshed by a detached `curl`; never in CI, headless runs, the
    sandbox or without a terminal, and never installing anything.
 6. **One board implementation.** `crates/koi-board` holds the board model and operations (status,
