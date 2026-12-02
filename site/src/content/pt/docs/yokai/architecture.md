@@ -17,6 +17,31 @@ Imagine uma fase que precisa incluir a segunda página de pedidos em uma exporta
 
 O repositório é o ponto de encontro. O agente trabalha no código e o Yokai examina os arquivos, o histórico do Git e os resultados dos testes. A execução pode acontecer na máquina local ou em uma [sandbox](/docs/yokai/sandbox).
 
+<figure class="diagram" aria-labelledby="dg-shared-ground-caption">
+<figcaption id="dg-shared-ground-caption">O repositório é o ponto de encontro</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-shared-ground-caption">
+<svg viewBox="0 0 560 240" width="560" height="240" role="img" aria-labelledby="dg-shared-ground-title dg-shared-ground-desc">
+<title id="dg-shared-ground-title">O Yokai e o agente de código se encontram no repositório</title>
+<desc id="dg-shared-ground-desc">O supervisor do Yokai conversa com o Tori, e o Tori conversa com o agente de código pelo ACP. O agente altera o código e faz commits no repositório. O supervisor lê os arquivos, o histórico do Git e os resultados dos testes nesse mesmo repositório.</desc>
+<defs><marker id="dg-shared-ground-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="80" y="48">Supervisor do Yokai</text>
+<rect class="dg-box" x="200" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="280" y="48">Tori · ACP</text>
+<rect class="dg-box" x="400" y="24" width="160" height="48" rx="4"/>
+<text class="dg-label" x="480" y="48">Agente de código</text>
+<path class="dg-line" d="M164 48h32" marker-start="url(#dg-shared-ground-head)" marker-end="url(#dg-shared-ground-head)"/>
+<path class="dg-line" d="M364 48h32" marker-start="url(#dg-shared-ground-head)" marker-end="url(#dg-shared-ground-head)"/>
+<path class="dg-line" d="M80 160V80" marker-end="url(#dg-shared-ground-head)"/>
+<text class="dg-note is-start" x="96" y="120">lê arquivos, Git, testes</text>
+<path class="dg-line" d="M480 80v80" marker-end="url(#dg-shared-ground-head)"/>
+<text class="dg-note is-end" x="464" y="120">altera e faz commit</text>
+<rect class="dg-box is-solid" x="0" y="168" width="560" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="192">Repositório: código, .koi/run/, histórico do Git</text>
+</svg>
+</div>
+</figure>
+
 ## Como funciona o ACP
 
 **Agent Client Protocol (ACP)** é o protocolo que o Tori, o cliente ACP do Koi, usa para conversar com diferentes agentes. Para Claude e Codex, ele inicia um adaptador. Cursor e OpenCode oferecem seus próprios servidores ACP, iniciados com `cursor-agent acp` e `opencode acp`. Nos dois casos, a troca de mensagens acontece pela entrada e saída padrão do processo.
