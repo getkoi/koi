@@ -1,20 +1,16 @@
 ---
 title: Agents and models
-navLabel: Models and tiers
-description: "Start with one model, then choose a balanced or cost-conscious tier mapping for your project."
-section: guide
-kind: how-to
+description: "Which models to start with, and example tier mappings for Claude Code, Codex, OpenCode and Cursor. Start with one model; add tiers once a phase shows you need them."
 order: 17
 ---
 
-**Start with one capable coding model.** Open `yokai setup`, choose your agent, and use **Choose
-model** to search its available models. Save that choice and run one bounded phase before tuning tiers.
+Start with one capable coding model. Open `yokai setup`, choose One model, pick your agent, and search its model menu. Run one bounded phase before tuning tiers. [Model tiers](/en/docs/architecture/models) explains how tiers, candidates and roles fit together.
 
-For daily implementation, our starting suggestions are **Claude Sonnet 5.5** or **GPT-6 Sol**.
-For tightly coupled or ambiguous work, start with **Claude Opus 5.5** or **GPT-6 Astra** instead.
+For daily implementation, our starting suggestions are Claude Sonnet 5.5 or GPT-6 Sol.
+For tightly coupled or ambiguous work, start with Claude Opus 5.5 or GPT-6 Astra instead.
 These are practical starting points, not a benchmark ranking.
 
-**Recommendations checked September 28, 2026.** Provider names below come from the linked model
+These recommendations were checked on September 28, 2026. Provider names below come from the linked model
 documentation. Availability and the exact model IDs exposed over ACP depend on your agent, account,
 provider, and project. The setup picker is the source for the ID Yokai will send.
 
@@ -23,15 +19,15 @@ provider, and project. The setup picker is the source for the ID Yokai will send
 A tier describes the capability a phase needs. It is not a fixed price, model, or reasoning effort.
 All four tiers may use the same model while you learn the workflow.
 
-- **Low:** mechanical edits with clear acceptance criteria, such as renaming a field or updating
-  established documentation. Try **Claude Haiku 4.5** or **GPT-6 Luna**. Promote the phase if the work
+- Low: mechanical edits with clear acceptance criteria, such as renaming a field or updating
+  established documentation. Try Claude Haiku 4.5 or GPT-6 Luna. Promote the phase if the work
   turns out to require design or broad reasoning.
-- **Medium:** bounded implementation with good tests, such as Daylist's add, complete, and filter
-  behavior. Start with **Claude Sonnet 5.5** or **GPT-6 Sol** at its default effort.
-- **High:** cross-module changes, migrations, unfamiliar code, or subtle invariants. Start with
-  **Claude Opus 5.5** or **GPT-6 Astra**. Use a stronger review tier when defects would be hard to detect.
-- **Ultra:** unusually difficult diagnosis or tightly coupled work where another failed attempt
-  would be costly. Try **Claude Fable 5.1** when your agent offers it, or **GPT-6 Astra** with a higher
+- Medium: bounded implementation with good tests, such as Daylist's add, complete, and filter
+  behavior. Start with Claude Sonnet 5.5 or GPT-6 Sol at its default effort.
+- High: cross-module changes, migrations, unfamiliar code, or subtle invariants. Start with
+  Claude Opus 5.5 or GPT-6 Astra. Use a stronger review tier when defects would be hard to detect.
+- Ultra: unusually difficult diagnosis or tightly coupled work where another failed attempt
+  would be costly. Try Claude Fable 5.1 when your agent offers it, or GPT-6 Astra with a higher
   supported reasoning effort. Opus remains a useful choice when Fable is unavailable.
 
 Yokai's `ultra` tier is a candidate band. It does not enable an agent's similarly named Ultra mode.
@@ -43,7 +39,7 @@ through your provider; they do not pin the versions named above. Confirm that yo
 offers each alias in setup. Use its exact advertised IDs when they differ.
 
 ```yaml
-# .koi/yokai.yml — merge these keys into your existing settings
+# .koi/yokai.yml: merge these keys into your existing settings
 agent: claude
 model: sonnet
 tiers:
@@ -101,7 +97,7 @@ not change the phase's acceptance criteria.
 
 ## OpenCode and Cursor
 
-**OpenCode** uses provider-qualified IDs. Select a model from the setup picker, or inspect `/models`
+OpenCode uses provider-qualified IDs. Select a model from the setup picker, or inspect `/models`
 inside OpenCode in the same project. For a standard Anthropic connection that offers this ID,
 one-model setup can use:
 
@@ -115,8 +111,8 @@ your menu. For example, use your available Haiku, Sonnet, Opus, and Fable entrie
 An OpenAI connection can use its available Luna, Sol, and Astra entries instead. Provider aliases
 and model variants are project-specific; copy the advertised reference rather than constructing one.
 
-**Cursor CLI** also supplies the model menu through ACP. **Composer 2.5** is a cost-conscious option
-to evaluate for bounded implementation; **Claude Sonnet 5.5** and **Claude Opus 5.5** are useful
+Cursor CLI also supplies the model menu through ACP. Composer 2.5 is a cost-conscious option
+to evaluate for bounded implementation; Claude Sonnet 5.5 and Claude Opus 5.5 are useful
 medium/high candidates when your account offers them. Cursor's display names and model IDs can
 differ. Start with its configured default, then select exact IDs through setup:
 
@@ -131,7 +127,7 @@ model ID still has to be accepted by the agent's ACP model selector.
 
 ## Spend less where the work supports it
 
-Keep **medium** on a reliable general coding model. Use **low** only for genuinely mechanical phases.
+Keep medium on a reliable general coding model. Use low only for genuinely mechanical phases.
 Promote difficult work rather than spending many correction turns on an underpowered model.
 
 For a smaller budget, omit the `roles.judge` override so reviews inherit the phase tier. Keep the
@@ -158,9 +154,9 @@ Reusable model candidates belong in `.koi/yokai.yml`. Each reviewed card in `BOA
 
 Legacy Markdown runs keep their phase assessments in the effort YAML.
 
-Use the **Phases** timeline step to inspect these choices. Plan, coder, judge, and seal normally
+Use the Phases timeline step to inspect these choices. Plan, coder, judge, and seal normally
 inherit the phase tier. Repair, fix, and triage default to ultra. `roles.<role>.tier` changes that
-selection. [Token savings](/yokai/docs/run#sessions-and-resuming-work) uses the coder and judge profiles and ignores separate
+selection. [Token savings](/en/docs/yokai/run#sessions-and-token-savings) uses the coder and judge profiles and ignores separate
 plan, seal, and recovery profiles.
 
 Each tier can list several candidates in preference order. Yokai tries the next candidate when a
@@ -168,10 +164,17 @@ turn cannot open because the preferred one is unreachable, limited, or unstable.
 product feedback, not a reason to walk to a different candidate. Every fallback should still be
 capable of the tier's work.
 
-Choose **Use tiers** at setup's first question, or open **Tiers**, to edit individual bands.
-**Details → More settings** also exposes ordered fallback lists. Saving **One model** applies that
+Choose Use tiers at setup's first question, or open Tiers, to edit individual bands.
+Details, then More settings, also exposes ordered fallback lists. Saving One model applies that
 agent/model pair to all four bands. Explicit launch flags
 `--agent`, `--model`, and `--effort` pin that launch and bypass the candidate walk.
+
+## What can go wrong
+
+- The picker cannot load models. Sign in to the agent, press F5, or use the agent default.
+- A custom model ID is rejected. The agent's ACP selector must accept the ID. Copy it from the picker instead of building it from a provider's website.
+- A phase burns many correction iterations on a low tier. Move it up a tier in the Phases step rather than raising `max_iters`.
+- Cost shows a dash. The agent does not report cost. Use `--max-tokens` as the ceiling.
 
 ## Sources and updates
 

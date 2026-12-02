@@ -1,86 +1,75 @@
 ---
 title: Sensors
-navLabel: Sensors
-description: "Add one script per check. Yokai stops at the first failure and names the sensor."
-section: sensors
-kind: hub
-order: 10
+description: "A sensor is one shell script that runs one project check. Yokai runs them after every coder turn and after Seal, stops at the first failure, and names the script that failed."
+order: 20
 ---
 
-A sensor runs one project check and reports success or failure through its exit code. Yokai runs the reviewed shell scripts in `.koi/sensors/`. Junji can run the commands in CONTEXT.md directly.
+## What a sensor is
 
-## Establish coverage
+A sensor is a script in `.koi/sensors/` that wraps a check your project already has, such as `npm run test` or `cargo clippy`. Exit 0 means pass. Together the sensors form the gate, which is green only when every one passes.
 
-Inspect repository instructions, CI workflows, package scripts, tool configuration and tests.
-For each sensor, show its source path and command, the requirement it covers, its working directory
-and prerequisites. Reference commands that actually exist. Recipes are examples, not evidence that
-a project has the corresponding check.
+Sensors are optional when you use Junji alone. Junji runs the commands in `CONTEXT.md › Verification bar` directly. Yokai needs reviewed sensors before it runs any phase. [Verification on disk](/en/docs/architecture/verification) explains why.
 
-Report a missing required check as a gap and propose implementing it separately. A gap blocks saving
-a complete gate. Do not substitute grep assertions, inline test programs or always-pass scripts.
-Commit conventions normally belong to commit review or an existing commit-range check; do not test
-all repository history or fail an unborn repository. Human approval and setup remain separate.
+## Example
 
-## Approve and test
+A Node project with lint, typecheck and tests:
 
-1. Propose one atomic `.sh` wrapper per concern, retaining existing checks unless a concrete defect,
-   duplicate or obsolete requirement justifies replacement or removal. Show reasons explicitly.
-2. Review exact commands, coverage and removals, then choose **Approve and test**. This authorizes
-   saving the whole gate only if every check passes.
-3. Smoke-run temporary copies of every proposed script in the selected host or sandbox environment.
-   Report every result, even after a failure.
-4. Fix shell defects, wrong working directories and missing prerequisites through a new proposal.
-   Preserve genuine product-check failures; approval does not turn them green.
-5. Passing checks save the complete gate automatically. Genuine failures need a separate explicit
-   decision to retain a failing gate. Declining review leaves existing sensors intact.
-
-Yokai preserves replaced or removed originals in unique hidden `.before-review-*` backups. An
-omitted sensor cannot silently disappear. Failure alone is never a reason to weaken or remove one.
-
-## Wrapper contract
-
-Yokai supplies the repository root as cwd to both temporary and saved scripts. Do not derive it
-from `$0`, `BASH_SOURCE` or the script directory: temporary copies live at a different depth.
-For an existing `package.json` test command:
+```text
+.koi/sensors/
+  10-lint.sh
+  20-typecheck.sh
+  30-test.sh
+```
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 # Source: package.json scripts.test; covers unit tests.
-exec npm test
+exec npm run test
 ```
 
-Use an explicit `cd path/to/subproject` only when the source command requires it. Keep scripts
-compatible with the selected shell: macOS host Bash may be 3.2, which lacks `${value,,}` and
-associative arrays. Syntax validation alone does not prove the command works.
+Run one yourself from the repository root, the way Yokai does:
 
-Checks observe and fail. They must not install dependencies, fetch advisory databases, run fixes,
-rewrite snapshots or configuration, commit or push. Bake prerequisites into the sandbox image or
-prepare the host before smoke review. Do not add a clean-tree sensor; normal implementation and
-temporary review files legitimately make the tree dirty.
-
-Prefix names such as `10-fmt.sh`, `20-lint.sh` and `30-unit-test.sh` when order matters. The regular
-runtime gate is fail-fast; preparation collects all smoke results.
-
-## Review metadata
-
-Yokai stores version-2 fingerprints of the bar, scripts and selected environment under `gate_review`
-in `.koi/yokai.yml`. The helper and wizard share this metadata. Changing checks or verification
-requirements requires review again. Changing environment requires approval and re-smoke of
-existing scripts, without regeneration. Use the helper’s metadata calculator only after human
-approval; never refresh fingerprints to bypass review.
-For the legacy `.koi/gate-review.yml`, `yokai migrate` converts only an exact matching receipt;
-stale receipts stay available for reconciliation. Migrated content review still needs an environment smoke review. See [migration](/yokai/docs/configuration#migrate-an-existing-installation).
-
-
-## Running the checks
-
-During a run, Yokai invokes regular `*.sh` files in filename order from the repository root. It stops at the first failure and records the script name without its extension as `failed_sensor`. If no scripts exist, the run stops before the first agent turn.
-
-To try a sensor yourself, run it from the same directory:
-
-```sh
-bash .koi/sensors/30-cargo-test.sh
+```bash
+bash .koi/sensors/30-test.sh
 ```
 
-Use the [recipe library](/en/recipes) for scripts you can adapt to your project.
+The [recipe library](/en/recipes) has scripts for common stacks.
+
+## How Yokai runs them
+
+- From the repository root, in filename order. Number prefixes set the order.
+- Fail fast during a run: the first non-zero exit stops the gate and is recorded as `failed_sensor`, the file name without `.sh`.
+- Each script has a time limit, `sensor_timeout_secs` (900 seconds by default).
+- If `.koi/sensors/` has no scripts, the run stops before the first agent turn.
+- During setup's smoke review, Yokai runs every script even after a failure, so you see all results at once.
+
+## Getting sensors reviewed
+
+In `yokai setup`, the Checks step proposes sensors or opens the ones you have.
+
+1. Yokai reads your verification bar, repository instructions, CI files and package scripts. For each proposed sensor it shows the source command, what it covers, its working directory and prerequisites.
+2. You read the exact scripts. Removing an existing sensor needs a stated reason; failing is not one.
+3. Approve and test runs temporary copies in the selected environment. If every check passes, Yokai saves the whole gate and records fingerprints under `gate_review` in `.koi/yokai.yml`.
+4. A script defect (bad syntax, wrong directory, missing tool) goes back for a new proposal. A real product failure stays as it is.
+
+Replaced or removed scripts are kept as hidden `.before-review-*` backups in the folder. Yokai does not run them.
+
+Editing the verification bar or any sensor invalidates the review. Changing the environment needs a new smoke run of the same scripts.
+
+## Rules for writing one
+
+- Wrap a command that exists. Do not invent assertions with `grep` or inline test programs, and never write a script that always passes. A missing check is a gap to fix in the project.
+- Rely on the working directory Yokai sets. Do not compute the root from `$0` or `BASH_SOURCE`; temporary copies live at a different path. Use `cd subproject` only when the command needs it.
+- Observe, do not change. No installing dependencies, fetching databases, auto-fixing, rewriting snapshots, committing or pushing. Put prerequisites in the sandbox image or prepare the host before review.
+- Keep to what the shell supports. macOS Bash 3.2 lacks `${value,,}` and associative arrays.
+- One concern per script.
+- No clean-tree sensor. The contract checks the tree, and Build leaves it dirty between turns on purpose.
+- No sensors for commit message conventions over all history, or for things that need a human.
+
+## What can go wrong
+
+- `gate red after phase P2 (sensor 30-test, exit Some(1))`. Run `bash .koi/sensors/30-test.sh` and fix what it reports.
+- `gate review changed or missing`. A script or the bar changed. Review again in `yokai setup`.
+- A sensor passes on the host and fails in the sandbox. The image lacks a tool. Add it to the Dockerfile and rebuild.
+- A sensor times out. Raise `sensor_timeout_secs` in `.koi/yokai.yml`, or split the check.

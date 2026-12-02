@@ -1,131 +1,82 @@
 ---
 title: Yokai commands
-navLabel: yokai CLI
-description: "Driver flags, environment variables, and agent authentication."
-section: reference
-kind: reference
-order: 20
+description: "Every yokai subcommand and flag, the environment variables it reads, and how each supported agent signs in."
+order: 60
 ---
 
-Use `yokai setup` to configure your project, including before Junji prepares its method files.
-Run `yokai` to prepare missing inputs and execute phases. The cockpit's **Setup** control reopens preparation.
-
-## Common commands
-
-From the prepared project, run:
-
-```sh
-yokai setup --once     # Review settings, then choose whether to run one phase
-yokai --once           # Run one phase with the saved settings
-yokai doctor --probe   # Check the environment and agent
-```
-
-If you selected **Start run** during setup, check that phase before starting another. For a sensor check, follow [Sensors](/en/docs/yokai/sensors). For image build commands, see [Sandbox launch](/en/docs/yokai/sandbox#start-the-sandbox).
-
-## `yokai`
-
-Junji phase driver with owned onboarding. Settings: flags → effort overrides → durable preferences → defaults.
+## Synopsis
 
 ```bash
-yokai [OPTIONS]
-yokai setup [OPTIONS]
-yokai guidance sensors|assess|sandbox
-yokai doctor [--probe]
-yokai migrate [--prefer legacy|new]
+yokai [OPTIONS]                       # prepare if needed, then run phases
+yokai setup [OPTIONS]                 # open the preparation wizard
+yokai doctor [--probe]                # read-only checks
+yokai migrate [--prefer legacy|new]   # convert Koi CLI settings
+yokai guidance sensors|assess|sandbox # print the bundled helper rules
 ```
 
-Interactive preparation lives in [one wizard](/yokai/docs/preparation). The former `configure`,
-`sensors` and `assess` subcommands are removed. `/yokai sensors|assess|sandbox` remain helper skill
-operations. `guidance` prints the bundled helper policy without setup. Headless execution requires
-a reviewed gate and complete phase assessments; it never opens the wizard or writes defaults.
+There are no `configure`, `sensors` or `assess` subcommands. Preparation happens in the [wizard](/en/docs/yokai/preparation) or through the `/yokai` helper skill.
 
-`setup` requires an interactive terminal on the host and a Git repository. It offers **Start run**
-or **Save and exit** when ready. Before a method plan exists, it saves runtime preferences and shows
-the Junji handoff. Every preparation visit ends with a final review and **Start run**. Bare `yokai`
-still executes directly when the project is already prepared. New and edited phase assessments
-require **Approve and continue**.
+`setup` needs an interactive terminal on the host and a Git repository. `doctor` checks tools, the run files and the gate review; `--probe` also contacts the configured agents to confirm they are signed in. `guidance` needs no project.
 
-| Flag | Config file | Default / notes |
-|------|-------------|-----------------|
-| `--working-folder <path>` | — | `.koi/run` |
-| `--repo <path>` | — | `.` |
-| `--agent <name>` | `yokai.yml` `tiers:` | pin this launch (skip the candidate walk) |
-| `--model <id>` | `yokai.yml` `tiers:` | pin this launch (skip the candidate walk) |
-| `--effort <level>` | `yokai.yml` `tiers:` | pin this launch (skip the candidate walk) |
-| `--permission <mode>` | `yokai.yml` | `approve-all` |
-| `--max-iters <n>` | `yokai.yml` `build.max_iters` | omitted = unlimited |
-| `--token-savings` | `yokai.yml` `token_savings` | reuse planning/implementation, review, and seal sessions per phase; require review |
-| `--allow-gated` | — | Explicitly authorize gated phases for this invocation; standing directives still apply |
-| `--no-token-savings` | `yokai.yml` | Explicitly disable saved token savings |
-| `--guarded` | — | Halt at each `[gated]` phase (bare `yokai` also halts) |
-| `--once` | — | Run one phase, then exit |
-| `--headless` | — | Plain-text stream (also when stdin or stdout is not a TTY) |
-| `--detail` | — | Compatibility flag; preparation always ends with final review and Start run |
-| `--max-cost <usd>` | — | Run-wide ceiling; unbounded when omitted |
-| `--max-tokens <n>` | — | Fallback ceiling when cost unavailable |
-| `--theme <hour>` | env `YOKAI_THEME` | `terminal` (default) \| `yoru` \| `hiru` (`yoi` / `asa` alias to `yoru`) |
-| `--host` | — | Force local supervisor despite `sandbox.enabled` |
+## Options
 
-Exit codes: `0` success; `2` halt (headless); preflight failure via `anyhow` (non-zero).
+All options work with bare `yokai` and with `setup`.
 
-When `sandbox.enabled` and not `--host`, host `yokai` execs an inner supervisor in the VM (sets
-`YOKAI_SANDBOX_INNER=1` on the inner process).
+| Flag | Overrides | Default and notes |
+| --- | --- | --- |
+| `--working-folder <path>` | none | `.koi/run` |
+| `--repo <path>` | none | `.` |
+| `--agent <name>` | tier lists | Pins this launch: `claude`, `cursor`, `opencode` or `codex` |
+| `--model <id>` | tier lists | Pins this launch; opaque ID |
+| `--effort <level>` | tier lists | Pins this launch; opaque level |
+| `--permission <mode>` | `permission` | `approve-all`; also `approve-reads`, `deny-all` |
+| `--max-iters <n>` | `build.max_iters` | Unlimited when unset everywhere |
+| `--token-savings` | `token_savings` | Two sessions per phase, review required |
+| `--no-token-savings` | `token_savings` | Turn off a saved `true` |
+| `--allow-gated` | none | Authorize gated phases for this launch; standing overrides still apply |
+| `--guarded` | none | Halt at each gated phase. This is already the default; the flag remains for old scripts |
+| `--once` | none | Run one phase, then exit |
+| `--headless` | none | Plain text. Also on when stdout is not a terminal |
+| `--max-cost <usd>` | none | Stop before a turn once the run has spent this much |
+| `--max-tokens <n>` | none | Same, in tokens, for agents that report no cost |
+| `--theme <name>` | `YOKAI_THEME` | `terminal`, `yoru`, `hiru` (`yoi`, `asa` alias `yoru`) |
+| `--host` | `sandbox.enabled` | Run on the host for this launch |
+| `--detail` | none | Kept for compatibility; setup always ends with a review |
 
-### TUI keys (non-headless)
+Exit codes: `0` when the run advanced or completed, `2` on a halt in headless mode, non-zero on a preflight error.
 
-| Key | Action |
-|-----|--------|
-| `w` | Cycle cockpit → sessions → deliverable |
-| `t` | Cycle theme |
-| `p` / Setup | Open preparation while the run is stopped |
-| `x` | Abort in-flight phase |
-| `q` / `Esc` | Open quit confirmation; `y` confirms and kills the in-flight agent, `n` cancels. In Deliverable patch focus, `Esc` returns to the tree |
+When `sandbox.enabled` is true and `--host` is not given, this process becomes the launcher and starts an inner `yokai` in the VM with `YOKAI_SANDBOX_INNER=1`.
+
 ## Environment variables
 
-| Variable | Used by | Purpose |
-|----------|---------|---------|
-| `YOKAI_THEME` | `yokai --theme` | Cockpit theme: `terminal` (default), `yoru`, `hiru` (`yoi` / `asa` alias to `yoru`) |
-| `YOKAI_SANDBOX_INNER` | yokai sandbox | Set to `1` or `true` on in-VM supervisor — prevents re-launch and onboarding |
-| `KOI_DATA_DIR` | yokai sandbox launcher | Override `~/.local/share/koi` (Linux harness ELFs) |
-| `ANTHROPIC_API_KEY` | claude auth hint | Optional; `doctor` warns when unset (connector may still use `claude auth login`) |
-| `CODEX_API_KEY` | codex auth hint | Optional; takes precedence over `OPENAI_API_KEY` for the Codex adapter |
-| `OPENAI_API_KEY` | codex auth hint | Fallback API key when `CODEX_API_KEY` is unset |
-| `NO_BROWSER` | Codex ACP adapter | Set to `1` to hide ChatGPT browser login in headless/sandbox environments |
-| `HOME` | sandbox launcher | Resolves data dir when `KOI_DATA_DIR` unset |
+| Variable | Purpose |
+| --- | --- |
+| `YOKAI_THEME` | Starting cockpit theme |
+| `YOKAI_REDUCED_MOTION` | `1` keeps the setup animation still |
+| `YOKAI_SANDBOX_INNER` | Set on the supervisor inside a sandbox; stops it from launching another sandbox or opening setup |
+| `KOI_DATA_DIR` | Where the sandbox launcher finds Linux binaries; default `~/.local/share/koi` |
+| `ANTHROPIC_API_KEY` | Optional key for Claude Code; `doctor` warns when unset, but `claude auth login` works too |
+| `CODEX_API_KEY`, `OPENAI_API_KEY` | Keys for Codex; `CODEX_API_KEY` wins |
+| `NO_BROWSER` | `1` hides Codex's browser login, useful in a sandbox |
 
-Agent credentials otherwise live inside each agent (e.g. `claude auth login`, OpenCode `/connect`);
-there is no separate driver login.
 ## Agent login
 
-There is no driver login. yokai drives an **agent**; credentials live in the agent's store.
+Yokai has no login of its own. Credentials live in each agent, and Yokai reaches the agent through its ACP adapter.
 
-```mermaid
-flowchart LR
-  accTitle: Agent login ownership
-  accDescr: Yokai reaches the agent CLI through the ACP connector. The agent CLI uses its stored login; yokai has no separate credential store.
-  yokai[yokai] --> acp["ACP connector"]
-  acp --> agent["Agent CLI"]
-  agent --> login["Agent's stored login"]
-```
+| Agent | How it connects | Sign in |
+| --- | --- | --- |
+| `claude` (default) | Adapter `@agentclientprotocol/claude-agent-acp` via `npx`; needs Node.js | `claude auth login`, `claude setup-token`, or `ANTHROPIC_API_KEY` |
+| `codex` | Adapter `@agentclientprotocol/codex-acp` via `npx`; needs Node.js | ChatGPT login, or `CODEX_API_KEY` / `OPENAI_API_KEY`. In a sandbox, prefer a key and `NO_BROWSER=1` |
+| `cursor` | `cursor-agent acp` | Cursor CLI credentials |
+| `opencode` | `opencode acp` | Run `opencode`, then `/connect` to a provider |
 
-| Agent | Typical login |
-|-------|----------------|
-| **claude** (default) | `claude auth login`, or `claude setup-token`, or `export ANTHROPIC_API_KEY=…` |
-| **cursor** | Cursor CLI credentials (`cursor-agent`) |
-| **opencode** | `opencode`, then `/connect` for a provider |
-| **codex** | Codex ChatGPT login, or `export CODEX_API_KEY=…` (else `OPENAI_API_KEY`). In sandbox, prefer an API key and `NO_BROWSER=1` |
+Sign in before an unattended run. A run without credentials fails fast instead of hanging. Gemini and policy files are not supported.
 
-Check Claude anytime: `claude auth status`. Log in **before** unattended runs. Unauthenticated runs fail fast instead of hanging.
-## Develop without installing
+## Run from a koi clone
 
-From the repo root:
+For development on Yokai itself:
 
 ```bash
 cargo run -p yokai -- doctor --probe
 cargo run -p yokai --
 ```
-## Agents supported today
-
-Native ACP connector drives **`claude`**, **`cursor`**, **`opencode`**, and **`codex`**
-([ADR-0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md)).
-gemini and fine-grained policy files are not supported.
