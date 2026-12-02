@@ -3,5 +3,8 @@
   "skills": [
     "./skills/yokai"
   ],
-  "description": "Optional helpers for Yokai-owned verification, phase assessment and sandbox setup. The Junji method skill lives in getkoi/junji."
+  "description": "Optional helpers for Yokai-owned verification, phase assessment and sandbox setup. The Junji method skill lives in getkoi/junji.",
+  "homepage": "https://github.com/getkoi/koi",
+  "repository": "https://github.com/getkoi/koi",
+  "license": "MIT"
 }
