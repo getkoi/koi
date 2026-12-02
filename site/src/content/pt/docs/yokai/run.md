@@ -1,36 +1,101 @@
 # Executar e retomar fases
 
-Com o plano preparado, abra o terminal na raiz do repositório. Para acompanhar uma fase do começo ao fim, rode:
+Comece uma execução com yokai ou yokai --once, defina limites para essa execução, retome depois de uma parada e leia o ledger para ver o que aconteceu.
 
-```sh
-yokai --once
+## Comece
+
+Na raiz de um projeto preparado:
+
+```bash
+yokai --once     # executa uma fase e sai
+yokai            # executa fases até uma parada ou o fim do quadro
 ```
 
-Para seguir com as fases disponíveis, use `yokai`. Se uma fase exigir aprovação, a execução para até que você autorize o trabalho.
+Cada cartão não concluído precisa de um tier revisado, e o gate precisa de uma revisão que bata com os scripts atuais. Se faltar algum dos dois, uma execução interativa abre o [setup](/docs/yokai/preparation). Com `--headless`, ela para com uma mensagem.
 
-## O que conta como pronto
+O Yokai para em um cartão com `"gated": true`. Para autorizar fases com aprovação só nesta execução:
 
-Para avançar, o Yokai procura quatro sinais no repositório:
-
-- O quadro indica que a fase terminou.
-- Há um commit com as alterações daquela fase.
-- Todos os sensores (os scripts que verificam a mudança) passaram.
-- O Git indica que a árvore de trabalho está limpa, sem mudanças pendentes.
-
-## Sessões e retomada
-
-O agente pode abrir várias conversas durante uma fase. Por padrão, cada nova conversa lê do disco o contexto de que precisa. Se a execução for interrompida, abra o mesmo repositório e rode:
-
-```sh
-yokai
+```bash
+yokai --allow-gated
 ```
 
-O Yokai consulta o estado da fase para saber se deve retomar a implementação ou registrar o resultado. O arquivo `.koi/run/sessions.jsonl` mostra as chamadas ao agente. Para saber se a fase terminou, confira também o quadro e o commit.
+As diretrizes permanentes do `CONTEXT.md` continuam valendo. Nada do que você faz no setup conta como essa autorização.
 
-### Reutilizar contexto
+## Limites para uma execução
 
-Use `yokai --token-savings` para reaproveitar a conversa de implementação dentro da mesma fase. A revisão usa outra conversa e é obrigatória nesse modo.
+```bash
+yokai --max-iters 3        # iterações de Build por fase
+yokai --max-cost 5.00      # para antes de um turno quando gastar US$ 5
+yokai --max-tokens 2000000 # o mesmo, em tokens, quando o agente não informa custo
+```
 
-## Limites da execução
+Os tetos de custo e de tokens só existem como flags. Antes de cada turno, o Yokai soma o ledger e para se o teto foi atingido. Um turno que já está rodando pode passar do teto. Deixe as duas de fora para não ter teto.
 
-Use `--max-cost` para definir um teto em dólares quando o agente informa o custo, ou `--max-tokens` para limitar tokens. Com `--headless`, o Yokai escreve a saída no terminal. Se a fase não começar, rode `yokai doctor --probe` e consulte o [guia de diagnóstico](/docs/yokai/troubleshooting).
+`--max-iters` substitui o `build.max_iters` das configurações. A ordem é: padrões internos, depois `.koi/yokai.yml`, depois `.koi/run/yokai.yml`, depois as flags.
+
+## Fixe um agente para uma execução
+
+```bash
+yokai --agent claude --model opus --effort high
+```
+
+Essas flags montam um candidato para todos os turnos e ignoram as listas de tiers. Deixe-as de fora para usar os [tiers](/docs/architecture/models).
+
+## Permissões
+
+| `--permission` | Efeito |
+| --- | --- |
+| `approve-all` | Aprova todo pedido de ferramenta (padrão) |
+| `approve-reads` | Aprova leituras e nega escritas |
+| `deny-all` | Nega tudo, como um ensaio |
+
+A rede de segurança do trabalho sem supervisão é o gate e o Git, não os prompts.
+
+## Retome
+
+Se você parou uma fase com `x`, aperte `r` no cockpit. Se fechou o terminal ou a máquina reiniciou, rode `yokai` de novo no mesmo repositório. Ele lê o status do cartão: um cartão `building` retoma o Build, um cartão `sealing` retoma o Seal. Um turno de agente interrompido pode se religar à sessão dele por meio de `.koi/run/live-session.json`.
+
+Não existe flag `--resume`. Rodar de novo é retomar.
+
+## Sessões e economia de tokens
+
+Por padrão, cada turno de agente ganha uma sessão nova e lê do disco o que precisa. Com a economia de tokens, uma fase mantém duas sessões: uma para planejar, codificar e selar, outra para as revisões.
+
+```bash
+yokai --token-savings      # nesta execução
+yokai --no-token-savings   # anula um true salvo
+```
+
+A economia de tokens sempre roda o juiz e proíbe o agente de delegar a subagentes. A fase seguinte começa sessões novas. Veja [Configurar o Yokai](/docs/yokai/configuration#economia-de-tokens).
+
+## Veja o que aconteceu
+
+`.koi/run/ledger.jsonl` tem uma linha por execução de fase:
+
+```json
+{"phase":"P2","agent":"claude","model":"sonnet","session_id":"...","tokens":131526,"cost_usd":0.41,"gate_passed":true,"advanced":true,"commit_made":true,"head_before":"07fe780...","head_after":"7e534a0...","ended_at_unix":1790357649}
+```
+
+Linhas de skip (`"kind": "skip"`) registram um candidato que não conseguiu abrir sessão. Os totais as ignoram.
+
+```bash
+jq -r 'select(.kind != "skip") | "\(.phase) gate=\(.gate_passed) commit=\(.commit_made) $\(.cost_usd // 0)"' .koi/run/ledger.jsonl
+jq -s 'map(select(.kind != "skip") | .cost_usd // 0) | add' .koi/run/ledger.jsonl
+```
+
+`.koi/run/sessions.jsonl` tem uma linha por turno de agente, com o ato, a iteração e o papel. O `consolidate` apaga os dois arquivos. Copie-os antes se quiser guardá-los fora do Git.
+
+No modo headless, o código de saída diz o resultado: `0` quando a execução avançou ou terminou, `2` em uma parada.
+
+## O que pode dar errado
+
+| Mensagem ou sintoma | O que fazer |
+| --- | --- |
+| A verificação inicial falha ao iniciar | Rode `yokai doctor --probe` |
+| Avaliação de fase ausente ou incompleta | Aprove o tier e o motivo no `yokai setup` |
+| Parada em uma fase com aprovação | Esperado. Revise a fase e use `--allow-gated` se aprovar |
+| `cost ceiling reached` | Aumente ou retire `--max-cost` / `--max-tokens` |
+| Todos os candidatos pulados | Corrija o login ou a cota do agente, ou espere `retry_after_secs` (3600 por padrão) |
+| Gate vermelho em toda fase | Rode cada sensor manualmente. Veja [Sensores](/docs/yokai/sensors) |
+
+Mais em [Diagnóstico da execução](/docs/yokai/troubleshooting).

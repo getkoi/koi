@@ -1,16 +1,21 @@
 # Configurar o Yokai
 
-Configure o Yokai na raiz do repositório em que ele vai trabalhar. Comece pelo agente que você já usa. Depois, escolha onde os testes vão rodar e quais verificações precisam passar para uma fase terminar.
+Todas as configurações do Yokai: onde ficam, qual é o padrão e qual valor vence quando o arquivo do projeto, o arquivo do trabalho e uma flag discordam.
 
-## Salvar a primeira configuração
+## Onde ficam as configurações
 
-```sh
-yokai setup
-```
+| Camada | Arquivo | Duração |
+| --- | --- | --- |
+| Padrões internos | nenhum | Sempre |
+| Configurações do projeto | `.koi/yokai.yml` | Mantidas entre um trabalho e outro |
+| Configurações do trabalho | `.koi/run/yokai.yml` | Apagadas pelo `consolidate` |
+| Flags | a linha de comando | Uma execução |
 
-Escolha **One model** para usar o mesmo modelo em todas as fases ou **Use tiers** para escolher conforme o trabalho. Selecione um agente autenticado e um modelo disponível na sua conta. Em **Environment**, escolha o computador local ou uma [sandbox](/docs/yokai/sandbox). No fim, **Save and exit** salva as escolhas para depois. **Start run** também inicia a execução quando o projeto está pronto.
+Cada camada substitui a anterior. Mapas são mesclados campo a campo, inclusive `roles`, `session_options`, `sandbox` e as faixas de tier. Listas são substituídas inteiras, então uma lista de candidatos mantém a ordem. `null` volta um valor ao padrão. `[]` esvazia de propósito uma lista como `build.guides`. Uma lista de tier vazia de forma explícita é inválida.
 
-Abra `.koi/yokai.yml` para ver o que ficou salvo. O exemplo abaixo usa o Codex com o modelo padrão do agente, no computador local. Se o arquivo já existir, edite apenas os campos que quer mudar. Preserve os sensores aprovados e as demais escolhas do projeto.
+O `yokai setup` grava esses arquivos para você e mantém os campos que você não editou. Você também pode editá-los manualmente.
+
+## Exemplo
 
 ```yaml
 # .koi/yokai.yml
@@ -25,67 +30,98 @@ sandbox:
   enabled: false
 ```
 
-Os dois tempos estão em segundos. O primeiro limita cada chamada ao agente. O segundo limita cada script de verificação. Aqui, o Yokai pode fazer até cinco tentativas de implementação e verificação dentro da fase. O limite de tentativas vem do exemplo. Se você omitir `max_iters`, o Yokai não impõe esse limite.
-
-## Mudar só o trabalho atual
-
-Guarde em `.koi/yokai.yml` o que deve valer também no próximo trabalho. Para mudar um valor até o fim do plano atual, crie `.koi/run/yokai.yml` apenas com a diferença:
-
 ```yaml
-# .koi/run/yokai.yml
+# .koi/run/yokai.yml  (só este trabalho)
 build:
   max_iters: 3
 ```
 
-Agora o limite é três, e a revisão continua ativa porque `build.judge` foi herdado do projeto. Para testar um limite de duas tentativas em uma única chamada:
+`yokai --once --max-iters 2` usa 2. O próximo `yokai` sem flags usa 3. Depois que o `consolidate` apaga o arquivo do trabalho, o próximo trabalho usa 5. A revisão fica ligada o tempo todo, porque `build.judge` vem do arquivo do projeto.
 
-```sh
-yokai --once --max-iters 2
+## Referência das configurações
+
+| Campo | Valores | Padrão |
+| --- | --- | --- |
+| `agent`, `model`, `effort` | Nome do agente; ID de modelo opaco; nível de esforço opaco | `claude`; os padrões do agente. Usados para preencher as faixas de tier que você deixar de fora |
+| `model_mode` | `single` ou `tiers` | Deduzido das faixas. Lembra a primeira escolha feita no setup |
+| `tiers.low` … `tiers.ultra` | Listas ordenadas de candidatos | Preenchidas a partir de `agent` / `model` |
+| `tiers.retry_after_secs` | Segundos | `3600` |
+| `roles.<role>.tier` | `low`, `medium`, `high`, `ultra` para `plan`, `coder`, `judge`, `seal`, `triage`, `repair`, `fix` | O tier da fase para os quatro primeiros, `ultra` para os três últimos |
+| `session_options` | Mapa de nome de opção ACP para valor, por exemplo `Mode: agent` | Vazio |
+| `permission` | `approve-all`, `approve-reads`, `deny-all` | `approve-all` |
+| `agent_timeout_secs` | Segundos por turno de agente | `1800` |
+| `sensor_timeout_secs` | Segundos por script de sensor | `900` |
+| `token_savings` | `true`, `false` | `false` |
+| `recovery` | `true`, `false` | `true` |
+| `build.max_iters` | Iterações por Build; `0` quer dizer nenhuma | Sem limite |
+| `build.judge` | `true`, `false` | `true` |
+| `build.guides` | Caminhos de arquivo ou instruções curtas para o coder | `[]` |
+| `sandbox.enabled` | `true`, `false` | `false` |
+| `sandbox.backend` | `docker`, `apple` | `docker` |
+| `sandbox.image`, `sandbox.name` | Tag da imagem; nome da sandbox | O nome padrão é `yokai-<pasta do repositório>` |
+| `sandbox.memory`, `sandbox.cpus` | Tamanho da VM Apple | `8g`, `4` |
+| `gate_review` | Gravado pelo setup depois que você aprova as verificações | nenhum |
+
+Um candidato tem `agent` e, se quiser, `model`, `effort` e `speed`. `speed` é uma opção de sessão opaca, aplicada como `fast` naquele turno. Nomes de papel desconhecidos geram erro.
+
+Escolhas que valem só para uma execução nunca entram nesses arquivos: `--max-cost`, `--max-tokens`, `--once`, `--headless`, `--host`, `--allow-gated`, `--theme`.
+
+## Avaliações das fases
+
+Em um quadro JSON, o tier revisado de cada fase fica no cartão dela em `BOARD.json`, não no YAML:
+
+```json
+"yokai": { "model-tier": "high", "reason": "Migração de estado entre módulos com invariantes de recuperação." }
 ```
 
-Nessa chamada vale **2**. Na seguinte volta a valer **3**. Depois que o trabalho for consolidado, o arquivo de `run/` sai e o projeto volta a usar **5**. As opções explícitas do terminal têm prioridade sobre os dois arquivos. Campos ausentes herdam o valor anterior. Uma lista nova substitui a lista inteira; por exemplo, `build.guides: []` limpa os guias herdados. Um valor `null` restaura o padrão daquele campo.
-
-## Escolher agentes e modelos
-
-`agent`, `model` e `effort` definem a escolha padrão. `tiers` permite dar preferência a agentes ou modelos diferentes por faixa. Por exemplo, para tentar primeiro o Codex em fases médias e recorrer ao Claude se a sessão não abrir:
+Execuções antigas em Markdown guardam a mesma escolha no arquivo do trabalho:
 
 ```yaml
-agent: codex
-model_mode: tiers
-tiers:
-  retry_after_secs: 3600
-  medium:
-    - agent: codex
-    - agent: claude
-roles:
-  judge:
+# .koi/run/yokai.yml
+phases:
+  P2:
     tier: high
+    reason: Migração de estado entre módulos com invariantes de recuperação.
 ```
 
-As faixas são `low`, `medium`, `high` e `ultra`. Cada entrada aceita `agent` e, se necessário, `model`, `effort` e `speed`. Use valores oferecidos pelo agente. A ordem da lista define a preferência. Uma faixa omitida herda os candidatos da configuração anterior ou usa o agente padrão. Uma lista de candidatos vazia é inválida.
+Aprove essas escolhas na etapa Phases do setup ou com `/yokai assess`. Uma escolha completa e salva é usada como está. O Yokai não pergunta de novo nem compara hashes. O modo headless para se uma fase não tem tier ou motivo. Um quadro com cartões JSON e também mapeamentos de fase em YAML é um conflito que você precisa resolver.
 
-Neste exemplo, a revisão usa a faixa `high`. A seção `roles` também aceita configurações para `plan`, `coder`, `seal`, `repair`, `fix` e `triage`. Opções de sessão oferecidas pelo agente ficam em `session_options`. Para fixar um agente ou modelo só na chamada atual, use `--agent` ou `--model`. Veja [como escolher modelos](/docs/yokai/models).
+## Economia de tokens
 
-## Ajustar a execução
+`token_savings: true`, ou `yokai --token-savings` em uma execução, mantém duas sessões de agente por fase em vez de uma por turno:
 
-| Se você quer… | Onde configurar |
+- uma sessão para o Plan, todos os turnos do coder e o Seal, escolhida pelo papel do coder;
+- uma sessão para todos os turnos do juiz, escolhida pelo papel do juiz.
+
+A recuperação também as reaproveita: o Diagnose volta à sessão de revisão, o Fix e o Repair à sessão de código. Neste modo, os tiers separados dos papéis de plan, seal e recuperação são ignorados. A revisão sempre roda, mesmo com `build.judge: false`, e todos os papéis são instruídos a não delegar a subagentes.
+
+Duas é a contagem normal, não um limite rígido. Se uma sessão não pode ser retomada ou fica sem contexto, o Yokai abre uma substituta com o contexto completo. A fase seguinte começa sessões novas. O modo evita recarregar o contexto a cada turno. Ele não promete uma economia específica.
+
+Sem a economia de tokens, uma fase com uma revisão rejeitada abre seis sessões: planejar, codificar, revisar, corrigir, revisar de novo, selar. Com ela, esses seis turnos dividem duas. A [vista Sessions](/docs/yokai/tui) mostra quais turnos dividiram uma sessão.
+
+## Registros da execução
+
+O Yokai cria estes arquivos em `.koi/run/`, e o `consolidate` os remove:
+
+| Arquivo | Guarda |
 | --- | --- |
-| Incluir instruções do projeto em cada fase | Em `build.guides`, liste os caminhos dos guias que o agente deve consultar. |
-| Revisar a implementação | `build.judge` vem ativo. Com `token_savings: true`, a revisão é obrigatória. |
-| Reutilizar o contexto dentro da fase | `token_savings: true` mantém uma conversa para implementar e outra para revisar. O padrão é `false`. |
-| Parar quando a fase falhar na verificação final | Use `recovery: false`. O padrão é tentar a [recuperação](/docs/architecture/recovery). |
-| Mudar as permissões das ferramentas do agente | `permission` aceita `approve-all` (padrão), `approve-reads` e `deny-all`. A autorização de fases marcadas é separada. |
-| Rodar os testes em Linux | Use `sandbox.enabled`, `backend` e `image`. O [guia de sandboxes](/docs/yokai/sandbox) explica como preparar e verificar a imagem. |
-| Limitar custo ou tokens | Passe `--max-cost` ou `--max-tokens` no terminal. Esses limites valem só para aquela execução. |
+| `ledger.jsonl` | Uma linha por execução de fase, mais linhas de skip para candidatos que não conseguiram abrir |
+| `sessions.jsonl` | Uma linha por turno de agente |
+| `session-reuse/` | Identificadores de sessão e marcos de uso para a economia de tokens |
+| `live-session.json` | A sessão em andamento, para um turno interrompido poder se religar |
+| `FEEDBACK.md` | Achados durante o Build; apagado antes do Seal quando o Build converge |
+| `RECOVERY.md`, `saves/` | Índice e episódios de recuperação |
 
-## Conferir as mudanças
+## Arquivos antigos
 
-Volte a `yokai setup` para revisar a configuração. Cada fase ainda precisa de uma faixa de modelo e de uma justificativa aprovadas. Nos quadros em JSON, essas escolhas ficam no campo `yokai` do cartão. A seção YAML `phases` pertence a trabalhos antigos com quadro em Markdown.
+- `.koi/run/config.yml` e `.koi/sandbox.yml` vêm da CLI do Koi. Rode `yokai migrate`. Veja [Migrar da CLI do Koi](/docs/koi/cli).
+- `.koi/run/tengu.yml` não é mais lido. O `yokai doctor` avisa sobre ele. Mova as chaves para `build:` e apague o arquivo.
+- `build.judge_model` está obsoleto. Use `roles.judge.tier`.
+- Um bloco `swarm:` ou `phases.*.strategy` que tenha sobrado é ignorado e removido no próximo salvamento.
 
-Se você editar os scripts em `.koi/sensors/`, revise e teste os comandos no ambiente escolhido. O Yokai registra a aprovação em `gate_review`. Deixe o assistente atualizar esse registro. Para conferir o acesso ao agente e ao ambiente, rode:
+## O que pode dar errado
 
-```sh
-yokai doctor --probe
-```
-
-Para migrar os antigos `.koi/run/config.yml` e `.koi/sandbox.yml`, consulte o [guia de migração](/docs/koi/cli). O comando `yokai migrate` preserva cópias dos arquivos originais e informa conflitos antes de aplicar valores incompatíveis.
+- Uma configuração parece ignorada. Uma camada abaixo a substitui. Confira `.koi/run/yokai.yml` e as flags que você passou.
+- `tiers.medium must list at least one candidate`. Você escreveu `medium: []`. Remova a chave para herdar, ou acrescente um candidato.
+- O setup mudou campos que você não tocou. Isso não deveria acontecer, porque ele preserva os campos não editados. Se aconteceu, compare com o Git e reporte.
+- Revisão do gate inválida depois de editar `sandbox`. Mudanças de ambiente pedem um novo teste de fumaça dos sensores existentes no setup.

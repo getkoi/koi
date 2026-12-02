@@ -1,21 +1,73 @@
-# Sensores e testes
+# Sensores
 
-Cada sensor roda uma verificação do projeto. Na preparação, você escolhe os comandos e testa os scripts. Durante a execução, o Yokai usa esses mesmos scripts para conferir o trabalho do agente.
+Um sensor é um script de shell que roda uma verificação do projeto. O Yokai os roda depois de cada turno do coder e depois do Seal, para na primeira falha e diz qual script falhou.
 
-## Escolha os comandos
+## O que é um sensor
 
-Consulte os testes do projeto, as instruções do repositório e a configuração de CI. Para cada verificação, identifique o comando, o diretório em que ele roda e as dependências necessárias. Se o plano exigir um teste que ainda não existe, registre essa pendência antes de aprovar o conjunto.
+Um sensor é um script em `.koi/sensors/` que chama uma verificação que o projeto já tem, como `npm run test` ou `cargo clippy`. Saída 0 quer dizer que passou. Juntos, os sensores formam o gate, que só fica verde quando todos passam.
 
-## Revise e experimente
+Os sensores são opcionais quando você usa só o Junji. O Junji roda direto os comandos de `CONTEXT.md › Verification bar`. O Yokai precisa de sensores revisados antes de executar qualquer fase. [Verificação no disco](/docs/architecture/verification) explica por quê.
 
-Em **Sensors**, confira os scripts propostos. Escolha **Approve and test** para testar cópias no ambiente escolhido. Um teste que detecta um defeito está cumprindo seu papel. Corrija o problema e rode o mesmo comando. Se mudar o ambiente, teste novamente os sensores existentes.
+## Exemplo
 
-## Durante a execução
+Um projeto Node com lint, checagem de tipos e testes:
 
-O Yokai lê os scripts de `.koi/sensors/` em ordem de nome e para na primeira falha. Para reproduzir o resultado, rode o script a partir da raiz do repositório. Para um projeto com um sensor chamado `30-cargo-test.sh`, o comando é:
-
-```sh
-bash .koi/sensors/30-cargo-test.sh
+```text
+.koi/sensors/
+  10-lint.sh
+  20-typecheck.sh
+  30-test.sh
 ```
 
-Cada script deve retornar zero somente quando a verificação passar. Instale as dependências durante a preparação do ambiente. As [receitas](/receitas) trazem exemplos por linguagem.
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+# Origem: scripts.test do package.json; cobre os testes unitários.
+exec npm run test
+```
+
+Rode um deles você mesmo na raiz do repositório, do jeito que o Yokai faz:
+
+```bash
+bash .koi/sensors/30-test.sh
+```
+
+A [biblioteca de receitas](/receitas) tem scripts para stacks comuns.
+
+## Como o Yokai os roda
+
+- Na raiz do repositório, na ordem dos nomes de arquivo. Os prefixos numéricos definem a ordem.
+- Durante uma execução, para na primeira falha: a primeira saída diferente de zero interrompe o gate e é registrada como `failed_sensor`, o nome do arquivo sem `.sh`.
+- Cada script tem um limite de tempo, `sensor_timeout_secs` (900 segundos por padrão).
+- Se `.koi/sensors/` não tem scripts, a execução para antes do primeiro turno de agente.
+- Na revisão de fumaça do setup, o Yokai roda todos os scripts mesmo depois de uma falha, para você ver todos os resultados de uma vez.
+
+## Como os sensores são revisados
+
+No `yokai setup`, a etapa Checks propõe sensores ou abre os que você já tem.
+
+1. O Yokai lê a barra de verificação, as instruções do repositório, os arquivos de CI e os scripts do pacote. Para cada sensor proposto, mostra o comando de origem, o que ele cobre, a pasta em que roda e os pré-requisitos.
+2. Você lê os scripts exatos. Remover um sensor existente pede um motivo declarado. Falhar não é motivo.
+3. Approve and test roda cópias temporárias no ambiente escolhido. Se todas as verificações passam, o Yokai salva o gate inteiro e registra impressões digitais em `gate_review`, no `.koi/yokai.yml`.
+4. Um defeito do script (sintaxe errada, pasta errada, ferramenta faltando) volta para uma nova proposta. Uma falha real do produto fica como está.
+
+Scripts substituídos ou removidos ficam na pasta como backups ocultos `.before-review-*`. O Yokai não os roda.
+
+Editar a barra de verificação ou qualquer sensor invalida a revisão. Mudar o ambiente pede um novo teste de fumaça dos mesmos scripts.
+
+## Regras para escrever um sensor
+
+- Chame um comando que existe. Não invente asserções com `grep` ou programas de teste embutidos, e nunca escreva um script que sempre passa. Uma verificação que falta é uma lacuna a corrigir no projeto.
+- Confie na pasta de trabalho que o Yokai define. Não calcule a raiz a partir de `$0` ou `BASH_SOURCE`, porque as cópias temporárias ficam em outro caminho. Use `cd subprojeto` só quando o comando precisar.
+- Observe, não mude. Nada de instalar dependências, baixar bancos de dados, corrigir automaticamente, regravar snapshots, fazer commit ou push. Ponha os pré-requisitos na imagem da sandbox ou prepare o host antes da revisão.
+- Fique no que o shell aceita. O Bash 3.2 do macOS não tem `${value,,}` nem arrays associativos.
+- Uma preocupação por script.
+- Nada de sensor de árvore limpa. O contrato confere a árvore, e o Build a deixa suja entre os turnos de propósito.
+- Nada de sensores para convenções de mensagem de commit em todo o histórico, nem para coisas que precisam de uma pessoa.
+
+## O que pode dar errado
+
+- `gate red after phase P2 (sensor 30-test, exit Some(1))`. Rode `bash .koi/sensors/30-test.sh` e corrija o que ele apontar.
+- `gate review changed or missing`. Um script ou a barra mudou. Revise de novo no `yokai setup`.
+- Um sensor passa no host e falha na sandbox. Falta uma ferramenta na imagem. Acrescente-a ao Dockerfile e refaça o build.
+- Um sensor estoura o tempo. Aumente `sensor_timeout_secs` em `.koi/yokai.yml`, ou divida a verificação.

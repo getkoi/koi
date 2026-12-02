@@ -1,33 +1,43 @@
 # Yokai
 
-Yokai é o programa opcional que lê um plano preparado pelo Junji, chama um agente de código e confere as alterações no repositório.
+O Yokai executa as fases que o Junji preparou, uma por vez, por meio de um agente de código. Ele confere cada resultado no disco e só avança quando as verificações passam e o trabalho está em commit.
 
 <figure class="harvest-figure">
-<figcaption>Quem faz o quê durante uma fase</figcaption>
+<figcaption>Quem faz o quê em uma fase</figcaption>
 <ol class="harvest-path">
-<li><strong>Você prepara</strong><span>Escolhe a fase e revisa os comandos que vão verificar o código.</span></li>
-<li><strong>O agente implementa</strong><span>O Yokai chama o agente escolhido. Ele lê o plano da fase e altera os arquivos do projeto.</span></li>
-<li><strong>O Yokai confere</strong><span>Confere os testes, o commit e o quadro. Uma falha mantém a fase em aberto.</span></li>
+<li><strong>Você prepara</strong><span>Revise as verificações que o Yokai vai rodar e o tier de modelo de cada fase.</span></li>
+<li><strong>O agente trabalha</strong><span>O Yokai envia a fase ao agente, que a planeja, altera o código e faz o commit.</span></li>
+<li><strong>O Yokai verifica</strong><span>Ele mesmo roda as verificações e lê o quadro e o Git. Uma verificação que falha mantém a fase aberta.</span></li>
 </ol>
 </figure>
 
-Se uma fase exigir sua aprovação, o Yokai espera sua autorização antes de iniciá-la. Quando o plano terminar, experimente o resultado e decida se a entrega está pronta.
+## Quando usar
 
-[Como o Yokai funciona](/docs/architecture/phases) mostra como o supervisor chama um agente via ACP e verifica a fase antes de avançar.
+Use o Yokai quando o plano estiver revisado, as fases estiverem no quadro e você preferir não acompanhar cada `/junji next`. Ele serve para execuções durante a noite, migrações longas e CI. Para uma única fase que você quer acompanhar de perto, `/junji next` no agente é mais simples.
 
-## Primeira execução
+O Yokai é um programa em Rust, o comando `yokai`. Funciona com Claude Code, Codex, Cursor CLI e OpenCode. Ele não precisa da skill Junji instalada: lê os arquivos que o Junji escreveu.
 
-Comece no repositório que contém o plano. Você precisa de Git, de um agente autenticado e dos comandos usados para verificar as mudanças. O Yokai funciona com Claude, Codex, Cursor e OpenCode.
+## O que ele acrescenta ao Junji
 
-1. [Prepare o projeto](/docs/yokai/preparation). Instale o Yokai, escolha o agente e o ambiente e revise as fases.
-2. [Confira os sensores](/docs/yokai/sensors). Veja quais scripts vão rodar e o que cada um verifica.
-3. [Execute uma fase](/docs/yokai/run). Confira o resultado. Se fechar o terminal, esse mesmo guia mostra como retomar o trabalho.
+- Um segundo turno de agente, o juiz, revisa cada mudança antes do Seal.
+- As verificações rodam como scripts revisados que o próprio Yokai executa, então o agente não consegue relatar um sucesso que não teve.
+- Cada fase pode usar um modelo diferente, escolhido pelo tier.
+- Falhas de registro, como um commit esquecido, são corrigidas automaticamente.
+- As execuções podem acontecer em uma sandbox Linux criada a partir de um Dockerfile do seu repositório.
 
-Para consultar uma opção do terminal, abra a [referência de comandos](/docs/yokai/cli). Se a execução parar antes do esperado, procure o sintoma no [guia de diagnóstico](/docs/yokai/troubleshooting).
+[Como o Yokai executa uma fase](/docs/architecture/phases) explica o mecanismo.
 
-Para escolher modelos, ajustar limites ou mudar uma opção só nesta execução, veja [Configurar o Yokai](/docs/yokai/configuration).
+## A primeira execução
+
+Você precisa do Git, de um agente logado e de um repositório em que o Junji já rodou `begin`, `plan` e `refine`.
+
+1. [Instale o Yokai](/docs/koi/install#3-instale-o-yokai-opcional).
+2. [Prepare o projeto](/docs/yokai/preparation) com `yokai setup --once`: escolha o agente e o modelo e revise as verificações e os tiers das fases.
+3. [Execute uma fase](/docs/yokai/run) e confira o commit. Depois rode `yokai` para continuar.
+
+Se algo parar, procure a mensagem em [Diagnóstico da execução](/docs/yokai/troubleshooting).
 
 ## Próximas cartas
 
 - [![](/art/verbs/refine-card.webp) refine · Preparar o quadro](/docs/junji/refine)
-- [![](/art/verbs/review-card.webp) review · Revisar a entrega](/docs/junji/review)
+- [![](/art/verbs/review-card.webp) review · Revisar a mudança pronta](/docs/junji/review)
