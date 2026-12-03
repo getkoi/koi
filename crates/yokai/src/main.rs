@@ -706,7 +706,7 @@ mod tests {
         // A run that keeps logging and would never finish on its own.
         let run = async move {
             let _guard = guard;
-            for n in 0.. {
+            for n in 0..u64::MAX {
                 let _ = tx.send(SupervisorEvent::Log(format!("line {n}"))).await;
                 tokio::task::yield_now().await;
             }
