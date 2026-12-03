@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0-alpha.6](https://github.com/getkoi/koi/compare/v1.0.0-alpha.5...v1.0.0-alpha.6) (2026-12-03)
+
+
+### Features
+
+* **site:** rework the landing with benefit-first copy, an ink pond and a drawn opening ([#128](https://github.com/getkoi/koi/issues/128)) ([7e40f74](https://github.com/getkoi/koi/commit/7e40f74f79e11f6b8f0c752f2540adb03bdc5a40))
+
+
+### Bug Fixes
+
+* **yokai:** stop a headless run quietly when stdout's reader closes the pipe ([#117](https://github.com/getkoi/koi/issues/117)) ([fec7c67](https://github.com/getkoi/koi/commit/fec7c67a31f7a8376e008b6a9e0e9b0756d019e1))
+
 ## [1.0.0-alpha.5](https://github.com/getkoi/koi/compare/v1.0.0-alpha.4...v1.0.0-alpha.5) (2026-12-03)
 
 

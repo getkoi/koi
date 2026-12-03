@@ -24,7 +24,7 @@ Você precisa do Git, do Node.js 24 LTS com npm e de um agente de código compat
 
 <!-- x-release-please-start-version -->
 ```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.5/koi-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.6/koi-installer.sh | sh
 ```
 <!-- x-release-please-end -->
 
