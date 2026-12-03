@@ -85,7 +85,8 @@ Rules:
 Sizes are fluid tokens: `--reading-size` (18 to 21px) for prose, `--index-size` (15 to 17px) for
 lists, tables and figures, `--code-size` (14.4 to 16.3px) for code. Headings use weight 580,
 `line-height: 1.12` and tight tracking (`-0.046em`, `-0.052em` on h2). The base line height is
-1.55; prose is 1.6. `overflow-wrap: anywhere` is on headings, paragraphs and code so long paths
+1.55; prose is 1.6. The landing's section titles are display size (`clamp(2.1rem, 4.6vw, 4rem)`,
+`line-height: 1.04`, balanced wrapping). `overflow-wrap: anywhere` is on headings, paragraphs and code so long paths
 and Portuguese compounds never push the layout sideways.
 
 Do not set body copy in Geist Pixel or in mono. Do not add a fifth family.
@@ -179,7 +180,9 @@ keep their own printed-card radius (`6% / 4.3%`).
   28 px and fades in over 900 ms with the strong ease-out when its top edge is 8% into the
   screen; blocks that arrive together enter 80 ms apart, in reading order. Only blocks still off
   screen when the script loads are hidden, so nothing visible blinks; the inline styles are
-  removed at the end. Opacity and transform only. Without script, or under reduced motion, the
+  removed at the end. A section title inside such a block enters word by word (800 ms each,
+  55 ms apart, a 0.45em rise); its words are wrapped only while it waits and plays, with the
+  full text as its accessible name. Opacity and transform only. Without script, or under reduced motion, the
   page is simply all there.
 - Under `prefers-reduced-motion: reduce`: no page entry, no flip transition, no chevron rotation,
   popups crossfade in 80 ms, and press states stop scaling. Nothing
