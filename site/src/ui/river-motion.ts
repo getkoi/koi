@@ -1,6 +1,7 @@
 import { createKoiRenderer } from "./koi-skin";
 import { createWake } from "./koi-wake";
 import { nextIdle, whenSettled } from "./idle";
+import { entryProgress } from "./swim-entry";
 import { leadDuration, leadEasing, leadFrames, leadOffset } from "./swim-lead";
 import {
   pivot,
@@ -35,6 +36,21 @@ function leadLayer(el: HTMLElement) {
 }
 
 type Layout = { x: number; y: number; width: number };
+
+// The pivot sits by the gills and the fish enters head first, so only the
+// head and the body's depth lead it into view; the tail trails outside.
+const headReach = 0.16;
+
+// The viewport in the page's own coordinates.
+function viewOf(page: HTMLElement) {
+  const bounds = page.getBoundingClientRect();
+  return {
+    top: -bounds.top,
+    bottom: innerHeight - bounds.top,
+    left: -bounds.left,
+    right: innerWidth - bounds.left,
+  };
+}
 
 // Where the fish turns about, in page coordinates (the centre of its pool,
 // where the fish is centred, moved to the engraved pivot), and its width.
@@ -115,6 +131,8 @@ export function swimCurrent(page: HTMLElement) {
     generation = 0,
     settleTimer = 0,
     measured = "";
+  // Fish whose first course begins outside the screen: they swim into view.
+  const offstage = new Set<HTMLElement>();
   let cancelStart: (() => void) | undefined;
   const running = () => enabled && settled && inView && !document.hidden;
 
@@ -177,20 +195,30 @@ export function swimCurrent(page: HTMLElement) {
   ) {
     const old = schools[index],
       elapsed = Number(old?.animation.currentTime ?? 0);
-    const progress = old ? (elapsed % old.duration) / old.duration : 0;
-    const plan = planSwim(
-      el.dataset.fish as Fish,
-      pools,
-      pageWidth,
-      width,
-      height,
-      seed,
-      { seconds: renderer?.elapsedSeconds() ?? 0, progress },
-    );
+    let progress = old ? (elapsed % old.duration) / old.duration : 0;
+    const layout = layoutOf(el, page.getBoundingClientRect());
+    const planAt = (progress: number) =>
+      planSwim(el.dataset.fish as Fish, pools, pageWidth, width, height, seed, {
+        seconds: renderer?.elapsedSeconds() ?? 0,
+        progress,
+      });
+    let plan = planAt(progress);
+    // On a visit that has not shown its koi yet, the first course starts
+    // where the fish is still outside the screen, so it enters swimming.
+    // Plan again from there: the pace along the route follows the tail beat.
+    const entry =
+      !old && !settled
+        ? entryProgress(plan.travel, layout, width * headReach, viewOf(page))
+        : undefined;
+    if (entry === undefined) offstage.delete(el);
+    else {
+      offstage.add(el);
+      progress = entry;
+      plan = planAt(progress);
+    }
     // Whatever is on screen now (the printed still, or the old course and
     // its lead-in) is where the new course starts from.
     const shown = shownPose(el);
-    const layout = layoutOf(el, page.getBoundingClientRect());
     old?.animation.cancel();
     old?.lead?.cancel();
     const animation = el.animate(plan.travel, {
@@ -201,7 +229,9 @@ export function swimCurrent(page: HTMLElement) {
     });
     animation.pause();
     animation.currentTime = progress * plan.duration;
-    const lead = leadIn(el, shown, old?.layout, layout);
+    // A fish entering from outside has no pose on screen to drift from.
+    const lead =
+      entry === undefined ? leadIn(el, shown, old?.layout, layout) : undefined;
     renderer?.setCourse(
       el.dataset.fish as Fish,
       plan.duration,
@@ -249,7 +279,9 @@ export function swimCurrent(page: HTMLElement) {
     // pond.css keeps the koi out of sight until now, then lets them surface
     // already swimming: the swap from still to drawing and the first frames
     // of the travel happen unseen.
-    page.dataset.koi = "swimming";
+    // Koi that enter from outside the screen need no fade; the others surface.
+    page.dataset.koi =
+      offstage.size === fish.length ? "swimming" : "surfacing";
   }
   const view = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting === inView) return;
