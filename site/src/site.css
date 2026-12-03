@@ -2218,6 +2218,14 @@ select,
     filter: invert(0.92);
   }
 }
+/* The story plates are ink on white paper. In the dark scheme the sheet is
+   dimmed like the pond's koi, so it does not glare beside the text. */
+@media (prefers-color-scheme: dark) {
+  .story-body img,
+  .story-teaser > img {
+    filter: brightness(0.86);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .clip-toggle:active {
     transform: none;

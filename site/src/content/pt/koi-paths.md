@@ -30,7 +30,7 @@ Há um limite, e ele não está no número de agentes. Está em quantas decisõe
 
 ## O caminho da diversificação
 
-![Um coelho rega um crisântemo com uma concha de bambu. Nos outros vasos crescem um bonsai de pinheiro, um bambu, uma cabaçeira e uma muda de árvore.](/blog/koi-paths/03-diversification.webp)
+![Um coelho rega um crisântemo com uma concha de bambu. Nos outros vasos crescem um bonsai de pinheiro, um bambu, uma cabaceira e uma muda de árvore.](/blog/koi-paths/03-diversification.webp)
 
 O terceiro caminho usa o tempo para o que nunca coube.
 
