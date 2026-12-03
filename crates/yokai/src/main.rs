@@ -429,50 +429,119 @@ fn supervisor_args(a: &Cli) -> Vec<String> {
     args
 }
 
+/// Exit status when the reader of headless stdout goes away (`yokai --headless | head`):
+/// 128 + SIGPIPE, what a shell reports for a tool the closed pipe killed (ADR-0065).
+const EXIT_PIPE_CLOSED: i32 = 141;
+
 async fn run_headless(cfg: config::RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
     let sup = Supervisor::new(cfg, connector);
-    let (tx, mut rx) = channel(PROGRESS_CHANNEL_CAP);
-
-    let printer = tokio::spawn(async move {
-        while let Some(ev) = rx.recv().await {
-            print_event(ev);
-        }
-    });
-
-    let outcome = sup.run(tx).await?;
-    let _ = printer.await;
-
-    match outcome {
-        Outcome::Complete => println!("\n✓ complete — no runnable phases"),
-        Outcome::Advanced(id) => println!("\n✓ advanced phase {id}"),
-        Outcome::Halt(reason) => {
+    let (tx, rx) = channel(PROGRESS_CHANNEL_CAP);
+    let mut out = std::io::stdout();
+    match pump_headless(sup.run(tx), rx, &mut out).await? {
+        Headless::Finished(Outcome::Halt(reason)) => {
             eprintln!("\n⚠ halt — {reason}");
             std::process::exit(2);
         }
+        Headless::Finished(_) => Ok(()),
+        Headless::PipeClosed => {
+            // `pump_headless` already dropped the run, which kills the agent and any
+            // sensor child (`kill_on_drop`); drop the supervisor before exiting.
+            drop(sup);
+            std::process::exit(EXIT_PIPE_CLOSED);
+        }
     }
-    Ok(())
 }
 
-fn print_event(ev: SupervisorEvent) {
+/// How a headless run ended.
+#[derive(Debug)]
+enum Headless {
+    Finished(Outcome),
+    /// The stdout reader closed the pipe; the run was stopped and dropped.
+    PipeClosed,
+}
+
+/// Drive `run` while printing its events to `out`. A closed pipe on `out` stops the
+/// run: the run future is dropped right away, exactly like quitting the cockpit, so no
+/// agent keeps working unobserved (ADR-0065). Other write errors fail the run.
+async fn pump_headless<W: std::io::Write>(
+    run: impl std::future::Future<Output = Result<Outcome>>,
+    mut rx: tokio::sync::mpsc::Receiver<SupervisorEvent>,
+    out: &mut W,
+) -> Result<Headless> {
+    let outcome = {
+        tokio::pin!(run);
+        loop {
+            tokio::select! {
+                done = &mut run => break done?,
+                Some(ev) = rx.recv() => {
+                    if write_or_closed(out, &render_event(ev))? {
+                        return Ok(Headless::PipeClosed);
+                    }
+                }
+            }
+        }
+    };
+    while let Ok(ev) = rx.try_recv() {
+        if write_or_closed(out, &render_event(ev))? {
+            return Ok(Headless::PipeClosed);
+        }
+    }
+    let last = match &outcome {
+        Outcome::Complete => Some("\n✓ complete — no runnable phases\n".to_string()),
+        Outcome::Advanced(id) => Some(format!("\n✓ advanced phase {id}\n")),
+        Outcome::Halt(_) => None,
+    };
+    if let Some(line) = last {
+        if write_or_closed(out, &Rendered::Out(line))? {
+            return Ok(Headless::PipeClosed);
+        }
+    }
+    Ok(Headless::Finished(outcome))
+}
+
+/// Write one rendered event. `Ok(true)` means stdout's reader is gone.
+fn write_or_closed<W: std::io::Write>(out: &mut W, r: &Rendered) -> Result<bool> {
+    match r {
+        Rendered::Out(text) => match out.write_all(text.as_bytes()) {
+            Ok(()) => Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(true),
+            Err(e) => Err(anyhow::anyhow!("writing headless output: {e}")),
+        },
+        // Halts and stops stay on stderr; a closed stderr must not panic either.
+        Rendered::Err(text) => {
+            use std::io::Write;
+            let _ = std::io::stderr().write_all(text.as_bytes());
+            Ok(false)
+        }
+    }
+}
+
+/// One headless event, already formatted for its stream.
+enum Rendered {
+    Out(String),
+    Err(String),
+}
+
+fn render_event(ev: SupervisorEvent) -> Rendered {
+    let out = |s: String| Rendered::Out(format!("{s}\n"));
     match ev {
-        SupervisorEvent::Log(m) => println!("· {m}"),
-        SupervisorEvent::PhaseStarted { id, title } => println!("\n▶ {id} — {title}"),
-        SupervisorEvent::ActStarted { act } => println!("\n── {} ──", act.label()),
-        SupervisorEvent::IterationStarted { n, max } => {
-            println!(
-                "  ↻ iteration {n}/{}",
-                max.map(|m| m.to_string()).unwrap_or_else(|| "∞".into())
-            )
-        }
-        SupervisorEvent::SensorResult { name, passed } => {
-            println!("  {} sensor {name}", if passed { "✓" } else { "✗" })
-        }
-        SupervisorEvent::JudgeStarted => println!("  ⚖ judge starting"),
-        SupervisorEvent::JudgeSkipped => println!("  ⚖ judge skipped"),
+        SupervisorEvent::Log(m) => out(format!("· {m}")),
+        SupervisorEvent::PhaseStarted { id, title } => out(format!("\n▶ {id} — {title}")),
+        SupervisorEvent::ActStarted { act } => out(format!("\n── {} ──", act.label())),
+        SupervisorEvent::IterationStarted { n, max } => out(format!(
+            "  ↻ iteration {n}/{}",
+            max.map(|m| m.to_string()).unwrap_or_else(|| "∞".into())
+        )),
+        SupervisorEvent::SensorResult { name, passed } => out(format!(
+            "  {} sensor {name}",
+            if passed { "✓" } else { "✗" }
+        )),
+        SupervisorEvent::JudgeStarted => out("  ⚖ judge starting".into()),
+        SupervisorEvent::JudgeSkipped => out("  ⚖ judge skipped".into()),
         SupervisorEvent::JudgeReviewed { blocking, nits } => {
-            println!("  ⚖ judge: {blocking} blocking, {nits} nit(s)")
+            out(format!("  ⚖ judge: {blocking} blocking, {nits} nit(s)"))
         }
-        SupervisorEvent::GateStarted => println!("  ▣ gate"),
+        SupervisorEvent::GateStarted => out("  ▣ gate".into()),
         SupervisorEvent::SessionRecorded(r) => {
             let label = r.turn_label();
             let what = if label.is_empty() {
@@ -485,27 +554,25 @@ fn print_event(ev: SupervisorEvent) {
                 .tokens
                 .map(|t| format!("{t} tok"))
                 .unwrap_or_else(|| "—".into());
-            println!("  ◆ session {what} · {model} · {toks}");
+            out(format!("  ◆ session {what} · {model} · {toks}"))
         }
-        SupervisorEvent::Progress { event } => {
-            print!("{}", format_progress(&event));
-        }
+        SupervisorEvent::Progress { event } => Rendered::Out(format_progress(&event)),
         SupervisorEvent::PhaseVerified {
             id,
             gate_passed,
             advanced,
             commit_made,
             ..
-        } => println!(
+        } => out(format!(
             "✔ {id} verified — advanced={advanced} commit={commit_made} gate={}",
             if gate_passed { "green" } else { "red" }
-        ),
+        )),
         SupervisorEvent::Recovering { phase, mode } => {
-            println!("\n↻ recovering {phase} — {} mode", mode.as_str())
+            out(format!("\n↻ recovering {phase} — {} mode", mode.as_str()))
         }
-        SupervisorEvent::Halted(r) => eprintln!("⚠ {r}"),
-        SupervisorEvent::Stopped(r) => eprintln!("⚠ stopped — {r}"),
-        SupervisorEvent::Completed => println!("✓ all phases done"),
+        SupervisorEvent::Halted(r) => Rendered::Err(format!("⚠ {r}\n")),
+        SupervisorEvent::Stopped(r) => Rendered::Err(format!("⚠ stopped — {r}\n")),
+        SupervisorEvent::Completed => out("✓ all phases done".into()),
     }
 }
 
@@ -600,5 +667,93 @@ mod tests {
         });
         assert!(line.contains("Read"), "{line}");
         assert!(!line.starts_with('['), "{line}");
+    }
+
+    /// A writer whose reader has gone away after `ok` successful writes.
+    struct ClosesAfter {
+        ok: usize,
+        written: String,
+    }
+
+    impl std::io::Write for ClosesAfter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.ok == 0 {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            self.ok -= 1;
+            self.written.push_str(std::str::from_utf8(buf).unwrap());
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Flags when the run future is dropped, standing in for the kill_on_drop agent.
+    struct DropFlag(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn closed_stdout_stops_the_run_instead_of_panicking() {
+        let dropped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = channel(PROGRESS_CHANNEL_CAP);
+        let guard = DropFlag(dropped.clone());
+        // A run that keeps logging and would never finish on its own.
+        let run = async move {
+            let _guard = guard;
+            for n in 0.. {
+                let _ = tx.send(SupervisorEvent::Log(format!("line {n}"))).await;
+                tokio::task::yield_now().await;
+            }
+            Ok(Outcome::Complete)
+        };
+        let mut out = ClosesAfter {
+            ok: 3,
+            written: String::new(),
+        };
+        let end = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            pump_headless(run, rx, &mut out),
+        )
+        .await
+        .expect("a closed pipe ends the run")
+        .unwrap();
+        assert!(matches!(end, Headless::PipeClosed), "{end:?}");
+        assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(out.written, "· line 0\n· line 1\n· line 2\n");
+    }
+
+    #[tokio::test]
+    async fn finished_run_prints_every_event_and_the_outcome() {
+        let (tx, rx) = channel(PROGRESS_CHANNEL_CAP);
+        let run = async move {
+            tx.send(SupervisorEvent::Log("hello".into())).await.unwrap();
+            Ok(Outcome::Advanced("P1".into()))
+        };
+        let mut out = Vec::new();
+        let end = pump_headless(run, rx, &mut out).await.unwrap();
+        assert!(matches!(end, Headless::Finished(Outcome::Advanced(id)) if id == "P1"));
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "· hello\n\n✓ advanced phase P1\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn closed_pipe_on_the_outcome_line_is_quiet() {
+        let (_tx, rx) = channel(PROGRESS_CHANNEL_CAP);
+        let mut out = ClosesAfter {
+            ok: 0,
+            written: String::new(),
+        };
+        let end = pump_headless(async { Ok(Outcome::Complete) }, rx, &mut out)
+            .await
+            .unwrap();
+        assert!(matches!(end, Headless::PipeClosed), "{end:?}");
     }
 }

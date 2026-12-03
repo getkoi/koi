@@ -69,6 +69,7 @@ Quando termina, o código de saída diz como:
 
 - `0`: não sobrou fase pronta, ou o `--once` avançou uma fase.
 - `2`: uma parada. O motivo está no stderr, depois de `⚠ halt —`.
+- `141`: quem lia a saída padrão fechou o pipe, por exemplo `| head`. O Yokai interrompe a execução, encerra o agente e sai sem mensagem. A próxima execução retoma a fase. Para manter uma execução rodando sem leitor, escreva num arquivo, como na receita com `nohup` abaixo.
 - Outro código diferente de zero: o Yokai não conseguiu começar, por exemplo porque falta preparação ou o preflight falhou. Nenhuma fase rodou.
 
 Mais flags em [Executar fases](/docs/yokai/run) e em [Cockpit e modo headless](/docs/architecture/interfaces).
