@@ -287,7 +287,10 @@ export function createKoiRenderer(
         playFilm(actor);
       }
     },
-    { rootMargin: "64px" },
+    // A fish outside this margin stops drawing and keeps its last pose. One
+    // viewport above and below, so a fast scroll never lands on a fish still
+    // frozen in an old bend for the few frames the worker takes to resume.
+    { rootMargin: "100% 64px" },
   );
   // One fish per idle slice keeps decoding and texture upload in short tasks.
   void (async () => {
