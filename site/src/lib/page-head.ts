@@ -33,6 +33,8 @@ const descriptions = {
     author: "Matheus P. Silva, criador do Koi, conta por que fez o projeto.",
     recipes:
       "Sensores e receitas de sandbox para verificar as fases com o Yokai.",
+    pricing:
+      "O Koi é de graça para sempre, sem paywall e de código aberto. Sponsors são bem-vindos, nunca obrigatórios.",
   },
   en: {
     guide:
@@ -43,6 +45,8 @@ const descriptions = {
     author: "Matheus P. Silva on why he built Koi.",
     recipes:
       "Sensor scripts and sandbox recipes for verifying phases with Yokai.",
+    pricing:
+      "Koi is free forever, with no paywall and open source. Sponsors are welcome, never required.",
   },
 };
 export function pageHead(value: string, page: Page) {
