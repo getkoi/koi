@@ -5,7 +5,7 @@ import { Handbook } from "../ui/Handbook";
 import { Clip } from "../ui/Clip";
 // The koi installer for the current release; release PRs bump the version on the marked line.
 const install =
-  "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.4/koi-installer.sh | sh"; // x-release-please-version
+  "curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.5/koi-installer.sh | sh"; // x-release-please-version
 export function Guide({ lang }: { lang: Language }) {
   const pt = lang === "pt",
     p = paths[lang];

@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.0-alpha.5](https://github.com/getkoi/koi/compare/v1.0.0-alpha.4...v1.0.0-alpha.5) (2026-12-03)
+
+
+### Features
+
+* pricing page, GitHub Sponsors, and a short bilingual README ([#123](https://github.com/getkoi/koi/issues/123)) ([b65272e](https://github.com/getkoi/koi/commit/b65272e4d181616355a0d7e4cfcd5c5cf7e42469))
+* **site:** add a short bio to the author page ([#124](https://github.com/getkoi/koi/issues/124)) ([eeaf6c6](https://github.com/getkoi/koi/commit/eeaf6c6b17e52642043805619fe84895bff1445d))
+* **site:** say the author builds tools that put the human experience first ([#125](https://github.com/getkoi/koi/issues/125)) ([5d212e6](https://github.com/getkoi/koi/commit/5d212e69d18625ddd58b2ea0c3b00b1d6b55cfcb))
+
+
+### Bug Fixes
+
+* **site:** keep the koi travel on the compositor ([#118](https://github.com/getkoi/koi/issues/118)) ([1b0f117](https://github.com/getkoi/koi/commit/1b0f1171e9a70202e35424ae5966326be163ca10))
+* **site:** point the coffee link to buymeacoffee.com/matheusps ([#122](https://github.com/getkoi/koi/issues/122)) ([c8db606](https://github.com/getkoi/koi/commit/c8db60669bae7c270574b9db488a84338097a5c7))
+* **site:** serve canonical and share links from getkoi.vercel.app ([#121](https://github.com/getkoi/koi/issues/121)) ([5af0ce7](https://github.com/getkoi/koi/commit/5af0ce734ff954c5884becaded1a54df56545936))
+
 ## [1.0.0-alpha.4](https://github.com/getkoi/koi/compare/v1.0.0-alpha.3...v1.0.0-alpha.4) (2026-12-02)
 
 This prerelease is about the website and docs. They now tell koi's real story: you plan the change,
