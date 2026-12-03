@@ -261,6 +261,92 @@ function OwnAi({ lang }: { lang: Language }) {
     </section>
   );
 }
+// The sheet over the cover while the path is typed. The pond is sketched on
+// it first: currents draw themselves across the sheet, dashed guide lines
+// follow, and rings spread where the koi are about to surface. All of it is
+// CSS on static markup (pond.css), so it runs while the page hydrates.
+const sketch = {
+  currents: [
+    "M-20 210C150 150 300 260 470 215S760 120 1020 190",
+    "M-20 335C180 385 330 285 520 335S820 425 1020 355",
+    "M-20 470C200 430 380 520 560 470S860 400 1020 460",
+  ],
+  guides: [
+    "M-20 268C200 240 360 312 540 270S800 250 1020 288",
+    "M-20 410C170 372 350 440 540 404S830 372 1020 412",
+  ],
+  // Where each koi waits under the sheet, as a share of the screen.
+  rings: [
+    { left: "66%", top: "44%", size: "min(34vw, 20rem)" },
+    { left: "30%", top: "72%", size: "min(26vw, 15rem)" },
+  ],
+};
+function CoverSplash() {
+  return (
+    <div className="cover-splash" aria-hidden="true">
+      <svg
+        className="splash-sketch"
+        viewBox="0 0 1000 600"
+        preserveAspectRatio="none"
+      >
+        {sketch.guides.map((d, i) => (
+          <mask
+            key={d}
+            id={"splash-guide-" + i}
+            maskUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width="1000"
+            height="600"
+          >
+            <path
+              className="splash-draw"
+              d={d}
+              pathLength={1}
+              style={{ "--wait": 500 + i * 260 + "ms" } as CSSProperties}
+            />
+          </mask>
+        ))}
+        {sketch.currents.map((d, i) => (
+          <path
+            key={d}
+            className="splash-draw"
+            d={d}
+            pathLength={1}
+            style={{ "--wait": i * 180 + "ms" } as CSSProperties}
+          />
+        ))}
+        {sketch.guides.map((d, i) => (
+          <path
+            key={d}
+            className="splash-guide"
+            d={d}
+            mask={`url(#splash-guide-${i})`}
+          />
+        ))}
+      </svg>
+      {sketch.rings.map(({ left, top, size }, i) => (
+        <svg
+          key={left}
+          className="splash-rings"
+          viewBox="-50 -50 100 100"
+          style={{ left, top, width: size }}
+        >
+          {[14, 29, 45].map((r, ring) => (
+            <circle
+              key={r}
+              r={r}
+              style={
+                { "--wait": 700 + i * 320 + ring * 170 + "ms" } as CSSProperties
+              }
+            />
+          ))}
+        </svg>
+      ))}
+    </div>
+  );
+}
+
 // The cover opens once per document load. Arriving again by a link inside the
 // site swaps the page in place, with no splash.
 let opened = false;
@@ -299,7 +385,7 @@ export function Home({ lang }: { lang: Language }) {
       ];
   return (
     <div className="river-landing" data-opening={opening ? "" : undefined}>
-      {opening && <div className="cover-splash" aria-hidden="true" />}
+      {opening && <CoverSplash />}
       <section className="wrap cover">
         <div className="pond-bed" aria-hidden="true" />
         <canvas className="pond-ink" aria-hidden="true" />

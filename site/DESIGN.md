@@ -149,7 +149,10 @@ keep their own printed-card radius (`6% / 4.3%`).
   typed one character every 90 ms behind a thin block caret, and the headline settles under
   it. Under the sheet the koi start swimming in place, so their start is never seen. Once the
   headline is in (1.9 s at the earliest) and the koi have swum for 1.6 s, the cover opens.
-  The sheet lifts in one soft fade (900 ms).
+  While it waits, the pond is sketched on the sheet in thin `--ink` lines: three currents draw
+  themselves across it (1.5 s each, 180 ms apart), two dashed guides are uncovered after them
+  and keep drifting, and dashed rings spread where the koi are about to surface. Then the
+  sheet lifts in one soft fade (900 ms) and the sketch goes with it.
   Meanwhile the introduction, the actions, the specimen and the credit settle in about 140 ms
   apart (900 ms each, a 12px rise). If the script never reports, the cover opens by itself at
   6 s. The sheet, the typing and the settling are CSS, so they run while the page hydrates.

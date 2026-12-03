@@ -210,6 +210,56 @@
     background: var(--page);
     animation: splash-lift 500ms var(--ease-fade) 6000ms forwards;
   }
+  /* The pond is sketched on the sheet before it lifts. Each current is one
+     stroke whose dash covers the whole path (pathLength 1) and slides into
+     place; the dashed guides are uncovered the same way through a mask; the
+     rings spread from the centre like the first ripples of a koi surfacing. */
+  .splash-sketch {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+  }
+  .splash-sketch path {
+    vector-effect: non-scaling-stroke;
+    stroke: color-mix(in srgb, var(--ink) 26%, transparent);
+    stroke-width: 1px;
+    stroke-linecap: round;
+  }
+  .splash-draw {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: splash-draw 1500ms var(--ease) var(--wait, 0ms) forwards;
+  }
+  .splash-sketch mask path {
+    stroke: #fff;
+    stroke-width: 14px;
+  }
+  .splash-sketch .splash-guide {
+    stroke: color-mix(in srgb, var(--ink) 38%, transparent);
+    stroke-dasharray: 2 9;
+    animation: splash-drift 2400ms linear infinite;
+  }
+  .splash-rings {
+    position: absolute;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    overflow: visible;
+    fill: none;
+  }
+  .splash-rings circle {
+    vector-effect: non-scaling-stroke;
+    stroke: color-mix(in srgb, var(--ink) 30%, transparent);
+    stroke-width: 1px;
+    stroke-dasharray: 3 7;
+    opacity: 0;
+    scale: 0.35;
+    animation: splash-ring 1300ms var(--ease) var(--wait, 0ms) forwards;
+  }
+  .splash-rings circle:first-child {
+    stroke-dasharray: none;
+  }
   /* The sheet lifts in one soft fade, slow enough to read as water clearing
      rather than a cut. */
   [data-opened="now"] > .cover-splash {
@@ -297,6 +347,25 @@
   to {
     opacity: 0;
     visibility: hidden;
+  }
+}
+@keyframes splash-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes splash-drift {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+@keyframes splash-ring {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.75;
+    scale: 1;
   }
 }
 @keyframes cover-veil {
