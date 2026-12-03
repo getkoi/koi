@@ -172,10 +172,12 @@ keep their own printed-card radius (`6% / 4.3%`).
 - The pointer stirs ink into the cove's water (`src/ui/pond-ink.ts`, `src/ui/ink/*.wgsl`): a
   small fluid solver after the vgpu "Interactive Fluid" example, run in the koi's worker on the
   same WebGPU device. One channel of ink in the page's opposite tone at no more than 30%
-  opacity, laid only by a moving pointer, thinning out in about four seconds; the solver stops
-  5.5 s after the last stroke, so a still pond costs nothing. The canvas sits under the koi and
-  the print. Browsers without WebGPU get no ink. The koi themselves do not react to the pointer
-  and nothing is clickable.
+  opacity, thinning out in about four seconds. A moving pointer lays it, more the faster it
+  moves; each koi's tail leaves a thinner thread and drags the water after it (its place is
+  reported every 80 ms while the pond is running and on screen). The solver stops 5.5 s after
+  the last stroke, so a pond that is off screen or paused costs nothing. The canvas sits under
+  the koi and the print. Browsers without WebGPU get no ink. The koi themselves do not react
+  to the pointer and nothing is clickable.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
   has no controls. It starts after load and an idle period. The koi stay out of
   sight until they are swimming. Behind the cover opening they start in place; without it they

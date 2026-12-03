@@ -7,13 +7,21 @@ export struct Grid {
   dye_size: vec2u,
 }
 
-// Positions are 0..1 across the pond with +Y up; velocity is in those units
-// a second. `aspect` is the pond's width over its height on screen.
-export struct Stir {
+// One source stirring the water: the pointer or a koi. Positions are 0..1
+// across the pond with +Y up; velocity is in those units a second. `ink` is
+// how much ink the stroke lays and `push` how hard it moves the water; both
+// are 0 while the source rests.
+export struct Stroke {
   start: vec2f,
   end: vec2f,
   velocity: vec2f,
-  moving: f32,
+  ink: f32,
+  push: f32,
+}
+
+// `aspect` is the pond's width over its height on screen.
+export struct Stir {
+  strokes: array<Stroke, 3>,
   aspect: f32,
 }
 

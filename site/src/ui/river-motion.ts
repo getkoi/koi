@@ -324,7 +324,33 @@ export function swimCurrent(page: HTMLElement) {
     const x = (pointer.x - pond.left) / pond.width,
       y = (pointer.y - pond.top) / pond.height;
     pointer = undefined;
-    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) renderer?.stir(x, 1 - y);
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) renderer?.stir(0, x, 1 - y);
+  }
+  // The koi stir it too: a dozen times a second each tail reports where it
+  // is, and the ink draws the stroke between two reports. Only while the
+  // pond is running and on screen, so the water settles when it is not.
+  let tailTimer = 0;
+  function trail() {
+    if (!inkCanvas || !renderer?.inked || !running()) return;
+    const pond = inkCanvas.getBoundingClientRect();
+    if (pond.bottom < 0 || pond.top > innerHeight) return;
+    const bounds = page.getBoundingClientRect();
+    for (const [index, el] of fish.entries()) {
+      const school = schools[index],
+        course = transformOf(el);
+      if (!school || !course) continue;
+      const species = el.dataset.fish as Fish,
+        at = pivot[species];
+      // Four fifths of the way from the pivot to the tail, on the midline.
+      const tail = course.transformPoint({
+        x: ((species === "sumi" ? 1 : 0) - at.x) * 0.8 * el.offsetWidth,
+        y: (0.5 - at.y) * el.offsetHeight,
+      });
+      const x = (bounds.left + school.layout.x + tail.x - pond.left) / pond.width,
+        y = (bounds.top + school.layout.y + tail.y - pond.top) / pond.height;
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
+        renderer.stir(index + 1, x, 1 - y);
+    }
   }
   const watchPointer = (event: PointerEvent) => {
     pointer = { x: event.clientX, y: event.clientY };
@@ -374,11 +400,13 @@ export function swimCurrent(page: HTMLElement) {
       [page, ...spaces].forEach((el) => resize.observe(el));
       view.observe(page);
     });
-    if (inkCanvas)
+    if (inkCanvas) {
       window.addEventListener("pointermove", watchPointer, {
         passive: true,
         signal: listeners.signal,
       });
+      tailTimer = window.setInterval(trail, 80);
+    }
   }
   document.addEventListener("visibilitychange", playback, {
     signal: listeners.signal,
@@ -409,6 +437,7 @@ export function swimCurrent(page: HTMLElement) {
       });
       cancelAnimationFrame(pending);
       cancelAnimationFrame(pointerFrame);
+      window.clearInterval(tailTimer);
       resize.disconnect();
       view.disconnect();
       listeners.abort();

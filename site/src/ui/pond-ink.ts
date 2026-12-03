@@ -73,12 +73,19 @@ export function createInk(
   };
 
   let aspect = width / height;
-  // The stroke since the last step, in pond coordinates with +Y up.
-  let from: [number, number] = [0.5, 0.5],
-    to: [number, number] = [0.5, 0.5],
-    speed: [number, number] = [0, 0],
-    strokes = 0,
-    lastStir = -Infinity;
+  // What stirs the water: the pointer and the two koi. Each keeps the
+  // stroke it has made since the last step, in pond coordinates with +Y up.
+  const sources = [0, 1, 2].map(() => ({
+    from: [0.5, 0.5] as [number, number],
+    to: [0.5, 0.5] as [number, number],
+    speed: [0, 0] as [number, number],
+    // Steps the stroke still pushes for.
+    left: 0,
+    ink: 0,
+    push: 0,
+    at: -Infinity,
+  }));
+  let lastStir = -Infinity;
   let loop = 0,
     previous = 0,
     owed = 0,
@@ -86,10 +93,13 @@ export function createInk(
 
   function step() {
     const stir = {
-      start: from,
-      end: to,
-      velocity: speed,
-      moving: strokes > 0 ? 1 : 0,
+      strokes: sources.map((source) => ({
+        start: source.from,
+        end: source.to,
+        velocity: source.speed,
+        ink: source.left > 0 ? source.ink : 0,
+        push: source.left > 0 ? source.push : 0,
+      })),
       aspect,
     };
     pass.advectVelocity
@@ -123,11 +133,13 @@ export function createInk(
       .set({ stir, src: dye.read, velocity: velocity.read, dst: dye.write })
       .dispatch(...dyeGroups);
     dye.swap();
-    // The stroke is spent; its push fades over the next two steps.
-    from = to;
-    if (strokes > 0) {
-      strokes--;
-      speed = [speed[0] * 0.45, speed[1] * 0.45];
+    // The strokes are spent; their push fades over the next two steps.
+    for (const source of sources) {
+      source.from = source.to;
+      if (source.left > 0) {
+        source.left--;
+        source.speed = [source.speed[0] * 0.45, source.speed[1] * 0.45];
+      }
     }
   }
 
@@ -157,23 +169,39 @@ export function createInk(
   }
 
   return {
-    // The pointer is at (x, y): 0..1 across the pond, +Y up.
-    stir(x: number, y: number) {
+    // Source 0 is the pointer, 1 and 2 the koi's tails. It is now at
+    // (x, y): 0..1 across the pond, +Y up.
+    stir(index: number, x: number, y: number) {
+      const source = sources[index];
+      if (!source) return;
       const now = performance.now();
-      const dt = (now - lastStir) / 1000;
-      if (dt > 0.15) {
-        // A new stroke starts where the pointer is: no streak across the pond.
-        from = to = [x, y];
-        speed = [0, 0];
+      const dt = (now - source.at) / 1000;
+      // The pointer reports every frame, a koi a dozen times a second.
+      if (dt > (index === 0 ? 0.15 : 0.4)) {
+        // A new stroke starts where the source is: no streak across the pond.
+        source.from = source.to = [x, y];
+        source.speed = [0, 0];
+        source.left = 0;
       } else {
         const span = Math.max(0.004, dt);
-        to = [x, y];
-        speed = [
-          Math.max(-2.5, Math.min(2.5, (x - from[0]) / span)),
-          Math.max(-2.5, Math.min(2.5, (y - from[1]) / span)),
+        source.to = [x, y];
+        source.speed = [
+          Math.max(-2.5, Math.min(2.5, (x - source.from[0]) / span)),
+          Math.max(-2.5, Math.min(2.5, (y - source.from[1]) / span)),
         ];
-        strokes = 2;
+        const pace = Math.hypot(...source.speed);
+        if (index === 0) {
+          // A faster stroke lays more ink; a resting pointer lays none.
+          source.ink = Math.min(1, pace / 0.9);
+          source.push = 0.7;
+        } else {
+          // A koi leaves a thin thread and drags the water after its tail.
+          source.ink = 0.34;
+          source.push = 1.6;
+        }
+        source.left = 2;
       }
+      source.at = now;
       lastStir = now;
       if (!loop && !stopped) {
         previous = now;

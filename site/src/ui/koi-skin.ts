@@ -372,9 +372,14 @@ export function createKoiRenderer(
     kick(fish: Fish, strength: number) {
       post({ type: "pulse", fish, strength });
     },
-    // The pointer is at (x, y) on the pond: 0..1 across it, +Y up.
-    stir(x: number, y: number) {
-      if (inked) post({ type: "stir", x, y });
+    // Whether the pond has ink to stir (WebGPU).
+    get inked() {
+      return inked;
+    },
+    // A source (0 the pointer, 1 and 2 the koi) is at (x, y) on the pond:
+    // 0..1 across it, +Y up.
+    stir(source: number, x: number, y: number) {
+      if (inked) post({ type: "stir", source, x, y });
     },
     sizeInk() {
       if (!inked || !water) return;

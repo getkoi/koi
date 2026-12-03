@@ -377,7 +377,7 @@ self.addEventListener("message", ({ data }: MessageEvent<SkinCommand>) => {
     return;
   }
   if (data.type === "stir") {
-    ink?.stir(data.x, data.y);
+    ink?.stir(data.source, data.x, data.y);
     return;
   }
   const actor = actors[data.fish];

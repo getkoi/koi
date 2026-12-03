@@ -37,8 +37,9 @@ export type SkinCommand =
   | { type: "ink"; canvas: OffscreenCanvas; width: number; height: number }
   | { type: "ink-size"; width: number; height: number }
   | { type: "ink-dark"; dark: boolean }
-  // The pointer's place on the pond: 0..1 across it, +Y up.
-  | { type: "stir"; x: number; y: number };
+  // Where something that stirs the water is on the pond, 0..1 across it
+  // with +Y up: source 0 is the pointer, 1 and 2 are the koi's tails.
+  | { type: "stir"; source: number; x: number; y: number };
 
 // Position and velocity of a free tail ray in normalized image coordinates.
 export type TailContact = { u: number; v: number; du: number; dv: number };

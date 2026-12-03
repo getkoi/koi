@@ -24,9 +24,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let backtrace = clamp(p - dt * source_velocity, 0.5 / vec2f(grid.size), 1.0 - 0.5 / vec2f(grid.size));
   var velocity = 0.985 * sample_velocity(backtrace);
 
-  if (stir.moving > 0.0) {
-    let weight = segment_weight(p, stir.start, stir.end, 0.003, stir.aspect);
-    velocity += weight * stir.velocity * 0.7;
+  for (var i = 0; i < 3; i++) {
+    let stroke = stir.strokes[i];
+    if (stroke.push > 0.0) {
+      let weight = segment_weight(p, stroke.start, stroke.end, 0.003, stir.aspect);
+      velocity += weight * stroke.velocity * stroke.push;
+    }
   }
 
   let speed = length(velocity);

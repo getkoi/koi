@@ -33,10 +33,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // The ink thins out in about four seconds.
   var ink = 0.988 * sample_dye(backtrace);
 
-  if (stir.moving > 0.0) {
-    // A faster stroke lays down more ink; a resting pointer lays none.
-    let pace = min(1.0, length(stir.velocity) / 0.9);
-    ink += segment_weight(p, stir.start, stir.end, 0.0016, stir.aspect) * 0.3 * pace;
+  for (var i = 0; i < 3; i++) {
+    let stroke = stir.strokes[i];
+    if (stroke.ink > 0.0) {
+      ink += segment_weight(p, stroke.start, stroke.end, 0.0016, stir.aspect) * 0.3 * stroke.ink;
+    }
   }
 
   dst[index_of(cell, grid.dye_size)] = clamp(ink, 0.0, 4.0);
