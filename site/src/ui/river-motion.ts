@@ -40,11 +40,15 @@ type Layout = { x: number; y: number; width: number };
 // The pivot sits by the gills and the fish enters head first, so only the
 // head and the body's depth lead it into view; the tail trails outside.
 const headReach = 0.16;
+// How long the koi swim under the sheet before it lifts. The drawing takes
+// 850 ms to ease out of the still's pose and the lead-in 1.8 s or more to
+// carry the fish into its course; by now both read as plain swimming.
+const underWay = 1600;
 // Milliseconds after navigation before the cover may open: the path is typed
 // by 740 ms and the caret blinks once more.
 const openAfter = 1500;
 // When pond.css opens the cover without the script.
-const selfOpens = 4400;
+const selfOpens = 6000;
 
 // The viewport in the page's own coordinates.
 function viewOf(page: HTMLElement) {
@@ -302,7 +306,7 @@ export function swimCurrent(page: HTMLElement) {
     // Koi that enter from outside the screen need no fade; the others surface.
     page.dataset.koi =
       opening || offstage.size === fish.length ? "swimming" : "surfacing";
-    open(300);
+    open(underWay);
   }
   const view = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting === inView) return;

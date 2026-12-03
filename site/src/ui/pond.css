@@ -175,7 +175,7 @@
    sets data-opened: the sheet lifts and the print settles in block by block.
    Opacity and transform only, started by CSS at first paint, so it runs
    while the page hydrates. Not shown without scripting or under reduced
-   motion. If the script never reports, everything opens by itself (4.4 s). */
+   motion. If the script never reports, everything opens by itself (6 s). */
 .cover-splash {
   display: none;
 }
@@ -186,7 +186,7 @@
     inset: 0;
     z-index: 5;
     background: var(--page);
-    animation: splash-lift 500ms var(--ease-fade) 4400ms forwards;
+    animation: splash-lift 500ms var(--ease-fade) 6000ms forwards;
   }
   [data-opened="now"] > .cover-splash {
     animation: splash-open 500ms var(--ease-fade) forwards;
@@ -203,7 +203,7 @@
   [data-opening]:not([data-opened]) :is(.cover-lead > *, .specimen, .cover-credit),
   [data-opening]:not([data-opened]) .cover-copy::before,
   [data-opening]:not([data-opened]) .cover-copy h1::before {
-    animation: cover-wait 600ms var(--ease-fade) 4400ms backwards;
+    animation: cover-wait 600ms var(--ease-fade) 6000ms backwards;
   }
   [data-opened="now"] :is(.cover-lead > *, .specimen, .cover-credit) {
     animation: cover-settle 620ms var(--ease) backwards;
