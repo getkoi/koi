@@ -36,6 +36,20 @@ test("rebuilding a course preserves its seed, new seeds choose different bends",
 });
 
 for (const fish of ["sumi", "gin"] as const) {
+  test(fish + " keeps to the cove above the floor it is given", () => {
+    // On a phone the cove ends well below the bank, under the specimen.
+    const floor = 760;
+    for (const seed of [17, 22, 4099, 90001]) {
+      const { travel } = planSwim(fish, pools, 390, 200, 58, seed, undefined, floor);
+      const home = fish === "sumi" ? pools.spring : pools.bank;
+      const pivotY = home.y + ((fish === "sumi" ? 0.38 : 0.393) - 0.5) * 58;
+      const lowest = Math.max(...travel.map((f) => readPose(f)[1] + pivotY));
+      // The fish follows the marked water with a little overshoot.
+      expect(lowest).toBeLessThan(floor + 200 * 0.3);
+      // Shallow water: the fish keeps nearly its full size.
+      expect(Math.min(...travel.map((f) => readPose(f)[3]))).toBeGreaterThan(0.95);
+    }
+  });
   test(
     fish +
       " carries the same tail beat into travel after a resize and another lap",
@@ -147,7 +161,9 @@ for (const fish of ["sumi", "gin"] as const) {
       }
       expect(headings.size).toBe(4);
       expect(minSpeed).toBeGreaterThan(12);
-      expect(maxYaw).toBeLessThan(25);
+      // A kink in the route turns the fish hundreds of degrees a second; the
+      // tightest honest bend of the cove's rounds is a little over 25.
+      expect(maxYaw).toBeLessThan(30);
       expect(maxSlip).toBeLessThan(1);
       expect(maxBend).toBeGreaterThan(0.4);
       const last = points.at(-1)!;

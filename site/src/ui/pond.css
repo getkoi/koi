@@ -399,6 +399,32 @@
 }
 .koi-response {
   position: relative;
+  /* river-motion leans the koi away from the pointer on this layer. */
+  transition: transform 900ms var(--ease);
+}
+/* The pond ends under the cover. From a little above the credit the water
+   fades into the page, and stays the page's colour for as far down as a koi
+   turning at the shore can reach; then the contours come back. It sits over
+   the koi and under the print. */
+.river-landing .cover {
+  position: relative;
+}
+.pond-shore {
+  --rise: 13rem;
+  --deep: min(40rem, 130vw);
+  position: absolute;
+  z-index: 0;
+  inset-inline: calc(50% - 50vw);
+  bottom: calc(-1 * var(--deep));
+  height: calc(var(--rise) + var(--deep));
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--page) calc(var(--rise) - 3.5rem),
+    var(--page) calc(100% - 8rem),
+    transparent
+  );
+  pointer-events: none;
 }
 .koi-still {
   width: 100%;

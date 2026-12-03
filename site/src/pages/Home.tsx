@@ -425,6 +425,7 @@ export function Home({ lang }: { lang: Language }) {
             <Icon name="external" size={13} />
           </a>
         </div>
+      <div className="pond-shore" aria-hidden="true" />
       </section>
       <section className="wrap gains">
         <div className="gains-intro reading-glass">
