@@ -6,3 +6,7 @@ minimumReleaseAge: 20160
 # esbuild (through tsx) checks its platform binary after install.
 allowBuilds:
   esbuild: true
+  # vgpu's headless Node renderer (native Dawn binaries). The site only draws
+  # in the browser, so their install scripts never need to run.
+  "@vgpu/adapter-node": false
+  webgpu: false
