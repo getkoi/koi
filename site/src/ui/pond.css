@@ -200,11 +200,6 @@
    motion. If the script never reports, everything opens by itself (6 s). */
 .cover-splash {
   display: none;
-  /* Generated: fifteen stacked frames of a 24 by 16 grid, full to empty. A
-     cell's rank grows with its distance from the path, plus some noise, and
-     it is kept in the frames up to its rank: the pixels only ever drop away,
-     spreading outward from the title. */
-  --dissolve: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 240' preserveAspectRatio='none' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h24v16h-24zM0 16h24v1h-24zM0 17h24v1h-24zM0 18h2v1h-2zM3 18h21v1h-21zM0 19h4v1h-4zM5 19h19v1h-19zM0 20h24v1h-24zM0 21h24v1h-24zM0 22h24v1h-24zM0 23h24v1h-24zM0 24h24v1h-24zM0 25h24v1h-24zM0 26h24v1h-24zM0 27h24v1h-24zM0 28h24v1h-24zM0 29h24v1h-24zM0 30h24v1h-24zM0 31h24v1h-24zM0 32h24v1h-24zM0 33h2v1h-2zM3 33h21v1h-21zM0 34h2v1h-2zM4 34h20v1h-20zM0 35h2v1h-2zM3 35h1v1h-1zM5 35h19v1h-19zM1 36h1v1h-1zM3 36h21v1h-21zM1 37h23v1h-23zM0 38h24v1h-24zM0 39h24v1h-24zM0 40h24v1h-24zM0 41h24v1h-24zM0 42h24v1h-24zM0 43h24v1h-24zM0 44h24v1h-24zM0 45h24v1h-24zM0 46h24v1h-24zM0 47h24v1h-24zM0 48h6v1h-6zM7 48h17v1h-17zM3 49h21v1h-21zM0 50h2v1h-2zM4 50h4v1h-4zM9 50h15v1h-15zM1 51h1v1h-1zM3 51h1v1h-1zM8 51h16v1h-16zM1 52h1v1h-1zM3 52h1v1h-1zM5 52h19v1h-19zM1 53h1v1h-1zM3 53h1v1h-1zM5 53h19v1h-19zM0 54h1v1h-1zM2 54h7v1h-7zM10 54h14v1h-14zM0 55h24v1h-24zM0 56h2v1h-2zM3 56h1v1h-1zM5 56h19v1h-19zM0 57h24v1h-24zM0 58h24v1h-24zM0 59h24v1h-24zM0 60h24v1h-24zM0 61h24v1h-24zM0 62h24v1h-24zM0 63h24v1h-24zM1 64h2v1h-2zM5 64h1v1h-1zM7 64h3v1h-3zM11 64h13v1h-13zM5 65h1v1h-1zM7 65h17v1h-17zM0 66h2v1h-2zM4 66h1v1h-1zM6 66h1v1h-1zM9 66h15v1h-15zM1 67h1v1h-1zM8 67h16v1h-16zM6 68h1v1h-1zM8 68h2v1h-2zM11 68h13v1h-13zM1 69h1v1h-1zM3 69h1v1h-1zM5 69h2v1h-2zM9 69h1v1h-1zM11 69h13v1h-13zM0 70h1v1h-1zM3 70h5v1h-5zM11 70h13v1h-13zM0 71h4v1h-4zM5 71h19v1h-19zM0 72h2v1h-2zM3 72h1v1h-1zM5 72h2v1h-2zM8 72h16v1h-16zM1 73h7v1h-7zM9 73h15v1h-15zM0 74h2v1h-2zM4 74h1v1h-1zM6 74h18v1h-18zM0 75h4v1h-4zM5 75h19v1h-19zM0 76h24v1h-24zM0 77h24v1h-24zM0 78h24v1h-24zM0 79h24v1h-24zM2 80h1v1h-1zM8 80h2v1h-2zM13 80h11v1h-11zM5 81h1v1h-1zM9 81h2v1h-2zM12 81h12v1h-12zM0 82h1v1h-1zM6 82h1v1h-1zM9 82h2v1h-2zM13 82h11v1h-11zM8 83h2v1h-2zM11 83h1v1h-1zM13 83h11v1h-11zM6 84h1v1h-1zM9 84h1v1h-1zM12 84h12v1h-12zM1 85h1v1h-1zM5 85h1v1h-1zM9 85h1v1h-1zM12 85h12v1h-12zM3 86h2v1h-2zM6 86h1v1h-1zM11 86h3v1h-3zM15 86h9v1h-9zM0 87h4v1h-4zM5 87h3v1h-3zM9 87h15v1h-15zM1 88h1v1h-1zM3 88h1v1h-1zM5 88h1v1h-1zM8 88h5v1h-5zM14 88h10v1h-10zM2 89h3v1h-3zM6 89h1v1h-1zM9 89h15v1h-15zM0 90h2v1h-2zM4 90h1v1h-1zM6 90h2v1h-2zM9 90h1v1h-1zM12 90h12v1h-12zM0 91h1v1h-1zM2 91h1v1h-1zM5 91h2v1h-2zM8 91h16v1h-16zM0 92h7v1h-7zM8 92h16v1h-16zM0 93h3v1h-3zM4 93h1v1h-1zM6 93h18v1h-18zM0 94h24v1h-24zM0 95h24v1h-24zM9 96h1v1h-1zM13 96h2v1h-2zM16 96h8v1h-8zM12 97h12v1h-12zM10 98h1v1h-1zM14 98h2v1h-2zM17 98h7v1h-7zM8 99h2v1h-2zM11 99h1v1h-1zM14 99h2v1h-2zM17 99h7v1h-7zM9 100h1v1h-1zM12 100h2v1h-2zM16 100h8v1h-8zM9 101h1v1h-1zM12 101h12v1h-12zM11 102h3v1h-3zM15 102h9v1h-9zM6 103h2v1h-2zM9 103h7v1h-7zM17 103h7v1h-7zM1 104h1v1h-1zM8 104h1v1h-1zM10 104h2v1h-2zM14 104h10v1h-10zM2 105h3v1h-3zM10 105h14v1h-14zM0 106h1v1h-1zM4 106h1v1h-1zM6 106h2v1h-2zM9 106h1v1h-1zM12 106h1v1h-1zM14 106h10v1h-10zM0 107h1v1h-1zM6 107h1v1h-1zM10 107h14v1h-14zM1 108h4v1h-4zM6 108h1v1h-1zM8 108h16v1h-16zM0 109h3v1h-3zM4 109h1v1h-1zM6 109h1v1h-1zM8 109h2v1h-2zM12 109h12v1h-12zM0 110h4v1h-4zM5 110h3v1h-3zM9 110h15v1h-15zM0 111h1v1h-1zM2 111h6v1h-6zM9 111h15v1h-15zM13 112h2v1h-2zM16 112h8v1h-8zM12 113h4v1h-4zM18 113h1v1h-1zM20 113h4v1h-4zM14 114h2v1h-2zM20 114h4v1h-4zM11 115h1v1h-1zM14 115h2v1h-2zM17 115h7v1h-7zM12 116h2v1h-2zM16 116h8v1h-8zM13 117h2v1h-2zM16 117h1v1h-1zM19 117h5v1h-5zM11 118h3v1h-3zM15 118h9v1h-9zM10 119h1v1h-1zM14 119h2v1h-2zM17 119h7v1h-7zM11 120h1v1h-1zM15 120h1v1h-1zM18 120h6v1h-6zM10 121h4v1h-4zM16 121h8v1h-8zM0 122h1v1h-1zM4 122h1v1h-1zM9 122h1v1h-1zM14 122h1v1h-1zM18 122h6v1h-6zM10 123h7v1h-7zM18 123h6v1h-6zM2 124h3v1h-3zM8 124h4v1h-4zM13 124h11v1h-11zM1 125h1v1h-1zM4 125h1v1h-1zM6 125h1v1h-1zM9 125h1v1h-1zM12 125h12v1h-12zM0 126h4v1h-4zM6 126h2v1h-2zM9 126h15v1h-15zM0 127h1v1h-1zM2 127h1v1h-1zM4 127h2v1h-2zM7 127h1v1h-1zM9 127h15v1h-15zM13 128h1v1h-1zM16 128h4v1h-4zM22 128h2v1h-2zM12 129h4v1h-4zM20 129h4v1h-4zM14 130h2v1h-2zM20 130h4v1h-4zM14 131h1v1h-1zM17 131h1v1h-1zM20 131h4v1h-4zM12 132h1v1h-1zM16 132h2v1h-2zM19 132h5v1h-5zM13 133h1v1h-1zM16 133h1v1h-1zM20 133h1v1h-1zM22 133h2v1h-2zM13 134h1v1h-1zM15 134h1v1h-1zM17 134h1v1h-1zM19 134h1v1h-1zM21 134h3v1h-3zM15 135h1v1h-1zM17 135h7v1h-7zM11 136h1v1h-1zM15 136h1v1h-1zM18 136h6v1h-6zM11 137h1v1h-1zM13 137h1v1h-1zM19 137h5v1h-5zM14 138h1v1h-1zM18 138h6v1h-6zM13 139h1v1h-1zM15 139h2v1h-2zM18 139h6v1h-6zM4 140h1v1h-1zM9 140h1v1h-1zM11 140h1v1h-1zM13 140h11v1h-11zM6 141h1v1h-1zM9 141h1v1h-1zM13 141h11v1h-11zM2 142h1v1h-1zM6 142h2v1h-2zM9 142h4v1h-4zM14 142h3v1h-3zM18 142h6v1h-6zM0 143h1v1h-1zM4 143h2v1h-2zM10 143h3v1h-3zM15 143h9v1h-9zM16 144h4v1h-4zM22 144h1v1h-1zM20 145h4v1h-4zM14 146h1v1h-1zM20 146h1v1h-1zM22 146h2v1h-2zM17 147h1v1h-1zM20 147h1v1h-1zM22 147h1v1h-1zM17 148h1v1h-1zM19 148h4v1h-4zM16 149h1v1h-1zM20 149h1v1h-1zM23 149h1v1h-1zM17 150h1v1h-1zM19 150h1v1h-1zM21 150h3v1h-3zM18 151h6v1h-6zM18 152h6v1h-6zM13 153h1v1h-1zM20 153h4v1h-4zM14 154h1v1h-1zM18 154h6v1h-6zM15 155h2v1h-2zM18 155h2v1h-2zM21 155h3v1h-3zM13 156h5v1h-5zM19 156h3v1h-3zM23 156h1v1h-1zM13 157h6v1h-6zM20 157h4v1h-4zM7 158h1v1h-1zM9 158h2v1h-2zM15 158h2v1h-2zM18 158h6v1h-6zM4 159h2v1h-2zM10 159h2v1h-2zM15 159h2v1h-2zM18 159h1v1h-1zM20 159h4v1h-4zM16 160h2v1h-2zM22 160h1v1h-1zM20 161h1v1h-1zM22 161h2v1h-2zM20 162h1v1h-1zM22 162h2v1h-2zM17 163h1v1h-1zM20 163h1v1h-1zM17 164h1v1h-1zM19 164h3v1h-3zM19 166h1v1h-1zM21 166h3v1h-3zM18 167h3v1h-3zM22 167h2v1h-2zM18 168h1v1h-1zM21 168h1v1h-1zM23 168h1v1h-1zM20 169h2v1h-2zM23 169h1v1h-1zM20 170h4v1h-4zM16 171h1v1h-1zM18 171h2v1h-2zM21 171h3v1h-3zM14 172h2v1h-2zM17 172h1v1h-1zM19 172h2v1h-2zM23 172h1v1h-1zM14 173h1v1h-1zM16 173h1v1h-1zM18 173h1v1h-1zM21 173h3v1h-3zM18 174h6v1h-6zM11 175h1v1h-1zM16 175h1v1h-1zM18 175h1v1h-1zM22 175h2v1h-2zM22 177h1v1h-1zM19 180h2v1h-2zM19 182h1v1h-1zM22 182h2v1h-2zM18 183h1v1h-1zM22 183h2v1h-2zM21 184h1v1h-1zM23 184h1v1h-1zM23 185h1v1h-1zM21 186h3v1h-3zM18 187h1v1h-1zM22 187h2v1h-2zM19 188h2v1h-2zM23 188h1v1h-1zM16 189h1v1h-1zM18 189h1v1h-1zM23 189h1v1h-1zM18 190h1v1h-1zM21 190h3v1h-3zM16 191h1v1h-1zM18 191h1v1h-1zM22 191h2v1h-2zM23 198h1v1h-1zM23 201h1v1h-1zM22 202h2v1h-2zM23 203h1v1h-1zM23 205h1v1h-1zM18 206h1v1h-1zM21 206h1v1h-1zM22 207h1v1h-1zM23 218h1v1h-1zM23 219h1v1h-1z'/%3E%3C/svg%3E");
 }
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
   .cover-splash {
@@ -215,40 +210,10 @@
     background: var(--page);
     animation: splash-lift 500ms var(--ease-fade) 6000ms forwards;
   }
-  /* The sheet does not simply fade: it breaks into square pixels that drop
-     away outward from the path, in keeping with the pixel type on it, while
-     what is left of it thins out. The mask is a strip of frames, each tall
-     enough to cover the screen; stepping its position swaps the frame.
-     Fourteen repaints of one flat sheet and a composited fade. */
+  /* The sheet lifts in one soft fade, slow enough to read as water clearing
+     rather than a cut. */
   [data-opened="now"] > .cover-splash {
-    --frame: max(100vw, 150vh);
-    -webkit-mask: var(--dissolve) 0 0 / var(--frame) calc(var(--frame) * 10)
-      no-repeat;
-    mask: var(--dissolve) 0 0 / var(--frame) calc(var(--frame) * 10) no-repeat;
-    animation:
-      splash-open 1100ms steps(14, end) forwards,
-      splash-thin 1100ms var(--ease-fade) forwards;
-  }
-  /* With the board loaded (CoverWipe), its squares are the ground under the
-     title: alternately the page's colour and its opposite. They stand in for
-     the sheet, and shrink away when the cover opens. */
-  [data-wipe][data-opened="now"] > .cover-splash {
-    display: none;
-  }
-  .cover-board {
-    position: fixed;
-    inset: 0;
-    z-index: 5;
-    display: grid;
-    align-content: start;
-    pointer-events: none;
-  }
-  .cover-board > i {
-    aspect-ratio: 1;
-    background: var(--page);
-  }
-  .cover-board > [data-ink] {
-    background: var(--ink);
+    animation: splash-lift 900ms var(--ease-fade) forwards;
   }
   /* The script reported after the sheet had lifted by itself. */
   [data-opened="late"] > .cover-splash {
@@ -332,18 +297,6 @@
   to {
     opacity: 0;
     visibility: hidden;
-  }
-}
-@keyframes splash-open {
-  to {
-    -webkit-mask-position: 0 calc(var(--frame) * -28 / 3);
-    mask-position: 0 calc(var(--frame) * -28 / 3);
-    visibility: hidden;
-  }
-}
-@keyframes splash-thin {
-  to {
-    opacity: 0.3;
   }
 }
 @keyframes cover-veil {

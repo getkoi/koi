@@ -149,17 +149,12 @@ keep their own printed-card radius (`6% / 4.3%`).
   typed one character every 90 ms behind a thin block caret, and the headline settles under
   it. Under the sheet the koi start swimming in place, so their start is never seen. Once the
   headline is in (1.9 s at the earliest) and the koi have swum for 1.6 s, the cover opens.
-  The ground under the title is a board of large squares (`src/ui/CoverWipe.tsx`), alternately
-  `--page` and its opposite, `--ink`; the squares under the title and its lead stay `--page`.
-  The dark squares grow in from the title outward (700 ms, 45 ms per cell of distance) and
-  keep breathing, each to its own depth and beat, so no two are the same size. To open, every
-  square shrinks to nothing over the pond (620 ms, 75 ms later per cell of distance).
+  The sheet lifts in one soft fade (900 ms).
   Meanwhile the introduction, the actions, the specimen and the credit settle in about 140 ms
   apart (900 ms each, a 12px rise). If the script never reports, the cover opens by itself at
   6 s. The sheet, the typing and the settling are CSS, so they run while the page hydrates.
-  The board and the scroll entrances are the two places the site uses Motion (transform and
-  opacity only), loaded on their own; if the board is not there in time, the sheet dissolves
-  in square pixels by itself (a stepped CSS mask). The caret stays after the slash and blinks
+  The scroll entrances are the one place the site uses Motion (transform and opacity only),
+  loaded on their own. The caret stays after the slash and blinks
   every 1.1 s. Arriving again by a link inside the site shows no sheet: the koi swim in from
   outside the screen.
 - The koi are a skinned mesh drawn in a worker. Where the browser has WebGPU the worker draws
