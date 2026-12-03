@@ -2,10 +2,10 @@ import {
   paths,
   github,
   linkedin,
-  sponsors,
   author,
   repo,
   storyTitle,
+  waysTitle,
   type Language,
 } from "../lib/site";
 import { Icon } from "../ui/Icon";
@@ -62,47 +62,41 @@ export function Author({ lang }: { lang: Language }) {
         <h2>{pt ? "Sobre mim" : "About me"}</h2>
         <p>
           {pt
-            ? "Sou engenheiro e crio apps há mais de 15 anos. Onde rendo mais é em ferramentas para desenvolvedores, e DX (developer experience) é a minha especialidade. Faço ferramentas que eu mesmo amo usar, sempre com a experiência humana em primeiro lugar. Cuido de cada detalhe e invisto as horas que forem precisas para essa experiência ficar ótima."
-            : "I’m an engineer who has been building apps for over 15 years. I do my best work on developer tools, and developer experience (DX) is my specialty. I build tools I love to use myself, always putting the human experience first. I curate every detail and put in the hours it takes to make that experience great."}
+            ? "Sou engenheiro e desenvolvo apps há mais de 15 anos. Faço meu melhor trabalho em ferramentas para desenvolvedores, e a minha especialidade é DX. Construo o que eu mesmo gostaria de usar, com a experiência humana em primeiro lugar. Levo curadoria a sério: invisto as horas que forem necessárias para cada detalhe ficar ótimo."
+            : "I’m an engineer with more than 15 years of building apps. Developer tools are where I do my best work, and DX is my specialty. I build the tools I’d want to use myself, with the human experience first. I hold everything I ship to a high bar, and I’ll spend the hours it takes to get the details right."}
         </p>
         <h2>{pt ? "Por que criei o Koi" : "Why I built Koi"}</h2>
         <p>
           {pt
-            ? "Quando comecei a programar com agentes, percebi que ainda passava boa parte do dia acompanhando tarefas que já tinha delegado. Às vezes, eu esperava o fim de uma etapa apenas para dizer ao agente que podia seguir."
+            ? "Quando comecei a programar com agentes, percebi que ainda passava boa parte do dia vigiando tarefas que já tinha delegado. Às vezes, esperava uma etapa terminar só para dizer ao agente que podia seguir."
             : "Ever caught yourself watching a chat just so you could tell the agent to keep going? I did that all the time. Coding had changed, yet I was still checking in on work I’d already handed off."}
         </p>
         <p>
           {pt
-            ? "Criei o Koi para recuperar esse tempo. Com ele, participo quando o trabalho precisa do meu julgamento. No início, defino com o agente o que queremos alcançar e como vamos verificar o resultado. Depois, as fases seguem sozinhas: ele implementa a mudança e roda os testes enquanto eu cuido de outra coisa. Ele só me chama quando é preciso escolher um caminho, rever o plano ou avaliar a entrega."
-            : "I built Koi to get that time back. I step in when the work needs my judgment. At the start, the agent and I agree on what we want to achieve and how we’ll check the result. Then the phases keep running on their own: it writes the code and runs the tests while I work on something else. It only calls me in when there’s a choice to make, a plan to rethink, or a result to review."}
+            ? "Criei o Koi para recuperar esse tempo. Combino com o agente o que queremos alcançar e como vamos verificar o resultado. Depois, as fases seguem sozinhas, e eu só entro quando o trabalho precisa do meu julgamento."
+            : "I built Koi to get that time back. The agent and I agree on what we want and how we’ll check it. Then the phases run on their own, and I step in only when the work needs my judgment."}
         </p>
         <p>
           {pt
-            ? "Em projetos que duram semanas, a diferença aparece mais. Deixo o trabalho rodando e entro só quando sou chamado. Cada fase parte do plano e dos resultados guardados no repositório, então não importa qual sessão ou qual agente pega a próxima. Essa flexibilidade também vale para as ferramentas. Posso continuar usando o agente com que já trabalho, trocar de ferramenta no meio do projeto e escolher um modelo mais econômico para uma fase simples ou um mais capaz para um problema difícil. O Koi tornou meu dia mais produtivo, e foi por isso que quis compartilhá-lo com outros desenvolvedores."
-            : "I feel the difference most on projects that last weeks. I leave the work running and step in when I’m asked. Every phase starts from the plan and test results in the repo, so it doesn’t matter which session or agent picks up the next one. That flexibility extends to my tools, too. I can use the coding agent I already know, switch tools midway through a project, and pick a cheaper model for routine work or a more capable one for a harder problem. That’s made my days better. I shared Koi because I figured other developers might like that time back too."}
+            ? "O plano e os resultados ficam no repositório, então qualquer sessão ou agente pega a próxima fase. Posso trocar de ferramenta no meio do projeto e escolher o modelo certo para cada fase."
+            : "The plan and the results live in the repo, so any session or agent can pick up the next phase. I can switch tools midway and choose the right model for each phase."}
         </p>
         <p>
           <a href={paths[lang].article}>
             {pt
-              ? `Conto mais sobre essa experiência no artigo ${storyTitle}.`
+              ? `Conto como trabalho assim no artigo ${storyTitle}.`
               : `I wrote about this way of working in ${storyTitle}.`}
           </a>
         </p>
-        <aside className="sponsor" id="sponsor">
-          <Icon name="heart" size={32} />
-          <div>
-            <h2>{pt ? "Considere virar um sponsor" : "Consider sponsoring Koi"}</h2>
-            <p>
-              {pt
-                ? "O Koi é gratuito e de código aberto. Se ele já poupou algumas horas do seu dia, considere me patrocinar no GitHub. O GitHub não cobra taxa de patrocínios feitos por contas pessoais, então o valor chega inteiro para mim."
-                : "Koi is free and open source. If it has saved you some time, consider sponsoring me on GitHub. GitHub takes no fee on sponsorships from personal accounts, so all of it reaches me."}
-            </p>
-            <a className="action primary" href={sponsors}>
-              {pt ? "Patrocinar no GitHub" : "Sponsor on GitHub"}{" "}
-              <Icon name="external" size={15} />
-            </a>
-          </div>
-        </aside>
+        <h2>
+          {pt ? "O que o Koi pode fazer por você" : "What Koi can do for you"}
+        </h2>
+        <p>
+          {pt
+            ? "O tempo que o Koi devolve pode virar descanso, alcance ou projetos novos. Mapeei esses rumos em um texto mais filosófico: "
+            : "The time Koi gives back can become rest, reach or new projects. I mapped those directions in a more philosophical piece: "}
+          <a href={paths[lang].ways}>{waysTitle[lang]}</a>.
+        </p>
         <a className="text-link" href={repo}>
           {pt ? "Ver o projeto no GitHub" : "Find the project on GitHub"}{" "}
           <Icon name="external" />

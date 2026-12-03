@@ -2,6 +2,7 @@ import {
   skinPadding,
   filmPadding,
   filmGrid,
+  koiTone,
   type TailContact,
   type SkinCommand,
   type SkinEvent,
@@ -65,9 +66,13 @@ export function createKoiRenderer(
   seed: number,
   // Called once every fish shows its first frame, or has kept its still.
   onSettled: () => void = () => {},
+  // The canvas the pointer's ink is drawn on, where the browser has WebGPU.
+  water?: HTMLCanvasElement,
 ) {
-  // Phones draw fewer pixels; the engraving's fine lines survive at 1.25x.
-  const densityCap = compactScreen() ? 1.25 : 1.5;
+  // A phone's koi is small on a dense screen, so it is drawn at the screen's
+  // own density: two canvases of about half a megapixel. A desktop's koi is
+  // larger than its 960px drawing can fill beyond 1.5x.
+  const densityCap = compactScreen() ? 3 : 1.5;
   let worker: Worker | undefined;
   let running = false;
   let disposed = false;
@@ -264,8 +269,9 @@ export function createKoiRenderer(
           if (running && actor.visible && actor.mode === "mesh")
             releaseOnTurn(actor, data.contact, data.returning);
         } else if (data.type === "fallback") showFilm(actor);
-        else if (actor.mode === "pending") {
+        else if (data.type === "ready" && actor.mode === "pending") {
           actor.mode = "mesh";
+          if (actor.surface) actor.surface.dataset.engine = data.engine;
           reveal(actor, "swim");
         }
       };
@@ -274,6 +280,37 @@ export function createKoiRenderer(
       /* The illustrated film works without a worker. */
     }
   }
+  // The ink is soft: 880 pixels along the pond's longer side is plenty, which
+  // is about half a desktop's pond and nearly all of a phone's.
+  const inkSize = (canvas: HTMLCanvasElement) => {
+    const scale = Math.min(1, 880 / Math.max(canvas.offsetWidth, canvas.offsetHeight, 1));
+    return {
+      width: Math.max(16, Math.round(canvas.offsetWidth * scale)),
+      height: Math.max(16, Math.round(canvas.offsetHeight * scale)),
+    };
+  };
+  let inked = false,
+    inkMeasure = "";
+  if (worker && water && "gpu" in navigator) {
+    try {
+      const size = inkSize(water);
+      const offscreen = water.transferControlToOffscreen();
+      post({ type: "ink", canvas: offscreen, ...size }, [offscreen]);
+      inkMeasure = JSON.stringify(size);
+      inked = true;
+    } catch {
+      /* A canvas that was already handed over: the pond does without ink. */
+    }
+  }
+  // The dark page prints a dimmer koi. The worker dims its own drawing.
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const tone = () => {
+    if (inked) post({ type: "ink-dark", dark: dark.matches });
+    for (const fish of actors.keys())
+      post({ type: "tone", fish, tone: koiTone[dark.matches ? "dark" : "light"] });
+  };
+  tone();
+  dark.addEventListener("change", tone);
   const onScreen = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
@@ -287,7 +324,10 @@ export function createKoiRenderer(
         playFilm(actor);
       }
     },
-    { rootMargin: "64px" },
+    // A fish outside this margin stops drawing and keeps its last pose. One
+    // viewport above and below, so a fast scroll never lands on a fish still
+    // frozen in an old bend for the few frames the worker takes to resume.
+    { rootMargin: "100% 64px" },
   );
   // One fish per idle slice keeps decoding and texture upload in short tasks.
   void (async () => {
@@ -335,8 +375,26 @@ export function createKoiRenderer(
     kick(fish: Fish, strength: number) {
       post({ type: "pulse", fish, strength });
     },
+    // Whether the pond has ink to stir (WebGPU).
+    get inked() {
+      return inked;
+    },
+    // A source (0 the pointer, 1 and 2 the koi) is at (x, y) on the pond:
+    // 0..1 across it, +Y up.
+    stir(source: number, x: number, y: number) {
+      if (inked) post({ type: "stir", source, x, y });
+    },
+    sizeInk() {
+      if (!inked || !water) return;
+      const size = inkSize(water),
+        measure = JSON.stringify(size);
+      if (measure === inkMeasure) return;
+      inkMeasure = measure;
+      post({ type: "ink-size", ...size });
+    },
     dispose() {
       disposed = true;
+      dark.removeEventListener("change", tone);
       onScreen.disconnect();
       worker?.terminate();
       for (const actor of actors.values()) {

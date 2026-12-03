@@ -36,6 +36,7 @@ export function Brand({ lang }: { lang: Language }) {
   );
 }
 const NavMenu = lazy(() => import("./NavMenu"));
+const NavDrawer = lazy(() => import("./NavDrawer"));
 // Until a reader reaches for it, the menu is a plain button with the same
 // look. Hover, focus or touch loads the real menu; a click opens it.
 function Popup({
@@ -43,11 +44,14 @@ function Popup({
   trigger,
   items,
   style,
+  drawer = false,
 }: {
   label: string;
   trigger: ReactNode;
   items: NavItem[];
   style: string;
+  // The phone's menu rises from the bottom edge instead of dropping down.
+  drawer?: boolean;
 }) {
   const [menu, setMenu] = useState<null | { open: number; focus: boolean }>(
     null,
@@ -57,7 +61,7 @@ function Popup({
       type="button"
       className={"nav-control " + style}
       aria-label={label}
-      aria-haspopup="menu"
+      aria-haspopup={drawer ? "dialog" : "menu"}
       aria-expanded={false}
       onPointerEnter={(event) =>
         event.pointerType === "mouse" &&
@@ -75,9 +79,10 @@ function Popup({
     </button>
   );
   if (!menu) return standIn;
+  const Loaded = drawer ? NavDrawer : NavMenu;
   return (
     <Suspense fallback={standIn}>
-      <NavMenu
+      <Loaded
         label={label}
         trigger={trigger}
         style={style}
@@ -167,6 +172,7 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
             <Popup
               label={t.menu}
               style="mobile-toggle"
+              drawer
               trigger={<Icon name="menu" />}
               items={[
                 ...(["guide", ...items] as const).map((key) => ({

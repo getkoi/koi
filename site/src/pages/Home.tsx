@@ -1,8 +1,9 @@
+import { useEffect, useState, type CSSProperties } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { paths, repo, type Language } from "../lib/site";
 import { PageLink } from "../ui/PageLink";
 import { Icon } from "../ui/Icon";
-import { WaterSpace, WaterControls } from "../ui/KoiPond";
+import { WaterSpace, WaterCurrent } from "../ui/KoiPond";
 import { StoryTeaser } from "../ui/StoryTeaser";
 const stages = {
   pt: [
@@ -28,7 +29,7 @@ const stages = {
     ],
     [
       "Rodar sozinho",
-      "Deixe rodando.",
+      "Vá fazer outra coisa.",
       "Com /junji goal, ou com o Yokai no terminal, as outras fases rodam uma depois da outra. Cada uma é verificada antes de a próxima começar. Quando precisa de uma decisão sua, o Koi para e mostra o motivo.",
       "/junji goal",
       "NOTES.md",
@@ -60,7 +61,7 @@ const stages = {
     ],
     [
       "Run on its own",
-      "Leave it running.",
+      "Go do something else.",
       "With /junji goal, or Yokai in a terminal, the remaining phases run one after another. Each one is checked before the next starts. When Koi needs your decision, it stops and shows why.",
       "/junji goal",
       "NOTES.md",
@@ -80,13 +81,13 @@ function Walkthrough({ lang }: { lang: Language }) {
           <div className="river-copy reading-glass">
             <h2>
               {pt
-                ? "Exemplo de uma migração de API"
-                : "An API migration, step by step"}
+                ? "Uma migração de API, do plano à entrega"
+                : "An API migration, from plan to done"}
             </h2>
             <p>
               {pt
-                ? "Você planeja com o agente e acompanha a primeira fase. O resto roda sozinho, e o Koi só chama você quando precisa de uma decisão."
-                : "You plan with the agent and watch the first phase. The rest runs on its own, and Koi calls you in only when it needs a decision."}
+                ? "Você planeja com o agente e acompanha a primeira fase. Depois é com o Koi: as outras fases seguem sozinhas, e ele para quando precisa de você."
+                : "Plan with the agent and watch the first phase. Then let go: the rest runs on its own, and Koi stops when it needs you."}
             </p>
           </div>
           <WaterSpace place="ford" />
@@ -132,7 +133,243 @@ function Walkthrough({ lang }: { lang: Language }) {
     </section>
   );
 }
+const agents: [string, boolean][] = [
+  ["Claude Code", true],
+  ["Codex", true],
+  ["Cursor", true],
+  ["OpenCode", true],
+  ["Gemini CLI", false],
+];
+const tiers = `tiers:
+  low:
+    - agent: claude
+      model: haiku
+  medium:
+    - agent: codex
+      model: gpt-6-sol
+  high:
+    - agent: claude
+      model: opus
+roles:
+  judge:
+    tier: high`;
+function OwnAi({ lang }: { lang: Language }) {
+  const pt = lang === "pt";
+  const points = pt
+    ? [
+        [
+          "Sua conta, seu contrato",
+          "Você entra pelo próprio agente e paga direto ao provedor. O Yokai não tem login.",
+        ],
+        [
+          "Um modelo para cada fase",
+          "Use um modelo econômico no trabalho mecânico e o mais capaz onde o problema é difícil. O juiz pode ter o dele.",
+        ],
+        [
+          "Troque quando quiser",
+          "O plano e o progresso ficam no repositório, não no chat. Mude de agente ou de modelo no meio do projeto e a próxima fase continua de onde a última parou.",
+        ],
+      ]
+    : [
+        [
+          "Your account, your terms",
+          "You sign in through the agent itself and pay its provider directly. Yokai has no login of its own.",
+        ],
+        [
+          "A model for every phase",
+          "Put a cheap model on mechanical work and the most capable one where the problem is hard. The judge can have its own.",
+        ],
+        [
+          "Switch whenever you like",
+          "The plan and progress live in the repo, not the chat. Change agent or model midway and the next phase picks up where the last one stopped.",
+        ],
+      ];
+  const mark = (yes: boolean) =>
+    yes ? (
+      <>
+        <Icon name="check" size={16} />
+        <span className="sr-only">{pt ? "sim" : "yes"}</span>
+      </>
+    ) : (
+      <>
+        <span aria-hidden="true">–</span>
+        <span className="sr-only">{pt ? "não" : "no"}</span>
+      </>
+    );
+  return (
+    <section className="wrap gains own-ai" id="byo">
+      <div className="gains-intro reading-glass">
+        <h2>{pt ? "Traga a sua IA." : "Bring your own AI."}</h2>
+        <p>
+          {pt
+            ? "O Koi não vende modelo nem revende tokens. Ele conduz o agente que já está instalado e logado na sua máquina, com a sua assinatura ou a sua chave. Não existe conta do Koi nem intermediário no caminho."
+            : "Koi doesn’t sell models or resell tokens. It drives the coding agent already installed and signed in on your machine, on your subscription or your key. There’s no Koi account and nothing in the middle."}
+        </p>
+        <dl className="gains-list own-ai-points">
+          {points.map(([term, text]) => (
+            <div key={term}>
+              <dt>{term}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="own-ai-proof reading-glass">
+        <table className="agent-table">
+          <caption>
+            {pt ? "Agentes que você pode trazer" : "Agents you can bring"}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{pt ? "Agente" : "Agent"}</th>
+              <th scope="col">Junji</th>
+              <th scope="col">Yokai</th>
+            </tr>
+          </thead>
+          <tbody>
+            {agents.map(([name, yokai]) => (
+              <tr key={name}>
+                <th scope="row">{name}</th>
+                <td>{mark(true)}</td>
+                <td>{mark(yokai)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="own-ai-note">
+          {pt
+            ? "O Junji funciona em qualquer agente que carregue skills. O Yokai conduz os quatro marcados."
+            : "Junji works in any agent that loads skills. Yokai drives the four marked."}
+        </p>
+        <figure className="repo-sample own-ai-config">
+          <div className="sample-label">
+            <Icon name="folder" size={16} /> .koi/yokai.yml
+          </div>
+          <pre>
+            <code>{tiers}</code>
+          </pre>
+          <figcaption>
+            {pt
+              ? "Um exemplo: três níveis de fase, três modelos, dois agentes."
+              : "One example: three phase tiers, three models, two agents."}{" "}
+            <a className="underlink" href={paths[lang].docs + "/yokai/models"}>
+              {pt ? "Agentes e modelos" : "Agents and models"}
+            </a>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+  );
+}
+// The sheet over the cover while the path is typed. The pond is sketched on
+// it first: currents draw themselves across the sheet, dashed guide lines
+// follow, and rings spread where the koi are about to surface. All of it is
+// CSS on static markup (pond.css), so it runs while the page hydrates.
+const sketch = {
+  currents: [
+    "M-20 210C150 150 300 260 470 215S760 120 1020 190",
+    "M-20 335C180 385 330 285 520 335S820 425 1020 355",
+    "M-20 470C200 430 380 520 560 470S860 400 1020 460",
+  ],
+  guides: [
+    "M-20 268C200 240 360 312 540 270S800 250 1020 288",
+    "M-20 410C170 372 350 440 540 404S830 372 1020 412",
+  ],
+  // Where each koi waits under the sheet, as a share of the screen.
+  rings: [
+    { left: "66%", top: "44%", size: "min(34vw, 20rem)" },
+    { left: "30%", top: "72%", size: "min(26vw, 15rem)" },
+  ],
+};
+function CoverSplash() {
+  return (
+    <div className="cover-splash" aria-hidden="true">
+      <svg
+        className="splash-sketch"
+        viewBox="0 0 1000 600"
+        preserveAspectRatio="none"
+      >
+        {sketch.guides.map((d, i) => (
+          <mask
+            key={d}
+            id={"splash-guide-" + i}
+            maskUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width="1000"
+            height="600"
+          >
+            <path
+              className="splash-draw"
+              d={d}
+              pathLength={1}
+              style={{ "--wait": 500 + i * 260 + "ms" } as CSSProperties}
+            />
+          </mask>
+        ))}
+        {sketch.currents.map((d, i) => (
+          <path
+            key={d}
+            className="splash-draw"
+            d={d}
+            pathLength={1}
+            style={{ "--wait": i * 180 + "ms" } as CSSProperties}
+          />
+        ))}
+        {sketch.guides.map((d, i) => (
+          <path
+            key={d}
+            className="splash-guide"
+            d={d}
+            mask={`url(#splash-guide-${i})`}
+          />
+        ))}
+      </svg>
+      {sketch.rings.map(({ left, top, size }, i) => (
+        <svg
+          key={left}
+          className="splash-rings"
+          viewBox="-50 -50 100 100"
+          style={{ left, top, width: size }}
+        >
+          {[14, 29, 45].map((r, ring) => (
+            <circle
+              key={r}
+              r={r}
+              style={
+                { "--wait": 700 + i * 320 + ring * 170 + "ms" } as CSSProperties
+              }
+            />
+          ))}
+        </svg>
+      ))}
+    </div>
+  );
+}
+
+// The cover opens once per document load. Arriving again by a link inside the
+// site swaps the page in place, with no splash.
+let opened = false;
+
 export function Home({ lang }: { lang: Language }) {
+  const [opening] = useState(() => !opened);
+  useEffect(() => {
+    opened = true;
+  }, []);
+  // Scroll entrances (reveal.ts), loaded apart from the page's own script.
+  useEffect(() => {
+    const page = document.querySelector<HTMLElement>(".river-landing");
+    if (!page) return;
+    let stop = () => {},
+      gone = false;
+    void import("../ui/reveal").then(({ revealOnScroll }) => {
+      if (!gone) stop = revealOnScroll(page);
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, [lang]);
   const pt = lang === "pt",
     p = paths[lang];
   const files = pt
@@ -147,41 +384,51 @@ export function Home({ lang }: { lang: Language }) {
         ["NOTES.md", "Decisions every later phase needs to know."],
       ];
   return (
-    <div className="river-landing">
-      <svg
-        className="current-contours"
-        viewBox="0 0 1000 2000"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <path d="M1035 62C861 49 826 181 682 209S358 247 267 365S79 487-46 470 M-24 521C133 536 208 454 323 476S685 693 866 729S1024 842 937 929 M981 1002C824 1108 505 1039 290 1191S18 1402-71 1393 M-17 1504C171 1446 357 1496 522 1621S756 1854 1030 1830" />
-        <path d="M1030 77C849 65 827 188 677 216S363 255 282 356 M222 410C131 486 46 499-31 484 M48 520C175 511 221 460 324 483S697 711 845 733 M968 1019C836 1102 513 1055 302 1192S83 1383 25 1400 M400 1545C575 1633 643 1810 913 1837" />
-        <path d="M887 139C793 239 598 211 463 271 M135 495C238 449 305 453 401 513 M857 1071C741 1109 542 1085 402 1156 M605 1704C737 1824 820 1852 1021 1840" />
-      </svg>
+    <div className="river-landing" data-opening={opening ? "" : undefined}>
+      {opening && <CoverSplash />}
       <section className="wrap cover">
+        <div className="pond-bed" aria-hidden="true" />
+        <canvas className="pond-ink" aria-hidden="true" />
         <div className="cover-heading">
           <div className="cover-copy reading-glass">
             <h1 className="reading-glass">
-              <span aria-hidden="true">.koi/</span>
+              {/* One span a character: the cover opening types the path, and the
+                  caret after each one passes on to the next. */}
+              <span aria-hidden="true">
+                {Array.from(".koi/", (glyph, index) => (
+                  <span
+                    key={index}
+                    className="cover-glyph"
+                    style={{ "--glyph": index } as CSSProperties}
+                  >
+                    <span>{glyph}</span>
+                  </span>
+                ))}
+              </span>
               <span className="sr-only">
                 {pt
-                  ? "Koi, um método para trabalhar com agentes de código"
-                  : "Koi, a method for working with coding agents"}
+                  ? "Koi: pare de vigiar seus agentes e recupere o seu tempo"
+                  : "Koi: stop babysitting your agents and get your time back"}
               </span>
             </h1>
             <div className="cover-lead reading-glass">
               <p>
                 {pt
-                  ? "Você define o que muda e como provar que funciona. O Koi executa as fases sozinho, verifica cada uma e só chama você quando precisa de uma decisão ou quando a entrega está pronta para você testar."
-                  : "You decide what changes and how to prove it works. Koi runs the phases on its own, checks each one, and only calls you in when it needs a decision or when the delivery is ready for you to try."}
+                  ? "Pare de vigiar seus agentes. Recupere o seu tempo."
+                  : "Stop babysitting your agents. Get your time back."}
+              </p>
+              <p className="cover-sub">
+                {pt
+                  ? "Você combina o plano e como provar que funciona. O Koi executa fase por fase, confere cada resultado no repositório e só para quando a decisão é sua."
+                  : "Agree on the plan and how to prove it works. Koi runs it phase by phase, checks every result in your repo, and stops only when the call is yours."}
               </p>
               <div className="cover-actions">
                 <PageLink className="action primary" lang={lang} page="guide">
-                  {pt ? "Começar com um prompt" : "Start with a prompt"}{" "}
+                  {pt ? "Começar agora" : "Get started"}{" "}
                   <Icon name="arrow" size={16} />
                 </PageLink>
                 <a className="underlink" href="#workflow">
-                  {pt ? "Ver um exemplo" : "See an example"}
+                  {pt ? "Ver como funciona" : "See how it works"}
                 </a>
               </div>
             </div>
@@ -197,8 +444,8 @@ export function Home({ lang }: { lang: Language }) {
             </h2>
             <p>
               {pt
-                ? "O Junji guarda aqui o plano, os resultados e a próxima tarefa. Cada fase começa lendo esses arquivos. Por isso o trabalho segue sozinho por muitas sessões e agentes, sem que você precise carregar o contexto."
-                : "Junji keeps the plan, results, and next task here. Every phase starts by reading these files, so the work keeps going across many sessions and agents without you carrying the context."}
+                ? "A memória do projeto mora aqui. O Junji grava o plano, os resultados e a próxima tarefa nesta pasta, e toda fase começa lendo esses arquivos. Você não repete o contexto a cada sessão."
+                : "This is where the project remembers. Junji writes the plan, the results and the next task to this folder, and every phase starts by reading it. You never re-explain the context to a new session."}
             </p>
             <dl>
               {files.map(([name, note]) => (
@@ -229,25 +476,105 @@ export function Home({ lang }: { lang: Language }) {
               />
             </picture>
           </span>
-          <WaterControls lang={lang} />
+          <PageLink lang={lang} page="pricing">
+            {pt
+              ? "De graça para sempre, código aberto"
+              : "Free forever, open source"}
+          </PageLink>
+          <WaterCurrent />
           <a href={repo}>
             {pt ? "Código-fonte" : "Source code"}{" "}
             <Icon name="external" size={13} />
           </a>
         </div>
+      <div className="pond-shore" aria-hidden="true" />
+      </section>
+      <section className="wrap gains">
+        <div className="scene scene-sky" aria-hidden="true" />
+        <div className="gains-intro reading-glass">
+          <h2>{pt ? "Delegue de verdade." : "Hand it off for real."}</h2>
+          <p>
+            {pt
+              ? "Delegar não devia ser ficar olhando o chat para responder “pode seguir”. Com o Koi, uma fase só termina quando os testes passam e o commit existe. Não precisa ficar em cima."
+              : "Delegating shouldn’t mean watching a chat so you can type “keep going.” With Koi, a phase ends only when its checks pass and the commit lands. Nobody has to stand over it."}
+          </p>
+          <figure className="phase-line">
+            <svg viewBox="0 0 304 40" role="img" aria-labelledby="phase-line-title">
+              <title id="phase-line-title">
+                {pt
+                  ? "Seis fases em fila: três verificadas, uma à espera da sua decisão, duas por fazer."
+                  : "Six phases in a row: three verified, one waiting for your decision, two still to run."}
+              </title>
+              <path className="pl-rail" d="M40 20h8m40 0h8m40 0h8m40 0h8m40 0h8" />
+              {[0, 1, 2].map((i) => (
+                <g key={i} transform={`translate(${i * 48} 0)`}>
+                  <rect className="pl-done" x="0.5" y="0.5" width="39" height="39" />
+                  <path className="pl-tick" d="m12 20 6 6 11-12" />
+                </g>
+              ))}
+              <rect className="pl-gate" x="145.5" y="1.5" width="37" height="37" />
+              <path className="pl-gate" d="M160 13v14m8-14v14" />
+              <rect className="pl-todo" x="192.5" y="0.5" width="39" height="39" />
+              <rect className="pl-todo" x="240.5" y="0.5" width="39" height="39" />
+            </svg>
+            <figcaption>
+              {pt
+                ? "Três fases verificadas e com commit. A quarta espera a sua decisão."
+                : "Three phases checked and committed. The fourth waits for your call."}
+            </figcaption>
+          </figure>
+        </div>
+        <dl className="gains-list reading-glass">
+          {(pt
+            ? [
+                [
+                  "Seu tempo de volta",
+                  "As fases rodam uma depois da outra, sem você na cadeira. O Koi só para quando falta uma decisão sua ou quando a entrega está pronta para você testar.",
+                ],
+                [
+                  "Pronto quer dizer pronto",
+                  "Nenhuma fase vale pela palavra do agente. Ela fecha quando as verificações combinadas passam e o commit está no repositório.",
+                ],
+                [
+                  "O fio da meada não se perde",
+                  "Plano, decisões e progresso ficam em arquivos no repositório. Qualquer sessão, de qualquer agente, retoma do ponto certo, mesmo semanas depois.",
+                ],
+              ]
+            : [
+                [
+                  "Your time back",
+                  "Phases run one after another without you in the chair. Koi stops only when a decision is yours to make, or when the work is ready for you to try.",
+                ],
+                [
+                  "Done means done",
+                  "No phase is taken on the agent’s word. It closes when the checks you agreed on pass and the commit is in your repository.",
+                ],
+                [
+                  "The plot survives",
+                  "The plan, decisions and progress live in files in your repo. Any session, from any agent, picks up at the right place, even weeks later.",
+                ],
+              ]
+          ).map(([term, text]) => (
+            <div key={term}>
+              <dt>{term}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
       <Walkthrough lang={lang} />
       <section className="wrap tools-section">
+        <div className="scene scene-castle" aria-hidden="true" />
         <div className="section-intro river-intro">
           <WaterSpace place="reeds" />
           <div className="river-copy reading-glass">
             <h2>
-              {pt ? "Onde entram Junji e Yokai" : "Where Junji and Yokai fit"}
+              {pt ? "Um CLI, duas ferramentas" : "One CLI, two tools"}
             </h2>
             <p>
               {pt
-                ? "Koi é o nome do projeto. Você instala o Junji no seu agente e acrescenta o Yokai quando quiser rodar as fases em um terminal, em um servidor ou no CI."
-                : "Koi is the project name. Install Junji in your coding agent and add Yokai when you want the phases to run in a terminal, on a server, or in CI."}
+                ? "O koi é o CLI que instala tudo. O Junji é o método: organiza projetos longos em fases, dentro do agente que você já usa. O Yokai executa essas fases sozinho, no terminal, em um servidor ou no CI."
+                : "koi is the CLI that installs everything. Junji is the method: it turns long projects into phases, inside the coding agent you already use. Yokai runs those phases on its own, in a terminal, on a server or in CI."}
             </p>
           </div>
         </div>
@@ -258,8 +585,8 @@ export function Home({ lang }: { lang: Language }) {
               "junji",
               "/junji begin",
               pt
-                ? "Planeje a mudança com o agente que você já usa e deixe as fases rodarem com /junji goal."
-                : "Plan the change with the coding agent you already use, then let the phases run with /junji goal.",
+                ? "O método para projetos longos. Planeje com o agente que você já usa, divida o trabalho em fases e avance uma por vez, ou deixe todas rodarem com /junji goal."
+                : "The method for long projects. Plan with the agent you already use, split the work into phases, and take them one at a time, or let them all run with /junji goal.",
               "sentinel",
             ],
             [
@@ -267,8 +594,8 @@ export function Home({ lang }: { lang: Language }) {
               "yokai",
               "yokai setup --once",
               pt
-                ? "Escolha agentes e modelos por fase. O Yokai executa o plano, roda os testes e para nas fases que pedem sua aprovação."
-                : "Choose agents and models by phase. Yokai runs the plan and tests, and stops at phases that need your approval.",
+                ? "O executor. Um coder escreve, os testes rodam e um juiz revisa cada mudança antes do commit. Você escolhe agente e modelo por fase, e ele para nas que pedem a sua aprovação."
+                : "The driver. A coder writes, the checks run, and a judge reviews every change before it commits. You pick the agent and model per phase, and it stops at the ones that need your approval.",
               "kitsune",
             ],
           ].map(([name, key, cmd, desc, art]) => (
@@ -290,10 +617,12 @@ export function Home({ lang }: { lang: Language }) {
           ))}
         </div>
       </section>
+      <OwnAi lang={lang} />
       <section className="wrap home-story">
         <StoryTeaser lang={lang} />
         <WaterSpace place="mouth" />
       </section>
+      <div className="scene scene-cherry" aria-hidden="true" />
     </div>
   );
 }

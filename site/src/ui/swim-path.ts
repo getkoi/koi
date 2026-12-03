@@ -35,14 +35,17 @@ function randomStream(seed: number) {
   };
 }
 
-// A visit includes a meander near the opening, a foray into the middle of
-// the page and a deep run. The two fish approach from opposite banks.
+// The koi keep to the cove at the top of the page, between the spring and
+// `floor` (the lowest line the route may mark). A visit alternates meanders
+// through the cove with wide, calm rounds of its whole shore. The two fish
+// approach from opposite banks.
 function itinerary(
   fish: Fish,
   pools: Record<Place, Pool>,
   width: number,
   bodyWidth: number,
   seed: number,
+  floor = pools.bank.y + pools.bank.height * 0.5,
 ) {
   const random = randomStream(
     seed ^ (fish === "sumi" ? 0xb784cdd9 : 0x6b4b626b),
@@ -55,26 +58,23 @@ function itinerary(
     ((0.5 - headStation) * bodyWidth) / width;
   const bay = pools.bank.y - pools.spring.y;
   const top = Math.max(20, pools.spring.y - pools.spring.height * 0.36);
+  // The fish swings wide of the marks it follows: keep them a quarter of
+  // its length above the floor.
+  const bed = floor - bodyWidth * 0.25;
   const points: Point[] = [];
   function mark(u: number, y: number) {
     const fraction = clamp(u, 0.055, 0.945);
     points.push({
       x: width * (fish === "sumi" ? fraction : 1 - fraction),
-      y: Math.max(top, y),
+      y: Math.max(top, Math.min(bed, y)),
     });
   }
-  const deepFirst = random() < 0.5;
-  // Stagger the deeper excursions so one carp frequently returns to the
-  // reader's first screen while the other explores the lower river.
+  // Every itinerary ends on a round: after that long, gentle run the fish
+  // is back on the same line it started the lap on.
   const trips =
     fish === "sumi"
-      ? [
-          "surface",
-          deepFirst ? "deep" : "middle",
-          "surface",
-          deepFirst ? "middle" : "deep",
-        ]
-      : ["surface", "surface", "surface", "middle", "surface", "deep"];
+      ? ["surface", "round", "surface", "round"]
+      : ["surface", "surface", "round", "surface", "surface", "round"];
   const homeX = clamp(homeU + between(-0.04, 0.04), 0.39, 0.68);
   const departure = home.y + between(-0.1, 0.1) * home.height;
   let crossCurrent = (seed % 2 === 0) === (fish === "sumi");
@@ -118,19 +118,18 @@ function itinerary(
       mark(0.91, departure - inclination * bay * 0.04);
       mark(0.81, departure - inclination * bay * 0.14);
     } else {
-      const bottom = trip === "deep" ? pools.mouth : pools.reeds;
-      const depth = bottom.y + bottom.height * between(-0.16, 0.15) - departure;
-      const cross = between(0.35, 0.63);
-      mark(between(0.11, 0.25), departure + depth * between(0.05, 0.13));
-      mark(between(0.11, 0.24), departure + depth * between(0.21, 0.3));
-      mark(cross, departure + depth * between(0.36, 0.44));
-      mark(between(0.15, 0.32), departure + depth * between(0.62, 0.73));
-      mark(between(0.12, 0.29), departure + depth * 0.93);
-      mark(between(0.44, 0.55), departure + depth);
-      mark(between(0.72, 0.9), departure + depth * 0.91);
-      mark(between(0.69, 0.93), departure + depth * between(0.62, 0.74));
-      mark(between(0.45, 0.8), departure + depth * between(0.36, 0.49));
-      mark(between(0.82, 0.94), departure + depth * between(0.16, 0.22));
+      // Out along the home shore, round the far end of the cove and back
+      // along the other side, on a slightly different oval each time.
+      const far = fish === "sumi" ? bed : top;
+      const depth = (far - departure) * between(0.86, 1);
+      const narrow = between(0, 0.05);
+      mark(0.24 + narrow, departure + depth * between(0.16, 0.24));
+      mark(0.13 + narrow, departure + depth * between(0.5, 0.6));
+      mark(0.24 + narrow, departure + depth * between(0.88, 0.94));
+      mark(between(0.45, 0.55), departure + depth);
+      mark(0.76 - narrow, departure + depth * between(0.88, 0.94));
+      mark(0.88 - narrow, departure + depth * between(0.5, 0.6));
+      mark(0.9 - narrow, departure + depth * between(0.2, 0.28));
       mark(0.92, departure + bay * 0.32);
       mark(0.85, departure + (fish === "sumi" ? -0.05 : 0.12) * bay);
     }
@@ -238,9 +237,15 @@ function followCurrent(
   const slowerPhase = fullTurn * random();
   let { x, y, heading } = guide.at(0);
   const points: Point[] = [];
-  // Settle for one circuit so position and velocity agree across the seam.
-  for (let i = 0; i < steps * 2; i++) {
-    if (i >= steps) points.push({ x, y });
+  // Settle for one circuit, keep the second, and run a little into a third.
+  // In the tight water of the cove the fish does not always come back to
+  // exactly the line it left on, so the start of the kept circuit is eased
+  // from where the third one continues: the lap closes on itself.
+  const overlap = Math.min(steps >> 1, Math.ceil((bodyWidth * 2.4) / step));
+  const onward: Point[] = [];
+  for (let i = 0; i < steps * 2 + overlap; i++) {
+    if (i >= steps * 2) onward.push({ x, y });
+    else if (i >= steps) points.push({ x, y });
     const along = (i % steps) * step + lead;
     const target = guide.at(along);
     // Pick a slightly different line through each reach. Offsetting the
@@ -262,7 +267,51 @@ function followCurrent(
     y += stride * Math.sin(heading + 0.5 * yaw);
     heading += yaw;
   }
+  for (const [i, next] of onward.entries()) {
+    const t = i / overlap,
+      keep = t * t * (3 - 2 * t);
+    points[i] = {
+      x: next.x + (points[i].x - next.x) * keep,
+      y: next.y + (points[i].y - next.y) * keep,
+    };
+  }
   return waterway(points, 2);
+}
+
+// Now and then a fish that has to turn about in the cove loses the water it
+// was following and circles far outside it. Such a course is drawn again
+// with another seed; the one that strays least is kept.
+function courseWithin(
+  fish: Fish,
+  pools: Record<Place, Pool>,
+  pageWidth: number,
+  bodyWidth: number,
+  seed: number,
+  floor = pools.bank.y + pools.bank.height * 0.5,
+) {
+  const lowest = floor + bodyWidth * 0.3,
+    highest = pools.spring.y - pools.spring.height * 0.36 - bodyWidth * 0.5;
+  let best: ReturnType<typeof waterway> | undefined,
+    least = Infinity;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const draw = (seed + attempt * 0x9e3779b9) >>> 0;
+    const guide = waterway(
+      itinerary(fish, pools, pageWidth, bodyWidth, draw, floor),
+    );
+    const course = followCurrent(guide, bodyWidth, fish, draw);
+    let astray = 0;
+    const checks = Math.ceil(course.length / (bodyWidth * 0.1));
+    for (let i = 0; i < checks; i++) {
+      const { y } = course.at((course.length * i) / checks);
+      astray = Math.max(astray, y - lowest, highest - y);
+    }
+    if (astray < least) {
+      least = astray;
+      best = course;
+    }
+    if (astray <= 0) break;
+  }
+  return best!;
 }
 
 export function planSwim(
@@ -273,9 +322,17 @@ export function planSwim(
   bodyHeight: number,
   seed = 0,
   clock?: { seconds: number; progress: number },
+  // The lowest line on the page the route may mark.
+  floor?: number,
 ) {
-  const guide = waterway(itinerary(fish, pools, pageWidth, bodyWidth, seed));
-  const { at, length } = followCurrent(guide, bodyWidth, fish, seed);
+  const { at, length } = courseWithin(
+    fish,
+    pools,
+    pageWidth,
+    bodyWidth,
+    seed,
+    floor,
+  );
   const home = pools[fish === "sumi" ? "spring" : "bank"];
   const pivotX = home.x + (pivot[fish].x - 0.5) * bodyWidth;
   const pivotY = home.y + (pivot[fish].y - 0.5) * bodyHeight;

@@ -55,7 +55,9 @@ is at the root and English under `/en`. Every page exists in both languages with
   as printed cards.
 - **Recipes** (`/receitas`, `/en/recipes`). Copyable sensor and sandbox recipes.
 - **Stories** (`/historias`, `/en/stories`). The author's field notes, with their illustrations.
-- **Author** (`/autor`, `/en/author`). Who builds Koi, and the support link.
+- **Author** (`/autor`, `/en/author`). Who builds Koi.
+- **Pricing** (`/preco`, `/en/pricing`). Free forever, no paywall; the only place that invites
+  sponsorship.
 
 Machine-readable editions (`/llms.txt`, `/llms-pt.txt`, full-text files, per-page Markdown) are
 built from the same sources as the pages. Success is a skeptical evaluator leaving convinced Koi

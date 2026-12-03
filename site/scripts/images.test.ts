@@ -18,13 +18,18 @@ test("every card has its widths and a placeholder", () => {
   }
 });
 
-test("every story image has its widths and a placeholder", () => {
-  const dir = "/blog/harvest-engineering/";
-  for (const file of readdirSync("public" + dir).filter((f) => /^\d\d-[a-z-]+\.webp$/.test(f))) {
-    for (const src of sources(storySrcSet(dir + file))) expect(existsSync(pub(src))).toBe(true);
-    expect(Object.hasOwn(placeholders, dir + file)).toBe(true);
-  }
-});
+test.each(["harvest-engineering", "koi-paths"])(
+  "every %s image has its widths and a placeholder",
+  (story) => {
+    const dir = `/blog/${story}/`;
+    const plates = readdirSync(pub(dir)).filter((f) => /^\d\d-[a-z-]+\.webp$/.test(f));
+    expect(plates.length).toBeGreaterThan(0);
+    for (const file of plates) {
+      for (const src of sources(storySrcSet(dir + file))) expect(existsSync(pub(src))).toBe(true);
+      expect(Object.hasOwn(placeholders, dir + file)).toBe(true);
+    }
+  },
+);
 
 test("placeholders are small inline SVGs", () => {
   for (const url of Object.values(placeholders)) {

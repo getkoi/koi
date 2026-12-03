@@ -1,87 +1,15 @@
 import { createKoiRenderer } from "./koi-skin";
 import { createWake } from "./koi-wake";
 import { nextIdle, whenSettled } from "./idle";
+import { entryProgress } from "./swim-entry";
 import { leadDuration, leadEasing, leadFrames, leadOffset } from "./swim-lead";
 import {
   pivot,
   planSwim,
-  skullAxis,
   type Fish,
   type Place,
   type Pool,
 } from "./swim-path";
-
-export function ripple(page: HTMLElement, x: number, y: number) {
-  const bounds = page.getBoundingClientRect();
-  const mark = document.createElement("i");
-  mark.className = "water-ring";
-  mark.setAttribute("aria-hidden", "true");
-  mark.style.left = x - bounds.left + "px";
-  mark.style.top = y - bounds.top + "px";
-  const existing = page.querySelectorAll(".water-ring");
-  if (existing.length >= 3) existing[0].remove();
-  page.appendChild(mark);
-  const wave = mark.animate(
-    [
-      { transform: "scale(.16)", opacity: 0.52 },
-      { transform: "scale(1.15)", opacity: 0 },
-    ],
-    { duration: 2050, easing: "cubic-bezier(.2,.58,.34,1)" },
-  );
-  wave.onfinish = () => mark.remove();
-  for (const el of page.querySelectorAll<HTMLElement>(".koi-response")) {
-    const rect = el.getBoundingClientRect(),
-      dx = rect.left + rect.width / 2 - x,
-      dy = rect.top + rect.height / 2 - y;
-    const fish = el.closest<HTMLElement>("[data-fish]")!;
-    const reach = fish.offsetWidth * 0.9;
-    const proximity = 1 - Math.hypot(dx, dy) / Math.max(1, reach);
-    if (proximity <= 0 || el.getAnimations().length) continue;
-    el.dispatchEvent(
-      new CustomEvent("koi-kick", { bubbles: true, detail: proximity }),
-    );
-    const species = fish.dataset.fish as Fish;
-    const direction = species === "sumi" ? -1 : 1;
-    const heading = shownPose(fish) ?? new DOMMatrixReadOnly();
-    const side = (heading.a * dy - heading.b * dx) / reach;
-    // Sumi's engraved snout points up and left. Carry the kick along the
-    // actual skull axis, then ease the extra speed back into the live course.
-    const axis = skullAxis[species];
-    const advance = el.offsetWidth * 0.11 * proximity;
-    const push = `translate(${Math.cos(axis) * advance}px, ${Math.sin(axis) * advance}px)`;
-    el.animate(
-      [
-        { transform: "translate(0, 0) rotate(0deg)", easing: "ease-in-out" },
-        {
-          transform: `${push} rotate(${direction * side * proximity * 2.4}deg)`,
-          offset: 0.31,
-          easing: "ease-in-out",
-        },
-        { transform: "translate(0, 0) rotate(0deg)" },
-      ],
-      { duration: 3500 },
-    );
-  }
-}
-
-// Dissolve a ring from wherever it is instead of removing it mid-frame.
-function fadeRing(mark: HTMLElement) {
-  if (mark.dataset.fading) return;
-  mark.dataset.fading = "";
-  const { opacity, transform } = getComputedStyle(mark);
-  mark.getAnimations().forEach((wave) => wave.cancel());
-  mark.animate(
-    [
-      { opacity, transform },
-      { opacity: 0, transform },
-    ],
-    {
-      duration: 600,
-      easing: "cubic-bezier(.4, 0, .2, 1)",
-      fill: "forwards",
-    },
-  ).onfinish = () => mark.remove();
-}
 
 // The transform on screen now: the printed still's pose before any course,
 // otherwise the course and any lead-in still easing on top of it.
@@ -108,6 +36,30 @@ function leadLayer(el: HTMLElement) {
 }
 
 type Layout = { x: number; y: number; width: number };
+
+// The pivot sits by the gills and the fish enters head first, so only the
+// head and the body's depth lead it into view; the tail trails outside.
+const headReach = 0.16;
+// How long the koi swim under the sheet before it lifts. The drawing takes
+// 850 ms to ease out of the still's pose and the lead-in 1.8 s or more to
+// carry the fish into its course; by now both read as plain swimming.
+const underWay = 1600;
+// Milliseconds after navigation before the cover may open: the path is typed
+// by 740 ms and the headline has settled under it.
+const openAfter = 1900;
+// When pond.css opens the cover without the script.
+const selfOpens = 6000;
+
+// The viewport in the page's own coordinates.
+function viewOf(page: HTMLElement) {
+  const bounds = page.getBoundingClientRect();
+  return {
+    top: -bounds.top,
+    bottom: innerHeight - bounds.top,
+    left: -bounds.left,
+    right: innerWidth - bounds.left,
+  };
+}
 
 // Where the fish turns about, in page coordinates (the centre of its pool,
 // where the fish is centred, moved to the engraved pivot), and its width.
@@ -188,6 +140,23 @@ export function swimCurrent(page: HTMLElement) {
     generation = 0,
     settleTimer = 0,
     measured = "";
+  // The cover opening hides the pond under a sheet (pond.css) until open()
+  // lifts it: the koi then start in place. Without it they swim in from
+  // outside the screen.
+  const opening = page.hasAttribute("data-opening");
+  let openTimer = 0;
+  // Lift the sheet once the path has been typed and the koi are under way.
+  // A page restored to a scroll position opens at once.
+  function open(lead = 0) {
+    if (!opening || openTimer || page.dataset.opened !== undefined) return;
+    const wait = scrollY > 0 ? 0 : Math.max(lead, openAfter - performance.now());
+    openTimer = window.setTimeout(() => {
+      // Past this the sheet has already lifted by itself (pond.css).
+      page.dataset.opened = performance.now() < selfOpens ? "now" : "late";
+    }, wait);
+  }
+  // Fish whose first course begins outside the screen: they swim into view.
+  const offstage = new Set<HTMLElement>();
   let cancelStart: (() => void) | undefined;
   const running = () => enabled && settled && inView && !document.hidden;
 
@@ -203,17 +172,7 @@ export function swimCurrent(page: HTMLElement) {
       if (live) school.lead?.play();
       else school.lead?.pause();
     }
-    // A kick holds its pose while the pond rests and resumes with it.
-    for (const el of page.querySelectorAll(".koi-response"))
-      for (const kick of el.getAnimations())
-        if (!live) kick.pause();
-        else if (kick.playState === "paused") kick.play();
-    if (!live) {
-      water?.fade();
-      page
-        .querySelectorAll<HTMLElement>(".water-ring")
-        .forEach((mark) => fadeRing(mark));
-    }
+    if (!live) water?.fade();
   }
 
   function measure() {
@@ -233,10 +192,13 @@ export function swimCurrent(page: HTMLElement) {
         ];
       }),
     ) as Record<Place, Pool>;
+    // The pond ends at the credit under the cover: the koi keep above it.
+    const shore = page.querySelector(".cover-credit")?.getBoundingClientRect();
+    const floor = shore ? shore.top - bounds.top : undefined;
     const sizes = fish.map((el) => [el.offsetWidth, el.offsetHeight]);
     if (!bounds.width || sizes.some(([width, height]) => !width || !height))
       return;
-    const geometry = JSON.stringify([pools, bounds.width, sizes]);
+    const geometry = JSON.stringify([pools, bounds.width, sizes, floor]);
     if (geometry === measured) return;
     measured = geometry;
     const run = ++generation;
@@ -246,7 +208,14 @@ export function swimCurrent(page: HTMLElement) {
       for (const [index, el] of fish.entries()) {
         if (index) await nextIdle();
         if (run !== generation || disposed) return;
-        schools[index] = chart(el, index, pools, bounds.width, sizes[index]);
+        schools[index] = chart(
+          el,
+          index,
+          pools,
+          bounds.width,
+          sizes[index],
+          floor,
+        );
         playback();
       }
     })();
@@ -257,23 +226,40 @@ export function swimCurrent(page: HTMLElement) {
     pools: Record<Place, Pool>,
     pageWidth: number,
     [width, height]: number[],
+    floor?: number,
   ) {
     const old = schools[index],
       elapsed = Number(old?.animation.currentTime ?? 0);
-    const progress = old ? (elapsed % old.duration) / old.duration : 0;
-    const plan = planSwim(
-      el.dataset.fish as Fish,
-      pools,
-      pageWidth,
-      width,
-      height,
-      seed,
-      { seconds: renderer?.elapsedSeconds() ?? 0, progress },
-    );
+    let progress = old ? (elapsed % old.duration) / old.duration : 0;
+    const layout = layoutOf(el, page.getBoundingClientRect());
+    const planAt = (progress: number) =>
+      planSwim(
+        el.dataset.fish as Fish,
+        pools,
+        pageWidth,
+        width,
+        height,
+        seed,
+        { seconds: renderer?.elapsedSeconds() ?? 0, progress },
+        floor,
+      );
+    let plan = planAt(progress);
+    // On a visit that has not shown its koi yet, the first course starts
+    // where the fish is still outside the screen, so it enters swimming.
+    // Plan again from there: the pace along the route follows the tail beat.
+    const entry =
+      !old && !settled && !opening
+        ? entryProgress(plan.travel, layout, width * headReach, viewOf(page))
+        : undefined;
+    if (entry === undefined) offstage.delete(el);
+    else {
+      offstage.add(el);
+      progress = entry;
+      plan = planAt(progress);
+    }
     // Whatever is on screen now (the printed still, or the old course and
     // its lead-in) is where the new course starts from.
     const shown = shownPose(el);
-    const layout = layoutOf(el, page.getBoundingClientRect());
     old?.animation.cancel();
     old?.lead?.cancel();
     const animation = el.animate(plan.travel, {
@@ -284,7 +270,9 @@ export function swimCurrent(page: HTMLElement) {
     });
     animation.pause();
     animation.currentTime = progress * plan.duration;
-    const lead = leadIn(el, shown, old?.layout, layout);
+    // A fish entering from outside has no pose on screen to drift from.
+    const lead =
+      entry === undefined ? leadIn(el, shown, old?.layout, layout) : undefined;
     renderer?.setCourse(
       el.dataset.fish as Fish,
       plan.duration,
@@ -319,8 +307,55 @@ export function swimCurrent(page: HTMLElement) {
   }
   const resize = new ResizeObserver(() => {
     if (schools.length) realign();
+    renderer?.sizeInk();
     if (!pending) pending = requestAnimationFrame(measure);
   });
+
+  // The pointer stirs ink into the water of the cove (pond-ink.ts, where
+  // the browser has WebGPU). Its place is read once a frame, and only while
+  // it is over the pond.
+  const inkCanvas = page.querySelector<HTMLCanvasElement>(".pond-ink");
+  let pointer: { x: number; y: number } | undefined,
+    pointerFrame = 0;
+  function stir() {
+    pointerFrame = 0;
+    if (!pointer || !inkCanvas || !running()) return;
+    const pond = inkCanvas.getBoundingClientRect();
+    const x = (pointer.x - pond.left) / pond.width,
+      y = (pointer.y - pond.top) / pond.height;
+    pointer = undefined;
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) renderer?.stir(0, x, 1 - y);
+  }
+  // The koi stir it too: a dozen times a second each tail reports where it
+  // is, and the ink draws the stroke between two reports. Only while the
+  // pond is running and on screen, so the water settles when it is not.
+  let tailTimer = 0;
+  function trail() {
+    if (!inkCanvas || !renderer?.inked || !running()) return;
+    const pond = inkCanvas.getBoundingClientRect();
+    if (pond.bottom < 0 || pond.top > innerHeight) return;
+    const bounds = page.getBoundingClientRect();
+    for (const [index, el] of fish.entries()) {
+      const school = schools[index],
+        course = transformOf(el);
+      if (!school || !course) continue;
+      const species = el.dataset.fish as Fish,
+        at = pivot[species];
+      // Four fifths of the way from the pivot to the tail, on the midline.
+      const tail = course.transformPoint({
+        x: ((species === "sumi" ? 1 : 0) - at.x) * 0.8 * el.offsetWidth,
+        y: (0.5 - at.y) * el.offsetHeight,
+      });
+      const x = (bounds.left + school.layout.x + tail.x - pond.left) / pond.width,
+        y = (bounds.top + school.layout.y + tail.y - pond.top) / pond.height;
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
+        renderer.stir(index + 1, x, 1 - y);
+    }
+  }
+  const watchPointer = (event: PointerEvent) => {
+    pointer = { x: event.clientX, y: event.clientY };
+    pointerFrame ||= requestAnimationFrame(stir);
+  };
 
   // The fish start swimming once their first frames are drawn. If a still
   // never decodes, the travel starts anyway after a few seconds.
@@ -329,6 +364,13 @@ export function swimCurrent(page: HTMLElement) {
     settled = true;
     window.clearTimeout(settleTimer);
     playback();
+    // pond.css keeps the koi out of sight until now, then lets them surface
+    // already swimming: the swap from still to drawing and the first frames
+    // of the travel happen unseen.
+    // Koi that enter from outside the screen need no fade; the others surface.
+    page.dataset.koi =
+      opening || offstage.size === fish.length ? "swimming" : "surfacing";
+    open(underWay);
   }
   const view = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting === inView) return;
@@ -347,22 +389,9 @@ export function swimCurrent(page: HTMLElement) {
         water?.release(el, contact, returning) ?? false,
       seed,
       settle,
+      inkCanvas ?? undefined,
     );
     settleTimer = window.setTimeout(settle, 4000);
-    page.addEventListener(
-      "koi-kick",
-      (event) => {
-        const actor = (event.target as Element).closest<HTMLElement>(
-          "[data-fish]",
-        );
-        if (actor && running())
-          renderer?.kick(
-            actor.dataset.fish as Fish,
-            (event as CustomEvent<number>).detail,
-          );
-      },
-      { signal: listeners.signal },
-    );
     // Read the layout in a frame callback, before this frame's own layout,
     // then add the wake marks.
     pending = requestAnimationFrame(() => {
@@ -371,20 +400,14 @@ export function swimCurrent(page: HTMLElement) {
       [page, ...spaces].forEach((el) => resize.observe(el));
       view.observe(page);
     });
+    if (inkCanvas) {
+      window.addEventListener("pointermove", watchPointer, {
+        passive: true,
+        signal: listeners.signal,
+      });
+      tailTimer = window.setInterval(trail, 80);
+    }
   }
-  const splash = (event: MouseEvent) => {
-    if (
-      !running() ||
-      !(event.target instanceof Element) ||
-      event.target.closest(
-        "a,button,input,select,textarea,summary,.demo,.tool-index,.specimen,.river-copy,.cover-copy,.story-teaser",
-      ) ||
-      window.getSelection()?.toString()
-    )
-      return;
-    ripple(page, event.clientX, event.clientY);
-  };
-  page.addEventListener("click", splash, { signal: listeners.signal });
   document.addEventListener("visibilitychange", playback, {
     signal: listeners.signal,
   });
@@ -393,12 +416,18 @@ export function swimCurrent(page: HTMLElement) {
       enabled = value;
       if (value && !started) cancelStart ??= whenSettled(start);
       else playback();
+      // No swim on this visit (Save-Data): show the printed stills.
+      if (!value && !started) {
+        page.dataset.koi = "still";
+        open();
+      }
     },
     dispose() {
       enabled = false;
       disposed = true;
       cancelStart?.();
       window.clearTimeout(settleTimer);
+      window.clearTimeout(openTimer);
       playback();
       renderer?.dispose();
       water?.dispose();
@@ -407,6 +436,8 @@ export function swimCurrent(page: HTMLElement) {
         lead?.cancel();
       });
       cancelAnimationFrame(pending);
+      cancelAnimationFrame(pointerFrame);
+      window.clearInterval(tailTimer);
       resize.disconnect();
       view.disconnect();
       listeners.abort();

@@ -1,7 +1,22 @@
-import { storyTitle } from "../lib/site";
+import { storyTitle, waysTitle } from "../lib/site";
 import { paths, words, author, type Language } from "../lib/site";
 import { StoryTeaser } from "../ui/StoryTeaser";
-import { storyHtml } from "../generated/stories.json";
+import { storyHtml, waysHtml } from "../generated/stories.json";
+export type Story = "article" | "ways";
+const stories = {
+  article: {
+    title: { pt: storyTitle, en: storyTitle },
+    html: storyHtml,
+    date: "2026-09-02",
+    shown: { pt: "2 set. 2026", en: "Sep 2, 2026" },
+  },
+  ways: {
+    title: waysTitle,
+    html: waysHtml,
+    date: "2026-12-03",
+    shown: { pt: "3 dez. 2026", en: "Dec 3, 2026" },
+  },
+};
 export function Stories({ lang }: { lang: Language }) {
   return (
     <div className="wrap stories">
@@ -13,31 +28,36 @@ export function Stories({ lang }: { lang: Language }) {
             : "Field notes from building and using Koi."}
         </p>
       </header>
+      <StoryTeaser lang={lang} story="ways" />
       <StoryTeaser lang={lang} />
     </div>
   );
 }
-export function Article({ lang }: { lang: Language }) {
-  const pt = lang === "pt",
-    p = paths[lang];
+export function Article({
+  lang,
+  story = "article",
+}: {
+  lang: Language;
+  story?: Story;
+}) {
+  const p = paths[lang],
+    s = stories[story];
   return (
     <article className="reader">
       <header className="reading-head">
         <a className="eyebrow" href={p.stories}>
           {words[lang].stories}
         </a>
-        <h1>{storyTitle}</h1>
+        <h1>{s.title[lang]}</h1>
         <div className="byline">
           <img src="/authors/matheusps.webp" width="32" height="32" alt="" />
           <a href={p.author}>{author}</a>
-          <time dateTime="2026-09-02">
-            {pt ? "2 set. 2026" : "Sep 2, 2026"}
-          </time>
+          <time dateTime={s.date}>{s.shown[lang]}</time>
         </div>
       </header>
       <div
         className="prose story-body"
-        dangerouslySetInnerHTML={{ __html: storyHtml[lang] }}
+        dangerouslySetInnerHTML={{ __html: s.html[lang] }}
       />
     </article>
   );

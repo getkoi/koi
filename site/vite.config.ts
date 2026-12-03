@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { wgslVitePlugin } from "@vgpu/wgsl/loader-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { nitro } from "nitro/vite";
 import { routeRules } from "./scripts/hosting.ts";
@@ -50,7 +51,13 @@ export default defineConfig(() => {
       // the old-URL redirects and the cache headers.
       nitro({ routeRules: routeRules() }),
       react(),
+      wgslVitePlugin({ minify: true }),
     ],
+    // The koi's worker imports its shader as a .wgsl module too.
+    worker: {
+      format: "es" as const,
+      plugins: () => [wgslVitePlugin({ minify: true })],
+    },
     server: { host: "127.0.0.1", port: 3000 },
   };
 });

@@ -1,8 +1,6 @@
 const strokes = {
   pause: "M8 5v14M16 5v14",
   play: "m7 4 12 8-12 8z",
-  ripple:
-    "M10 7c0-1 2-4 2-4s2 3 2 4a2 2 0 1 1-4 0ZM7 12c-2 2 1 4 5 4s7-2 5-4M4 14c-4 3 0 7 8 7s12-4 8-7",
   arrow: "M4 12h15m-6-6 6 6-6 6",
   external: "M6 18 18 6M7 6h11v11",
   menu: "M3 7h18M3 12h18M3 17h18",

@@ -3,51 +3,66 @@
   isolation: isolate;
   overflow: clip;
   background: var(--page);
-  --reading-glass: var(--page);
-  --reading-blur: none;
+  /* A veil behind the print, never a backdrop blur: the koi swim under every
+     pane and under the top bar, and a blurred backdrop is rendered again on
+     each frame something moves behind it. That cost the pond its frame rate. */
+  --reading-glass: light-dark(rgb(248 248 246 / 90%), rgb(24 24 25 / 91%));
   --reading-secondary: light-dark(#41413f, #d3d3d0);
-}
-/* Frost only the area behind the print. The water and type sit on separate layers. */
-@supports (
-  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
-) {
-  .river-landing {
-    --reading-glass: light-dark(rgb(248 248 246 / 70%), rgb(24 24 25 / 74%));
-    --reading-blur: blur(clamp(7px, 1vw, 13px));
-  }
 }
 @media (prefers-reduced-transparency: reduce),
   (prefers-contrast: more),
   (forced-colors: active) {
   .river-landing {
     --reading-glass: var(--page);
-    --reading-blur: none;
     --reading-secondary: var(--ink);
   }
 }
-/* The contours span the whole landing. Containment keeps their layout and
-   paint to themselves, so nothing else in the landing invalidates them. They
-   are deliberately not promoted to their own layer: a full-height layer below
-   the content would make WebKit split the landing into a separate foreground
-   layer and, at phone DPR, allocate tiles for a strip several screens tall,
-   for three static paths that are cheap to paint into the page's own tiles. */
-.current-contours {
+/* The landscape under the page: three ink drawings, each as wide as the
+   screen and far fainter than the print. The sky and its dragons come out
+   from under the shore, the castle and its bridge stand behind the tools, and
+   the cherry trees grow from the footer. Each is ink with alpha (see
+   scripts/scene-ink.ts), so it needs no blend mode, and each is its own short
+   band rather than one layer as tall as the landing, which WebKit would tile
+   several screens deep. */
+.scene {
   position: absolute;
-  inset: 0;
-  contain: strict;
   z-index: -1;
-  width: 100%;
-  height: 100%;
-  fill: none;
-  /* Translucent ink rather than element opacity, which would paint the
-     whole full-height SVG through an offscreen transparency layer. */
-  --contour-ink: 32%;
-  stroke: color-mix(in srgb, var(--frame) var(--contour-ink), transparent);
+  inset-inline: calc(50% - 50vw);
+  width: 100vw;
+  aspect-ratio: 3 / 2;
+  min-height: 27rem;
+  background: center / cover no-repeat;
+  opacity: 0.56;
   pointer-events: none;
 }
-.current-contours path {
-  vector-effect: non-scaling-stroke;
-  stroke-width: 0.7px;
+.river-landing :is(.gains, .tools-section) {
+  position: relative;
+}
+.scene-sky {
+  /* Below the stretch the shore keeps the page's colour. */
+  top: calc(min(40rem, 130vw) - 13rem);
+  background-image: url("/art/scene/sky-ink.webp");
+}
+.scene-castle {
+  top: -9rem;
+  background-image: url("/art/scene/castle-ink.webp");
+}
+.scene-cherry {
+  bottom: 0;
+  background-image: url("/art/scene/cherry-ink.webp");
+  background-position: center bottom;
+}
+/* The cove's own water: a few ripples and petals under the koi and the ink
+   they stir. */
+.pond-bed {
+  position: absolute;
+  z-index: 0;
+  inset-block: 0;
+  inset-inline: calc(50% - 50vw);
+  width: 100vw;
+  background: url("/art/scene/pond-ink.webp") center / cover no-repeat;
+  opacity: 0.8;
+  pointer-events: none;
 }
 .river-landing .cover-heading,
 .river-landing .cover-spread,
@@ -71,8 +86,12 @@
   border-radius: var(--corner);
   pointer-events: none;
   background-color: var(--reading-glass);
-  -webkit-backdrop-filter: var(--reading-blur);
-  backdrop-filter: var(--reading-blur);
+}
+/* The top bar is opaque over the pond, for the same reason. */
+:root:has(.river-landing) .top {
+  background: var(--page);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 /* On wide screens the title and its introduction share one sheet of glass. */
 .river-landing .cover-copy :is(h1, .cover-lead)::before {
@@ -102,6 +121,15 @@
   padding: 0.5rem 0;
   max-width: 32rem;
 }
+/* Section titles on the landing are display size: they are the page's pitch. */
+.river-landing :is(.river-copy, .gains-intro) h2 {
+  font-size: clamp(2.1rem, 4.6vw, 4rem);
+  line-height: 1.04;
+  text-wrap: balance;
+}
+.river-landing :is(.river-copy, .gains-intro) h2 + p {
+  margin-top: 1.1rem;
+}
 .river-landing .river-copy p {
   margin-top: 0.8rem;
   max-width: 48ch;
@@ -126,17 +154,16 @@
   min-inline-size: 0;
   min-height: 7rem;
 }
-/* The water print is ink with alpha (black in light, white in dark), made
-   from water-600.webp: alpha = opacity x (1 - grey). Drawn normally it looks
-   exactly like the old grey print under multiply at 78% (light) or inverted
-   under screen at 70% (dark), on any page colour, without a blend mode or a
-   filter. A blend mode inside the isolated landing made WebKit re-composite
-   the whole group whenever a fish moved or the page repainted. */
-.water-space::before {
+/* The water print: a few engraved currents that tie the pools together down
+   the page, at the spring, the ford and the mouth. It is ink with alpha (see
+   scripts/scene-ink.ts), so it needs no blend mode; a blend mode inside the
+   isolated landing made WebKit re-composite the whole group whenever a fish
+   moved or the page repainted. */
+:is(.water-spring, .water-ford, .water-mouth)::before {
   content: "";
   position: absolute;
   inset: -10% -9%;
-  background: url("/art/pond/water-600-ink.webp") center / cover no-repeat;
+  background: url("/art/pond/water-ink.webp") center / cover no-repeat;
   mask-image: radial-gradient(ellipse closest-side, #000 36%, transparent 100%);
   pointer-events: none;
 }
@@ -145,19 +172,10 @@
   background-position: 20% 42%;
   rotate: -9deg;
 }
-.water-bank::before {
-  inset: -20% -12% -4% -27%;
-  background-position: 84% 68%;
-  rotate: 12deg;
-}
 .water-ford::before {
   inset: -10% -22% -10% -3%;
   background-position: 10% 36%;
   rotate: -8deg;
-}
-.water-reeds::before {
-  background-position: 92% 85%;
-  rotate: 8deg;
 }
 .water-mouth::before {
   background-position: 80% 70%;
@@ -172,6 +190,271 @@
   translate: -50% -50%;
   pointer-events: none;
 }
+/* The cover opening, once per document load (data-opening). A sheet of the
+   page's own colour covers everything below the top bar; on it the path is
+   typed behind a block caret. Under the sheet the koi start swimming in
+   place, so their start is never seen. When they are under way the script
+   sets data-opened: the sheet lifts and the print settles in block by block.
+   Opacity and transform only, started by CSS at first paint, so it runs
+   while the page hydrates. Not shown without scripting or under reduced
+   motion. If the script never reports, everything opens by itself (6 s). */
+.cover-splash {
+  display: none;
+}
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .cover-splash {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    animation: splash-lift 500ms var(--ease-fade) 6000ms forwards;
+  }
+  /* The sheet's colour is its own layer, so it can clear before the sketch
+     drawn on it does. */
+  .cover-splash::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--page);
+  }
+  /* The pond is sketched on the sheet before it lifts. Each current is one
+     stroke whose dash covers the whole path (pathLength 1) and slides into
+     place; the dashed guides are uncovered the same way through a mask; the
+     rings spread from the centre like the first ripples of a koi surfacing. */
+  .splash-sketch {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+  }
+  .splash-sketch path {
+    vector-effect: non-scaling-stroke;
+    stroke: color-mix(in srgb, var(--ink) 26%, transparent);
+    stroke-width: 1px;
+    stroke-linecap: round;
+  }
+  .splash-draw {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: splash-draw 1500ms var(--ease) var(--wait, 0ms) forwards;
+  }
+  .splash-sketch mask path {
+    stroke: #fff;
+    stroke-width: 14px;
+  }
+  .splash-sketch .splash-guide {
+    stroke: color-mix(in srgb, var(--ink) 38%, transparent);
+    stroke-dasharray: 2 9;
+    animation: splash-drift 2400ms linear infinite;
+  }
+  .splash-rings {
+    position: absolute;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    overflow: visible;
+    fill: none;
+  }
+  .splash-rings circle {
+    vector-effect: non-scaling-stroke;
+    stroke: color-mix(in srgb, var(--ink) 30%, transparent);
+    stroke-width: 1px;
+    stroke-dasharray: 3 7;
+    opacity: 0;
+    scale: 0.35;
+    animation: splash-ring 1300ms var(--ease) var(--wait, 0ms) forwards;
+  }
+  .splash-rings circle:first-child {
+    stroke-dasharray: none;
+  }
+  /* The sheet clears in opacity and the pond behind it comes up through it
+     (1.1 s); the sketch stays over the real water for a moment and then
+     fades too. These animations must not share a name with the one above: a
+     running animation that only changes its timing is not restarted, and the
+     sheet would vanish at once instead of fading. */
+  [data-opened="now"] > .cover-splash {
+    pointer-events: none;
+    animation: splash-gone 1ms linear 1600ms forwards;
+  }
+  [data-opened="now"] > .cover-splash::before {
+    animation: splash-clear 1100ms var(--ease-fade) forwards;
+  }
+  [data-opened="now"] > .cover-splash > svg {
+    animation: splash-clear 900ms var(--ease-fade) 650ms forwards;
+  }
+  /* The script reported after the sheet had lifted by itself. */
+  [data-opened="late"] > .cover-splash {
+    display: none;
+  }
+  /* The path and its headline stay above the sheet, where the cover will
+     show them. */
+  [data-opening] :is(.cover-copy, .cover-copy h1, .cover-lead) {
+    z-index: 6;
+  }
+  /* The headline arrives on the sheet, under the path, once it is typed. */
+  [data-opening] .cover-lead > :first-child {
+    animation: cover-settle 900ms var(--ease) 880ms backwards;
+  }
+  /* What waits for the sheet to lift: the panes' veils and the print. */
+  [data-opening]:not([data-opened])
+    :is(.cover-lead > :not(:first-child), .specimen, .cover-credit),
+  [data-opening]:not([data-opened])
+    :is(.cover-copy, .cover-copy h1, .cover-lead)::before {
+    animation: cover-wait 600ms var(--ease-fade) 6000ms backwards;
+  }
+  [data-opened="now"]
+    :is(.cover-lead > :not(:first-child), .specimen, .cover-credit) {
+    animation: cover-settle 900ms var(--ease) backwards;
+  }
+  [data-opened="now"] :is(.cover-copy, .cover-copy h1, .cover-lead)::before {
+    animation: cover-veil 900ms var(--ease-fade) backwards;
+  }
+  [data-opened="now"] .cover-lead > :nth-child(2) {
+    animation-delay: 160ms;
+  }
+  [data-opened="now"] .cover-lead > :nth-child(3) {
+    animation-delay: 300ms;
+  }
+  [data-opened="now"] .specimen {
+    animation-delay: 440ms;
+  }
+  [data-opened="now"] .cover-credit {
+    animation-delay: 580ms;
+  }
+
+  /* Typing: one character every 90 ms, after a beat with the caret alone. */
+  .cover-glyph {
+    position: relative;
+    --typed: calc(380ms + var(--glyph) * 90ms);
+  }
+  [data-opening] .cover-glyph > span {
+    animation: cover-type 1ms steps(1, end) var(--typed) backwards;
+  }
+  /* The caret: a block after the character typed last. Each character shows
+     it for one beat; the slash keeps it, blinking. */
+  .cover-glyph::after,
+  .cover-glyph:first-child::before {
+    content: "";
+    position: absolute;
+    inset: auto auto 0.12em 100%;
+    width: 0.2em;
+    height: 0.6em;
+    margin-left: 0.06em;
+    background: currentColor;
+    opacity: 0;
+  }
+  .cover-glyph:first-child::before {
+    inset-inline-start: 0;
+    margin-left: 0;
+  }
+  [data-opening] .cover-glyph:first-child::before {
+    animation: caret-hold 380ms steps(1, end);
+  }
+  [data-opening] .cover-glyph:not(:last-child)::after {
+    animation: caret-hold 90ms steps(1, end) var(--typed);
+  }
+  .cover-glyph:last-child::after {
+    animation: caret-blink 1100ms steps(1, end) infinite;
+  }
+  [data-opening] .cover-glyph:last-child::after {
+    animation-delay: var(--typed);
+  }
+}
+@keyframes splash-lift {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+/* Hidden from its first instant: a 1 ms animation can end a hair short of its
+   last keyframe, and visibility only flips exactly there. */
+@keyframes splash-gone {
+  from,
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes splash-clear {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes splash-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes splash-drift {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+@keyframes splash-ring {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.75;
+    scale: 1;
+  }
+}
+@keyframes cover-veil {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cover-wait {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cover-type {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes caret-hold {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+@keyframes caret-blink {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes cover-settle {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+/* Where the koi will swim, they stay out of sight until they are swimming.
+   They then swim in from outside the screen; when their course gives no such
+   entrance (a screen taller than the pond), they surface in motion instead. A still that sat on the page and then started to
+   move showed the hand-over: a pause, a hitch, a start from rest. Without
+   scripting, under reduced motion or Save-Data the printed stills show at
+   once. If the script never reports, the koi surface on their own. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .river-fish {
+    animation: koi-surface 900ms var(--ease-fade) 8s forwards;
+  }
+  .river-landing[data-koi="surfacing"] .river-fish {
+    transition: opacity 900ms var(--ease-fade) 200ms;
+  }
+  .river-landing:not([data-koi]) .river-fish {
+    opacity: 0;
+  }
+}
+@keyframes koi-surface {
+  to {
+    opacity: 1;
+  }
+}
 .fish-sumi {
   transform: rotate(-16deg);
 }
@@ -181,6 +464,42 @@
 }
 .koi-response {
   position: relative;
+}
+/* The ink the pointer stirs into the cove's water (pond-ink.ts): a canvas
+   under the koi and the print, as wide as the screen, from the top of the
+   cover to the credit. Empty wherever the browser has no WebGPU. */
+.pond-ink {
+  position: absolute;
+  z-index: 0;
+  inset-block: 0;
+  inset-inline: calc(50% - 50vw);
+  width: 100vw;
+  height: 100%;
+  pointer-events: none;
+}
+/* The pond ends under the cover. From a little above the credit the water
+   fades into the page, and stays the page's colour for as far down as a koi
+   turning at the shore can reach; then the sky comes out from under it. It sits over
+   the koi and under the print. */
+.river-landing .cover {
+  position: relative;
+}
+.pond-shore {
+  --rise: 13rem;
+  --deep: min(40rem, 130vw);
+  position: absolute;
+  z-index: 0;
+  inset-inline: calc(50% - 50vw);
+  bottom: calc(-1 * var(--deep));
+  height: calc(var(--rise) + var(--deep));
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--page) calc(var(--rise) - 3.5rem),
+    var(--page) calc(100% - 8rem),
+    transparent
+  );
+  pointer-events: none;
 }
 .koi-still {
   width: 100%;
@@ -215,62 +534,30 @@
     opacity 400ms var(--ease-fade) 200ms,
     visibility 0s linear 600ms;
 }
-.water-controls {
-  margin-inline-start: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.16rem;
-  min-height: 44px;
-}
-.water-controls button {
-  display: inline-flex;
-  gap: 0.4rem;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 0.35rem;
-  font: inherit;
-  color: var(--secondary);
-  background: transparent;
-  border: 0;
-  border-radius: var(--corner);
-}
-.water-controls button:disabled {
-  color: var(--frame);
-  cursor: default;
-}
-.water-controls button:enabled:hover {
-  color: var(--ink);
-  background: var(--wash);
-}
-.water-ring {
-  position: absolute;
-  z-index: 0;
-  pointer-events: none;
-  width: clamp(5rem, 13vw, 10rem);
-  aspect-ratio: 1.8;
-  translate: -50% -50%;
-  border: 1px solid var(--secondary);
-  border-radius: 50%;
-}
-.water-ring::before,
-.water-ring::after {
-  content: "";
-  position: absolute;
-  inset: 14%;
-  border: 1px solid var(--secondary);
-  border-radius: 50%;
-}
-.water-ring::after {
-  inset: 32%;
-}
 @media (prefers-color-scheme: dark) {
-  .river-fish {
+  /* The drawn koi is dimmed in its shader (koiTone). A filter on the fish
+     would be applied again on every frame the canvas inside it changes. */
+  .koi-still,
+  .koi-film {
     filter: brightness(0.83);
   }
-  .water-space::before {
-    background-image: url("/art/pond/water-600-dark.webp");
+  :is(.water-spring, .water-ford, .water-mouth)::before {
+    background-image: url("/art/pond/water-dark.webp");
+  }
+  .scene {
+    opacity: 0.5;
+  }
+  .scene-sky {
+    background-image: url("/art/scene/sky-dark.webp");
+  }
+  .scene-castle {
+    background-image: url("/art/scene/castle-dark.webp");
+  }
+  .scene-cherry {
+    background-image: url("/art/scene/cherry-dark.webp");
+  }
+  .pond-bed {
+    background-image: url("/art/scene/pond-dark.webp");
   }
 }
 @media (max-width: 42rem) {
@@ -330,10 +617,10 @@
   .water-mouth {
     margin-inline-start: auto;
   }
-  .water-controls {
-    margin-inline-start: 0;
+  .scene-castle {
+    background-position: 14% 50%;
   }
-  .current-contours {
-    --contour-ink: 23%;
+  .scene-cherry {
+    background-position: 20% 100%;
   }
 }

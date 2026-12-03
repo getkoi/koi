@@ -320,6 +320,88 @@ kbd {
   color: var(--reverse);
   outline: 0;
 }
+/* The phone's menu: a sheet from the bottom edge. It follows the finger while
+   it is swiped (Base UI's --drawer-swipe-* variables) and reaches 3rem past
+   the edge, so a pull upwards never shows the page under it. */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  min-height: 100dvh;
+  z-index: 30;
+  background: light-dark(rgb(0 0 0 / 28%), rgb(0 0 0 / 60%));
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+  transition: opacity 420ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.drawer-backdrop[data-starting-style],
+.drawer-backdrop[data-ending-style] {
+  opacity: 0;
+}
+.drawer-backdrop[data-swiping] {
+  transition-duration: 0ms;
+}
+.drawer-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  display: flex;
+  align-items: flex-end;
+}
+.drawer {
+  --bleed: 3rem;
+  width: 100%;
+  max-height: calc(82dvh + var(--bleed));
+  margin-bottom: calc(-1 * var(--bleed));
+  padding: 0.7rem 1.2rem
+    calc(1.2rem + env(safe-area-inset-bottom, 0px) + var(--bleed));
+  background: var(--page);
+  color: var(--ink);
+  border-top: 1px solid var(--frame);
+  outline: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateY(var(--drawer-swipe-movement-y, 0px));
+  transition: transform 420ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
+}
+.drawer[data-starting-style],
+.drawer[data-ending-style] {
+  transform: translateY(calc(100% - var(--bleed) + 2px));
+}
+.drawer[data-swiping] {
+  transition-duration: 0ms;
+  user-select: none;
+}
+.drawer[data-ending-style],
+.drawer-backdrop[data-ending-style] {
+  transition-duration: calc(var(--drawer-swipe-strength, 1) * 320ms);
+}
+.drawer-handle {
+  width: 2.6rem;
+  height: 4px;
+  margin: 0 auto 0.9rem;
+  background: var(--frame);
+}
+.drawer-title {
+  margin: 0 0 0.3rem;
+  font: 500 0.72rem / 1.2 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--secondary);
+}
+.drawer nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.25rem;
+  font-size: 1.12rem;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px solid var(--frame);
+}
+.drawer nav a:last-child {
+  border-bottom: 0;
+}
 .skip {
   position: fixed;
   top: 0.4rem;
@@ -367,6 +449,15 @@ kbd {
   font-weight: 510;
   max-width: 27ch;
   text-wrap: pretty;
+}
+.cover-lead > p.cover-sub {
+  margin-top: 0.9rem;
+  font-size: clamp(1rem, 1.25vw, 1.14rem);
+  letter-spacing: -0.012em;
+  line-height: 1.45;
+  font-weight: 400;
+  max-width: 44ch;
+  color: var(--secondary);
 }
 .cover-actions {
   gap: 0.55rem 1.1rem;
@@ -477,6 +568,154 @@ kbd {
 .vtex img {
   width: 100%;
   height: auto;
+}
+/* Landing: what changes for the reader, as a ruled list beside one small figure. */
+.gains {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 1.6rem clamp(1.8rem, 5vw, 4.8rem);
+  align-items: start;
+  padding-block: clamp(2.6rem, 5vw, 4.6rem) 0;
+}
+.gains-intro h2 {
+  font-size: clamp(1.8rem, 3.35vw, 3rem);
+}
+.gains-intro > p {
+  margin-top: 0.8rem;
+  max-width: 44ch;
+  color: var(--secondary);
+  text-wrap: pretty;
+}
+.phase-line {
+  margin: 1.5rem 0 0;
+}
+.phase-line svg {
+  display: block;
+  width: min(100%, 19rem);
+  height: auto;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.phase-line .pl-done {
+  fill: var(--ink);
+}
+.phase-line .pl-tick {
+  stroke: var(--page);
+  stroke-width: 2;
+}
+.phase-line .pl-gate {
+  stroke-width: 2;
+}
+.phase-line .pl-todo,
+.phase-line .pl-rail {
+  stroke: var(--control);
+}
+.phase-line .pl-todo {
+  stroke-dasharray: 3 3;
+}
+.phase-line figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.83rem;
+  color: var(--secondary);
+}
+.gains-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 0.55fr) minmax(0, 1fr);
+  gap: 0.4rem 1.5rem;
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  padding: 1.1rem 0;
+}
+.gains-list > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.gains-list dt {
+  font-weight: 600;
+  font-size: 1.08rem;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.gains-list dd {
+  margin: 0;
+  color: var(--secondary);
+  text-wrap: pretty;
+}
+@media (max-width: 49rem) {
+  .gains {
+    grid-template-columns: 1fr;
+  }
+  .gains-list > div {
+    grid-template-columns: 1fr;
+  }
+}
+/* Landing: bring your own AI. The agents as a table and one config sample. */
+.own-ai {
+  border-top: 1px solid var(--frame);
+  padding-block: clamp(2.6rem, 5vw, 4.6rem);
+}
+.own-ai-points {
+  margin-top: 1.5rem;
+}
+.own-ai-points > div {
+  grid-template-columns: 1fr;
+}
+.agent-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+.agent-table caption {
+  text-align: start;
+  font-weight: 600;
+  font-size: 1.08rem;
+  letter-spacing: -0.02em;
+  padding-bottom: 0.6rem;
+}
+.agent-table :is(th, td) {
+  border-top: 1px solid var(--line);
+  padding: 0.6rem 0.4rem;
+  text-align: start;
+  font-weight: 400;
+}
+.agent-table thead th {
+  border-top: 0;
+  font: 500 0.78rem var(--mono);
+  color: var(--secondary);
+}
+.agent-table :is(td, thead th:not(:first-child)) {
+  width: 5rem;
+  text-align: center;
+  color: var(--ink);
+}
+.agent-table tbody tr:last-child :is(th, td) {
+  border-bottom: 1px solid var(--line);
+}
+.agent-table td svg {
+  vertical-align: -0.15em;
+}
+.own-ai-note {
+  margin-top: 0.6rem;
+  font-size: 0.83rem;
+  color: var(--secondary);
+}
+.own-ai-config {
+  margin: 1.6rem 0 0;
+}
+.own-ai-config pre {
+  margin: 0.8rem 0;
+  overflow-x: auto;
+  font: 400 0.86rem/1.5 var(--mono);
+  color: var(--ink);
+}
+.own-ai-config pre code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+.own-ai-config figcaption {
+  font-size: 0.83rem;
+  color: var(--secondary);
 }
 .walk,
 .tools-section {
@@ -1469,6 +1708,10 @@ select,
   .popup {
     transition: opacity 80ms linear;
   }
+  .drawer,
+  .drawer-backdrop {
+    transition-duration: 1ms;
+  }
   .popup[data-starting-style],
   .popup[data-ending-style],
   .action:active,
@@ -2059,6 +2302,21 @@ select,
 @media (prefers-color-scheme: dark) {
   .clip video {
     filter: invert(0.92);
+  }
+}
+/* The story plates are ink on white paper. Multiply lets the page show
+   through the sheet, so the ink sits on the page itself. In the dark scheme
+   the plate stays a light sheet, dimmed like the pond's koi so it does not
+   glare; an inverted plate reads as a negative. */
+.story-body img,
+.story-teaser > img {
+  mix-blend-mode: multiply;
+}
+@media (prefers-color-scheme: dark) {
+  .story-body img,
+  .story-teaser > img {
+    filter: brightness(0.86);
+    mix-blend-mode: normal;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -51,8 +51,12 @@ Rules:
 - Text uses `--ink` or `--secondary` only. Both pass AA on `--page` and `--wash` in both schemes.
 - Anything a reader must see to operate (an input edge, an outline button, an arrow in a diagram)
   uses `--control`, which clears the 3:1 non-text bar. `--frame` and `--line` are decoration.
-- Translucent chrome (the top bar's blur, the pond's reading glass) falls back to an opaque
+- Translucent chrome (the top bar's blur, the pond's reading veil) falls back to an opaque
   `--page` under `prefers-reduced-transparency`, `prefers-contrast: more` and forced colours.
+- Nothing over the pond uses `backdrop-filter`: the panes are a flat 90% veil and the top bar
+  is opaque on the landing. A blurred backdrop is rendered again on every frame a koi moves
+  behind it, and the koi swim under every pane; it cost the pond its frame rate. For the same
+  reason the dark scheme dims the drawn koi in its shader, not with a CSS filter.
 - Images are grey in their files, not through a CSS filter (WebKit re-applies a filter every
   time the image repaints, which slows scrolling). The story plates in `public/blog/` are baked
   with the old `grayscale(1) contrast(0.89)`; the yoru pixel art keeps its colour sources for
@@ -81,7 +85,8 @@ Rules:
 Sizes are fluid tokens: `--reading-size` (18 to 21px) for prose, `--index-size` (15 to 17px) for
 lists, tables and figures, `--code-size` (14.4 to 16.3px) for code. Headings use weight 580,
 `line-height: 1.12` and tight tracking (`-0.046em`, `-0.052em` on h2). The base line height is
-1.55; prose is 1.6. `overflow-wrap: anywhere` is on headings, paragraphs and code so long paths
+1.55; prose is 1.6. The landing's section titles are display size (`clamp(2.1rem, 4.6vw, 4rem)`,
+`line-height: 1.04`, balanced wrapping). `overflow-wrap: anywhere` is on headings, paragraphs and code so long paths
 and Portuguese compounds never push the layout sideways.
 
 Do not set body copy in Geist Pixel or in mono. Do not add a fifth family.
@@ -121,6 +126,10 @@ keep their own printed-card radius (`6% / 4.3%`).
 - **Lists of pages** (`.doc-list`, `.tool-entry`): rows split by `--line` hairlines, no cards.
 - **Tabs** (`.tabs`): square segments; the active one inverts to `--solid`.
 - **Menus** (Base UI popups): `--page` with a `--frame` border; the highlighted row inverts.
+- **Phone menu** (Base UI drawer, `src/ui/NavDrawer.tsx`): below 42rem the top bar's menu is a
+  sheet of `--page` that rises from the bottom edge under a `--frame` rule and a small handle,
+  over a dimmed page. Rows are at least 3.25rem tall and divided by `--frame` lines. It closes
+  on a swipe down, a tap outside, Escape or a link. The language menu stays a popup.
 - **Figures** (`.harvest-figure`, `.architecture-map`): a `--wash` band between two `--line`
   rules, a bold `figcaption` title on top, then steps or boxes. Hand-drawn SVG figures use the
   `.diagram` primitives in section 9. `.harvest-budget` draws relative weights as bars;
@@ -135,20 +144,77 @@ keep their own printed-card radius (`6% / 4.3%`).
 - Feedback: popups 150 ms (fade plus a 3px rise), buttons 120 ms, disclosure chevrons 160 ms,
   page entry 180 ms (`reading-enter`, first load only; client navigation swaps in place). The card
   flip is the slowest feedback at 440 ms.
-- The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off, and
-  it has a visible Pause control. It starts after load and an idle period, crossfades from the
-  printed still in 400 ms once the first frame is drawn, and rests while the pond is off screen.
-  Inside the pond everything composites normally: the water print is ink with alpha
-  (`water-600-ink.webp`, `water-600-dark.webp`, made from `water-600.webp` as alpha =
-  opacity × (1 − grey)), which looks like the old multiply/screen blend without a blend mode or
-  a filter. The full-height contour lines are `contain: strict` and drawn in translucent ink
-  rather than with element opacity; they are not promoted to a layer of their own.
+- The cover opening (landing, once per document load, off without scripting or under reduced
+  motion): a sheet of `--page` covers everything below the top bar. On it the `.koi/` path is
+  typed one character every 90 ms behind a thin block caret, and the headline settles under
+  it. Under the sheet the koi start swimming in place, so their start is never seen. Once the
+  headline is in (1.9 s at the earliest) and the koi have swum for 1.6 s, the cover opens.
+  While it waits, the pond is sketched on the sheet in thin `--ink` lines: three currents draw
+  themselves across it (1.5 s each, 180 ms apart), two dashed guides are uncovered after them
+  and keep drifting, and dashed rings spread where the koi are about to surface. Then the
+  sheet's colour clears in opacity (1.1 s) and the pond comes up through it; the sketch stays
+  over the real water for a moment and fades after it (900 ms, 650 ms later).
+  Meanwhile the introduction, the actions, the specimen and the credit settle in about 140 ms
+  apart (900 ms each, a 12px rise). If the script never reports, the cover opens by itself at
+  6 s. The sheet, the typing and the settling are CSS, so they run while the page hydrates.
+  The scroll entrances are the one place the site uses Motion (transform and opacity only),
+  loaded on their own. The caret stays after the slash and blinks
+  every 1.1 s. Arriving again by a link inside the site shows no sheet: the koi swim in from
+  outside the screen.
+- The koi are a skinned mesh drawn in a worker. Where the browser has WebGPU the worker draws
+  through vgpu (`src/ui/koi-skin-gpu.ts`, `koi-mesh.wgsl`; both koi share one device); everywhere
+  else it draws the same mesh with WebGL, and where neither works the koi is its illustrated
+  film. The engine in use is on the canvas as `data-engine`. vgpu is loaded only inside the
+  worker and only where WebGPU exists. The mesh, its pose, the routes and the travel are the
+  same on either engine: vgpu replaces only how the mesh is drawn.
+- The koi keep to the cove at the top of the landing, from the top bar down to the credit under
+  the cover. Their routes alternate meanders through the cove with wide rounds of its shore and
+  never mark water below the credit. There the pond ends: `.pond-shore` fades the water into the
+  page from about 9rem above the credit and stays `--page` for as far as a turning koi reaches.
+- Under the page lies one ink landscape, far fainter than the print and never in its way. The
+  cove has its own water (`.pond-bed`: a few ripples and petals under the koi). Below the shore
+  come three bands as wide as the screen (`.scene`): the sky and its dragons, the castle with
+  the lake and bridge behind the tools, and the cherry trees growing from the footer. The
+  drawings live in `public/art/scene/source`; `scripts/scene-ink.ts` turns each into ink with
+  alpha, black for the light page and white for the dark one. They replace the old contour
+  lines. The engraved water print (`water-ink.webp`, `water-dark.webp`, from the 1320px
+  drawing) stays at three pools only, the spring, the ford and the mouth, to tie the page
+  together.
+- The pointer stirs ink into the cove's water (`src/ui/pond-ink.ts`, `src/ui/ink/*.wgsl`): a
+  small fluid solver after the vgpu "Interactive Fluid" example, run in the koi's worker on the
+  same WebGPU device. One channel of ink in the page's opposite tone at no more than 30%
+  opacity, thinning out in about four seconds. A moving pointer lays it, more the faster it
+  moves; each koi's tail leaves a thinner thread and drags the water after it (its place is
+  reported every 80 ms while the pond is running and on screen). The solver stops 5.5 s after
+  the last stroke, so a pond that is off screen or paused costs nothing. The canvas sits under
+  the koi and the print. Browsers without WebGPU get no ink. The koi themselves do not react
+  to the pointer and nothing is clickable.
+- The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
+  has no controls. It starts after load and an idle period. The koi stay out of
+  sight until they are swimming. Behind the cover opening they start in place; without it they
+  swim in from outside the screen, each from the point of its own course where it is still
+  beyond the edge: a still that sat on the page and then
+  started to move showed the hand-over as a hitch. When a course gives no such entrance (a
+  screen taller than the pond), the koi surface in motion over 900 ms instead. The printed stills show at
+  once only where the koi will not swim (no scripting, reduced motion, Save-Data). The pond
+  rests while it is off screen.
+  Inside the pond everything composites normally: the drawings under it are ink with alpha
+  (alpha = 1 − grey), which looks like a multiply or screen blend without a blend mode or a
+  filter. A phone draws its koi at the screen's own density, up to 3x; a desktop stops at 1.5x,
+  where the 960px drawing runs out. The landscape is three short bands rather than one layer as tall as the landing,
+  which WebKit would tile several screens deep.
 - Usage recordings loop only while in view, always beside a Pause button, and stay on their
   poster under reduced motion or Save-Data (section 10).
 - The background never flashes: glass, light and blur change only through opacity over 600 to
   900 ms; paused wakes and rings dissolve in about 600 ms.
-- No scroll entrances: content is on the page when you scroll to it. They were removed because
-  they made blocks appear late in Safari and added work beside the koi and the glass.
+- Scroll entrances on the landing only (`src/ui/reveal.ts`, Motion): a block below the fold rises
+  28 px and fades in over 900 ms with the strong ease-out when its top edge is 8% into the
+  screen; blocks that arrive together enter 80 ms apart, in reading order. Only blocks still off
+  screen when the script loads are hidden, so nothing visible blinks; the inline styles are
+  removed at the end. A section title inside such a block enters word by word (800 ms each,
+  55 ms apart, a 0.45em rise); its words are wrapped only while it waits and plays, with the
+  full text as its accessible name. Opacity and transform only. Without script, or under reduced motion, the
+  page is simply all there.
 - Under `prefers-reduced-motion: reduce`: no page entry, no flip transition, no chevron rotation,
   popups crossfade in 80 ms, and press states stop scaling. Nothing
   stays hidden.
