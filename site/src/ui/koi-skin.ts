@@ -69,8 +69,10 @@ export function createKoiRenderer(
   // The canvas the pointer's ink is drawn on, where the browser has WebGPU.
   water?: HTMLCanvasElement,
 ) {
-  // Phones draw fewer pixels; the engraving's fine lines survive at 1.25x.
-  const densityCap = compactScreen() ? 1.25 : 1.5;
+  // A phone's koi is small on a dense screen, so it is drawn at the screen's
+  // own density: two canvases of about half a megapixel. A desktop's koi is
+  // larger than its 960px drawing can fill beyond 1.5x.
+  const densityCap = compactScreen() ? 3 : 1.5;
   let worker: Worker | undefined;
   let running = false;
   let disposed = false;
@@ -278,9 +280,10 @@ export function createKoiRenderer(
       /* The illustrated film works without a worker. */
     }
   }
-  // The ink is soft: about half the pond's size on screen is plenty.
+  // The ink is soft: 880 pixels along the pond's longer side is plenty, which
+  // is about half a desktop's pond and nearly all of a phone's.
   const inkSize = (canvas: HTMLCanvasElement) => {
-    const scale = Math.min(0.6, 880 / Math.max(canvas.offsetWidth, canvas.offsetHeight, 1));
+    const scale = Math.min(1, 880 / Math.max(canvas.offsetWidth, canvas.offsetHeight, 1));
     return {
       width: Math.max(16, Math.round(canvas.offsetWidth * scale)),
       height: Math.max(16, Math.round(canvas.offsetHeight * scale)),

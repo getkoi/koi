@@ -49,7 +49,7 @@ export function nextIdle(timeout = 600) {
   });
 }
 
-// Phones and other narrow, touch-first screens draw the koi at a lower density.
+// Phones and other narrow, touch-first screens, where the koi is small.
 export function compactScreen() {
   return matchMedia("(pointer: coarse), (max-width: 42rem)").matches;
 }

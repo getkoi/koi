@@ -167,8 +167,7 @@ keep their own printed-card radius (`6% / 4.3%`).
 - The koi keep to the cove at the top of the landing, from the top bar down to the credit under
   the cover. Their routes alternate meanders through the cove with wide rounds of its shore and
   never mark water below the credit. There the pond ends: `.pond-shore` fades the water into the
-  page from about 9rem above the credit and stays `--page` for as far as a turning koi reaches;
-  the water prints further down the page stay as still decoration.
+  page from about 9rem above the credit and stays `--page` for as far as a turning koi reaches.
 - Under the page lies one ink landscape, far fainter than the print and never in its way. The
   cove has its own water (`.pond-bed`: a few ripples and petals under the koi). Below the shore
   come three bands as wide as the screen (`.scene`): the sky and its dragons, the castle with
@@ -194,10 +193,10 @@ keep their own printed-card radius (`6% / 4.3%`).
   screen taller than the pond), the koi surface in motion over 900 ms instead. The printed stills show at
   once only where the koi will not swim (no scripting, reduced motion, Save-Data). The pond
   rests while it is off screen.
-  Inside the pond everything composites normally: the water print is ink with alpha
-  (`water-600-ink.webp`, `water-600-dark.webp`, made from `water-600.webp` as alpha =
-  opacity × (1 − grey)), which looks like the old multiply/screen blend without a blend mode or
-  a filter. The landscape is three short bands rather than one layer as tall as the landing,
+  Inside the pond everything composites normally: the drawings under it are ink with alpha
+  (alpha = 1 − grey), which looks like a multiply or screen blend without a blend mode or a
+  filter. A phone draws its koi at the screen's own density, up to 3x; a desktop stops at 1.5x,
+  where the 960px drawing runs out. The landscape is three short bands rather than one layer as tall as the landing,
   which WebKit would tile several screens deep.
 - Usage recordings loop only while in view, always beside a Pause button, and stay on their
   poster under reduced motion or Save-Data (section 10).
