@@ -320,6 +320,88 @@ kbd {
   color: var(--reverse);
   outline: 0;
 }
+/* The phone's menu: a sheet from the bottom edge. It follows the finger while
+   it is swiped (Base UI's --drawer-swipe-* variables) and reaches 3rem past
+   the edge, so a pull upwards never shows the page under it. */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  min-height: 100dvh;
+  z-index: 30;
+  background: light-dark(rgb(0 0 0 / 28%), rgb(0 0 0 / 60%));
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+  transition: opacity 420ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.drawer-backdrop[data-starting-style],
+.drawer-backdrop[data-ending-style] {
+  opacity: 0;
+}
+.drawer-backdrop[data-swiping] {
+  transition-duration: 0ms;
+}
+.drawer-viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  display: flex;
+  align-items: flex-end;
+}
+.drawer {
+  --bleed: 3rem;
+  width: 100%;
+  max-height: calc(82dvh + var(--bleed));
+  margin-bottom: calc(-1 * var(--bleed));
+  padding: 0.7rem 1.2rem
+    calc(1.2rem + env(safe-area-inset-bottom, 0px) + var(--bleed));
+  background: var(--page);
+  color: var(--ink);
+  border-top: 1px solid var(--frame);
+  outline: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateY(var(--drawer-swipe-movement-y, 0px));
+  transition: transform 420ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
+}
+.drawer[data-starting-style],
+.drawer[data-ending-style] {
+  transform: translateY(calc(100% - var(--bleed) + 2px));
+}
+.drawer[data-swiping] {
+  transition-duration: 0ms;
+  user-select: none;
+}
+.drawer[data-ending-style],
+.drawer-backdrop[data-ending-style] {
+  transition-duration: calc(var(--drawer-swipe-strength, 1) * 320ms);
+}
+.drawer-handle {
+  width: 2.6rem;
+  height: 4px;
+  margin: 0 auto 0.9rem;
+  background: var(--frame);
+}
+.drawer-title {
+  margin: 0 0 0.3rem;
+  font: 500 0.72rem / 1.2 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--secondary);
+}
+.drawer nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.25rem;
+  font-size: 1.12rem;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px solid var(--frame);
+}
+.drawer nav a:last-child {
+  border-bottom: 0;
+}
 .skip {
   position: fixed;
   top: 0.4rem;
@@ -1625,6 +1707,10 @@ select,
 @media (prefers-reduced-motion: reduce) {
   .popup {
     transition: opacity 80ms linear;
+  }
+  .drawer,
+  .drawer-backdrop {
+    transition-duration: 1ms;
   }
   .popup[data-starting-style],
   .popup[data-ending-style],

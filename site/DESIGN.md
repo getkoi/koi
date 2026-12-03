@@ -126,6 +126,10 @@ keep their own printed-card radius (`6% / 4.3%`).
 - **Lists of pages** (`.doc-list`, `.tool-entry`): rows split by `--line` hairlines, no cards.
 - **Tabs** (`.tabs`): square segments; the active one inverts to `--solid`.
 - **Menus** (Base UI popups): `--page` with a `--frame` border; the highlighted row inverts.
+- **Phone menu** (Base UI drawer, `src/ui/NavDrawer.tsx`): below 42rem the top bar's menu is a
+  sheet of `--page` that rises from the bottom edge under a `--frame` rule and a small handle,
+  over a dimmed page. Rows are at least 3.25rem tall and divided by `--frame` lines. It closes
+  on a swipe down, a tap outside, Escape or a link. The language menu stays a popup.
 - **Figures** (`.harvest-figure`, `.architecture-map`): a `--wash` band between two `--line`
   rules, a bold `figcaption` title on top, then steps or boxes. Hand-drawn SVG figures use the
   `.diagram` primitives in section 9. `.harvest-budget` draws relative weights as bars;
