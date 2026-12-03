@@ -5,6 +5,10 @@ import type { Fish } from "./swim-path";
 export const skinPadding = { x: 0.06, y: 1.7 } as const;
 export const filmPadding = { x: 0.06, y: 0.56 } as const;
 
+// How bright the koi prints in each scheme. The dark page takes a dimmer ink;
+// pond.css gives the still and the film the same value as a filter.
+export const koiTone = { light: 1, dark: 0.83 } as const;
+
 export const filmGrid = { columns: 8, rows: 12 } as const;
 
 export type SkinCommand =
@@ -27,7 +31,8 @@ export type SkinCommand =
       turns: Float32Array;
       spineAngles: Float32Array;
     }
-  | { type: "pulse"; fish: Fish; strength: number };
+  | { type: "pulse"; fish: Fish; strength: number }
+  | { type: "tone"; fish: Fish; tone: number };
 
 // Position and velocity of a free tail ray in normalized image coordinates.
 export type TailContact = { u: number; v: number; du: number; dv: number };

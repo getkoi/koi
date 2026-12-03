@@ -51,8 +51,12 @@ Rules:
 - Text uses `--ink` or `--secondary` only. Both pass AA on `--page` and `--wash` in both schemes.
 - Anything a reader must see to operate (an input edge, an outline button, an arrow in a diagram)
   uses `--control`, which clears the 3:1 non-text bar. `--frame` and `--line` are decoration.
-- Translucent chrome (the top bar's blur, the pond's reading glass) falls back to an opaque
+- Translucent chrome (the top bar's blur, the pond's reading veil) falls back to an opaque
   `--page` under `prefers-reduced-transparency`, `prefers-contrast: more` and forced colours.
+- Nothing over the pond uses `backdrop-filter`: the panes are a flat 90% veil and the top bar
+  is opaque on the landing. A blurred backdrop is rendered again on every frame a koi moves
+  behind it, and the koi swim under every pane; it cost the pond its frame rate. For the same
+  reason the dark scheme dims the drawn koi in its shader, not with a CSS filter.
 - Images are grey in their files, not through a CSS filter (WebKit re-applies a filter every
   time the image repaints, which slows scrolling). The story plates in `public/blog/` are baked
   with the old `grayscale(1) contrast(0.89)`; the yoru pixel art keeps its colour sources for

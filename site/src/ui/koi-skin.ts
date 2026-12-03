@@ -2,6 +2,7 @@ import {
   skinPadding,
   filmPadding,
   filmGrid,
+  koiTone,
   type TailContact,
   type SkinCommand,
   type SkinEvent,
@@ -274,6 +275,14 @@ export function createKoiRenderer(
       /* The illustrated film works without a worker. */
     }
   }
+  // The dark page prints a dimmer koi. The worker dims its own drawing.
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const tone = () => {
+    for (const fish of actors.keys())
+      post({ type: "tone", fish, tone: koiTone[dark.matches ? "dark" : "light"] });
+  };
+  tone();
+  dark.addEventListener("change", tone);
   const onScreen = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
@@ -340,6 +349,7 @@ export function createKoiRenderer(
     },
     dispose() {
       disposed = true;
+      dark.removeEventListener("change", tone);
       onScreen.disconnect();
       worker?.terminate();
       for (const actor of actors.values()) {

@@ -3,28 +3,17 @@
   isolation: isolate;
   overflow: clip;
   background: var(--page);
-  --reading-glass: var(--page);
-  --reading-veil: var(--page);
-  --reading-blur: none;
+  /* A veil behind the print, never a backdrop blur: the koi swim under every
+     pane and under the top bar, and a blurred backdrop is rendered again on
+     each frame something moves behind it. That cost the pond its frame rate. */
+  --reading-glass: light-dark(rgb(248 248 246 / 90%), rgb(24 24 25 / 91%));
   --reading-secondary: light-dark(#41413f, #d3d3d0);
-}
-/* Frost only the area behind the print. The water and type sit on separate layers. */
-@supports (
-  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
-) {
-  .river-landing {
-    --reading-glass: light-dark(rgb(248 248 246 / 70%), rgb(24 24 25 / 74%));
-    --reading-veil: light-dark(rgb(248 248 246 / 90%), rgb(24 24 25 / 91%));
-    --reading-blur: blur(clamp(7px, 1vw, 13px));
-  }
 }
 @media (prefers-reduced-transparency: reduce),
   (prefers-contrast: more),
   (forced-colors: active) {
   .river-landing {
     --reading-glass: var(--page);
-    --reading-veil: var(--page);
-    --reading-blur: none;
     --reading-secondary: var(--ink);
   }
 }
@@ -74,16 +63,12 @@
   border-radius: var(--corner);
   pointer-events: none;
   background-color: var(--reading-glass);
-  -webkit-backdrop-filter: var(--reading-blur);
-  backdrop-filter: var(--reading-blur);
 }
-/* Only the cover keeps real glass: a backdrop blur is re-rendered on every
-   frame a koi moves behind it, and the koi swim the whole page. The panes
-   further down get a flat, more opaque veil that costs nothing to composite. */
-.river-landing
-  :is(.reading-glass, .story-teaser):not(.cover-copy, .cover-copy *, .specimen) {
-  --reading-glass: var(--reading-veil);
-  --reading-blur: none;
+/* The top bar is opaque over the pond, for the same reason. */
+:root:has(.river-landing) .top {
+  background: var(--page);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 /* On wide screens the title and its introduction share one sheet of glass. */
 .river-landing .cover-copy :is(h1, .cover-lead)::before {
@@ -227,7 +212,10 @@
     visibility 0s linear 600ms;
 }
 @media (prefers-color-scheme: dark) {
-  .river-fish {
+  /* The drawn koi is dimmed in its shader (koiTone). A filter on the fish
+     would be applied again on every frame the canvas inside it changes. */
+  .koi-still,
+  .koi-film {
     filter: brightness(0.83);
   }
   .water-space::before {

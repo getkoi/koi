@@ -45,8 +45,10 @@ const vertexSource = `
 const fragmentSource = `
   precision mediump float;
   uniform sampler2D ink;
+  uniform float tone;
   varying mediump vec2 inkUv;
-  void main() { gl_FragColor = texture2D(ink, inkUv); }`;
+  // The ink is premultiplied: dimming scales the colour and keeps the alpha.
+  void main() { gl_FragColor = texture2D(ink, inkUv) * vec4(vec3(tone), 1.0); }`;
 
 function notify(type: "ready" | "fallback", fish: Fish) {
   self.postMessage({ type, fish } satisfies SkinEvent);
@@ -106,6 +108,8 @@ function makeSkin(
     let firstPaint: number | undefined;
     const vertebrae = gl.getUniformLocation(program, "vertebrae[0]");
     const motion = gl.getUniformLocation(program, "motion[0]");
+    const tone = gl.getUniformLocation(program, "tone");
+    gl.uniform1f(tone, 1);
     gl.uniform3f(
       gl.getUniformLocation(program, "proportions"),
       rig.aspect,
@@ -201,6 +205,7 @@ function makeSkin(
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.drawElements(gl.TRIANGLES, rig.indices.length, gl.UNSIGNED_SHORT, 0);
       },
+      setTone: (value: number) => gl.uniform1f(tone, value),
       flush: () => gl.flush(),
     };
   } catch (error) {
@@ -220,6 +225,7 @@ type Actor = {
   size?: { width: number; height: number };
   course?: Course;
   visible: boolean;
+  tone?: number;
   stations: Float32Array;
   pulseAt: number;
   pulseStrength: number;
@@ -331,6 +337,7 @@ self.addEventListener("message", ({ data }: MessageEvent<SkinCommand>) => {
         actor.skin = makeSkin(data.fish, data.canvas, data.bitmap, fallback);
         const { width, height } = actor.size ?? data;
         actor.skin.resize(width, height);
+        if (actor.tone !== undefined) actor.skin.setTone(actor.tone);
         draw(actor, elapsed);
         actor.skin.flush();
         // Let the first frame transfer to the placeholder before hiding its ink poster.
@@ -367,6 +374,13 @@ self.addEventListener("message", ({ data }: MessageEvent<SkinCommand>) => {
       break;
     case "visible":
       actor.visible = data.visible;
+      break;
+    case "tone":
+      actor.tone = data.tone;
+      if (actor.skin) {
+        actor.skin.setTone(data.tone);
+        draw(actor, elapsed);
+      }
       break;
     case "pulse":
       actor.pulseAt = elapsed;
