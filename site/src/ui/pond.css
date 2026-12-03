@@ -207,8 +207,15 @@
     position: fixed;
     inset: 0;
     z-index: 5;
-    background: var(--page);
     animation: splash-lift 500ms var(--ease-fade) 6000ms forwards;
+  }
+  /* The sheet's colour is its own layer, so it can clear before the sketch
+     drawn on it does. */
+  .cover-splash::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--page);
   }
   /* The pond is sketched on the sheet before it lifts. Each current is one
      stroke whose dash covers the whole path (pathLength 1) and slides into
@@ -260,10 +267,20 @@
   .splash-rings circle:first-child {
     stroke-dasharray: none;
   }
-  /* The sheet lifts in one soft fade, slow enough to read as water clearing
-     rather than a cut. */
+  /* The sheet clears in opacity and the pond behind it comes up through it
+     (1.1 s); the sketch stays over the real water for a moment and then
+     fades too. These animations must not share a name with the one above: a
+     running animation that only changes its timing is not restarted, and the
+     sheet would vanish at once instead of fading. */
   [data-opened="now"] > .cover-splash {
-    animation: splash-lift 900ms var(--ease-fade) forwards;
+    pointer-events: none;
+    animation: splash-gone 1ms linear 1600ms forwards;
+  }
+  [data-opened="now"] > .cover-splash::before {
+    animation: splash-clear 1100ms var(--ease-fade) forwards;
+  }
+  [data-opened="now"] > .cover-splash > svg {
+    animation: splash-clear 900ms var(--ease-fade) 650ms forwards;
   }
   /* The script reported after the sheet had lifted by itself. */
   [data-opened="late"] > .cover-splash {
@@ -347,6 +364,19 @@
   to {
     opacity: 0;
     visibility: hidden;
+  }
+}
+/* Hidden from its first instant: a 1 ms animation can end a hair short of its
+   last keyframe, and visibility only flips exactly there. */
+@keyframes splash-gone {
+  from,
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes splash-clear {
+  to {
+    opacity: 0;
   }
 }
 @keyframes splash-draw {

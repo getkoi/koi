@@ -152,7 +152,8 @@ keep their own printed-card radius (`6% / 4.3%`).
   While it waits, the pond is sketched on the sheet in thin `--ink` lines: three currents draw
   themselves across it (1.5 s each, 180 ms apart), two dashed guides are uncovered after them
   and keep drifting, and dashed rings spread where the koi are about to surface. Then the
-  sheet lifts in one soft fade (900 ms) and the sketch goes with it.
+  sheet's colour clears in opacity (1.1 s) and the pond comes up through it; the sketch stays
+  over the real water for a moment and fades after it (900 ms, 650 ms later).
   Meanwhile the introduction, the actions, the specimen and the credit settle in about 140 ms
   apart (900 ms each, a 12px rise). If the script never reports, the cover opens by itself at
   6 s. The sheet, the typing and the settling are CSS, so they run while the page hydrates.
