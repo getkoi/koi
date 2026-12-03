@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { paths, repo, type Language } from "../lib/site";
 import { PageLink } from "../ui/PageLink";
@@ -261,7 +261,15 @@ function OwnAi({ lang }: { lang: Language }) {
     </section>
   );
 }
+// The cover opens once per document load. Arriving again by a link inside the
+// site swaps the page in place, with no splash.
+let opened = false;
+
 export function Home({ lang }: { lang: Language }) {
+  const [opening] = useState(() => !opened);
+  useEffect(() => {
+    opened = true;
+  }, []);
   const pt = lang === "pt",
     p = paths[lang];
   const files = pt
@@ -276,7 +284,8 @@ export function Home({ lang }: { lang: Language }) {
         ["NOTES.md", "Decisions every later phase needs to know."],
       ];
   return (
-    <div className="river-landing">
+    <div className="river-landing" data-opening={opening ? "" : undefined}>
+      {opening && <div className="cover-splash" aria-hidden="true" />}
       <svg
         className="current-contours"
         viewBox="0 0 1000 2000"
@@ -291,7 +300,8 @@ export function Home({ lang }: { lang: Language }) {
         <div className="cover-heading">
           <div className="cover-copy reading-glass">
             <h1 className="reading-glass">
-              {/* One span a character: the cover opening types the path. */}
+              {/* One span a character: the cover opening types the path, and the
+                  caret after each one passes on to the next. */}
               <span aria-hidden="true">
                 {Array.from(".koi/", (glyph, index) => (
                   <span
@@ -299,7 +309,7 @@ export function Home({ lang }: { lang: Language }) {
                     className="cover-glyph"
                     style={{ "--glyph": index } as CSSProperties}
                   >
-                    {glyph}
+                    <span>{glyph}</span>
                   </span>
                 ))}
               </span>

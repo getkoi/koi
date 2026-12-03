@@ -168,37 +168,139 @@
   translate: -50% -50%;
   pointer-events: none;
 }
-/* The cover opening. The koi take a few seconds to swim in, so the cover does
-   not sit finished and empty: the path is typed, then the print settles in
-   block by block, and the koi arrive as the last beat. Opacity and transform
-   only, started by CSS at first paint, off under reduced motion. */
-@media (prefers-reduced-motion: no-preference) {
-  .cover-glyph {
-    animation: cover-type 1ms steps(1, end) backwards;
-    animation-delay: calc(120ms + var(--glyph) * 85ms);
+/* The cover opening, once per document load (data-opening). A sheet of the
+   page's own colour covers everything below the top bar; on it the path is
+   typed behind a block caret. Under the sheet the koi start swimming in
+   place, so their start is never seen. When they are under way the script
+   sets data-opened: the sheet lifts and the print settles in block by block.
+   Opacity and transform only, started by CSS at first paint, so it runs
+   while the page hydrates. Not shown without scripting or under reduced
+   motion. If the script never reports, everything opens by itself (4.4 s). */
+.cover-splash {
+  display: none;
+}
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .cover-splash {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    background: var(--page);
+    animation: splash-lift 500ms var(--ease-fade) 4400ms forwards;
   }
-  .cover-lead > *,
-  .river-landing :is(.specimen, .cover-credit) {
+  [data-opened="now"] > .cover-splash {
+    animation: splash-open 500ms var(--ease-fade) forwards;
+  }
+  /* The script reported after the sheet had lifted by itself. */
+  [data-opened="late"] > .cover-splash {
+    display: none;
+  }
+  /* The path stays above the sheet, where the cover will show it. */
+  [data-opening] :is(.cover-copy, .cover-copy h1) {
+    z-index: 6;
+  }
+  /* What waits for the sheet to lift: the panes' veils and the print. */
+  [data-opening]:not([data-opened]) :is(.cover-lead > *, .specimen, .cover-credit),
+  [data-opening]:not([data-opened]) .cover-copy::before,
+  [data-opening]:not([data-opened]) .cover-copy h1::before {
+    animation: cover-wait 600ms var(--ease-fade) 4400ms backwards;
+  }
+  [data-opened="now"] :is(.cover-lead > *, .specimen, .cover-credit) {
     animation: cover-settle 620ms var(--ease) backwards;
   }
-  .cover-lead > :nth-child(1) {
-    animation-delay: 620ms;
+  [data-opened="now"] .cover-copy::before,
+  [data-opened="now"] .cover-copy h1::before {
+    animation: cover-veil 500ms var(--ease-fade) backwards;
   }
-  .cover-lead > :nth-child(2) {
-    animation-delay: 740ms;
+  [data-opened="now"] .cover-lead > :nth-child(2) {
+    animation-delay: 120ms;
   }
-  .cover-lead > :nth-child(3) {
-    animation-delay: 860ms;
+  [data-opened="now"] .cover-lead > :nth-child(3) {
+    animation-delay: 240ms;
   }
-  .river-landing .specimen {
-    animation-delay: 1040ms;
+  [data-opened="now"] .specimen {
+    animation-delay: 360ms;
   }
-  .river-landing .cover-credit {
-    animation-delay: 1160ms;
+  [data-opened="now"] .cover-credit {
+    animation-delay: 480ms;
+  }
+
+  /* Typing: one character every 90 ms, after a beat with the caret alone. */
+  .cover-glyph {
+    position: relative;
+    --typed: calc(380ms + var(--glyph) * 90ms);
+  }
+  [data-opening] .cover-glyph > span {
+    animation: cover-type 1ms steps(1, end) var(--typed) backwards;
+  }
+  /* The caret: a block after the character typed last. Each character shows
+     it for one beat; the slash keeps it, blinking. */
+  .cover-glyph::after,
+  .cover-glyph:first-child::before {
+    content: "";
+    position: absolute;
+    inset: auto auto 0.12em 100%;
+    width: 0.38em;
+    height: 0.6em;
+    margin-left: 0.06em;
+    background: currentColor;
+    opacity: 0;
+  }
+  .cover-glyph:first-child::before {
+    inset-inline-start: 0;
+    margin-left: 0;
+  }
+  [data-opening] .cover-glyph:first-child::before {
+    animation: caret-hold 380ms steps(1, end);
+  }
+  [data-opening] .cover-glyph:not(:last-child)::after {
+    animation: caret-hold 90ms steps(1, end) var(--typed);
+  }
+  .cover-glyph:last-child::after {
+    animation: caret-blink 1100ms steps(1, end) infinite;
+  }
+  [data-opening] .cover-glyph:last-child::after {
+    animation-delay: var(--typed);
+  }
+}
+@keyframes splash-lift {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes splash-open {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes cover-veil {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cover-wait {
+  from {
+    opacity: 0;
   }
 }
 @keyframes cover-type {
   from {
+    opacity: 0;
+  }
+}
+@keyframes caret-hold {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+@keyframes caret-blink {
+  0% {
+    opacity: 1;
+  }
+  50% {
     opacity: 0;
   }
 }

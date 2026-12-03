@@ -40,6 +40,11 @@ type Layout = { x: number; y: number; width: number };
 // The pivot sits by the gills and the fish enters head first, so only the
 // head and the body's depth lead it into view; the tail trails outside.
 const headReach = 0.16;
+// Milliseconds after navigation before the cover may open: the path is typed
+// by 740 ms and the caret blinks once more.
+const openAfter = 1500;
+// When pond.css opens the cover without the script.
+const selfOpens = 4400;
 
 // The viewport in the page's own coordinates.
 function viewOf(page: HTMLElement) {
@@ -131,6 +136,21 @@ export function swimCurrent(page: HTMLElement) {
     generation = 0,
     settleTimer = 0,
     measured = "";
+  // The cover opening hides the pond under a sheet (pond.css) until open()
+  // lifts it: the koi then start in place. Without it they swim in from
+  // outside the screen.
+  const opening = page.hasAttribute("data-opening");
+  let openTimer = 0;
+  // Lift the sheet once the path has been typed and the koi are under way.
+  // A page restored to a scroll position opens at once.
+  function open(lead = 0) {
+    if (!opening || openTimer || page.dataset.opened !== undefined) return;
+    const wait = scrollY > 0 ? 0 : Math.max(lead, openAfter - performance.now());
+    openTimer = window.setTimeout(() => {
+      // Past this the sheet has already lifted by itself (pond.css).
+      page.dataset.opened = performance.now() < selfOpens ? "now" : "late";
+    }, wait);
+  }
   // Fish whose first course begins outside the screen: they swim into view.
   const offstage = new Set<HTMLElement>();
   let cancelStart: (() => void) | undefined;
@@ -207,7 +227,7 @@ export function swimCurrent(page: HTMLElement) {
     // where the fish is still outside the screen, so it enters swimming.
     // Plan again from there: the pace along the route follows the tail beat.
     const entry =
-      !old && !settled
+      !old && !settled && !opening
         ? entryProgress(plan.travel, layout, width * headReach, viewOf(page))
         : undefined;
     if (entry === undefined) offstage.delete(el);
@@ -281,7 +301,8 @@ export function swimCurrent(page: HTMLElement) {
     // of the travel happen unseen.
     // Koi that enter from outside the screen need no fade; the others surface.
     page.dataset.koi =
-      offstage.size === fish.length ? "swimming" : "surfacing";
+      opening || offstage.size === fish.length ? "swimming" : "surfacing";
+    open(300);
   }
   const view = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting === inView) return;
@@ -320,13 +341,17 @@ export function swimCurrent(page: HTMLElement) {
       if (value && !started) cancelStart ??= whenSettled(start);
       else playback();
       // No swim on this visit (Save-Data): show the printed stills.
-      if (!value && !started) page.dataset.koi = "still";
+      if (!value && !started) {
+        page.dataset.koi = "still";
+        open();
+      }
     },
     dispose() {
       enabled = false;
       disposed = true;
       cancelStart?.();
       window.clearTimeout(settleTimer);
+      window.clearTimeout(openTimer);
       playback();
       renderer?.dispose();
       water?.dispose();

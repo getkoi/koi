@@ -139,15 +139,21 @@ keep their own printed-card radius (`6% / 4.3%`).
 - Feedback: popups 150 ms (fade plus a 3px rise), buttons 120 ms, disclosure chevrons 160 ms,
   page entry 180 ms (`reading-enter`, first load only; client navigation swaps in place). The card
   flip is the slowest feedback at 440 ms.
-- The cover opening (landing only, off under reduced motion): the `.koi/` path is typed one
-  character every 85 ms, then the headline, the introduction, the actions, the `.koi/run/`
-  specimen and the credit settle in 120 ms apart (620 ms each, a 10px rise), about 1.8 s in
-  all. It fills the seconds before the koi swim in, so the cover never sits finished and
-  empty. CSS only, opacity and transform, started at first paint.
+- The cover opening (landing, once per document load, off without scripting or under reduced
+  motion): a sheet of `--page` covers everything below the top bar, and on it the `.koi/` path
+  is typed one character every 90 ms behind a block caret. Under the sheet the koi start
+  swimming in place, so their start is never seen. Once the path is typed (1.5 s at the
+  earliest) and the koi are under way, the sheet lifts in 500 ms and the headline, the
+  introduction, the actions, the specimen and the credit settle in 120 ms apart (620 ms each,
+  a 10px rise). If the script never reports, the cover opens by itself at 4.4 s. CSS only,
+  opacity and transform, so it runs while the page hydrates; no animation library. The caret
+  stays after the slash and blinks every 1.1 s. Arriving again by a link inside the site shows
+  no sheet: the koi swim in from outside the screen.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
   has no controls and does not react to clicks or touches. It starts after load and an idle period. The koi stay out of
-  sight until they are swimming and then swim in from outside the screen, each from the point
-  of its own course where it is still beyond the edge: a still that sat on the page and then
+  sight until they are swimming. Behind the cover opening they start in place; without it they
+  swim in from outside the screen, each from the point of its own course where it is still
+  beyond the edge: a still that sat on the page and then
   started to move showed the hand-over as a hitch. When a course gives no such entrance (a
   screen taller than the pond), the koi surface in motion over 900 ms instead. The printed stills show at
   once only where the koi will not swim (no scripting, reduced motion, Save-Data). The pond
