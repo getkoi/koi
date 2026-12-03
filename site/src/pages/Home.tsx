@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { paths, repo, type Language } from "../lib/site";
 import { PageLink } from "../ui/PageLink";
@@ -261,13 +261,24 @@ function OwnAi({ lang }: { lang: Language }) {
     </section>
   );
 }
+// Loaded while the splash is up; if it is not there in time, the sheet
+// dissolves by itself (pond.css).
+const CoverWipe = lazy(() => import("../ui/CoverWipe"));
+
 // The cover opens once per document load. Arriving again by a link inside the
 // site swaps the page in place, with no splash.
 let opened = false;
 
 export function Home({ lang }: { lang: Language }) {
   const [opening] = useState(() => !opened);
+  // The sweep is only for a visit that sees the splash.
+  const [wipe, setWipe] = useState(false);
   useEffect(() => {
+    if (
+      !opened &&
+      matchMedia("(prefers-reduced-motion: no-preference)").matches
+    )
+      setWipe(true);
     opened = true;
   }, []);
   const pt = lang === "pt",
@@ -286,6 +297,11 @@ export function Home({ lang }: { lang: Language }) {
   return (
     <div className="river-landing" data-opening={opening ? "" : undefined}>
       {opening && <div className="cover-splash" aria-hidden="true" />}
+      {wipe && (
+        <Suspense>
+          <CoverWipe />
+        </Suspense>
+      )}
       <svg
         className="current-contours"
         viewBox="0 0 1000 2000"

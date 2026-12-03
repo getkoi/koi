@@ -143,12 +143,15 @@ keep their own printed-card radius (`6% / 4.3%`).
   motion): a sheet of `--page` covers everything below the top bar. On it the `.koi/` path is
   typed one character every 90 ms behind a thin block caret, and the headline settles under
   it. Under the sheet the koi start swimming in place, so their start is never seen. Once the
-  headline is in (1.9 s at the earliest) and the koi have swum for 1.6 s, the sheet breaks
-  into square pixels that drop away outward from the path in fourteen steps (1.1 s) while the
-  rest of it thins out, and the introduction, the actions, the specimen and the credit settle
+  headline is in (1.9 s at the earliest) and the koi have swum for 1.6 s, a band of large
+  squares in the opposite colour (`--ink`) sweeps the screen from the title outward: each
+  square grows to fill its cell (400 ms), the page-coloured tile behind it is dropped, and the
+  square shrinks away over the pond (460 ms), 85 ms later per cell of distance. Meanwhile the introduction, the actions, the specimen and the credit settle
   in about 140 ms apart (900 ms each, a 12px rise). If the script never reports, the cover
-  opens by itself at 6 s. CSS only, opacity and transform plus a stepped mask, so it runs
-  while the page hydrates; no animation library. The caret stays after the slash and blinks
+  opens by itself at 6 s. The splash, the typing and the settling are CSS, so they run
+  while the page hydrates. The sweep is the one place the site uses Motion (`motion/react`,
+  transform and opacity only), loaded on its own while the splash is up; if it is not there in
+  time, the sheet dissolves in square pixels by itself (a stepped CSS mask). The caret stays after the slash and blinks
   every 1.1 s. Arriving again by a link inside the site shows no sheet: the koi swim in from
   outside the screen.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
