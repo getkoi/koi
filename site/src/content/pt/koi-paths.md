@@ -2,11 +2,11 @@ Uma ferramenta que devolve horas ao seu dia não diz o que fazer com elas. O Koi
 
 Vejo três respostas para ela. Chamo de caminhos. Nenhum é melhor que os outros, e ninguém precisa escolher um só para sempre.
 
-![Um riacho se divide em três, e uma carpa segue por cada braço.](/blog/koi-paths/00-three-paths.svg)
+![Visto de cima, um riacho se divide em três braços entre pedras cobertas de musgo. Uma carpa nada por cada braço.](/blog/koi-paths/00-three-paths.webp)
 
 ## O caminho do engenheiro tranquilo
 
-![Uma pessoa pesca em um barco pequeno, sob um sol baixo e montanhas ao fundo.](/blog/koi-paths/01-quiet-engineer.svg)
+![Num píer de madeira, um tanuki segura uma vara de bambu e observa a boia. Ao lado dele há uma bolsa de ferramentas fechada, um bule e uma xícara.](/blog/koi-paths/01-quiet-engineer.webp)
 
 O primeiro caminho é o mais simples e o mais difícil de aceitar: não preencher o tempo.
 
@@ -18,7 +18,7 @@ Quem segue este caminho entrega o mesmo que entregava antes. O que mudou é que 
 
 ## O caminho da produtividade
 
-![Várias carpas nadam lado a lado, cada uma na sua raia.](/blog/koi-paths/02-productivity.svg)
+![Um macaco-japonês ajusta uma comporta enquanto quatro rodas-d’água giram em canais paralelos.](/blog/koi-paths/02-productivity.webp)
 
 O segundo caminho troca o tempo por alcance.
 
@@ -30,7 +30,7 @@ Há um limite, e ele não está no número de agentes. Está em quantas decisõe
 
 ## O caminho da diversificação
 
-![Uma árvore com cinco galhos, cada um com um fruto de forma diferente.](/blog/koi-paths/03-diversification.svg)
+![Um coelho rega um crisântemo com uma concha de bambu. Nos outros vasos crescem um bonsai de pinheiro, um bambu, uma cabaçeira e uma muda de árvore.](/blog/koi-paths/03-diversification.webp)
 
 O terceiro caminho usa o tempo para o que nunca coube.
 

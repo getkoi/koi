@@ -37,14 +37,16 @@ async function placeholder(src: string) {
   return "data:image/svg+xml," + encodeURIComponent(svg).replace(/%20/g, " ");
 }
 
+const storyPlate = /^\d\d-[a-z-]+\.webp$/;
 const groups = [
   ...(await originals("/art/verbs", /^[a-z]+-card\.webp$/)).map((src) => ({
     src,
     widths: variantWidths.card,
   })),
-  ...(await originals("/blog/harvest-engineering", /^\d\d-[a-z-]+\.webp$/)).map(
-    (src) => ({ src, widths: variantWidths.story }),
-  ),
+  ...[
+    ...(await originals("/blog/harvest-engineering", storyPlate)),
+    ...(await originals("/blog/koi-paths", storyPlate)),
+  ].map((src) => ({ src, widths: variantWidths.story })),
   { src: "/authors/matheusps.webp", widths: [] as readonly number[] },
 ];
 

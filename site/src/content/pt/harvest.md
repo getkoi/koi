@@ -26,7 +26,7 @@ Dá para delegar tanto de uma vez porque os testes foram combinados antes. O age
 
 ## Preparar o terreno
 
-![Um agricultor prepara o solo em terraços ao amanhecer.](/blog/harvest-engineering/01-fertile-soil.webp)
+![Um coelho de chapéu de palha usa uma enxada para preparar um arrozal em terraços. Estacas delimitam o canteiro.](/blog/harvest-engineering/01-fertile-soil.webp)
 
 Antes de planejar, deixo o projeto em um estado que outra pessoa ou outro agente consegue reproduzir:
 
@@ -38,7 +38,7 @@ Em um projeto novo, só isso já pode ser uma tarefa.
 
 ## Entender o que importa
 
-![Um agricultor confere o mapa do terreno à luz da lanterna.](/blog/harvest-engineering/02-walk-the-field.webp)
+![À luz de uma lanterna de papel, um coelho estuda o mapa do terreno. Pequenas bandeiras de papel marcam as fileiras.](/blog/harvest-engineering/02-walk-the-field.webp)
 
 Uma boa pergunta antes do plano poupa uma correção depois. Pergunto a quem usa a planilha:
 
@@ -62,7 +62,7 @@ Nem sempre preciso perguntar:
 
 ## Planejar em fases
 
-![O Sentinela planta marcadores enquanto o agricultor confere a ordem das fileiras.](/blog/harvest-engineering/03-plant-the-seeds.webp)
+![Uma lontra planta mudas de arroz em fileiras enquanto um coelho confere a ordem num pergaminho aberto.](/blog/harvest-engineering/03-plant-the-seeds.webp)
 
 Primeiro, o limite. Neste ciclo, vamos exportar em CSV todos os pedidos do período selecionado. Agendar o envio por e-mail fica para outra vez.
 
@@ -86,7 +86,7 @@ Nenhuma dessas fases pede aprovação, porque nada na exportação é difícil d
 
 ## Deixar rodar
 
-![Uma raposa observa as fileiras da plantação durante a noite.](/blog/harvest-engineering/04-let-it-grow.webp)
+![À noite, uma raposa vigia as mudas de arroz. Ao fundo, um coelho escreve numa mesa baixa dentro de um pavilhão aberto.](/blog/harvest-engineering/04-let-it-grow.webp)
 
 Com o plano aprovado, entrego as fases. Há dois jeitos.
 
@@ -151,7 +151,7 @@ O Koi não me manda notificações. Quando precisa de mim, ele para e diz o moti
 
 ## Colher e conferir
 
-![Um agricultor examina o arroz colhido antes de levá-lo ao armazém.](/blog/harvest-engineering/05-harvest.webp)
+![Um coelho examina um feixe de arroz grão por grão, ao lado de uma pilha de feixes com etiquetas de papel.](/blog/harvest-engineering/05-harvest.webp)
 
 Desta vez, sou chamado porque a exportação está pronta. Faço o que a equipe financeira faria:
 
@@ -178,7 +178,7 @@ Esse último passo sempre precisa de uma pessoa. O Junji registra a entrega na d
 
 ## O que fica para o próximo ciclo
 
-![Ao amanhecer, um agricultor conserta a irrigação para a próxima temporada.](/blog/harvest-engineering/06-care-for-the-field.webp)
+![Um coelho conserta uma comporta de irrigação com um malho de madeira. Um caderno aberto repousa sobre uma pedra.](/blog/harvest-engineering/06-care-for-the-field.webp)
 
 Todo ciclo deixa algo para o seguinte. Neste, vale guardar:
 

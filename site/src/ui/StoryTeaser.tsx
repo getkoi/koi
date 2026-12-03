@@ -18,7 +18,7 @@ const teasers = {
     },
   },
   ways: {
-    image: "/blog/koi-paths/00-three-paths.svg",
+    image: "/blog/koi-paths/00-three-paths.webp",
     title: waysTitle,
     eyebrow: { pt: "Ensaio", en: "Essay" },
     summary: {
