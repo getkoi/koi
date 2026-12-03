@@ -42,8 +42,8 @@ export const words = {
   },
 };
 export const intro = {
-  pt: "Koi reúne ferramentas para trabalhar com agentes de código. Você define o que muda e como provar que funciona. O Koi executa as fases sozinho, verifica cada uma e só chama você quando precisa de uma decisão ou quando a entrega está pronta para você testar.",
-  en: "Koi is a family of tools for coding agents. You decide what changes and how to prove it works. Koi runs the phases on its own, checks each one, and only calls you in when it needs a decision or when the delivery is ready for you to try.",
+  pt: "Pare de vigiar seus agentes de código. Você combina o plano e como provar que funciona. O Koi executa fase por fase, confere cada resultado no repositório e só para quando a decisão é sua ou quando a entrega está pronta para você testar.",
+  en: "Stop babysitting your coding agents. Agree on the plan and how to prove it works. Koi runs it phase by phase, checks every result in your repository, and stops only when the call is yours or the work is ready for you to try.",
 };
 export const prompt = {
   pt: `Use o Junji neste repositório. Quero resolver [problema]. O resultado que espero é [o que deve mudar].

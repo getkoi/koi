@@ -25,7 +25,7 @@ glow, and an Astryx theme inside the site) is retired. Do not bring back its tok
   are greyscaled. Short grey terminal recordings of real runs show the tools at work; they loop
   only in view, beside a Pause button (`site/DESIGN.md` › Media).
 - **Motion.** Feedback in 120 to 180 ms with one easing curve. The landing's koi pond is the only
-  ambient motion; it stops under `prefers-reduced-motion` or Save-Data and has a Pause control.
+  ambient motion; it stops under `prefers-reduced-motion` or Save-Data. It has no controls and ignores clicks and touches.
 - **Diagrams.** Hand-written inline SVG in the docs Markdown, styled by the site's `.diagram` and
   `.dg-*` classes so they follow the theme. One copy per language, with `role="img"`, a `title`,
   a `desc` and a visible `figcaption`. The site's content check enforces the rules.

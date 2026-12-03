@@ -215,56 +215,6 @@
     opacity 400ms var(--ease-fade) 200ms,
     visibility 0s linear 600ms;
 }
-.water-controls {
-  margin-inline-start: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.16rem;
-  min-height: 44px;
-}
-.water-controls button {
-  display: inline-flex;
-  gap: 0.4rem;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 0.35rem;
-  font: inherit;
-  color: var(--secondary);
-  background: transparent;
-  border: 0;
-  border-radius: var(--corner);
-}
-.water-controls button:disabled {
-  color: var(--frame);
-  cursor: default;
-}
-.water-controls button:enabled:hover {
-  color: var(--ink);
-  background: var(--wash);
-}
-.water-ring {
-  position: absolute;
-  z-index: 0;
-  pointer-events: none;
-  width: clamp(5rem, 13vw, 10rem);
-  aspect-ratio: 1.8;
-  translate: -50% -50%;
-  border: 1px solid var(--secondary);
-  border-radius: 50%;
-}
-.water-ring::before,
-.water-ring::after {
-  content: "";
-  position: absolute;
-  inset: 14%;
-  border: 1px solid var(--secondary);
-  border-radius: 50%;
-}
-.water-ring::after {
-  inset: 32%;
-}
 @media (prefers-color-scheme: dark) {
   .river-fish {
     filter: brightness(0.83);
@@ -329,9 +279,6 @@
   .water-ford,
   .water-mouth {
     margin-inline-start: auto;
-  }
-  .water-controls {
-    margin-inline-start: 0;
   }
   .current-contours {
     --contour-ink: 23%;

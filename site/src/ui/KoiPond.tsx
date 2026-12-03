@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { Language } from "../lib/site";
-import { Icon } from "./Icon";
-import { swimCurrent, ripple } from "./river-motion";
+import { useEffect, useRef } from "react";
+import { swimCurrent } from "./river-motion";
 import { pivot, type Fish, type Place } from "./swim-path";
 import "./pond.css";
 
@@ -52,87 +50,25 @@ export function WaterSpace({ place, fish }: { place: Place; fish?: Fish }) {
   );
 }
 
-export function WaterControls({ lang }: { lang: Language }) {
-  const controls = useRef<HTMLDivElement>(null);
-  const current = useRef<ReturnType<typeof swimCurrent> | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const [enabled, setEnabled] = useState(false);
-  const pt = lang === "pt";
+// Starts the pond's current for the landing it sits in. The koi swim unless
+// the reader asked for reduced motion or Save-Data; there is nothing to press.
+export function WaterCurrent() {
+  const anchor = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const page = controls.current!.closest<HTMLElement>(".river-landing")!;
-    current.current = swimCurrent(page);
+    const page = anchor.current!.closest<HTMLElement>(".river-landing")!;
+    const current = swimCurrent(page);
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const connection = (
       navigator as Navigator & { connection?: { saveData?: boolean } }
     ).connection;
     const preference = () =>
-      setEnabled(!motion.matches && !connection?.saveData);
+      current.setSwimming(!motion.matches && !connection?.saveData);
     preference();
-    setMounted(true);
     motion.addEventListener("change", preference);
     return () => {
       motion.removeEventListener("change", preference);
-      current.current?.dispose();
-      current.current = null;
+      current.dispose();
     };
   }, []);
-  useEffect(() => {
-    current.current?.setSwimming(enabled);
-  }, [enabled]);
-  const label = enabled
-    ? pt
-      ? "Pausar as carpas"
-      : "Pause the koi"
-    : pt
-      ? "Animar as carpas"
-      : "Animate the koi";
-  return (
-    <div className="water-controls" ref={controls}>
-      {mounted && (
-        <>
-          <button
-            type="button"
-            disabled={!enabled}
-            onClick={() => {
-              const root =
-                controls.current!.closest<HTMLElement>(".river-landing")!;
-              const visibleCenter = (selector: string) =>
-                [...root.querySelectorAll<HTMLElement>(selector)]
-                  .map((el) => el.getBoundingClientRect())
-                  .filter(
-                    (r) =>
-                      r.top + r.height / 2 > 0 &&
-                      r.top + r.height / 2 < innerHeight,
-                  )
-                  .sort(
-                    (a, b) =>
-                      Math.abs(a.top + a.height / 2 - innerHeight / 2) -
-                      Math.abs(b.top + b.height / 2 - innerHeight / 2),
-                  )[0];
-              const nearest =
-                visibleCenter(".river-fish") ??
-                visibleCenter(".water-space") ??
-                controls.current!.getBoundingClientRect();
-              ripple(
-                root,
-                nearest.left + nearest.width / 2,
-                nearest.top + nearest.height / 2,
-              );
-            }}
-          >
-            <Icon name="ripple" size={16} />
-            {pt ? "Tocar na água" : "Touch the water"}
-          </button>
-          <button
-            type="button"
-            aria-label={label}
-            title={label}
-            onClick={() => setEnabled(!enabled)}
-          >
-            <Icon name={enabled ? "pause" : "play"} size={15} />
-          </button>
-        </>
-      )}
-    </div>
-  );
+  return <span ref={anchor} hidden />;
 }

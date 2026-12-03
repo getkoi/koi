@@ -4,8 +4,8 @@ import { Icon } from "../ui/Icon";
 const copy = {
   pt: {
     eyebrow: "Preço",
-    title: "O Koi é de graça, para sempre",
-    lead: "Sem plano pago, sem paywall e sem conta. Todo o código é aberto, sob a licença MIT.",
+    title: "De graça. Para sempre.",
+    lead: "O Koi inteiro é seu: sem plano pago, sem paywall, sem cadastro. O código é aberto, sob a licença MIT.",
     price: "R$ 0",
     priceNote: "para sempre, com tudo incluído",
     included: [
@@ -15,34 +15,34 @@ const copy = {
       "Documentação, receitas e sensores",
       "Todas as versões futuras",
     ],
-    freeTitle: "O que “livre” quer dizer aqui",
+    freeTitle: "Livre de verdade",
     free: [
       [
-        "Completamente aberto.",
-        "Todo o código do Koi está no GitHub, sob a licença MIT. Você pode ler, mudar, redistribuir e usar no trabalho, inclusive em projetos comerciais.",
+        "Aberto por inteiro.",
+        "Todo o código está no GitHub, sob a licença MIT. Leia, modifique, redistribua e use no trabalho, inclusive em projetos comerciais.",
       ],
       [
         "Sem paywall.",
-        "Nenhuma função fica reservada a um plano pago, e nenhuma vai ficar. Não existe versão Pro nem limite de uso.",
+        "Não existe versão Pro, limite de uso nem função guardada para quem paga. E não vai existir.",
       ],
       [
         "Sem conta.",
-        "Não há cadastro, login ou chave do Koi. Você instala e usa.",
+        "Nada de cadastro, login ou chave. Instalou, está usando.",
       ],
     ],
     costTitle: "O que você paga",
-    cost: "Só o agente de código e o modelo que você já usa, direto ao provedor. O Koi não cobra nada e não fica com parte do que você paga a eles.",
+    cost: "Só o agente de código e o modelo que você já usa, direto ao provedor. O Koi não cobra nada e não fica com nenhuma parte.",
     sponsorTitle: "Sponsors são bem-vindos, nunca obrigatórios",
     sponsor:
-      "O único dinheiro que o Koi aceita é o patrocínio voluntário pelo GitHub Sponsors. Patrocinar não libera nada a mais: quem patrocina e quem não patrocina usa exatamente o mesmo Koi.",
+      "Se o Koi devolveu algumas horas do seu dia, você pode apoiar o projeto pelo GitHub Sponsors. É um agradecimento, e só: patrocinar não desbloqueia nada, e todo mundo usa exatamente o mesmo Koi.",
     sponsorAction: "Patrocinar no GitHub",
     start: "Começar a usar",
     source: "Ver o código no GitHub",
   },
   en: {
     eyebrow: "Pricing",
-    title: "Koi is free, forever",
-    lead: "No paid plan, no paywall and no account. All of the code is open, under the MIT License.",
+    title: "Free. Forever.",
+    lead: "All of Koi is yours: no paid plan, no paywall, no sign-up. The code is open source under the MIT License.",
     price: "$0",
     priceNote: "forever, everything included",
     included: [
@@ -52,26 +52,26 @@ const copy = {
       "Docs, recipes and sensors",
       "Every future release",
     ],
-    freeTitle: "What “free” means here",
+    freeTitle: "Free, with no asterisk",
     free: [
       [
-        "Completely open.",
-        "All of Koi’s code is on GitHub under the MIT License. You can read it, change it, redistribute it and use it at work, commercial projects included.",
+        "Open all the way down.",
+        "Every line is on GitHub under the MIT License. Read it, change it, redistribute it, and use it at work, commercial projects included.",
       ],
       [
         "No paywall.",
-        "No feature is held back for a paid plan, and none ever will be. There is no Pro version and no usage limit.",
+        "There’s no Pro tier, no usage cap and no feature saved for paying customers. There never will be.",
       ],
       [
         "No account.",
-        "There is no sign-up, login or Koi key. You install it and use it.",
+        "No sign-up, no login, no key. Install it and you’re running.",
       ],
     ],
     costTitle: "What you pay for",
-    cost: "Only the coding agent and model you already use, paid straight to their provider. Koi charges nothing and takes no cut of what you pay them.",
+    cost: "Only the coding agent and model you already use, paid straight to their provider. Koi charges nothing and takes no cut.",
     sponsorTitle: "Sponsors welcome, never required",
     sponsor:
-      "The only money Koi takes is voluntary sponsorship through GitHub Sponsors. Sponsoring unlocks nothing extra: sponsors and everyone else use exactly the same Koi.",
+      "If Koi gave you a few hours back, you can support the project through GitHub Sponsors. It’s a thank-you and nothing more: sponsoring unlocks nothing, and everyone runs exactly the same Koi.",
     sponsorAction: "Sponsor on GitHub",
     start: "Get started",
     source: "Read the code on GitHub",

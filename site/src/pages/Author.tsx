@@ -2,7 +2,6 @@ import {
   paths,
   github,
   linkedin,
-  sponsors,
   author,
   repo,
   storyTitle,
@@ -62,8 +61,8 @@ export function Author({ lang }: { lang: Language }) {
         <h2>{pt ? "Sobre mim" : "About me"}</h2>
         <p>
           {pt
-            ? "Sou engenheiro e crio apps há mais de 15 anos. Onde rendo mais é em ferramentas para desenvolvedores, e DX (developer experience) é a minha especialidade. Faço ferramentas que eu mesmo amo usar, sempre com a experiência humana em primeiro lugar. Cuido de cada detalhe e invisto as horas que forem precisas para essa experiência ficar ótima."
-            : "I’m an engineer who has been building apps for over 15 years. I do my best work on developer tools, and developer experience (DX) is my specialty. I build tools I love to use myself, always putting the human experience first. I curate every detail and put in the hours it takes to make that experience great."}
+            ? "Sou engenheiro e desenvolvo apps há mais de 15 anos. Faço meu melhor trabalho em ferramentas para desenvolvedores, e a minha especialidade é DX. Construo o que eu mesmo gostaria de usar, com a experiência humana em primeiro lugar. Levo curadoria a sério: invisto as horas que forem necessárias para cada detalhe ficar ótimo."
+            : "I’m an engineer with more than 15 years of building apps. Developer tools are where I do my best work, and DX is my specialty. I build the tools I’d want to use myself, with the human experience first. I hold everything I ship to a high bar, and I’ll spend the hours it takes to get the details right."}
         </p>
         <h2>{pt ? "Por que criei o Koi" : "Why I built Koi"}</h2>
         <p>
@@ -88,21 +87,6 @@ export function Author({ lang }: { lang: Language }) {
               : `I wrote about this way of working in ${storyTitle}.`}
           </a>
         </p>
-        <aside className="sponsor" id="sponsor">
-          <Icon name="heart" size={32} />
-          <div>
-            <h2>{pt ? "Considere virar um sponsor" : "Consider sponsoring Koi"}</h2>
-            <p>
-              {pt
-                ? "O Koi é gratuito e de código aberto. Se ele já poupou algumas horas do seu dia, considere me patrocinar no GitHub. O GitHub não cobra taxa de patrocínios feitos por contas pessoais, então o valor chega inteiro para mim."
-                : "Koi is free and open source. If it has saved you some time, consider sponsoring me on GitHub. GitHub takes no fee on sponsorships from personal accounts, so all of it reaches me."}
-            </p>
-            <a className="action primary" href={sponsors}>
-              {pt ? "Patrocinar no GitHub" : "Sponsor on GitHub"}{" "}
-              <Icon name="external" size={15} />
-            </a>
-          </div>
-        </aside>
         <a className="text-link" href={repo}>
           {pt ? "Ver o projeto no GitHub" : "Find the project on GitHub"}{" "}
           <Icon name="external" />

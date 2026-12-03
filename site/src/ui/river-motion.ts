@@ -5,83 +5,10 @@ import { leadDuration, leadEasing, leadFrames, leadOffset } from "./swim-lead";
 import {
   pivot,
   planSwim,
-  skullAxis,
   type Fish,
   type Place,
   type Pool,
 } from "./swim-path";
-
-export function ripple(page: HTMLElement, x: number, y: number) {
-  const bounds = page.getBoundingClientRect();
-  const mark = document.createElement("i");
-  mark.className = "water-ring";
-  mark.setAttribute("aria-hidden", "true");
-  mark.style.left = x - bounds.left + "px";
-  mark.style.top = y - bounds.top + "px";
-  const existing = page.querySelectorAll(".water-ring");
-  if (existing.length >= 3) existing[0].remove();
-  page.appendChild(mark);
-  const wave = mark.animate(
-    [
-      { transform: "scale(.16)", opacity: 0.52 },
-      { transform: "scale(1.15)", opacity: 0 },
-    ],
-    { duration: 2050, easing: "cubic-bezier(.2,.58,.34,1)" },
-  );
-  wave.onfinish = () => mark.remove();
-  for (const el of page.querySelectorAll<HTMLElement>(".koi-response")) {
-    const rect = el.getBoundingClientRect(),
-      dx = rect.left + rect.width / 2 - x,
-      dy = rect.top + rect.height / 2 - y;
-    const fish = el.closest<HTMLElement>("[data-fish]")!;
-    const reach = fish.offsetWidth * 0.9;
-    const proximity = 1 - Math.hypot(dx, dy) / Math.max(1, reach);
-    if (proximity <= 0 || el.getAnimations().length) continue;
-    el.dispatchEvent(
-      new CustomEvent("koi-kick", { bubbles: true, detail: proximity }),
-    );
-    const species = fish.dataset.fish as Fish;
-    const direction = species === "sumi" ? -1 : 1;
-    const heading = shownPose(fish) ?? new DOMMatrixReadOnly();
-    const side = (heading.a * dy - heading.b * dx) / reach;
-    // Sumi's engraved snout points up and left. Carry the kick along the
-    // actual skull axis, then ease the extra speed back into the live course.
-    const axis = skullAxis[species];
-    const advance = el.offsetWidth * 0.11 * proximity;
-    const push = `translate(${Math.cos(axis) * advance}px, ${Math.sin(axis) * advance}px)`;
-    el.animate(
-      [
-        { transform: "translate(0, 0) rotate(0deg)", easing: "ease-in-out" },
-        {
-          transform: `${push} rotate(${direction * side * proximity * 2.4}deg)`,
-          offset: 0.31,
-          easing: "ease-in-out",
-        },
-        { transform: "translate(0, 0) rotate(0deg)" },
-      ],
-      { duration: 3500 },
-    );
-  }
-}
-
-// Dissolve a ring from wherever it is instead of removing it mid-frame.
-function fadeRing(mark: HTMLElement) {
-  if (mark.dataset.fading) return;
-  mark.dataset.fading = "";
-  const { opacity, transform } = getComputedStyle(mark);
-  mark.getAnimations().forEach((wave) => wave.cancel());
-  mark.animate(
-    [
-      { opacity, transform },
-      { opacity: 0, transform },
-    ],
-    {
-      duration: 600,
-      easing: "cubic-bezier(.4, 0, .2, 1)",
-      fill: "forwards",
-    },
-  ).onfinish = () => mark.remove();
-}
 
 // The transform on screen now: the printed still's pose before any course,
 // otherwise the course and any lead-in still easing on top of it.
@@ -203,17 +130,7 @@ export function swimCurrent(page: HTMLElement) {
       if (live) school.lead?.play();
       else school.lead?.pause();
     }
-    // A kick holds its pose while the pond rests and resumes with it.
-    for (const el of page.querySelectorAll(".koi-response"))
-      for (const kick of el.getAnimations())
-        if (!live) kick.pause();
-        else if (kick.playState === "paused") kick.play();
-    if (!live) {
-      water?.fade();
-      page
-        .querySelectorAll<HTMLElement>(".water-ring")
-        .forEach((mark) => fadeRing(mark));
-    }
+    if (!live) water?.fade();
   }
 
   function measure() {
@@ -349,20 +266,6 @@ export function swimCurrent(page: HTMLElement) {
       settle,
     );
     settleTimer = window.setTimeout(settle, 4000);
-    page.addEventListener(
-      "koi-kick",
-      (event) => {
-        const actor = (event.target as Element).closest<HTMLElement>(
-          "[data-fish]",
-        );
-        if (actor && running())
-          renderer?.kick(
-            actor.dataset.fish as Fish,
-            (event as CustomEvent<number>).detail,
-          );
-      },
-      { signal: listeners.signal },
-    );
     // Read the layout in a frame callback, before this frame's own layout,
     // then add the wake marks.
     pending = requestAnimationFrame(() => {
@@ -372,19 +275,6 @@ export function swimCurrent(page: HTMLElement) {
       view.observe(page);
     });
   }
-  const splash = (event: MouseEvent) => {
-    if (
-      !running() ||
-      !(event.target instanceof Element) ||
-      event.target.closest(
-        "a,button,input,select,textarea,summary,.demo,.tool-index,.specimen,.river-copy,.cover-copy,.story-teaser",
-      ) ||
-      window.getSelection()?.toString()
-    )
-      return;
-    ripple(page, event.clientX, event.clientY);
-  };
-  page.addEventListener("click", splash, { signal: listeners.signal });
   document.addEventListener("visibilitychange", playback, {
     signal: listeners.signal,
   });

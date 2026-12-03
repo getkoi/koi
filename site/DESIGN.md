@@ -135,8 +135,8 @@ keep their own printed-card radius (`6% / 4.3%`).
 - Feedback: popups 150 ms (fade plus a 3px rise), buttons 120 ms, disclosure chevrons 160 ms,
   page entry 180 ms (`reading-enter`, first load only; client navigation swaps in place). The card
   flip is the slowest feedback at 440 ms.
-- The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off, and
-  it has a visible Pause control. It starts after load and an idle period, crossfades from the
+- The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
+  has no controls and does not react to clicks or touches. It starts after load and an idle period, crossfades from the
   printed still in 400 ms once the first frame is drawn, and rests while the pond is off screen.
   Inside the pond everything composites normally: the water print is ink with alpha
   (`water-600-ink.webp`, `water-600-dark.webp`, made from `water-600.webp` as alpha =

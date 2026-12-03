@@ -10,7 +10,7 @@ The method travels with the repository, and that is what lets a run continue una
 
 ## Public site
 
-The landing page introduces the method through one example. A separate guide leads to a first verified phase. The manual covers Koi, Junji, Yokai and reusable recipes. Stories retain the author's experiences and illustrations. The author's page includes the support link.
+The landing page introduces the method through one example. A separate guide leads to a first verified phase. The manual covers Koi, Junji, Yokai and reusable recipes. Stories retain the author's experiences and illustrations. The pricing page says Koi is free forever and carries the support link; the author's page does not.
 
 Write for Brazilian Portuguese and US English readers. Use a single top bar, short instructions, monochrome Japanese illustrations, and square-edged layouts inspired by the Box theme. The landing starts with the actual repository folder and the files the next agent reads. Use the site’s intrinsic layouts for the top bar, cover, file list, and reading pages. Reader-facing pages and machine-readable documents share their technical sources.
 
