@@ -154,6 +154,33 @@
   min-inline-size: 0;
   min-height: 7rem;
 }
+/* The water print: a few engraved currents that tie the pools together down
+   the page, at the spring, the ford and the mouth. It is ink with alpha (see
+   scripts/scene-ink.ts), so it needs no blend mode; a blend mode inside the
+   isolated landing made WebKit re-composite the whole group whenever a fish
+   moved or the page repainted. */
+:is(.water-spring, .water-ford, .water-mouth)::before {
+  content: "";
+  position: absolute;
+  inset: -10% -9%;
+  background: url("/art/pond/water-ink.webp") center / cover no-repeat;
+  mask-image: radial-gradient(ellipse closest-side, #000 36%, transparent 100%);
+  pointer-events: none;
+}
+.water-spring::before {
+  inset: -20% -32% -7% -5%;
+  background-position: 20% 42%;
+  rotate: -9deg;
+}
+.water-ford::before {
+  inset: -10% -22% -10% -3%;
+  background-position: 10% 36%;
+  rotate: -8deg;
+}
+.water-mouth::before {
+  background-position: 80% 70%;
+  rotate: -12deg;
+}
 .river-fish {
   position: absolute;
   z-index: 0;
@@ -461,6 +488,9 @@
   .koi-still,
   .koi-film {
     filter: brightness(0.83);
+  }
+  :is(.water-spring, .water-ford, .water-mouth)::before {
+    background-image: url("/art/pond/water-dark.webp");
   }
   .scene {
     opacity: 0.5;

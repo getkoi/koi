@@ -196,8 +196,8 @@ export function createInk(
           source.push = 0.7;
         } else {
           // A koi leaves a thin thread and drags the water after its tail.
-          source.ink = 0.34;
-          source.push = 1.6;
+          source.ink = 0.22;
+          source.push = 1.25;
         }
         source.left = 2;
       }

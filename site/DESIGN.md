@@ -174,7 +174,9 @@ keep their own printed-card radius (`6% / 4.3%`).
   the lake and bridge behind the tools, and the cherry trees growing from the footer. The
   drawings live in `public/art/scene/source`; `scripts/scene-ink.ts` turns each into ink with
   alpha, black for the light page and white for the dark one. They replace the old contour
-  lines.
+  lines. The engraved water print (`water-ink.webp`, `water-dark.webp`, from the 1320px
+  drawing) stays at three pools only, the spring, the ford and the mouth, to tie the page
+  together.
 - The pointer stirs ink into the cove's water (`src/ui/pond-ink.ts`, `src/ui/ink/*.wgsl`): a
   small fluid solver after the vgpu "Interactive Fluid" example, run in the koi's worker on the
   same WebGPU device. One channel of ink in the page's opposite tone at no more than 30%
