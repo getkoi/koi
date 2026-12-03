@@ -140,8 +140,11 @@ keep their own printed-card radius (`6% / 4.3%`).
   page entry 180 ms (`reading-enter`, first load only; client navigation swaps in place). The card
   flip is the slowest feedback at 440 ms.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
-  has no controls and does not react to clicks or touches. It starts after load and an idle period, crossfades from the
-  printed still in 400 ms once the first frame is drawn, and rests while the pond is off screen.
+  has no controls and does not react to clicks or touches. It starts after load and an idle period. The koi stay out of
+  sight until they are swimming, then surface in motion over 900 ms: a still that sat on the
+  page and then started to move showed the hand-over as a hitch. The printed stills show at
+  once only where the koi will not swim (no scripting, reduced motion, Save-Data). The pond
+  rests while it is off screen.
   Inside the pond everything composites normally: the water print is ink with alpha
   (`water-600-ink.webp`, `water-600-dark.webp`, made from `water-600.webp` as alpha =
   opacity × (1 − grey)), which looks like the old multiply/screen blend without a blend mode or

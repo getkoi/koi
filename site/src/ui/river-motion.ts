@@ -246,6 +246,10 @@ export function swimCurrent(page: HTMLElement) {
     settled = true;
     window.clearTimeout(settleTimer);
     playback();
+    // pond.css keeps the koi out of sight until now, then lets them surface
+    // already swimming: the swap from still to drawing and the first frames
+    // of the travel happen unseen.
+    page.dataset.koi = "swimming";
   }
   const view = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting === inView) return;
@@ -283,6 +287,8 @@ export function swimCurrent(page: HTMLElement) {
       enabled = value;
       if (value && !started) cancelStart ??= whenSettled(start);
       else playback();
+      // No swim on this visit (Save-Data): show the printed stills.
+      if (!value && !started) page.dataset.koi = "still";
     },
     dispose() {
       enabled = false;

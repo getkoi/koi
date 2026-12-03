@@ -168,6 +168,25 @@
   translate: -50% -50%;
   pointer-events: none;
 }
+/* Where the koi will swim, they stay out of sight until they are swimming and
+   then surface in motion. A still that sat on the page and then started to
+   move showed the hand-over: a pause, a hitch, a start from rest. Without
+   scripting, under reduced motion or Save-Data the printed stills show at
+   once. If the script never reports, the koi surface on their own. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .river-fish {
+    transition: opacity 900ms var(--ease-fade) 200ms;
+    animation: koi-surface 900ms var(--ease-fade) 8s forwards;
+  }
+  .river-landing:not([data-koi]) .river-fish {
+    opacity: 0;
+  }
+}
+@keyframes koi-surface {
+  to {
+    opacity: 1;
+  }
+}
 .fish-sumi {
   transform: rotate(-16deg);
 }
