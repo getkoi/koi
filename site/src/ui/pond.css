@@ -4,6 +4,7 @@
   overflow: clip;
   background: var(--page);
   --reading-glass: var(--page);
+  --reading-veil: var(--page);
   --reading-blur: none;
   --reading-secondary: light-dark(#41413f, #d3d3d0);
 }
@@ -13,6 +14,7 @@
 ) {
   .river-landing {
     --reading-glass: light-dark(rgb(248 248 246 / 70%), rgb(24 24 25 / 74%));
+    --reading-veil: light-dark(rgb(248 248 246 / 90%), rgb(24 24 25 / 91%));
     --reading-blur: blur(clamp(7px, 1vw, 13px));
   }
 }
@@ -21,6 +23,7 @@
   (forced-colors: active) {
   .river-landing {
     --reading-glass: var(--page);
+    --reading-veil: var(--page);
     --reading-blur: none;
     --reading-secondary: var(--ink);
   }
@@ -73,6 +76,14 @@
   background-color: var(--reading-glass);
   -webkit-backdrop-filter: var(--reading-blur);
   backdrop-filter: var(--reading-blur);
+}
+/* Only the cover keeps real glass: a backdrop blur is re-rendered on every
+   frame a koi moves behind it, and the koi swim the whole page. The panes
+   further down get a flat, more opaque veil that costs nothing to composite. */
+.river-landing
+  :is(.reading-glass, .story-teaser):not(.cover-copy, .cover-copy *, .specimen) {
+  --reading-glass: var(--reading-veil);
+  --reading-blur: none;
 }
 /* On wide screens the title and its introduction share one sheet of glass. */
 .river-landing .cover-copy :is(h1, .cover-lead)::before {
