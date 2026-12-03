@@ -265,8 +265,9 @@ export function createKoiRenderer(
           if (running && actor.visible && actor.mode === "mesh")
             releaseOnTurn(actor, data.contact, data.returning);
         } else if (data.type === "fallback") showFilm(actor);
-        else if (actor.mode === "pending") {
+        else if (data.type === "ready" && actor.mode === "pending") {
           actor.mode = "mesh";
+          if (actor.surface) actor.surface.dataset.engine = data.engine;
           reveal(actor, "swim");
         }
       };

@@ -158,6 +158,11 @@ keep their own printed-card radius (`6% / 4.3%`).
   in square pixels by itself (a stepped CSS mask). The caret stays after the slash and blinks
   every 1.1 s. Arriving again by a link inside the site shows no sheet: the koi swim in from
   outside the screen.
+- The koi are a skinned mesh drawn in a worker. Where the browser has WebGPU the worker draws
+  through vgpu (`src/ui/koi-skin-gpu.ts`, `koi-mesh.wgsl`; both koi share one device); everywhere
+  else it draws the same mesh with WebGL, and where neither works the koi is its illustrated
+  film. The engine in use is on the canvas as `data-engine`. vgpu is loaded only inside the
+  worker and only where WebGPU exists.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
   has no controls and does not react to clicks or touches. It starts after load and an idle period. The koi stay out of
   sight until they are swimming. Behind the cover opening they start in place; without it they

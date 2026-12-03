@@ -1,7 +1,9 @@
 import { boneCount, createSkeleton, vertexStride } from "./koi-rig";
+import type { SkinBackend } from "./koi-skin-gpu";
 import {
   skinPadding,
   type SkinCommand,
+  type SkinEngine,
   type SkinEvent,
 } from "./koi-skin-protocol";
 import { spineStations, type Fish } from "./swim-path";
@@ -50,7 +52,7 @@ const fragmentSource = `
   // The ink is premultiplied: dimming scales the colour and keeps the alpha.
   void main() { gl_FragColor = texture2D(ink, inkUv) * vec4(vec3(tone), 1.0); }`;
 
-function notify(type: "ready" | "fallback", fish: Fish) {
+function notify(type: "fallback", fish: Fish) {
   self.postMessage({ type, fish } satisfies SkinEvent);
 }
 
@@ -75,12 +77,14 @@ function makeProgram(gl: WebGLRenderingContext) {
   return program;
 }
 
-function makeSkin(
-  fish: Fish,
+type Rig = ReturnType<typeof createSkeleton>;
+
+function makeGlSkin(
   canvas: OffscreenCanvas,
   bitmap: ImageBitmap,
+  rig: Rig,
   onLoss: () => void,
-) {
+): SkinBackend {
   const gl = canvas.getContext("webgl", {
     alpha: true,
     antialias: false,
@@ -99,13 +103,8 @@ function makeSkin(
       gl.getExtension("WEBGL_lose_context")?.loseContext();
   };
   try {
-    const rig = createSkeleton(fish);
-    const tip = new Float32Array(2);
-    let lastStroke: number | undefined,
-      lastPose = -Infinity;
     const program = makeProgram(gl);
     const articulation = gl.getUniformLocation(program, "articulation");
-    let firstPaint: number | undefined;
     const vertebrae = gl.getUniformLocation(program, "vertebrae[0]");
     const motion = gl.getUniformLocation(program, "motion[0]");
     const tone = gl.getUniformLocation(program, "tone");
@@ -161,45 +160,8 @@ function makeSkin(
         if (canvas.height !== height) canvas.height = height;
         gl.viewport(0, 0, width, height);
       },
-      paint(
-        seconds: number,
-        turn: number,
-        pulse: number,
-        stations?: Float32Array,
-      ) {
-        firstPaint ??= seconds;
-        const t = Math.min(1, (seconds - firstPaint) / 0.85);
-        gl.uniform1f(articulation, t * t * (3 - 2 * t));
-        const previousU = tip[0],
-          previousV = tip[1];
-        const phase = rig.updatePose(seconds, turn, pulse, stations);
-        rig.writeTailTip(tip);
-        const cycle = 2 * Math.PI;
-        const beat = Math.floor((phase - tailReleasePhase) / cycle);
-        const returning = phase - beat * cycle >= tailReturnPhase;
-        const stroke = 2 * beat + Number(returning);
-        const dt = seconds - lastPose;
-        if (
-          lastStroke !== undefined &&
-          lastStroke !== stroke &&
-          dt > 0 &&
-          dt < 0.25 &&
-          t === 1
-        ) {
-          self.postMessage({
-            type: "wake",
-            fish,
-            contact: {
-              u: tip[0],
-              v: tip[1],
-              du: (tip[0] - previousU) / dt,
-              dv: (tip[1] - previousV) / dt,
-            },
-            returning,
-          } satisfies SkinEvent);
-        }
-        lastPose = seconds;
-        lastStroke = stroke;
+      draw(amount: number) {
+        gl.uniform1f(articulation, amount);
         gl.uniform4fv(vertebrae, rig.palette);
         gl.uniform4fv(motion, rig.motion);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -214,6 +176,61 @@ function makeSkin(
   }
 }
 
+// The pose and the tail's wake are the same on either engine: the backend
+// only draws the rig's palette.
+function makeSkin(fish: Fish, rig: Rig, backend: SkinBackend) {
+  const tip = new Float32Array(2);
+  let lastStroke: number | undefined,
+    lastPose = -Infinity,
+    firstPaint: number | undefined;
+  return {
+    release: backend.release,
+    resize: backend.resize,
+    setTone: backend.setTone,
+    flush: backend.flush,
+    paint(
+      seconds: number,
+      turn: number,
+      pulse: number,
+      stations?: Float32Array,
+    ) {
+      firstPaint ??= seconds;
+      const t = Math.min(1, (seconds - firstPaint) / 0.85);
+      const previousU = tip[0],
+        previousV = tip[1];
+      const phase = rig.updatePose(seconds, turn, pulse, stations);
+      rig.writeTailTip(tip);
+      const cycle = 2 * Math.PI;
+      const beat = Math.floor((phase - tailReleasePhase) / cycle);
+      const returning = phase - beat * cycle >= tailReturnPhase;
+      const stroke = 2 * beat + Number(returning);
+      const dt = seconds - lastPose;
+      if (
+        lastStroke !== undefined &&
+        lastStroke !== stroke &&
+        dt > 0 &&
+        dt < 0.25 &&
+        t === 1
+      ) {
+        self.postMessage({
+          type: "wake",
+          fish,
+          contact: {
+            u: tip[0],
+            v: tip[1],
+            du: (tip[0] - previousU) / dt,
+            dv: (tip[1] - previousV) / dt,
+          },
+          returning,
+        } satisfies SkinEvent);
+      }
+      lastPose = seconds;
+      lastStroke = stroke;
+      backend.draw(t * t * (3 - 2 * t));
+    },
+  };
+}
+
 type Course = {
   duration: number;
   offset: number;
@@ -222,6 +239,8 @@ type Course = {
 };
 type Actor = {
   skin?: ReturnType<typeof makeSkin>;
+  // Counts mounts, so a slow one that was replaced does not take the canvas.
+  mount?: number;
   size?: { width: number; height: number };
   course?: Course;
   visible: boolean;
@@ -326,29 +345,53 @@ self.addEventListener("message", ({ data }: MessageEvent<SkinCommand>) => {
   const actor = actors[data.fish];
   switch (data.type) {
     case "mount": {
+      const fish = data.fish,
+        turn = (actor.mount = (actor.mount ?? 0) + 1);
       const fallback = () => {
         actor.skin?.release();
         actor.skin = undefined;
-        notify("fallback", data.fish);
+        notify("fallback", fish);
         schedule();
       };
-      try {
-        actor.skin?.release();
-        actor.skin = makeSkin(data.fish, data.canvas, data.bitmap, fallback);
-        const { width, height } = actor.size ?? data;
-        actor.skin.resize(width, height);
-        if (actor.tone !== undefined) actor.skin.setTone(actor.tone);
-        draw(actor, elapsed);
-        actor.skin.flush();
-        // Let the first frame transfer to the placeholder before hiding its ink poster.
-        self.setTimeout(() => {
-          if (actor.skin) notify("ready", data.fish);
-        }, 0);
-      } catch {
-        fallback();
-      } finally {
-        data.bitmap.close();
-      }
+      actor.skin?.release();
+      actor.skin = undefined;
+      void (async () => {
+        try {
+          const rig = createSkeleton(fish);
+          data.canvas.width = (actor.size ?? data).width;
+          data.canvas.height = (actor.size ?? data).height;
+          // WebGPU where the browser has it, WebGL everywhere else.
+          let engine: SkinEngine = "webgpu";
+          let backend =
+            "gpu" in navigator
+              ? await (
+                  await import("./koi-skin-gpu")
+                ).makeGpuSkin(data.canvas, data.bitmap, rig, fallback)
+              : undefined;
+          if (!backend) {
+            engine = "webgl";
+            backend = makeGlSkin(data.canvas, data.bitmap, rig, fallback);
+          }
+          if (actor.mount !== turn) return backend.release();
+          actor.skin = makeSkin(fish, rig, backend);
+          const { width, height } = actor.size ?? data;
+          actor.skin.resize(width, height);
+          if (actor.tone !== undefined) actor.skin.setTone(actor.tone);
+          draw(actor, clock(performance.now()));
+          actor.skin.flush();
+          schedule();
+          // Let the first frame transfer to the placeholder before hiding its ink poster.
+          self.setTimeout(() => {
+            if (actor.skin && actor.mount === turn)
+              self.postMessage({ type: "ready", fish, engine } satisfies SkinEvent);
+          }, 0);
+        } catch (error) {
+          console.warn("koi skin:", error);
+          if (actor.mount === turn) fallback();
+        } finally {
+          data.bitmap.close();
+        }
+      })();
       break;
     }
     case "size":

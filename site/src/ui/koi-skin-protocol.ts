@@ -37,6 +37,10 @@ export type SkinCommand =
 // Position and velocity of a free tail ray in normalized image coordinates.
 export type TailContact = { u: number; v: number; du: number; dv: number };
 
+// Which engine draws the koi: WebGPU through vgpu, or the WebGL program.
+export type SkinEngine = "webgpu" | "webgl";
+
 export type SkinEvent =
-  | { type: "ready" | "fallback"; fish: Fish }
+  | { type: "ready"; fish: Fish; engine: SkinEngine }
+  | { type: "fallback"; fish: Fish }
   | { type: "wake"; fish: Fish; contact: TailContact; returning: boolean };
