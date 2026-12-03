@@ -143,7 +143,7 @@ keep their own printed-card radius (`6% / 4.3%`).
   motion): a sheet of `--page` covers everything below the top bar, and on it the `.koi/` path
   is typed one character every 90 ms behind a block caret. Under the sheet the koi start
   swimming in place, so their start is never seen. Once the path is typed (1.5 s at the
-  earliest) and the koi have swum for 1.6 s, the sheet lifts in 500 ms and the headline, the
+  earliest) and the koi have swum for 1.6 s, the sheet breaks into square pixels that drop away in eight steps (640 ms) and the headline, the
   introduction, the actions, the specimen and the credit settle in 120 ms apart (620 ms each,
   a 10px rise). If the script never reports, the cover opens by itself at 6 s. CSS only,
   opacity and transform, so it runs while the page hydrates; no animation library. The caret
