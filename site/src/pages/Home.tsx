@@ -132,6 +132,134 @@ function Walkthrough({ lang }: { lang: Language }) {
     </section>
   );
 }
+const agents: [string, boolean][] = [
+  ["Claude Code", true],
+  ["Codex", true],
+  ["Cursor", true],
+  ["OpenCode", true],
+  ["Gemini CLI", false],
+];
+const tiers = `tiers:
+  low:
+    - agent: claude
+      model: haiku
+  medium:
+    - agent: codex
+      model: gpt-6-sol
+  high:
+    - agent: claude
+      model: opus
+roles:
+  judge:
+    tier: high`;
+function OwnAi({ lang }: { lang: Language }) {
+  const pt = lang === "pt";
+  const points = pt
+    ? [
+        [
+          "Sua conta, seu contrato",
+          "Você entra pelo próprio agente e paga direto ao provedor. O Yokai não tem login.",
+        ],
+        [
+          "Um modelo para cada fase",
+          "Use um modelo econômico no trabalho mecânico e o mais capaz onde o problema é difícil. O juiz pode ter o dele.",
+        ],
+        [
+          "Troque quando quiser",
+          "O plano e o progresso ficam no repositório, não no chat. Mude de agente ou de modelo no meio do projeto e a próxima fase continua de onde a última parou.",
+        ],
+      ]
+    : [
+        [
+          "Your account, your terms",
+          "You sign in through the agent itself and pay its provider directly. Yokai has no login of its own.",
+        ],
+        [
+          "A model for every phase",
+          "Put a cheap model on mechanical work and the most capable one where the problem is hard. The judge can have its own.",
+        ],
+        [
+          "Switch whenever you like",
+          "The plan and progress live in the repo, not the chat. Change agent or model midway and the next phase picks up where the last one stopped.",
+        ],
+      ];
+  const mark = (yes: boolean) =>
+    yes ? (
+      <>
+        <Icon name="check" size={16} />
+        <span className="sr-only">{pt ? "sim" : "yes"}</span>
+      </>
+    ) : (
+      <>
+        <span aria-hidden="true">–</span>
+        <span className="sr-only">{pt ? "não" : "no"}</span>
+      </>
+    );
+  return (
+    <section className="wrap gains own-ai" id="byo">
+      <div className="gains-intro reading-glass">
+        <h2>{pt ? "Traga a sua IA." : "Bring your own AI."}</h2>
+        <p>
+          {pt
+            ? "O Koi não vende modelo nem revende tokens. Ele conduz o agente que já está instalado e logado na sua máquina, com a sua assinatura ou a sua chave. Não existe conta do Koi nem intermediário no caminho."
+            : "Koi doesn’t sell models or resell tokens. It drives the coding agent already installed and signed in on your machine, on your subscription or your key. There’s no Koi account and nothing in the middle."}
+        </p>
+        <dl className="gains-list own-ai-points">
+          {points.map(([term, text]) => (
+            <div key={term}>
+              <dt>{term}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="own-ai-proof reading-glass">
+        <table className="agent-table">
+          <caption>
+            {pt ? "Agentes que você pode trazer" : "Agents you can bring"}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{pt ? "Agente" : "Agent"}</th>
+              <th scope="col">Junji</th>
+              <th scope="col">Yokai</th>
+            </tr>
+          </thead>
+          <tbody>
+            {agents.map(([name, yokai]) => (
+              <tr key={name}>
+                <th scope="row">{name}</th>
+                <td>{mark(true)}</td>
+                <td>{mark(yokai)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="own-ai-note">
+          {pt
+            ? "O Junji funciona em qualquer agente que carregue skills. O Yokai conduz os quatro marcados."
+            : "Junji works in any agent that loads skills. Yokai drives the four marked."}
+        </p>
+        <figure className="repo-sample own-ai-config">
+          <div className="sample-label">
+            <Icon name="folder" size={16} /> .koi/yokai.yml
+          </div>
+          <pre>
+            <code>{tiers}</code>
+          </pre>
+          <figcaption>
+            {pt
+              ? "Um exemplo: três níveis de fase, três modelos, dois agentes."
+              : "One example: three phase tiers, three models, two agents."}{" "}
+            <a className="underlink" href={paths[lang].docs + "/yokai/models"}>
+              {pt ? "Agentes e modelos" : "Agents and models"}
+            </a>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+  );
+}
 export function Home({ lang }: { lang: Language }) {
   const pt = lang === "pt",
     p = paths[lang];
@@ -372,6 +500,7 @@ export function Home({ lang }: { lang: Language }) {
           ))}
         </div>
       </section>
+      <OwnAi lang={lang} />
       <section className="wrap home-story">
         <StoryTeaser lang={lang} />
         <WaterSpace place="mouth" />

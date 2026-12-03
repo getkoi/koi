@@ -567,6 +567,74 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+/* Landing: bring your own AI. The agents as a table and one config sample. */
+.own-ai {
+  border-top: 1px solid var(--frame);
+  padding-block: clamp(2.6rem, 5vw, 4.6rem);
+}
+.own-ai-points {
+  margin-top: 1.5rem;
+}
+.own-ai-points > div {
+  grid-template-columns: 1fr;
+}
+.agent-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+.agent-table caption {
+  text-align: start;
+  font-weight: 600;
+  font-size: 1.08rem;
+  letter-spacing: -0.02em;
+  padding-bottom: 0.6rem;
+}
+.agent-table :is(th, td) {
+  border-top: 1px solid var(--line);
+  padding: 0.6rem 0.4rem;
+  text-align: start;
+  font-weight: 400;
+}
+.agent-table thead th {
+  border-top: 0;
+  font: 500 0.78rem var(--mono);
+  color: var(--secondary);
+}
+.agent-table :is(td, thead th:not(:first-child)) {
+  width: 5rem;
+  text-align: center;
+  color: var(--ink);
+}
+.agent-table tbody tr:last-child :is(th, td) {
+  border-bottom: 1px solid var(--line);
+}
+.agent-table td svg {
+  vertical-align: -0.15em;
+}
+.own-ai-note {
+  margin-top: 0.6rem;
+  font-size: 0.83rem;
+  color: var(--secondary);
+}
+.own-ai-config {
+  margin: 1.6rem 0 0;
+}
+.own-ai-config pre {
+  margin: 0.8rem 0;
+  overflow-x: auto;
+  font: 400 0.86rem/1.5 var(--mono);
+  color: var(--ink);
+}
+.own-ai-config pre code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+.own-ai-config figcaption {
+  font-size: 0.83rem;
+  color: var(--secondary);
+}
 .walk,
 .tools-section {
   padding-block: clamp(2.6rem, 5vw, 4.6rem);
