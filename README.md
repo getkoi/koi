@@ -168,6 +168,11 @@ bash scripts/package-skills.sh         # builds koi-skills.tar.gz, the release's
 Linux sandbox ELF, which an unreleased version needs because it has no release asset to download.
 Linux sandbox artifacts contain only Yokai.
 
+## Sponsor
+
+koi is free and MIT licensed. If it saves you time, consider
+[sponsoring its author on GitHub](https://github.com/sponsors/matheusps).
+
 ## Contributing
 
 Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build,
