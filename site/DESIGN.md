@@ -139,6 +139,11 @@ keep their own printed-card radius (`6% / 4.3%`).
 - Feedback: popups 150 ms (fade plus a 3px rise), buttons 120 ms, disclosure chevrons 160 ms,
   page entry 180 ms (`reading-enter`, first load only; client navigation swaps in place). The card
   flip is the slowest feedback at 440 ms.
+- The cover opening (landing only, off under reduced motion): the `.koi/` path is typed one
+  character every 85 ms, then the headline, the introduction, the actions, the `.koi/run/`
+  specimen and the credit settle in 120 ms apart (620 ms each, a 10px rise), about 1.8 s in
+  all. It fills the seconds before the koi swim in, so the cover never sits finished and
+  empty. CSS only, opacity and transform, started at first paint.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
   has no controls and does not react to clicks or touches. It starts after load and an idle period. The koi stay out of
   sight until they are swimming and then swim in from outside the screen, each from the point

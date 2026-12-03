@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { paths, repo, type Language } from "../lib/site";
 import { PageLink } from "../ui/PageLink";
@@ -290,7 +291,18 @@ export function Home({ lang }: { lang: Language }) {
         <div className="cover-heading">
           <div className="cover-copy reading-glass">
             <h1 className="reading-glass">
-              <span aria-hidden="true">.koi/</span>
+              {/* One span a character: the cover opening types the path. */}
+              <span aria-hidden="true">
+                {Array.from(".koi/", (glyph, index) => (
+                  <span
+                    key={index}
+                    className="cover-glyph"
+                    style={{ "--glyph": index } as CSSProperties}
+                  >
+                    {glyph}
+                  </span>
+                ))}
+              </span>
               <span className="sr-only">
                 {pt
                   ? "Koi: pare de vigiar seus agentes e recupere o seu tempo"
