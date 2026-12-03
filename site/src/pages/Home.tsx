@@ -281,6 +281,20 @@ export function Home({ lang }: { lang: Language }) {
       setWipe(true);
     opened = true;
   }, []);
+  // Scroll entrances (reveal.ts), loaded apart from the page's own script.
+  useEffect(() => {
+    const page = document.querySelector<HTMLElement>(".river-landing");
+    if (!page) return;
+    let stop = () => {},
+      gone = false;
+    void import("../ui/reveal").then(({ revealOnScroll }) => {
+      if (!gone) stop = revealOnScroll(page);
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, [lang]);
   const pt = lang === "pt",
     p = paths[lang];
   const files = pt

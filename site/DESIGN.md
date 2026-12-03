@@ -143,15 +143,18 @@ keep their own printed-card radius (`6% / 4.3%`).
   motion): a sheet of `--page` covers everything below the top bar. On it the `.koi/` path is
   typed one character every 90 ms behind a thin block caret, and the headline settles under
   it. Under the sheet the koi start swimming in place, so their start is never seen. Once the
-  headline is in (1.9 s at the earliest) and the koi have swum for 1.6 s, a band of large
-  squares in the opposite colour (`--ink`) sweeps the screen from the title outward: each
-  square grows to fill its cell (400 ms), the page-coloured tile behind it is dropped, and the
-  square shrinks away over the pond (460 ms), 85 ms later per cell of distance. Meanwhile the introduction, the actions, the specimen and the credit settle
-  in about 140 ms apart (900 ms each, a 12px rise). If the script never reports, the cover
-  opens by itself at 6 s. The splash, the typing and the settling are CSS, so they run
-  while the page hydrates. The sweep is the one place the site uses Motion (`motion/react`,
-  transform and opacity only), loaded on its own while the splash is up; if it is not there in
-  time, the sheet dissolves in square pixels by itself (a stepped CSS mask). The caret stays after the slash and blinks
+  headline is in (1.9 s at the earliest) and the koi have swum for 1.6 s, the cover opens.
+  The ground under the title is a board of large squares (`src/ui/CoverWipe.tsx`), alternately
+  `--page` and its opposite, `--ink`; the squares under the title and its lead stay `--page`.
+  The dark squares grow in from the title outward (700 ms, 45 ms per cell of distance) and
+  keep breathing, each to its own depth and beat, so no two are the same size. To open, every
+  square shrinks to nothing over the pond (620 ms, 75 ms later per cell of distance).
+  Meanwhile the introduction, the actions, the specimen and the credit settle in about 140 ms
+  apart (900 ms each, a 12px rise). If the script never reports, the cover opens by itself at
+  6 s. The sheet, the typing and the settling are CSS, so they run while the page hydrates.
+  The board and the scroll entrances are the two places the site uses Motion (transform and
+  opacity only), loaded on their own; if the board is not there in time, the sheet dissolves
+  in square pixels by itself (a stepped CSS mask). The caret stays after the slash and blinks
   every 1.1 s. Arriving again by a link inside the site shows no sheet: the koi swim in from
   outside the screen.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
@@ -172,8 +175,12 @@ keep their own printed-card radius (`6% / 4.3%`).
   poster under reduced motion or Save-Data (section 10).
 - The background never flashes: glass, light and blur change only through opacity over 600 to
   900 ms; paused wakes and rings dissolve in about 600 ms.
-- No scroll entrances: content is on the page when you scroll to it. They were removed because
-  they made blocks appear late in Safari and added work beside the koi and the glass.
+- Scroll entrances on the landing only (`src/ui/reveal.ts`, Motion): a block below the fold rises
+  28 px and fades in over 900 ms with the strong ease-out when its top edge is 8% into the
+  screen; blocks that arrive together enter 80 ms apart, in reading order. Only blocks still off
+  screen when the script loads are hidden, so nothing visible blinks; the inline styles are
+  removed at the end. Opacity and transform only. Without script, or under reduced motion, the
+  page is simply all there.
 - Under `prefers-reduced-motion: reduce`: no page entry, no flip transition, no chevron rotation,
   popups crossfade in 80 ms, and press states stop scaling. Nothing
   stays hidden.

@@ -207,32 +207,25 @@
       splash-open 1100ms steps(14, end) forwards,
       splash-thin 1100ms var(--ease-fade) forwards;
   }
-  /* With the sweep loaded (CoverWipe), its tiles stand in for the sheet and
-     squares in the opposite colour clear them. */
-  [data-wipe="ready"][data-opened="now"] > .cover-splash {
+  /* With the board loaded (CoverWipe), its squares are the ground under the
+     title: alternately the page's colour and its opposite. They stand in for
+     the sheet, and shrink away when the cover opens. */
+  [data-wipe][data-opened="now"] > .cover-splash {
     display: none;
   }
-  :is(.cover-tiles, .cover-squares) {
+  .cover-board {
     position: fixed;
     inset: 0;
+    z-index: 5;
     display: grid;
+    align-content: start;
     pointer-events: none;
   }
-  :is(.cover-tiles, .cover-squares) > i {
+  .cover-board > i {
     aspect-ratio: 1;
-  }
-  .cover-tiles {
-    z-index: 5;
-  }
-  .cover-tiles > i {
     background: var(--page);
-    /* Close the hairline between neighbouring tiles. */
-    outline: 1px solid var(--page);
   }
-  .cover-squares {
-    z-index: 7;
-  }
-  .cover-squares > i {
+  .cover-board > [data-ink] {
     background: var(--ink);
   }
   /* The script reported after the sheet had lifted by itself. */
