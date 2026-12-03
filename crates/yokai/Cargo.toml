@@ -1,6 +1,6 @@
 [package]
 name = "yokai"
-version = "1.0.0-alpha.4"
+version = "1.0.0-alpha.5"
 edition = "2021"
 description = "Setup, diagnostics and supervisor that runs a junji project's phases through a coding agent (over ACP), verifying each on disk."
 license = "MIT"
