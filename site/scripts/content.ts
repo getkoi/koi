@@ -183,6 +183,7 @@ export function generateContent() {
     }
   }
   const storyHtml: Record<string, string> = {};
+  const waysHtml: Record<string, string> = {};
   for (const l of langs) {
     const p = paths[l],
       starter =
@@ -217,6 +218,11 @@ export function generateContent() {
             matter(read("src/content/blog/harvest-engineering.mdx")).content,
           );
     storyHtml[l] = render(withClips(story, l)).html;
+    waysHtml[l] = render(
+      l === "pt"
+        ? read("src/content/pt/koi-paths.md")
+        : matter(read("src/content/blog/koi-paths.mdx")).content,
+    ).html;
     const recipes: RecipeCard[] = RECIPES.map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -290,7 +296,7 @@ export function generateContent() {
     );
   }
   json("catalog", catalog);
-  json("stories", { storyHtml });
+  json("stories", { storyHtml, waysHtml });
   write(
     "public/search.json",
     JSON.stringify(

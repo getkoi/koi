@@ -5,6 +5,7 @@ import {
   author,
   repo,
   storyTitle,
+  waysTitle,
   type Language,
 } from "../lib/site";
 import { Icon } from "../ui/Icon";
@@ -67,25 +68,34 @@ export function Author({ lang }: { lang: Language }) {
         <h2>{pt ? "Por que criei o Koi" : "Why I built Koi"}</h2>
         <p>
           {pt
-            ? "Quando comecei a programar com agentes, percebi que ainda passava boa parte do dia acompanhando tarefas que já tinha delegado. Às vezes, eu esperava o fim de uma etapa apenas para dizer ao agente que podia seguir."
+            ? "Quando comecei a programar com agentes, percebi que ainda passava boa parte do dia vigiando tarefas que já tinha delegado. Às vezes, esperava uma etapa terminar só para dizer ao agente que podia seguir."
             : "Ever caught yourself watching a chat just so you could tell the agent to keep going? I did that all the time. Coding had changed, yet I was still checking in on work I’d already handed off."}
         </p>
         <p>
           {pt
-            ? "Criei o Koi para recuperar esse tempo. Com ele, participo quando o trabalho precisa do meu julgamento. No início, defino com o agente o que queremos alcançar e como vamos verificar o resultado. Depois, as fases seguem sozinhas: ele implementa a mudança e roda os testes enquanto eu cuido de outra coisa. Ele só me chama quando é preciso escolher um caminho, rever o plano ou avaliar a entrega."
-            : "I built Koi to get that time back. I step in when the work needs my judgment. At the start, the agent and I agree on what we want to achieve and how we’ll check the result. Then the phases keep running on their own: it writes the code and runs the tests while I work on something else. It only calls me in when there’s a choice to make, a plan to rethink, or a result to review."}
+            ? "Criei o Koi para recuperar esse tempo. Combino com o agente o que queremos alcançar e como vamos verificar o resultado. Depois, as fases seguem sozinhas, e eu só entro quando o trabalho precisa do meu julgamento."
+            : "I built Koi to get that time back. The agent and I agree on what we want and how we’ll check it. Then the phases run on their own, and I step in only when the work needs my judgment."}
         </p>
         <p>
           {pt
-            ? "Em projetos que duram semanas, a diferença aparece mais. Deixo o trabalho rodando e entro só quando sou chamado. Cada fase parte do plano e dos resultados guardados no repositório, então não importa qual sessão ou qual agente pega a próxima. Essa flexibilidade também vale para as ferramentas. Posso continuar usando o agente com que já trabalho, trocar de ferramenta no meio do projeto e escolher um modelo mais econômico para uma fase simples ou um mais capaz para um problema difícil. O Koi tornou meu dia mais produtivo, e foi por isso que quis compartilhá-lo com outros desenvolvedores."
-            : "I feel the difference most on projects that last weeks. I leave the work running and step in when I’m asked. Every phase starts from the plan and test results in the repo, so it doesn’t matter which session or agent picks up the next one. That flexibility extends to my tools, too. I can use the coding agent I already know, switch tools midway through a project, and pick a cheaper model for routine work or a more capable one for a harder problem. That’s made my days better. I shared Koi because I figured other developers might like that time back too."}
+            ? "O plano e os resultados ficam no repositório, então qualquer sessão ou agente pega a próxima fase. Posso trocar de ferramenta no meio do projeto e escolher o modelo certo para cada fase."
+            : "The plan and the results live in the repo, so any session or agent can pick up the next phase. I can switch tools midway and choose the right model for each phase."}
         </p>
         <p>
           <a href={paths[lang].article}>
             {pt
-              ? `Conto mais sobre essa experiência no artigo ${storyTitle}.`
+              ? `Conto como trabalho assim no artigo ${storyTitle}.`
               : `I wrote about this way of working in ${storyTitle}.`}
           </a>
+        </p>
+        <h2>
+          {pt ? "O que o Koi pode fazer por você" : "What Koi can do for you"}
+        </h2>
+        <p>
+          {pt
+            ? "O tempo que o Koi devolve pode virar descanso, alcance ou projetos novos. Mapeei esses rumos em um texto mais filosófico: "
+            : "The time Koi gives back can become rest, reach or new projects. I mapped those directions in a more philosophical piece: "}
+          <a href={paths[lang].ways}>{waysTitle[lang]}</a>.
         </p>
         <a className="text-link" href={repo}>
           {pt ? "Ver o projeto no GitHub" : "Find the project on GitHub"}{" "}

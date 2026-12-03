@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 512" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Productivity">
+<style>
+.ink{stroke:#1b1b1b}.soft{stroke:#80807c}.faint{stroke:#c8c8c6}.fill{fill:#1b1b1b;stroke:none}.paper{fill:#fafafa}.wash{fill:#f0f0f0;stroke:none}
+@media (prefers-color-scheme:dark){.ink{stroke:#eeeeec}.soft{stroke:#84847f}.faint{stroke:#41413f}.fill{fill:#eeeeec}.paper{fill:#181818}.wash{fill:#232323}}
+</style>
+<rect class="paper" width="768" height="512"/>
+<path class="faint" d="M40 96C240 78 520 114 728 96"/><path class="faint" d="M40 160C240 142 520 178 728 160"/><path class="faint" d="M40 224C240 206 520 242 728 224"/><path class="faint" d="M40 288C240 270 520 306 728 288"/><path class="faint" d="M40 352C240 334 520 370 728 352"/><path class="faint" d="M40 416C240 398 520 434 728 416"/>
+<g transform="translate(180 160) rotate(-3) scale(1.25)">
+<path class="ink" d="M34 0C22-11 2-12-14-5L-30-13C-27-5-27 5-30 13L-14 5C2 12 22 11 34 0Z"/>
+<path class="ink" d="M8-8C4-15-3-17-8-15M8 8C4 15-3 17-8 15"/>
+<circle class="fill" cx="24" cy="-2" r="1.6"/>
+</g><g transform="translate(330 224) rotate(2) scale(1.25)">
+<path class="ink" d="M34 0C22-11 2-12-14-5L-30-13C-27-5-27 5-30 13L-14 5C2 12 22 11 34 0Z"/>
+<path class="ink" d="M8-8C4-15-3-17-8-15M8 8C4 15-3 17-8 15"/>
+<circle class="fill" cx="24" cy="-2" r="1.6"/>
+</g><g transform="translate(470 288) rotate(3) scale(1.25)">
+<path class="ink" d="M34 0C22-11 2-12-14-5L-30-13C-27-5-27 5-30 13L-14 5C2 12 22 11 34 0Z"/>
+<path class="ink" d="M8-8C4-15-3-17-8-15M8 8C4 15-3 17-8 15"/>
+<circle class="fill" cx="24" cy="-2" r="1.6"/>
+</g><g transform="translate(250 352) rotate(-2) scale(1.25)">
+<path class="ink" d="M34 0C22-11 2-12-14-5L-30-13C-27-5-27 5-30 13L-14 5C2 12 22 11 34 0Z"/>
+<path class="ink" d="M8-8C4-15-3-17-8-15M8 8C4 15-3 17-8 15"/>
+<circle class="fill" cx="24" cy="-2" r="1.6"/>
+</g><g transform="translate(560 160) rotate(3) scale(1.0)">
+<path class="soft" d="M34 0C22-11 2-12-14-5L-30-13C-27-5-27 5-30 13L-14 5C2 12 22 11 34 0Z"/>
+<path class="soft" d="M8-8C4-15-3-17-8-15M8 8C4 15-3 17-8 15"/>
+<circle class="fill" cx="24" cy="-2" r="1.6"/>
+</g><g transform="translate(610 352) rotate(2) scale(1.0)">
+<path class="soft" d="M34 0C22-11 2-12-14-5L-30-13C-27-5-27 5-30 13L-14 5C2 12 22 11 34 0Z"/>
+<path class="soft" d="M8-8C4-15-3-17-8-15M8 8C4 15-3 17-8 15"/>
+<circle class="fill" cx="24" cy="-2" r="1.6"/>
+</g><g transform="translate(120 288) rotate(-2) scale(1.0)">
+<path class="soft" d="M34 0C22-11 2-12-14-5L-30-13C-27-5-27 5-30 13L-14 5C2 12 22 11 34 0Z"/>
+<path class="soft" d="M8-8C4-15-3-17-8-15M8 8C4 15-3 17-8 15"/>
+<circle class="fill" cx="24" cy="-2" r="1.6"/>
+</g>
+<path class="soft" d="M96 160h36M246 224h36M386 288h36M166 352h36"/>
+<path class="soft" d="M108 150h18M258 214h18M398 278h18M178 342h18"/>
+</svg>

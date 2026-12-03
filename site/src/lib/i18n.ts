@@ -13,6 +13,10 @@ export const translated = {
     pt: "/historias/engenharia-em-ciclos",
     en: "/en/stories/harvest-engineering",
   },
+  "/$locale/stories/koi-paths": {
+    pt: "/historias/caminhos-do-koi",
+    en: "/en/stories/koi-paths",
+  },
   "/$locale/author": { pt: "/autor", en: "/en/author" },
   "/$locale/recipes": { pt: "/receitas", en: "/en/recipes" },
   "/$locale/pricing": { pt: "/preco", en: "/en/pricing" },
@@ -23,6 +27,7 @@ export type Page =
   | "docs"
   | "stories"
   | "article"
+  | "ways"
   | "author"
   | "recipes"
   | "pricing";
@@ -32,6 +37,7 @@ export const sections = {
   docs: "/$locale/docs",
   stories: "/$locale/stories",
   article: "/$locale/stories/harvest-engineering",
+  ways: "/$locale/stories/koi-paths",
   author: "/$locale/author",
   recipes: "/$locale/recipes",
   pricing: "/$locale/pricing",

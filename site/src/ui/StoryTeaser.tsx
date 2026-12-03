@@ -1,19 +1,48 @@
-import { paths, storyTitle, words, type Language } from "../lib/site";
+import {
+  paths,
+  storyTitle,
+  waysTitle,
+  words,
+  type Language,
+} from "../lib/site";
 import { Icon } from "./Icon";
 import { placeholderStyle, sizes, storySrcSet } from "../lib/images";
-const teaser = "/blog/harvest-engineering/01-fertile-soil.webp";
-export function StoryTeaser({ lang }: { lang: Language }) {
-  const pt = lang === "pt";
+const teasers = {
+  article: {
+    image: "/blog/harvest-engineering/01-fertile-soil.webp",
+    title: { pt: storyTitle, en: storyTitle },
+    eyebrow: { pt: "Caderno do autor", en: "Field notes" },
+    summary: {
+      pt: "Como divido a atenção entre preparar o terreno, deixar o agente trabalhar e conferir o que cresceu.",
+      en: "How I split my attention between preparing the ground, letting the agent work, and checking what grew.",
+    },
+  },
+  ways: {
+    image: "/blog/koi-paths/00-three-paths.svg",
+    title: waysTitle,
+    eyebrow: { pt: "Ensaio", en: "Essay" },
+    summary: {
+      pt: "O Koi devolve tempo. Três rumos para ele: viver mais, produzir mais ou criar o que nunca coube.",
+      en: "Koi gives you time back. Three things to do with it: live more, do more, or build what never fit.",
+    },
+  },
+};
+export function StoryTeaser({
+  lang,
+  story = "article",
+}: {
+  lang: Language;
+  story?: keyof typeof teasers;
+}) {
+  const t = teasers[story],
+    raster = t.image.endsWith(".webp");
   return (
-    <a
-      className="story-teaser"
-      href={paths[lang].article}
-    >
+    <a className="story-teaser" href={paths[lang][story]}>
       <img
-        src={teaser}
-        srcSet={storySrcSet(teaser)}
-        sizes={sizes.story}
-        style={placeholderStyle(teaser)}
+        src={t.image}
+        srcSet={raster ? storySrcSet(t.image) : undefined}
+        sizes={raster ? sizes.story : undefined}
+        style={placeholderStyle(t.image)}
         width="768"
         height="512"
         loading="lazy"
@@ -21,15 +50,9 @@ export function StoryTeaser({ lang }: { lang: Language }) {
         alt=""
       />
       <div>
-        <span className="eyebrow">
-          {pt ? "Caderno do autor" : "Field notes"}
-        </span>
-        <h2>{storyTitle}</h2>
-        <p>
-          {pt
-            ? "Como divido a atenção entre preparar o terreno, deixar o agente trabalhar e conferir o que cresceu."
-            : "How I split my attention between preparing the ground, letting the agent work, and checking what grew."}
-        </p>
+        <span className="eyebrow">{t.eyebrow[lang]}</span>
+        <h2>{t.title[lang]}</h2>
+        <p>{t.summary[lang]}</p>
         <span className="text-link">
           {words[lang].read} <Icon name="arrow" />
         </span>

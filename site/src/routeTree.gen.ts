@@ -18,6 +18,7 @@ import { Route as LocaleDocsIndexRouteImport } from './routes/$locale.docs.index
 import { Route as LocaleDocsSplatRouteImport } from './routes/$locale.docs.$'
 import { Route as LocaleStoriesIndexRouteImport } from './routes/$locale.stories.index'
 import { Route as LocaleStoriesHarvestEngineeringRouteImport } from './routes/$locale.stories.harvest-engineering'
+import { Route as LocaleStoriesKoiPathsRouteImport } from './routes/$locale.stories.koi-paths'
 
 const LocaleIndexRoute = LocaleIndexRouteImport.update({
   id: '/$locale/',
@@ -65,6 +66,11 @@ const LocaleStoriesHarvestEngineeringRoute =
     path: '/$locale/stories/harvest-engineering',
     getParentRoute: () => rootRouteImport,
   } as any)
+const LocaleStoriesKoiPathsRoute = LocaleStoriesKoiPathsRouteImport.update({
+  id: '/$locale/stories/koi-paths',
+  path: '/$locale/stories/koi-paths',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/$locale/author': typeof LocaleAuthorRoute
@@ -74,6 +80,7 @@ export interface FileRoutesByFullPath {
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
+  '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
   '/$locale/docs/': typeof LocaleDocsIndexRoute
   '/$locale/stories/': typeof LocaleStoriesIndexRoute
 }
@@ -85,6 +92,7 @@ export interface FileRoutesByTo {
   '/$locale': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
+  '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
   '/$locale/docs': typeof LocaleDocsIndexRoute
   '/$locale/stories': typeof LocaleStoriesIndexRoute
 }
@@ -97,6 +105,7 @@ export interface FileRoutesById {
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
   '/$locale/stories/harvest-engineering': typeof LocaleStoriesHarvestEngineeringRoute
+  '/$locale/stories/koi-paths': typeof LocaleStoriesKoiPathsRoute
   '/$locale/docs/': typeof LocaleDocsIndexRoute
   '/$locale/stories/': typeof LocaleStoriesIndexRoute
 }
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
     | '/$locale/'
     | '/$locale/docs/$'
     | '/$locale/stories/harvest-engineering'
+    | '/$locale/stories/koi-paths'
     | '/$locale/docs/'
     | '/$locale/stories/'
   fileRoutesByTo: FileRoutesByTo
@@ -121,6 +131,7 @@ export interface FileRouteTypes {
     | '/$locale'
     | '/$locale/docs/$'
     | '/$locale/stories/harvest-engineering'
+    | '/$locale/stories/koi-paths'
     | '/$locale/docs'
     | '/$locale/stories'
   id:
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
     | '/$locale/'
     | '/$locale/docs/$'
     | '/$locale/stories/harvest-engineering'
+    | '/$locale/stories/koi-paths'
     | '/$locale/docs/'
     | '/$locale/stories/'
   fileRoutesById: FileRoutesById
@@ -144,6 +156,7 @@ export interface RootRouteChildren {
   LocaleIndexRoute: typeof LocaleIndexRoute
   LocaleDocsSplatRoute: typeof LocaleDocsSplatRoute
   LocaleStoriesHarvestEngineeringRoute: typeof LocaleStoriesHarvestEngineeringRoute
+  LocaleStoriesKoiPathsRoute: typeof LocaleStoriesKoiPathsRoute
   LocaleDocsIndexRoute: typeof LocaleDocsIndexRoute
   LocaleStoriesIndexRoute: typeof LocaleStoriesIndexRoute
 }
@@ -213,6 +226,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleStoriesHarvestEngineeringRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$locale/stories/koi-paths': {
+      id: '/$locale/stories/koi-paths'
+      path: '/$locale/stories/koi-paths'
+      fullPath: '/$locale/stories/koi-paths'
+      preLoaderRoute: typeof LocaleStoriesKoiPathsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -224,6 +244,7 @@ const rootRouteChildren: RootRouteChildren = {
   LocaleIndexRoute: LocaleIndexRoute,
   LocaleDocsSplatRoute: LocaleDocsSplatRoute,
   LocaleStoriesHarvestEngineeringRoute: LocaleStoriesHarvestEngineeringRoute,
+  LocaleStoriesKoiPathsRoute: LocaleStoriesKoiPathsRoute,
   LocaleDocsIndexRoute: LocaleDocsIndexRoute,
   LocaleStoriesIndexRoute: LocaleStoriesIndexRoute,
 }

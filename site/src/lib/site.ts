@@ -87,3 +87,4 @@ export function metadata(
 }
 
 export const storyTitle = "Harvest Engineering";
+export const waysTitle = { pt: "Os caminhos do Koi", en: "The Paths of Koi" };
