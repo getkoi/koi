@@ -122,6 +122,10 @@
         },
         {
           "type": "generic",
+          "path": "README.pt-BR.md"
+        },
+        {
+          "type": "generic",
           "path": "RELEASE.md"
         },
         {
