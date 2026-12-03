@@ -62,8 +62,8 @@ export function Author({ lang }: { lang: Language }) {
         <h2>{pt ? "Sobre mim" : "About me"}</h2>
         <p>
           {pt
-            ? "Sou engenheiro e crio apps há mais de 15 anos. Onde rendo mais é em ferramentas para desenvolvedores, e DX (developer experience) é a minha especialidade. Cuido de cada detalhe e invisto as horas que forem precisas para a experiência ficar ótima."
-            : "I’m an engineer who has been building apps for over 15 years. I do my best work on developer tools, and developer experience (DX) is my specialty. I curate every detail and put in the hours it takes to make the experience great."}
+            ? "Sou engenheiro e crio apps há mais de 15 anos. Onde rendo mais é em ferramentas para desenvolvedores, e DX (developer experience) é a minha especialidade. Faço ferramentas que eu mesmo amo usar, sempre com a experiência humana em primeiro lugar. Cuido de cada detalhe e invisto as horas que forem precisas para essa experiência ficar ótima."
+            : "I’m an engineer who has been building apps for over 15 years. I do my best work on developer tools, and developer experience (DX) is my specialty. I build tools I love to use myself, always putting the human experience first. I curate every detail and put in the hours it takes to make that experience great."}
         </p>
         <h2>{pt ? "Por que criei o Koi" : "Why I built Koi"}</h2>
         <p>
