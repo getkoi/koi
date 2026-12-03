@@ -140,15 +140,17 @@ keep their own printed-card radius (`6% / 4.3%`).
   page entry 180 ms (`reading-enter`, first load only; client navigation swaps in place). The card
   flip is the slowest feedback at 440 ms.
 - The cover opening (landing, once per document load, off without scripting or under reduced
-  motion): a sheet of `--page` covers everything below the top bar, and on it the `.koi/` path
-  is typed one character every 90 ms behind a block caret. Under the sheet the koi start
-  swimming in place, so their start is never seen. Once the path is typed (1.5 s at the
-  earliest) and the koi have swum for 1.6 s, the sheet breaks into square pixels that drop away in eight steps (640 ms) and the headline, the
-  introduction, the actions, the specimen and the credit settle in 120 ms apart (620 ms each,
-  a 10px rise). If the script never reports, the cover opens by itself at 6 s. CSS only,
-  opacity and transform, so it runs while the page hydrates; no animation library. The caret
-  stays after the slash and blinks every 1.1 s. Arriving again by a link inside the site shows
-  no sheet: the koi swim in from outside the screen.
+  motion): a sheet of `--page` covers everything below the top bar. On it the `.koi/` path is
+  typed one character every 90 ms behind a thin block caret, and the headline settles under
+  it. Under the sheet the koi start swimming in place, so their start is never seen. Once the
+  headline is in (1.9 s at the earliest) and the koi have swum for 1.6 s, the sheet breaks
+  into square pixels that drop away outward from the path in fourteen steps (1.1 s) while the
+  rest of it thins out, and the introduction, the actions, the specimen and the credit settle
+  in about 140 ms apart (900 ms each, a 12px rise). If the script never reports, the cover
+  opens by itself at 6 s. CSS only, opacity and transform plus a stepped mask, so it runs
+  while the page hydrates; no animation library. The caret stays after the slash and blinks
+  every 1.1 s. Arriving again by a link inside the site shows no sheet: the koi swim in from
+  outside the screen.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
   has no controls and does not react to clicks or touches. It starts after load and an idle period. The koi stay out of
   sight until they are swimming. Behind the cover opening they start in place; without it they

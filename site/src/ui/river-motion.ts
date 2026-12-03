@@ -45,8 +45,8 @@ const headReach = 0.16;
 // carry the fish into its course; by now both read as plain swimming.
 const underWay = 1600;
 // Milliseconds after navigation before the cover may open: the path is typed
-// by 740 ms and the caret blinks once more.
-const openAfter = 1500;
+// by 740 ms and the headline has settled under it.
+const openAfter = 1900;
 // When pond.css opens the cover without the script.
 const selfOpens = 6000;
 
