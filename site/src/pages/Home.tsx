@@ -327,6 +327,7 @@ export function Home({ lang }: { lang: Language }) {
         <path d="M887 139C793 239 598 211 463 271 M135 495C238 449 305 453 401 513 M857 1071C741 1109 542 1085 402 1156 M605 1704C737 1824 820 1852 1021 1840" />
       </svg>
       <section className="wrap cover">
+        <canvas className="pond-ink" aria-hidden="true" />
         <div className="cover-heading">
           <div className="cover-copy reading-glass">
             <h1 className="reading-glass">

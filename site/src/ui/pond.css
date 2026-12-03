@@ -399,8 +399,18 @@
 }
 .koi-response {
   position: relative;
-  /* river-motion leans the koi away from the pointer on this layer. */
-  transition: transform 900ms var(--ease);
+}
+/* The ink the pointer stirs into the cove's water (pond-ink.ts): a canvas
+   under the koi and the print, as wide as the screen, from the top of the
+   cover to the credit. Empty wherever the browser has no WebGPU. */
+.pond-ink {
+  position: absolute;
+  z-index: 0;
+  inset-block: 0;
+  inset-inline: calc(50% - 50vw);
+  width: 100vw;
+  height: 100%;
+  pointer-events: none;
 }
 /* The pond ends under the cover. From a little above the credit the water
    fades into the page, and stays the page's colour for as far down as a koi

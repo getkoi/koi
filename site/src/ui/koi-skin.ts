@@ -66,6 +66,8 @@ export function createKoiRenderer(
   seed: number,
   // Called once every fish shows its first frame, or has kept its still.
   onSettled: () => void = () => {},
+  // The canvas the pointer's ink is drawn on, where the browser has WebGPU.
+  water?: HTMLCanvasElement,
 ) {
   // Phones draw fewer pixels; the engraving's fine lines survive at 1.25x.
   const densityCap = compactScreen() ? 1.25 : 1.5;
@@ -276,9 +278,31 @@ export function createKoiRenderer(
       /* The illustrated film works without a worker. */
     }
   }
+  // The ink is soft: about half the pond's size on screen is plenty.
+  const inkSize = (canvas: HTMLCanvasElement) => {
+    const scale = Math.min(0.6, 880 / Math.max(canvas.offsetWidth, canvas.offsetHeight, 1));
+    return {
+      width: Math.max(16, Math.round(canvas.offsetWidth * scale)),
+      height: Math.max(16, Math.round(canvas.offsetHeight * scale)),
+    };
+  };
+  let inked = false,
+    inkMeasure = "";
+  if (worker && water && "gpu" in navigator) {
+    try {
+      const size = inkSize(water);
+      const offscreen = water.transferControlToOffscreen();
+      post({ type: "ink", canvas: offscreen, ...size }, [offscreen]);
+      inkMeasure = JSON.stringify(size);
+      inked = true;
+    } catch {
+      /* A canvas that was already handed over: the pond does without ink. */
+    }
+  }
   // The dark page prints a dimmer koi. The worker dims its own drawing.
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const tone = () => {
+    if (inked) post({ type: "ink-dark", dark: dark.matches });
     for (const fish of actors.keys())
       post({ type: "tone", fish, tone: koiTone[dark.matches ? "dark" : "light"] });
   };
@@ -347,6 +371,18 @@ export function createKoiRenderer(
     },
     kick(fish: Fish, strength: number) {
       post({ type: "pulse", fish, strength });
+    },
+    // The pointer is at (x, y) on the pond: 0..1 across it, +Y up.
+    stir(x: number, y: number) {
+      if (inked) post({ type: "stir", x, y });
+    },
+    sizeInk() {
+      if (!inked || !water) return;
+      const size = inkSize(water),
+        measure = JSON.stringify(size);
+      if (measure === inkMeasure) return;
+      inkMeasure = measure;
+      post({ type: "ink-size", ...size });
     },
     dispose() {
       disposed = true;

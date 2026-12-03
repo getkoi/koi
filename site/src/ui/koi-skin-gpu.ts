@@ -28,7 +28,8 @@ type Rig = ReturnType<typeof createSkeleton>;
 let shared: Promise<Gpu | undefined> | undefined;
 const losses = new Set<() => void>();
 
-function device() {
+// The pond's ink (pond-ink.ts) draws on the same device.
+export function device() {
   shared ??= (async () => {
     if (!("gpu" in navigator)) return undefined;
     try {

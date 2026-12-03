@@ -162,15 +162,20 @@ keep their own printed-card radius (`6% / 4.3%`).
   through vgpu (`src/ui/koi-skin-gpu.ts`, `koi-mesh.wgsl`; both koi share one device); everywhere
   else it draws the same mesh with WebGL, and where neither works the koi is its illustrated
   film. The engine in use is on the canvas as `data-engine`. vgpu is loaded only inside the
-  worker and only where WebGPU exists.
+  worker and only where WebGPU exists. The mesh, its pose, the routes and the travel are the
+  same on either engine: vgpu replaces only how the mesh is drawn.
 - The koi keep to the cove at the top of the landing, from the top bar down to the credit under
   the cover. Their routes alternate meanders through the cove with wide rounds of its shore and
   never mark water below the credit. There the pond ends: `.pond-shore` fades the water into the
   page from about 9rem above the credit and stays `--page` for as far as a turning koi reaches;
   the water prints further down the page stay as still decoration.
-- The koi are shy of the pointer. One that the pointer (or a touch) comes within about half its
-  length of leans away by up to 54px and kicks its tail, at most once every 1.4 s, then eases
-  back over 900 ms. The lean is a transform on the layer inside the fish; nothing is clickable.
+- The pointer stirs ink into the cove's water (`src/ui/pond-ink.ts`, `src/ui/ink/*.wgsl`): a
+  small fluid solver after the vgpu "Interactive Fluid" example, run in the koi's worker on the
+  same WebGPU device. One channel of ink in the page's opposite tone at no more than 30%
+  opacity, laid only by a moving pointer, thinning out in about four seconds; the solver stops
+  5.5 s after the last stroke, so a still pond costs nothing. The canvas sits under the koi and
+  the print. Browsers without WebGPU get no ink. The koi themselves do not react to the pointer
+  and nothing is clickable.
 - The landing pond swims only when `prefers-reduced-motion` is not set and Save-Data is off; it
   has no controls. It starts after load and an idle period. The koi stay out of
   sight until they are swimming. Behind the cover opening they start in place; without it they

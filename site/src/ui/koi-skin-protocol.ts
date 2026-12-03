@@ -32,7 +32,13 @@ export type SkinCommand =
       spineAngles: Float32Array;
     }
   | { type: "pulse"; fish: Fish; strength: number }
-  | { type: "tone"; fish: Fish; tone: number };
+  | { type: "tone"; fish: Fish; tone: number }
+  // The ink the pointer stirs into the water (pond-ink.ts), WebGPU only.
+  | { type: "ink"; canvas: OffscreenCanvas; width: number; height: number }
+  | { type: "ink-size"; width: number; height: number }
+  | { type: "ink-dark"; dark: boolean }
+  // The pointer's place on the pond: 0..1 across it, +Y up.
+  | { type: "stir"; x: number; y: number };
 
 // Position and velocity of a free tail ray in normalized image coordinates.
 export type TailContact = { u: number; v: number; du: number; dv: number };

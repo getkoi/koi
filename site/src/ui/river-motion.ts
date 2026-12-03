@@ -307,74 +307,28 @@ export function swimCurrent(page: HTMLElement) {
   }
   const resize = new ResizeObserver(() => {
     if (schools.length) realign();
+    renderer?.sizeInk();
     if (!pending) pending = requestAnimationFrame(measure);
   });
 
-  // The koi are shy of the pointer: one that it comes close to leans away
-  // and kicks its tail, then drifts back when the pointer has gone. The lean
-  // is a transform on the layer inside the fish (pond.css eases it), so the
-  // travel itself stays where it is, on the compositor.
-  const shy = fish.map(() => ({ near: false, kickedAt: -Infinity }));
+  // The pointer stirs ink into the water of the cove (pond-ink.ts, where
+  // the browser has WebGPU). Its place is read once a frame, and only while
+  // it is over the pond.
+  const inkCanvas = page.querySelector<HTMLCanvasElement>(".pond-ink");
   let pointer: { x: number; y: number } | undefined,
     pointerFrame = 0;
-  function lean() {
+  function stir() {
     pointerFrame = 0;
-    const bounds = page.getBoundingClientRect();
-    for (const [index, el] of fish.entries()) {
-      const body = el.querySelector<HTMLElement>(".koi-response"),
-        school = schools[index],
-        course = transformOf(el);
-      if (!body || !school || !course) continue;
-      const state = shy[index];
-      let push: { x: number; y: number; strength: number } | undefined;
-      if (pointer && running()) {
-        const at = pivot[el.dataset.fish as Fish];
-        // The middle of the body, from the pivot the course turns about.
-        const mid = course.transformPoint({
-          x: (0.5 - at.x) * el.offsetWidth,
-          y: (0.5 - at.y) * el.offsetHeight,
-        });
-        const dx = bounds.left + school.layout.x + mid.x - pointer.x,
-          dy = bounds.top + school.layout.y + mid.y - pointer.y,
-          range = Math.hypot(dx, dy),
-          reach = el.offsetWidth * 0.52;
-        if (range < reach && range > 0.5) {
-          const strength = 1 - range / reach;
-          const far = Math.min(54, el.offsetWidth * 0.12) * strength;
-          push = { x: (dx / range) * far, y: (dy / range) * far, strength };
-        }
-      }
-      if (!push) {
-        if (state.near) body.style.transform = "";
-        state.near = false;
-        continue;
-      }
-      // The layer sits inside the turned fish: express the push in its frame.
-      const inverse = new DOMMatrix([
-        course.a,
-        course.b,
-        course.c,
-        course.d,
-        0,
-        0,
-      ]).inverse();
-      const local = inverse.transformPoint(push);
-      body.style.transform = `translate(${local.x.toFixed(1)}px,${local.y.toFixed(1)}px)`;
-      const now = performance.now();
-      if (!state.near && now - state.kickedAt > 1400) {
-        state.kickedAt = now;
-        renderer?.kick(el.dataset.fish as Fish, 0.5 + 0.5 * push.strength);
-      }
-      state.near = true;
-    }
+    if (!pointer || !inkCanvas || !running()) return;
+    const pond = inkCanvas.getBoundingClientRect();
+    const x = (pointer.x - pond.left) / pond.width,
+      y = (pointer.y - pond.top) / pond.height;
+    pointer = undefined;
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1) renderer?.stir(x, 1 - y);
   }
   const watchPointer = (event: PointerEvent) => {
     pointer = { x: event.clientX, y: event.clientY };
-    pointerFrame ||= requestAnimationFrame(lean);
-  };
-  const losePointer = () => {
-    pointer = undefined;
-    pointerFrame ||= requestAnimationFrame(lean);
+    pointerFrame ||= requestAnimationFrame(stir);
   };
 
   // The fish start swimming once their first frames are drawn. If a still
@@ -409,6 +363,7 @@ export function swimCurrent(page: HTMLElement) {
         water?.release(el, contact, returning) ?? false,
       seed,
       settle,
+      inkCanvas ?? undefined,
     );
     settleTimer = window.setTimeout(settle, 4000);
     // Read the layout in a frame callback, before this frame's own layout,
@@ -419,19 +374,11 @@ export function swimCurrent(page: HTMLElement) {
       [page, ...spaces].forEach((el) => resize.observe(el));
       view.observe(page);
     });
-    const passive = { passive: true, signal: listeners.signal };
-    window.addEventListener("pointermove", watchPointer, passive);
-    window.addEventListener("pointerdown", watchPointer, passive);
-    window.addEventListener("pointerup", (event) => {
-      // A finger has no hover: the koi settle when it lifts.
-      if (event.pointerType !== "mouse") losePointer();
-    }, passive);
-    document.addEventListener("pointerleave", losePointer, passive);
-    window.addEventListener("blur", losePointer, passive);
-    window.addEventListener("scroll", () => {
-      // Scrolling moves the fish under a still pointer.
-      if (pointer) pointerFrame ||= requestAnimationFrame(lean);
-    }, passive);
+    if (inkCanvas)
+      window.addEventListener("pointermove", watchPointer, {
+        passive: true,
+        signal: listeners.signal,
+      });
   }
   document.addEventListener("visibilitychange", playback, {
     signal: listeners.signal,

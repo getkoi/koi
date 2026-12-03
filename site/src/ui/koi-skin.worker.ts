@@ -264,6 +264,9 @@ const actors: Record<Fish, Actor> = {
   },
 };
 const school = Object.values(actors);
+let ink: ReturnType<typeof import("./pond-ink").createInk> | undefined,
+  inkSize: { width: number; height: number } | undefined,
+  inkDark: boolean | undefined;
 let runningSince: number | null = null;
 let accumulated = 0;
 let frame: number | undefined;
@@ -340,6 +343,41 @@ self.addEventListener("message", ({ data }: MessageEvent<SkinCommand>) => {
     runningSince =
       data.startedAt === null ? null : data.startedAt - performance.timeOrigin;
     schedule();
+    return;
+  }
+  if (data.type === "ink") {
+    const { canvas, width, height } = data;
+    void (async () => {
+      try {
+        if (!("gpu" in navigator)) return;
+        const [{ device }, { createInk }] = await Promise.all([
+          import("./koi-skin-gpu"),
+          import("./pond-ink"),
+        ]);
+        const gpu = await device();
+        if (!gpu) return;
+        ink?.release();
+        ink = createInk(gpu, canvas, inkSize?.width ?? width, inkSize?.height ?? height);
+        if (inkDark !== undefined) ink.setDark(inkDark);
+        await ink.warm();
+      } catch (error) {
+        console.warn("pond ink:", error);
+      }
+    })();
+    return;
+  }
+  if (data.type === "ink-size") {
+    inkSize = { width: data.width, height: data.height };
+    ink?.resize(data.width, data.height);
+    return;
+  }
+  if (data.type === "ink-dark") {
+    inkDark = data.dark;
+    ink?.setDark(data.dark);
+    return;
+  }
+  if (data.type === "stir") {
+    ink?.stir(data.x, data.y);
     return;
   }
   const actor = actors[data.fish];
