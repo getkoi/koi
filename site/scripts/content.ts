@@ -5,6 +5,7 @@ import { Marked } from "marked";
 import Slugger from "github-slugger";
 import {
   origin,
+  sponsors,
   paths,
   prompt,
   intro,
@@ -270,6 +271,10 @@ export function generateContent() {
           ".md): " +
           d.description,
       ),
+      "## " + (l === "pt" ? "Preço" : "Pricing"),
+      l === "pt"
+        ? "O Koi é de graça para sempre, sem plano pago, sem paywall e sem conta, sob a licença MIT. Sponsors pelo GitHub (" + sponsors + ") são bem-vindos, nunca obrigatórios, e não liberam nada a mais."
+        : "Koi is free forever: no paid plan, no paywall, no account, MIT licensed. GitHub sponsorship (" + sponsors + ") is welcome, never required, and unlocks nothing extra.",
       "## Optional",
       "- [Full text](" +
         origin +

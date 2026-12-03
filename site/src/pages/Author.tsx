@@ -2,6 +2,7 @@ import {
   paths,
   github,
   linkedin,
+  sponsors,
   author,
   repo,
   storyTitle,
@@ -10,7 +11,6 @@ import {
 import { Icon } from "../ui/Icon";
 import { placeholderStyle } from "../lib/images";
 
-const coffeeUrl = "https://buymeacoffee.com/matheusps";
 export function Author({ lang }: { lang: Language }) {
   const pt = lang === "pt";
   return (
@@ -82,17 +82,18 @@ export function Author({ lang }: { lang: Language }) {
               : `I wrote about this way of working in ${storyTitle}.`}
           </a>
         </p>
-        <aside className="coffee">
-          <Icon name="coffee" size={32} />
+        <aside className="sponsor" id="sponsor">
+          <Icon name="heart" size={32} />
           <div>
-            <h2>{pt ? "Um café para apoiar o projeto" : "Buy me a coffee?"}</h2>
+            <h2>{pt ? "Considere virar um sponsor" : "Consider sponsoring Koi"}</h2>
             <p>
               {pt
-                ? "Se o Koi já poupou algumas horas do seu dia, você pode apoiar o projeto com um café. Obrigado pelo apoio."
-                : "If Koi has saved you some time or a few bucks, you can buy me a coffee. Thanks for using it!"}
+                ? "O Koi é gratuito e de código aberto. Se ele já poupou algumas horas do seu dia, considere me patrocinar no GitHub. O GitHub não cobra taxa de patrocínios feitos por contas pessoais, então o valor chega inteiro para mim."
+                : "Koi is free and open source. If it has saved you some time, consider sponsoring me on GitHub. GitHub takes no fee on sponsorships from personal accounts, so all of it reaches me."}
             </p>
-            <a className="action primary" href={coffeeUrl}>
-              Buy Me a Coffee <Icon name="external" size={15} />
+            <a className="action primary" href={sponsors}>
+              {pt ? "Patrocinar no GitHub" : "Sponsor on GitHub"}{" "}
+              <Icon name="external" size={15} />
             </a>
           </div>
         </aside>

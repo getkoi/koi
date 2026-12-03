@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as LocaleIndexRouteImport } from './routes/$locale.index'
 import { Route as LocaleAuthorRouteImport } from './routes/$locale.author'
 import { Route as LocaleGettingStartedRouteImport } from './routes/$locale.getting-started'
+import { Route as LocalePricingRouteImport } from './routes/$locale.pricing'
 import { Route as LocaleRecipesRouteImport } from './routes/$locale.recipes'
 import { Route as LocaleDocsIndexRouteImport } from './routes/$locale.docs.index'
 import { Route as LocaleDocsSplatRouteImport } from './routes/$locale.docs.$'
@@ -31,6 +32,11 @@ const LocaleAuthorRoute = LocaleAuthorRouteImport.update({
 const LocaleGettingStartedRoute = LocaleGettingStartedRouteImport.update({
   id: '/$locale/getting-started',
   path: '/$locale/getting-started',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LocalePricingRoute = LocalePricingRouteImport.update({
+  id: '/$locale/pricing',
+  path: '/$locale/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LocaleRecipesRoute = LocaleRecipesRouteImport.update({
@@ -63,6 +69,7 @@ const LocaleStoriesHarvestEngineeringRoute =
 export interface FileRoutesByFullPath {
   '/$locale/author': typeof LocaleAuthorRoute
   '/$locale/getting-started': typeof LocaleGettingStartedRoute
+  '/$locale/pricing': typeof LocalePricingRoute
   '/$locale/recipes': typeof LocaleRecipesRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
@@ -73,6 +80,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/$locale/author': typeof LocaleAuthorRoute
   '/$locale/getting-started': typeof LocaleGettingStartedRoute
+  '/$locale/pricing': typeof LocalePricingRoute
   '/$locale/recipes': typeof LocaleRecipesRoute
   '/$locale': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
@@ -84,6 +92,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/$locale/author': typeof LocaleAuthorRoute
   '/$locale/getting-started': typeof LocaleGettingStartedRoute
+  '/$locale/pricing': typeof LocalePricingRoute
   '/$locale/recipes': typeof LocaleRecipesRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
@@ -96,6 +105,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/$locale/author'
     | '/$locale/getting-started'
+    | '/$locale/pricing'
     | '/$locale/recipes'
     | '/$locale/'
     | '/$locale/docs/$'
@@ -106,6 +116,7 @@ export interface FileRouteTypes {
   to:
     | '/$locale/author'
     | '/$locale/getting-started'
+    | '/$locale/pricing'
     | '/$locale/recipes'
     | '/$locale'
     | '/$locale/docs/$'
@@ -116,6 +127,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/$locale/author'
     | '/$locale/getting-started'
+    | '/$locale/pricing'
     | '/$locale/recipes'
     | '/$locale/'
     | '/$locale/docs/$'
@@ -127,6 +139,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   LocaleAuthorRoute: typeof LocaleAuthorRoute
   LocaleGettingStartedRoute: typeof LocaleGettingStartedRoute
+  LocalePricingRoute: typeof LocalePricingRoute
   LocaleRecipesRoute: typeof LocaleRecipesRoute
   LocaleIndexRoute: typeof LocaleIndexRoute
   LocaleDocsSplatRoute: typeof LocaleDocsSplatRoute
@@ -156,6 +169,13 @@ declare module '@tanstack/react-router' {
       path: '/$locale/getting-started'
       fullPath: '/$locale/getting-started'
       preLoaderRoute: typeof LocaleGettingStartedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$locale/pricing': {
+      id: '/$locale/pricing'
+      path: '/$locale/pricing'
+      fullPath: '/$locale/pricing'
+      preLoaderRoute: typeof LocalePricingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$locale/recipes': {
@@ -199,6 +219,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   LocaleAuthorRoute: LocaleAuthorRoute,
   LocaleGettingStartedRoute: LocaleGettingStartedRoute,
+  LocalePricingRoute: LocalePricingRoute,
   LocaleRecipesRoute: LocaleRecipesRoute,
   LocaleIndexRoute: LocaleIndexRoute,
   LocaleDocsSplatRoute: LocaleDocsSplatRoute,

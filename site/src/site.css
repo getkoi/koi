@@ -552,7 +552,7 @@ h2,
 }
 .demo-panel h3,
 .guide-feature h2,
-.coffee h2 {
+.sponsor h2 {
   font-size: clamp(1.45rem, 2.4vw, 2rem);
 }
 .demo-panel p,
@@ -1290,7 +1290,7 @@ select {
   gap: 0.35rem 1.2rem;
   margin: 0;
 }
-.coffee {
+.sponsor {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
@@ -1299,10 +1299,10 @@ select {
   background: var(--wash);
   border: 1px solid var(--frame);
 }
-.coffee > div {
+.sponsor > div {
   flex: 1 1 16rem;
 }
-.coffee h2 {
+.sponsor h2 {
   margin: 0 0 0.4rem;
 }
 .popup,
@@ -1312,7 +1312,7 @@ select {
 .prose pre,
 .search,
 select,
-.coffee,
+.sponsor,
 .toc {
   border-radius: var(--corner);
 }
@@ -2065,4 +2065,58 @@ select,
   .clip-toggle:active {
     transform: none;
   }
+}
+/* Pricing: one plate with the price and what it covers, then prose. */
+.price-plate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.2rem 2.4rem;
+  align-items: center;
+  margin: 0 0 2.2rem;
+  padding: clamp(1.3rem, 3vw, 2rem);
+  background: var(--wash);
+  border: 1px solid var(--frame);
+  border-radius: var(--corner);
+}
+.price-figure {
+  display: grid;
+  gap: 0.35rem;
+  flex: 0 1 auto;
+}
+.price-figure strong {
+  font: 580 clamp(3.4rem, 8vw, 5.2rem) / 1 var(--sans);
+  letter-spacing: -0.05em;
+  color: var(--ink);
+}
+.price-figure span {
+  font: 500 0.79rem/1.5 var(--mono);
+  color: var(--secondary);
+}
+.price-list {
+  flex: 1 1 18rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--index-size);
+}
+.price-list li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding-block: 0.45rem;
+  border-top: 1px solid var(--line);
+}
+.price-list li:first-child {
+  border-top: 0;
+}
+.price-list svg {
+  flex: none;
+  transform: translateY(0.15em);
+}
+.pricing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 1rem 2rem;
 }

@@ -15,9 +15,17 @@ export const translated = {
   },
   "/$locale/author": { pt: "/autor", en: "/en/author" },
   "/$locale/recipes": { pt: "/receitas", en: "/en/recipes" },
+  "/$locale/pricing": { pt: "/preco", en: "/en/pricing" },
 } as const satisfies Record<Routes, Record<Language, string>>;
 export type Page =
-  "home" | "guide" | "docs" | "stories" | "article" | "author" | "recipes";
+  | "home"
+  | "guide"
+  | "docs"
+  | "stories"
+  | "article"
+  | "author"
+  | "recipes"
+  | "pricing";
 export const sections = {
   home: "/$locale",
   guide: "/$locale/getting-started",
@@ -26,6 +34,7 @@ export const sections = {
   article: "/$locale/stories/harvest-engineering",
   author: "/$locale/author",
   recipes: "/$locale/recipes",
+  pricing: "/$locale/pricing",
 } as const satisfies Record<Page, Routes>;
 function localized(lang: Language) {
   return Object.fromEntries(

@@ -11,6 +11,7 @@ import {
   paths,
   words,
   repo,
+  sponsors,
   languages,
   translatePath,
   type Language,
@@ -108,7 +109,7 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
     p = paths[lang];
   const active = (url: string) =>
     path === url || path.startsWith(url + "/") ? ("page" as const) : undefined;
-  const items = ["docs", "stories", "author"] as const;
+  const items = ["docs", "stories", "pricing", "author"] as const;
   return (
     <>
       <a className="skip" href="#main">
@@ -200,6 +201,7 @@ export function Footer({ lang, path }: { lang: Language; path: string }) {
         <Brand lang={lang} />
         <a href={p.author}>Matheus P. Silva</a>
         <a href={p.stories}>{t.stories}</a>
+        <a href={sponsors}>{lang === "pt" ? "Patrocinar" : "Sponsor"}</a>
         <a href="/llms.txt">llms.txt</a>
         <a
           href={translatePath(path, lang === "pt" ? "en" : "pt")}

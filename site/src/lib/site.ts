@@ -4,6 +4,7 @@ export const origin = "https://getkoi.vercel.app";
 export const repo = "https://github.com/getkoi/koi";
 export const author = "Matheus P. Silva";
 export const github = "https://github.com/matheusps";
+export const sponsors = "https://github.com/sponsors/matheusps";
 export const linkedin =
   "https://www.linkedin.com/in/matheus-proc%C3%B3pio-da-silva-898088a6/";
 export const words = {
@@ -14,6 +15,7 @@ export const words = {
     stories: "Histórias",
     author: "Autor",
     recipes: "Receitas",
+    pricing: "Preço",
     menu: "Menu",
     skip: "Pular para o conteúdo",
     copy: "Copiar",
@@ -29,6 +31,7 @@ export const words = {
     stories: "Stories",
     author: "Author",
     recipes: "Recipes",
+    pricing: "Pricing",
     menu: "Menu",
     skip: "Skip to content",
     copy: "Copy",
