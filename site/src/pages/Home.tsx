@@ -316,17 +316,8 @@ export function Home({ lang }: { lang: Language }) {
           <CoverWipe />
         </Suspense>
       )}
-      <svg
-        className="current-contours"
-        viewBox="0 0 1000 2000"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <path d="M1035 62C861 49 826 181 682 209S358 247 267 365S79 487-46 470 M-24 521C133 536 208 454 323 476S685 693 866 729S1024 842 937 929 M981 1002C824 1108 505 1039 290 1191S18 1402-71 1393 M-17 1504C171 1446 357 1496 522 1621S756 1854 1030 1830" />
-        <path d="M1030 77C849 65 827 188 677 216S363 255 282 356 M222 410C131 486 46 499-31 484 M48 520C175 511 221 460 324 483S697 711 845 733 M968 1019C836 1102 513 1055 302 1192S83 1383 25 1400 M400 1545C575 1633 643 1810 913 1837" />
-        <path d="M887 139C793 239 598 211 463 271 M135 495C238 449 305 453 401 513 M857 1071C741 1109 542 1085 402 1156 M605 1704C737 1824 820 1852 1021 1840" />
-      </svg>
       <section className="wrap cover">
+        <div className="pond-bed" aria-hidden="true" />
         <canvas className="pond-ink" aria-hidden="true" />
         <div className="cover-heading">
           <div className="cover-copy reading-glass">
@@ -429,6 +420,7 @@ export function Home({ lang }: { lang: Language }) {
       <div className="pond-shore" aria-hidden="true" />
       </section>
       <section className="wrap gains">
+        <div className="scene scene-sky" aria-hidden="true" />
         <div className="gains-intro reading-glass">
           <h2>{pt ? "Delegue de verdade." : "Hand it off for real."}</h2>
           <p>
@@ -502,6 +494,7 @@ export function Home({ lang }: { lang: Language }) {
       </section>
       <Walkthrough lang={lang} />
       <section className="wrap tools-section">
+        <div className="scene scene-castle" aria-hidden="true" />
         <div className="section-intro river-intro">
           <WaterSpace place="reeds" />
           <div className="river-copy reading-glass">
@@ -559,6 +552,7 @@ export function Home({ lang }: { lang: Language }) {
         <StoryTeaser lang={lang} />
         <WaterSpace place="mouth" />
       </section>
+      <div className="scene scene-cherry" aria-hidden="true" />
     </div>
   );
 }

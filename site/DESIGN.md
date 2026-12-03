@@ -169,6 +169,13 @@ keep their own printed-card radius (`6% / 4.3%`).
   never mark water below the credit. There the pond ends: `.pond-shore` fades the water into the
   page from about 9rem above the credit and stays `--page` for as far as a turning koi reaches;
   the water prints further down the page stay as still decoration.
+- Under the page lies one ink landscape, far fainter than the print and never in its way. The
+  cove has its own water (`.pond-bed`: a few ripples and petals under the koi). Below the shore
+  come three bands as wide as the screen (`.scene`): the sky and its dragons, the castle with
+  the lake and bridge behind the tools, and the cherry trees growing from the footer. The
+  drawings live in `public/art/scene/source`; `scripts/scene-ink.ts` turns each into ink with
+  alpha, black for the light page and white for the dark one. They replace the old contour
+  lines.
 - The pointer stirs ink into the cove's water (`src/ui/pond-ink.ts`, `src/ui/ink/*.wgsl`): a
   small fluid solver after the vgpu "Interactive Fluid" example, run in the koi's worker on the
   same WebGPU device. One channel of ink in the page's opposite tone at no more than 30%
@@ -190,8 +197,8 @@ keep their own printed-card radius (`6% / 4.3%`).
   Inside the pond everything composites normally: the water print is ink with alpha
   (`water-600-ink.webp`, `water-600-dark.webp`, made from `water-600.webp` as alpha =
   opacity × (1 − grey)), which looks like the old multiply/screen blend without a blend mode or
-  a filter. The full-height contour lines are `contain: strict` and drawn in translucent ink
-  rather than with element opacity; they are not promoted to a layer of their own.
+  a filter. The landscape is three short bands rather than one layer as tall as the landing,
+  which WebKit would tile several screens deep.
 - Usage recordings loop only while in view, always beside a Pause button, and stay on their
   poster under reduced motion or Save-Data (section 10).
 - The background never flashes: glass, light and blur change only through opacity over 600 to

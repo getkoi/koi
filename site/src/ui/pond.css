@@ -17,29 +17,52 @@
     --reading-secondary: var(--ink);
   }
 }
-/* The contours span the whole landing. Containment keeps their layout and
-   paint to themselves, so nothing else in the landing invalidates them. They
-   are deliberately not promoted to their own layer: a full-height layer below
-   the content would make WebKit split the landing into a separate foreground
-   layer and, at phone DPR, allocate tiles for a strip several screens tall,
-   for three static paths that are cheap to paint into the page's own tiles. */
-.current-contours {
+/* The landscape under the page: three ink drawings, each as wide as the
+   screen and far fainter than the print. The sky and its dragons come out
+   from under the shore, the castle and its bridge stand behind the tools, and
+   the cherry trees grow from the footer. Each is ink with alpha (see
+   scripts/scene-ink.ts), so it needs no blend mode, and each is its own short
+   band rather than one layer as tall as the landing, which WebKit would tile
+   several screens deep. */
+.scene {
   position: absolute;
-  inset: 0;
-  contain: strict;
   z-index: -1;
-  width: 100%;
-  height: 100%;
-  fill: none;
-  /* Translucent ink rather than element opacity, which would paint the
-     whole full-height SVG through an offscreen transparency layer. */
-  --contour-ink: 32%;
-  stroke: color-mix(in srgb, var(--frame) var(--contour-ink), transparent);
+  inset-inline: calc(50% - 50vw);
+  width: 100vw;
+  aspect-ratio: 3 / 2;
+  min-height: 27rem;
+  background: center / cover no-repeat;
+  opacity: 0.56;
   pointer-events: none;
 }
-.current-contours path {
-  vector-effect: non-scaling-stroke;
-  stroke-width: 0.7px;
+.river-landing :is(.gains, .tools-section) {
+  position: relative;
+}
+.scene-sky {
+  /* Below the stretch the shore keeps the page's colour. */
+  top: calc(min(40rem, 130vw) - 13rem);
+  background-image: url("/art/scene/sky-ink.webp");
+}
+.scene-castle {
+  top: -9rem;
+  background-image: url("/art/scene/castle-ink.webp");
+}
+.scene-cherry {
+  bottom: 0;
+  background-image: url("/art/scene/cherry-ink.webp");
+  background-position: center bottom;
+}
+/* The cove's own water: a few ripples and petals under the koi and the ink
+   they stir. */
+.pond-bed {
+  position: absolute;
+  z-index: 0;
+  inset-block: 0;
+  inset-inline: calc(50% - 50vw);
+  width: 100vw;
+  background: url("/art/scene/pond-ink.webp") center / cover no-repeat;
+  opacity: 0.8;
+  pointer-events: none;
 }
 .river-landing .cover-heading,
 .river-landing .cover-spread,
@@ -414,7 +437,7 @@
 }
 /* The pond ends under the cover. From a little above the credit the water
    fades into the page, and stays the page's colour for as far down as a koi
-   turning at the shore can reach; then the contours come back. It sits over
+   turning at the shore can reach; then the sky comes out from under it. It sits over
    the koi and under the print. */
 .river-landing .cover {
   position: relative;
@@ -479,6 +502,21 @@
   .water-space::before {
     background-image: url("/art/pond/water-600-dark.webp");
   }
+  .scene {
+    opacity: 0.5;
+  }
+  .scene-sky {
+    background-image: url("/art/scene/sky-dark.webp");
+  }
+  .scene-castle {
+    background-image: url("/art/scene/castle-dark.webp");
+  }
+  .scene-cherry {
+    background-image: url("/art/scene/cherry-dark.webp");
+  }
+  .pond-bed {
+    background-image: url("/art/scene/pond-dark.webp");
+  }
 }
 @media (max-width: 42rem) {
   .river-landing .cover-heading {
@@ -537,7 +575,10 @@
   .water-mouth {
     margin-inline-start: auto;
   }
-  .current-contours {
-    --contour-ink: 23%;
+  .scene-castle {
+    background-position: 14% 50%;
+  }
+  .scene-cherry {
+    background-position: 20% 100%;
   }
 }
