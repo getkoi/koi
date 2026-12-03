@@ -2220,8 +2220,8 @@ select,
 }
 /* The story plates are ink on white paper. Multiply lets the page show
    through the sheet, so the ink sits on the page itself. In the dark scheme
-   the plate is inverted first and screened: the sheet becomes the dark page
-   and the ink turns light. */
+   the plate stays a light sheet, dimmed like the pond's koi so it does not
+   glare; an inverted plate reads as a negative. */
 .story-body img,
 .story-teaser > img {
   mix-blend-mode: multiply;
@@ -2229,8 +2229,8 @@ select,
 @media (prefers-color-scheme: dark) {
   .story-body img,
   .story-teaser > img {
-    filter: invert(1) brightness(0.93);
-    mix-blend-mode: screen;
+    filter: brightness(0.86);
+    mix-blend-mode: normal;
   }
 }
 @media (prefers-reduced-motion: reduce) {
