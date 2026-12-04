@@ -5,6 +5,10 @@ import { PageLink } from "../ui/PageLink";
 import { Icon } from "../ui/Icon";
 import { WaterSpace, WaterCurrent } from "../ui/KoiPond";
 import { StoryTeaser } from "../ui/StoryTeaser";
+import { whenSettled } from "../ui/idle";
+import pondInk from "../assets/scene/pond-ink.webp";
+import pondDark from "../assets/scene/pond-dark.webp";
+import pixelFont from "../assets/fonts/GeistPixel-Square.woff2";
 const stages = {
   pt: [
     [
@@ -356,17 +360,23 @@ export function Home({ lang }: { lang: Language }) {
   useEffect(() => {
     opened = true;
   }, []);
-  // Scroll entrances (reveal.ts), loaded apart from the page's own script.
+  // Scroll entrances (reveal.ts), loaded apart from the page's own script and
+  // only once the page has painted and gone quiet: they concern blocks below
+  // the fold, so they must not compete with the cover for the network or the
+  // main thread.
   useEffect(() => {
     const page = document.querySelector<HTMLElement>(".river-landing");
     if (!page) return;
     let stop = () => {},
       gone = false;
-    void import("../ui/reveal").then(({ revealOnScroll }) => {
-      if (!gone) stop = revealOnScroll(page);
+    const cancel = whenSettled(() => {
+      void import("../ui/reveal").then(({ revealOnScroll }) => {
+        if (!gone) stop = revealOnScroll(page);
+      });
     });
     return () => {
       gone = true;
+      cancel();
       stop();
     };
   }, [lang]);
@@ -385,6 +395,32 @@ export function Home({ lang }: { lang: Language }) {
       ];
   return (
     <div className="river-landing" data-opening={opening ? "" : undefined}>
+      {/* The cove's water is the largest thing painted on the cover, and it
+          is a CSS background, which the browser only finds after the
+          stylesheet. These hints (React moves them to the head) start it with
+          the document, in the scheme being shown. The path's pixel face is
+          the first thing typed on the sheet. */}
+      <link
+        rel="preload"
+        as="image"
+        href={pondInk}
+        media="(prefers-color-scheme: light)"
+        fetchPriority="high"
+      />
+      <link
+        rel="preload"
+        as="image"
+        href={pondDark}
+        media="(prefers-color-scheme: dark)"
+        fetchPriority="high"
+      />
+      <link
+        rel="preload"
+        as="font"
+        type="font/woff2"
+        crossOrigin="anonymous"
+        href={pixelFont}
+      />
       {opening && <CoverSplash />}
       <section className="wrap cover">
         <div className="pond-bed" aria-hidden="true" />
@@ -619,7 +655,7 @@ export function Home({ lang }: { lang: Language }) {
       </section>
       <OwnAi lang={lang} />
       <section className="wrap home-story">
-        <StoryTeaser lang={lang} />
+        <StoryTeaser lang={lang} sizes="(max-width: 42rem) 92vw, (max-width: 80rem) 30vw, 24rem" />
         <WaterSpace place="mouth" />
       </section>
       <div className="scene scene-cherry" aria-hidden="true" />

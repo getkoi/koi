@@ -41,15 +41,15 @@
 .scene-sky {
   /* Below the stretch the shore keeps the page's colour. */
   top: calc(min(40rem, 130vw) - 13rem);
-  background-image: url("/art/scene/sky-ink.webp");
+  background-image: url("../assets/scene/sky-ink.webp");
 }
 .scene-castle {
   top: -9rem;
-  background-image: url("/art/scene/castle-ink.webp");
+  background-image: url("../assets/scene/castle-ink.webp");
 }
 .scene-cherry {
   bottom: 0;
-  background-image: url("/art/scene/cherry-ink.webp");
+  background-image: url("../assets/scene/cherry-ink.webp");
   background-position: center bottom;
 }
 /* The cove's own water: a few ripples and petals under the koi and the ink
@@ -60,7 +60,7 @@
   inset-block: 0;
   inset-inline: calc(50% - 50vw);
   width: 100vw;
-  background: url("/art/scene/pond-ink.webp") center / cover no-repeat;
+  background: url("../assets/scene/pond-ink.webp") center / cover no-repeat;
   opacity: 0.8;
   pointer-events: none;
 }
@@ -163,7 +163,7 @@
   content: "";
   position: absolute;
   inset: -10% -9%;
-  background: url("/art/pond/water-ink.webp") center / cover no-repeat;
+  background: url("../assets/pond/water-ink.webp") center / cover no-repeat;
   mask-image: radial-gradient(ellipse closest-side, #000 36%, transparent 100%);
   pointer-events: none;
 }
@@ -542,22 +542,22 @@
     filter: brightness(0.83);
   }
   :is(.water-spring, .water-ford, .water-mouth)::before {
-    background-image: url("/art/pond/water-dark.webp");
+    background-image: url("../assets/pond/water-dark.webp");
   }
   .scene {
     opacity: 0.5;
   }
   .scene-sky {
-    background-image: url("/art/scene/sky-dark.webp");
+    background-image: url("../assets/scene/sky-dark.webp");
   }
   .scene-castle {
-    background-image: url("/art/scene/castle-dark.webp");
+    background-image: url("../assets/scene/castle-dark.webp");
   }
   .scene-cherry {
-    background-image: url("/art/scene/cherry-dark.webp");
+    background-image: url("../assets/scene/cherry-dark.webp");
   }
   .pond-bed {
-    background-image: url("/art/scene/pond-dark.webp");
+    background-image: url("../assets/scene/pond-dark.webp");
   }
 }
 @media (max-width: 42rem) {

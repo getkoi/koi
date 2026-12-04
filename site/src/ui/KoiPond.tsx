@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { swimCurrent } from "./river-motion";
 import { pivot, type Fish, type Place } from "./swim-path";
+import { koiStill, koiStillSet } from "./koi-art";
 import "./pond.css";
 
 export function WaterSpace({ place, fish }: { place: Place; fish?: Fish }) {
@@ -30,8 +31,8 @@ export function WaterSpace({ place, fish }: { place: Place; fish?: Fish }) {
             <div className="koi-response">
               <img
                 className="koi-still"
-                src={"/art/pond/" + fish + "-480.webp"}
-                srcSet={`/art/pond/${fish}-480.webp 480w, /art/pond/${fish}-960.webp 960w`}
+                src={koiStill(fish)}
+                srcSet={koiStillSet(fish)}
                 sizes={
                   fish === "sumi"
                     ? "(max-width: 42rem) 51vw, (max-width: 80rem) 42vw, 544px"

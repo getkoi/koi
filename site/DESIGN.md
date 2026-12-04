@@ -175,7 +175,7 @@ keep their own printed-card radius (`6% / 4.3%`).
   cove has its own water (`.pond-bed`: a few ripples and petals under the koi). Below the shore
   come three bands as wide as the screen (`.scene`): the sky and its dragons, the castle with
   the lake and bridge behind the tools, and the cherry trees growing from the footer. The
-  drawings live in `public/art/scene/source`; `scripts/scene-ink.ts` turns each into ink with
+  drawings live in `src/assets/scene/source`; `scripts/scene-ink.ts` turns each into ink with
   alpha, black for the light page and white for the dark one. They replace the old contour
   lines. The engraved water print (`water-ink.webp`, `water-dark.webp`, from the 1320px
   drawing) stays at three pools only, the spring, the ford and the mouth, to tie the page

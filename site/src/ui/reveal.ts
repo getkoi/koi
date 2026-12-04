@@ -1,4 +1,8 @@
-import { animate, inView } from "motion";
+// The mini animate drives the browser's own animation engine and nothing
+// else: a tenth of the full one, which also carries springs and value
+// animation this page never uses.
+import { animate } from "motion/mini";
+import { inView } from "motion";
 
 // Scroll entrances for the landing: each block below the fold rises into
 // place as it comes into view, neighbours a beat apart. Only blocks that are
