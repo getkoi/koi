@@ -217,8 +217,20 @@ export function createInk(
     setDark(dark: boolean) {
       pass.display.set({ config: { tone: dark ? 1 : 0 } });
     },
+    // Every pipeline, not just the display: vgpu compiles lazily, and the
+    // seven compute passes would otherwise compile inside the first step,
+    // the moment a koi's tail first stirs the water.
     async warm() {
-      await pass.display.compile(out);
+      await Promise.all([
+        pass.display.compile(out),
+        pass.advectVelocity.compile(),
+        pass.curl.compile(),
+        pass.vorticity.compile(),
+        pass.divergence.compile(),
+        pass.pressure.compile(),
+        pass.project.compile(),
+        pass.advectDye.compile(),
+      ]);
     },
     release() {
       stopped = true;

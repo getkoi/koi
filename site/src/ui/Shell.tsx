@@ -22,16 +22,14 @@ import { useVerbHash } from "./useVerbHash";
 
 export function Brand({ lang }: { lang: Language }) {
   return (
-    <PageLink
-      className="brand"
-      lang={lang}
-      page="home"
-      aria-label={lang === "pt" ? "Koi, início" : "Koi, home"}
-    >
+    // The name is the visible word plus a hidden hint, not an aria-label, so a
+    // voice command that says what it sees ("click koi") reaches the link.
+    <PageLink className="brand" lang={lang} page="home">
       <span className="seal" aria-hidden="true">
         鯉
       </span>
       <span>koi</span>
+      <span className="sr-only">{lang === "pt" ? ", início" : ", home"}</span>
     </PageLink>
   );
 }
@@ -142,7 +140,7 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
           </nav>
           <div className="nav-end">
             <Popup
-              label={t.language}
+              label={`${lang.toUpperCase()}, ${t.language}`}
               style="lang-control"
               trigger={
                 <>

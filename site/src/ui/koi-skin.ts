@@ -68,6 +68,7 @@ export function createKoiRenderer(
   // Called once every fish shows its first frame, or has kept its still.
   onSettled: () => void = () => {},
   // The canvas the pointer's ink is drawn on, where the browser has WebGPU.
+  // It starts when startInk() is called.
   water?: HTMLCanvasElement,
 ) {
   // A phone's koi is small on a dense screen, so it is drawn at the screen's
@@ -292,11 +293,13 @@ export function createKoiRenderer(
   };
   let inked = false,
     inkMeasure = "";
-  if (worker && water && "gpu" in navigator) {
+  function startInk() {
+    if (inked || disposed || !worker || !water || !("gpu" in navigator)) return;
     try {
       const size = inkSize(water);
       const offscreen = water.transferControlToOffscreen();
       post({ type: "ink", canvas: offscreen, ...size }, [offscreen]);
+      post({ type: "ink-dark", dark: dark.matches });
       inkMeasure = JSON.stringify(size);
       inked = true;
     } catch {
@@ -376,6 +379,7 @@ export function createKoiRenderer(
     kick(fish: Fish, strength: number) {
       post({ type: "pulse", fish, strength });
     },
+    startInk,
     // Whether the pond has ink to stir (WebGPU).
     get inked() {
       return inked;

@@ -40,16 +40,6 @@ type Layout = { x: number; y: number; width: number };
 // The pivot sits by the gills and the fish enters head first, so only the
 // head and the body's depth lead it into view; the tail trails outside.
 const headReach = 0.16;
-// How long the koi swim under the sheet before it lifts. The drawing takes
-// 850 ms to ease out of the still's pose and the lead-in 1.8 s or more to
-// carry the fish into its course; by now both read as plain swimming.
-const underWay = 1600;
-// Milliseconds after navigation before the cover may open: the path is typed
-// by 740 ms and the headline has settled under it.
-const openAfter = 1900;
-// When pond.css opens the cover without the script.
-const selfOpens = 6000;
-
 // The viewport in the page's own coordinates.
 function viewOf(page: HTMLElement) {
   const bounds = page.getBoundingClientRect();
@@ -139,26 +129,15 @@ export function swimCurrent(page: HTMLElement) {
     pending = 0,
     generation = 0,
     settleTimer = 0,
+    inkTimer = 0,
     measured = "";
-  // The cover opening hides the pond under a sheet (pond.css) until open()
-  // lifts it: the koi then start in place. Without it they swim in from
-  // outside the screen.
-  const opening = page.hasAttribute("data-opening");
-  let openTimer = 0;
-  // Lift the sheet once the path has been typed and the koi are under way.
-  // A page restored to a scroll position opens at once.
-  function open(lead = 0) {
-    if (!opening || openTimer || page.dataset.opened !== undefined) return;
-    const wait = scrollY > 0 ? 0 : Math.max(lead, openAfter - performance.now());
-    openTimer = window.setTimeout(() => {
-      // Past this the sheet has already lifted by itself (pond.css).
-      page.dataset.opened = performance.now() < selfOpens ? "now" : "late";
-    }, wait);
-  }
   // Fish whose first course begins outside the screen: they swim into view.
   const offstage = new Set<HTMLElement>();
   let cancelStart: (() => void) | undefined;
   const running = () => enabled && settled && inView && !document.hidden;
+  // The worker has shown each fish's first drawn frame.
+  let drawn = false;
+  const charted = () => fish.every((_, index) => schools[index]);
 
   function playback() {
     const live = running();
@@ -218,6 +197,8 @@ export function swimCurrent(page: HTMLElement) {
         );
         playback();
       }
+      // Both courses are charted: the fish may start, if they are drawn.
+      settle();
     })();
   }
   function chart(
@@ -248,7 +229,7 @@ export function swimCurrent(page: HTMLElement) {
     // where the fish is still outside the screen, so it enters swimming.
     // Plan again from there: the pace along the route follows the tail beat.
     const entry =
-      !old && !settled && !opening
+      !old && !settled
         ? entryProgress(plan.travel, layout, width * headReach, viewOf(page))
         : undefined;
     if (entry === undefined) offstage.delete(el);
@@ -359,8 +340,13 @@ export function swimCurrent(page: HTMLElement) {
 
   // The fish start swimming once their first frames are drawn. If a still
   // never decodes, the travel starts anyway after a few seconds.
-  function settle() {
+  // Both fish start together, and only once each has a course: on Safari,
+  // with no requestIdleCallback, the second course comes a slice (60 ms)
+  // after the first, and a fish started without one held still, then lurched.
+  // The fallback timer starts them regardless.
+  function settle(force = false) {
     if (settled) return;
+    if (!force && !(drawn && charted())) return;
     settled = true;
     window.clearTimeout(settleTimer);
     playback();
@@ -369,8 +355,11 @@ export function swimCurrent(page: HTMLElement) {
     // of the travel happen unseen.
     // Koi that enter from outside the screen need no fade; the others surface.
     page.dataset.koi =
-      opening || offstage.size === fish.length ? "swimming" : "surfacing";
-    open(underWay);
+      offstage.size === fish.length ? "swimming" : "surfacing";
+    // The ink (WebGPU) shares the fish's worker, and building its eight
+    // pipelines competes with the fish's first frames: start it once the
+    // entrance is over.
+    inkTimer = window.setTimeout(() => renderer?.startInk(), 3000);
   }
   const view = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting === inView) return;
@@ -388,10 +377,13 @@ export function swimCurrent(page: HTMLElement) {
       (el, contact, returning) =>
         water?.release(el, contact, returning) ?? false,
       seed,
-      settle,
+      () => {
+        drawn = true;
+        settle();
+      },
       inkCanvas ?? undefined,
     );
-    settleTimer = window.setTimeout(settle, 4000);
+    settleTimer = window.setTimeout(() => settle(true), 4000);
     // Read the layout in a frame callback, before this frame's own layout,
     // then add the wake marks.
     pending = requestAnimationFrame(() => {
@@ -419,7 +411,6 @@ export function swimCurrent(page: HTMLElement) {
       // No swim on this visit (Save-Data): show the printed stills.
       if (!value && !started) {
         page.dataset.koi = "still";
-        open();
       }
     },
     dispose() {
@@ -427,7 +418,7 @@ export function swimCurrent(page: HTMLElement) {
       disposed = true;
       cancelStart?.();
       window.clearTimeout(settleTimer);
-      window.clearTimeout(openTimer);
+      window.clearTimeout(inkTimer);
       playback();
       renderer?.dispose();
       water?.dispose();

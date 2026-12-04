@@ -306,7 +306,7 @@ function CoverSplash() {
               className="splash-draw"
               d={d}
               pathLength={1}
-              style={{ "--wait": 500 + i * 260 + "ms" } as CSSProperties}
+              style={{ "--wait": 150 + i * 110 + "ms" } as CSSProperties}
             />
           </mask>
         ))}
@@ -316,7 +316,7 @@ function CoverSplash() {
             className="splash-draw"
             d={d}
             pathLength={1}
-            style={{ "--wait": i * 180 + "ms" } as CSSProperties}
+            style={{ "--wait": i * 70 + "ms" } as CSSProperties}
           />
         ))}
         {sketch.guides.map((d, i) => (
@@ -340,7 +340,7 @@ function CoverSplash() {
               key={r}
               r={r}
               style={
-                { "--wait": 700 + i * 320 + ring * 170 + "ms" } as CSSProperties
+                { "--wait": 250 + i * 130 + ring * 70 + "ms" } as CSSProperties
               }
             />
           ))}
