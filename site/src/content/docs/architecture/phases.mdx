@@ -41,11 +41,11 @@ The supervisor never edits product code. It sends a prompt to the agent, one tur
 
 A turn is one prompt and the agent's work until it stops. Each turn follows the same exchange:
 
-1. `initialize`: Tori and the agent agree on a protocol version and capabilities.
+1. `initialize`: Tori checks that the agent speaks ACP version 1. Tori offers the agent no extra capability, such as file or terminal access.
 2. `session/new`: Tori opens a session in the repository directory. An interrupted turn can reattach with `session/resume` or `session/load`.
 3. `session/prompt`: Tori sends the turn prompt. While the agent works, `session/update` messages stream its text, thoughts, tool calls and file edits back to the cockpit.
 
-When the agent asks permission to use a tool, Tori answers `session/request_permission` itself: it approves everything for roles that write (plan, coder, seal, repair, fix) and only reads, searches and fetches for read-only roles (the judge, diagnosis, setup jobs). There is no setting for this; the safety net is the gate and Git, not prompts. See [Security and privacy](/en/docs/koi/security). Cost and token counts come from the agent; if it does not report usage, the cockpit shows a dash.
+When the agent asks permission to use a tool, Tori answers `session/request_permission` itself: it approves everything for roles that write (plan, coder, seal, repair, fix) and only reads, searches and fetches for read-only roles (the judge, diagnosis, setup jobs). There is no setting for this; the safety net is the gate and Git, not prompts. See [Security and privacy](/en/docs/koi/security). Cost and token counts come from the agent; if it does not report usage, the cockpit shows a dash. [Tori, the connector](/en/docs/architecture/tori) follows a turn step by step and lists what Tori supports of the protocol.
 
 By default every turn gets a fresh session, so the agent starts from what is on disk. [Token savings](/en/docs/yokai/configuration#token-savings) reuses two sessions per phase instead.
 

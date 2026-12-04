@@ -1,13 +1,21 @@
 # Tori — threat model
 
 Tori runs one agent turn over ACP and streams what the agent did. It is the only
-code in koi that talks to coding agents. Decision records: driver
-[ADR-0066](../yokai/docs/adr/0066-autonomous-permission-and-non-retention.md)
-for the opt-in traffic log,
-[ADR-0072](../yokai/docs/adr/0072-opt-in-acp-traffic-log.md), and for how an
+code in koi that talks to coding agents. Decision records (driver): posture and
+non-retention,
+[ADR-0066](../yokai/docs/adr/0066-autonomous-permission-and-non-retention.md);
+the SDK and protocol version,
+[ADR-0067](../yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md);
+protocol duties and graceful cancel,
+[ADR-0068](../yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md);
+progress events,
+[ADR-0069](../yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md);
+the opt-in traffic log,
+[ADR-0072](../yokai/docs/adr/0072-opt-in-acp-traffic-log.md); and how an
 agent is found and launched,
 [ADR-0073](../yokai/docs/adr/0073-agents-from-the-acp-registry.md).
-User-facing summary: the site's Security and privacy page.
+User-facing summary: the site's Security and privacy page, and "Tori, the
+connector" (architecture) for protocol coverage.
 
 ## Stance
 

@@ -17,8 +17,8 @@ Koi is the name of the whole system, of the `.koi/` folder convention, and of th
 | koi | A Rust program, the `koi` binary, from `koi-installer.sh` | Installing the skills and `yokai` at one version (`koi setup`), updates (`koi update`), diagnostics (`koi doctor`), and the board commands Junji and Yokai's turns call (`koi board status`, `koi board move`) |
 | Junji | A skill you install into your coding agent with `koi setup` | The method: the twelve verbs, the plan, the board, the notes, the verification commands in `CONTEXT.md` |
 | Yokai | A Rust program, the `yokai` binary | Unattended execution: picking the next phase, running it through an agent, checking the result on disk, recovery, the cockpit |
-| Tori | A Rust library inside Yokai | The connection to the agent over the Agent Client Protocol (ACP), one turn at a time |
-| The agent | Claude Code, Codex, Cursor CLI or OpenCode | Reading code, editing files, running commands, committing |
+| Tori | A Rust library inside Yokai | The connection to the agent over the Agent Client Protocol (ACP), one turn at a time ([Tori, the connector](/en/docs/architecture/tori)) |
+| The agent | Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity, or another agent from the ACP registry | Reading code, editing files, running commands, committing |
 
 You can use Junji alone. You type `/junji next` in your agent and it runs one phase while you watch. Yokai is optional. It reads the same files and runs the phases for you, with a second agent turn reviewing each change and scripts on disk deciding whether it passed.
 
@@ -89,4 +89,5 @@ Each file has one owner. This keeps two tools from fighting over the same field.
 
 - [Work across sessions](/en/docs/architecture/sessions): what each new session reads, and how a card moves through its states.
 - [How Yokai runs a phase](/en/docs/architecture/phases): Plan, Build and Seal, and the check that closes a phase.
+- [Tori, the connector](/en/docs/architecture/tori): how Yokai talks to the agent, and what it keeps.
 - [Verification on disk](/en/docs/architecture/verification): why Yokai ignores what the agent says about its own work.

@@ -33,7 +33,7 @@ Quando todas as fases terminarem, teste a mudança você mesmo. Para acrescentar
 
 ## Passe as fases restantes para o Yokai
 
-Com o [Yokai instalado](/docs/koi/install#3-instale-o-yokai-opcional) e o agente logado, rode no mesmo repositório:
+Com o [Yokai instalado](/docs/koi/install#3-rode-o-koi-setup) e o agente logado, rode no mesmo repositório:
 
 ```bash
 yokai setup --once

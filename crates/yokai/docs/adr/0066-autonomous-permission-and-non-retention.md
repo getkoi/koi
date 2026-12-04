@@ -2,6 +2,9 @@
 
 Status: accepted. Supersedes the three-modes part of [ADR-0003](0003-native-acp-connector-only.md)
 and removes the `permission` setting introduced by [ADR-0007](0007-init-config-wizard-and-begin-reconnaissance.md).
+Amended by [0072](0072-opt-in-acp-traffic-log.md): the opt-in ACP traffic log (`--acp-log`) is the one
+exception to "Tori writes nothing new to disk". The SDK version named under Consequences is now 5.x
+([0067](0067-latest-acp-sdk-on-stable-protocol-v1.md)), which still cannot set the working directory.
 
 ## Decision
 

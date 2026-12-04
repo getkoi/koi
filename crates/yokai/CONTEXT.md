@@ -72,7 +72,7 @@ _Avoid_: cheap model, two-session cap, swarm
 Crash-safe handle for the ACP session that was in flight when a turn was interrupted. Plan, coder,
 judge, and seal turns write `.koi/run/live-session.json`. Written the moment the session exists;
 cleared only when that turn finishes without error. Not the session log.
-Ignored (and cleared) when its `agent` does not match the next turn.
+Ignored (and cleared) when its `agent` or `role` does not match the next turn.
 Token savings retains separate phase-scoped handles after successful turns as well.
 _Avoid_: session log, sessions.jsonl, Claude CLI `--resume`
 
@@ -98,8 +98,8 @@ _Avoid_: step map, progress bar, act banner (those live in the agent stream), sp
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP: what a connector actually talks to. Sometimes a separate
-program the connector launches (Claude Code and Codex need one); sometimes built into the agent itself (Cursor CLI and
-OpenCode serve ACP natively). Whether an agent's adapter is external is what decides if that agent drags in
+program the connector launches (Claude Code and Codex need one; Antigravity's comes from the ACP registry); sometimes
+built into the agent itself (Cursor CLI and OpenCode serve ACP natively). Whether an agent's adapter is external is what decides if that agent drags in
 its own runtime.
 _Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
 
@@ -402,14 +402,16 @@ _Avoid_: plan (alone), todo list
 
 **Progress event**:
 A single normalized update streamed from a connector during a turn: the agent's message text, its reasoning
-(a **thought**), a tool call, a file edit, a context-window **usage** update (tokens-in-context vs. the
+(a **thought**), one step of a tool call (its start or an update, tracked by id; an edit is a tool call
+of kind `edit` with its diff preview), the **agent plan**, the session title, mode, slash commands or a
+changed session option, a non-text block (metadata only), a context-window **usage** update (tokens-in-context vs. the
 model's window size), or the model's **declared** context window (its size read from the model's config
 metadata at session open, for agents that stream no live usage): mapped from the agent's raw output so the
 TUI stays agent-agnostic. Message text and thoughts stream as raw chunks a consumer coalesces into the
 **agent stream**; the window updates are side-band telemetry that drive the context gauge and never enter
 that line stream. Channels and coalesced pending buffers are **bounded** (tori's `ProgressEmitter`): under
-backpressure, text coalesces within a cap and notices may drop: the ACP handler never blocks on a full
-queue (ADR-0025).
+backpressure, text coalesces within a cap, tool calls merge by id (terminal status kept), snapshots keep
+the latest and notices may drop: the ACP handler never blocks on a full queue (ADR-0025, ADR-0069).
 _Avoid_: message, notification, token
 
 **Stall**:
@@ -462,8 +464,8 @@ dark/light as theme names (say yoru / hiru); calling **terminal** an hour
 
 **Deliverable**:
 The commit range (`head_before`→`head_after`) that proved a phase run moved HEAD: what the
-TUI's Deliverable view reads (ADR-0019). Distinct from the live `FileEdit` stream (paths only,
-during a turn) and from the contract's `commit_made` boolean (whether HEAD moved, not what it
+TUI's Deliverable view reads (ADR-0019). Distinct from the live **tool-call rows** (edits with a
+bounded diff preview, during a turn) and from the contract's `commit_made` boolean (whether HEAD moved, not what it
 left).
 _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliverable)
 
@@ -506,7 +508,7 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
   scrollback (ADR-0025).
 - **"Deliverable" vs live edits**: a **deliverable** is the post-verify commit range on disk; live
-  `FileEdit` progress events are path-only breadcrumbs during a turn, not a deliverable.
+  edit tool calls (a **tool-call row** with a bounded diff preview) are breadcrumbs during a turn, not a deliverable.
 - **"Recovery" vs "Stall"**: a **stall** is a *blind* liveness miss (second consecutive no-progress);
   **recovery** is a *targeted* cycle on a *classified* contract violation. Repair pre-empts the stall for a
   green-gate bookkeeping miss. Never call a recovery a retry.

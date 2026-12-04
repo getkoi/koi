@@ -24,7 +24,7 @@ Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`.
 | --- | --- | --- |
 | `--working-folder <path>` | nada | `.koi/run` |
 | `--repo <path>` | nada | `.` |
-| `--agent <name>` | listas de tiers | Fixa nesta execução: `claude`, `cursor`, `opencode` ou `codex` |
+| `--agent <name>` | listas de tiers | Fixa nesta execução: `claude`, `codex`, `cursor`, `opencode`, `antigravity` ou outro id do registry ACP |
 | `--model <id>` | listas de tiers | Fixa nesta execução; ID opaco |
 | `--effort <level>` | listas de tiers | Fixa nesta execução; nível opaco |
 | `--max-iters <n>` | `build.max_iters` | Sem limite quando não definido em lugar nenhum |

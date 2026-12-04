@@ -47,6 +47,9 @@ pub struct Alias {
     pub display: &'static str,
     /// `(program, args)`: the first one found on PATH launches the agent.
     pub path_programs: &'static [(&'static str, &'static [&'static str])],
+    /// The registry publishes no trustworthy checksum for this agent, so
+    /// `koi agents install` refuses it: it runs from the developer's own CLI only.
+    pub path_only: bool,
 }
 
 /// The verified agents, in the order koi offers them. Their PATH programs keep the launch that
@@ -59,30 +62,35 @@ pub const ALIASES: [Alias; 5] = [
         registry_id: "claude-acp",
         display: "Claude Agent",
         path_programs: &[("claude-agent-acp", &[])],
+        path_only: false,
     },
     Alias {
         alias: "cursor",
         registry_id: "cursor",
         display: "Cursor",
         path_programs: &[("cursor-agent", &["acp"])],
+        path_only: true,
     },
     Alias {
         alias: "opencode",
         registry_id: "opencode",
         display: "OpenCode",
         path_programs: &[("opencode", &["acp"])],
+        path_only: false,
     },
     Alias {
         alias: "codex",
         registry_id: "codex-acp",
         display: "Codex",
         path_programs: &[("codex-acp", &[])],
+        path_only: false,
     },
     Alias {
         alias: "antigravity",
         registry_id: "antigravity-acp",
         display: "Google Antigravity",
         path_programs: &[],
+        path_only: false,
     },
 ];
 
@@ -371,6 +379,16 @@ impl std::fmt::Display for NotInstalled {
                 } else {
                     format!("no {} on PATH and ", on_path.join(" or "))
                 };
+                if let Some(a) = k.alias.filter(|a| a.path_only) {
+                    return write!(
+                        f,
+                        "`{}` is not installed (no {} on PATH); install the {} CLI and log in. \
+                         koi cannot install it: the registry publishes no checksum for it",
+                        k.requested,
+                        on_path.join(" or "),
+                        a.display
+                    );
+                }
                 write!(
                     f,
                     "`{}` is not installed ({path}no registry install); run `{}`",
@@ -658,6 +676,13 @@ mod tests {
         assert!(err.to_string().contains("koi agents install goose"));
         let err = resolve("antigravity", None, Some(tmp.path())).unwrap_err();
         assert!(err.to_string().contains("koi agents install antigravity"));
+        // Cursor has no checksum in the registry: the hint is its own CLI, not a
+        // command that would refuse.
+        let msg = resolve("cursor", None, Some(tmp.path()))
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("cursor-agent"), "{msg}");
+        assert!(!msg.contains("koi agents install"), "{msg}");
     }
 
     #[test]

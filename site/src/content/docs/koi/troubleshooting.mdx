@@ -38,11 +38,11 @@ For gate, sandbox, Build and recovery failures during a run, see [Run troublesho
 | `koi agents install` refuses a `uvx` agent | koi cannot check Python packages yet | Install the agent yourself and put its binary on `PATH` |
 | Doctor: `update available … koi agents update <name>` | The cached registry has a newer version than the one koi installed | Run `koi agents update <name>` when it suits you; a run never updates on its own |
 | Doctor: agent marked unverified | The name is a registry id outside the five verified agents | It may work, but koi does not test it. Prefer `claude`, `codex`, `cursor`, `opencode` or `antigravity` |
-| `spawning cursor-agent…` | Cursor CLI is not installed | Install Cursor's CLI; Yokai runs `cursor-agent acp` |
+| `` `cursor` is not installed (no `cursor-agent` on PATH …) `` | Cursor's CLI is not on `PATH` | Install Cursor's CLI yourself; Yokai runs `cursor-agent acp`. The suggested `koi agents install cursor` refuses, because Cursor publishes no checksum |
 | Halts at once with an agent error | The agent is not signed in | Sign in through the agent (`claude auth login`, OpenCode `/connect`), then `yokai doctor --probe` |
 | Doctor: working folder ✗ | No `.koi/run/`, or you are not at the repository root | Run `/junji begin`, `plan` and `refine` first |
 | `not a git repo` | The directory is not inside Git | `git init` and make a first commit |
-| Unsupported agent in config | `agent` is not `claude`, `cursor`, `opencode` or `codex` | Pick an agent in `yokai setup` |
+| `` `…` is not an agent name `` | `agent` is neither one of the five names nor a registry id (spaces, capitals or paths are not names) | Use `claude`, `codex`, `cursor`, `opencode`, `antigravity` or an id from `koi agents list`, or pick an agent in `yokai setup` |
 | Legacy configuration found | Old `config.yml` or `sandbox.yml` from the Koi CLI | Run `yokai migrate` and resolve any conflicts it lists |
 | `tiers.medium must list at least one candidate` | A tier band is an empty list | Add a candidate, or rerun `yokai setup` |
 

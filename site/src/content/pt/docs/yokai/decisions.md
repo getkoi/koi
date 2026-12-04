@@ -29,7 +29,7 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 
 | ADR | Decisão |
 |-----|-------|
-| [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Só o conector ACP nativo (modos de permissão alterados pelo 0066) |
+| [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Só o conector ACP nativo (modos de permissão alterados pelo 0066; receitas por agente substituídas pelo 0073) |
 | [0004](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0004-autonomous-by-default.md) | Ritmo autônomo; as aprovações humanas agora param por padrão (alterado pelo ADR-0053) |
 | [0005](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md) | Divide a execução em um workspace; extrai o `tori` como porta compartilhada |
 | [0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md) | Tengu: um harness de autocorreção com um juiz consultivo |
@@ -86,7 +86,7 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 | [0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md) | As edições de progresso seguem o formato do quadro da execução; quadros JSON são travados e substituídos de forma atômica |
 | [0064](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0064-download-release-linux-yokai.md) | As sandboxes baixam o yokai Linux da release em vez de compilá-lo a partir de um checkout (altera o 0024 e o 0027) |
 | [0065](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0065-headless-closed-pipe-stops-the-run.md) | Um pipe de stdout fechado para uma execução headless (alterado pelo 0071) |
-| [0066](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md) | O agente sempre age sem pedir confirmação; o Tori não guarda nem repete segredos (altera o 0003) |
+| [0066](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md) | O agente sempre age sem pedir confirmação; o Tori não guarda nem repete segredos (altera o 0003; alterado pelo 0072) |
 | [0067](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md) | Seguir o major mais novo do SDK do ACP, falando o protocolo v1 estável |
 | [0068](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md) | O Tori cumpre os deveres do ACP v1: handshake conferido, falhas tipadas, cancelamento gracioso, `session/close` restrito |
 | [0069](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md) | O Tori informa chamadas de ferramenta, planos e atualizações da sessão como eventos limitados e agrupados |

@@ -15,11 +15,11 @@ credentials flow through it. The posture: **Tori retains nothing and re-emits
 nothing secret**. Policy lives in
 [crates/tori/SECURITY.md](../../../crates/tori/SECURITY.md),
 [ADR-0066](../../../crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md),
-[ADR-0067](../../../crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md)
+[ADR-0067](../../../crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md),
 [ADR-0068](../../../crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md),
 [ADR-0069](../../../crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md),
 [ADR-0070](../../../crates/yokai/docs/adr/0070-stop-reason-policy.md),
-[ADR-0071](../../../crates/yokai/docs/adr/0071-graceful-abort.md)
+[ADR-0071](../../../crates/yokai/docs/adr/0071-graceful-abort.md),
 [ADR-0072](../../../crates/yokai/docs/adr/0072-opt-in-acp-traffic-log.md)
 and [ADR-0073](../../../crates/yokai/docs/adr/0073-agents-from-the-acp-registry.md);
 this skill turns it into invariants with sensors.

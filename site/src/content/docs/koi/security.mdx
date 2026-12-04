@@ -38,13 +38,13 @@ Before anything the agent says reaches the terminal, a CI log or a committed fil
 - It replaces the values of environment variables whose name looks secret (it contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASS` or `CREDENTIALS`) with `[redacted]`. Values shorter than eight characters are left alone.
 - It replaces common token shapes with `[redacted]`: OpenAI and Anthropic `sk-` keys, GitHub tokens, Slack tokens, GitLab and npm tokens, AWS access key ids and `Bearer` tokens.
 
-This covers the agent's messages and reasoning, tool names, edited file paths, notices, the agent adapter's error output, everything Yokai prints in headless mode, the text Yokai writes to `FEEDBACK.md`, `RECOVERY.md` and `.koi/run/saves/`, and every line of an [ACP log](/en/docs/yokai/debugging).
+This covers the agent's messages and reasoning, tool-call titles, file paths and diff previews, plans, notices, the agent adapter's error output, everything Yokai prints in headless mode, the text Yokai writes to `FEEDBACK.md`, `RECOVERY.md` and `.koi/run/saves/`, and every line of an [ACP log](/en/docs/yokai/debugging).
 
 It is best effort. It does not catch a secret with no recognizable name or shape, and it does not touch what the agent writes to files or commits itself. Review diffs before you push them.
 
 ## What Tori does not offer the agent
 
-ACP lets an agent ask its client to read and write files, run terminals, or ask the user a question. Tori offers none of these. The agent uses its own tools in the repository; a client in the middle would not confine it, and there is no one to answer a question during an unattended run.
+ACP lets an agent ask its client to read and write files, run terminals, or ask the user a question. Tori offers none of these. The agent uses its own tools in the repository; a client in the middle would not confine it, and there is no one to answer a question during an unattended run. [Tori, the connector](/en/docs/architecture/tori) lists what Tori supports of the protocol and why the rest is left out.
 
 ## The agent binary
 

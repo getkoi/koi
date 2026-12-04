@@ -36,13 +36,13 @@ Antes que qualquer coisa que o agente diga chegue ao terminal, a um log de CI ou
 - Troca por `[redacted]` os valores de variáveis de ambiente cujo nome parece segredo (contém `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASS` ou `CREDENTIALS`). Valores com menos de oito caracteres ficam como estão.
 - Troca por `[redacted]` formatos comuns de token: chaves `sk-` da OpenAI e da Anthropic, tokens do GitHub, do Slack, do GitLab e do npm, ids de chave de acesso da AWS e tokens `Bearer`.
 
-Isso vale para as mensagens e o raciocínio do agente, nomes de ferramentas, caminhos de arquivos editados, avisos, a saída de erro do adaptador do agente, tudo o que o Yokai imprime no modo headless, o texto que o Yokai grava em `FEEDBACK.md`, `RECOVERY.md` e `.koi/run/saves/` e cada linha de um [log do ACP](/docs/yokai/debugging).
+Isso vale para as mensagens e o raciocínio do agente, os títulos das chamadas de ferramenta, os caminhos de arquivos e as prévias de diff, os planos, os avisos, a saída de erro do adaptador do agente, tudo o que o Yokai imprime no modo headless, o texto que o Yokai grava em `FEEDBACK.md`, `RECOVERY.md` e `.koi/run/saves/` e cada linha de um [log do ACP](/docs/yokai/debugging).
 
 É o melhor esforço possível. Não pega um segredo sem nome ou formato reconhecível, e não mexe no que o próprio agente grava em arquivos ou coloca em commits. Revise os diffs antes de fazer push.
 
 ## O que o Tori não oferece ao agente
 
-O ACP permite que o agente peça ao cliente para ler e gravar arquivos, abrir terminais ou fazer uma pergunta ao usuário. O Tori não oferece nada disso. O agente usa as próprias ferramentas no repositório. Um cliente no meio não o confinaria, e numa execução sem supervisão não há quem responda a uma pergunta.
+O ACP permite que o agente peça ao cliente para ler e gravar arquivos, abrir terminais ou fazer uma pergunta ao usuário. O Tori não oferece nada disso. O agente usa as próprias ferramentas no repositório. Um cliente no meio não o confinaria, e numa execução sem supervisão não há quem responda a uma pergunta. [Tori, o conector](/docs/architecture/tori) lista o que o Tori aceita do protocolo e por que o resto ficou de fora.
 
 ## O binário do agente
 

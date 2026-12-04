@@ -1203,6 +1203,8 @@ mod tests {
             // Keep logging while the turn is live, so the closed pipe is seen.
             loop {
                 tokio::select! {
+                    // Poll the turn first, so it is live before any log goes out.
+                    biased;
                     s = &mut turn => {
                         let _ = s;
                         return Ok(Outcome::Halt("aborted".into()));

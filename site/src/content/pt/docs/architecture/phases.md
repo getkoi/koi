@@ -39,11 +39,11 @@ O supervisor nunca edita código de produto. Ele envia um prompt ao agente, um t
 
 Um turno é um prompt e o trabalho do agente até ele parar. Cada turno segue a mesma troca:
 
-1. `initialize`: o Tori e o agente combinam uma versão do protocolo e as capacidades.
+1. `initialize`: o Tori confere se o agente fala a versão 1 do ACP. O Tori não oferece ao agente nenhuma capacidade extra, como acesso a arquivos ou a terminal.
 2. `session/new`: o Tori abre uma sessão na pasta do repositório. Um turno interrompido pode se religar com `session/resume` ou `session/load`.
 3. `session/prompt`: o Tori envia o prompt do turno. Enquanto o agente trabalha, mensagens `session/update` trazem ao cockpit o texto, os pensamentos, as chamadas de ferramenta e as edições de arquivo.
 
-Quando o agente pede permissão para usar uma ferramenta, o próprio Tori responde ao `session/request_permission`: aprova tudo para os papéis que escrevem (plan, coder, seal, repair, fix) e só leituras, buscas e fetch para os papéis de leitura (o juiz, o diagnóstico, os jobs do setup). Não há configuração para isso. A rede de segurança é o gate e o Git, não os prompts. Veja [Segurança e privacidade](/docs/koi/security). Custo e tokens vêm do agente. Se ele não informa o uso, o cockpit mostra um traço.
+Quando o agente pede permissão para usar uma ferramenta, o próprio Tori responde ao `session/request_permission`: aprova tudo para os papéis que escrevem (plan, coder, seal, repair, fix) e só leituras, buscas e fetch para os papéis de leitura (o juiz, o diagnóstico, os jobs do setup). Não há configuração para isso. A rede de segurança é o gate e o Git, não os prompts. Veja [Segurança e privacidade](/docs/koi/security). Custo e tokens vêm do agente. Se ele não informa o uso, o cockpit mostra um traço. [Tori, o conector](/docs/architecture/tori) acompanha um turno passo a passo e lista o que o Tori aceita do protocolo.
 
 Por padrão, cada turno ganha uma sessão nova, então o agente parte do que está no disco. A [economia de tokens](/docs/yokai/configuration#economia-de-tokens) reaproveita duas sessões por fase.
 
