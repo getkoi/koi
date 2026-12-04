@@ -22,9 +22,10 @@
 //!   neither is user-configurable (ADR-0066). The `request_permission` decision is
 //!   factored into [`decide`] so a Rust-native policy evaluator can slot in later
 //!   without touching the trait.
-//! - **No child cwd**: `agent-client-protocol` 1.3.0's `AcpAgent` exposes no way
-//!   to set the adapter's working directory, so the child inherits the caller's;
-//!   the repo reaches the agent as the canonical `session/new` cwd instead.
+//! - **No child cwd**: `agent-client-protocol` 5.x's `AcpAgent` / `AcpAgentConfig`
+//!   expose no way to set the adapter's working directory (only command, args and
+//!   env), so the child inherits the caller's; the repo reaches the agent as the
+//!   canonical `session/new` cwd instead.
 //! - **cost/tokens depend on the agent** emitting `usage_update` (standard ACP,
 //!   but optional); absent it, the ledger fields stay `None`.
 
@@ -33,7 +34,8 @@ use crate::{
     AgentConnector, ModelInfo, ModelMenu, PermissionMode, ProgressEmitter, ProgressEvent,
     SessionOptionInfo, SessionOptionsMenu, TurnRequest, TurnSummary, DEFAULT_TURN_TIMEOUT,
 };
-use agent_client_protocol::schema::v1::{
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::schema::{
     AgentCapabilities, ContentBlock, InitializeRequest, LoadSessionRequest, NewSessionRequest,
     PermissionOption, PermissionOptionId, PermissionOptionKind, PromptRequest,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
@@ -43,8 +45,8 @@ use agent_client_protocol::schema::v1::{
     SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, TextContent, ToolCallStatus,
     ToolKind,
 };
-use agent_client_protocol::schema::ProtocolVersion;
-use agent_client_protocol::{AcpAgent, Agent, Client, ConnectionTo, LineDirection, Responder};
+use agent_client_protocol::v1::{ConnectionTo, Responder};
+use agent_client_protocol::{AcpAgent, Agent, Client, LineDirection};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use std::collections::BTreeMap;
@@ -188,7 +190,7 @@ impl AgentConnector for NativeAcpConnector {
         // child) is dropped when this future resolves or is cancelled, so an
         // abort / timeout kills the agent rather than orphaning it.
         let connect = Client
-            .builder()
+            .v1()
             .name("yokai")
             .on_receive_notification(
                 move |note: SessionNotification, _cx| {
@@ -410,7 +412,7 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
     let m = menu.clone();
 
     let connect = Client
-        .builder()
+        .v1()
         .name("yokai")
         .on_receive_notification(
             move |_note: SessionNotification, _cx| async move {
@@ -467,7 +469,7 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
     let m = menu.clone();
 
     let connect = Client
-        .builder()
+        .v1()
         .name("yokai")
         .on_receive_notification(
             move |_note: SessionNotification, _cx| async move {
@@ -707,7 +709,7 @@ fn select_config(
 /// Flatten a select's options (grouped or ungrouped) into one ref list. Returns empty
 /// for any future `#[non_exhaustive]` options shape we don't know how to read.
 fn select_options(
-    select: &agent_client_protocol::schema::v1::SessionConfigSelect,
+    select: &agent_client_protocol::v1::schema::SessionConfigSelect,
 ) -> Vec<&SessionConfigSelectOption> {
     match &select.options {
         SessionConfigSelectOptions::Ungrouped(opts) => opts.iter().collect(),
@@ -1648,7 +1650,7 @@ mod tests {
 
     #[test]
     fn select_config_reads_the_right_category() {
-        use agent_client_protocol::schema::v1::SessionConfigSelectOption;
+        use agent_client_protocol::v1::schema::SessionConfigSelectOption;
 
         let options = vec![
             // A Mode selector select_config must ignore when asked for model/effort.

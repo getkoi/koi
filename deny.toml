@@ -1,0 +1,61 @@
+# cargo-deny configuration: supply-chain checks for the Rust workspace.
+# Run locally with `cargo deny check` (install: `cargo install cargo-deny --locked`).
+# CI runs the same command in the `deny` job of .github/workflows/ci.yml.
+
+[graph]
+all-features = false
+
+[advisories]
+# Every advisory in the RustSec database fails the check, including
+# unmaintained and unsound crates. Ignore one only with a reason and an issue
+# or advisory link, and list it in the PR that adds it.
+unmaintained = "all"
+yanked = "deny"
+ignore = [
+    # unsafe-libyaml (via serde_yaml 0.9, itself deprecated) is unmaintained,
+    # not vulnerable. No maintained release of serde_yaml exists to update to;
+    # replacing the YAML crate in yokai is tracked as follow-up work.
+    { id = "RUSTSEC-2024-0449", reason = "unmaintained, no fix by update; serde_yaml replacement is follow-up work" },
+    # bincode 1.3.3 (via syntect, yokai's code highlighting) is unmaintained;
+    # its authors call 1.3.3 complete. syntect 5.x has no release without it.
+    { id = "RUSTSEC-2025-0141", reason = "unmaintained, no fix by update; comes through syntect" },
+]
+
+[licenses]
+# koi is MIT. Allow the permissive licenses the dependency graph actually uses;
+# a new license means a new dependency worth a look, so it fails until added.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+exceptions = [
+    # Mozilla's CA bundle as data (rustls roots for the release-notice and
+    # update HTTP client); permissive data license.
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[licenses.private]
+# Skip the `publish = false` workspace crates; `koi` and `yokai` are still
+# checked (both MIT).
+ignore = true
+
+[bans]
+# Duplicate versions are common in a TUI + HTTP graph; report, do not fail.
+multiple-versions = "warn"
+# The workspace's path dependencies count as wildcards for `koi` and `yokai`,
+# which are not marked `publish = false` (dist builds their binaries), so
+# report wildcards instead of failing on them.
+wildcards = "warn"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

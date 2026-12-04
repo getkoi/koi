@@ -53,6 +53,21 @@ What it does not cover:
 Yokai reuses `tori::redact` for agent- and sensor-derived text it commits under
 `.koi/run/` (`FEEDBACK.md`, `saves/*.md`, `RECOVERY.md`).
 
+## Transport (agent-client-protocol 5.x)
+
+- **No line-length or queue bound.** The SDK reads the adapter's stdout line by line
+  with no maximum line length, and its incoming/outgoing queues are unbounded; only
+  messages parked for a not-yet-registered handler are capped (1024). A misbehaving
+  adapter can grow Tori's memory. The turn timeout still bounds how long that lasts.
+- **Stderr** is read by the SDK with a 64 KiB cap (whole capture and per line);
+  Tori then keeps the last 200 lines, each cut to 512 bytes.
+- **Child process.** The adapter is spawned without a shell, as its own process
+  group. On a clean finish the SDK closes stdin, waits 1 s, then sends `SIGTERM`
+  and, after 2 s, `SIGKILL` to the group; dropping the connection (abort, timeout)
+  kills the group at once. The SDK offers no way to set the child's working
+  directory, so it inherits the caller's; the repo is passed as the canonical
+  `session/new` cwd.
+
 ## Out of scope by decision
 
 Tori does not offer `fs/*`, `terminal/*` or elicitation. The first two would make
@@ -63,8 +78,9 @@ mid-turn, and an unattended run has none.
 ## Rules for contributors
 
 - **Never install a trace-level `tracing` subscriber** in a binary that links Tori.
-  The ACP SDK logs every JSON-RPC message at `trace`, which would put prompts, file
-  contents and tool output in the log.
+  The ACP SDK (5.x) still logs every JSON-RPC message at `trace`. It masks only MCP
+  `env` and header values; prompts, file contents and tool output would land in the
+  log. Its `debug`/`warn` logs redact payload-bearing errors.
 - New text-bearing `ProgressEvent` fields must go through `redact`.
 - Do not add files Tori writes; if one is unavoidable, create it owner-only.
 - Keep spawning without a shell.

@@ -40,6 +40,10 @@ Isso vale para as mensagens e o raciocínio do agente, nomes de ferramentas, cam
 
 O ACP permite que o agente peça ao cliente para ler e gravar arquivos, abrir terminais ou fazer uma pergunta ao usuário. O Tori não oferece nada disso. O agente usa as próprias ferramentas no repositório. Um cliente no meio não o confinaria, e numa execução sem supervisão não há quem responda a uma pergunta.
 
+## Dependências
+
+Toda mudança no código Rust roda o `cargo deny` no CI. Ele falha se houver uma vulnerabilidade conhecida ou um crate sem manutenção na base RustSec, uma licença fora da lista permitida ou uma dependência vinda de outro lugar que não o crates.io. As regras ficam no [`deny.toml`](https://github.com/getkoi/koi/blob/main/deny.toml), junto com cada exceção aceita e o motivo. Os workflows fixam cada GitHub Action num commit completo, e o Dependabot propõe atualizações para os crates Rust, as actions e o site.
+
 ## Relatar uma vulnerabilidade
 
 Veja o [SECURITY.md](https://github.com/getkoi/koi/blob/main/SECURITY.md) no repositório.

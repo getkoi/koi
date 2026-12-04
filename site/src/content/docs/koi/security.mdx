@@ -42,6 +42,10 @@ It is best effort. It does not catch a secret with no recognizable name or shape
 
 ACP lets an agent ask its client to read and write files, run terminals, or ask the user a question. Tori offers none of these. The agent uses its own tools in the repository; a client in the middle would not confine it, and there is no one to answer a question during an unattended run.
 
+## Dependencies
+
+Every change to the Rust code runs `cargo deny` in CI. It fails on a known vulnerability or an unmaintained crate in the RustSec database, on a license outside the allow-list, and on a dependency from a source other than crates.io. The rules live in [`deny.toml`](https://github.com/getkoi/koi/blob/main/deny.toml), together with each accepted exception and why. The workflows pin every GitHub Action to a full commit, and Dependabot proposes updates for the Rust crates, the actions and the site.
+
 ## Report a vulnerability
 
 See [SECURITY.md](https://github.com/getkoi/koi/blob/main/SECURITY.md) in the repository.
