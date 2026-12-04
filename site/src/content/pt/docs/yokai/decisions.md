@@ -94,5 +94,6 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 | [0071](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0071-graceful-abort.md) | Abortar para o agente com cuidado primeiro; abortar de novo força |
 | [0072](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0072-no-acp-traffic-log.md) | Sem gravação do tráfego ACP: o Tori grava só o identificador da sessão; para ver o tráfego de um adaptador, use um script intermediário por fora |
 | [0073](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0073-agents-from-the-acp-registry.md) | Os agentes vêm do registry ACP, instalados de forma explícita pelo `koi agents`, com checksums que falham fechado; o seu binário no `PATH` tem prioridade e o Tori continua sem rede |
+| [0074](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0074-secrets-check-in-layers-by-prompt.md) | Checagem de segredos em camadas, por prompt: coder, juiz, Seal e recuperação mantêm credenciais fora do commit da fase, só nas mudanças da fase; influência sobre um agente, não garantia |
 
 As decisões de empacotamento do próprio Junji estão em [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), fora da skill instalada.

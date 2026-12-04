@@ -221,9 +221,20 @@ the run's `CONTEXT.md › Skills`).
 _Avoid_: skill (the prompt itself), subagent, system prompt, guide.
 
 **Feedback thread** (`FEEDBACK.md`):
-The on-disk, append-only record of sensor and judge findings. Yokai is its **sole writer**; the
-coder reads it on the next iteration. A Build miss is yokai-appended like other Build findings.
+The on-disk, append-only record of sensor and judge findings. Yokai writes it during the Build
+loop; the coder reads it on the next iteration. A Build miss is yokai-appended like other Build
+findings. The one other writer is a Seal that holds its commit over a possible secret: it appends a
+`## Seal: possible secret` section (kind, file, line — never the value) for recovery to read.
 _Avoid_: log, report, review comments, transcript.
+
+**Secrets check**:
+The prompt-level reminder, in layers, to keep credentials out of a phase's commit (ADR-0074): the
+coder (and Fix/Repair) checks its own changes, the **judge** blocks a credential on an added line,
+**Seal** checks only the staged changes and holds the commit for a pasted value, and recovery never
+commits over a recorded finding (Diagnose grants Build). Scope is the current phase's changes only,
+never the whole repository or its history. Influence on an agent, not a guarantee: yokai runs no
+scanner of its own.
+_Avoid_: secret scanning (yokai runs none), redaction, masking, secret filter, security review.
 
 **Spec**:
 The task the Build loop is converging toward. When junji is the caller, the spec *is* the phase

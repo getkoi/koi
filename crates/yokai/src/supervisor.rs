@@ -532,7 +532,7 @@ impl Supervisor {
             .await;
         let (summary, text) = self
             .run_recovery_turn(
-                recovery::repair_prompt(phase_id, dirty, diagnosis),
+                recovery::repair_prompt(phase_id, dirty, diagnosis, &self.cfg.feedback_path()),
                 PermissionMode::ApproveAll,
                 crate::config::RoleKind::Repair,
                 phase_id,
@@ -2525,6 +2525,101 @@ mod tests {
             !dirty.iter().any(|p| p.contains("leftover.txt")),
             "leftover should be committed: {dirty:?}"
         );
+    }
+
+    /// Seal finds a pasted secret: it commits nothing, leaves the phase not done and
+    /// records the finding in FEEDBACK.md (ADR-0074).
+    fn seal_holds_the_commit() -> TurnBehavior {
+        TurnBehavior::effect(|repo| {
+            std::fs::write(
+                repo.join(".koi/FEEDBACK.md"),
+                "## Seal: possible secret\n\n- generic-api-key, config.txt:1\n",
+            )
+            .unwrap();
+        })
+    }
+
+    #[tokio::test]
+    async fn seal_holding_a_possible_secret_goes_back_to_build() {
+        // Seal declines to commit and does not mark done. The phase is not treated
+        // as done: the stall guard retries Seal once, then recovery's Diagnose reads
+        // FEEDBACK.md and grants a Build that removes the value; the next Seal commits.
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let connector = FakeConnector::scripted(vec![
+            TurnBehavior::effect(|repo| {
+                std::fs::write(repo.join("config.txt"), "token = pasted-value\n").unwrap();
+            }), // Build coder
+            seal_holds_the_commit(),
+            seal_holds_the_commit(), // the stall guard's one retry (Seal again)
+            TurnBehavior::effect(|_| {}).with_text(
+                "{\"next\":\"grant_build\",\"diagnosis\":\"Seal held a possible secret in config.txt:1\",\"guide\":\"read the token from the environment\"}",
+            ),
+            TurnBehavior::effect(|repo| {
+                std::fs::write(repo.join("config.txt"), "token = env:API_TOKEN\n").unwrap();
+            }), // granted Build coder
+            seal_marks_done_and_commits_all(),
+        ]);
+        let turns = connector.turns.clone();
+        let sup = Supervisor::new(cfg_in_repo(&repo), Box::new(connector));
+        let tx = event_tx();
+        let mut st = LoopState::default();
+
+        assert!(
+            matches!(
+                sup.step_once(&mut st, false, &tx).await.unwrap(),
+                StepResult::Retry
+            ),
+            "a held Seal must not count as done"
+        );
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance after recovery's granted Build, got {r:?}"),
+        }
+        let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
+        assert!(note.contains("grant_build"), "{note}");
+        let committed = std::process::Command::new("git")
+            .args(["show", "HEAD:config.txt"])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&committed.stdout),
+            "token = env:API_TOKEN\n"
+        );
+        let turns = turns.lock().unwrap();
+        let seal = turns
+            .iter()
+            .find(|(p, _)| p.contains("COMPLETION steps"))
+            .expect("a Seal turn ran");
+        assert!(seal.0.contains(".koi/FEEDBACK.md"), "{}", seal.0);
+        let coder_after_grant = turns
+            .iter()
+            .filter(|(p, _)| p.contains("converging a working tree"))
+            .nth(1)
+            .expect("a granted Build coder turn ran");
+        assert!(
+            coder_after_grant
+                .0
+                .contains("read the token from the environment"),
+            "{}",
+            coder_after_grant.0
+        );
+    }
+
+    fn seal_marks_done_and_commits_all() -> TurnBehavior {
+        TurnBehavior::effect(|repo| {
+            let wl = repo.join(".koi/BACKLOG.md");
+            let done = std::fs::read_to_string(&wl)
+                .unwrap()
+                .replace("[todo]", "[done]")
+                .replace("[planning]", "[done]")
+                .replace("[building]", "[done]")
+                .replace("[sealing]", "[done]");
+            std::fs::write(&wl, done).unwrap();
+            git(repo, &["add", "-A"]);
+            git(repo, &["commit", "-q", "-m", "P0 work"]);
+        })
     }
 
     #[tokio::test]

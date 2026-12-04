@@ -35,7 +35,9 @@ connector" (architecture) for protocol coverage.
   terminal, logs and repository. koi does not look for or mask secrets in that
   text: masking was best effort and promised more than it delivered. Keeping
   secrets out of commits is the job of a secret scanner in the developer's gate or
-  CI and of the forge's secret scanning.
+  CI and of the forge's secret scanning. Yokai's prompts add a layered reminder
+  to the agents, outside Tori
+  ([ADR-0074](../yokai/docs/adr/0074-secrets-check-in-layers-by-prompt.md)).
 
 ## Launching the agent (ADR-0073, `src/launch.rs`)
 

@@ -424,6 +424,7 @@ async fn seal(
         &phase.id,
         &hww.display().to_string(),
         phase.gated && cfg.allow_gated,
+        &abs(cfg.feedback_path()),
     );
     agent_turn(connector, cfg, phase, RoleKind::Seal, prompt, tx).await
 }

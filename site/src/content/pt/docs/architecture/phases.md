@@ -100,6 +100,19 @@ Se os quatro fatos se confirmam, a fase está concluída e o supervisor segue. S
 
 O `done` do Seal é provisório. Se o gate fica vermelho depois do Seal, o supervisor reabre o cartão como `todo` e volta o `nextAction` para `/junji next`. Assim uma nova execução roda a fase de novo em vez de pulá-la. O commit do Seal fica no histórico. [Verificação no disco](/docs/architecture/verification) detalha o gate.
 
+## Credenciais fora do commit
+
+O koi não filtra segredos. Em vez disso, os prompts lembram os agentes, em quatro pontos de cada fase, de manter credenciais fora do commit. Cada camada olha só as mudanças desta fase, nunca o repositório inteiro nem o histórico, e só procura credenciais: tokens, chaves, senhas. Quando o comando `gitleaks` está no `PATH`, os agentes que rodam comandos o usam no modo redact, então o valor nunca aparece na saída; senão, eles mesmos leem o diff.
+
+1. O coder cita um segredo pelo nome da variável, nunca pelo valor, e confere as próprias mudanças antes de terminar cada turno: as mudanças rastreadas em relação ao `HEAD` mais os arquivos novos que criou. Os turnos Fix e Repair seguem a mesma regra.
+2. O juiz trata uma credencial numa linha que o diff adiciona, ou num arquivo novo, como achado bloqueante. Ele informa o arquivo, a linha e o tipo de segredo, nunca o valor, e o Build roda de novo.
+3. O Seal confere só as mudanças preparadas para o commit (staged), antes de marcar qualquer coisa como `done`. Um arquivo que não deve ser versionado, como `.env` ou um arquivo de chave, fica fora do commit e vai para o `.gitignore`, e o commit segue. Um valor colado no código segura o commit: o Seal não faz commit, deixa o cartão em `sealing` e grava o achado (regra, arquivo, linha) no `FEEDBACK.md`.
+4. A recuperação nunca faz commit por cima desse achado. O Repair o deixa onde está, e o Diagnose concede outro Build, orientado a remover o valor.
+
+Quando o Seal segura um commit, o cartão não avança, então o contrato conta uma falha. O supervisor tenta o Seal mais uma vez, que segura de novo, e então o Diagnose da recuperação lê o `FEEDBACK.md` e manda a fase de volta ao Build. O Build concedido remove o valor, e o Seal seguinte faz o commit. Tudo isso é automático: a execução só para se os limites da recuperação forem atingidos (`--max-cost`, `--max-tokens`, uma interrupção ou `--guarded`) ou se a recuperação estiver desligada.
+
+Isso é influência sobre um agente, não garantia. [Segurança e privacidade](/docs/koi/security#a-checagem-de-segredos-com-franqueza) diz o que ainda precisa de um scanner determinístico.
+
 ## Exemplo: o que a P2 deixa
 
 Depois de uma execução limpa da P2:
@@ -124,4 +137,5 @@ Abra o mesmo checkout e rode `yokai`. O supervisor lê o status do cartão. Se a
 - `phase P2 marked done but produced no commit`. O agente marcou o cartão, mas não fez commit. Com a recuperação ligada, o Repair faz o commit se o gate estiver verde.
 - `gate red after phase P2 (sensor 30-test, ...)`. O Seal mudou código de produto, ou um teste é instável. O cartão volta para `todo`. Corrija a causa e inicie de novo.
 - `phase P2 left uncommitted changes`. Uma saída de build ou uma pasta de dependências foi parar na árvore. O Repair a acrescenta ao `.gitignore` quando é claramente algo que pode ser gerado de novo.
+- `phase P2 made no progress in 2 runs` depois que o Seal gravou `## Seal: possible secret` no `FEEDBACK.md`. O Seal segurou o commit por causa de uma credencial; a recuperação manda a fase de volta ao Build. Veja [Problemas na execução](/docs/yokai/troubleshooting).
 - `phase P2 made no progress in 2 runs`. A fase travou. O turno Diagnose da recuperação lê a falha. Se não conseguir corrigir, use `/junji refine` para dividir a fase.

@@ -15,5 +15,7 @@ Name the next action. You cannot Halt. Spec-gap and unclear cases still grant an
 - `repair` — gate is green and only bookkeeping remains (commit a deliverable, ignore noise, or transcribe [done])
 - `grant_build` — the miss is product code (or you are unsure); another full Build, steered by `guide`
 
+If {{feedback}} or the miss records a possible secret (a credential in this phase's changes), `next` is `grant_build` and `guide` tells Build to remove the value and read it from configuration instead — never `repair` or `fix`, which would commit over it. Name the secret by file, line and kind; its value never goes into `diagnosis` or `guide`.
+
 Emit a single-line JSON object and nothing after it:
 {"next": "fix"|"repair"|"grant_build", "diagnosis": "<why, one sentence>", "guide": "<steer for Build, or null>"}

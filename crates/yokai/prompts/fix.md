@@ -9,6 +9,8 @@ You are FIXING THE RUN, not product code. You may edit:
 
 Do NOT edit product source, re-run the product build, or declare the phase done. The supervisor re-verifies the contract after you stop.
 
+Refer to a secret (token, key, password, credential) by its variable name; its value never goes into a run file, `.gitignore` or your note. Before you stop, check the run files you changed or created for credentials: with `gitleaks` on PATH, `gitleaks git --pre-commit --redact --no-banner -v` for tracked changes and `gitleaks dir --redact --no-banner -v <files>` on only your new files (skip it when there are none); never the whole tree or the history. If a command is unavailable, read the diff yourself. Fix every finding before you stop.
+
 Then emit a single-line JSON object describing what you did, and nothing after it:
 {"decision": "<what you changed>", "why": "<why it unsticks the run>", "pointer": "<path or null>"}
 

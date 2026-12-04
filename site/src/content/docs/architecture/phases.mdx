@@ -102,6 +102,19 @@ If all four hold, the phase is done and the supervisor moves on. If the card did
 
 Seal's `done` is provisional. If the gate is red after Seal, the supervisor reopens the card as `todo` and restores `nextAction` to `/junji next`, so a relaunch runs the phase again instead of skipping it. Seal's commit stays in history. [Verification on disk](/en/docs/architecture/verification) covers the gate in detail.
 
+## Keeping credentials out of the commit
+
+koi does not filter secrets. Instead, the prompts remind the agents at four points of every phase to keep credentials out of the commit. Each layer looks only at this phase's changes, never the whole repository or its history, and only for credentials: tokens, keys, passwords. When the `gitleaks` command is on `PATH`, the agents that run commands use it in redact mode, so the value never appears in its output; otherwise they read the diff themselves.
+
+1. The coder names a secret by its variable, never its value, and checks its own changes before ending each turn: tracked changes against `HEAD` plus the new files it created. Fix and Repair turns follow the same rule.
+2. The judge treats a credential on a line the diff adds, or in a new file, as a blocking finding. It reports the file, line and kind of secret, never the value, so Build runs again.
+3. Seal checks only the staged changes, before it marks anything `done`. A file that should not be versioned, such as `.env` or a key file, is left out of the commit and added to `.gitignore`, and the commit goes ahead. A value pasted into the code holds the commit: Seal commits nothing, leaves the card in `sealing` and writes the finding (rule, file, line) to `FEEDBACK.md`.
+4. Recovery never commits over that finding. Repair leaves it in place, and Diagnose grants another Build, steered to remove the value.
+
+When Seal holds a commit, the card did not advance, so the contract counts it as a miss. The supervisor retries Seal once, which holds again, and then recovery's Diagnose reads `FEEDBACK.md` and sends the phase back to Build. The granted Build removes the value, and the next Seal commits. All of this is automatic: the run stops only if recovery's limits are reached (`--max-cost`, `--max-tokens`, an abort or `--guarded`) or recovery is off.
+
+This is influence on an agent, not a guarantee. [Security and privacy](/en/docs/koi/security#the-secrets-check-honestly) says what still needs a deterministic scanner.
+
 ## Example: what P2 leaves behind
 
 After a clean run of P2:
@@ -126,4 +139,5 @@ Open the same checkout and run `yokai`. The supervisor reads the card's status. 
 - `phase P2 marked done but produced no commit`. The agent marked the card but did not commit. With recovery on, Repair commits the work if the gate is green.
 - `gate red after phase P2 (sensor 30-test, ...)`. Seal changed product code or a test is flaky. The card is back to `todo`; fix the cause and relaunch.
 - `phase P2 left uncommitted changes`. A build output or dependency folder ended up in the tree. Repair adds it to `.gitignore` when it is plainly regenerable.
+- `phase P2 made no progress in 2 runs` after Seal wrote `## Seal: possible secret` to `FEEDBACK.md`. Seal held the commit over a credential; recovery sends the phase back to Build. See [Run troubleshooting](/en/docs/yokai/troubleshooting).
 - `phase P2 made no progress in 2 runs`. The phase is a stall. Recovery's Diagnose turn reads the failure; if it cannot fix it, use `/junji refine` to split the phase.

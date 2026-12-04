@@ -12,8 +12,14 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
     out
 }
 
-/// Repair turn prompt: green gate, unfinished bookkeeping.
-pub fn repair(phase_id: &str, dirty: &[String], diagnosis: Option<&str>) -> String {
+/// Repair turn prompt: green gate, unfinished bookkeeping. `feedback_path` is read
+/// for a recorded secret finding, which repair must never commit over (ADR-0074).
+pub fn repair(
+    phase_id: &str,
+    dirty: &[String],
+    diagnosis: Option<&str>,
+    feedback_path: &Path,
+) -> String {
     let paths = if dirty.is_empty() {
         "(gate green; transcribe [done] if a commit exists and the phase is unmarked, else restore a clean tree)".to_string()
     } else {
@@ -28,6 +34,7 @@ pub fn repair(phase_id: &str, dirty: &[String], diagnosis: Option<&str>) -> Stri
                 "diagnosis",
                 diagnosis.unwrap_or("No prior diagnosis; classify the listed paths."),
             ),
+            ("feedback", &feedback_path.display().to_string()),
         ],
     )
     .trim()
@@ -166,6 +173,7 @@ mod tests {
             "P0",
             &[".koi/run/config.yml".into()],
             Some("Commit the tracked run input"),
+            Path::new("/tmp/FEEDBACK.md"),
         );
         assert!(prompt.contains("Commit the tracked run input"));
         assert!(prompt.contains("Standing overrides"));
@@ -174,7 +182,12 @@ mod tests {
 
     #[test]
     fn repair_prompt_lists_dirty_paths() {
-        let p = repair("P0", &["src/x.rs".into()], None);
+        let p = repair(
+            "P0",
+            &["src/x.rs".into()],
+            None,
+            Path::new("/tmp/FEEDBACK.md"),
+        );
         assert!(p.contains("P0"));
         assert!(p.contains("src/x.rs"));
         assert!(p.contains("GREEN"));
@@ -244,6 +257,58 @@ mod tests {
                 guide: "diagnose could not read a decision; granting another Build run".into(),
                 diagnosis: "diagnose could not read a decision from the recovery turn".into(),
             }
+        );
+    }
+
+    // ── Secrets check in layers (ADR-0074) ──
+
+    #[test]
+    fn repair_never_commits_over_a_recorded_secret() {
+        let p = repair(
+            "P0",
+            &["src/x.rs".into()],
+            None,
+            Path::new("/tmp/run/FEEDBACK.md"),
+        );
+        assert!(p.contains("/tmp/run/FEEDBACK.md"), "{p}");
+        assert!(!p.contains("{{feedback}}"), "{p}");
+        assert!(p.contains("records a possible secret"), "{p}");
+        assert!(p.contains("commit nothing"), "{p}");
+        assert!(p.contains("check ONLY the staged changes"), "{p}");
+        assert!(
+            p.contains("gitleaks git --pre-commit --staged --redact"),
+            "{p}"
+        );
+    }
+
+    #[test]
+    fn fix_checks_its_own_changes_for_credentials() {
+        let p = fix("P0", "sensor path wrong");
+        assert!(p.contains("variable name"), "{p}");
+        assert!(
+            p.contains("check the run files you changed or created for credentials"),
+            "{p}"
+        );
+        assert!(p.contains("--redact"), "{p}");
+        assert!(p.contains("never the whole tree or the history"), "{p}");
+    }
+
+    #[test]
+    fn diagnose_grants_build_for_a_possible_secret() {
+        let p = diagnose(
+            "P3",
+            "phase P3 made no progress in 2 runs",
+            Path::new("/tmp/FEEDBACK.md"),
+            Path::new("/tmp/RECOVERY.md"),
+            Path::new("/tmp/saves"),
+            "",
+        );
+        assert!(p.contains("possible secret"), "{p}");
+        assert!(p.contains("`next` is `grant_build`"), "{p}");
+        assert!(p.contains("never `repair` or `fix`"), "{p}");
+        assert!(
+            p.contains("its value never goes into `diagnosis` or `guide`"),
+            "{p}"
         );
     }
 }

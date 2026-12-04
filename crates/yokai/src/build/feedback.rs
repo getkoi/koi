@@ -1,6 +1,8 @@
 //! The feedback thread (`FEEDBACK.md`) — the on-disk channel that carries
 //! correction context across fresh, memoryless agent turns (CONTEXT.md › Feedback
-//! thread). Yokai is its **sole writer**; the coder reads it each iteration.
+//! thread). Yokai writes it during the Build loop; the coder reads it each
+//! iteration. Outside the loop, a Seal that holds its commit over a possible
+//! secret appends a `## Seal: possible secret` section for recovery (ADR-0074).
 //!
 //! Lifecycle: a new phase's first Build overwrites any prior file (a new thread).
 //! Same-phase re-entry (a `[building]` resume or a triage-granted run) keeps the

@@ -12,6 +12,15 @@ Include what you can: the affected version or commit, steps to reproduce, the im
 and any suggested fix. We aim to acknowledge reports within a few days, keep you updated while we
 work on a fix, and credit you in the advisory unless you prefer otherwise.
 
+## Your responsibilities
+
+koi runs coding agents unattended, with your environment and without asking for confirmation. It
+keeps no prompts or code and sends no telemetry, but it does not filter your environment or the
+secrets in what the agent writes. Choosing where it runs, scoping credentials, reviewing commits and
+running a secret scanner in your gate and CI stay with you. The full list, and what koi does and
+does not do, is on the site's
+[Security and privacy](https://www.getkoi.dev/en/docs/koi/security) page.
+
 ## Scope
 
 This policy covers the code in this repository: the `yokai` binary, the `tori` connector, the

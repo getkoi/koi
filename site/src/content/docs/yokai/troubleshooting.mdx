@@ -30,6 +30,7 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 | The judge never runs | Expected while any sensor is red | Fix what the sensors report first |
 | Judge blocks repeatedly | A real problem, or a preference the coder does not know | Fix the finding, or write the rule into a skill or a `build.guides` file |
 | Repair skipped | `recovery: false` | Turn recovery on, or commit by hand |
+| Seal held the commit: possible secret (`## Seal: possible secret` in `.koi/run/FEEDBACK.md`, then `phase P2 made no progress in 2 runs`) | Seal found a credential pasted into the code in the staged changes. It commits nothing and leaves the card in `sealing` | Nothing with recovery on: Diagnose grants a Build that removes the value, then Seal commits. With recovery off, replace the value with a reference to configuration and relaunch. If the value was real, rotate it. See [Keeping credentials out of the commit](/en/docs/architecture/phases#keeping-credentials-out-of-the-commit) |
 | A reopened card lost its scope | Seal replaced the description with the outcome | The scope is in `.koi/run/phases/phase-NN-*.md`; Plan reuses it |
 
 ## Timeouts and quiet screens

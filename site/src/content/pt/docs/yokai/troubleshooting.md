@@ -28,6 +28,7 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 | O juiz nunca roda | Esperado enquanto algum sensor está vermelho | Corrija primeiro o que os sensores apontam |
 | O juiz bloqueia várias vezes | Um problema real, ou uma preferência que o coder não conhece | Corrija o achado, ou escreva a regra em uma skill ou em um arquivo de `build.guides` |
 | Repair pulado | `recovery: false` | Ligue a recuperação, ou faça o commit manualmente |
+| O Seal segurou o commit: possível segredo (`## Seal: possible secret` em `.koi/run/FEEDBACK.md`, depois `phase P2 made no progress in 2 runs`) | O Seal achou uma credencial colada no código, nas mudanças staged. Ele não faz commit e deixa o cartão em `sealing` | Nada, com a recuperação ligada: o Diagnose concede um Build que remove o valor e depois o Seal faz o commit. Com a recuperação desligada, troque o valor por uma referência à configuração e inicie de novo. Se o valor era real, troque a credencial. Veja [Credenciais fora do commit](/docs/architecture/phases#credenciais-fora-do-commit) |
 | Um cartão reaberto perdeu o escopo | O Seal trocou a descrição pelo resultado | O escopo está em `.koi/run/phases/phase-NN-*.md`, e o Plan o reaproveita |
 
 ## Timeouts e telas quietas

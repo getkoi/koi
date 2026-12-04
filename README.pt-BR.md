@@ -48,7 +48,8 @@ estável com o agente e não guarda nada além de um identificador de sessão. V
 [Tori, o conector](https://www.getkoi.dev/docs/architecture/tori).
 
 **Atenção:** o agente age sem pedir confirmação. O Koi foi feito para execuções sem supervisão;
-seus sensores e o Git são a rede de segurança. Veja
+seus sensores e o Git são a rede de segurança. O koi não filtra segredos: os agentes são lembrados de
+manter credenciais fora dos commits, mas rodar um scanner de segredos no seu gate e na CI é com você. Veja
 [Segurança e privacidade](https://www.getkoi.dev/docs/koi/security).
 
 ## Saiba mais
