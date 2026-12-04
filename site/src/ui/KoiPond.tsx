@@ -38,7 +38,6 @@ export function WaterSpace({ place, fish }: { place: Place; fish?: Fish }) {
                     ? "(max-width: 42rem) 51vw, (max-width: 80rem) 42vw, 544px"
                     : "(max-width: 42rem) 58vw, (max-width: 80rem) 34vw, 416px"
                 }
-                fetchPriority={fish === "sumi" ? "high" : "auto"}
                 width="960"
                 height={fish === "sumi" ? 290 : 258}
                 alt=""
