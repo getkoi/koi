@@ -198,7 +198,8 @@ fn missing_assessment_stops_but_complete_skill_mapping_needs_no_receipt() {
     std::fs::create_dir_all(cfg.sensors_dir()).unwrap();
     std::fs::write(
         yokai::settings::durable_path(&cfg.working_folder),
-        "agent: unavailable-agent\n",
+        // Tiers differ, so every unfinished phase needs a choice.
+        "agent: unavailable-agent\ntiers:\n  high:\n    - {agent: unavailable-agent, model: big}\n",
     )
     .unwrap();
     std::fs::write(cfg.context_path(), "## Verification bar\nbash check.sh\n").unwrap();

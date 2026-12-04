@@ -13,7 +13,7 @@ yokai            # executa fases até uma parada ou o fim do quadro
 
 Sem `--once`, o Yokai segue sozinho, uma fase depois da outra. Você não precisa ficar olhando. Quando precisa de você, ele para e mostra o motivo. Para rodar sem o cockpit, num servidor ou no CI, acrescente `--headless` ou veja [Rodar sozinho](/docs/koi/autonomous).
 
-Cada cartão não concluído precisa de um tier revisado, e o gate precisa de uma revisão que bata com os scripts atuais. Se faltar algum dos dois, uma execução interativa abre o [setup](/docs/yokai/preparation). Com `--headless`, ela para com uma mensagem.
+Quando os tiers usam modelos diferentes, cada cartão não concluído precisa de um tier revisado. O gate precisa de uma revisão que bata com os scripts atuais. Se faltar algum dos dois, uma execução interativa abre o [setup](/docs/yokai/preparation). Com `--headless`, ela para com uma mensagem.
 
 O Yokai para em um cartão com `"gated": true`. Para autorizar fases com aprovação só nesta execução:
 

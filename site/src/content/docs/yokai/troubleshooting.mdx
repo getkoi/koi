@@ -10,7 +10,7 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| Missing or incomplete phase assessment | A card has no `yokai.model-tier` or no `yokai.reason` | Approve tiers in `yokai setup` or with `/yokai assess` |
+| Missing or incomplete phase assessment | Your tiers use different models and a card has no `yokai.model-tier` or no `yokai.reason` | Approve tiers in `yokai setup` or with `/yokai assess` |
 | Gate review changed or missing | The bar, a sensor or the environment changed, or an old receipt needs migration | `yokai migrate` for an old receipt; otherwise review the checks in `yokai setup` |
 | Smoke review fails with a script error | Bad syntax, wrong working directory, missing tool | Fix the script or the environment and test again. Keep real product failures as they are |
 | Gate red on every phase | No sensors, or a check that always fails | Run each script with `bash .koi/sensors/NN-name.sh` and fix what it reports. See [Sensors](/en/docs/yokai/sensors) |

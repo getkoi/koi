@@ -43,7 +43,7 @@ A [referência do goal](/docs/junji/goal) tem os detalhes.
 
 ## Em um terminal, servidor ou CI: yokai --headless
 
-O modo headless nunca abre o setup e nunca grava padrões. Prepare o projeto uma vez em um terminal interativo com `yokai setup`: sensores revisados, um tier e um motivo para cada fase não concluída e as configurações salvas. Depois confira na máquina que vai rodar:
+O modo headless nunca abre o setup e nunca grava padrões. Prepare o projeto uma vez em um terminal interativo com `yokai setup`: sensores revisados, as configurações salvas e, quando os tiers usam modelos diferentes, um tier e um motivo para cada fase não concluída. Depois confira na máquina que vai rodar:
 
 ```bash
 yokai doctor

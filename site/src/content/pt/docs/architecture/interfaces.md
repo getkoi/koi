@@ -37,7 +37,7 @@ Se a máquina perder energia, a próxima execução do `yokai` continua sozinha 
 
 ## Headless na prática
 
-O modo headless é o jeito de a execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele precisa de um projeto totalmente preparado: sensores revisados, um tier e um motivo para cada fase não concluída e configurações salvas. Se faltar algo, ele para com uma mensagem em vez de perguntar. Rode `yokai doctor` nessa máquina antes.
+O modo headless é o jeito de a execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele precisa de um projeto totalmente preparado: sensores revisados, configurações salvas e, quando os tiers usam modelos diferentes, um tier e um motivo para cada fase não concluída. Se faltar algo, ele para com uma mensagem em vez de perguntar. Rode `yokai doctor` nessa máquina antes.
 
 ```bash
 yokai --headless --max-cost 25

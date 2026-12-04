@@ -39,13 +39,13 @@ Com o [Yokai instalado](/docs/koi/install#3-rode-o-koi-setup) e o agente logado,
 yokai setup --once
 ```
 
-O setup abre um assistente com cinco etapas:
+O setup abre um assistente. Com um modelo só no host, ele tem três etapas:
 
-1. Configuration. Escolha One model ou Use tiers e, em seguida, o agente, o modelo e o ambiente (host ou sandbox).
-2. Environment. O Yokai confere o host ou a sandbox. Uma sandbox que precisa de imagem nova espera você aprovar o build.
-3. Checks. O Yokai propõe scripts de sensor a partir da sua barra de verificação, ou abre os que já existem. Leia e escolha Approve and test. Ele só salva as verificações se todas passarem.
-4. Phases. O Yokai propõe um tier de modelo e um motivo para cada fase não concluída. Escolha Approve and continue.
-5. Review and start. Escolha Start run. Save and exit guarda as configurações sem iniciar nenhuma fase.
+1. Configuration. Escolha o agente, o modelo e o ambiente (host ou sandbox).
+2. Checks. Os scripts de sensor que já existem abrem para revisão. Se não há nenhum, escolha Propose with the agent ou escreva os seus. Leia e escolha Approve and test. Ele só salva as verificações se todas passarem.
+3. Review and start. Escolha Start run. Save and exit guarda as configurações sem iniciar nenhuma fase.
+
+Uma sandbox acrescenta a etapa Environment. Modelos diferentes por tier acrescentam a etapa Phases, em que cada fase recebe um tier.
 
 `--once` executa uma única fase e para, para você conferir o primeiro commit. Quando confiar no resultado, um `yokai` sem argumentos reaproveita as configurações salvas e executa as fases restantes sozinho, até uma fase com aprovação, uma parada ou o fim do quadro. O `yokai --headless` faz o mesmo sem o cockpit.
 

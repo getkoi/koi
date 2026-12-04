@@ -41,13 +41,13 @@ With [Yokai installed](/en/docs/koi/install#3-run-koi-setup) and the agent signe
 yokai setup --once
 ```
 
-Setup opens a wizard with five steps:
+Setup opens a wizard. With one model on the host it has three steps:
 
-1. Configuration. Choose One model or Use tiers, then the agent, the model and the environment (host or sandbox).
-2. Environment. Yokai checks the host or sandbox. A sandbox that needs a new image waits for you to approve the build.
-3. Checks. Yokai proposes sensor scripts from your verification bar, or opens existing ones. Read them, then choose Approve and test. It saves the checks only if every one passes.
-4. Phases. Yokai proposes a model tier and a reason for each unfinished phase. Choose Approve and continue.
-5. Review and start. Choose Start run. Save and exit keeps the settings without starting a phase.
+1. Configuration. Choose the agent, the model and the environment (host or sandbox).
+2. Checks. Existing sensor scripts open for review. With none yet, choose Propose with the agent, or write them yourself. Read them, then choose Approve and test. It saves the checks only if every one passes.
+3. Review and start. Choose Start run. Save and exit keeps the settings without starting a phase.
+
+A sandbox adds an Environment step. Different models per tier add a Phases step, where each phase gets a tier.
 
 `--once` runs a single phase and stops, so you can inspect the first commit. Once you trust it, a bare `yokai` reuses the saved settings and runs the remaining phases on its own until a gated phase, a halt, or the end of the board. `yokai --headless` does the same without the cockpit.
 

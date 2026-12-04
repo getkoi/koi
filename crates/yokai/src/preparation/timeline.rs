@@ -336,6 +336,9 @@ impl Wizard {
     }
 
     pub(super) fn can_visit(&self, step: Step) -> bool {
+        if !self.shown(step) {
+            return false;
+        }
         if self.method_issue.is_some() {
             return matches!(step, Step::Runtime | Step::Ready)
                 && (step == Step::Runtime || self.trail.visited[step.index()]);
@@ -438,8 +441,9 @@ impl Wizard {
         self.trail.hits.clear();
         let roomy = area.height >= 18 && area.width >= 18;
         let stride = if roomy { 3 } else { 2 };
-        for step in Step::ALL {
-            let y = area.y + step.index() as u16 * stride;
+        let steps = self.steps();
+        for (position, step) in steps.iter().copied().enumerate() {
+            let y = area.y + position as u16 * stride;
             if y >= area.bottom() {
                 break;
             }
@@ -470,7 +474,7 @@ impl Wizard {
             };
             let line = Line::from(vec![
                 Span::styled(
-                    format!("{mark} {} ", step.index() + 1),
+                    format!("{mark} {} ", position + 1),
                     Style::default().fg(color),
                 ),
                 Span::raw(if area.width >= 18 { label } else { "" }),
@@ -515,7 +519,8 @@ impl Wizard {
         }
         if area.width >= 18 && area.height > 16 {
             frame.render_widget(
-                Paragraph::new("1–5 or click to visit").style(Style::default().fg(theme.mute)),
+                Paragraph::new(format!("1–{} or click to visit", steps.len()))
+                    .style(Style::default().fg(theme.mute)),
                 Rect::new(area.x, area.y + 16, area.width, 1),
             );
         }

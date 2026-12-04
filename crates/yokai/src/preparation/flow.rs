@@ -15,14 +15,8 @@ impl Wizard {
         match self.step {
             Step::Runtime => {}
             Step::Sandbox => self.check(true)?,
-            Step::Sensors
-                if self
-                    .sensors
-                    .as_ref()
-                    .is_some_and(|d| d.proposal.scripts.is_empty()) =>
-            {
-                self.generate(String::new())?
-            }
+            // Checks and phase tiers are never proposed unasked: a proposal is an
+            // agent turn, started with Propose on the step.
             Step::Assessment
                 if self
                     .assessment
@@ -31,14 +25,6 @@ impl Wizard {
             {
                 self.complete_step(Step::Assessment);
                 self.next_needed()?;
-            }
-            Step::Assessment
-                if self
-                    .assessment
-                    .as_ref()
-                    .is_some_and(|draft| !assessment_suggestion_ready(draft)) =>
-            {
-                self.generate(String::new())?
             }
             Step::Ready if self.method_issue.is_some() => {
                 self.status.clear();
@@ -464,8 +450,11 @@ impl Wizard {
                             "Save and continue"
                         },
                     ),
-                    ('T', "Tiers"),
-                    ('C', "Model style"),
+                    if self.runtime.use_tiers {
+                        ('C', "One model or tiers")
+                    } else {
+                        ('T', "Use tiers")
+                    },
                     ('h', "Details"),
                 ]
             }
@@ -482,6 +471,13 @@ impl Wizard {
                 let Some(draft) = &self.sensors else {
                     return vec![('x', "Retry"), ('h', "Details")];
                 };
+                if draft.proposal.scripts.is_empty() {
+                    return vec![
+                        ('p', "Propose with the agent"),
+                        ('l', "Reload"),
+                        ('h', "Details"),
+                    ];
+                }
                 let mut actions = vec![];
                 if self.trail.states[Step::Sensors.index()] == timeline::State::Complete {
                     actions.push(('n', "Continue"));
@@ -500,6 +496,18 @@ impl Wizard {
                 }
                 actions.extend([('r', "Request changes"), ('h', "Details")]);
                 actions
+            }
+            Step::Assessment
+                if self
+                    .assessment
+                    .as_ref()
+                    .is_some_and(|draft| !assessment_suggestion_ready(draft)) =>
+            {
+                vec![
+                    ('m', "Use defaults"),
+                    ('p', "Propose with the agent"),
+                    ('h', "Details"),
+                ]
             }
             Step::Assessment => vec![
                 if self.trail.states[Step::Assessment.index()] == timeline::State::Complete {
@@ -562,6 +570,20 @@ impl Wizard {
         text
     }
 }
+/// Give every phase that has no tier the default one, without an agent turn.
+/// Phases that already have a choice keep it.
+pub(super) fn fill_default_tier(draft: &mut assessment::Draft) {
+    for id in draft.scope.keys() {
+        let choice = draft.choices.entry(id.clone()).or_default();
+        if choice.tier.is_none() {
+            choice.tier = Some(yokai::ModelTier::Medium);
+        }
+        if choice.reason.as_deref().is_none_or(|r| r.trim().is_empty()) {
+            choice.reason = Some("Default tier, chosen in setup".into());
+        }
+    }
+}
+
 fn assessment_suggestion_ready(draft: &assessment::Draft) -> bool {
     proposal_ready(&draft.scope, &draft.choices)
 }
@@ -684,7 +706,7 @@ mod tests {
         .unwrap();
     }
     #[tokio::test]
-    async fn missing_sensors_generate_automatically_but_wait_for_command_approval() {
+    async fn missing_sensors_are_proposed_only_on_request_and_wait_for_command_approval() {
         let (dir, overrides) = super::super::tests::fixture();
         std::fs::remove_file(dir.path().join(".koi/sensors/10-check.sh")).unwrap();
         let proposer = Arc::new(Proposer {
@@ -694,6 +716,8 @@ mod tests {
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer.clone();
         wizard.advance().unwrap();
+        assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+        wizard.generate(String::new()).unwrap();
         complete(&mut wizard).await;
         wizard.advance().unwrap();
         assert_eq!(proposer.calls.load(Ordering::SeqCst), 1);
@@ -712,6 +736,8 @@ mod tests {
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer.clone();
         wizard.advance().unwrap();
+        assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+        wizard.generate(String::new()).unwrap();
         complete(&mut wizard).await;
         wizard.advance().unwrap();
         assert_eq!(proposer.calls.load(Ordering::SeqCst), 2);
@@ -806,13 +832,15 @@ mod tests {
     #[tokio::test]
     async fn complete_assessments_wait_for_approval_in_both_paces() {
         for detail in [false, true] {
-            let (_dir, overrides) = super::super::tests::fixture();
+            let (_dir, overrides) = super::super::tests::tiered_fixture();
             open_assessment(&overrides);
             let path = overrides.working_folder.join("yokai.yml");
             let original = std::fs::read(&path).unwrap();
             let mut wizard = Wizard::new(&overrides, false, false).unwrap();
             wizard.connector = Arc::new(AssessmentProposer);
             wizard.advance().unwrap();
+            assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+            wizard.generate(String::new()).unwrap();
             complete(&mut wizard).await;
             wizard.advance().unwrap();
             assert_eq!(wizard.step, Step::Assessment);
@@ -907,7 +935,7 @@ mod tests {
 
     #[tokio::test]
     async fn final_review_links_back_and_only_start_run_releases_execution() {
-        let (dir, overrides) = super::super::tests::fixture();
+        let (dir, overrides) = super::super::tests::tiered_fixture();
         std::process::Command::new("git")
             .args(["init", "-q"])
             .current_dir(dir.path())
@@ -934,7 +962,7 @@ mod tests {
         let hit = wizard
             .actions
             .iter()
-            .find(|(_, key)| *key == '4')
+            .find(|(_, key)| *key == '3')
             .unwrap()
             .0;
         let mut terminal =
@@ -969,6 +997,64 @@ mod tests {
         assert_eq!(result, Some(true));
     }
 
+    #[test]
+    fn one_model_on_the_host_is_three_steps_and_needs_no_phase_tier() {
+        let (_dir, overrides) = super::super::tests::fixture();
+        open_assessment(&overrides);
+        let wizard = Wizard::new(&overrides, false, false).unwrap();
+        assert_eq!(wizard.steps(), [Step::Runtime, Step::Sensors, Step::Ready]);
+        assert!(yokai::assessment::check(&wizard.cfg).is_ok());
+        assert_eq!(wizard.step, Step::Ready, "nothing is left to review");
+    }
+
+    #[test]
+    fn tiers_bring_the_phase_step_and_a_sandbox_brings_the_environment_step() {
+        let (dir, overrides) = super::super::tests::tiered_fixture();
+        let wizard = Wizard::new(&overrides, false, false).unwrap();
+        assert_eq!(
+            wizard.steps(),
+            [Step::Runtime, Step::Sensors, Step::Assessment, Step::Ready]
+        );
+        std::fs::write(
+            dir.path().join(".koi/yokai.yml"),
+            "agent: unavailable\nsandbox: {enabled: true, image: example}\n",
+        )
+        .unwrap();
+        let wizard = Wizard::new(&overrides, false, false).unwrap();
+        assert_eq!(
+            wizard.steps(),
+            [Step::Runtime, Step::Sandbox, Step::Sensors, Step::Ready]
+        );
+    }
+
+    #[tokio::test]
+    async fn use_defaults_completes_the_phases_without_an_agent_turn() {
+        let (_dir, overrides) = super::super::tests::tiered_fixture();
+        open_assessment(&overrides);
+        let proposer = Arc::new(Proposer {
+            calls: AtomicUsize::new(0),
+            fail: false,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.advance().unwrap();
+        assert_eq!(wizard.actions()[0].1, "Use defaults");
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        press(&mut wizard, &mut terminal, KeyCode::Char('m')).await;
+        assert!(wizard.pending.is_none());
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(wizard.actions()[0].1, "Approve and continue");
+        assert_eq!(
+            wizard.assessment.as_ref().unwrap().choices["P2"].tier,
+            Some(ModelTier::High),
+            "a tier already chosen is kept"
+        );
+        press(&mut wizard, &mut terminal, KeyCode::Char('a')).await;
+        assert!(yokai::assessment::check(&wizard.cfg).is_ok());
+        assert_eq!(wizard.step, Step::Ready);
+    }
+
     fn open_assessment(overrides: &Overrides) {
         let cfg = Wizard::new(overrides, false, false).unwrap().cfg;
         yokai::gate_review::record(&cfg, &yokai::gate_review::capture(&cfg).unwrap()).unwrap();
@@ -981,12 +1067,14 @@ mod tests {
 
     #[tokio::test]
     async fn detail_during_an_assessment_keeps_the_job_running() {
-        let (_dir, overrides) = super::super::tests::fixture();
+        let (_dir, overrides) = super::super::tests::tiered_fixture();
         open_assessment(&overrides);
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = Arc::new(AssessmentProposer);
         assert_eq!(wizard.step, Step::Assessment);
         wizard.advance().unwrap();
+        assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+        wizard.generate(String::new()).unwrap();
         assert!(wizard.pending.is_some());
         assert!(frame_text(&mut wizard, 80, 24).contains("review and approve"));
         let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
@@ -1009,7 +1097,7 @@ mod tests {
 
     #[tokio::test]
     async fn incomplete_assessment_omitting_a_reason_stays_open() {
-        let (_dir, overrides) = super::super::tests::fixture();
+        let (_dir, overrides) = super::super::tests::tiered_fixture();
         open_assessment(&overrides);
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
@@ -1019,6 +1107,8 @@ mod tests {
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer.clone();
         wizard.advance().unwrap();
+        assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+        wizard.generate(String::new()).unwrap();
         complete(&mut wizard).await;
         assert_eq!(proposer.calls.load(Ordering::SeqCst), 2);
         assert_eq!(wizard.step, Step::Assessment);
@@ -1043,7 +1133,7 @@ mod tests {
 
     #[tokio::test]
     async fn incomplete_assessment_omitting_a_phase_stays_open() {
-        let (_dir, overrides) = super::super::tests::fixture();
+        let (_dir, overrides) = super::super::tests::tiered_fixture();
         open_assessment(&overrides);
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
@@ -1053,6 +1143,8 @@ mod tests {
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer.clone();
         wizard.advance().unwrap();
+        assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+        wizard.generate(String::new()).unwrap();
         complete(&mut wizard).await;
         assert_eq!(proposer.calls.load(Ordering::SeqCst), 2);
         assert_eq!(wizard.step, Step::Assessment);
@@ -1073,7 +1165,7 @@ mod tests {
 
     #[tokio::test]
     async fn corrected_blank_reason_stays_approvable_and_then_saves() {
-        let (_dir, overrides) = super::super::tests::fixture();
+        let (_dir, overrides) = super::super::tests::tiered_fixture();
         open_assessment(&overrides);
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
@@ -1083,6 +1175,8 @@ mod tests {
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer;
         wizard.advance().unwrap();
+        assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+        wizard.generate(String::new()).unwrap();
         complete(&mut wizard).await;
         assert_eq!(
             wizard
@@ -1090,7 +1184,8 @@ mod tests {
                 .iter()
                 .map(|(_, label)| *label)
                 .collect::<Vec<_>>(),
-            ["Approve and continue", "Request changes", "Details", "Back"]
+            ["Use defaults", "Propose with the agent", "Details", "Back"],
+            "an incomplete draft cannot be approved; it offers ways to finish it"
         );
         assert!(wizard.failed.is_none());
         let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
@@ -1098,7 +1193,7 @@ mod tests {
         press(&mut wizard, &mut terminal, KeyCode::Char('a')).await;
         assert_eq!(wizard.step, Step::Assessment);
         assert!(yokai::assessment::check(&wizard.cfg).is_err());
-        assert!(wizard.assessment.is_some(), "Approve must keep the draft");
+        assert!(wizard.assessment.is_some(), "the draft is kept");
         press(&mut wizard, &mut terminal, KeyCode::Char('h')).await;
         press(&mut wizard, &mut terminal, KeyCode::Char('e')).await;
         for ch in "Interface state".chars() {
@@ -1113,7 +1208,7 @@ mod tests {
 
     #[tokio::test]
     async fn incomplete_assessment_names_the_gap_on_compact_and_tall() {
-        let (_dir, overrides) = super::super::tests::fixture();
+        let (_dir, overrides) = super::super::tests::tiered_fixture();
         open_assessment(&overrides);
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = Arc::new(GapProposer {
@@ -1122,6 +1217,8 @@ mod tests {
             body: r#"{"P2":{"tier":"medium","reason":"Interface state"}}"#,
         });
         wizard.advance().unwrap();
+        assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+        wizard.generate(String::new()).unwrap();
         complete(&mut wizard).await;
         for (width, height) in [(80u16, 24), (100, 40)] {
             let screen = frame_text(&mut wizard, width, height);
@@ -1134,14 +1231,14 @@ mod tests {
                 "{width}x{height} must not say Enter accepts an incomplete assessment\n{screen}"
             );
             assert!(screen.contains("Review phases"), "{screen}");
-            assert!(screen.contains("Approve and continue"), "{screen}");
+            assert!(screen.contains("Use defaults"), "{screen}");
             assert!(screen.contains("Esc"), "{screen}");
         }
     }
 
     #[tokio::test]
     async fn dropped_phase_can_be_added_without_discarding_a_hand_edit() {
-        let (_dir, overrides) = super::super::tests::fixture();
+        let (_dir, overrides) = super::super::tests::tiered_fixture();
         open_assessment(&overrides);
         let proposer = Arc::new(GapProposer {
             calls: AtomicUsize::new(0),
@@ -1151,6 +1248,8 @@ mod tests {
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         wizard.connector = proposer.clone();
         wizard.advance().unwrap();
+        assert!(wizard.pending.is_none(), "no agent turn starts unasked");
+        wizard.generate(String::new()).unwrap();
         complete(&mut wizard).await;
         assert_eq!(proposer.calls.load(Ordering::SeqCst), 2);
         let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());

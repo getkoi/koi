@@ -61,9 +61,6 @@ impl Step {
     fn index(self) -> usize {
         Self::ALL.iter().position(|step| *step == self).unwrap_or(0)
     }
-    fn key(self) -> char {
-        (b'1' + self.index() as u8) as char
-    }
     fn label(self) -> &'static str {
         match self {
             Self::Runtime => "Configure runtime",
@@ -378,6 +375,7 @@ impl Wizard {
             next_abort: None,
             editor_program: None,
         };
+        wizard.sync_steps();
         wizard.load_step()?;
         wizard.reset_focus();
         Ok(wizard)
@@ -389,7 +387,49 @@ impl Wizard {
             .err()
             .map(|error| format!("{error:#}"));
         self.ready = false;
+        self.sync_steps();
         Ok(())
+    }
+    /// Whether setup shows a step. The sandbox step exists only with a sandbox
+    /// (on the host the final checks cover the tools), and the phase tiers only
+    /// when tiers differ: with one model for every tier there is nothing to choose.
+    fn shown(&self, step: Step) -> bool {
+        match step {
+            Step::Sandbox => self.cfg.sandbox.enabled,
+            Step::Assessment => yokai::assessment::required(&self.cfg),
+            _ => true,
+        }
+    }
+    /// The steps on screen, in order.
+    fn steps(&self) -> Vec<Step> {
+        Step::ALL
+            .into_iter()
+            .filter(|step| self.shown(*step))
+            .collect()
+    }
+    /// A step's number among the shown steps (1-based).
+    fn number(&self, step: Step) -> usize {
+        self.steps()
+            .iter()
+            .position(|shown| *shown == step)
+            .map_or(1, |index| index + 1)
+    }
+    /// A hidden step has nothing to review; a phase step that came back (tiers now
+    /// differ) is open again until its choices are complete.
+    fn sync_steps(&mut self) {
+        for step in Step::ALL {
+            if !self.shown(step) {
+                self.trail.states[step.index()] = timeline::State::Complete;
+            }
+        }
+        let phases = Step::Assessment.index();
+        if self.shown(Step::Assessment)
+            && self.trail.states[phases] == timeline::State::Complete
+            && self.method_issue.is_none()
+            && yokai::assessment::check(&self.cfg).is_err()
+        {
+            self.trail.states[phases] = timeline::State::Pending;
+        }
     }
     fn runtime_saved(&mut self) -> Result<()> {
         let environment = yokai::gate_review::environment_fingerprint(&self.cfg)?;
@@ -498,7 +538,7 @@ impl Wizard {
             Step::Runtime
         } else if self.method_issue.is_some() {
             Step::Ready
-        } else if !self.environment_ready {
+        } else if self.shown(Step::Sandbox) && !self.environment_ready {
             Step::Sandbox
         } else if matches!(
             self.trail.states[Step::Sensors.index()],
@@ -506,10 +546,11 @@ impl Wizard {
         ) || yokai::gate_review::check(&self.cfg).is_err()
         {
             Step::Sensors
-        } else if matches!(
-            self.trail.states[Step::Assessment.index()],
-            timeline::State::Review | timeline::State::Failed
-        ) || yokai::assessment::check(&self.cfg).is_err()
+        } else if self.shown(Step::Assessment)
+            && (matches!(
+                self.trail.states[Step::Assessment.index()],
+                timeline::State::Review | timeline::State::Failed
+            ) || yokai::assessment::check(&self.cfg).is_err())
         {
             Step::Assessment
         } else {
@@ -958,8 +999,8 @@ impl Wizard {
                 KeyCode::F(n @ 1..=5) => Some(n as usize - 1),
                 _ => None,
             };
-            if let Some(index) = target {
-                self.visit(Step::ALL[index])?;
+            if let Some(step) = target.and_then(|index| self.steps().get(index).copied()) {
+                self.visit(step)?;
                 return Ok(None);
             }
         }
@@ -1281,6 +1322,16 @@ impl Wizard {
                 if matches!(self.step, Step::Sensors | Step::Assessment | Step::Sandbox) =>
             {
                 self.input = Some(Input::Revision(String::new()))
+            }
+            // A proposal is an agent turn: it starts only when asked for.
+            KeyCode::Char('p') if matches!(self.step, Step::Sensors | Step::Assessment) => {
+                self.generate(String::new())?
+            }
+            KeyCode::Char('m') if self.step == Step::Assessment => {
+                if let Some(draft) = &mut self.assessment {
+                    flow::fill_default_tier(draft);
+                }
+                self.after_suggestion();
             }
             KeyCode::Char('e') | KeyCode::Enter if self.step == Step::Runtime => {
                 self.settings(terminal, false).await?
@@ -1795,6 +1846,17 @@ mod tests {
         };
         (dir, overrides)
     }
+    /// [`fixture`] with a different model on the high tier, so tiers differ and the
+    /// phase step is part of setup. `fixture` itself is the one-model project.
+    pub(super) fn tiered_fixture() -> (tempfile::TempDir, Overrides) {
+        let (dir, overrides) = fixture();
+        std::fs::write(
+            dir.path().join(".koi/yokai.yml"),
+            "agent: unavailable\nsandbox: {enabled: false}\ntiers:\n  high:\n    - {agent: unavailable, model: big}\n",
+        )
+        .unwrap();
+        (dir, overrides)
+    }
     pub(super) fn render(wizard: &mut Wizard, width: u16, height: u16) -> String {
         let backend = ratatui::backend::TestBackend::new(width, height);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -1993,7 +2055,7 @@ mod tests {
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         let screen = render(&mut wizard, 100, 30);
         assert!(screen.contains("yokai  /  prepare your run"), "{screen}");
-        assert!(screen.contains("3/5  Review checks"), "{screen}");
+        assert!(screen.contains("2/3  Review checks"), "{screen}");
         render(&mut wizard, 40, 12);
         let ordinary = render(&mut wizard, 80, 24);
         assert!(

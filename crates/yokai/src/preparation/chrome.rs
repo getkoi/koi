@@ -49,20 +49,15 @@ impl Wizard {
     }
 
     fn step_heading(&self) -> String {
+        let total = self.steps().len();
         if self.method_issue.is_some() && self.displayed_step() == Step::Ready {
-            return "5/5  Continue with Junji".into();
+            return format!("{total}/{total}  Continue with Junji");
         }
-        let number = match self.displayed_step() {
-            Step::Runtime => 1,
-            Step::Sandbox => 2,
-            Step::Sensors => 3,
-            Step::Assessment => 4,
-            Step::Ready => 5,
-        };
+        let number = self.number(self.displayed_step());
         if let Some(tier) = self.editing_tier.filter(|_| self.runtime_form()) {
-            return format!("1/5  Configure {} tier", tier.as_str());
+            return format!("1/{total}  Configure {} tier", tier.as_str());
         }
-        format!("{number}/5  {}", self.displayed_step().label())
+        format!("{number}/{total}  {}", self.displayed_step().label())
     }
 
     fn instruction(&self) -> &'static str {
@@ -106,13 +101,27 @@ impl Wizard {
             {
                 "These checks are approved. Continue or review the commands."
             }
-            Step::Sensors => {
-                "Review each check, then approve the commands to test and save the gate."
+            Step::Sensors
+                if self
+                    .sensors
+                    .as_ref()
+                    .is_some_and(|draft| draft.proposal.scripts.is_empty()) =>
+            {
+                "No checks yet. Ask your agent to propose them, or add scripts and reload."
             }
+            Step::Sensors => "Review each check, then approve the commands to test and save them.",
             Step::Assessment
                 if self.trail.states[Step::Assessment.index()] == timeline::State::Complete =>
             {
                 "These phase choices are approved. Continue or edit a choice."
+            }
+            Step::Assessment
+                if self
+                    .assessment
+                    .as_ref()
+                    .is_some_and(|draft| !flow::proposal_ready(&draft.scope, &draft.choices)) =>
+            {
+                "Each phase needs a model tier and a reason. Use defaults (Medium where empty), ask your agent to propose, or edit in Details."
             }
             Step::Assessment => "Review each phase's tier and reason, then approve.",
             Step::Ready if self.method_issue.is_some() => {
@@ -274,7 +283,7 @@ impl Wizard {
         let keys = if self.input.is_some() || self.confirm.is_some() {
             ""
         } else if self.trail.preview.is_some() {
-            "1–5 steps · Enter select · Esc back"
+            "Number keys steps · Enter select · Esc back"
         } else if self.pending.is_some() {
             "Tab actions · Enter select · Esc cancel"
         } else if self.runtime_form() || self.choosing_style {

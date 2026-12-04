@@ -8,7 +8,7 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 
 | Mensagem ou sintoma | Causa | Correção |
 | --- | --- | --- |
-| Avaliação de fase ausente ou incompleta | Um cartão não tem `yokai.model-tier` ou `yokai.reason` | Aprove os tiers no `yokai setup` ou com `/yokai assess` |
+| Avaliação de fase ausente ou incompleta | Os tiers usam modelos diferentes e um cartão não tem `yokai.model-tier` ou `yokai.reason` | Aprove os tiers no `yokai setup` ou com `/yokai assess` |
 | Revisão do gate mudou ou falta | A barra, um sensor ou o ambiente mudou, ou um recibo antigo precisa de migração | `yokai migrate` para um recibo antigo; senão, revise as verificações no `yokai setup` |
 | A revisão de fumaça falha com erro de script | Sintaxe errada, pasta de trabalho errada, ferramenta faltando | Corrija o script ou o ambiente e teste de novo. Mantenha como estão as falhas reais do produto |
 | Gate vermelho em toda fase | Não há sensores, ou uma verificação sempre falha | Rode cada script com `bash .koi/sensors/NN-nome.sh` e corrija o que ele apontar. Veja [Sensores](/docs/yokai/sensors) |

@@ -18,15 +18,17 @@ No cockpit, Setup (`p`) abre o assistente enquanto a execução está parada. Du
 
 O setup precisa de um terminal interativo no host e de um repositório Git. Em um repositório novo, ainda sem plano do Junji, ele pode salvar as escolhas de agente e modelo e depois mostra os comandos do Junji para rodar em seguida. Verificações, tiers das fases e execução esperam o plano existir.
 
-## As cinco etapas
+## As etapas
 
-Uma linha do tempo vertical à esquerda mostra cada etapa e o estado dela. Clique em uma etapa, ou aperte de `1` a `5`, para voltar a ela. Olhar uma etapa não reinicia o trabalho dela.
+O setup mostra só as etapas que o seu projeto precisa. Com um modelo só no host são três: Configuration, Checks, Review and start. Environment aparece quando você usa sandbox. Phases aparece quando os tiers usam modelos diferentes.
 
-1. Configuration. Primeiro escolha One model (um agente e um modelo para tudo) ou Use tiers (uma escolha por faixa: Low, Medium, High, Ultra). Depois escolha o agente (`a`), o modelo (`m`) e o ambiente (`e`). O menu de modelos é consultado ao vivo no agente por ACP, sem enviar prompt. Ele também oferece o padrão do agente, um ID personalizado e F5 para tentar de novo. Em Details e depois More settings ficam limites e candidatos de reserva.
-2. Environment. O Yokai confere o host ou a sandbox. Se a sandbox precisa de uma imagem, ele propõe `.koi/Dockerfile.sandbox`. Approve and build salva o arquivo, faz o build da imagem e substitui a sandbox nomeada. Nada é construído sem essa aprovação.
-3. Checks. Os sensores que faltam são propostos automaticamente a partir da barra de verificação, do CI e dos scripts do pacote. Os sensores existentes abrem para revisão sem turno de agente. Selecione cada linha para ver o script, o comando que ele chama, o que cobre e do que precisa. Approve and test roda cópias temporárias no ambiente escolhido e só salva o gate inteiro se todas as verificações passarem. Request changes pede uma nova proposta.
-4. Phases. Os tiers que faltam são propostos automaticamente, cada um com um motivo. Selecione uma linha para ler e edite em Details. Approve and continue salva nos cartões do quadro as escolhas novas ou editadas. Escolhas que você já aprovou não pedem nova aprovação.
-5. Review and start. As checagens de prontidão rodam. O resumo tem links de volta para cada etapa. Escolha Start run, Back ou Save and exit. Toda visita ao setup termina aqui, mesmo uma aberta pelo `yokai` sem argumentos.
+Uma linha do tempo vertical à esquerda mostra cada etapa e o estado dela. Clique em uma etapa, ou aperte o número dela, para voltar a ela. Olhar uma etapa não reinicia o trabalho dela. Nenhum turno de agente começa sem você pedir.
+
+- Configuration. Primeiro escolha One model (um agente e um modelo para tudo) ou Use tiers (uma escolha por faixa: Low, Medium, High, Ultra). Depois escolha o agente (`a`), o modelo (`m`) e o ambiente (`e`). O menu de modelos é consultado ao vivo no agente por ACP, sem enviar prompt. Ele também oferece o padrão do agente, um ID personalizado e F5 para tentar de novo. Em Details e depois More settings ficam limites e candidatos de reserva.
+- Environment (só com sandbox). O Yokai confere a sandbox. Se a sandbox precisa de uma imagem, ele propõe `.koi/Dockerfile.sandbox`. Approve and build salva o arquivo, faz o build da imagem e substitui a sandbox nomeada. Nada é construído sem essa aprovação.
+- Checks. Os sensores existentes abrem para revisão. Se ainda não há nenhum, escolha Propose with the agent para que sejam propostos a partir da barra de verificação, do CI e dos scripts do pacote (um turno de agente, somente leitura), ou escreva os scripts em `.koi/sensors` e escolha Reload. Selecione cada linha para ver o script, o comando que ele chama, o que cobre e do que precisa. Approve and test roda cópias temporárias no ambiente escolhido e só salva o gate inteiro se todas as verificações passarem. Request changes pede uma nova proposta.
+- Phases (só com modelos diferentes por tier). Cada fase não concluída precisa de um tier e de um motivo. Use defaults preenche Medium onde falta tier, sem turno de agente. Propose with the agent pede um tier e um motivo por fase. Selecione uma linha para ler e edite em Details. Approve and continue salva nos cartões do quadro as escolhas novas ou editadas. Escolhas que você já aprovou não pedem nova aprovação.
+- Review and start. As checagens de prontidão rodam. O resumo tem links de volta para cada etapa. Escolha Start run, Back ou Save and exit. Toda visita ao setup termina aqui, mesmo uma aberta pelo `yokai` sem argumentos.
 
 ## Navegação
 

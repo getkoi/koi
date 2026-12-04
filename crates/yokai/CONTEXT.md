@@ -25,7 +25,8 @@ _Avoid_: test success, phase approval, plan approval
 **Phase assessment**:
 A reviewed choice of model-capability tier, with a short reason, for one unfinished phase.
 Human-approved YAML from the helper or CLI is authoritative without a separate approval receipt.
-Missing or incomplete entries stop unattended execution; scope changes are reconsidered through
+Required only when the tiers use different models (ADR-0075); then missing or incomplete entries
+stop unattended execution; scope changes are reconsidered through
 the assessment workflow. There is no execution-strategy choice (ADR-0062, framework ADR-0012).
 _Avoid_: method plan, phase approval, time estimate, strategy, plain, swarm
 

@@ -15,7 +15,7 @@ yokai            # run phases until a halt or the end of the board
 
 Without `--once`, Yokai keeps going on its own, phase after phase. You do not need to watch. When it needs you it stops and shows why. To run without the cockpit, on a server or in CI, add `--headless` or see [Run on its own](/en/docs/koi/autonomous).
 
-Each unfinished card needs a reviewed tier, and the gate needs a review that matches the current scripts. If either is missing, an interactive launch opens [setup](/en/docs/yokai/preparation); `--headless` stops with a message.
+When your tiers use different models, each unfinished card needs a reviewed tier. The gate needs a review that matches the current scripts. If either is missing, an interactive launch opens [setup](/en/docs/yokai/preparation); `--headless` stops with a message.
 
 Yokai stops at a card with `"gated": true`. To authorize gated phases for this launch only:
 

@@ -39,7 +39,7 @@ If the machine loses power, the next `yokai` launch continues on its own from th
 
 ## Headless in practice
 
-Headless is how a run goes on with nobody at the terminal: CI jobs, remote machines, a `nohup` on your laptop. It needs a fully prepared project: reviewed sensors, a tier and reason for every unfinished phase, and saved settings. If anything is missing it stops with a message instead of asking. Run `yokai doctor` on that machine first.
+Headless is how a run goes on with nobody at the terminal: CI jobs, remote machines, a `nohup` on your laptop. It needs a fully prepared project: reviewed sensors, saved settings and, when your tiers use different models, a tier and reason for every unfinished phase. If anything is missing it stops with a message instead of asking. Run `yokai doctor` on that machine first.
 
 ```bash
 yokai --headless --max-cost 25

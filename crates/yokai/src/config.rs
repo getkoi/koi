@@ -148,6 +148,20 @@ impl TiersConfig {
         }
     }
 
+    /// Every band holds the same candidates, so a phase's tier changes nothing:
+    /// the "one model" setup. Phase tiers are then neither asked for nor required.
+    pub fn is_uniform(&self) -> bool {
+        self.low == self.medium && self.medium == self.high && self.high == self.ultra
+    }
+
+    /// A different model on the high band, so tiers are not uniform (tests).
+    pub fn with_distinct_high(mut self) -> Self {
+        if let Some(first) = self.high.first_mut() {
+            first.model = Some("big-model".into());
+        }
+        self
+    }
+
     pub fn list(&self, tier: crate::domain::ModelTier) -> &[crate::domain::Candidate] {
         match tier {
             crate::domain::ModelTier::Low => &self.low,
