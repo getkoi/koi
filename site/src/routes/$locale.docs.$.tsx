@@ -1,7 +1,7 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Doc } from "../pages/Docs";
 import { locale } from "../lib/page-head";
-import { metadata, paths } from "../lib/site";
+import { metadata, paths, structured, words } from "../lib/site";
 import catalog from "../generated/catalog.json";
 import {
   cardSrc,
@@ -34,6 +34,15 @@ export const Route = createFileRoute("/$locale/docs/$")({
           paths[d.lang].docs + "/" + d.topic.id,
           d.topic.title,
           d.topic.description,
+          {
+            data: [
+              structured.breadcrumbs([
+                ["Koi", paths[d.lang].home],
+                [words[d.lang].docs, paths[d.lang].docs],
+                [d.topic.title, paths[d.lang].docs + "/" + d.topic.id],
+              ]),
+            ],
+          },
         )
       : {},
   component: () => <Doc {...Route.useLoaderData()} />,

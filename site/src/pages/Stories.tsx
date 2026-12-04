@@ -1,4 +1,4 @@
-import { storyTitle, waysTitle } from "../lib/site";
+import { published, storyTitle, waysTitle } from "../lib/site";
 import { paths, words, author, type Language } from "../lib/site";
 import { StoryTeaser } from "../ui/StoryTeaser";
 import { storyHtml, waysHtml } from "../generated/stories.json";
@@ -7,13 +7,13 @@ const stories = {
   article: {
     title: { pt: storyTitle, en: storyTitle },
     html: storyHtml,
-    date: "2026-09-02",
+    date: published.article,
     shown: { pt: "2 set. 2026", en: "Sep 2, 2026" },
   },
   ways: {
     title: waysTitle,
     html: waysHtml,
-    date: "2026-12-03",
+    date: published.ways,
     shown: { pt: "3 dez. 2026", en: "Dec 3, 2026" },
   },
 };
