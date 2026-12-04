@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0-alpha.7](https://github.com/getkoi/koi/compare/v1.0.0-alpha.6...v1.0.0-alpha.7) (2026-12-04)
+
+
+### Features
+
+* **site:** serve canonical and share links from www.getkoi.dev ([#132](https://github.com/getkoi/koi/issues/132)) ([b5e607d](https://github.com/getkoi/koi/commit/b5e607d07987fd207e99610d97a207b060c61e3e))
+
+
+### Performance
+
+* **site:** drop the pixel font preload from the home ([#136](https://github.com/getkoi/koi/issues/136)) ([608dcbf](https://github.com/getkoi/koi/commit/608dcbf95dd7c09c3876a9e61ce06f2c9fdc6a97))
+* **site:** hash the landing art, preload the LCP image and trim scroll-entrance JS ([#134](https://github.com/getkoi/koi/issues/134)) ([7dbe437](https://github.com/getkoi/koi/commit/7dbe437c8713172806e1e6c3cd70b965fc9bc8fe))
+
 ## [1.0.0-alpha.6](https://github.com/getkoi/koi/compare/v1.0.0-alpha.5...v1.0.0-alpha.6) (2026-12-03)
 
 
