@@ -39,7 +39,6 @@ async fn live_smoke(agent: &str, model: Option<&str>) -> TurnSummary {
         resume_session_id: None,
         continuation_prompt: None,
         cancel: None,
-        acp_log: None,
     };
     let resolver: Arc<dyn tori::ResolveAgent> = yokai::agent_launch::shared();
     let conn = NativeAcpConnector::new(resolver);

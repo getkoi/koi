@@ -4,7 +4,7 @@ description: >-
   Tori's security invariants and the checks that prove them. Use before changing
   crates/tori (code or dependencies); how yokai builds a TurnRequest or consumes
   ProgressEvent / TurnSummary; what yokai writes under .koi/run/; what headless
-  mode prints; the opt-in ACP traffic log (--acp-log); or how agents are resolved
+  mode prints; or how agents are resolved
   and installed from the ACP registry (koi agents, ResolveAgent, AgentLaunch).
 ---
 
@@ -19,8 +19,7 @@ nothing secret**. Policy lives in
 [ADR-0068](../../../crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md),
 [ADR-0069](../../../crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md),
 [ADR-0070](../../../crates/yokai/docs/adr/0070-stop-reason-policy.md),
-[ADR-0071](../../../crates/yokai/docs/adr/0071-graceful-abort.md),
-[ADR-0072](../../../crates/yokai/docs/adr/0072-opt-in-acp-traffic-log.md)
+[ADR-0071](../../../crates/yokai/docs/adr/0071-graceful-abort.md)
 and [ADR-0073](../../../crates/yokai/docs/adr/0073-agents-from-the-acp-registry.md);
 this skill turns it into invariants with sensors.
 
@@ -43,10 +42,9 @@ this skill turns it into invariants with sensors.
 
 ## Invariants
 
-1. **Retains nothing.** By default the only file Tori writes is the live-session
-   handle (`live_session.rs`: session id, agent, role; `0600`). No prompt, file
-   content, env or transcript on disk. The handle is gitignored by yokai's managed
-   block. The one exception is invariant 12.
+1. **Retains nothing.** The only file Tori writes is the live-session handle
+   (`live_session.rs`: session id, agent, role; `0600`). No prompt, file content,
+   env or transcript on disk. The handle is gitignored by yokai's managed block.
 2. **Redacts everything it emits.** Progress events, the stderr tail and error
    strings pass through `tori::redact`; structured payloads (tool calls, diffs,
    plans, session info, commands, mode, config, non-text blocks) are redacted
@@ -81,15 +79,7 @@ this skill turns it into invariants with sensors.
     justification and passes `cargo deny check`.
 11. **Reattach keyed on agent + role.** One role never resumes another's session,
     and a session that may be reattached is never closed.
-12. **The ACP log is opt-in, redacted, bounded and never committable.** Only a
-    caller opens one (`tori::AcpLog`, from yokai's launch-only `--acp-log`: no
-    YAML key, no env var, refused in sandbox mode); `TurnRequest::acp_log` is
-    `None` by default and then nothing is captured. Every line is redacted before
-    it is queued, each message and the file are capped, recording never blocks the
-    agent (drops are counted), lines stay whole across parallel turns, and the
-    file is new (`create_new`, no symlink follow, no clobber), `0600`, and never
-    inside the repository, `.koi/` or the working folder. Yokai warns at start.
-13. **Agents come from explicit, verified installs (ADR-0073).** Resolution is
+12. **Agents come from explicit, verified installs (ADR-0073).** Resolution is
     the developer's binary on `PATH`, then a `koi agents install` record, then a
     typed "not installed" naming the install command. A run never downloads,
     installs or upgrades an agent. Tori has no registry, download, archive or
@@ -116,6 +106,4 @@ add the invariant or checklist item, and add or widen the sensor that fails when
 it is broken (allow-lists live in `crates/tori/tests/architecture.rs` and the
 `DELIBERATE` list in `native_acp::tests::initialize_advertises_no_client_capability`).
 A new install source or archive format, a new agent alias, or a change to how
-a launch is resolved goes through invariant 13 and its checklist section. Widening what the ACP log captures (a new
-direction, a new field, the listings in setup) goes through invariant 12 and its
-checklist section.
+a launch is resolved goes through invariant 12 and its checklist section.

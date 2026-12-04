@@ -113,7 +113,6 @@ O Tori escolhe a opção de uma vez ("allow once", "reject once") em vez da perm
 - **No disco, só o identificador da sessão.** O `.koi/run/live-session.json` (ou o identificador de uma trilha da economia de tokens, em `.koi/run/session-reuse/`) guarda o id da sessão, o agente e o papel. No macOS e no Linux, só o seu usuário consegue ler. Ele é apagado quando um turno termina sem erro (uma trilha da economia de tokens mantém o dela de propósito), e o setup o deixa fora dos commits. Os registros da execução são do Yokai, não do Tori: o `sessions.jsonl` guarda o motivo de parada e o título da sessão de cada turno, com redação.
 - **Na memória, com limite.** As últimas 200 linhas da saída de erro do adaptador (512 bytes cada; as 12 últimas aparecem quando um turno falha) e os eventos a caminho da tela: um diff guarda no máximo 8 KiB e 200 linhas de cada lado, a saída de uma ferramenta 4 KiB, um evento de chamada de ferramenta 32 KiB. Quando a tela fica para trás, no máximo 32 chamadas de ferramenta esperam, juntadas pelo id. O agente nunca espera pela tela.
 - **Com redação.** Tudo o que o Tori emite perde as sequências de controle do terminal, os valores de variáveis de ambiente com nome de segredo e os formatos comuns de token, antes de qualquer corte.
-- **O log do ACP, só quando você pede.** `--acp-log <arquivo>` grava o tráfego JSON-RPC de uma execução e a saída de erro do adaptador num arquivo novo e privado, fora do repositório, com redação e no máximo 64 MiB. Ele contém prompts e código. Veja [Depurar um adaptador de agente](/docs/yokai/debugging).
 
 [Segurança e privacidade](/docs/koi/security) lista o que a redação pega e o que ela não pega.
 
@@ -125,6 +124,5 @@ O Tori acompanha o major mais novo do SDK do ACP em Rust (hoje o `agent-client-p
 
 - [Agentes](/docs/koi/agents): de onde vem o programa do agente, e o `koi agents`.
 - [Segurança e privacidade](/docs/koi/security): o que o agente pode fazer e o que passa por redação.
-- [Depurar um adaptador de agente](/docs/yokai/debugging): o log do ACP, campo por campo.
 - [Cockpit e modo headless](/docs/architecture/interfaces): como os eventos do Tori aparecem.
 - [Decisões do Yokai](/docs/yokai/decisions): os ADRs 0066 a 0073 registram o comportamento do Tori.

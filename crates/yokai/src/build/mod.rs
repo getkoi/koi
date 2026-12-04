@@ -178,7 +178,6 @@ pub async fn run(
         let prompt = prompts::coder(&req.spec, &feedback_abs, &req.guides);
         let coder = TurnRequest {
             cancel: None,
-            acp_log: None,
             repo: req.repo.clone(),
             agent: req.agent.clone(),
             model: req.model.clone(),
@@ -359,7 +358,6 @@ async fn run_judge(
 ) -> Result<(JudgeReport, TurnSummary)> {
     let turn = TurnRequest {
         cancel: None,
-        acp_log: None,
         repo: req.repo.clone(),
         agent: judge.agent.clone().unwrap_or_else(|| req.agent.clone()),
         model: judge.model.clone().or_else(|| req.model.clone()),

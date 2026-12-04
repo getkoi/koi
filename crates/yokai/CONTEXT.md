@@ -383,12 +383,6 @@ adapter (ADR-0071). The cockpit shows **stopping…** meanwhile; a second abort 
 session is kept and the run parks **Stopped**.
 _Avoid_: kill (that is the fallback), pause, interrupt
 
-**ACP log**:
-The opt-in JSON Lines file `--acp-log <file>` writes for one launch: every JSON-RPC line between Tori
-and the agent adapter, plus the adapter's stderr, redacted and capped (ADR-0072). A debugging aid,
-never a setting; it holds prompts and code, so it lives outside the repository.
-_Avoid_: transcript, session log, trace (the SDK's `tracing` output is a different, forbidden thing)
-
 **Tool-call row**:
 One line in the **agent stream** per tool call, rewritten in place as the call moves from pending to
 running to done, failed or cancelled; it accumulates the call's title, file and diff preview.

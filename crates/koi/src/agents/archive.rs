@@ -356,7 +356,7 @@ pub mod tests {
         }
     }
 
-    /// Security sensor (tori-security invariant 13): archive entries never escape the install
+    /// Security sensor (tori-security invariant 12): archive entries never escape the install
     /// folder — traversal, absolute paths, symlinks, hard links and devices are refused.
     #[test]
     fn hostile_tar_entries_are_refused() {

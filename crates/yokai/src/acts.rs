@@ -610,7 +610,6 @@ async fn agent_turn(
     };
     let req = TurnRequest {
         cancel: None,
-        acp_log: None,
         repo: cfg.repo.clone(),
         agent: cfg.display_agent(role, phase.tier).to_string(),
         model: None,

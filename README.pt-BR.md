@@ -44,8 +44,7 @@ Para deixar o resto rodar sozinho, use `/junji goal`, ou `yokai setup` e depois 
 terminal. O Yokai usa o binário ACP do agente que está no seu `PATH`, ou um que você instala do
 registry ACP com `koi agents install <nome>`. Uma execução nunca baixa um agente. Veja
 [Agentes](https://www.getkoi.dev/docs/koi/agents). O Tori, o conector dentro do Yokai, fala ACP v1
-estável com o agente e não guarda nada além de um identificador de sessão. Para depurar um
-adaptador, `yokai --acp-log <arquivo>` grava o tráfego. Veja
+estável com o agente e não guarda nada além de um identificador de sessão. Veja
 [Tori, o conector](https://www.getkoi.dev/docs/architecture/tori).
 
 **Atenção:** o agente age sem pedir confirmação. O Koi foi feito para execuções sem supervisão;

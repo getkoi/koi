@@ -44,8 +44,7 @@ To let the rest run on its own, use `/junji goal`, or `yokai setup` and then `yo
 terminal. Yokai uses the agent's ACP binary from your `PATH`, or one you install from the ACP
 registry with `koi agents install <name>`; a run never downloads an agent. See
 [Agents](https://www.getkoi.dev/en/docs/koi/agents). Tori, the connector inside Yokai, speaks stable
-ACP v1 with the agent and keeps nothing but a session handle; to debug an adapter,
-`yokai --acp-log <file>` records the traffic. See
+ACP v1 with the agent and keeps nothing but a session handle. See
 [Tori, the connector](https://www.getkoi.dev/en/docs/architecture/tori).
 
 **Be aware:** the agent acts without asking for confirmation. Koi is built for unattended runs;

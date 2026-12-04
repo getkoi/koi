@@ -6,11 +6,9 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
 
 ## 1. Retains nothing
 
-- [ ] Only `crates/tori/src/live_session.rs` writes files freely, and
-  `crates/tori/src/acp_log.rs` may only open a new owner-only file (`OpenOptions`
-  with `create_new(true)` and `mode(0o600)`; no append, truncate, `fs::write`,
-  rename, copy, mkdir or chmod). Nothing else in product code writes. Sensor:
-  `cargo test -p tori --test architecture tori_writes_files_only_in_live_session_and_the_acp_log`.
+- [ ] Only `crates/tori/src/live_session.rs` writes files; nothing else in product
+  code does. Sensor:
+  `cargo test -p tori --test architecture tori_writes_files_only_in_live_session`.
 - [ ] The handle holds ids only and is owner-only. Sensors:
   `live_session::tests::write_read_round_trip`, `live_session::tests::handle_is_owner_only`.
 - [ ] The handle is dropped after a turn without error. Sensor:
@@ -202,55 +200,7 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `native_acp::tests::fake::a_finished_turn_closes_its_session_only_when_advertised_and_not_retained`,
   `native_acp::tests::fake::caller_cancel_sends_session_cancel_and_ends_cancelled`.
 
-## 12. The opt-in ACP log (ADR-0072)
-
-- [ ] Off by default: Tori never opens an `AcpLog` nor keeps one in a global; a
-  turn without one writes nothing; yokai installs no wrapper without the flag.
-  Sensors: `cargo test -p tori --test architecture only_the_caller_opens_an_acp_log`,
-  `native_acp::tests::fake::without_a_log_a_turn_records_nothing`,
-  `cargo test -p yokai --lib acp_log::tests::without_the_flag_no_turn_carries_a_log`,
-  `cargo test -p yokai --bin yokai acp_log_is_off_unless_the_flag_is_given`.
-- [ ] Launch-only: no environment variable on `--acp-log`, and no settings file,
-  wizard or preparation step mentions it. Sensors:
-  `cargo test -p yokai --bin yokai acp_log_is_off_unless_the_flag_is_given`,
-  `cargo test -p yokai --test security the_acp_log_is_never_a_persisted_setting`.
-- [ ] Refused where it cannot apply (guidance, migrate, internal re-entries) and
-  in sandbox mode, with a clear message; never forwarded into a sandbox. Sensor:
-  `cargo test -p yokai --bin yokai acp_log_is_refused_where_it_cannot_apply`.
-- [ ] Redacted before it is queued: a secret planted in the env and token shapes
-  never appear, whole or half, in sent/received/stderr lines, object keys, JSON
-  escapes, over-long lines or meta details. Sensors:
-  `cargo test -p tori --test acp_log`,
-  `acp_log::tests::json_escapes_cannot_smuggle_a_token_past_redaction`,
-  `native_acp::tests::fake::a_logged_turn_records_sent_and_received_lines_redacted`.
-- [ ] Bounded and never blocking: message cap with marker, file cap with
-  `cap_reached`, queue bounded in lines and bytes, drops counted and reported.
-  Sensors: `acp_log::tests::a_long_message_is_cut_with_a_marker_and_its_size`,
-  `acp_log::tests::the_file_stops_at_its_cap_and_says_so`,
-  `acp_log::tests::a_full_queue_drops_lines_counts_them_and_never_blocks`,
-  `acp_log::tests::the_queue_is_bounded_in_bytes_too`,
-  `cargo test -p tori --test architecture progress_buffers_are_bounded` (compile-time caps).
-- [ ] Whole lines across parallel turns. Sensor:
-  `acp_log::tests::parallel_turns_keep_every_line_whole`.
-- [ ] File safety: `0600`; a path inside the repository, `.koi/` or the working
-  folder (also through `..` or a symlinked folder) is refused; a symlink or file
-  at the target is refused, never followed, appended to or replaced; a missing
-  folder is not created. Sensors: `acp_log::tests::the_file_is_owner_only`,
-  `acp_log::tests::a_path_inside_a_refused_folder_is_rejected_and_nothing_is_written`,
-  `acp_log::tests::a_symlink_through_the_folder_does_not_escape_the_refusal`,
-  `acp_log::tests::a_symlink_at_the_target_is_refused_not_followed`,
-  `acp_log::tests::an_existing_file_is_never_clobbered_or_appended_to`,
-  `cargo test -p yokai --lib acp_log::tests::the_log_never_lands_where_it_could_be_committed`.
-- [ ] End to end with the fake agent: a turn produces sent and received lines
-  with agent, role, turn and session; stderr is kept; handshakes and listings get
-  their own scopes. Sensors: `native_acp::tests::fake::a_logged_turn_records_sent_and_received_lines_redacted`,
-  `native_acp::tests::fake::a_logged_turn_keeps_the_adapter_stderr`,
-  `native_acp::tests::fake::handshakes_and_listings_are_logged_as_their_own_scopes`.
-- [ ] The warning is one line and names the file; the cockpit shows the chip.
-  Sensors: `cargo test -p yokai --lib acp_log::tests::the_warning_names_the_file_and_what_it_holds`,
-  `tui::tests::the_plan_is_one_checklist_kept_at_the_live_end_and_the_title_heads_the_pane`.
-
-## 13. Agents from the ACP registry (ADR-0073)
+## 12. Agents from the ACP registry (ADR-0073)
 
 - [ ] Tori has no install, download, archive, checksum or registry code, and
   names no package manager or URL. Sensors:

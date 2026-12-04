@@ -41,13 +41,10 @@ All options work with bare `yokai` and with `setup`.
 | `--theme <name>` | `YOKAI_THEME` | `terminal`, `yoru`, `hiru` (`yoi`, `asa` alias `yoru`) |
 | `--host` | `sandbox.enabled` | Run on the host for this launch |
 | `--detail` | none | Kept for compatibility; setup always ends with a review |
-| `--acp-log <file>` | none | Off by default. Records this launch's ACP traffic to a new file for debugging an adapter; it holds prompts and code. Also works with `doctor`. Refused in sandbox mode and inside the repository. See [Debug an agent adapter](/en/docs/yokai/debugging) |
 
 Exit codes: `0` when the run advanced or completed, `2` on a halt in headless mode, non-zero on a preflight error.
 
 `--permission` was removed: the agent always acts without asking for confirmation. Drop the flag from scripts; Yokai rejects it as an unknown option. See [Security and privacy](/en/docs/koi/security).
-
-`--acp-log` has no `yokai.yml` key and no environment variable on purpose: a debugging log full of prompts must not stay on because of a committed file or a shell profile. Pass it on the launch you want to inspect.
 
 When `sandbox.enabled` is true and `--host` is not given, this process becomes the launcher and starts an inner `yokai` in the VM with `YOKAI_SANDBOX_INNER=1`.
 

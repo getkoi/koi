@@ -42,7 +42,6 @@ Os termos compartilhados estão no [Glossário](/docs/koi/glossary). A fonte de 
 | Parando | Depois de `x` ou de sair, enquanto o agente para com cuidado (`session/cancel`, até 11 s). `x` de novo encerra na hora. |
 | Motivo de parada | Como o agente terminou um turno: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` ou `cancelled`. Fica no `sessions.jsonl`. |
 | Continuação | Um prompt curto na mesma sessão pedindo que o agente termine depois de uma parada parcial. No máximo duas por turno. |
-| Log do ACP | O arquivo que `--acp-log <arquivo>` grava numa execução: o tráfego JSON-RPC entre o Tori e o adaptador, com redação e limite de tamanho. Desligado se você não passar a flag. |
 | Linha de ferramenta | Uma linha do fluxo por chamada de ferramenta, reescrita no lugar até ficar pronta, falhar ou ser cancelada. |
 | Plano do agente | A lista de tarefas que o agente informa enquanto trabalha. Não é o plano da fase. |
 | Parada definitiva | A execução não vai continuar: teto de custo, fase com aprovação não autorizada ou falha com a recuperação desligada. |

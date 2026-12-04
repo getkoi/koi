@@ -3172,7 +3172,6 @@ mod tests {
         c.run_turn(
             TurnRequest {
                 cancel: None,
-                acp_log: None,
                 repo: PathBuf::from("."),
                 agent: "claude".into(),
                 model: None,

@@ -448,7 +448,6 @@ mod tests {
         };
         let req = TurnRequest {
             cancel: None,
-            acp_log: None,
             repo: dir.path().to_path_buf(),
             agent: "down".into(),
             model: None,
@@ -513,7 +512,6 @@ mod tests {
         };
         let req = TurnRequest {
             cancel: None,
-            acp_log: None,
             repo: dir.path().to_path_buf(),
             agent: "x".into(),
             model: None,
@@ -599,7 +597,6 @@ mod tests {
         tokio::spawn(async move { while rx.recv().await.is_some() {} });
         let req = TurnRequest {
             cancel: None,
-            acp_log: None,
             repo: ".".into(),
             agent: "x".into(),
             model: None,

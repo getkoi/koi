@@ -44,7 +44,6 @@ Shared terms are in the [Glossary](/en/docs/koi/glossary). The source of truth i
 | Stopping | After `x` or quit, while the agent stops cleanly (`session/cancel`, up to 11 s). `x` again kills it. |
 | Stop reason | How the agent ended a turn: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or `cancelled`. Recorded in `sessions.jsonl`. |
 | Continuation | A short prompt in the same session asking the agent to finish after a partial stop. At most two per turn. |
-| ACP log | The file `--acp-log <file>` writes for one launch: the JSON-RPC traffic between Tori and the adapter, redacted and capped. Off unless you pass the flag. |
 | Tool-call row | One stream line per tool call, rewritten in place until it is done, failed or cancelled. |
 | Agent plan | The checklist the agent reports while it works. Not the phase plan. |
 | Halt | The run will not continue: cost ceiling, unapproved gated phase, or a miss with recovery off. |

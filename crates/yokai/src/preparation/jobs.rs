@@ -134,7 +134,6 @@ async fn propose_once<T: serde::de::DeserializeOwned>(
     let turn = connector.run_turn(
         TurnRequest {
             cancel: None,
-            acp_log: None,
             continuation_prompt: None,
             repo: cfg.repo.clone(),
             agent: candidate.agent.clone(),

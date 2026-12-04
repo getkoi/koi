@@ -115,7 +115,6 @@ Tori picks the one-time choice ("allow once", "reject once") over the permanent 
 - **On disk, only the session handle.** `.koi/run/live-session.json` (or a token-savings lane's handle under `.koi/run/session-reuse/`) holds the session id, the agent and the role. On macOS and Linux only your user can read it. It is deleted when a turn finishes without error (a token-savings lane keeps its handle on purpose), and setup keeps it out of commits. The run's records are Yokai's, not Tori's: `sessions.jsonl` keeps each turn's stop reason and session title, redacted.
 - **In memory, bounded.** The last 200 lines of the adapter's error output (512 bytes each; the last 12 are shown when a turn fails), and the events on their way to the screen: a diff keeps at most 8 KiB and 200 lines per side, tool output 4 KiB, one tool-call event 32 KiB. When the screen falls behind, at most 32 tool calls wait, merged by id. The agent never waits for the screen.
 - **Redacted.** Everything Tori emits loses terminal control sequences, the values of environment variables with a secret-looking name, and common token shapes, before anything is cut.
-- **The ACP log, only when you ask.** `--acp-log <file>` records one launch's JSON-RPC traffic and the adapter's error output to a new private file outside the repository, redacted and capped at 64 MiB. It holds prompts and code. See [Debug an agent adapter](/en/docs/yokai/debugging).
 
 [Security and privacy](/en/docs/koi/security) lists what redaction catches and what it does not.
 
@@ -127,6 +126,5 @@ Tori follows the newest major release of the ACP Rust SDK (`agent-client-protoco
 
 - [Agents](/en/docs/koi/agents): where the agent program comes from, and `koi agents`.
 - [Security and privacy](/en/docs/koi/security): what the agent may do, and what is redacted.
-- [Debug an agent adapter](/en/docs/yokai/debugging): the ACP log, field by field.
 - [Cockpit and headless](/en/docs/architecture/interfaces): how Tori's events are shown.
 - [Yokai decisions](/en/docs/yokai/decisions): ADR-0066 to ADR-0073 record Tori's behaviour.

@@ -362,7 +362,6 @@ mod tests {
     fn request() -> TurnRequest {
         TurnRequest {
             cancel: None,
-            acp_log: None,
             repo: PathBuf::from("."),
             agent: "ignored".into(),
             model: None,

@@ -104,14 +104,6 @@ struct Cli {
     #[arg(global = true, long)]
     host: bool,
 
-    /// Debug a misbehaving adapter: record this launch's ACP traffic (every
-    /// JSON-RPC line both ways, plus the adapter's stderr; redacted and capped)
-    /// to a NEW file as JSON Lines. It holds prompts and code — review before
-    /// sharing. Must be outside the repository; not in sandbox mode. Launch-only:
-    /// no yokai.yml key, no environment variable (ADR-0072).
-    #[arg(global = true, long, value_name = "FILE")]
-    acp_log: Option<PathBuf>,
-
     /// Internal readiness pass, including the sensors, without starting a phase.
     #[arg(global = true, long, hide = true)]
     check_gate: bool,
@@ -179,9 +171,6 @@ impl From<ThemeArg> for config::ThemeHour {
 #[tokio::main]
 async fn main() -> Result<()> {
     let a = Cli::parse();
-    if let Some(reason) = acp_log_refusal(&a) {
-        bail!("{reason}");
-    }
     if let Some(Command::Guidance { operation }) = a.command {
         print!("{}", operation.text());
         return Ok(());
@@ -280,10 +269,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     if let Some(Command::Doctor { probe }) = a.command {
-        let acp_log = open_acp_log(&a, &cfg, true)?;
-        let done = onboarding::doctor(&cfg, probe, acp_log.as_ref()).await;
-        finish_acp_log(acp_log.as_ref());
-        return done;
+        return onboarding::doctor(&cfg, probe).await;
     }
     if interactive && a.command.is_none() {
         // First bare run only: point at missing skills; never install them.
@@ -313,8 +299,6 @@ async fn main() -> Result<()> {
     if a.check_gate {
         return onboarding::check_readiness(&cfg).await;
     }
-    // Opt-in traffic log for this launch (ADR-0072); `None` without the flag.
-    let acp_log = open_acp_log(&a, &cfg, false)?;
     let mut open_preparation = interactive && (setup || preparation::needed(&cfg));
     let mut menu = setup;
     loop {
@@ -330,10 +314,6 @@ async fn main() -> Result<()> {
             a.host,
             yokai::sandbox::is_inner(),
         ) {
-            if acp_log.is_some() {
-                // Turned on during preparation: the run would happen in the VM.
-                bail!("{}", yokai::acp_log::SANDBOX_REFUSAL);
-            }
             let mut argv = supervisor_args(&a);
             // The inner cockpit can return to its host's preparation surface at a phase boundary.
             let handoff = tempfile::Builder::new()
@@ -363,18 +343,12 @@ async fn main() -> Result<()> {
             }
             bail!("preflight failed — use `yokai setup` or `yokai doctor --probe`");
         }
-        let connector: Box<dyn AgentConnector> = yokai::acp_log::wrap(
-            Box::new(NativeAcpConnector::new(yokai::agent_launch::shared())),
-            acp_log.as_ref(),
-        );
+        let connector: Box<dyn AgentConnector> =
+            Box::new(NativeAcpConnector::new(yokai::agent_launch::shared()));
         if headless {
-            return run_headless(cfg, connector, acp_log).await;
+            return run_headless(cfg, connector).await;
         }
-        let exit = tui::run(cfg.clone(), connector, acp_log.is_some()).await;
-        if !matches!(exit, Ok(tui::Exit::Prepare)) {
-            finish_acp_log(acp_log.as_ref());
-        }
-        match exit? {
+        match tui::run(cfg.clone(), connector).await? {
             tui::Exit::Quit => return Ok(()),
             tui::Exit::Prepare => {
                 if yokai::sandbox::is_inner() {
@@ -388,52 +362,6 @@ async fn main() -> Result<()> {
                 menu = true;
             }
         }
-    }
-}
-
-/// Why `--acp-log` cannot apply to this launch, if it cannot: commands that talk
-/// to no agent, and yokai's internal re-entries.
-fn acp_log_refusal(a: &Cli) -> Option<&'static str> {
-    a.acp_log.as_ref()?;
-    let no_agent = matches!(
-        a.command,
-        Some(Command::Guidance { .. } | Command::Migrate { .. })
-    );
-    let internal = a.check_gate
-        || a.smoke_sensors.is_some()
-        || a.preparation_job.is_some()
-        || yokai::sandbox::is_inner();
-    (no_agent || internal).then_some(
-        "--acp-log applies to a run (bare `yokai`, `yokai setup`) and `yokai doctor` only",
-    )
-}
-
-/// Open the `--acp-log` file, if the flag was given, and print the one-line
-/// warning. Refused in sandbox mode (the run happens in the VM); `doctor` runs
-/// on the host, so it may log there.
-fn open_acp_log(a: &Cli, cfg: &config::RunConfig, doctor: bool) -> Result<Option<tori::AcpLog>> {
-    let Some(path) = &a.acp_log else {
-        return Ok(None);
-    };
-    if !doctor
-        && yokai::sandbox::should_launch_sandbox(
-            cfg.sandbox.enabled,
-            a.host,
-            yokai::sandbox::is_inner(),
-        )
-    {
-        bail!("{}", yokai::acp_log::SANDBOX_REFUSAL);
-    }
-    let log = yokai::acp_log::open(path, cfg)?;
-    eprintln!("⚠ {}", yokai::acp_log::warning(log.path().unwrap_or(path)));
-    Ok(Some(log))
-}
-
-/// Write what is queued and the log's `end` line (bounded wait). Needed before
-/// `std::process::exit`, which skips destructors.
-fn finish_acp_log(log: Option<&tori::AcpLog>) {
-    if let Some(log) = log {
-        log.finish();
     }
 }
 
@@ -485,18 +413,11 @@ fn supervisor_args(a: &Cli) -> Vec<String> {
 /// 128 + SIGPIPE, what a shell reports for a tool the closed pipe killed (ADR-0065).
 const EXIT_PIPE_CLOSED: i32 = 141;
 
-async fn run_headless(
-    cfg: config::RunConfig,
-    connector: Box<dyn AgentConnector>,
-    acp_log: Option<tori::AcpLog>,
-) -> Result<()> {
+async fn run_headless(cfg: config::RunConfig, connector: Box<dyn AgentConnector>) -> Result<()> {
     let sup = Supervisor::new(cfg, connector);
     let (tx, rx) = channel(PROGRESS_CHANNEL_CAP);
     let mut out = std::io::stdout();
-    let done = pump_headless(sup.run(tx), rx, &mut out, sup.abort_handle()).await;
-    // Every turn is over (or dropped): flush the ACP log before any exit.
-    finish_acp_log(acp_log.as_ref());
-    match done? {
+    match pump_headless(sup.run(tx), rx, &mut out, sup.abort_handle()).await? {
         Headless::Finished(Outcome::Halt(reason)) => {
             eprintln!("\n⚠ halt — {}", tori::redact(&reason));
             std::process::exit(2);
@@ -877,85 +798,6 @@ mod tests {
         assert!(Cli::try_parse_from(["yokai", "--permission", "approve-all"]).is_err());
     }
 
-    /// ADR-0072: the ACP log is off unless `--acp-log` is given on this launch.
-    /// No environment variable can turn it on, nothing is opened without it, and
-    /// it never travels into a sandbox.
-    #[test]
-    fn acp_log_is_off_unless_the_flag_is_given() {
-        use clap::CommandFactory as _;
-        let a = Cli::try_parse_from(["yokai"]).unwrap();
-        assert!(a.acp_log.is_none());
-        let dir = tempfile::tempdir().unwrap();
-        let mut cfg = config::RunConfig::for_tests("cursor");
-        cfg.repo = dir.path().join("repo");
-        cfg.working_folder = cfg.repo.join(".koi/run");
-        assert!(open_acp_log(&a, &cfg, false).unwrap().is_none());
-        assert_eq!(
-            std::fs::read_dir(dir.path()).unwrap().count(),
-            0,
-            "no file without the flag"
-        );
-        let arg = Cli::command()
-            .get_arguments()
-            .find(|x| x.get_id() == "acp_log")
-            .cloned()
-            .expect("the flag exists");
-        assert!(
-            arg.get_env().is_none(),
-            "no environment variable may turn the log on"
-        );
-
-        let path = dir.path().join("acp.jsonl");
-        let on = Cli::try_parse_from(["yokai", "--acp-log", path.to_str().unwrap()]).unwrap();
-        let log = open_acp_log(&on, &cfg, false).unwrap().expect("opened");
-        finish_acp_log(Some(&log));
-        assert!(path.is_file());
-        assert!(
-            !supervisor_args(&on).iter().any(|x| x.contains("acp-log")),
-            "never forwarded into a sandbox"
-        );
-    }
-
-    #[test]
-    fn acp_log_is_refused_where_it_cannot_apply() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("acp.jsonl");
-        let p = path.to_str().unwrap();
-        for argv in [
-            vec!["yokai", "--acp-log", p, "guidance", "sensors"],
-            vec!["yokai", "--acp-log", p, "migrate"],
-            vec!["yokai", "--acp-log", p, "--check-gate"],
-        ] {
-            let a = Cli::try_parse_from(&argv).unwrap();
-            assert!(acp_log_refusal(&a).is_some(), "{argv:?}");
-        }
-        for argv in [
-            vec!["yokai", "--acp-log", p],
-            vec!["yokai", "--acp-log", p, "doctor"],
-            vec!["yokai", "--acp-log", p, "setup"],
-            vec!["yokai", "doctor"],
-        ] {
-            let a = Cli::try_parse_from(&argv).unwrap();
-            assert!(acp_log_refusal(&a).is_none(), "{argv:?}");
-        }
-        // Sandbox mode: refused with a clear message, and nothing is created.
-        let a = Cli::try_parse_from(["yokai", "--acp-log", p]).unwrap();
-        let mut cfg = config::RunConfig::for_tests("cursor");
-        cfg.repo = dir.path().join("repo");
-        cfg.working_folder = cfg.repo.join(".koi/run");
-        cfg.sandbox.enabled = true;
-        let err = open_acp_log(&a, &cfg, false).unwrap_err().to_string();
-        assert!(
-            err.contains("sandbox mode") && err.contains("--host"),
-            "{err}"
-        );
-        assert!(!path.exists());
-        // `--host` runs on the host: allowed. So is doctor (it runs on the host).
-        let host = Cli::try_parse_from(["yokai", "--host", "--acp-log", p]).unwrap();
-        finish_acp_log(open_acp_log(&host, &cfg, false).unwrap().as_ref());
-        assert!(path.is_file());
-    }
-
     #[test]
     fn detail_compatibility_flag_is_accepted() {
         assert!(!Cli::try_parse_from(["yokai"]).unwrap().detail);
@@ -1195,7 +1037,6 @@ mod tests {
                     live_session_role: None,
                     resume_session_id: None,
                     cancel: None,
-                    acp_log: None,
                 },
                 ptx,
             );

@@ -39,13 +39,10 @@ Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`.
 | `--theme <name>` | `YOKAI_THEME` | `terminal`, `yoru`, `hiru` (`yoi` e `asa` são apelidos de `yoru`) |
 | `--host` | `sandbox.enabled` | Roda no host nesta execução |
 | `--detail` | nada | Mantida por compatibilidade; o setup sempre termina com uma revisão |
-| `--acp-log <arquivo>` | nada | Desligada por padrão. Grava o tráfego ACP desta execução num arquivo novo, para depurar um adaptador; o arquivo contém prompts e código. Também funciona com `doctor`. Recusada no modo sandbox e dentro do repositório. Veja [Depurar um adaptador de agente](/docs/yokai/debugging) |
 
 Códigos de saída: `0` quando a execução avançou ou terminou, `2` em uma parada no modo headless, diferente de zero em erro na verificação inicial.
 
 A flag `--permission` foi removida: o agente sempre age sem pedir confirmação. Tire a flag dos scripts; o Yokai a recusa como opção desconhecida. Veja [Segurança e privacidade](/docs/koi/security).
-
-A `--acp-log` não tem chave no `yokai.yml` nem variável de ambiente, de propósito: um log de depuração cheio de prompts não pode ficar ligado por causa de um arquivo no commit ou de um perfil do shell. Passe a flag na execução que você quer examinar.
 
 Quando `sandbox.enabled` é true e `--host` não foi passado, este processo vira o lançador e inicia um `yokai` interno na VM com `YOKAI_SANDBOX_INNER=1`.
 

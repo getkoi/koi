@@ -671,7 +671,7 @@ mod tests {
         );
     }
 
-    /// Security sensor (tori-security invariant 13): a wrong checksum is refused and leaves
+    /// Security sensor (tori-security invariant 12): a wrong checksum is refused and leaves
     /// nothing behind.
     #[test]
     fn a_wrong_checksum_is_rejected_and_leaves_nothing() {
@@ -688,7 +688,7 @@ mod tests {
         ));
     }
 
-    /// Security sensor (tori-security invariant 13): no checksum anywhere → refused before
+    /// Security sensor (tori-security invariant 12): no checksum anywhere → refused before
     /// any download.
     #[test]
     fn a_missing_checksum_is_refused_before_downloading() {

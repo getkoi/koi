@@ -5,9 +5,7 @@
 
 use crate::launch::ResolveAgent;
 use crate::outcome::{AuthMethodInfo, StopReason, TurnErrorKind};
-use crate::{
-    progress_channel, AcpLog, AgentConnector, NativeAcpConnector, PermissionMode, TurnRequest,
-};
+use crate::{progress_channel, AgentConnector, NativeAcpConnector, PermissionMode, TurnRequest};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -56,25 +54,14 @@ pub struct Handshake {
 /// advertised — the cheap way for doctor/preflight to show login methods.
 /// Fails with a [`crate::ToriError`] (inside the `anyhow::Error`) of kind
 /// `AgentNotFound`, `ExitedDuringStartup`, `UnsupportedProtocolVersion`,
-/// `Timeout`, … when the handshake cannot complete. `acp_log` (opt-in,
-/// ADR-0072) records the handshake's traffic.
-pub async fn handshake(
-    resolver: &dyn ResolveAgent,
-    agent: &str,
-    acp_log: Option<&AcpLog>,
-) -> anyhow::Result<Handshake> {
-    crate::native_acp::handshake_facts(resolver, agent, acp_log).await
+/// `Timeout`, … when the handshake cannot complete.
+pub async fn handshake(resolver: &dyn ResolveAgent, agent: &str) -> anyhow::Result<Handshake> {
+    crate::native_acp::handshake_facts(resolver, agent).await
 }
 
 /// Run one trivial capped turn (`"reply READY"`, approve-all) to prove auth
-/// end-to-end. Costs a fraction of a cent. `acp_log` (opt-in, ADR-0072) records
-/// the probe turn's traffic.
-pub async fn auth_probe(
-    resolver: Arc<dyn ResolveAgent>,
-    agent: &str,
-    repo: &Path,
-    acp_log: Option<&AcpLog>,
-) -> AuthProbe {
+/// end-to-end. Costs a fraction of a cent.
+pub async fn auth_probe(resolver: Arc<dyn ResolveAgent>, agent: &str, repo: &Path) -> AuthProbe {
     let connector = NativeAcpConnector::new(resolver);
     let (tx, mut rx) = progress_channel();
     // Drain events so the bounded channel cannot retain a full turn in RAM.
@@ -94,7 +81,6 @@ pub async fn auth_probe(
         resume_session_id: None,
         continuation_prompt: None,
         cancel: None,
-        acp_log: acp_log.cloned(),
     };
     let result = connector.run_turn(req, tx).await;
     let _ = drain.await;

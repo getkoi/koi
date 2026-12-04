@@ -17,7 +17,7 @@ Use uma fonte monoespaçada nítida, como a SF Mono no macOS. O cockpit desenha 
 | Corpo | A vista atual |
 | Rodapé | Setup, parar ou retomar, View, Theme, Quit |
 
-Terminais largos mostram os cartões de Plan, Build e Seal acima da atividade ao vivo, com a contagem de iterações do Build. Os estreitos empilham o resumo acima do fluxo. Um rótulo de ferramenta mostra a última chamada que o agente informou, não prova que ela ainda está rodando. Um traço quer dizer que o agente não informou aquele número. Quando a execução começou com `--acp-log`, o título do painel do agente mostra o chip `acp log on`: o tráfego está sendo gravado naquele arquivo ([Depurar um adaptador de agente](/docs/yokai/debugging)).
+Terminais largos mostram os cartões de Plan, Build e Seal acima da atividade ao vivo, com a contagem de iterações do Build. Os estreitos empilham o resumo acima do fluxo. Um rótulo de ferramenta mostra a última chamada que o agente informou, não prova que ela ainda está rodando. Um traço quer dizer que o agente não informou aquele número.
 
 ## Vistas
 

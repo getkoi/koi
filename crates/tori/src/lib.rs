@@ -149,11 +149,6 @@ pub struct TurnRequest {
     /// (ADR-0068). `None` ⇒ only the timeout cancels. Dropping the `run_turn`
     /// future instead still kills the adapter at once.
     pub cancel: Option<CancelToken>,
-    /// Opt-in ACP traffic log (ADR-0072). `None` (the default everywhere) records
-    /// nothing, not even in memory. When set, every JSON-RPC line of this turn and
-    /// the adapter's stderr are redacted, capped and queued to the caller's log
-    /// file. Tori never opens one itself: the caller chooses the path.
-    pub acp_log: Option<AcpLog>,
 }
 
 impl TurnRequest {
@@ -287,7 +282,6 @@ pub trait AgentConnector: Send + Sync {
     fn for_parallel(&self) -> Box<dyn AgentConnector>;
 }
 
-pub mod acp_log;
 pub mod cancel;
 pub mod events;
 pub mod launch;
@@ -297,7 +291,6 @@ pub mod outcome;
 pub mod preflight;
 pub mod progress;
 pub mod redact;
-pub use acp_log::AcpLog;
 pub use cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
 pub use events::{
     BlockKind, CommandInfo, CommandList, ConfigValue, DiffPreview, NonTextBlock, PlanEntry,
@@ -340,7 +333,6 @@ mod tests {
             resume_session_id: None,
             continuation_prompt: None,
             cancel: None,
-            acp_log: None,
         }
     }
 
