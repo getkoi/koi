@@ -38,10 +38,19 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 | --- | --- | --- |
 | `waiting on sensors…` and a quiet stream | A long check is running | Wait, or raise `sensor_timeout_secs` (default 900) |
 | `waiting on agent…`, gauge idle with Cursor | Cursor sends no live usage | Normal; watch the stream |
-| `HALT: agent turn … timed out` | The turn ran past `agent_timeout_secs` (default 1800) | Raise it, or find why the agent hung |
+| `HALT: agent turn … timed out` | The turn ran past `agent_timeout_secs` (default 1800). Yokai asked the agent to stop (`session/cancel`), waited up to 5 seconds, then ended the adapter | Raise it, or find why the agent hung |
 | Notice: `effort … exposes no … selection` | `effort` on an agent without a reasoning selector, often Cursor | Remove `effort` from that candidate; use `speed` or `session_options` |
 | `cost ceiling reached`, `token ceiling reached` | `--max-cost` or `--max-tokens` | Raise or drop the flag |
 | Every candidate skipped | Login or quota problem on every candidate | Fix the agent, or wait `tiers.retry_after_secs` |
+
+## Agent start and login
+
+| Message or symptom | Cause | Fix |
+| --- | --- | --- |
+| `` `cursor-agent` was not found on PATH `` (or `node`, `npx`, `opencode`) | The agent's adapter is not installed | Install it; `yokai doctor` names what is missing |
+| `` the agent adapter for `…` exited during startup ``, with `stderr:` lines | The adapter quit before the ACP handshake, often a missing login or a broken install | Read the `stderr:` lines; run the agent once by hand |
+| `` `…` needs a login before it can run `` | The agent answered *authentication required* | Log in through the agent itself (see [agent login](/yokai/docs/cli#agent-login)); the message lists the agent's login methods when it sends them |
+| `the agent speaks ACP protocol version …` | The adapter speaks a protocol version other than ACP v1 | Update or pin the adapter to one that speaks v1 |
 
 ## Sandbox
 

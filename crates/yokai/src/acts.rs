@@ -318,6 +318,9 @@ async fn build_and_seal(
                 is_error: carried.is_error,
                 error: None,
                 agent: None,
+                stop_reason: None,
+                error_kind: None,
+                auth_methods: Vec::new(),
             },
         });
     }
@@ -372,6 +375,9 @@ async fn build_and_seal(
             is_error: carried.is_error || seal_summary.is_error,
             error: None,
             agent: seal_summary.agent.clone(),
+            stop_reason: None,
+            error_kind: None,
+            auth_methods: Vec::new(),
         },
         build_gate: build_gate.map(|gate| BuildGateCache {
             gate,
@@ -595,6 +601,7 @@ async fn agent_turn(
         })
     };
     let req = TurnRequest {
+        cancel: None,
         repo: cfg.repo.clone(),
         agent: cfg.display_agent(role, phase.tier).to_string(),
         model: None,

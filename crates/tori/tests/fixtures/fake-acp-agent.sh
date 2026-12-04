@@ -1,0 +1,103 @@
+#!/bin/sh
+# A fake ACP agent for Tori's unit tests (crates/tori/src/native_acp.rs, module
+# `tests::fake`). Speaks newline-delimited JSON-RPC over stdio, just enough of
+# ACP v1 for one scenario, and appends what it receives to a log file.
+#
+# Usage: fake-acp-agent.sh <scenario> <log-file>
+#
+# Scenarios:
+#   exit-at-startup  writes to stderr and exits 3 before reading anything
+#   v2               answers initialize with protocolVersion 2
+#   auth             session/new fails with auth_required (-32000)
+#   refuse           the prompt ends with stopReason refusal
+#   end-turn         the prompt ends with end_turn (no close capability)
+#   close            advertises session/close; the prompt ends with end_turn
+#   close-missing    like close, but session/close answers -32002
+#   cancel           streams "working", then answers session/cancel with cancelled
+#   cancel-perm      streams "working"; after session/cancel asks a permission and
+#                    ends cancelled only if the client answered it cancelled
+#   hang             streams "working", then ignores everything (even SIGTERM)
+#
+# Test-only. Never used by product code.
+
+scenario=$1
+log=$2
+echo "pid $$" >> "$log"
+
+# The request id, JSON-encoded as received (the SDK sends string ids).
+id_of() { printf '%s' "$1" | sed -nE 's/^[{]"jsonrpc":"2.0","id":("[^"]*"|[0-9]+).*/\1/p'; }
+reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"; }
+fail() { printf '{"jsonrpc":"2.0","id":%s,"error":{"code":%s,"message":"%s"}}\n' "$1" "$2" "$3"; }
+chunk() {
+  printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s\\n"}}}}\n' "$1"
+}
+
+if [ "$scenario" = exit-at-startup ]; then
+  echo "fake-agent: starting" >&2
+  echo "fake-agent: not logged in" >&2
+  exit 3
+fi
+
+caps='{}'
+case $scenario in
+  close|close-missing) caps='{"sessionCapabilities":{"close":{}}}' ;;
+esac
+version=1
+[ "$scenario" = v2 ] && version=2
+auth='[{"id":"fake-login","name":"Log in to Fake","description":"Opens a browser"},{"id":"fake-term","name":"Terminal login","type":"terminal","args":["--login"],"env":{"FAKE_MODE":"x"}}]'
+
+prompt_id=
+while IFS= read -r line; do
+  id=$(id_of "$line")
+  case $line in
+    *'"method":"initialize"'*)
+      echo "initialize $line" >> "$log"
+      reply "$id" "{\"protocolVersion\":$version,\"agentCapabilities\":$caps,\"authMethods\":$auth}"
+      ;;
+    *'"method":"session/new"'*)
+      echo "session/new" >> "$log"
+      if [ "$scenario" = auth ]; then
+        fail "$id" -32000 "Authentication required"
+      else
+        reply "$id" '{"sessionId":"s1"}'
+      fi
+      ;;
+    *'"method":"session/prompt"'*)
+      echo "session/prompt" >> "$log"
+      prompt_id=$id
+      case $scenario in
+        refuse) reply "$id" '{"stopReason":"refusal"}' ;;
+        cancel|cancel-perm) chunk working ;;
+        hang)
+          chunk working
+          trap '' TERM
+          while :; do sleep 1; done
+          ;;
+        *) reply "$id" '{"stopReason":"end_turn"}' ;;
+      esac
+      ;;
+    *'"method":"session/cancel"'*)
+      echo "session/cancel" >> "$log"
+      if [ "$scenario" = cancel-perm ]; then
+        printf '%s\n' '{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"toolCallId":"t1","kind":"edit"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}}'
+      else
+        reply "$prompt_id" '{"stopReason":"cancelled"}'
+      fi
+      ;;
+    *'"method":"session/close"'*)
+      echo "session/close" >> "$log"
+      if [ "$scenario" = close-missing ]; then
+        fail "$id" -32002 "Resource not found"
+      else
+        reply "$id" '{}'
+      fi
+      ;;
+    *'"id":900'*)
+      echo "permission $line" >> "$log"
+      case $line in
+        *'"cancelled"'*) reply "$prompt_id" '{"stopReason":"cancelled"}' ;;
+        *) reply "$prompt_id" '{"stopReason":"refusal"}' ;;
+      esac
+      ;;
+  esac
+done

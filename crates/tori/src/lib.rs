@@ -120,6 +120,11 @@ pub struct TurnRequest {
     /// `session/new`. The caller reads this from [`live_session`] when the stored
     /// agent and role match this turn.
     pub resume_session_id: Option<String>,
+    /// Graceful cancellation for this turn: cancelling the token sends ACP
+    /// `session/cancel` and waits at most [`CANCEL_GRACE`] for the agent to stop
+    /// (ADR-0068). `None` ⇒ only the timeout cancels. Dropping the `run_turn`
+    /// future instead still kills the adapter at once.
+    pub cancel: Option<CancelToken>,
 }
 
 impl TurnRequest {
@@ -157,6 +162,14 @@ pub struct TurnSummary {
     pub error: Option<String>,
     /// Agent the connector actually ran (filled after a candidate walk).
     pub agent: Option<String>,
+    /// Why the agent ended the prompt, when it answered one. `EndTurn` is the only
+    /// complete stop; see [`StopReason`] for what each means for `is_error`.
+    pub stop_reason: Option<StopReason>,
+    /// Typed cause when the turn failed (`is_error`); `None` on success.
+    pub error_kind: Option<TurnErrorKind>,
+    /// Login methods the agent advertised in `initialize` (empty if it never
+    /// answered or offers none). For doctor / preflight display only.
+    pub auth_methods: Vec<AuthMethodInfo>,
 }
 
 /// Per-turn deltas of session totals. Token occupancy is only a fallback estimate.
@@ -242,12 +255,16 @@ pub trait AgentConnector: Send + Sync {
     fn for_parallel(&self) -> Box<dyn AgentConnector>;
 }
 
+pub mod cancel;
 pub mod live_session;
 pub mod native_acp;
+pub mod outcome;
 pub mod preflight;
 pub mod progress;
 pub mod redact;
+pub use cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
 pub use native_acp::{list_models, list_session_options, NativeAcpConnector};
+pub use outcome::{AuthMethodInfo, AuthMethodKind, StopReason, ToriError, TurnErrorKind};
 pub use progress::{
     progress_channel, ProgressEmitter, PENDING_TEXT_CAP, PROGRESS_CHANNEL_CAP, STREAM_HOLD_CAP,
 };
@@ -280,6 +297,7 @@ mod tests {
             live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
+            cancel: None,
         }
     }
 

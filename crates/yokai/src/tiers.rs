@@ -351,6 +351,7 @@ mod tests {
             fail_agent: "down".into(),
         };
         let req = TurnRequest {
+            cancel: None,
             repo: dir.path().to_path_buf(),
             agent: "down".into(),
             model: None,
@@ -414,6 +415,7 @@ mod tests {
             fail_agent: "down".into(),
         };
         let req = TurnRequest {
+            cancel: None,
             repo: dir.path().to_path_buf(),
             agent: "x".into(),
             model: None,

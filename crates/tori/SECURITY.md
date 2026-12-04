@@ -28,7 +28,9 @@ every consumer gets clean text:
 | `AgentText`, `Thought` | Streamed through a per-stream carry: the tail that may continue in the next chunk (a partial word, a trailing `Bearer`, an unterminated escape) is held, at most `STREAM_HOLD_CAP` bytes, until it completes or a non-text event / `flush` releases it |
 | `ToolCall` name and detail, `FileEdit` path, `Notice`, `Raw` | Redacted whole |
 | Adapter stderr tail | Last 12 lines, each cut to 512 bytes, redacted |
-| `TurnSummary.error`, `list_models` / `list_session_options` errors | Redacted |
+| `TurnSummary.error`, `list_models` / `list_session_options` / `preflight::handshake` errors (`ToriError.message`, `ToriError.stderr_tail`) | Redacted |
+| Login methods from `initialize` (`AuthMethodInfo` id, name, description, terminal args) | Redacted; a terminal method's `env` is dropped, never exposed |
+| `preflight::Handshake` agent name and version | Redacted |
 
 What it does:
 
@@ -65,8 +67,18 @@ mode prints (logs and halts can carry a failing sensor's output). Yokai's manage
   Tori then keeps the last 200 lines, each cut to 512 bytes.
 - **Child process.** The adapter is spawned without a shell, as its own process
   group. On a clean finish the SDK closes stdin, waits 1 s, then sends `SIGTERM`
-  and, after 2 s, `SIGKILL` to the group; dropping the connection (abort, timeout)
-  kills the group at once. The SDK offers no way to set the child's working
+  and, after 2 s, `SIGKILL` to the group; dropping the connection kills the group
+  at once.
+- **Stopping a turn (ADR-0068).** A caller's `CancelToken` or the turn timeout sends
+  `session/cancel`; permission requests that arrive afterwards are answered
+  `cancelled`; the agent gets `CANCEL_GRACE` (5 s) to end the prompt, the SDK's
+  shutdown then gets `SHUTDOWN_SLACK` (4 s), and after that Tori drops the
+  connection, which kills the group. A caller dropping the `run_turn` future still
+  kills the group at once. The `tests::fake` unit tests prove both paths against a
+  scripted agent (`tests/fixtures/fake-acp-agent.sh`).
+- **Handshake.** `initialize` sends `clientInfo` (crate name and version; not a
+  capability) and Tori refuses any protocol version but v1 (the SDK refuses it
+  first). Tori never calls `authenticate` or runs a login. The SDK offers no way to set the child's working
   directory, so it inherits the caller's; the repo is passed as the canonical
   `session/new` cwd.
 

@@ -2799,6 +2799,7 @@ mod tests {
         tokio::spawn(async move { while rx.recv().await.is_some() {} });
         c.run_turn(
             TurnRequest {
+                cancel: None,
                 repo: PathBuf::from("."),
                 agent: "claude".into(),
                 model: None,

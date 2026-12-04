@@ -28,11 +28,14 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `redact::tests::masks_token_shapes`, `redact::tests::masks_env_secret_values_only_by_name_and_length`.
 - [ ] The stderr tail is redacted. Sensor:
   `native_acp::tests::stderr_tail_is_bounded_by_lines_and_bytes_and_redacted`.
-- [ ] Error strings: `TurnSummary.error` and the `list_models` /
-  `list_session_options` errors call `crate::redact::redact` (read
-  `run_turn`, `list_models`, `list_session_options` in `native_acp.rs`). A new
+- [ ] Error strings: `TurnSummary.error` and the typed `ToriError` (message and
+  stderr tail) from `list_models` / `list_session_options` /
+  `preflight::handshake` call `crate::redact::redact` (read `run_acp_turn`,
+  `finish_listing` and `resolve_agent_command` in `native_acp.rs`). A new
   text-bearing `ProgressEvent` field or error path goes through `redact` and is
   added to `crates/tori/tests/redaction.rs`.
+- [ ] Login methods from `initialize` are redacted and a terminal method's `env`
+  is never exposed. Sensor: `native_acp::tests::auth_methods_are_neutral_redacted_and_drop_env`.
 - [ ] `.koi/run/` writers redact: `FEEDBACK.md` (`build::feedback::tests::section_redacts_tokens_and_escape_sequences`),
   `saves/*.md` and `RECOVERY.md` (`recovery::save::tests::saves_and_index_are_redacted`).
   `ledger.jsonl`, `sessions.jsonl` and `session-reuse/` hold ids and numbers only;
@@ -95,6 +98,15 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `redact::tests::stream_cut_holds_partial_words_bearer_and_escapes`.
 - [ ] Known unbounded: the SDK's line reader and queues (`crates/tori/SECURITY.md`,
   "Transport"). A new buffer Tori holds gets a cap and a test.
+- [ ] Stopping a turn is bounded: after `session/cancel` the agent gets
+  `CANCEL_GRACE`, the SDK `SHUTDOWN_SLACK`, then the process group is killed; a
+  dropped `run_turn` future kills it at once. Sensors:
+  `native_acp::tests::fake::an_agent_ignoring_cancel_is_killed_after_the_grace`,
+  `native_acp::tests::fake::dropping_the_turn_still_kills_the_agent_at_once`,
+  `native_acp::tests::fake::timeout_takes_the_graceful_path`.
+- [ ] Once a cancel is in flight, permission requests are answered `cancelled`,
+  whatever the posture. Sensor:
+  `native_acp::tests::fake::permission_requests_during_a_cancel_are_answered_cancelled`.
 
 ## 9. Stable ACP v1
 
@@ -103,7 +115,14 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `cargo test -p tori --test architecture acp_sdk_enables_no_unstable_feature`,
   `cargo test -p tori --test architecture no_workspace_crate_enables_unstable_acp_features`.
 - [ ] `initialize` is protocol v1 with no client capability (`fs/*`, `terminal/*`,
-  elicitation off). Sensor: `native_acp::tests::initialize_advertises_no_client_capability`.
+  elicitation off); `clientInfo` (name `tori`, crate version) is identification,
+  not a capability. Sensor: `native_acp::tests::initialize_advertises_no_client_capability`.
+- [ ] An agent answering another protocol version is refused before any session.
+  Sensors: `native_acp::tests::protocol_version_other_than_v1_is_refused`,
+  `native_acp::tests::sdk_version_refusals_are_typed_as_unsupported_protocol`,
+  `native_acp::tests::fake::unsupported_protocol_version_fails_before_any_session`.
+- [ ] Tori never calls `authenticate` (or `logout`) for the agent. Sensor:
+  `cargo test -p tori --test architecture tori_never_authenticates_for_the_agent`.
 
 ## 10. Dependencies
 
@@ -118,6 +137,11 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `live_session::tests::resume_id_clears_on_agent_mismatch`,
   `live_session::tests::pre_role_file_reads_but_never_matches`,
   `tests::bind_live_session_ignores_same_agent_other_role` (crates/tori/src/lib.rs).
+- [ ] A session that may be reattached is never closed (ADR-0068): `session/close`
+  only after `end_turn` with no retained session, or for listings. Sensors:
+  `native_acp::tests::sessions_close_only_when_nobody_will_reattach_them`,
+  `native_acp::tests::fake::a_finished_turn_closes_its_session_only_when_advertised_and_not_retained`,
+  `native_acp::tests::fake::caller_cancel_sends_session_cancel_and_ends_cancelled`.
 
 ## Always
 

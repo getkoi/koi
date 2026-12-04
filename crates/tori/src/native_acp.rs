@@ -6,6 +6,19 @@
 //! notifications to our agent-agnostic [`ProgressEvent`], and answers
 //! `session/request_permission` from the run's [`PermissionMode`].
 //!
+//! Protocol duties (ADR-0068):
+//! - `initialize` sends `clientInfo` and checks the agent's `protocolVersion`;
+//!   anything but v1 fails with [`TurnErrorKind::UnsupportedProtocolVersion`].
+//! - Startup is a race between the handshake and the adapter exiting (the SDK
+//!   supervises the child); an adapter that dies first fails with
+//!   [`TurnErrorKind::ExitedDuringStartup`] and its stderr tail.
+//! - Cancel (caller's [`crate::CancelToken`] or the turn timeout) sends
+//!   `session/cancel`, answers permission requests with `cancelled`, waits
+//!   [`CANCEL_GRACE`] for the `cancelled` stop reason, then lets the process go.
+//!   Dropping the future still kills the process group at once.
+//! - `session/close` is sent only for sessions nobody will reattach (see
+//!   [`should_close_session`]); `-32002` counts as closed.
+//!
 //! Adapter recipes: Claude and Codex through Node npm adapters (prefer a
 //! PATH-installed binary; else `npx -y` — `@agentclientprotocol/claude-agent-acp`
 //! / `@agentclientprotocol/codex-acp`). Cursor and OpenCode through their own
@@ -26,30 +39,36 @@
 //!   expose no way to set the adapter's working directory (only command, args and
 //!   env), so the child inherits the caller's; the repo reaches the agent as the
 //!   canonical `session/new` cwd instead.
+//! - **No startup deadline of its own**: an adapter that stays alive but never
+//!   answers `initialize` is stopped by the turn timeout (or the listing timeout).
 //! - **cost/tokens depend on the agent** emitting `usage_update` (standard ACP,
 //!   but optional); absent it, the ledger fields stay `None`.
 
+use crate::cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
 use crate::live_session::{self, ReattachKind};
+use crate::outcome::{AuthMethodInfo, AuthMethodKind, StopReason, ToriError, TurnErrorKind};
+use crate::preflight::Handshake;
 use crate::{
     AgentConnector, ModelInfo, ModelMenu, PermissionMode, ProgressEmitter, ProgressEvent,
     SessionOptionInfo, SessionOptionsMenu, TurnRequest, TurnSummary, DEFAULT_TURN_TIMEOUT,
 };
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    AgentCapabilities, ContentBlock, InitializeRequest, LoadSessionRequest, NewSessionRequest,
+    AgentCapabilities, AuthMethod, CancelNotification, CloseSessionRequest, ContentBlock,
+    Implementation, InitializeRequest, InitializeResponse, LoadSessionRequest, NewSessionRequest,
     PermissionOption, PermissionOptionId, PermissionOptionKind, PromptRequest,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
     ResumeSessionRequest, SelectedPermissionOutcome, SessionConfigId, SessionConfigKind,
     SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
     SessionConfigSelectOption, SessionConfigSelectOptions, SessionConfigValueId, SessionId,
-    SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, TextContent, ToolCallStatus,
-    ToolKind,
+    SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, StopReason as AcpStopReason,
+    TextContent, ToolCallStatus, ToolKind,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
-use agent_client_protocol::{AcpAgent, Agent, Client, LineDirection};
+use agent_client_protocol::{AcpAgent, Agent, Client, ErrorCode, LineDirection};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{Command as StdCommand, Stdio};
 use std::str::FromStr;
@@ -59,6 +78,8 @@ use std::time::Duration;
 #[cfg(test)]
 use std::time::Instant;
 use tokio::sync::mpsc::Sender;
+
+type AcpError = agent_client_protocol::Error;
 
 /// `_meta` map alias (ACP's `Meta = serde_json::Map<String, Value>`) — kept local so
 /// the metadata parser doesn't depend on the crate's re-export path.
@@ -86,8 +107,13 @@ enum Posture {
 const STDERR_KEEP_LINES: usize = 200;
 /// Most stderr lines re-emitted when a turn fails.
 const STDERR_TAIL_LINES: usize = 12;
+/// Most stderr lines folded into an "exited during startup" message.
+const STARTUP_MESSAGE_LINES: usize = 3;
 /// Most bytes kept per stderr line; longer lines are cut with `…`.
 pub(crate) const STDERR_LINE_BYTES: usize = 512;
+/// How long `session/close` may take before Tori stops waiting (the session is
+/// done either way; the process is shut down right after).
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Cut `line` to at most `max` bytes on a char boundary, marking the cut with `…`.
 fn truncate_line(line: &str, max: usize) -> String {
@@ -103,7 +129,7 @@ fn truncate_line(line: &str, max: usize) -> String {
 
 /// Keep one adapter stderr line: the latest [`STDERR_KEEP_LINES`] lines win,
 /// each cut to [`STDERR_LINE_BYTES`] bytes, so a chatty adapter cannot grow memory.
-fn keep_stderr_line(buf: &mut std::collections::VecDeque<String>, line: &str) {
+fn keep_stderr_line(buf: &mut VecDeque<String>, line: &str) {
     if buf.len() >= STDERR_KEEP_LINES {
         buf.pop_front();
     }
@@ -112,7 +138,7 @@ fn keep_stderr_line(buf: &mut std::collections::VecDeque<String>, line: &str) {
 
 /// The re-emitted stderr tail: the last [`STDERR_TAIL_LINES`] lines, each at most
 /// [`STDERR_LINE_BYTES`] bytes and redacted.
-fn stderr_tail(lines: &std::collections::VecDeque<String>) -> Vec<String> {
+fn stderr_tail(lines: &VecDeque<String>) -> Vec<String> {
     let skip = lines.len().saturating_sub(STDERR_TAIL_LINES);
     lines
         .iter()
@@ -121,8 +147,39 @@ fn stderr_tail(lines: &std::collections::VecDeque<String>) -> Vec<String> {
         .collect()
 }
 
-/// Run totals gathered from notifications/responses while the connection runs,
-/// then folded into a [`TurnSummary`]. For the ledger and UI only.
+type StderrBuf = Arc<Mutex<VecDeque<String>>>;
+
+/// Attach Tori's bounded stderr capture to an adapter recipe.
+fn capture_stderr(agent: AcpAgent) -> (AcpAgent, StderrBuf) {
+    let stderr: StderrBuf = Arc::new(Mutex::new(VecDeque::new()));
+    let buf = stderr.clone();
+    let agent = agent.with_debug(move |line, dir| {
+        if dir == LineDirection::Stderr {
+            keep_stderr_line(&mut buf.lock().unwrap(), line);
+        }
+    });
+    (agent, stderr)
+}
+
+/// What stopped a turn early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CancelReason {
+    /// The caller cancelled its [`CancelToken`].
+    Caller,
+    /// The wall-clock budget ran out.
+    Timeout,
+}
+
+/// Resolves when the turn must stop: the caller cancelled or the deadline passed.
+async fn cancel_trigger(token: &CancelToken, deadline: tokio::time::Instant) -> CancelReason {
+    tokio::select! {
+        _ = token.cancelled() => CancelReason::Caller,
+        _ = tokio::time::sleep_until(deadline) => CancelReason::Timeout,
+    }
+}
+
+/// Run totals and protocol facts gathered while the connection runs, then folded
+/// into a [`TurnSummary`] (or a [`ToriError`]). For the ledger and UI only.
 #[derive(Default)]
 struct Acc {
     session_id: Option<String>,
@@ -133,6 +190,34 @@ struct Acc {
     /// agent streams one, else the model's *declared* window parsed at session open.
     context_size: Option<u64>,
     cost_usd: Option<f64>,
+    /// `initialize` was answered (the startup race is over).
+    initialized: bool,
+    auth_methods: Vec<AuthMethodInfo>,
+    /// A typed failure decided by Tori itself (e.g. protocol version), with its message.
+    failure: Option<(TurnErrorKind, String)>,
+    /// Set when the turn is being stopped; also makes the permission callback
+    /// answer `cancelled` (ACP requires it once `session/cancel` is in flight).
+    cancel: Option<CancelReason>,
+    stop_reason: Option<StopReason>,
+}
+
+impl Acc {
+    fn summary(&self, agent: String) -> TurnSummary {
+        TurnSummary {
+            usage_delta: None,
+            session_id: self.session_id.clone(),
+            model: self.model.clone(),
+            tokens: self.tokens,
+            context_size: self.context_size,
+            cost_usd: self.cost_usd,
+            is_error: false,
+            error: None,
+            agent: Some(agent),
+            stop_reason: self.stop_reason.clone(),
+            error_kind: None,
+            auth_methods: self.auth_methods.clone(),
+        }
+    }
 }
 
 #[async_trait]
@@ -142,90 +227,135 @@ impl AgentConnector for NativeAcpConnector {
         req: TurnRequest,
         events: Sender<ProgressEvent>,
     ) -> Result<TurnSummary> {
-        let TurnRequest {
-            repo,
-            agent: agent_name,
-            model: want_model,
-            effort: want_effort,
-            session_options: want_session_options,
-            timeout,
-            prompt,
-            permission,
-            live_session_path,
-            live_session_role,
-            resume_session_id,
-            continuation_prompt,
-        } = req;
-        let retain_session = continuation_prompt.is_some();
-        let posture = match permission {
-            PermissionMode::ApproveAll => Posture::ApproveAll,
-            PermissionMode::ApproveReads => Posture::ApproveReads,
-        };
-        let budget = timeout.unwrap_or(DEFAULT_TURN_TIMEOUT);
         // session/new requires an absolute cwd; never fall back to a raw path.
-        let cwd = canonical_repo(&repo)?;
-
-        // Capture the adapter's stderr into a bounded buffer (latest lines, each
-        // byte-capped); surfaced only if the run errors.
-        let stderr = Arc::new(Mutex::new(std::collections::VecDeque::<String>::new()));
-        let agent = {
-            let buf = stderr.clone();
-            agent_command(&agent_name)?.with_debug(move |line, dir| {
-                if dir == LineDirection::Stderr {
-                    keep_stderr_line(&mut buf.lock().unwrap(), line);
-                }
-            })
+        canonical_repo(&req.repo)?;
+        let cmd = match resolve_agent_command(&req.agent).await {
+            Ok(cmd) => cmd,
+            Err(e) => {
+                // A recipe whose program is missing is a failed turn, like any
+                // other start failure; an unsupported agent name stays an error.
+                let Some(te) = e.downcast_ref::<ToriError>() else {
+                    return Err(e);
+                };
+                let emitter = ProgressEmitter::new(events);
+                emitter.emit(ProgressEvent::Notice(format!("error: {}", te.message)));
+                emitter.flush();
+                return Ok(TurnSummary {
+                    is_error: true,
+                    error: Some(te.message.clone()),
+                    error_kind: Some(te.kind),
+                    agent: Some(req.agent.clone()),
+                    ..TurnSummary::default()
+                });
+            }
         };
+        run_acp_turn(cmd, req, events).await
+    }
 
-        let lifecycle = events.clone();
-        let emitter = ProgressEmitter::new(events);
-        let acc = Arc::new(Mutex::new(Acc::default()));
-        let n_events = emitter.clone();
-        let n_acc = acc.clone();
-        let c_events = emitter.clone();
-        let p_events = emitter.clone();
-        let c_acc = acc.clone();
-        let skip_stream = Arc::new(AtomicBool::new(false));
-        let n_skip = skip_stream.clone();
-        let persist_agent = agent_name.clone();
-        let persist_path = live_session_path.clone();
-        let ran_agent = agent_name.clone();
+    fn for_parallel(&self) -> Box<dyn AgentConnector> {
+        Box::new(NativeAcpConnector)
+    }
+}
 
-        // Drive the ACP client to completion: the connection (and the adapter
-        // child) is dropped when this future resolves or is cancelled, so an
-        // abort / timeout kills the agent rather than orphaning it.
-        let connect = Client
-            .v1()
-            .name("yokai")
-            .on_receive_notification(
-                move |note: SessionNotification, _cx| {
-                    let events = n_events.clone();
-                    let acc = n_acc.clone();
-                    let skip = n_skip.clone();
-                    async move {
-                        handle_update(note.update, &events, &acc, skip.load(Ordering::Relaxed));
-                        Ok::<(), agent_client_protocol::Error>(())
-                    }
-                },
-                agent_client_protocol::on_receive_notification!(),
-            )
-            .on_receive_request(
-                move |req: RequestPermissionRequest,
-                      responder: Responder<RequestPermissionResponse>,
-                      _cx| {
-                    let events = p_events.clone();
-                    async move {
-                        callback_ok(
-                            responder
-                                .respond(RequestPermissionResponse::new(decide(&req, posture))),
-                            Some(&events),
-                        )
-                    }
-                },
-                agent_client_protocol::on_receive_request!(),
-            )
-            .connect_with(agent, move |conn: ConnectionTo<Agent>| async move {
-                let init = conn.send_request(initialize_request()).block_task().await?;
+/// Run one turn against an already-resolved adapter recipe. The connector's
+/// body; tests drive it with a fake agent.
+async fn run_acp_turn(
+    cmd: AcpAgent,
+    req: TurnRequest,
+    events: Sender<ProgressEvent>,
+) -> Result<TurnSummary> {
+    let TurnRequest {
+        repo,
+        agent: agent_name,
+        model: want_model,
+        effort: want_effort,
+        session_options: want_session_options,
+        timeout,
+        prompt,
+        permission,
+        live_session_path,
+        live_session_role,
+        resume_session_id,
+        continuation_prompt,
+        cancel,
+    } = req;
+    let retain_session = continuation_prompt.is_some();
+    let posture = match permission {
+        PermissionMode::ApproveAll => Posture::ApproveAll,
+        PermissionMode::ApproveReads => Posture::ApproveReads,
+    };
+    let budget = timeout.unwrap_or(DEFAULT_TURN_TIMEOUT);
+    let deadline = tokio::time::Instant::now() + budget;
+    let token = cancel.unwrap_or_default();
+    // session/new requires an absolute cwd; never fall back to a raw path.
+    let cwd = canonical_repo(&repo)?;
+
+    // Capture the adapter's stderr into a bounded buffer (latest lines, each
+    // byte-capped); surfaced only if the run errors.
+    let (agent, stderr) = capture_stderr(cmd);
+
+    let lifecycle = events.clone();
+    let emitter = ProgressEmitter::new(events);
+    let acc = Arc::new(Mutex::new(Acc::default()));
+    let n_events = emitter.clone();
+    let n_acc = acc.clone();
+    let c_events = emitter.clone();
+    let p_events = emitter.clone();
+    let p_acc = acc.clone();
+    let c_acc = acc.clone();
+    let skip_stream = Arc::new(AtomicBool::new(false));
+    let n_skip = skip_stream.clone();
+    let persist_agent = agent_name.clone();
+    let persist_path = live_session_path.clone();
+    let f_token = token.clone();
+    let ran_agent = agent_name.clone();
+
+    // Drive the ACP client to completion. The connection (and the adapter
+    // child) lives inside this future: dropping it — a caller abort, or the
+    // hard stop below — kills the adapter's process group rather than orphaning it.
+    let connect = Client
+        .v1()
+        .name("yokai")
+        .on_receive_notification(
+            move |note: SessionNotification, _cx| {
+                let events = n_events.clone();
+                let acc = n_acc.clone();
+                let skip = n_skip.clone();
+                async move {
+                    handle_update(note.update, &events, &acc, skip.load(Ordering::Relaxed));
+                    Ok::<(), AcpError>(())
+                }
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_request(
+            move |req: RequestPermissionRequest,
+                  responder: Responder<RequestPermissionResponse>,
+                  _cx| {
+                let events = p_events.clone();
+                let cancelling = p_acc.lock().unwrap().cancel.is_some();
+                async move {
+                    let outcome = if cancelling {
+                        // ACP: once session/cancel is in flight, every pending
+                        // permission request is answered `cancelled`.
+                        RequestPermissionOutcome::Cancelled
+                    } else {
+                        decide(&req, posture)
+                    };
+                    callback_ok(
+                        responder.respond(RequestPermissionResponse::new(outcome)),
+                        Some(&events),
+                    )
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .connect_with(agent, move |conn: ConnectionTo<Agent>| async move {
+            // Everything before the prompt. Nothing to cancel on the agent's
+            // side yet, so a cancel here just stops.
+            let setup = async {
+                let init = handshake(&conn, &c_acc).await?;
+                let can_close = init.agent_capabilities.session_capabilities.close.is_some();
                 let (sid, mut current_options, resumed) = open_session(
                     &conn,
                     cwd,
@@ -254,9 +384,7 @@ impl AgentConnector for NativeAcpConnector {
                         },
                     );
                     if retain_session {
-                        saved.map_err(|e| {
-                            agent_client_protocol::Error::new(-32603, e.to_string())
-                        })?;
+                        saved.map_err(|e| AcpError::new(-32603, e.to_string()))?;
                     }
                 }
 
@@ -312,72 +440,127 @@ impl AgentConnector for NativeAcpConnector {
                     &c_events,
                 )
                 .await?;
+                Ok::<_, AcpError>((sid, can_close, resumed))
+            };
+            let (sid, can_close, resumed) = tokio::select! {
+                r = setup => r?,
+                reason = cancel_trigger(&f_token, deadline) => {
+                    c_acc.lock().unwrap().cancel = Some(reason);
+                    return Err(AcpError::new(
+                        ErrorCode::REQUEST_CANCELLED,
+                        "the turn was stopped before the prompt was sent",
+                    ));
+                }
+            };
 
-                let prompt = session_prompt(prompt, continuation_prompt, resumed);
-                let prompt_response = conn
-                    .send_request(PromptRequest::new(
-                        sid.clone(),
-                        vec![ContentBlock::Text(TextContent::new(prompt))],
-                    ))
-                    .block_task()
-                    .await?;
-                c_events.emit(ProgressEvent::Notice(format!(
-                    "stop: {:?}",
-                    prompt_response.stop_reason
-                )));
-                Ok::<(), agent_client_protocol::Error>(())
-            });
-
-        let result = match tokio::time::timeout(budget, connect).await {
-            Ok(r) => r,
-            Err(_) => {
-                // Dropping the timed-out future drops the ACP connection /
-                // kill_on_drop child. Surface a clear halt-friendly notice.
-                emitter.emit(ProgressEvent::Notice(format!(
-                    "error: agent turn timed out after {}",
-                    format_duration(budget)
-                )));
-                emitter.emit(ProgressEvent::Notice(
-                    "reaped agent adapter after turn timeout".into(),
-                ));
-                emitter.flush();
-                let a = acc.lock().unwrap();
-                return Ok(TurnSummary {
-                    usage_delta: None,
-                    session_id: a.session_id.clone(),
-                    model: a.model.clone(),
-                    tokens: a.tokens,
-                    context_size: a.context_size,
-                    cost_usd: a.cost_usd,
-                    is_error: true,
-                    error: Some(format!(
-                        "agent turn timed out after {}",
-                        format_duration(budget)
-                    )),
-                    agent: Some(ran_agent.clone()),
-                });
+            let prompt = session_prompt(prompt, continuation_prompt, resumed);
+            let request = conn
+                .send_request(PromptRequest::new(
+                    sid.clone(),
+                    vec![ContentBlock::Text(TextContent::new(prompt))],
+                ))
+                .block_task();
+            tokio::pin!(request);
+            let response = tokio::select! {
+                r = &mut request => r?,
+                reason = cancel_trigger(&f_token, deadline) => {
+                    // Graceful stop (ADR-0068): mark the cancel in flight first so
+                    // permission requests from here on are answered `cancelled`.
+                    c_acc.lock().unwrap().cancel = Some(reason);
+                    c_events.emit(ProgressEvent::Notice(format!(
+                        "{}: sent session/cancel; waiting up to {} for the agent to stop",
+                        match reason {
+                            CancelReason::Caller => "cancel requested",
+                            CancelReason::Timeout => "turn budget spent",
+                        },
+                        format_duration(CANCEL_GRACE)
+                    )));
+                    if let Err(e) = conn.send_notification(CancelNotification::new(sid.clone())) {
+                        c_events.emit(ProgressEvent::Notice(format!("session/cancel failed ({e})")));
+                    }
+                    match tokio::time::timeout(CANCEL_GRACE, &mut request).await {
+                        Ok(r) => r?,
+                        Err(_) => {
+                            return Err(AcpError::new(
+                                ErrorCode::REQUEST_CANCELLED,
+                                format!(
+                                    "the agent did not stop within {} of session/cancel",
+                                    format_duration(CANCEL_GRACE)
+                                ),
+                            ))
+                        }
+                    }
+                }
+            };
+            let stop = stop_reason(response.stop_reason);
+            c_events.emit(ProgressEvent::Notice(stop.notice()));
+            c_acc.lock().unwrap().stop_reason = Some(stop.clone());
+            if should_close_session(can_close, &stop, retain_session) {
+                close_session(&conn, &sid, Some(&c_events)).await;
             }
-        };
+            Ok::<(), AcpError>(())
+        });
 
-        let mut summary = {
+    // Hard stop: once the turn must end, the foreground has CANCEL_GRACE to get
+    // the agent's `cancelled`, and the SDK SHUTDOWN_SLACK to wind the process
+    // down. After that the connection is dropped, which SIGKILLs the group.
+    let hard_stop = async {
+        let reason = cancel_trigger(&token, deadline).await;
+        tokio::time::sleep(CANCEL_GRACE + SHUTDOWN_SLACK).await;
+        reason
+    };
+    let result = tokio::select! {
+        r = connect => Some(r),
+        reason = hard_stop => {
+            acc.lock().unwrap().cancel.get_or_insert(reason);
+            None
+        }
+    };
+
+    let agent_name = ran_agent;
+    let mut summary = acc.lock().unwrap().summary(agent_name.clone());
+    let cancel_reason = acc.lock().unwrap().cancel;
+    let failure = match &result {
+        // Killed by the hard stop.
+        None => Some(cancel_failure(
+            cancel_reason.unwrap_or(CancelReason::Timeout),
+            budget,
+        )),
+        Some(Err(e)) => {
             let a = acc.lock().unwrap();
-            TurnSummary {
-                usage_delta: None,
-                session_id: a.session_id.clone(),
-                model: a.model.clone(),
-                tokens: a.tokens,
-                context_size: a.context_size,
-                cost_usd: a.cost_usd,
-                is_error: false,
-                error: None,
-                agent: Some(ran_agent),
-            }
-        };
-        if let Err(e) = result {
-            let error = crate::redact::redact(&e.to_string());
-            summary.is_error = true;
-            emitter.emit(ProgressEvent::Notice(format!("error: {error}")));
-            summary.error = Some(error);
+            let kind = classify(e, &a);
+            let tail = stderr_tail(&stderr.lock().unwrap());
+            Some((
+                kind,
+                failure_message(kind, e, &agent_name, &a, &tail, budget),
+            ))
+        }
+        // The agent confirmed a cancel (stop reason `cancelled`).
+        Some(Ok(()))
+            if summary
+                .stop_reason
+                .as_ref()
+                .is_some_and(StopReason::is_error) =>
+        {
+            Some(cancel_failure(
+                cancel_reason.unwrap_or(CancelReason::Caller),
+                budget,
+            ))
+        }
+        Some(Ok(())) => None,
+    };
+    if let Some((kind, error)) = failure {
+        let error = crate::redact::redact(&error);
+        summary.is_error = true;
+        summary.error_kind = Some(kind);
+        emitter.emit(ProgressEvent::Notice(format!("error: {error}")));
+        summary.error = Some(error);
+        if result.is_none() {
+            emitter.emit(ProgressEvent::Notice(match kind {
+                TurnErrorKind::Timeout => "reaped agent adapter after turn timeout".into(),
+                _ => "reaped agent adapter after cancel".into(),
+            }));
+        } else if !matches!(kind, TurnErrorKind::Timeout | TurnErrorKind::Cancelled) {
             // Surface the tail of the adapter's stderr — the usual place the real
             // cause hides (auth, a crashed agent process, a bad adapter version).
             let tail = stderr_tail(&stderr.lock().unwrap());
@@ -385,96 +568,359 @@ impl AgentConnector for NativeAcpConnector {
                 emitter.emit(ProgressEvent::Raw(format!("stderr: {line}")));
             }
         }
-        if let Some(path) = live_session_path.as_ref().filter(|_| !retain_session) {
-            live_session::clear_if_finished(path, summary.is_error);
-        }
-        emitter.emit(ProgressEvent::Notice("agent adapter session closed".into()));
-        emitter.flush();
-        Ok(summary)
     }
+    if let Some(path) = live_session_path.as_ref().filter(|_| !retain_session) {
+        live_session::clear_if_finished(path, summary.is_error);
+    }
+    emitter.emit(ProgressEvent::Notice("agent adapter session closed".into()));
+    emitter.flush();
+    Ok(summary)
+}
 
-    fn for_parallel(&self) -> Box<dyn AgentConnector> {
-        Box::new(NativeAcpConnector)
+/// The failure a stopped turn reports. Timeout keeps the "timed out" wording
+/// callers classify on.
+fn cancel_failure(reason: CancelReason, budget: Duration) -> (TurnErrorKind, String) {
+    match reason {
+        CancelReason::Timeout => (
+            TurnErrorKind::Timeout,
+            format!("agent turn timed out after {}", format_duration(budget)),
+        ),
+        CancelReason::Caller => (TurnErrorKind::Cancelled, "agent turn cancelled".into()),
+    }
+}
+
+/// `initialize`, then the checks Tori owes the protocol: record the agent's
+/// login methods and refuse a protocol version other than v1.
+async fn handshake(
+    conn: &ConnectionTo<Agent>,
+    acc: &Mutex<Acc>,
+) -> Result<InitializeResponse, AcpError> {
+    let init = conn.send_request(initialize_request()).block_task().await?;
+    let mut a = acc.lock().unwrap();
+    a.initialized = true;
+    a.auth_methods = auth_methods(&init.auth_methods);
+    if let Err(version) = check_protocol_version(init.protocol_version) {
+        let message = unsupported_version_message(version.to_string());
+        a.failure = Some((TurnErrorKind::UnsupportedProtocolVersion, message.clone()));
+        // ACP: a client that does not support the agent's version closes the
+        // connection; returning ends the foreground and shuts the adapter down.
+        return Err(AcpError::new(-32603, message));
+    }
+    Ok(init)
+}
+
+fn unsupported_version_message(agent_version: String) -> String {
+    format!(
+        "the agent speaks ACP protocol version {agent_version}; Tori supports version {}",
+        ProtocolVersion::V1.as_u16()
+    )
+}
+
+/// Tori speaks stable ACP v1 only (ADR-0067). `Err` carries the agent's version.
+fn check_protocol_version(version: ProtocolVersion) -> Result<(), u16> {
+    if version == ProtocolVersion::V1 {
+        Ok(())
+    } else {
+        Err(version.as_u16())
+    }
+}
+
+/// Map ACP `stopReason` to Tori's agent-neutral [`StopReason`].
+fn stop_reason(reason: AcpStopReason) -> StopReason {
+    match reason {
+        AcpStopReason::EndTurn => StopReason::EndTurn,
+        AcpStopReason::MaxTokens => StopReason::MaxTokens,
+        AcpStopReason::MaxTurnRequests => StopReason::MaxTurnRequests,
+        AcpStopReason::Refusal => StopReason::Refusal,
+        AcpStopReason::Cancelled => StopReason::Cancelled,
+        // `#[non_exhaustive]`: a reason added by a newer schema.
+        other => StopReason::Other(
+            serde_json::to_value(other)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_else(|| format!("{other:?}")),
+        ),
+    }
+}
+
+/// Map ACP `authMethods` to Tori's agent-neutral, redacted [`AuthMethodInfo`].
+/// A terminal method's env is dropped: it may carry values Tori must not re-emit.
+fn auth_methods(methods: &[AuthMethod]) -> Vec<AuthMethodInfo> {
+    let r = crate::redact::redact;
+    methods
+        .iter()
+        .map(|m| AuthMethodInfo {
+            id: r(&m.id().0),
+            name: r(m.name()),
+            description: m.description().map(r),
+            kind: match m {
+                AuthMethod::Agent(_) => AuthMethodKind::Agent,
+                AuthMethod::Terminal(t) => AuthMethodKind::Terminal {
+                    args: t.args.iter().map(|a| r(a)).collect(),
+                },
+                _ => AuthMethodKind::Other,
+            },
+        })
+        .collect()
+}
+
+/// Close a session at the end of a turn only when nobody will reattach it.
+///
+/// ACP does not say a closed session can be resumed or loaded again, and yokai
+/// reattaches sessions across turns: the live-session handle after an
+/// interrupted or failed turn (ADR-0041), and the token-savings lanes, which
+/// set `continuation_prompt` (ADR-0050/0051). So a turn closes its session only
+/// when all hold: the agent advertises `session/close`, the turn ended with
+/// `end_turn` (a partial stop may be continued in the same session), and the
+/// caller did not ask to retain it. Failed or cancelled turns keep their
+/// session for reattach. Model / option listings always close (ADR-0068).
+fn should_close_session(can_close: bool, stop: &StopReason, retain_session: bool) -> bool {
+    can_close && stop.is_complete() && !retain_session
+}
+
+/// `session/close`, bounded by [`CLOSE_TIMEOUT`]. `-32002` (already gone) is a
+/// successful close, as ACP asks; any other failure is a notice, never a failed turn.
+async fn close_session(
+    conn: &ConnectionTo<Agent>,
+    sid: &SessionId,
+    events: Option<&ProgressEmitter>,
+) {
+    let closed = tokio::time::timeout(
+        CLOSE_TIMEOUT,
+        conn.send_request(CloseSessionRequest::new(sid.clone()))
+            .block_task(),
+    )
+    .await;
+    let problem = match closed {
+        Ok(Ok(_)) => None,
+        Ok(Err(e)) if close_counts_as_success(&e) => None,
+        Ok(Err(e)) => Some(e.to_string()),
+        Err(_) => Some(format!(
+            "no answer within {}",
+            format_duration(CLOSE_TIMEOUT)
+        )),
+    };
+    if let (Some(problem), Some(events)) = (problem, events) {
+        events.emit(ProgressEvent::Notice(format!(
+            "session/close failed ({problem}); ignored"
+        )));
+    }
+}
+
+fn close_counts_as_success(e: &AcpError) -> bool {
+    e.code == ErrorCode::RESOURCE_NOT_FOUND
+}
+
+/// The SDK's own report of an adapter that exited: `Process exited with <status>[: <stderr>]`.
+/// Returns the status part.
+fn sdk_process_exit(e: &AcpError) -> Option<String> {
+    let text = e
+        .data
+        .as_ref()
+        .and_then(|d| d.as_str().map(str::to_string))
+        .unwrap_or_else(|| e.message.clone());
+    let rest = text.strip_prefix("Process exited with ")?;
+    // The status itself reads `exit status: 3` or `signal: 9 (SIGKILL)`; the
+    // stderr (if any) follows the next `: `.
+    let status: Vec<&str> = rest
+        .lines()
+        .next()
+        .unwrap_or("")
+        .splitn(3, ": ")
+        .take(2)
+        .collect();
+    Some(truncate_line(&status.join(": "), 80))
+}
+
+/// The SDK itself refuses an `initialize` answer with another protocol version
+/// (`required ACP protocol version 1 but peer negotiated 2`, or `unsupported ACP
+/// protocol version 7`) before Tori sees it. Returns the agent's version.
+fn sdk_version_mismatch(e: &AcpError) -> Option<String> {
+    let text = e
+        .data
+        .as_ref()
+        .and_then(|d| d.as_str())
+        .unwrap_or(&e.message);
+    let rest = text
+        .split_once("peer negotiated ")
+        .or_else(|| text.split_once("unsupported ACP protocol version "))?
+        .1;
+    let version: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .collect();
+    (!version.is_empty()).then_some(version)
+}
+
+/// Type a failure from the error the connection ended with and what the turn
+/// had reached. Order matters: a stop Tori asked for wins, then a failure Tori
+/// decided, then the agent's own `auth_required`, then the startup race.
+fn classify(e: &AcpError, acc: &Acc) -> TurnErrorKind {
+    if let Some(reason) = acc.cancel {
+        return match reason {
+            CancelReason::Timeout => TurnErrorKind::Timeout,
+            CancelReason::Caller => TurnErrorKind::Cancelled,
+        };
+    }
+    if let Some((kind, _)) = &acc.failure {
+        return *kind;
+    }
+    if e.code == ErrorCode::AUTH_REQUIRED {
+        return TurnErrorKind::AuthRequired;
+    }
+    if !acc.initialized && sdk_version_mismatch(e).is_some() {
+        return TurnErrorKind::UnsupportedProtocolVersion;
+    }
+    if !acc.initialized {
+        if sdk_process_exit(e).is_some()
+            || agent_client_protocol::is_connection_terminated(e)
+            || agent_client_protocol::is_incoming_transport_closed(e)
+        {
+            return TurnErrorKind::ExitedDuringStartup;
+        }
+        if e.code == ErrorCode::INTERNAL_ERROR
+            && e.data
+                .as_ref()
+                .and_then(|d| d.as_str())
+                .is_some_and(|d| d.contains("os error"))
+        {
+            // The SDK wraps a failed spawn as an internal error carrying the io error.
+            return TurnErrorKind::StartFailed;
+        }
+    }
+    TurnErrorKind::Other
+}
+
+/// The (unredacted) message for a typed failure; callers redact it.
+fn failure_message(
+    kind: TurnErrorKind,
+    e: &AcpError,
+    agent: &str,
+    acc: &Acc,
+    tail: &[String],
+    budget: Duration,
+) -> String {
+    match kind {
+        TurnErrorKind::Timeout => cancel_failure(CancelReason::Timeout, budget).1,
+        TurnErrorKind::Cancelled => cancel_failure(CancelReason::Caller, budget).1,
+        TurnErrorKind::UnsupportedProtocolVersion => acc
+            .failure
+            .as_ref()
+            .map(|(_, m)| m.clone())
+            .or_else(|| sdk_version_mismatch(e).map(unsupported_version_message))
+            .unwrap_or_else(|| e.to_string()),
+        TurnErrorKind::AuthRequired => {
+            let mut m = format!("`{agent}` needs a login before it can run ({e})");
+            if !acc.auth_methods.is_empty() {
+                let methods: Vec<String> = acc
+                    .auth_methods
+                    .iter()
+                    .map(|a| format!("{} ({})", a.name, a.id))
+                    .collect();
+                m.push_str(&format!("; login methods: {}", methods.join(", ")));
+            }
+            m
+        }
+        TurnErrorKind::ExitedDuringStartup => {
+            let status = sdk_process_exit(e).unwrap_or_else(|| "connection closed".into());
+            let last: Vec<&str> = tail
+                .iter()
+                .rev()
+                .map(|l| l.trim())
+                .filter(|l| !l.is_empty())
+                .take(STARTUP_MESSAGE_LINES)
+                .collect();
+            let mut m = format!("the agent adapter for `{agent}` exited during startup ({status})");
+            if !last.is_empty() {
+                let last: Vec<&str> = last.into_iter().rev().collect();
+                m.push_str(&format!("; stderr: {}", last.join(" | ")));
+            }
+            m
+        }
+        TurnErrorKind::StartFailed => {
+            format!("could not start the agent adapter for `{agent}` ({e})")
+        }
+        TurnErrorKind::AgentNotFound | TurnErrorKind::Other => e.to_string(),
     }
 }
 
 /// Open a session against `agent` and read its model menu — **no prompt is sent**, so no
-/// turn runs and nothing is charged; the session (and the adapter child) is dropped the
-/// moment the config is read. Powers the `yokai setup` model picker. Requires the agent
-/// installed and logged in, exactly like a run; it errors otherwise so the caller can
-/// fall back to a free-text model entry. A short timeout keeps a stuck adapter from
-/// hanging the wizard.
+/// turn runs and nothing is charged; the session is closed (when the agent supports
+/// `session/close`) and the adapter child dropped the moment the config is read. Powers
+/// the `yokai setup` model picker. Requires the agent installed and logged in, exactly
+/// like a run; it errors otherwise (a [`ToriError`] inside the `anyhow::Error`) so the
+/// caller can fall back to a free-text model entry. A short timeout keeps a stuck
+/// adapter from hanging the wizard.
 const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(12);
 
 pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
-    // session/new requires an absolute cwd.
     let cwd = canonical_repo(repo)?;
     let cmd = resolve_agent_command(agent).await?;
-    let menu = Arc::new(Mutex::new(ModelMenu::default()));
-    let m = menu.clone();
-
-    let connect = Client
-        .v1()
-        .name("yokai")
-        .on_receive_notification(
-            move |_note: SessionNotification, _cx| async move {
-                Ok::<(), agent_client_protocol::Error>(())
-            },
-            agent_client_protocol::on_receive_notification!(),
-        )
-        .on_receive_request(
-            move |_req: RequestPermissionRequest,
-                  responder: Responder<RequestPermissionResponse>,
-                  _cx| async move {
-                callback_ok(
-                    responder.respond(RequestPermissionResponse::new(
-                        RequestPermissionOutcome::Cancelled,
-                    )),
-                    None,
-                )
-            },
-            agent_client_protocol::on_receive_request!(),
-        )
-        .connect_with(cmd, move |conn: ConnectionTo<Agent>| async move {
-            conn.send_request(initialize_request()).block_task().await?;
-            let session = conn
-                .send_request(NewSessionRequest::new(cwd))
-                .block_task()
-                .await?;
-            *m.lock().unwrap() = model_menu(&session.config_options.unwrap_or_default());
-            Ok::<(), agent_client_protocol::Error>(())
-        });
-
-    tokio::time::timeout(LIST_MODELS_TIMEOUT, connect)
-        .await
-        .map_err(|_| anyhow!("listing models for `{agent}` timed out"))?
-        .map_err(|e| {
-            anyhow!(
-                "listing models for `{agent}`: {}",
-                crate::redact::redact(&e.to_string())
-            )
-        })?;
-
-    let menu = menu.lock().unwrap().clone();
-    Ok(menu)
+    let options = read_session_config(cmd, agent, cwd, "models", LIST_MODELS_TIMEOUT).await?;
+    Ok(model_menu(&options))
 }
 
 /// Open a session against `agent` and read non-Model session-config options — **no
 /// prompt is sent**. Powers the `yokai setup` advanced session-options step (ThoughtLevel,
-/// Mode, reasoning/fast, …). Same install/auth requirements as [`list_models`].
+/// Mode, reasoning/fast, …). Same install/auth requirements and typed errors as
+/// [`list_models`].
 pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOptionsMenu> {
     let cwd = canonical_repo(repo)?;
     let cmd = resolve_agent_command(agent).await?;
-    let menu = Arc::new(Mutex::new(SessionOptionsMenu::default()));
-    let m = menu.clone();
+    let options =
+        read_session_config(cmd, agent, cwd, "session options", LIST_MODELS_TIMEOUT).await?;
+    Ok(session_options_menu(&options))
+}
 
-    let connect = Client
+/// `initialize` + `session/new` to read the session's config options, then
+/// `session/close` (the session exists only for this read). Same handshake
+/// checks and typed errors as a turn.
+async fn read_session_config(
+    cmd: AcpAgent,
+    agent: &str,
+    cwd: PathBuf,
+    what: &str,
+    limit: Duration,
+) -> Result<Vec<SessionConfigOption>> {
+    let (cmd, stderr) = capture_stderr(cmd);
+    let acc = Arc::new(Mutex::new(Acc::default()));
+    let c_acc = acc.clone();
+    let options = Arc::new(Mutex::new(Vec::new()));
+    let o = options.clone();
+    let connect =
+        no_prompt_client().connect_with(cmd, move |conn: ConnectionTo<Agent>| async move {
+            let init = handshake(&conn, &c_acc).await?;
+            let session = conn
+                .send_request(NewSessionRequest::new(cwd))
+                .block_task()
+                .await?;
+            *o.lock().unwrap() = session.config_options.unwrap_or_default();
+            if init.agent_capabilities.session_capabilities.close.is_some() {
+                close_session(&conn, &session.session_id, None).await;
+            }
+            Ok::<(), AcpError>(())
+        });
+    finish_listing(
+        tokio::time::timeout(limit, connect).await,
+        agent,
+        what,
+        &acc,
+        &stderr,
+    )?;
+    let options = std::mem::take(&mut *options.lock().unwrap());
+    Ok(options)
+}
+
+/// A client for handshake-only connections: ignores updates and answers any
+/// permission request `cancelled` (nothing is prompted, so nothing may run).
+fn no_prompt_client(
+) -> agent_client_protocol::v1::Builder<Client, impl agent_client_protocol::HandleDispatchFrom<Agent>>
+{
+    Client
         .v1()
         .name("yokai")
         .on_receive_notification(
-            move |_note: SessionNotification, _cx| async move {
-                Ok::<(), agent_client_protocol::Error>(())
-            },
+            move |_note: SessionNotification, _cx| async move { Ok::<(), AcpError>(()) },
             agent_client_protocol::on_receive_notification!(),
         )
         .on_receive_request(
@@ -490,36 +936,103 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
             },
             agent_client_protocol::on_receive_request!(),
         )
-        .connect_with(cmd, move |conn: ConnectionTo<Agent>| async move {
-            conn.send_request(initialize_request()).block_task().await?;
-            let session = conn
-                .send_request(NewSessionRequest::new(cwd))
-                .block_task()
-                .await?;
-            *m.lock().unwrap() = session_options_menu(&session.config_options.unwrap_or_default());
-            Ok::<(), agent_client_protocol::Error>(())
-        });
-
-    tokio::time::timeout(LIST_MODELS_TIMEOUT, connect)
-        .await
-        .map_err(|_| anyhow!("listing session options for `{agent}` timed out"))?
-        .map_err(|e| {
-            anyhow!(
-                "listing session options for `{agent}`: {}",
-                crate::redact::redact(&e.to_string())
-            )
-        })?;
-
-    let menu = menu.lock().unwrap().clone();
-    Ok(menu)
 }
 
-/// The `initialize` request Tori sends: stable protocol v1 (ADR-0067) and no
-/// client capability. `fs/*`, `terminal/*` and elicitation stay unadvertised by
-/// decision (ADR-0066); the `initialize_advertises_no_client_capability` test
-/// guards it.
+/// Turn a listing's (or handshake's) outcome into `Ok` or a typed [`ToriError`].
+fn finish_listing(
+    outcome: Result<Result<(), AcpError>, tokio::time::error::Elapsed>,
+    agent: &str,
+    what: &str,
+    acc: &Mutex<Acc>,
+    stderr: &StderrBuf,
+) -> Result<()> {
+    let a = acc.lock().unwrap();
+    let (kind, message, tail) = match outcome {
+        Ok(Ok(())) => return Ok(()),
+        // Keep "timed out": callers classify on it.
+        Err(_) => (
+            TurnErrorKind::Timeout,
+            format!("listing {what} for `{agent}` timed out"),
+            Vec::new(),
+        ),
+        Ok(Err(e)) => {
+            let kind = classify(&e, &a);
+            let tail = stderr_tail(&stderr.lock().unwrap());
+            let message = format!(
+                "listing {what} for `{agent}`: {}",
+                failure_message(kind, &e, agent, &a, &tail, LIST_MODELS_TIMEOUT)
+            );
+            let tail = if matches!(
+                kind,
+                TurnErrorKind::ExitedDuringStartup
+                    | TurnErrorKind::StartFailed
+                    | TurnErrorKind::Other
+            ) {
+                tail
+            } else {
+                Vec::new()
+            };
+            (kind, message, tail)
+        }
+    };
+    Err(ToriError {
+        kind,
+        message: crate::redact::redact(&message),
+        stderr_tail: tail,
+        auth_methods: a.auth_methods.clone(),
+    }
+    .into())
+}
+
+/// How long a bare handshake may take (an `npx` adapter may download first).
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub(crate) async fn handshake_facts(agent: &str) -> Result<Handshake> {
+    let cmd = resolve_agent_command(agent).await?;
+    handshake_with(cmd, agent, HANDSHAKE_TIMEOUT).await
+}
+
+async fn handshake_with(cmd: AcpAgent, agent: &str, limit: Duration) -> Result<Handshake> {
+    let (cmd, stderr) = capture_stderr(cmd);
+    let acc = Arc::new(Mutex::new(Acc::default()));
+    let c_acc = acc.clone();
+    let facts = Arc::new(Mutex::new(None));
+    let f = facts.clone();
+    let connect =
+        no_prompt_client().connect_with(cmd, move |conn: ConnectionTo<Agent>| async move {
+            let init = handshake(&conn, &c_acc).await?;
+            let caps = &init.agent_capabilities;
+            let r = crate::redact::redact;
+            *f.lock().unwrap() = Some(Handshake {
+                protocol_version: init.protocol_version.as_u16(),
+                agent_name: init.agent_info.as_ref().map(|i| r(&i.name)),
+                agent_version: init.agent_info.as_ref().map(|i| r(&i.version)),
+                auth_methods: c_acc.lock().unwrap().auth_methods.clone(),
+                can_resume: caps.session_capabilities.resume.is_some(),
+                can_load: caps.load_session,
+                can_close: caps.session_capabilities.close.is_some(),
+            });
+            Ok::<(), AcpError>(())
+        });
+    finish_listing(
+        tokio::time::timeout(limit, connect).await,
+        agent,
+        "the handshake",
+        &acc,
+        &stderr,
+    )?;
+    let facts = facts.lock().unwrap().take();
+    facts.ok_or_else(|| anyhow!("`{agent}` closed the connection before answering initialize"))
+}
+
+/// The `initialize` request Tori sends: stable protocol v1 (ADR-0067), Tori's
+/// `clientInfo`, and no client capability. `fs/*`, `terminal/*` and elicitation
+/// stay unadvertised by decision (ADR-0066); `clientInfo` is identification, not
+/// a capability. The `initialize_advertises_no_client_capability` test guards it.
 fn initialize_request() -> InitializeRequest {
-    InitializeRequest::new(ProtocolVersion::V1)
+    InitializeRequest::new(ProtocolVersion::V1).client_info(
+        Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")).title("Tori (koi)"),
+    )
 }
 
 /// The repo as an absolute, canonical path for `session/new`. A repo that cannot
@@ -535,12 +1048,39 @@ fn canonical_repo(repo: &Path) -> Result<PathBuf> {
 
 /// Resolve an agent name to its ACP adapter launch recipe. Scoped to Claude,
 /// Cursor, OpenCode, and Codex (ADR-0003); everything else is unsupported until
-/// its recipe is added.
+/// its recipe is added. A recipe whose program is not on `PATH` fails with a
+/// [`ToriError`] of kind [`TurnErrorKind::AgentNotFound`] before anything spawns.
 async fn resolve_agent_command(agent: &str) -> Result<AcpAgent> {
     let name = agent.to_string();
-    tokio::task::spawn_blocking(move || agent_command(&name))
-        .await
-        .map_err(|e| anyhow!("resolving `{agent}`: {e}"))?
+    let (cmd, missing) = tokio::task::spawn_blocking(move || {
+        let cmd = agent_command(&name)?;
+        let missing = missing_program(&cmd);
+        Ok::<_, anyhow::Error>((cmd, missing))
+    })
+    .await
+    .map_err(|e| anyhow!("resolving `{agent}`: {e}"))??;
+    if let Some(program) = missing {
+        return Err(ToriError {
+            kind: TurnErrorKind::AgentNotFound,
+            message: crate::redact::redact(&format!(
+                "`{program}` was not found on PATH; install it to run `{agent}` (see `yokai doctor`)"
+            )),
+            stderr_tail: Vec::new(),
+            auth_methods: Vec::new(),
+        }
+        .into());
+    }
+    Ok(cmd)
+}
+
+/// The recipe's program when it is a bare name that `PATH` does not resolve.
+fn missing_program(cmd: &AcpAgent) -> Option<String> {
+    let program = cmd.config().command();
+    if program.components().count() != 1 {
+        return None;
+    }
+    let name = program.to_str()?;
+    which_bin(name).is_none().then(|| name.to_string())
 }
 
 fn agent_command(agent: &str) -> Result<AcpAgent> {
@@ -1104,6 +1644,8 @@ async fn open_session(
                         events.emit(ProgressEvent::Notice(format!("resumed ACP session {id}")));
                         return Ok((sid, resp.config_options.unwrap_or_default(), true));
                     }
+                    // A login problem would fail session/new too: report it as is.
+                    Err(e) if e.code == ErrorCode::AUTH_REQUIRED => return Err(e),
                     Err(e) => {
                         events.emit(ProgressEvent::Notice(format!(
                             "session/resume failed ({e}); opening a new session"
@@ -1123,6 +1665,7 @@ async fn open_session(
                         events.emit(ProgressEvent::Notice(format!("loaded ACP session {id}")));
                         return Ok((sid, resp.config_options.unwrap_or_default(), true));
                     }
+                    Err(e) if e.code == ErrorCode::AUTH_REQUIRED => return Err(e),
                     Err(e) => {
                         events.emit(ProgressEvent::Notice(format!(
                             "session/load failed ({e}); opening a new session"
@@ -1411,6 +1954,13 @@ mod tests {
         assert_eq!(
             json["protocolVersion"], 1,
             "Tori speaks stable ACP v1: {json}"
+        );
+        // clientInfo identifies Tori (ADR-0068); it is not a capability.
+        assert_eq!(json["clientInfo"]["name"], "tori", "{json}");
+        assert_eq!(
+            json["clientInfo"]["version"],
+            env!("CARGO_PKG_VERSION"),
+            "{json}"
         );
         let caps = &json["clientCapabilities"];
         let off = |v: &serde_json::Value| v.is_null() || v == &serde_json::Value::Bool(false);
@@ -1814,6 +2364,652 @@ mod tests {
         assert!(select_config(&[], SessionConfigOptionCategory::Model).is_none());
     }
 
+    // ---- Protocol mappings (ADR-0068) ----
+
+    #[test]
+    fn stop_reason_maps_every_acp_reason() {
+        for (wire, want) in [
+            ("end_turn", StopReason::EndTurn),
+            ("max_tokens", StopReason::MaxTokens),
+            ("max_turn_requests", StopReason::MaxTurnRequests),
+            ("refusal", StopReason::Refusal),
+            ("cancelled", StopReason::Cancelled),
+        ] {
+            let acp: AcpStopReason = serde_json::from_value(serde_json::json!(wire)).unwrap();
+            let got = stop_reason(acp);
+            assert_eq!(got, want);
+            assert_eq!(got.as_str(), wire);
+        }
+    }
+
+    #[test]
+    fn protocol_version_other_than_v1_is_refused() {
+        assert_eq!(check_protocol_version(ProtocolVersion::V1), Ok(()));
+        for v in [0u16, 2, 7] {
+            let version: ProtocolVersion = serde_json::from_value(serde_json::json!(v)).unwrap();
+            assert_eq!(check_protocol_version(version), Err(v));
+        }
+    }
+
+    #[test]
+    fn auth_methods_are_neutral_redacted_and_drop_env() {
+        let methods: Vec<AuthMethod> = serde_json::from_value(serde_json::json!([
+            {"id": "login", "name": "Log in", "description": "token ghp_0123456789abcdefghijABCDEFGHIJ"},
+            {"id": "term", "name": "Terminal", "type": "terminal", "args": ["--login"],
+             "env": {"SECRET": "hunter2hunter2"}}
+        ]))
+        .unwrap();
+        let got = auth_methods(&methods);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].id, "login");
+        assert_eq!(got[0].kind, AuthMethodKind::Agent);
+        let d = got[0].description.as_deref().unwrap();
+        assert!(!d.contains("ghp_0123"), "{d}");
+        assert_eq!(
+            got[1].kind,
+            AuthMethodKind::Terminal {
+                args: vec!["--login".into()]
+            }
+        );
+        assert!(
+            !format!("{got:?}").contains("hunter2"),
+            "terminal env is dropped"
+        );
+    }
+
+    fn acc_with(initialized: bool) -> Acc {
+        Acc {
+            initialized,
+            ..Acc::default()
+        }
+    }
+
+    #[test]
+    fn classify_maps_error_codes_and_startup_phase() {
+        let auth = AcpError::new(-32000, "Authentication required");
+        assert_eq!(
+            classify(&auth, &acc_with(true)),
+            TurnErrorKind::AuthRequired
+        );
+        assert_eq!(
+            classify(&auth, &acc_with(false)),
+            TurnErrorKind::AuthRequired
+        );
+
+        let exited = AcpError::internal_error().data("Process exited with exit status: 3: oops");
+        assert_eq!(
+            classify(&exited, &acc_with(false)),
+            TurnErrorKind::ExitedDuringStartup
+        );
+        // After the handshake an exit is an ordinary failure.
+        assert_eq!(classify(&exited, &acc_with(true)), TurnErrorKind::Other);
+
+        let spawn = AcpError::internal_error().data("No such file or directory (os error 2)");
+        assert_eq!(
+            classify(&spawn, &acc_with(false)),
+            TurnErrorKind::StartFailed
+        );
+
+        let other = AcpError::new(-32603, "boom");
+        assert_eq!(classify(&other, &acc_with(true)), TurnErrorKind::Other);
+
+        // A stop Tori asked for wins over whatever error the stop produced.
+        let mut a = acc_with(true);
+        a.cancel = Some(CancelReason::Timeout);
+        assert_eq!(classify(&auth, &a), TurnErrorKind::Timeout);
+        a.cancel = Some(CancelReason::Caller);
+        assert_eq!(classify(&other, &a), TurnErrorKind::Cancelled);
+
+        // A failure Tori decided keeps its kind.
+        let mut a = acc_with(true);
+        a.failure = Some((TurnErrorKind::UnsupportedProtocolVersion, "v2".into()));
+        assert_eq!(
+            classify(&other, &a),
+            TurnErrorKind::UnsupportedProtocolVersion
+        );
+    }
+
+    #[test]
+    fn failure_messages_carry_login_methods_and_the_stderr_tail() {
+        let mut a = acc_with(true);
+        a.auth_methods = vec![AuthMethodInfo {
+            id: "claude-login".into(),
+            name: "Log in with Claude".into(),
+            description: None,
+            kind: AuthMethodKind::Agent,
+        }];
+        let auth = AcpError::new(-32000, "Authentication required");
+        let m = failure_message(
+            TurnErrorKind::AuthRequired,
+            &auth,
+            "claude",
+            &a,
+            &[],
+            Duration::from_secs(1),
+        );
+        assert!(m.contains("needs a login"), "{m}");
+        assert!(m.contains("Authentication required"), "{m}");
+        assert!(m.contains("Log in with Claude (claude-login)"), "{m}");
+
+        let exited = AcpError::internal_error().data("Process exited with exit status: 3: x");
+        let tail = vec![
+            "one".into(),
+            "".into(),
+            "two".into(),
+            "three".into(),
+            "four".into(),
+        ];
+        let m = failure_message(
+            TurnErrorKind::ExitedDuringStartup,
+            &exited,
+            "cursor",
+            &acc_with(false),
+            &tail,
+            Duration::from_secs(1),
+        );
+        assert_eq!(
+            m,
+            "the agent adapter for `cursor` exited during startup (exit status: 3); \
+             stderr: two | three | four"
+        );
+
+        // Timeout keeps the wording tier classification relies on.
+        let m = failure_message(
+            TurnErrorKind::Timeout,
+            &auth,
+            "x",
+            &a,
+            &[],
+            Duration::from_secs(120),
+        );
+        assert_eq!(m, "agent turn timed out after 2m");
+    }
+
+    #[test]
+    fn sdk_process_exit_reads_the_status_only() {
+        let e = AcpError::internal_error().data("Process exited with exit status: 3: line\nmore");
+        assert_eq!(sdk_process_exit(&e).as_deref(), Some("exit status: 3"));
+        let e = AcpError::internal_error().data("Process exited with signal: 9 (SIGKILL)");
+        assert_eq!(sdk_process_exit(&e).as_deref(), Some("signal: 9 (SIGKILL)"));
+        assert!(sdk_process_exit(&AcpError::new(-32603, "boom")).is_none());
+    }
+
+    #[test]
+    fn sdk_version_refusals_are_typed_as_unsupported_protocol() {
+        let negotiated = AcpError::invalid_request().data(
+            "required ACP protocol version 1 but peer negotiated 2; use a matching implementation",
+        );
+        let unsupported = AcpError::invalid_request()
+            .data("unsupported ACP protocol version 7; this endpoint only supports ACP protocol version 1");
+        for (e, v) in [(negotiated, "2"), (unsupported, "7")] {
+            assert_eq!(sdk_version_mismatch(&e).as_deref(), Some(v));
+            assert_eq!(
+                classify(&e, &acc_with(false)),
+                TurnErrorKind::UnsupportedProtocolVersion
+            );
+            let m = failure_message(
+                TurnErrorKind::UnsupportedProtocolVersion,
+                &e,
+                "x",
+                &acc_with(false),
+                &[],
+                Duration::from_secs(1),
+            );
+            assert_eq!(
+                m,
+                format!("the agent speaks ACP protocol version {v}; Tori supports version 1")
+            );
+        }
+        assert!(sdk_version_mismatch(&AcpError::new(-32603, "boom")).is_none());
+    }
+
+    #[test]
+    fn sessions_close_only_when_nobody_will_reattach_them() {
+        use StopReason::*;
+        // Advertised, finished, not retained: close.
+        assert!(should_close_session(true, &EndTurn, false));
+        // Not advertised: never call session/close.
+        assert!(!should_close_session(false, &EndTurn, false));
+        // Token-savings lanes retain the session for the next turn.
+        assert!(!should_close_session(true, &EndTurn, true));
+        // A partial or stopped turn may be continued / reattached.
+        for s in [
+            MaxTokens,
+            MaxTurnRequests,
+            Refusal,
+            Cancelled,
+            Other("x".into()),
+        ] {
+            assert!(!should_close_session(true, &s, false), "{s}");
+        }
+    }
+
+    #[test]
+    fn close_treats_resource_not_found_as_closed() {
+        assert!(close_counts_as_success(&AcpError::new(
+            -32002,
+            "Resource not found"
+        )));
+        assert!(!close_counts_as_success(&AcpError::new(-32603, "boom")));
+        assert!(!close_counts_as_success(&AcpError::new(-32000, "auth")));
+    }
+
+    /// Fake-agent tests: the adapter is `tests/fixtures/fake-acp-agent.sh`, a
+    /// tiny scripted ACP agent, so the startup race, the typed errors, cancel,
+    /// grace and kill run against a real child process.
+    #[cfg(unix)]
+    mod fake {
+        use super::*;
+        use crate::{progress_channel, CancelToken};
+
+        struct Fake {
+            dir: PathBuf,
+            log: PathBuf,
+        }
+
+        impl Fake {
+            fn new(name: &str) -> Self {
+                let n = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos();
+                let dir = std::env::temp_dir().join(format!("tori-fake-{name}-{n}"));
+                std::fs::create_dir_all(&dir).unwrap();
+                let log = dir.join("agent.log");
+                Self { dir, log }
+            }
+
+            fn agent(&self, scenario: &str) -> AcpAgent {
+                let script =
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-acp-agent.sh");
+                AcpAgent::from_args([
+                    "/bin/sh".to_string(),
+                    script.display().to_string(),
+                    scenario.to_string(),
+                    self.log.display().to_string(),
+                ])
+                .unwrap()
+            }
+
+            fn log(&self) -> String {
+                std::fs::read_to_string(&self.log).unwrap_or_default()
+            }
+
+            fn pid(&self) -> String {
+                self.log()
+                    .lines()
+                    .find_map(|l| l.strip_prefix("pid ").map(str::to_string))
+                    .expect("the fake agent logs its pid")
+            }
+
+            fn req(&self, timeout: Duration, cancel: Option<CancelToken>) -> TurnRequest {
+                TurnRequest {
+                    repo: self.dir.clone(),
+                    agent: "fake".into(),
+                    model: None,
+                    effort: None,
+                    session_options: Default::default(),
+                    timeout: Some(timeout),
+                    prompt: "do the thing".into(),
+                    permission: PermissionMode::ApproveAll,
+                    live_session_path: None,
+                    live_session_role: None,
+                    resume_session_id: None,
+                    continuation_prompt: None,
+                    cancel,
+                }
+            }
+        }
+
+        impl Drop for Fake {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.dir);
+            }
+        }
+
+        /// Is `pid` still running? A killed child nobody has reaped yet is a
+        /// zombie (`Z`), which counts as gone.
+        fn alive(pid: &str) -> bool {
+            let out = StdCommand::new("ps")
+                .args(["-o", "stat=", "-p", pid])
+                .stderr(Stdio::null())
+                .output()
+                .expect("ps runs");
+            let stat = String::from_utf8_lossy(&out.stdout);
+            let stat = stat.trim();
+            !stat.is_empty() && !stat.starts_with('Z')
+        }
+
+        /// Run a turn to the end, cancelling `cancel` once the agent streams "working".
+        async fn turn(
+            fake: &Fake,
+            scenario: &str,
+            req: TurnRequest,
+        ) -> (TurnSummary, Vec<ProgressEvent>) {
+            let cancel = req.cancel.clone();
+            let (tx, mut rx) = progress_channel();
+            let task = tokio::spawn(run_acp_turn(fake.agent(scenario), req, tx));
+            let mut events = Vec::new();
+            while let Some(e) = rx.recv().await {
+                if matches!(&e, ProgressEvent::AgentText(t) if t.contains("working")) {
+                    if let Some(c) = &cancel {
+                        c.cancel();
+                    }
+                }
+                events.push(e);
+            }
+            (task.await.unwrap().unwrap(), events)
+        }
+
+        fn notices(events: &[ProgressEvent]) -> Vec<&str> {
+            events
+                .iter()
+                .filter_map(|e| match e {
+                    ProgressEvent::Notice(n) => Some(n.as_str()),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        #[tokio::test]
+        async fn adapter_dying_at_startup_is_typed_with_its_stderr_tail() {
+            let fake = Fake::new("exit");
+            let started = Instant::now();
+            let (s, events) = turn(
+                &fake,
+                "exit-at-startup",
+                fake.req(Duration::from_secs(60), None),
+            )
+            .await;
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the startup race must not wait for the turn budget"
+            );
+            assert!(s.is_error);
+            assert_eq!(s.error_kind, Some(TurnErrorKind::ExitedDuringStartup));
+            let err = s.error.unwrap();
+            assert!(err.contains("exited during startup"), "{err}");
+            assert!(err.contains("not logged in"), "{err}");
+            assert!(s.session_id.is_none());
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, ProgressEvent::Raw(r) if r.contains("not logged in"))),
+                "{events:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn unsupported_protocol_version_fails_before_any_session() {
+            let fake = Fake::new("v2");
+            let (s, _) = turn(&fake, "v2", fake.req(Duration::from_secs(30), None)).await;
+            assert_eq!(
+                s.error_kind,
+                Some(TurnErrorKind::UnsupportedProtocolVersion)
+            );
+            assert!(s.error.unwrap().contains("protocol version 2"));
+            assert!(!fake.log().contains("session/new"), "{}", fake.log());
+            // The handshake itself sent clientInfo.
+            assert!(
+                fake.log().contains(r#""clientInfo":{"name":"tori""#),
+                "{}",
+                fake.log()
+            );
+        }
+
+        #[tokio::test]
+        async fn auth_required_is_typed_and_lists_the_login_methods() {
+            let fake = Fake::new("auth");
+            let (s, _) = turn(&fake, "auth", fake.req(Duration::from_secs(30), None)).await;
+            assert!(s.is_error);
+            assert_eq!(s.error_kind, Some(TurnErrorKind::AuthRequired));
+            let err = s.error.unwrap();
+            assert!(err.contains("Log in to Fake (fake-login)"), "{err}");
+            assert_eq!(s.auth_methods.len(), 2);
+            assert_eq!(
+                s.auth_methods[1].kind,
+                AuthMethodKind::Terminal {
+                    args: vec!["--login".into()]
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn refusal_is_reported_as_a_stop_reason_not_an_error() {
+            let fake = Fake::new("refuse");
+            let (s, events) = turn(&fake, "refuse", fake.req(Duration::from_secs(30), None)).await;
+            assert!(
+                !s.is_error,
+                "compatibility: refusal is not is_error (Phase 5 decides)"
+            );
+            assert_eq!(s.stop_reason, Some(StopReason::Refusal));
+            assert!(notices(&events)
+                .iter()
+                .any(|n| n.starts_with("stop: refusal")));
+            assert!(!fake.log().contains("session/close"));
+        }
+
+        #[tokio::test]
+        async fn a_finished_turn_closes_its_session_only_when_advertised_and_not_retained() {
+            let fake = Fake::new("close");
+            let (s, events) = turn(&fake, "close", fake.req(Duration::from_secs(30), None)).await;
+            assert!(!s.is_error);
+            assert_eq!(s.stop_reason, Some(StopReason::EndTurn));
+            assert!(fake.log().contains("session/close"), "{}", fake.log());
+            assert!(!notices(&events)
+                .iter()
+                .any(|n| n.contains("session/close failed")));
+
+            let fake = Fake::new("no-close");
+            let (s, _) = turn(&fake, "end-turn", fake.req(Duration::from_secs(30), None)).await;
+            assert!(!s.is_error);
+            assert!(
+                !fake.log().contains("session/close"),
+                "not advertised: {}",
+                fake.log()
+            );
+
+            let fake = Fake::new("retain");
+            let mut req = fake.req(Duration::from_secs(30), None);
+            req.continuation_prompt = Some("continue".into());
+            let (s, _) = turn(&fake, "close", req).await;
+            assert!(!s.is_error);
+            assert!(
+                !fake.log().contains("session/close"),
+                "retained: {}",
+                fake.log()
+            );
+
+            let fake = Fake::new("close-missing");
+            let (s, events) = turn(
+                &fake,
+                "close-missing",
+                fake.req(Duration::from_secs(30), None),
+            )
+            .await;
+            assert!(!s.is_error, "-32002 on close is a successful close");
+            assert!(fake.log().contains("session/close"));
+            assert!(!notices(&events)
+                .iter()
+                .any(|n| n.contains("session/close failed")));
+        }
+
+        #[tokio::test]
+        async fn caller_cancel_sends_session_cancel_and_ends_cancelled() {
+            let fake = Fake::new("cancel");
+            let token = CancelToken::new();
+            let started = Instant::now();
+            let (s, events) = turn(
+                &fake,
+                "cancel",
+                fake.req(Duration::from_secs(60), Some(token)),
+            )
+            .await;
+            assert!(started.elapsed() < Duration::from_secs(10));
+            assert!(fake.log().contains("session/cancel"), "{}", fake.log());
+            assert!(s.is_error);
+            assert_eq!(s.error_kind, Some(TurnErrorKind::Cancelled));
+            assert_eq!(s.stop_reason, Some(StopReason::Cancelled));
+            assert_eq!(s.error.as_deref(), Some("agent turn cancelled"));
+            assert!(s.session_id.is_some(), "the session stays reattachable");
+            assert!(
+                !fake.log().contains("session/close"),
+                "a cancelled session is kept"
+            );
+            assert!(notices(&events)
+                .iter()
+                .any(|n| n.contains("sent session/cancel")));
+        }
+
+        #[tokio::test]
+        async fn permission_requests_during_a_cancel_are_answered_cancelled() {
+            let fake = Fake::new("cancel-perm");
+            let token = CancelToken::new();
+            let (s, _) = turn(
+                &fake,
+                "cancel-perm",
+                fake.req(Duration::from_secs(60), Some(token)),
+            )
+            .await;
+            assert!(fake.log().contains("permission "), "{}", fake.log());
+            assert_eq!(
+                s.stop_reason,
+                Some(StopReason::Cancelled),
+                "approve-all must still answer `cancelled` once cancel is in flight: {}",
+                fake.log()
+            );
+        }
+
+        #[tokio::test]
+        async fn timeout_takes_the_graceful_path() {
+            let fake = Fake::new("timeout");
+            let (s, events) = turn(&fake, "cancel", fake.req(Duration::from_secs(2), None)).await;
+            assert!(fake.log().contains("session/cancel"), "{}", fake.log());
+            assert_eq!(s.error_kind, Some(TurnErrorKind::Timeout));
+            assert_eq!(s.stop_reason, Some(StopReason::Cancelled));
+            assert_eq!(s.error.as_deref(), Some("agent turn timed out after 2s"));
+            assert!(notices(&events).contains(&"error: agent turn timed out after 2s"));
+        }
+
+        #[tokio::test]
+        async fn an_agent_ignoring_cancel_is_killed_after_the_grace() {
+            let fake = Fake::new("hang");
+            let token = CancelToken::new();
+            let started = Instant::now();
+            let (s, _) = turn(
+                &fake,
+                "hang",
+                fake.req(Duration::from_secs(120), Some(token)),
+            )
+            .await;
+            let took = started.elapsed();
+            assert!(
+                took >= CANCEL_GRACE
+                    && took < CANCEL_GRACE + SHUTDOWN_SLACK + Duration::from_secs(3),
+                "bounded grace, then the process goes: {took:?}"
+            );
+            assert_eq!(s.error_kind, Some(TurnErrorKind::Cancelled));
+            assert_eq!(s.stop_reason, None);
+            let pid = fake.pid();
+            let gone = (0..20).any(|_| {
+                std::thread::sleep(Duration::from_millis(100));
+                !alive(&pid)
+            });
+            assert!(gone, "the agent process {pid} must be killed");
+        }
+
+        #[tokio::test]
+        async fn dropping_the_turn_still_kills_the_agent_at_once() {
+            let fake = Fake::new("drop");
+            let (tx, mut rx) = progress_channel();
+            // Boxed so `drop(run)` really drops the future (a stack pin would not).
+            let mut run = Box::pin(run_acp_turn(
+                fake.agent("hang"),
+                fake.req(Duration::from_secs(120), None),
+                tx,
+            ));
+            // Drive the turn until the agent is mid-prompt, then drop it.
+            loop {
+                tokio::select! {
+                    _ = &mut run => panic!("the hanging turn must not finish"),
+                    Some(e) = rx.recv() => {
+                        if matches!(&e, ProgressEvent::AgentText(t) if t.contains("working")) {
+                            break;
+                        }
+                    }
+                }
+            }
+            let pid = fake.pid();
+            assert!(alive(&pid));
+            drop(run);
+            let gone = (0..20).any(|_| {
+                std::thread::sleep(Duration::from_millis(100));
+                !alive(&pid)
+            });
+            assert!(
+                gone,
+                "dropping the future must kill the agent {pid} right away"
+            );
+        }
+
+        #[tokio::test]
+        async fn listings_use_the_same_checks_and_close_their_session() {
+            let fake = Fake::new("list");
+            let options = read_session_config(
+                fake.agent("close"),
+                "fake",
+                fake.dir.clone(),
+                "models",
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+            assert!(options.is_empty());
+            assert!(fake.log().contains("session/close"), "{}", fake.log());
+
+            for (scenario, kind) in [
+                ("auth", TurnErrorKind::AuthRequired),
+                ("v2", TurnErrorKind::UnsupportedProtocolVersion),
+                ("exit-at-startup", TurnErrorKind::ExitedDuringStartup),
+            ] {
+                let fake = Fake::new(scenario);
+                let err = read_session_config(
+                    fake.agent(scenario),
+                    "fake",
+                    fake.dir.clone(),
+                    "models",
+                    Duration::from_secs(10),
+                )
+                .await
+                .unwrap_err();
+                let te = err.downcast_ref::<ToriError>().expect("a typed ToriError");
+                assert_eq!(te.kind, kind, "{scenario}: {te}");
+                assert!(te.message.starts_with("listing models for `fake`"), "{te}");
+                if kind == TurnErrorKind::ExitedDuringStartup {
+                    assert!(te.stderr_tail.iter().any(|l| l.contains("not logged in")));
+                }
+                if kind == TurnErrorKind::AuthRequired {
+                    assert_eq!(te.auth_methods.len(), 2);
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn handshake_reports_capabilities_and_login_methods() {
+            let fake = Fake::new("hs");
+            let h = handshake_with(fake.agent("close"), "fake", Duration::from_secs(10))
+                .await
+                .unwrap();
+            assert_eq!(h.protocol_version, 1);
+            assert!(h.can_close && !h.can_resume && !h.can_load);
+            assert_eq!(h.auth_methods[0].name, "Log in to Fake");
+            assert!(
+                !fake.log().contains("session/new"),
+                "a handshake opens no session"
+            );
+        }
+    }
+
     // ---- Live smoke tests ----
     #[test]
     fn replacement_sessions_always_receive_full_context() {
@@ -1910,6 +3106,7 @@ mod tests {
             live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
+            cancel: None,
         };
 
         let conn = NativeAcpConnector;

@@ -670,6 +670,24 @@ fn progress_buffers_are_bounded() {
 // ---------------------------------------------------------------------------
 // The scanner itself
 
+/// ADR-0068: Tori reads `authMethods` for display only. It never answers a login
+/// on the user's behalf (`authenticate`) nor runs a terminal login.
+#[test]
+fn tori_never_authenticates_for_the_agent() {
+    let mut hits = Vec::new();
+    for src in tori_sources() {
+        for (line, n) in src.find(&["AuthenticateRequest", "LogoutRequest"]) {
+            hits.push(format!("crates/tori/src/{}:{line}: {n}", src.name()));
+        }
+    }
+    report(
+        "Tori sends an ACP login request",
+        "Tori exposes the agent's login methods (AuthMethodInfo) and stops; logging in \
+         is the user's job, in the agent itself.",
+        hits,
+    );
+}
+
 #[test]
 fn scanner_skips_comments_test_items_and_literals_but_sees_code() {
     let src = r##"

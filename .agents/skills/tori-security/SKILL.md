@@ -13,8 +13,9 @@ Tori is koi's only bridge to a coding agent, and customer code, prompts and
 credentials flow through it. The posture: **Tori retains nothing and re-emits
 nothing secret**. Policy lives in
 [crates/tori/SECURITY.md](../../../crates/tori/SECURITY.md),
-[ADR-0066](../../../crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md)
-and [ADR-0067](../../../crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md);
+[ADR-0066](../../../crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md),
+[ADR-0067](../../../crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md)
+and [ADR-0068](../../../crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md);
 this skill turns it into invariants with sensors.
 
 ## Threat model
@@ -49,13 +50,17 @@ this skill turns it into invariants with sensors.
    Tori neither filters nor logs it. Only `redact.rs` reads it, to mask values.
 7. **No shell.** The adapter is spawned from a fixed recipe chosen by agent name;
    the name is never interpolated into a command.
-8. **Bounded buffers.** Stderr capture and tail, progress channel, pending text and
-   stream hold all have caps.
+8. **Bounded buffers and bounded stops.** Stderr capture and tail, progress
+   channel, pending text and stream hold all have caps. A cancelled or timed-out
+   turn ends within `CANCEL_GRACE` + `SHUTDOWN_SLACK`; dropping the turn kills the
+   adapter at once.
 9. **Stable ACP v1.** No `unstable_*` SDK feature; `fs/*`, `terminal/*` and
-   elicitation are not advertised.
+   elicitation are not advertised; another protocol version is refused; Tori
+   never authenticates or runs a login for the agent.
 10. **Dependencies are deliberate.** A new crate in `crates/tori` carries a written
     justification and passes `cargo deny check`.
-11. **Reattach keyed on agent + role.** One role never resumes another's session.
+11. **Reattach keyed on agent + role.** One role never resumes another's session,
+    and a session that may be reattached is never closed.
 
 ## Before you finish
 

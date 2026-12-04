@@ -36,10 +36,19 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 | --- | --- | --- |
 | `waiting on sensors…` e um fluxo quieto | Uma verificação longa está rodando | Espere, ou aumente `sensor_timeout_secs` (padrão 900) |
 | `waiting on agent…`, medidor parado com o Cursor | O Cursor não envia uso ao vivo | Normal. Acompanhe o fluxo |
-| `HALT: agent turn … timed out` | O turno passou de `agent_timeout_secs` (padrão 1800) | Aumente o valor, ou descubra por que o agente travou |
+| `HALT: agent turn … timed out` | O turno passou de `agent_timeout_secs` (padrão 1800). O Yokai pediu ao agente que parasse (`session/cancel`), esperou até 5 segundos e encerrou o adaptador | Aumente o valor, ou descubra por que o agente travou |
 | Aviso: `effort … exposes no … selection` | `effort` em um agente sem seletor de raciocínio, muitas vezes o Cursor | Tire `effort` desse candidato. Use `speed` ou `session_options` |
 | `cost ceiling reached`, `token ceiling reached` | `--max-cost` ou `--max-tokens` | Aumente ou retire a flag |
 | Todos os candidatos pulados | Problema de login ou de cota em todos os candidatos | Corrija o agente, ou espere `tiers.retry_after_secs` |
+
+## Início do agente e login
+
+| Mensagem ou sintoma | Causa | Correção |
+| --- | --- | --- |
+| `` `cursor-agent` was not found on PATH `` (ou `node`, `npx`, `opencode`) | O adaptador do agente não está instalado | Instale. O `yokai doctor` diz o que falta |
+| `` the agent adapter for `…` exited during startup ``, com linhas `stderr:` | O adaptador saiu antes do handshake do ACP, muitas vezes por falta de login ou instalação quebrada | Leia as linhas `stderr:`. Rode o agente uma vez à mão |
+| `` `…` needs a login before it can run `` | O agente respondeu *authentication required* | Faça login pelo próprio agente (veja [login dos agentes](/docs/yokai/cli#login-dos-agentes)). A mensagem lista os métodos de login quando o agente os envia |
+| `the agent speaks ACP protocol version …` | O adaptador fala uma versão de protocolo diferente do ACP v1 | Atualize ou fixe o adaptador numa versão que fale v1 |
 
 ## Sandbox
 

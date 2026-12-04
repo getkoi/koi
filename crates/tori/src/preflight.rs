@@ -3,6 +3,7 @@
 //! the adapter recipes. The `doctor` CLI (in junji) renders these into its
 //! checklist; it owns presentation, this owns the facts.
 
+use crate::outcome::{AuthMethodInfo, StopReason, TurnErrorKind};
 use crate::{progress_channel, AgentConnector, NativeAcpConnector, PermissionMode, TurnRequest};
 use std::path::Path;
 
@@ -59,6 +60,41 @@ pub struct AuthProbe {
     pub cost_usd: Option<f64>,
     /// The turn could not run at all (e.g. adapter failed to launch).
     pub error: Option<String>,
+    /// Typed cause when the probe failed (e.g. [`TurnErrorKind::AuthRequired`]).
+    pub error_kind: Option<TurnErrorKind>,
+    /// The probe's stop reason, when the agent answered the prompt.
+    pub stop_reason: Option<StopReason>,
+    /// Login methods the agent advertised — what to show when the probe failed
+    /// with [`TurnErrorKind::AuthRequired`]. Tori never runs a login itself.
+    pub auth_methods: Vec<AuthMethodInfo>,
+}
+
+/// What the agent says about itself in `initialize`, read with
+/// [`handshake`]. No session is opened, no prompt sent, nothing charged.
+#[derive(Debug, Clone)]
+pub struct Handshake {
+    /// The protocol version the agent answered (Tori accepts only 1; anything
+    /// else is a [`crate::ToriError`] of kind
+    /// [`TurnErrorKind::UnsupportedProtocolVersion`] instead).
+    pub protocol_version: u16,
+    /// The agent's `agentInfo` name and version, when it sends them (redacted).
+    pub agent_name: Option<String>,
+    pub agent_version: Option<String>,
+    /// How to log in to the agent (display only).
+    pub auth_methods: Vec<AuthMethodInfo>,
+    /// Advertised session capabilities that matter for reattach and close.
+    pub can_resume: bool,
+    pub can_load: bool,
+    pub can_close: bool,
+}
+
+/// Start the agent's adapter, run `initialize` only, and report what the agent
+/// advertised — the cheap way for doctor/preflight to show login methods.
+/// Fails with a [`crate::ToriError`] (inside the `anyhow::Error`) of kind
+/// `AgentNotFound`, `ExitedDuringStartup`, `UnsupportedProtocolVersion`,
+/// `Timeout`, … when the handshake cannot complete.
+pub async fn handshake(agent: &str) -> anyhow::Result<Handshake> {
+    crate::native_acp::handshake_facts(agent).await
 }
 
 /// Run one trivial capped turn (`"reply READY"`, approve-all) to prove auth
@@ -82,6 +118,7 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
         live_session_role: None,
         resume_session_id: None,
         continuation_prompt: None,
+        cancel: None,
     };
     let result = connector.run_turn(req, tx).await;
     let _ = drain.await;
@@ -91,18 +128,27 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
             agent_error: false,
             cost_usd: s.cost_usd,
             error: None,
+            error_kind: None,
+            stop_reason: s.stop_reason,
+            auth_methods: s.auth_methods,
         },
-        Ok(_) => AuthProbe {
+        Ok(s) => AuthProbe {
             responded: false,
             agent_error: true,
             cost_usd: None,
             error: None,
+            error_kind: s.error_kind,
+            stop_reason: s.stop_reason,
+            auth_methods: s.auth_methods,
         },
         Err(e) => AuthProbe {
             responded: false,
             agent_error: false,
             cost_usd: None,
+            error_kind: e.downcast_ref::<crate::ToriError>().map(|t| t.kind),
             error: Some(e.to_string()),
+            stop_reason: None,
+            auth_methods: Vec::new(),
         },
     }
 }
