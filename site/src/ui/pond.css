@@ -405,11 +405,13 @@
    scripting, under reduced motion or Save-Data the printed stills show at
    once. If the script never reports, the koi surface on their own. */
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  /* Slow enough to read as rising through the water, not switching on. */
   .river-fish {
-    animation: koi-surface 900ms var(--ease-fade) 8s forwards;
+    --koi-fade: 2400ms;
+    animation: koi-surface var(--koi-fade) var(--ease-fade) 8s forwards;
   }
   .river-landing[data-koi="surfacing"] .river-fish {
-    transition: opacity 900ms var(--ease-fade) 200ms;
+    transition: opacity var(--koi-fade) var(--ease-fade) 200ms;
   }
   .river-landing:not([data-koi]) .river-fish {
     opacity: 0;
