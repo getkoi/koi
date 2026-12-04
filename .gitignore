@@ -19,3 +19,7 @@ node_modules/
 /koi-skills.tar.gz
 /koi-skills.tar.gz.sha256
 .vercel/
+
+# Third-party agent skills are installed locally, never committed.
+/.agents/skills/
+/.claude/skills/
