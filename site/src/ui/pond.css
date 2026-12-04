@@ -410,6 +410,13 @@
     --koi-fade: 2400ms;
     animation: koi-surface var(--koi-fade) var(--ease-fade) 8s forwards;
   }
+  /* Each fish and its lead-in run a transform animation. Promote both to
+     layers before they start, so the first frames of the entrance do not
+     wait for the browser to create and paint them (a visible hitch in
+     Safari on a desktop, where the koi are large on a dense screen). */
+  .river-landing :is(.river-fish, .koi-lead) {
+    will-change: transform;
+  }
   .river-landing[data-koi="surfacing"] .river-fish {
     transition: opacity var(--koi-fade) var(--ease-fade) 200ms;
   }

@@ -357,9 +357,14 @@ self.addEventListener("message", ({ data }: MessageEvent<SkinCommand>) => {
         const gpu = await device();
         if (!gpu) return;
         ink?.release();
-        ink = createInk(gpu, canvas, inkSize?.width ?? width, inkSize?.height ?? height);
-        if (inkDark !== undefined) ink.setDark(inkDark);
-        await ink.warm();
+        ink = undefined;
+        // Stirs arriving before every pipeline is built are dropped, so the
+        // first step never compiles inside a frame shared with the koi.
+        const created = createInk(gpu, canvas, width, height);
+        await created.warm();
+        if (inkSize) created.resize(inkSize.width, inkSize.height);
+        if (inkDark !== undefined) created.setDark(inkDark);
+        ink = created;
       } catch (error) {
         console.warn("pond ink:", error);
       }
