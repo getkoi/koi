@@ -23,8 +23,10 @@ stays `Model`, reported once per value). A non-text block in the agent's message
 (image, audio, resource, resource link) becomes `NonTextContent` with its kind, MIME type, URI and
 name; an embedded text resource keeps a short excerpt. Binary data is never carried.
 
-**Bounded and redacted at the emitter.** The emitter runs `sanitized()` on every payload: text is
-redacted first and then cut, so a cut never leaves half a token. Diffs keep at most 8 KiB and 200
+**Bounded and sanitized at the emitter.** The emitter runs `sanitized()` on every payload: terminal
+control sequences are stripped first and then the text is cut, so a cut never leaves half a
+sequence (originally this step also masked secrets; removed before release, see
+[0066](0066-autonomous-permission-and-non-retention.md)). Diffs keep at most 8 KiB and 200
 lines per side and say when they were cut, with line counts of the full texts; tool text 4 KiB /
 80 lines; one event at most 16 content items and 32 KiB of text; one-line fields at most 1 KiB;
 plans, command lists and config changes 64 / 64 / 32 entries. Nothing new is written to disk.
@@ -51,7 +53,7 @@ suppresses. `terminal` tool content cannot occur, since Tori offers no terminal.
 
 - Tori threw away most of what agents report: every update but a failure, diffs, plan entries,
   session titles, commands. A consumer could not follow a tool call or show an edit.
-- Diffs carry customer code and can be huge, so they are cut and redacted where they enter, not
+- Diffs carry customer code and can be huge, so they are cut and sanitized where they enter, not
   by each consumer.
 - Under a slow consumer the agent must never stall: the notification handler only `try_send`s. Intermediate tool statuses and
   plan snapshots lose nothing when only the latest survives; a lost terminal status would leave

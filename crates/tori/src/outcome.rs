@@ -134,13 +134,13 @@ impl fmt::Display for TurnErrorKind {
 /// A typed Tori failure. Returned (inside `anyhow::Error`) by
 /// [`crate::list_models`], [`crate::list_session_options`] and
 /// [`crate::preflight::handshake`]; recover it with
-/// `err.downcast_ref::<tori::ToriError>()`. Every text field is already redacted.
+/// `err.downcast_ref::<tori::ToriError>()`. Every text field is already sanitized (control sequences stripped).
 #[derive(Debug, Clone)]
 pub struct ToriError {
     pub kind: TurnErrorKind,
-    /// Redacted, human-readable message (also the `Display` text).
+    /// Sanitized, human-readable message (also the `Display` text).
     pub message: String,
-    /// The adapter's last stderr lines (redacted, bounded); set when the adapter
+    /// The adapter's last stderr lines (sanitized, bounded); set when the adapter
     /// failed to start or exited.
     pub stderr_tail: Vec<String>,
     /// Login methods the agent advertised in `initialize`, when it got that far.
@@ -157,7 +157,7 @@ impl std::error::Error for ToriError {}
 
 /// One way to log in to the agent, from ACP `authMethods`. Tori never calls
 /// `authenticate` and never runs a login itself; this is for display (doctor,
-/// preflight) only. Text fields are redacted.
+/// preflight) only. Text fields are sanitized.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthMethodInfo {
     /// The agent's method id.

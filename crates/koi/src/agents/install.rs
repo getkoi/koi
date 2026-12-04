@@ -671,8 +671,8 @@ mod tests {
         );
     }
 
-    /// Security sensor (tori-security invariant 12): a wrong checksum is refused and leaves
-    /// nothing behind.
+    /// Security sensor (`crates/tori/SECURITY.md`, "Only the resolved launch"; ADR-0073):
+    /// a wrong checksum is refused and leaves nothing behind.
     #[test]
     fn a_wrong_checksum_is_rejected_and_leaves_nothing() {
         let tmp = tempfile::tempdir().unwrap();
@@ -688,8 +688,8 @@ mod tests {
         ));
     }
 
-    /// Security sensor (tori-security invariant 12): no checksum anywhere → refused before
-    /// any download.
+    /// Security sensor (`crates/tori/SECURITY.md`, "Only the resolved launch"; ADR-0073):
+    /// no checksum anywhere → refused before any download.
     #[test]
     fn a_missing_checksum_is_refused_before_downloading() {
         let tmp = tempfile::tempdir().unwrap();

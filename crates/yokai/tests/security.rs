@@ -1,5 +1,5 @@
-//! Security sensors on the yokai side of Tori (see the `tori-security` skill in
-//! `.agents/skills/tori-security/` at the repo root).
+//! Security sensors on the yokai side of Tori (see the invariants in
+//! `crates/tori/SECURITY.md`).
 
 use std::path::PathBuf;
 
@@ -24,8 +24,8 @@ fn autonomy_notice_stays_where_adr_0066_put_it() {
         assert!(
             read(rel).contains("AUTONOMY_NOTICE"),
             "{rel} no longer shows config::AUTONOMY_NOTICE (ADR-0066). Keep the \
-             \"agent acts without asking\" notice there or update this sensor and the \
-             tori-security checklist in the same change."
+             \"agent acts without asking\" notice there or update this sensor and \
+             crates/tori/SECURITY.md in the same change."
         );
     }
     let notice = read("crates/yokai/src/config.rs");

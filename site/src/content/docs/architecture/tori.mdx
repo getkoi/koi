@@ -23,7 +23,7 @@ Tori starts one adapter process per turn and shuts it down when the turn ends. N
 4. **Open the session.** When there is a session to reattach (an interrupted turn of the same agent and role, a continuation after a partial stop, or a token-savings lane), Tori tries `session/resume` if the agent offers it, else `session/load`, and opens a new session with `session/new` if neither works. A load replays the old conversation; Tori keeps the replay out of the stream. A login error during resume or load is reported as such, not hidden behind a new session. Yokai's session handle gets the session id as soon as it exists.
 5. **Apply the model and options.** If the turn names a model, Tori sets the agent's model option. A model the agent does not offer fails the turn before the prompt, with the list it does offer. Effort and other session options from your settings are set the same way. An option the agent does not expose is skipped with a notice.
 6. **Prompt.** Tori sends the prompt as one text block. In a reattached session that the caller asked to keep, it sends the short follow-up prompt instead of the full one.
-7. **Stream.** Each `session/update` becomes one progress event: text, reasoning, tool calls with their diffs, the agent's plan, the session title, mode, slash commands, option changes and usage. Every event is redacted and capped before it leaves Tori. [Cockpit and headless](/en/docs/architecture/interfaces#what-the-agent-stream-shows) shows how they are displayed.
+7. **Stream.** Each `session/update` becomes one progress event: text, reasoning, tool calls with their diffs, the agent's plan, the session title, mode, slash commands, option changes and usage. Every event loses its terminal control sequences and is capped before it leaves Tori. [Cockpit and headless](/en/docs/architecture/interfaces#what-the-agent-stream-shows) shows how they are displayed.
 8. **Stop reason.** The agent answers the prompt with a stop reason: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or `cancelled`. Tori reports it as it is; Yokai decides what it means for the run ([How a turn can end](/en/docs/yokai/run#how-a-turn-can-end)).
 9. **Close.** Tori sends `session/close` only when the agent supports it and nobody will reattach the session: the turn ended with `end_turn` and the caller did not ask to keep it. Failed, cancelled and partial turns keep their session. Then the adapter is shut down: its input is closed, and if it is still running it gets `SIGTERM` after 1 second and `SIGKILL` 2 seconds later.
 
@@ -112,11 +112,11 @@ Tori picks the one-time choice ("allow once", "reject once") over the permanent 
 
 ## What Tori keeps and emits
 
-- **On disk, only the session handle.** `.koi/run/live-session.json` (or a token-savings lane's handle under `.koi/run/session-reuse/`) holds the session id, the agent and the role. On macOS and Linux only your user can read it. It is deleted when a turn finishes without error (a token-savings lane keeps its handle on purpose), and setup keeps it out of commits. The run's records are Yokai's, not Tori's: `sessions.jsonl` keeps each turn's stop reason and session title, redacted.
+- **On disk, only the session handle.** `.koi/run/live-session.json` (or a token-savings lane's handle under `.koi/run/session-reuse/`) holds the session id, the agent and the role. On macOS and Linux only your user can read it. It is deleted when a turn finishes without error (a token-savings lane keeps its handle on purpose), and setup keeps it out of commits. The run's records are Yokai's, not Tori's: `sessions.jsonl` keeps each turn's stop reason and session title, without control sequences.
 - **In memory, bounded.** The last 200 lines of the adapter's error output (512 bytes each; the last 12 are shown when a turn fails), and the events on their way to the screen: a diff keeps at most 8 KiB and 200 lines per side, tool output 4 KiB, one tool-call event 32 KiB. When the screen falls behind, at most 32 tool calls wait, merged by id. The agent never waits for the screen.
-- **Redacted.** Everything Tori emits loses terminal control sequences, the values of environment variables with a secret-looking name, and common token shapes, before anything is cut.
+- **Sanitized, not filtered.** Everything Tori emits loses terminal control sequences before anything is cut. Tori does not filter or mask secrets in what the agent says.
 
-[Security and privacy](/en/docs/koi/security) lists what redaction catches and what it does not.
+[Security and privacy](/en/docs/koi/security) lists what is stripped and what is not.
 
 ## Versions
 
@@ -125,6 +125,6 @@ Tori follows the newest major release of the ACP Rust SDK (`agent-client-protoco
 ## Related pages
 
 - [Agents](/en/docs/koi/agents): where the agent program comes from, and `koi agents`.
-- [Security and privacy](/en/docs/koi/security): what the agent may do, and what is redacted.
+- [Security and privacy](/en/docs/koi/security): what the agent may do, and what is stripped.
 - [Cockpit and headless](/en/docs/architecture/interfaces): how Tori's events are shown.
 - [Yokai decisions](/en/docs/yokai/decisions): ADR-0066 to ADR-0073 record Tori's behaviour.

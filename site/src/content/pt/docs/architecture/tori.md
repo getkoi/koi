@@ -21,7 +21,7 @@ O Tori inicia um processo do adaptador por turno e o encerra quando o turno acab
 4. **Abrir a sessão.** Quando há uma sessão para religar (um turno interrompido do mesmo agente e do mesmo papel, uma continuação depois de uma parada parcial ou uma trilha da economia de tokens), o Tori tenta `session/resume`, se o agente oferecer, senão `session/load`, e abre uma sessão nova com `session/new` se nenhum dos dois der certo. O load repete a conversa antiga; o Tori deixa essa repetição fora do fluxo. Um erro de login no resume ou no load aparece como erro de login, não fica escondido atrás de uma sessão nova. O identificador de sessão do Yokai recebe o id assim que a sessão existe.
 5. **Aplicar o modelo e as opções.** Se o turno pede um modelo, o Tori ajusta a opção de modelo do agente. Um modelo que o agente não oferece faz o turno falhar antes do prompt, com a lista do que ele oferece. O esforço e as outras opções de sessão das suas configurações são ajustados do mesmo jeito. Uma opção que o agente não expõe é pulada com um aviso.
 6. **Prompt.** O Tori manda o prompt como um bloco de texto. Numa sessão religada que quem chamou pediu para manter, ele manda o prompt curto de continuação em vez do completo.
-7. **Fluxo.** Cada `session/update` vira um evento de progresso: texto, raciocínio, chamadas de ferramenta com os diffs, o plano do agente, o título da sessão, o modo, os comandos de barra, as mudanças de opção e o uso. Cada evento passa por redação e por um limite de tamanho antes de sair do Tori. [Cockpit e modo headless](/docs/architecture/interfaces#o-que-o-fluxo-do-agente-mostra) mostra como eles aparecem.
+7. **Fluxo.** Cada `session/update` vira um evento de progresso: texto, raciocínio, chamadas de ferramenta com os diffs, o plano do agente, o título da sessão, o modo, os comandos de barra, as mudanças de opção e o uso. Cada evento perde as sequências de controle do terminal e passa por um limite de tamanho antes de sair do Tori. [Cockpit e modo headless](/docs/architecture/interfaces#o-que-o-fluxo-do-agente-mostra) mostra como eles aparecem.
 8. **Motivo de parada.** O agente responde ao prompt com um motivo de parada: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` ou `cancelled`. O Tori repassa o motivo como veio; o Yokai decide o que ele significa para a execução ([Como um turno pode terminar](/docs/yokai/run#como-um-turno-pode-terminar)).
 9. **Fechar.** O Tori só manda `session/close` quando o agente aceita e ninguém vai religar a sessão: o turno terminou com `end_turn` e quem chamou não pediu para mantê-la. Turnos que falharam, foram cancelados ou ficaram parciais mantêm a sessão. Depois o adaptador é encerrado: a entrada dele é fechada e, se ainda estiver rodando, ele recebe `SIGTERM` depois de 1 segundo e `SIGKILL` 2 segundos depois.
 
@@ -110,11 +110,11 @@ O Tori escolhe a opção de uma vez ("allow once", "reject once") em vez da perm
 
 ## O que o Tori guarda e emite
 
-- **No disco, só o identificador da sessão.** O `.koi/run/live-session.json` (ou o identificador de uma trilha da economia de tokens, em `.koi/run/session-reuse/`) guarda o id da sessão, o agente e o papel. No macOS e no Linux, só o seu usuário consegue ler. Ele é apagado quando um turno termina sem erro (uma trilha da economia de tokens mantém o dela de propósito), e o setup o deixa fora dos commits. Os registros da execução são do Yokai, não do Tori: o `sessions.jsonl` guarda o motivo de parada e o título da sessão de cada turno, com redação.
+- **No disco, só o identificador da sessão.** O `.koi/run/live-session.json` (ou o identificador de uma trilha da economia de tokens, em `.koi/run/session-reuse/`) guarda o id da sessão, o agente e o papel. No macOS e no Linux, só o seu usuário consegue ler. Ele é apagado quando um turno termina sem erro (uma trilha da economia de tokens mantém o dela de propósito), e o setup o deixa fora dos commits. Os registros da execução são do Yokai, não do Tori: o `sessions.jsonl` guarda o motivo de parada e o título da sessão de cada turno, sem sequências de controle.
 - **Na memória, com limite.** As últimas 200 linhas da saída de erro do adaptador (512 bytes cada; as 12 últimas aparecem quando um turno falha) e os eventos a caminho da tela: um diff guarda no máximo 8 KiB e 200 linhas de cada lado, a saída de uma ferramenta 4 KiB, um evento de chamada de ferramenta 32 KiB. Quando a tela fica para trás, no máximo 32 chamadas de ferramenta esperam, juntadas pelo id. O agente nunca espera pela tela.
-- **Com redação.** Tudo o que o Tori emite perde as sequências de controle do terminal, os valores de variáveis de ambiente com nome de segredo e os formatos comuns de token, antes de qualquer corte.
+- **Limpo, não filtrado.** Tudo o que o Tori emite perde as sequências de controle do terminal antes de qualquer corte. O Tori não filtra nem esconde segredos no que o agente diz.
 
-[Segurança e privacidade](/docs/koi/security) lista o que a redação pega e o que ela não pega.
+[Segurança e privacidade](/docs/koi/security) lista o que é removido e o que não é.
 
 ## Versões
 
@@ -123,6 +123,6 @@ O Tori acompanha o major mais novo do SDK do ACP em Rust (hoje o `agent-client-p
 ## Páginas relacionadas
 
 - [Agentes](/docs/koi/agents): de onde vem o programa do agente, e o `koi agents`.
-- [Segurança e privacidade](/docs/koi/security): o que o agente pode fazer e o que passa por redação.
+- [Segurança e privacidade](/docs/koi/security): o que o agente pode fazer e o que é removido.
 - [Cockpit e modo headless](/docs/architecture/interfaces): como os eventos do Tori aparecem.
 - [Decisões do Yokai](/docs/yokai/decisions): os ADRs 0066 a 0073 registram o comportamento do Tori.

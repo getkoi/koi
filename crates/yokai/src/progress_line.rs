@@ -12,8 +12,8 @@
 //! Everything here is bounded (ADR-0025): at most [`TOOL_ROWS`] rows per turn
 //! (finished rows are evicted first), [`PLAN_ROWS`] plan entries shown,
 //! [`DIFF_PREVIEW_LINES`] preview lines of [`LINE_CHARS`] characters each. The
-//! payloads already arrive redacted and bounded by Tori; headless redacts again
-//! whatever it prints.
+//! payloads already arrive sanitized (terminal control sequences stripped) and
+//! bounded by Tori; headless sanitizes again whatever it prints.
 
 use std::collections::VecDeque;
 use tori::{DiffPreview, PlanStatus, ProgressEvent, ToolContent, ToolKind, ToolStatus};

@@ -30,7 +30,7 @@ long") still belongs to session_reuse: a lane replaces its session once with a s
 exhaustion goes through the lane's replacement like any other turn.
 
 `sessions.jsonl` gains two optional fields, `stop_reason` (the agent's reason, or `cancelled`)
-and `title` (the agent's session title, redacted). Old lines without them still parse; new
+and `title` (the agent's session title, sanitized). Old lines without them still parse; new
 lines omit them when unknown.
 
 ## Why

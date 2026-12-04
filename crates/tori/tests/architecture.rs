@@ -1,13 +1,13 @@
-//! Security sensors for Tori's architecture. Each test guards one invariant of
-//! the `tori-security` skill (`.agents/skills/tori-security/` at the repo root);
-//! read it before changing an allow-list here. The scans are plain text: they
+//! Security sensors for Tori's architecture. Each test guards one invariant in
+//! `crates/tori/SECURITY.md` ("Rules for contributors"); read it before changing
+//! an allow-list here. The scans are plain text: they
 //! drop comments and `#[cfg(test)]` items, so test code may use what product
 //! code may not.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const SKILL: &str = ".agents/skills/tori-security/SKILL.md";
+const POLICY: &str = "crates/tori/SECURITY.md";
 
 /// Tori's direct dependencies, per Cargo.toml section. A new entry needs a
 /// justification in the change and a clean `cargo deny check`; no HTTP or
@@ -29,9 +29,6 @@ const ACP_FEATURES: &[&str] = &["process"];
 
 /// The one module allowed to write files: the live-session handle (ids only, 0600).
 const FILE_WRITER: &str = "live_session.rs";
-
-/// The one module allowed to read the environment: the redactor, to mask values.
-const ENV_READER: &str = "redact.rs";
 
 fn tori_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -99,7 +96,7 @@ fn tori_dependencies_match_the_allow_list() {
         "crates/tori/Cargo.toml dependencies changed. A new dependency in Tori needs a \
          written justification and a clean `cargo deny check`, and must not add network, \
          telemetry or a tracing subscriber. If it is justified, update \
-         ALLOWED_DEPENDENCIES in crates/tori/tests/architecture.rs and the checklist in {SKILL}."
+         ALLOWED_DEPENDENCIES in crates/tori/tests/architecture.rs and the invariants in {POLICY}."
     );
 }
 
@@ -128,7 +125,7 @@ fn acp_sdk_enables_no_unstable_feature() {
     assert_eq!(
         features, ACP_FEATURES,
         "agent-client-protocol features changed (ADR-0067 enables only what Tori uses). \
-         A new feature needs its own decision record; see {SKILL}: {line}"
+         A new feature needs its own decision record; see {POLICY}: {line}"
     );
     assert!(
         !line.contains("default-features = false") || ACP_FEATURES.is_empty(),
@@ -145,7 +142,7 @@ fn no_workspace_crate_enables_unstable_acp_features() {
             if line.contains("agent-client-protocol") && line.contains("unstable") {
                 panic!(
                     "{}:{}: enables an unstable ACP feature; Tori speaks stable v1 only \
-                     (ADR-0067, {SKILL}): {line}",
+                     (ADR-0067, {POLICY}): {line}",
                     path.display(),
                     n + 1
                 );
@@ -416,7 +413,7 @@ fn tori_sources() -> Vec<ProductSource> {
 fn report(what: &str, todo: &str, hits: Vec<String>) {
     assert!(
         hits.is_empty(),
-        "{what}:\n  {}\n{todo} See {SKILL}.",
+        "{what}:\n  {}\n{todo} See {POLICY}.",
         hits.join("\n  ")
     );
 }
@@ -525,16 +522,14 @@ fn tori_neither_filters_nor_logs_the_environment() {
                 src.name()
             ));
         }
-        if src.name() != ENV_READER {
-            for (line, n) in src.find(&["env::vars", "env::vars_os", "env::var", "env::var_os"]) {
-                hits.push(format!(
-                    "crates/tori/src/{}:{line}: {n} (only redact.rs reads env, to mask it)",
-                    src.name()
-                ));
-            }
+        for (line, n) in src.find(&["env::vars", "env::vars_os", "env::var", "env::var_os"]) {
+            hits.push(format!(
+                "crates/tori/src/{}:{line}: {n} (Tori never reads the environment)",
+                src.name()
+            ));
         }
         for (line, n) in src.find(&["println!", "eprintln!", "print!", "eprint!", "dbg!"]) {
-            hits.push(format!("crates/tori/src/{}:{line}: {n} (Tori emits only through the redacted progress channel)", src.name()));
+            hits.push(format!("crates/tori/src/{}:{line}: {n} (Tori emits only through the sanitized progress channel)", src.name()));
         }
     }
     report(
@@ -693,11 +688,65 @@ fn progress_buffers_are_bounded() {
     let huge = "line\n".repeat(100_000);
     let (kept, cut) = ev::clip(&huge, ev::DIFF_SIDE_BYTES, ev::DIFF_SIDE_LINES);
     assert!(cut && kept.len() <= ev::DIFF_SIDE_BYTES);
-    // A whitespace-free run longer than the hold is released, not held.
-    let long = "x".repeat(tori::STREAM_HOLD_CAP + 1);
+    // An open escape sequence longer than the hold is released, not held.
+    let long = format!("\u{1b}]0;{}", "x".repeat(tori::STREAM_HOLD_CAP));
     assert_eq!(
-        tori::redact::stream_cut(&long, tori::STREAM_HOLD_CAP),
+        tori::sanitize::stream_cut(&long, tori::STREAM_HOLD_CAP),
         long.len()
+    );
+}
+
+/// Tori neither filters nor stores content: it strips terminal control sequences
+/// and nothing else. Secret masking was built and removed before release (ADR-0066);
+/// re-adding it, or a traffic log, needs a new ADR. This fails on the old masking
+/// code's names and on token-prefix literals in product code.
+#[test]
+fn tori_does_not_mask_secrets() {
+    const MASKING_NAMES: &[&str] = &[
+        "Redactor",
+        "redact",
+        "REDACTED",
+        "is_secret_name",
+        "MIN_SECRET_LEN",
+        "mask_token_shapes",
+        "token_at",
+    ];
+    const TOKEN_PREFIXES: &[&str] = &[
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "xoxb-",
+        "xoxp-",
+        "glpat-",
+        "[redacted]",
+    ];
+    let mut hits = Vec::new();
+    for src in tori_sources() {
+        if src.name() == "redact.rs" {
+            hits.push("crates/tori/src/redact.rs exists".to_string());
+        }
+        for (line, n) in src.find(MASKING_NAMES) {
+            hits.push(format!("crates/tori/src/{}:{line}: {n}", src.name()));
+        }
+        for (at, lit) in &src.strings {
+            let lower = lit.trim().to_ascii_lowercase();
+            if TOKEN_PREFIXES.iter().any(|p| lower.starts_with(p)) {
+                hits.push(format!(
+                    "crates/tori/src/{}:{}: \"{lit}\"",
+                    src.name(),
+                    src.line_of(*at)
+                ));
+            }
+        }
+    }
+    report(
+        "Tori masks secrets",
+        "Tori strips terminal control sequences only (`tori::sanitize`); it does not filter \
+         content. Re-adding secret masking needs a new ADR.",
+        hits,
     );
 }
 

@@ -73,7 +73,7 @@ O headless imprime linhas compactas:
 | `… mode: <modo>` | O modo da sessão muda |
 | `… <opção>: <valor>` | Uma opção da sessão muda |
 
-Tudo é redigido antes de ser impresso, e nada disso vai para o disco, exceto o título da sessão, que o `sessions.jsonl` guarda (redigido) junto com o motivo de parada do turno. A memória é limitada: 64 chamadas por turno (as concluídas saem primeiro), 12 linhas de plano, 4 linhas de prévia com 160 caracteres, dentro do limite de linhas e bytes que o fluxo já tinha. O quadro `--json` não muda; ele informa o progresso dos cards, não a atividade do agente ([ADR-0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md)).
+Tudo perde as sequências de controle do terminal antes de ser impresso, e nada disso vai para o disco, exceto o título da sessão, que o `sessions.jsonl` guarda (também limpo) junto com o motivo de parada do turno. A memória é limitada: 64 chamadas por turno (as concluídas saem primeiro), 12 linhas de plano, 4 linhas de prévia com 160 caracteres, dentro do limite de linhas e bytes que o fluxo já tinha. O quadro `--json` não muda; ele informa o progresso dos cards, não a atividade do agente ([ADR-0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md)).
 
 ## O que pode dar errado
 

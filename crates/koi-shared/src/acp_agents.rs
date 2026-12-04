@@ -605,8 +605,8 @@ mod tests {
         let goose = lookup("goose").unwrap();
         assert!(!goose.verified());
         assert_eq!(goose.short(), "goose");
-        // Security sensor (tori-security invariant 7): a name is looked up, never spliced
-        // into a command.
+        // Security sensor (`crates/tori/SECURITY.md`, "Only the resolved launch"): a
+        // name is looked up, never spliced into a command.
         for bad in [
             "",
             "claude ",

@@ -75,7 +75,7 @@ Headless prints compact lines instead:
 | `… mode: <mode>` | The session's mode changes |
 | `… <option>: <value>` | A session option changes |
 
-Everything is redacted before it is printed, and none of it is saved to disk except the session title, which `sessions.jsonl` keeps (redacted) with the turn's stop reason. Memory is bounded: 64 tool calls per turn (finished ones are dropped first), 12 plan rows, 4 preview lines of 160 characters, inside the stream's existing line and byte budget. The `--json` board is unchanged; it reports card progress, not the agent's activity ([ADR-0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md)).
+Everything loses its terminal control sequences before it is printed, and none of it is saved to disk except the session title, which `sessions.jsonl` keeps (also stripped) with the turn's stop reason. Memory is bounded: 64 tool calls per turn (finished ones are dropped first), 12 plan rows, 4 preview lines of 160 characters, inside the stream's existing line and byte budget. The `--json` board is unchanged; it reports card progress, not the agent's activity ([ADR-0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md)).
 
 ## What can go wrong
 

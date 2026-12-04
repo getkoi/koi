@@ -31,17 +31,18 @@
 //! Under backpressure the order *between* kinds (text vs tool calls vs plan) is
 //! approximate; each kind keeps its own order.
 //!
-//! Every text-bearing event is redacted here ([`crate::redact`]), so every
-//! consumer (headless, TUI, `.koi/run/` files) receives clean text; the payloads
-//! of the structured variants are redacted *and* bounded by their `sanitized()`
-//! ([`crate::events`]). Streamed
-//! `AgentText` / `Thought` chunks pass through a small per-stream *carry*: the
-//! tail that might be the start of a secret, token or escape sequence split
-//! across chunks is held (at most [`STREAM_HOLD_CAP`] bytes) until the next chunk,
-//! a non-text event, or [`ProgressEmitter::flush`] completes it.
+//! Every text-bearing event is sanitized here ([`crate::sanitize`]: terminal
+//! control sequences stripped), so every consumer (headless, TUI, `.koi/run/`
+//! files) receives text that cannot drive a terminal; the payloads of the
+//! structured variants are sanitized *and* bounded by their `sanitized()`
+//! ([`crate::events`]). Content is not filtered otherwise. Streamed
+//! `AgentText` / `Thought` chunks pass through a small per-stream *carry*: an
+//! escape sequence left unterminated at the end of a chunk is held (at most
+//! [`STREAM_HOLD_CAP`] bytes) until the next chunk, a non-text event, or
+//! [`ProgressEmitter::flush`] completes it, so a split sequence is stripped whole.
 
 use crate::events::{self, CommandList, ConfigValue, PlanSnapshot, SessionInfo, ToolCallEvent};
-use crate::redact;
+use crate::sanitize::{sanitize, stream_cut};
 use crate::ProgressEvent;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -54,9 +55,9 @@ pub const PROGRESS_CHANNEL_CAP: usize = 256;
 /// Hard cap on coalesced pending `AgentText` / `Thought` bytes under backpressure.
 pub const PENDING_TEXT_CAP: usize = 256 * 1024;
 
-/// Most bytes of a streamed chunk held back, unredacted, waiting for the rest of
-/// a possible secret. A whitespace-free run longer than this is released as-is
-/// (after redaction).
+/// Most bytes of a streamed chunk held back, unsanitized, waiting for the rest of
+/// an unterminated escape sequence. A longer open sequence is released (and
+/// stripped to the end of what has arrived).
 pub const STREAM_HOLD_CAP: usize = 4 * 1024;
 
 /// Most distinct tool-call ids parked while the channel is full (each one merged
@@ -79,7 +80,7 @@ struct Inner {
     pending_text: Mutex<String>,
     pending_thought: Mutex<String>,
     pending_usage: Mutex<Option<(u64, u64)>>,
-    /// Raw tails of streamed text not yet redacted (see module docs).
+    /// Raw tails of streamed text not yet sanitized (see module docs).
     carry_text: Mutex<String>,
     carry_thought: Mutex<String>,
     /// Structured events parked under backpressure (see module docs).
@@ -237,20 +238,14 @@ impl ProgressEmitter {
             ProgressEvent::Usage { used, size } => self.emit_usage(used, size),
             // A notice ("stop: end_turn", "agent adapter session closed") must
             // never overtake text the stream carry is still holding: release the
-            // held tail (redacted) first, so the agent's last words come before it.
+            // held tail (sanitized) first, so the agent's last words come before it.
             ProgressEvent::Notice(n) => {
                 self.flush_pending_streams(true);
-                let _ = self
-                    .inner
-                    .tx
-                    .try_send(ProgressEvent::Notice(redact::redact(&n)));
+                let _ = self.inner.tx.try_send(ProgressEvent::Notice(sanitize(&n)));
             }
             ProgressEvent::Raw(r) => {
                 self.flush_pending_streams(true);
-                let _ = self
-                    .inner
-                    .tx
-                    .try_send(ProgressEvent::Raw(redact::redact(&r)));
+                let _ = self.inner.tx.try_send(ProgressEvent::Raw(sanitize(&r)));
             }
             ProgressEvent::NonTextContent { thought, block } => {
                 self.flush_pending_streams(true);
@@ -265,7 +260,7 @@ impl ProgressEmitter {
             | ProgressEvent::SessionInfo(_)
             | ProgressEvent::AvailableCommands(_)
             | ProgressEvent::Mode { .. }
-            | ProgressEvent::ConfigChanged(_)) => self.emit_structured(sanitize(ev)),
+            | ProgressEvent::ConfigChanged(_)) => self.emit_structured(sanitize_event(ev)),
             other => {
                 self.flush_pending_streams(true);
                 self.flush_structured();
@@ -275,7 +270,7 @@ impl ProgressEmitter {
     }
 
     /// Flush any coalesced text / thought / usage and parked structured events,
-    /// releasing (redacted) any held stream tail. Never blocks.
+    /// releasing (sanitized) any held stream tail. Never blocks.
     pub fn flush(&self) {
         self.flush_pending_streams(true);
         self.flush_structured();
@@ -358,11 +353,11 @@ impl ProgressEmitter {
         let ready = {
             let mut carry = self.carry(thought);
             carry.push_str(&chunk);
-            let cut = redact::stream_cut(&carry, STREAM_HOLD_CAP);
+            let cut = stream_cut(&carry, STREAM_HOLD_CAP);
             if cut == 0 {
                 return;
             }
-            let ready = redact::redact(&carry[..cut]);
+            let ready = sanitize(&carry[..cut]);
             carry.drain(..cut);
             ready
         };
@@ -377,13 +372,13 @@ impl ProgressEmitter {
         }
     }
 
-    /// Redact whatever the carry holds and queue it as pending text.
+    /// Sanitize whatever the carry holds and queue it as pending text.
     fn release_carry(&self, thought: bool) {
         let held = std::mem::take(&mut *self.carry(thought));
         if held.is_empty() {
             return;
         }
-        let clean = redact::redact(&held);
+        let clean = sanitize(&held);
         if clean.is_empty() {
             return;
         }
@@ -396,7 +391,7 @@ impl ProgressEmitter {
         trim_pending_front(&mut pending, PENDING_TEXT_CAP);
     }
 
-    /// Send already-redacted streamed text, coalescing into pending when full.
+    /// Send already-sanitized streamed text, coalescing into pending when full.
     fn send_streamed(&self, thought: bool, chunk: String) {
         if chunk.is_empty() {
             return;
@@ -432,8 +427,8 @@ impl ProgressEmitter {
     }
 
     fn emit_usage(&self, used: u64, size: u64) {
-        // Side-band: flush redacted pending text, but keep held tails held so a
-        // usage tick mid-token cannot split a secret.
+        // Side-band: flush sanitized pending text, but keep held tails held so a
+        // usage tick cannot split an escape sequence.
         self.flush_pending_streams(false);
         match self.inner.tx.try_send(ProgressEvent::Usage { used, size }) {
             Ok(()) => {
@@ -484,8 +479,8 @@ impl ProgressEmitter {
     }
 }
 
-/// Redact and bound the payload of a structured event ([`crate::events`]).
-fn sanitize(ev: ProgressEvent) -> ProgressEvent {
+/// Sanitize and bound the payload of a structured event ([`crate::events`]).
+fn sanitize_event(ev: ProgressEvent) -> ProgressEvent {
     match ev {
         ProgressEvent::ToolCall(tc) => ProgressEvent::ToolCall(tc.sanitized()),
         ProgressEvent::Plan(p) => ProgressEvent::Plan(p.sanitized()),
@@ -534,12 +529,12 @@ mod tests {
 
     #[test]
     fn a_notice_never_overtakes_held_agent_text() {
-        // The stream carry holds the partial last word; the closing notices of a
-        // turn must come after it, not before (the "READY after session closed"
-        // ordering glitch).
+        // The closing notices of a turn must come after the agent's last text,
+        // even when the stream carry holds an open escape sequence (the "READY
+        // after session closed" ordering glitch).
         let (tx, mut rx) = progress_channel();
         let em = ProgressEmitter::new(tx);
-        em.emit(ProgressEvent::AgentText("all done: READY".into()));
+        em.emit(ProgressEvent::AgentText("all done: READY\u{1b}[1".into()));
         em.emit(ProgressEvent::Notice("stop: end_turn".into()));
         em.emit(ProgressEvent::Raw("stderr: bye".into()));
         let mut order = Vec::new();
@@ -654,83 +649,81 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn holds_a_partial_word_until_it_completes() {
+    async fn holds_only_an_open_escape_until_it_completes() {
         let (tx, mut rx) = progress_channel();
         let em = ProgressEmitter::new(tx);
-        em.emit(ProgressEvent::AgentText("hello wo".into()));
+        // Partial words are not held: only the open escape sequence is.
+        em.emit(ProgressEvent::AgentText("hello wo\u{1b}[3".into()));
         let first = drain_all(&mut rx);
-        assert!(matches!(&first[..], [ProgressEvent::AgentText(t)] if t == "hello "));
-        em.emit(ProgressEvent::AgentText("rld".into()));
-        assert!(drain_all(&mut rx).is_empty(), "partial word stays held");
-        em.flush();
+        assert!(matches!(&first[..], [ProgressEvent::AgentText(t)] if t == "hello wo"));
+        em.emit(ProgressEvent::AgentText("1mrld".into()));
         let rest = drain_all(&mut rx);
-        assert!(matches!(&rest[..], [ProgressEvent::AgentText(t)] if t == "world"));
+        assert!(
+            matches!(&rest[..], [ProgressEvent::AgentText(t)] if t == "rld"),
+            "{rest:?}"
+        );
+        em.flush();
+        assert!(drain_all(&mut rx).is_empty(), "nothing left held");
     }
 
     #[tokio::test]
     async fn switching_streams_releases_the_other_held_tail_first() {
         let (tx, mut rx) = progress_channel();
         let em = ProgressEmitter::new(tx);
-        em.emit(ProgressEvent::Thought("thinking hard".into()));
+        em.emit(ProgressEvent::Thought("thinking hard\u{1b}]0;t".into()));
         em.emit(ProgressEvent::AgentText("answer ".into()));
         let evs = drain_all(&mut rx);
         assert!(
-            matches!(&evs[..], [ProgressEvent::Thought(a), ProgressEvent::Thought(b), ProgressEvent::AgentText(c)]
-                if a == "thinking " && b == "hard" && c == "answer "),
+            matches!(&evs[..], [ProgressEvent::Thought(a), ProgressEvent::AgentText(c)]
+                if a == "thinking hard" && c == "answer "),
             "{evs:?}"
         );
+        assert!(em.carry(true).is_empty() && em.carry(false).is_empty());
     }
 
     #[tokio::test]
-    async fn redacts_tokens_and_escapes_split_across_chunks_and_events() {
+    async fn strips_escapes_split_across_chunks_and_events() {
         let (tx, mut rx) = progress_channel();
         let em = ProgressEmitter::new(tx);
-        for chunk in [
-            "token gh",
-            "p_0123456789abc",
-            "defghijABCDEFGHIJ \u{1b}]0;ti",
-            "tle\u{7}ok ",
-        ] {
+        for chunk in ["red \u{1b}[3", "1mtext\u{1b}[0m \u{1b}]0;ti", "tle\u{7}ok "] {
             em.emit(ProgressEvent::AgentText(chunk.into()));
         }
-        for chunk in ["auth Bearer ", "abcdefghijkl0123 done"] {
-            em.emit(ProgressEvent::Thought(chunk.into()));
-        }
-        // A usage tick mid-stream must not release a held tail.
-        em.emit(ProgressEvent::Thought(" sk-ant-AAAAAAAAAA".into()));
+        // A usage tick mid-sequence must not release a held tail.
+        em.emit(ProgressEvent::Thought("think \u{1b}]8;;http://x".into()));
         em.emit(ProgressEvent::Usage { used: 1, size: 2 });
-        em.emit(ProgressEvent::Thought("AAAAAAAAAAAAAA end".into()));
+        em.emit(ProgressEvent::Thought("/title\u{1b}\\link end".into()));
         em.emit(tool(
             "t1",
-            Some("run \u{1b}[1mcurl -H 'Authorization: Bearer abcdefghijkl0123'"),
+            Some("run \u{1b}[1mcurl\u{1b}[0m"),
             Some(ToolStatus::Pending),
         ));
         em.emit(ProgressEvent::ToolCall(ToolCallEvent {
             locations: Some(vec![crate::ToolLocation {
-                path: "/tmp/ghp_0123456789abcdefghijABCDEFGHIJ.txt".into(),
+                path: "/tmp/\u{1b}]0;title\u{7}a.txt".into(),
                 line: None,
             }]),
             ..tool_event("t2", None, None)
         }));
-        em.emit(ProgressEvent::Notice("xoxb-1234567890-abcdefghij".into()));
-        em.emit(ProgressEvent::Raw(
-            "stderr: \u{1b}[31mAKIAIOSFODNN7EXAMPLE".into(),
-        ));
+        em.emit(ProgressEvent::Notice("\u{9b}2Jnotice".into()));
+        em.emit(ProgressEvent::Raw("stderr: \u{1b}[31mboom\u{7}".into()));
         em.flush();
         let all = text_of(&drain_all(&mut rx));
-        for leaked in [
-            "ghp_0123",
-            "abcdefghijkl0123",
-            "sk-ant-AAAA",
-            "xoxb-1234",
-            "AKIAIOSF",
-            "title",
-            "\u{1b}",
-        ] {
-            assert!(!all.contains(leaked), "{leaked} leaked in {all:?}");
+        for leaked in ["title", "http://x", "\u{1b}", "\u{9b}", "\u{7}"] {
+            assert!(!all.contains(leaked), "{leaked:?} leaked in {all:?}");
         }
-        assert!(all.contains("token |[redacted] |ok "), "{all:?}");
-        assert!(all.contains("Bearer [redacted]"), "{all:?}");
+        assert!(all.contains("red |text |ok "), "{all:?}");
+        assert!(
+            all.contains("think ") && all.contains("link end"),
+            "{all:?}"
+        );
+        assert!(
+            all.contains("run curl") && all.contains("/tmp/a.txt"),
+            "{all:?}"
+        );
+        assert!(
+            all.contains("notice") && all.contains("stderr: boom"),
+            "{all:?}"
+        );
     }
 
     fn tool_event(id: &str, title: Option<&str>, status: Option<ToolStatus>) -> ToolCallEvent {
@@ -943,26 +936,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn structured_payloads_are_redacted_and_bounded_by_the_emitter() {
+    async fn structured_payloads_are_sanitized_and_bounded_by_the_emitter() {
         let (tx, mut rx) = progress_channel();
         let em = ProgressEmitter::new(tx);
-        let token = "ghp_0123456789abcdefghijABCDEFGHIJ";
+        let esc = "\u{1b}]0;win title\u{7}";
         em.emit(ProgressEvent::ToolCall(ToolCallEvent {
             content: Some(vec![crate::ToolContent::Diff(crate::DiffPreview::new(
-                format!("/{token}/a.rs"),
-                Some(format!("old {token}\n")),
-                format!("{}{token}\n", "line\n".repeat(5000)),
+                format!("/{esc}/a.rs"),
+                Some(format!("old {esc}\n")),
+                format!("{}{esc}\n", "line\n".repeat(5000)),
             ))]),
             ..tool_event(
                 "t",
-                Some(&format!("edit {token}")),
+                Some(&format!("edit {esc}")),
                 Some(ToolStatus::Completed),
             )
         }));
         em.flush();
         let evs = drain_all(&mut rx);
         let all = format!("{evs:?}");
-        assert!(!all.contains("ghp_0123"), "{all}");
+        assert!(
+            !all.contains("win title") && !all.contains("\\u{1b}"),
+            "{all}"
+        );
         let ProgressEvent::ToolCall(tc) = &evs[0] else {
             panic!("{evs:?}")
         };

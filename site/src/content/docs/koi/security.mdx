@@ -1,6 +1,6 @@
 ---
 title: Security and privacy
-description: "The agent acts without asking. What Yokai and its connector, Tori, keep, what they hide from logs and committed files, and what stays your responsibility."
+description: "The agent acts without asking. What Yokai and its connector, Tori, keep, what they strip from logs and committed files, and what stays your responsibility."
 order: 27
 ---
 
@@ -26,17 +26,13 @@ Tori is the part of Yokai that talks to the agent. It does not save prompts, fil
 
 Yokai itself writes the run's records in `.koi/run/`, which you commit: the board, the phase plans, `FEEDBACK.md`, the recovery saves, the session list and the cost ledger. The session handle is not one of them: setup adds it to the repository's `.gitignore`, so a session id never lands in a commit.
 
-## What is hidden from logs and committed files
+## What is stripped from logs and committed files
 
-Before anything the agent says reaches the terminal, a CI log or a committed file, Tori cleans it:
-
-- It removes terminal control sequences (colors, window titles, cursor moves), keeping line breaks and tabs.
-- It replaces the values of environment variables whose name looks secret (it contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASS` or `CREDENTIALS`) with `[redacted]`. Values shorter than eight characters are left alone.
-- It replaces common token shapes with `[redacted]`: OpenAI and Anthropic `sk-` keys, GitHub tokens, Slack tokens, GitLab and npm tokens, AWS access key ids and `Bearer` tokens.
+Before anything the agent says reaches the terminal, a CI log or a committed file, Tori removes terminal control sequences (colors, window titles, cursor moves, screen clears), keeping line breaks and tabs. Agent text can never drive your terminal.
 
 This covers the agent's messages and reasoning, tool-call titles, file paths and diff previews, plans, notices, the agent adapter's error output, everything Yokai prints in headless mode and the text Yokai writes to `FEEDBACK.md`, `RECOVERY.md` and `.koi/run/saves/`.
 
-It is best effort. It does not catch a secret with no recognizable name or shape, and it does not touch what the agent writes to files or commits itself. Review diffs before you push them.
+koi does not filter or mask secrets in what the agent says or writes. Everything it relays comes from your own agent and your own sensors, in your own terminal and repository. A credential the agent prints is shown as is, and one it writes into a file is in your working tree. Review diffs before you push them, and run a secret scanner in your gate or CI.
 
 ## What Tori does not offer the agent
 
@@ -50,7 +46,7 @@ koi installs only what it can check: a sha256 from the ACP registry or from the 
 
 ## Checked on every change
 
-These guarantees are tested, not only promised. Every change to koi runs automated checks that fail if Tori starts writing a new file, talks to the network, gains an undeclared dependency or an experimental protocol feature, offers the agent file or terminal access, runs the agent through a shell, gains install or download code, installs an agent during a run, runs an unpinned `npx -y`, or lets a planted secret through to the terminal or a committed file.
+These guarantees are tested, not only promised. Every change to koi runs automated checks that fail if Tori starts writing a new file, talks to the network, gains an undeclared dependency or an experimental protocol feature, offers the agent file or terminal access, runs the agent through a shell, gains install or download code, installs an agent during a run, runs an unpinned `npx -y`, or lets a planted terminal control sequence through to the terminal or a committed file.
 
 ## Dependencies
 

@@ -20,7 +20,7 @@ pub struct AuthProbe {
     /// Reported cost of the probe turn, if the agent emitted `usage_update`.
     pub cost_usd: Option<f64>,
     /// Why the probe failed: the agent's error when it ran but failed (e.g. the
-    /// login message), or why the turn could not run at all (redacted).
+    /// login message), or why the turn could not run at all (sanitized).
     pub error: Option<String>,
     /// Typed cause when the probe failed (e.g. [`TurnErrorKind::AuthRequired`]).
     pub error_kind: Option<TurnErrorKind>,
@@ -39,7 +39,7 @@ pub struct Handshake {
     /// else is a [`crate::ToriError`] of kind
     /// [`TurnErrorKind::UnsupportedProtocolVersion`] instead).
     pub protocol_version: u16,
-    /// The agent's `agentInfo` name and version, when it sends them (redacted).
+    /// The agent's `agentInfo` name and version, when it sends them (sanitized).
     pub agent_name: Option<String>,
     pub agent_version: Option<String>,
     /// How to log in to the agent (display only).
@@ -98,7 +98,7 @@ pub async fn auth_probe(resolver: Arc<dyn ResolveAgent>, agent: &str, repo: &Pat
             responded: false,
             agent_error: true,
             cost_usd: None,
-            // Already redacted by the connector; carries the login instruction.
+            // Already sanitized by the connector; carries the login instruction.
             error: s.error,
             error_kind: s.error_kind,
             stop_reason: s.stop_reason,

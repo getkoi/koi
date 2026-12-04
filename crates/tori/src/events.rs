@@ -6,15 +6,15 @@
 //! These types are Tori's, not the ACP SDK's: the connector maps the stable-v1
 //! `session/update` shapes into them, so consumers never see protocol types.
 //!
-//! **Bounded and redacted.** Every string here can come from the agent and may
-//! carry customer code or a credential. [`ProgressEmitter`](crate::ProgressEmitter)
-//! calls `sanitized()` on every payload before it reaches a consumer: text is
-//! redacted with [`crate::redact`] *first* and only then cut to the caps below,
-//! so a cut never leaves half a token unmasked. Cut fields carry a `truncated`
-//! flag (multi-line text) or end in `…` (one-line fields). Nothing here is ever
-//! written to disk by Tori.
+//! **Bounded and sanitized.** Every string here comes from the agent.
+//! [`ProgressEmitter`](crate::ProgressEmitter) calls `sanitized()` on every
+//! payload before it reaches a consumer: terminal control sequences are stripped
+//! with [`crate::sanitize`] *first* and only then is the text cut to the caps
+//! below, so a cut never leaves half an escape sequence behind. Cut fields carry
+//! a `truncated` flag (multi-line text) or end in `…` (one-line fields). Content
+//! is not filtered otherwise, and nothing here is ever written to disk by Tori.
 
-use crate::redact;
+use crate::sanitize::sanitize;
 
 /// Most bytes of a one-line field (title, path, name, uri, plan entry, …).
 pub const SHORT_FIELD_BYTES: usize = 1024;
@@ -46,9 +46,9 @@ pub const SESSION_TITLE_BYTES: usize = 512;
 pub const COMMANDS: usize = 64;
 /// Most config values carried per config change.
 pub const CONFIG_VALUES: usize = 32;
-/// Text longer than this is cut (at a whitespace) *before* redaction, so a huge
-/// diff does not cost a full redaction pass; the kept part is far below it.
-const PRE_REDACT_BYTES: usize = 64 * 1024;
+/// Text longer than this is cut *before* sanitizing, so a huge diff does not
+/// cost a full pass; the kept part is far below it.
+const PRE_SANITIZE_BYTES: usize = 64 * 1024;
 
 /// What kind of tool the agent is running (ACP `ToolKind`, neutral).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +160,7 @@ impl ToolCallEvent {
         }
     }
 
-    /// Redact every string and apply the caps (idempotent).
+    /// Sanitize every string and apply the caps (idempotent).
     pub fn sanitized(self) -> Self {
         ToolCallEvent {
             id: short(&self.id, 256),
@@ -182,7 +182,7 @@ impl ToolCallEvent {
     }
 }
 
-/// Apply the item and byte budgets to a content list, redacting each item.
+/// Apply the item and byte budgets to a content list, sanitizing each item.
 fn sanitize_content(items: Vec<ToolContent>) -> Vec<ToolContent> {
     let mut out = Vec::new();
     let mut budget = TOOL_CONTENT_BYTES;
@@ -329,7 +329,7 @@ impl BlockKind {
 
 /// A non-text content block, as metadata. Binary data (image/audio bytes, blob
 /// resources) is **never** carried; an embedded *text* resource keeps a bounded,
-/// redacted excerpt in `text`.
+/// sanitized excerpt in `text`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NonTextBlock {
     pub kind: BlockKind,
@@ -516,20 +516,19 @@ pub fn sanitize_config(values: Vec<ConfigValue>) -> Vec<ConfigValue> {
         .collect()
 }
 
-/// Redact, then bound multi-line text to `max_bytes` and `max_lines`. Returns the
-/// kept text and whether anything was cut. Redaction runs before the cut so a
-/// token is masked whole; text longer than [`PRE_REDACT_BYTES`] is first cut at a
-/// whitespace (tokens hold none), far past anything kept.
+/// Sanitize, then bound multi-line text to `max_bytes` and `max_lines`. Returns
+/// the kept text and whether anything was cut. Sanitizing runs before the cut so
+/// an escape sequence is stripped whole; text longer than [`PRE_SANITIZE_BYTES`]
+/// is first cut far past anything kept (an escape sequence left open by that cut
+/// is stripped to the end).
 pub fn clip(text: &str, max_bytes: usize, max_lines: usize) -> (String, bool) {
     let mut cut = false;
     let mut raw = text;
-    if raw.len() > PRE_REDACT_BYTES {
-        let head = &raw[..floor_boundary(raw, PRE_REDACT_BYTES)];
-        let at = redact::stream_cut(head, crate::STREAM_HOLD_CAP);
-        raw = &head[..at];
+    if raw.len() > PRE_SANITIZE_BYTES {
+        raw = &raw[..floor_boundary(raw, PRE_SANITIZE_BYTES)];
         cut = true;
     }
-    let mut out = redact::redact(raw);
+    let mut out = sanitize(raw);
     if max_lines > 0 {
         if let Some((i, _)) = out.match_indices('\n').nth(max_lines - 1) {
             if i + 1 < out.len() {
@@ -545,7 +544,7 @@ pub fn clip(text: &str, max_bytes: usize, max_lines: usize) -> (String, bool) {
     (out, cut)
 }
 
-/// Redact and bound a one-line field: line breaks and tabs become spaces, and a
+/// Sanitize and bound a one-line field: line breaks and tabs become spaces, and a
 /// cut ends in `…` (the whole stays within `max_bytes`).
 pub fn short(text: &str, max_bytes: usize) -> String {
     let (text, cut) = clip(text, max_bytes.max(4), 0);
@@ -583,14 +582,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clip_redacts_before_cutting_so_a_token_never_leaks_half() {
-        let token = "ghp_0123456789abcdefghijABCDEFGHIJ";
-        // The cap lands in the middle of the token.
-        let text = format!("abc {token} tail");
+    fn clip_sanitizes_before_cutting_so_an_escape_never_leaks_half() {
+        // The cap lands in the middle of the OSC sequence.
+        let text = format!("abc \u{1b}]0;{}\u{7}{}", "t".repeat(20), "z".repeat(40));
         let (out, cut) = clip(&text, 12, 10);
         assert!(cut);
-        assert!(!out.contains("ghp_0123"), "{out}");
-        assert!(out.len() <= 12, "{out}");
+        assert_eq!(out, "abc zzzzzzzz");
     }
 
     #[test]
@@ -605,7 +602,7 @@ mod tests {
     }
 
     #[test]
-    fn clip_cuts_huge_text_before_redacting() {
+    fn clip_cuts_huge_text_before_sanitizing() {
         let text = "word ".repeat(1_000_000);
         let (out, cut) = clip(&text, 100, 0);
         assert!(cut);

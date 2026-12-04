@@ -26,8 +26,9 @@ pub fn write_episode(saves_dir: &Path, index_path: &Path, ep: &Episode) -> Resul
     let n = next_ordinal(saves_dir)?;
     let name = format!("{n:04}.md");
     let path = saves_dir.join(&name);
-    // Agent-derived prose lands in committed files: redact it (`tori::redact`).
-    fs::write(&path, tori::redact(&render_body(n, ep)))
+    // Agent-derived prose lands in committed files: strip terminal control
+    // sequences (`tori::sanitize`) so viewing them never drives a terminal.
+    fs::write(&path, tori::sanitize(&render_body(n, ep)))
         .with_context(|| format!("writing {}", path.display()))?;
     append_index(index_path, n, ep)?;
     Ok(path)
@@ -114,7 +115,7 @@ fn append_index(index_path: &Path, n: u32, ep: &Episode) -> Result<()> {
         ep.mode.as_str(),
         ep.decision
     );
-    writeln!(f, "{}", tori::redact(&line))?;
+    writeln!(f, "{}", tori::sanitize(&line))?;
     Ok(())
 }
 
@@ -150,16 +151,16 @@ mod tests {
     }
 
     #[test]
-    fn saves_and_index_are_redacted() {
+    fn saves_and_index_are_sanitized() {
         let dir = tempfile::tempdir().unwrap();
         let saves = dir.path().join("saves");
         let index = dir.path().join("RECOVERY.md");
         let ep = Episode {
             phase: "P0".into(),
             mode: RecoveryMode::Diagnose,
-            miss: "auth failed: Bearer abcdefghijklmnop0123".into(),
+            miss: "auth failed: \u{1b}[31mred\u{1b}[0m".into(),
             decision: "fix \u{1b}]0;title\u{7}now".into(),
-            why: "key sk-proj-AAAAAAAAAAAAAAAAAAAAAAAAAAAA leaked".into(),
+            why: "screen \u{9b}2Jcleared".into(),
             outcome: "unresolved".into(),
             pointer: None,
         };
@@ -167,14 +168,13 @@ mod tests {
         let body = fs::read_to_string(path).unwrap();
         let idx = fs::read_to_string(&index).unwrap();
         for text in [&body, &idx] {
-            assert!(!text.contains("abcdefghijklmnop0123"), "{text}");
-            assert!(!text.contains("sk-proj-AAAA"), "{text}");
             assert!(
-                !text.contains('\u{1b}') && !text.contains("title"),
+                !text.contains(['\u{1b}', '\u{9b}', '\u{7}']) && !text.contains("title"),
                 "{text:?}"
             );
         }
-        assert!(body.contains("Bearer [redacted]"));
+        assert!(body.contains("auth failed: red"), "{body}");
+        assert!(body.contains("screen cleared"), "{body}");
         assert!(idx.contains("fix now"));
     }
 }

@@ -377,7 +377,7 @@ pub struct SessionRecord {
     /// line predates the field). Metadata only (ADR-0070).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<String>,
-    /// The session title the agent set, redacted and bounded (`None` when it set
+    /// The session title the agent set, sanitized and bounded (`None` when it set
     /// none, or the line predates the field).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,

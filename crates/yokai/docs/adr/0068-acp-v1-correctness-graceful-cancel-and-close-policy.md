@@ -15,10 +15,12 @@ preflight. Tori never calls `authenticate` and never runs a terminal login.
 
 **Typed failures.** A failed turn carries `TurnSummary.error_kind` and listings fail with a
 `tori::ToriError`: agent not found, start failed, exited during startup (with the adapter's
-redacted stderr tail), unsupported protocol version, authentication required (`-32000`, from
+sanitized stderr tail), unsupported protocol version, authentication required (`-32000`, from
 `session/new`, `session/load`, `session/resume` or the prompt), timeout, cancelled, other. Startup
 is a race between the handshake and the adapter exiting, so an adapter that dies first fails at
-once instead of waiting for the turn budget. All text still goes through `tori::redact`.
+once instead of waiting for the turn budget. All text still goes through `tori::sanitize`
+(control sequences stripped; secret masking was removed before release, see
+[0066](0066-autonomous-permission-and-non-retention.md)).
 
 **Stop reasons.** `TurnSummary.stop_reason` carries the agent's stop reason as Tori's own enum.
 Only `cancelled` sets `is_error`. `max_tokens`, `max_turn_requests` and `refusal` keep

@@ -356,8 +356,9 @@ pub mod tests {
         }
     }
 
-    /// Security sensor (tori-security invariant 12): archive entries never escape the install
-    /// folder — traversal, absolute paths, symlinks, hard links and devices are refused.
+    /// Security sensor (`crates/tori/SECURITY.md`, "Only the resolved launch"; ADR-0073):
+    /// archive entries never escape the install folder — traversal, absolute paths,
+    /// symlinks, hard links and devices are refused.
     #[test]
     fn hostile_tar_entries_are_refused() {
         for (name, kind) in [

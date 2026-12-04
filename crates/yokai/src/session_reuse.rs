@@ -243,7 +243,7 @@ impl AgentConnector for LaneConnector<'_> {
                     work_item: None,
                     work_title: None,
                     stop_reason: summary.stop_reason.as_ref().map(|r| r.as_str().to_string()),
-                    title: summary.session_title.as_deref().map(tori::redact),
+                    title: summary.session_title.as_deref().map(tori::sanitize),
                     ended_at_unix: crate::ledger::now_unix(),
                 },
             ))?;

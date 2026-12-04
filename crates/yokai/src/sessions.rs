@@ -95,8 +95,8 @@ pub fn record(
         work_item: work_item.map(str::to_string),
         work_title: work_title.map(str::to_string),
         stop_reason: stop_reason_label(summary),
-        // Tori already redacted and bounded it; redact again at the file boundary.
-        title: summary.session_title.as_deref().map(tori::redact),
+        // Tori already sanitized and bounded it; sanitize again at the file boundary.
+        title: summary.session_title.as_deref().map(tori::sanitize),
         ended_at_unix: now_unix(),
     };
     if let Err(e) = append(sessions_path, &rec) {
@@ -190,7 +190,7 @@ mod tests {
         let summary = TurnSummary {
             session_id: Some("s2".into()),
             stop_reason: Some(tori::StopReason::MaxTokens),
-            session_title: Some("Fix ghp_0123456789abcdefghijABCDEFGHIJ config".into()),
+            session_title: Some("Fix \u{1b}[1mthe\u{1b}[0m config".into()),
             ..Default::default()
         };
         record(
@@ -213,10 +213,7 @@ mod tests {
         );
         assert_eq!(got[1].stop_reason.as_deref(), Some("max_tokens"));
         let title = got[1].title.as_deref().unwrap();
-        assert!(
-            title.starts_with("Fix ") && !title.contains("ghp_0123"),
-            "{title}"
-        );
+        assert_eq!(title, "Fix the config");
         // A line without the fields does not gain them on disk.
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.lines().next().unwrap().contains("stop_reason"));
@@ -265,14 +262,14 @@ mod tests {
         assert!(got[1].is_error);
     }
 
-    /// Security sensor (tori-security skill): the free-text fields Phase 5 added
-    /// to `sessions.jsonl` never carry a secret to disk.
+    /// Security sensor (`crates/tori/SECURITY.md`): the free-text fields Phase 5
+    /// added to `sessions.jsonl` never carry a terminal control sequence to disk.
     #[test]
-    fn the_session_title_and_stop_reason_are_redacted_on_disk() {
+    fn the_session_title_and_stop_reason_are_sanitized_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sessions.jsonl");
         let (tx, _rx) = tokio::sync::mpsc::channel(8);
-        let gh = "ghp_0123456789abcdefghijABCDEFGHIJ";
+        let gh = "\u{1b}]0;koi-planted\u{7}\u{1b}[31m";
         let summary = TurnSummary {
             session_title: Some(format!("rotate {gh}")),
             stop_reason: Some(tori::StopReason::Other(format!("weird {gh}"))),
@@ -291,7 +288,10 @@ mod tests {
             None,
         );
         let raw = std::fs::read_to_string(&path).unwrap();
-        assert!(!raw.contains("ghp_0123"), "secret on disk: {raw}");
+        assert!(
+            !raw.contains("koi-planted") && !raw.to_ascii_lowercase().contains("\\u001b"),
+            "control sequence on disk: {raw}"
+        );
         let got = read(&path);
         assert!(got[0].title.as_deref().unwrap().starts_with("rotate "));
         assert!(got[0].stop_reason.is_some());

@@ -32,7 +32,7 @@ impl AgentLaunch {
     pub fn check(&self, agent: &str) -> Result<(), ToriError> {
         let bad = |why: String| ToriError {
             kind: TurnErrorKind::StartFailed,
-            message: crate::redact::redact(&format!(
+            message: crate::sanitize::sanitize(&format!(
                 "refusing to start the adapter for `{agent}`: {why}"
             )),
             stderr_tail: Vec::new(),
@@ -64,7 +64,7 @@ impl AgentLaunch {
         if !self.program.is_file() {
             return Err(ToriError {
                 kind: TurnErrorKind::AgentNotFound,
-                message: crate::redact::redact(&format!(
+                message: crate::sanitize::sanitize(&format!(
                     "`{program}` (the adapter for `{agent}`) no longer exists; reinstall it"
                 )),
                 stderr_tail: Vec::new(),
@@ -90,7 +90,7 @@ impl ResolveAgent for FixedLaunches {
     fn resolve(&self, agent: &str) -> Result<AgentLaunch, ToriError> {
         self.0.get(agent).cloned().ok_or_else(|| ToriError {
             kind: TurnErrorKind::AgentNotFound,
-            message: crate::redact::redact(&format!("no launch is configured for `{agent}`")),
+            message: crate::sanitize::sanitize(&format!("no launch is configured for `{agent}`")),
             stderr_tail: Vec::new(),
             auth_methods: Vec::new(),
         })
@@ -109,8 +109,9 @@ mod tests {
         }
     }
 
-    /// Security sensor (tori-security invariant 7): Tori spawns only an absolute program with
-    /// argv; a bare name, a shell line or a NUL is refused before anything starts.
+    /// Security sensor (`crates/tori/SECURITY.md`, "Only the resolved launch"): Tori
+    /// spawns only an absolute program with argv; a bare name, a shell line or a NUL
+    /// is refused before anything starts.
     #[test]
     fn launches_must_be_absolute_programs_with_clean_argv() {
         for program in [

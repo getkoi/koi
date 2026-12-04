@@ -194,7 +194,7 @@ pub struct TurnSummary {
     /// Login methods the agent advertised in `initialize` (empty if it never
     /// answered or offers none). For doctor / preflight display only.
     pub auth_methods: Vec<AuthMethodInfo>,
-    /// The session title the agent last set (`session_info_update`), redacted and
+    /// The session title the agent last set (`session_info_update`), sanitized and
     /// bounded like [`SessionInfo`]'s; `None` when it set none or cleared it.
     pub session_title: Option<String>,
 }
@@ -290,7 +290,7 @@ pub mod native_acp;
 pub mod outcome;
 pub mod preflight;
 pub mod progress;
-pub mod redact;
+pub mod sanitize;
 pub use cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
 pub use events::{
     BlockKind, CommandInfo, CommandList, ConfigValue, DiffPreview, NonTextBlock, PlanEntry,
@@ -303,7 +303,7 @@ pub use outcome::{AuthMethodInfo, AuthMethodKind, StopReason, ToriError, TurnErr
 pub use progress::{
     progress_channel, ProgressEmitter, PENDING_TEXT_CAP, PROGRESS_CHANNEL_CAP, STREAM_HOLD_CAP,
 };
-pub use redact::redact;
+pub use sanitize::sanitize;
 
 #[cfg(test)]
 mod tests {

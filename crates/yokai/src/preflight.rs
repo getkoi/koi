@@ -636,7 +636,7 @@ pub async fn handshake_check(cfg: &RunConfig) -> Check {
                 details.push(format!(
                     "{agent}: {} ({})",
                     startup_advice(&agent, kind),
-                    tori::redact(&e.to_string())
+                    tori::sanitize(&e.to_string())
                 ));
             }
         }

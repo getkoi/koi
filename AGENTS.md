@@ -123,10 +123,9 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) and
   [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), and the README in sync. Run
   `bash scripts/link-skills.sh` to symlink local skills into `~/.claude/skills` for local testing.
-- **Tori security.** Before changing `crates/tori` (code or dependencies), how yokai builds a
-  `TurnRequest` or consumes `ProgressEvent`/`TurnSummary`, what yokai writes under `.koi/run/`, or what
-  headless prints, read [`.agents/skills/tori-security/SKILL.md`](.agents/skills/tori-security/SKILL.md)
-  and run its checklist (contributor-only; not exported).
+- **Tori security.** Read [`crates/tori/SECURITY.md`](crates/tori/SECURITY.md) before changing
+  `crates/tori` (code or dependencies) or any `TurnRequest` call site; its "Rules for contributors"
+  list each invariant with the test that proves it.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`; a method-skill
   packaging decision → `docs/adr/junji/`; a site design decision → `site/`.

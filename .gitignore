@@ -20,8 +20,6 @@ node_modules/
 /koi-skills.tar.gz.sha256
 .vercel/
 
-# Third-party agent skills are installed locally, never committed. The one
-# exception is tori-security, this repo's own contributor skill.
-/.agents/skills/*
-!/.agents/skills/tori-security/
+# Third-party agent skills are installed locally, never committed.
+/.agents/skills/
 /.claude/skills/

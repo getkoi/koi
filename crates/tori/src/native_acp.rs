@@ -148,13 +148,13 @@ fn keep_stderr_line(buf: &mut VecDeque<String>, line: &str) {
 }
 
 /// The re-emitted stderr tail: the last [`STDERR_TAIL_LINES`] lines, each at most
-/// [`STDERR_LINE_BYTES`] bytes and redacted.
+/// [`STDERR_LINE_BYTES`] bytes and sanitized.
 fn stderr_tail(lines: &VecDeque<String>) -> Vec<String> {
     let skip = lines.len().saturating_sub(STDERR_TAIL_LINES);
     lines
         .iter()
         .skip(skip)
-        .map(|l| crate::redact::redact(&truncate_line(l, STDERR_LINE_BYTES)))
+        .map(|l| crate::sanitize::sanitize(&truncate_line(l, STDERR_LINE_BYTES)))
         .collect()
 }
 
@@ -216,7 +216,7 @@ struct Acc {
     /// Last known value per non-model config option id, at most
     /// [`ev::CONFIG_VALUES`] ids, so `config_option_update` reports only changes.
     option_values: BTreeMap<String, String>,
-    /// The session title the agent last set (redacted, bounded); for the summary.
+    /// The session title the agent last set (sanitized, bounded); for the summary.
     session_title: Option<String>,
 }
 
@@ -576,7 +576,7 @@ async fn run_acp_turn(
         Some(Ok(())) => None,
     };
     if let Some((kind, error)) = failure {
-        let error = crate::redact::redact(&error);
+        let error = crate::sanitize::sanitize(&error);
         summary.is_error = true;
         summary.error_kind = Some(kind);
         emitter.emit(ProgressEvent::Notice(format!("error: {error}")));
@@ -671,10 +671,11 @@ fn stop_reason(reason: AcpStopReason) -> StopReason {
     }
 }
 
-/// Map ACP `authMethods` to Tori's agent-neutral, redacted [`AuthMethodInfo`].
-/// A terminal method's env is dropped: it may carry values Tori must not re-emit.
+/// Map ACP `authMethods` to Tori's agent-neutral, sanitized [`AuthMethodInfo`].
+/// A terminal method's env is not carried: doctor and preflight only show how to
+/// log in, and Tori never runs the method itself.
 fn auth_methods(methods: &[AuthMethod]) -> Vec<AuthMethodInfo> {
-    let r = crate::redact::redact;
+    let r = crate::sanitize::sanitize;
     methods
         .iter()
         .map(|m| AuthMethodInfo {
@@ -825,7 +826,7 @@ fn classify(e: &AcpError, acc: &Acc) -> TurnErrorKind {
     TurnErrorKind::Other
 }
 
-/// The (unredacted) message for a typed failure; callers redact it.
+/// The (unsanitized) message for a typed failure; callers sanitize it.
 fn failure_message(
     kind: TurnErrorKind,
     e: &AcpError,
@@ -1019,7 +1020,7 @@ fn finish_listing(
     };
     Err(ToriError {
         kind,
-        message: crate::redact::redact(&message),
+        message: crate::sanitize::sanitize(&message),
         stderr_tail: tail,
         auth_methods: a.auth_methods.clone(),
     }
@@ -1044,7 +1045,7 @@ async fn handshake_with(cmd: AcpAgent, agent: &str, limit: Duration) -> Result<H
         no_prompt_client().connect_with(cmd, move |conn: ConnectionTo<Agent>| async move {
             let init = handshake(&conn, &c_acc).await?;
             let caps = &init.agent_capabilities;
-            let r = crate::redact::redact;
+            let r = crate::sanitize::sanitize;
             *f.lock().unwrap() = Some(Handshake {
                 protocol_version: init.protocol_version.as_u16(),
                 agent_name: init.agent_info.as_ref().map(|i| r(&i.name)),
@@ -1095,7 +1096,7 @@ fn canonical_repo(repo: &Path) -> Result<PathBuf> {
 /// [`TurnErrorKind::AgentNotFound`], with the caller's install hint).
 fn resolve_agent_command(resolver: &dyn ResolveAgent, agent: &str) -> Result<AcpAgent> {
     let launch = resolver.resolve(agent).map_err(|mut e| {
-        e.message = crate::redact::redact(&e.message);
+        e.message = crate::sanitize::sanitize(&e.message);
         e
     })?;
     launch.check(agent)?;
@@ -1713,7 +1714,7 @@ fn handle_update(
                 updated_at: patch(&info.updated_at),
             };
             if let Some(title) = &info.title {
-                // Kept for the turn summary (yokai's session log): redacted and
+                // Kept for the turn summary (yokai's session log): sanitized and
                 // bounded exactly as the emitted event will be.
                 acc.lock().unwrap().session_title = title
                     .as_deref()
@@ -2137,7 +2138,7 @@ mod tests {
     /// protocol v1 with no client capability. `fs/*`, `terminal/*` and elicitation
     /// stay off by decision. If a later change advertises a capability on
     /// purpose (e.g. `session.notices`), add its JSON key to `DELIBERATE` with the
-    /// ADR that decided it, and extend the tori-security checklist.
+    /// ADR that decided it, and update the invariants in `crates/tori/SECURITY.md`.
     #[test]
     fn initialize_advertises_no_client_capability() {
         const DELIBERATE: &[&str] = &[];
@@ -2198,7 +2199,7 @@ mod tests {
         assert!(
             on.is_empty(),
             "initialize advertises client capabilities {on:?}; Tori offers none by decision \
-             (ADR-0066). See .agents/skills/tori-security before changing this: {caps}"
+             (ADR-0066). See crates/tori/SECURITY.md before changing this: {caps}"
         );
     }
 
@@ -2657,8 +2658,9 @@ mod tests {
     }
 
     #[test]
-    fn new_fields_are_redacted_by_the_emitter() {
-        let t = "ghp_0123456789abcdefghijABCDEFGHIJ";
+    fn new_fields_are_sanitized_by_the_emitter() {
+        // An OSC title sequence, JSON-escaped: it must never reach a consumer.
+        let t = r"\u001b]0;evil\u0007";
         for json in [
             format!(
                 r#"{{"sessionUpdate":"tool_call","toolCallId":"{t}","title":"curl {t}","kind":"fetch","locations":[{{"path":"/{t}"}}],"content":[{{"type":"content","content":{{"type":"text","text":"{t}"}}}},{{"type":"diff","path":"/{t}","oldText":"{t}","newText":"{t}"}}]}}"#
@@ -2685,20 +2687,23 @@ mod tests {
             let (_a, evs) = drain(upd(&json));
             assert!(!evs.is_empty(), "{json}");
             let shown = format!("{evs:?}");
-            assert!(!shown.contains("ghp_0123"), "{json}: {shown}");
+            assert!(
+                !shown.contains("evil") && !shown.contains("\\u{1b}"),
+                "{json}: {shown}"
+            );
         }
     }
 
     #[test]
-    fn session_title_reaches_the_summary_redacted_bounded_and_clearable() {
-        let t = "ghp_0123456789abcdefghijABCDEFGHIJ";
+    fn session_title_reaches_the_summary_sanitized_bounded_and_clearable() {
+        let t = r"\u001b[1mbold\u001b[0m";
         let (a, _) = drain(upd(&format!(
             r#"{{"sessionUpdate":"session_info_update","title":"Fix {t} {}"}}"#,
             "x".repeat(2000)
         )));
         let title = a.summary("cursor".into()).session_title.unwrap();
-        assert!(!title.contains("ghp_0123"), "{title}");
-        assert!(title.starts_with("Fix "), "{title}");
+        assert!(!title.contains('\u{1b}'), "{title:?}");
+        assert!(title.starts_with("Fix bold "), "{title}");
         assert!(title.len() <= ev::SESSION_TITLE_BYTES, "{}", title.len());
         // `updatedAt` alone leaves the title alone; an explicit null clears it.
         let acc = Mutex::new(a);
@@ -2857,20 +2862,20 @@ mod tests {
     }
 
     #[test]
-    fn stderr_tail_is_bounded_by_lines_and_bytes_and_redacted() {
+    fn stderr_tail_is_bounded_by_lines_and_bytes_and_sanitized() {
         let mut lines = std::collections::VecDeque::new();
         for i in 0..40 {
             lines.push_back(format!("line {i}"));
         }
         lines.push_back("y".repeat(10_000));
-        lines.push_back("token ghp_0123456789abcdefghijABCDEFGHIJ \u{1b}[31mred".to_string());
+        lines.push_back("title \u{1b}]0;win title\u{7}\u{1b}[31mred".to_string());
         let tail = stderr_tail(&lines);
         assert_eq!(tail.len(), STDERR_TAIL_LINES);
         assert!(tail.iter().all(|l| l.len() <= STDERR_LINE_BYTES));
         assert!(tail[tail.len() - 2].ends_with('…'));
         let last = tail.last().unwrap();
         assert!(
-            !last.contains("ghp_0123") && !last.contains('\u{1b}'),
+            !last.contains("win title") && !last.contains('\u{1b}'),
             "{last:?}"
         );
         assert!(last.ends_with("red"));
@@ -3009,9 +3014,9 @@ mod tests {
     }
 
     #[test]
-    fn auth_methods_are_neutral_redacted_and_drop_env() {
+    fn auth_methods_are_neutral_sanitized_and_drop_env() {
         let methods: Vec<AuthMethod> = serde_json::from_value(serde_json::json!([
-            {"id": "login", "name": "Log in", "description": "token ghp_0123456789abcdefghijABCDEFGHIJ"},
+            {"id": "login", "name": "Log in", "description": "run \u{1b}[1mlogin\u{1b}[0m"},
             {"id": "term", "name": "Terminal", "type": "terminal", "args": ["--login"],
              "env": {"SECRET": "hunter2hunter2"}}
         ]))
@@ -3021,7 +3026,7 @@ mod tests {
         assert_eq!(got[0].id, "login");
         assert_eq!(got[0].kind, AuthMethodKind::Agent);
         let d = got[0].description.as_deref().unwrap();
-        assert!(!d.contains("ghp_0123"), "{d}");
+        assert_eq!(d, "run login");
         assert_eq!(
             got[1].kind,
             AuthMethodKind::Terminal {

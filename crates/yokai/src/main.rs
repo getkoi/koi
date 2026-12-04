@@ -419,7 +419,7 @@ async fn run_headless(cfg: config::RunConfig, connector: Box<dyn AgentConnector>
     let mut out = std::io::stdout();
     match pump_headless(sup.run(tx), rx, &mut out, sup.abort_handle()).await? {
         Headless::Finished(Outcome::Halt(reason)) => {
-            eprintln!("\n⚠ halt — {}", tori::redact(&reason));
+            eprintln!("\n⚠ halt — {}", tori::sanitize(&reason));
             std::process::exit(2);
         }
         Headless::Finished(_) => Ok(()),
@@ -550,24 +550,25 @@ enum Rendered {
     Err(String),
 }
 
-/// Format and redact one event. Progress text is already redacted by Tori, but
-/// logs and halts can carry sensor output (a failing check's last line), and all
-/// of it may land in a CI log: redact everything headless prints (ADR-0066).
+/// Format and sanitize one event. Progress text is already sanitized by Tori,
+/// but logs and halts can carry sensor output (a failing check's last line), and
+/// all of it may land in a terminal or a CI log: strip terminal control
+/// sequences from everything headless prints (ADR-0066).
 #[cfg(test)]
 fn render_event(ev: SupervisorEvent) -> Rendered {
-    redact_rendered(format_event(ev))
+    sanitize_rendered(format_event(ev))
 }
 
-fn redact_rendered(r: Rendered) -> Rendered {
+fn sanitize_rendered(r: Rendered) -> Rendered {
     match r {
-        Rendered::Out(text) => Rendered::Out(tori::redact(&text)),
-        Rendered::Err(text) => Rendered::Err(tori::redact(&text)),
+        Rendered::Out(text) => Rendered::Out(tori::sanitize(&text)),
+        Rendered::Err(text) => Rendered::Err(tori::sanitize(&text)),
     }
 }
 
 /// Headless output with the structured-event state of the live turn: tool calls
 /// print when they finish (and when a command starts running), cancelled ones at
-/// turn end, plus plan, title, mode and command-count lines. All redacted.
+/// turn end, plus plan, title, mode and command-count lines. All sanitized.
 #[derive(Default)]
 struct HeadlessView {
     tracker: Tracker,
@@ -608,7 +609,7 @@ impl HeadlessView {
                         out.push(Rendered::Out(line));
                     }
                 }
-                return out.into_iter().map(redact_rendered).collect();
+                return out.into_iter().map(sanitize_rendered).collect();
             }
             SupervisorEvent::Progress {
                 event: e @ ProgressEvent::SessionOpened { .. },
@@ -626,7 +627,7 @@ impl HeadlessView {
             _ => {}
         }
         out.push(format_event(ev));
-        out.into_iter().map(redact_rendered).collect()
+        out.into_iter().map(sanitize_rendered).collect()
     }
 }
 
@@ -1092,23 +1093,26 @@ mod tests {
         );
     }
 
-    /// Security sensor (tori-security skill): a secret planted in agent output,
-    /// sensor output and halts never reaches headless stdout or stderr. Agent
-    /// events go through Tori's real emitter, then the real headless pump.
+    /// Security sensor (`crates/tori/SECURITY.md`): a terminal control sequence
+    /// planted in agent output, sensor output and halts never reaches headless
+    /// stdout or stderr (a terminal or a CI log). Agent events go through Tori's
+    /// real emitter, then the real headless pump.
     #[tokio::test]
-    async fn headless_output_never_prints_a_planted_secret() {
-        const GH: &str = "ghp_0123456789abcdefghijABCDEFGHIJ";
-        const SK: &str = "sk-proj-AAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-        let leaks = |text: &str| text.contains("ghp_0123") || text.contains("sk-proj-AAAA");
+    async fn headless_output_never_prints_a_planted_control_sequence() {
+        const GH: &str = "\u{1b}]0;koi-planted-title\u{7}";
+        const SK: &str = "\u{1b}[1;31m\u{9b}2J\u{7}";
+        let leaks = |text: &str| {
+            text.contains("koi-planted-title") || text.contains(['\u{1b}', '\u{9b}', '\u{7}'])
+        };
 
-        // Agent side: Tori's emitter, the token split across chunks.
+        // Agent side: Tori's emitter, the sequence split across chunks.
         let (ptx, mut prx) = tori::progress_channel();
         let em = tori::ProgressEmitter::new(ptx);
         let line = format!("calling with {GH} and {SK}\n");
         em.emit(ProgressEvent::AgentText(line[..20].to_string()));
         em.emit(ProgressEvent::AgentText(line[20..].to_string()));
         em.emit(ProgressEvent::Thought(format!("maybe {SK} works ")));
-        // Structured events (ADR-0069): every printed field carries a secret.
+        // Structured events (ADR-0069): every printed field carries a sequence.
         em.emit(ProgressEvent::ToolCall(tori::ToolCallEvent {
             title: Some(format!("curl -H 'Authorization: Bearer {GH}'")),
             kind: Some(tori::ToolKind::Fetch),
@@ -1219,12 +1223,10 @@ mod tests {
             .await
             .unwrap();
         let stdout = String::from_utf8(out).unwrap();
-        assert!(!leaks(&stdout), "secret on headless stdout: {stdout}");
         assert!(
-            !stdout.contains('\u{1b}'),
-            "escape on headless stdout: {stdout:?}"
+            !leaks(&stdout),
+            "control sequence on headless stdout: {stdout:?}"
         );
-        assert!(stdout.contains("[redacted]"), "{stdout}");
         // Every structured event above printed its line (so the check saw it).
         for shown in [
             "⚙ curl",
@@ -1248,7 +1250,9 @@ mod tests {
             SupervisorEvent::Stopped(format!("agent died: {SK}")),
         ] {
             match render_event(ev) {
-                Rendered::Err(text) => assert!(!leaks(&text), "secret on stderr: {text}"),
+                Rendered::Err(text) => {
+                    assert!(!leaks(&text), "control sequence on stderr: {text:?}")
+                }
                 Rendered::Out(text) => panic!("halts belong on stderr: {text}"),
             }
         }

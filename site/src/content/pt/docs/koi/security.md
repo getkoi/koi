@@ -1,6 +1,6 @@
 # Segurança e privacidade
 
-O agente age sem pedir confirmação. O que o Yokai e o conector dele, o Tori, guardam, o que escondem dos logs e dos arquivos no commit, e o que continua sendo responsabilidade sua.
+O agente age sem pedir confirmação. O que o Yokai e o conector dele, o Tori, guardam, o que removem dos logs e dos arquivos no commit, e o que continua sendo responsabilidade sua.
 
 O Koi foi feito para execuções sem supervisão. Isso define o que ele pede e o que ele guarda.
 
@@ -24,17 +24,13 @@ O Tori é a parte do Yokai que conversa com o agente. Ele não salva prompts, co
 
 O próprio Yokai grava os registros da execução em `.koi/run/`, que vão para o commit: o quadro, os planos das fases, o `FEEDBACK.md`, os registros da recuperação, a lista de sessões e o registro de custo. O identificador da sessão fica de fora: o setup o coloca no `.gitignore` do repositório, então um id de sessão nunca entra num commit.
 
-## O que fica fora dos logs e dos arquivos no commit
+## O que sai dos logs e dos arquivos no commit
 
-Antes que qualquer coisa que o agente diga chegue ao terminal, a um log de CI ou a um arquivo no commit, o Tori limpa o texto:
-
-- Remove sequências de controle do terminal (cores, títulos de janela, movimentos de cursor) e mantém quebras de linha e tabulações.
-- Troca por `[redacted]` os valores de variáveis de ambiente cujo nome parece segredo (contém `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASS` ou `CREDENTIALS`). Valores com menos de oito caracteres ficam como estão.
-- Troca por `[redacted]` formatos comuns de token: chaves `sk-` da OpenAI e da Anthropic, tokens do GitHub, do Slack, do GitLab e do npm, ids de chave de acesso da AWS e tokens `Bearer`.
+Antes que qualquer coisa que o agente diga chegue ao terminal, a um log de CI ou a um arquivo no commit, o Tori remove as sequências de controle do terminal (cores, títulos de janela, movimentos de cursor, limpeza de tela) e mantém quebras de linha e tabulações. O texto do agente nunca controla o seu terminal.
 
 Isso vale para as mensagens e o raciocínio do agente, os títulos das chamadas de ferramenta, os caminhos de arquivos e as prévias de diff, os planos, os avisos, a saída de erro do adaptador do agente, tudo o que o Yokai imprime no modo headless e o texto que o Yokai grava em `FEEDBACK.md`, `RECOVERY.md` e `.koi/run/saves/`.
 
-É o melhor esforço possível. Não pega um segredo sem nome ou formato reconhecível, e não mexe no que o próprio agente grava em arquivos ou coloca em commits. Revise os diffs antes de fazer push.
+O koi não filtra nem esconde segredos no que o agente diz ou grava. Tudo o que ele repassa vem do seu próprio agente e dos seus próprios sensores, no seu terminal e no seu repositório. Uma credencial que o agente imprime aparece como está, e uma que ele grava num arquivo fica na sua árvore de trabalho. Revise os diffs antes de fazer push e rode um scanner de segredos no seu gate ou na CI.
 
 ## O que o Tori não oferece ao agente
 
@@ -48,7 +44,7 @@ O koi só instala o que consegue conferir: um sha256 do registry ACP ou da relea
 
 ## Conferido a cada mudança
 
-Essas garantias são testadas, não só prometidas. Toda mudança no koi roda verificações automáticas que falham se o Tori passar a gravar um arquivo novo, falar com a rede, ganhar uma dependência não declarada ou um recurso experimental do protocolo, oferecer ao agente acesso a arquivos ou terminal, rodar o agente por um shell, ganhar código de instalação ou download, instalar um agente durante uma execução, rodar um `npx -y` sem versão fixa, ou deixar um segredo plantado chegar ao terminal ou a um arquivo no commit.
+Essas garantias são testadas, não só prometidas. Toda mudança no koi roda verificações automáticas que falham se o Tori passar a gravar um arquivo novo, falar com a rede, ganhar uma dependência não declarada ou um recurso experimental do protocolo, oferecer ao agente acesso a arquivos ou terminal, rodar o agente por um shell, ganhar código de instalação ou download, instalar um agente durante uma execução, rodar um `npx -y` sem versão fixa, ou deixar uma sequência de controle do terminal plantada chegar ao terminal ou a um arquivo no commit.
 
 ## Dependências
 
