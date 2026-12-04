@@ -579,8 +579,8 @@ fn tori_spawns_without_a_shell() {
     }
     report(
         "Tori names a shell or passes `-c`",
-        "Spawn the adapter directly from a fixed recipe (argv, no shell); never interpolate \
-         the agent name or any input into a command line.",
+        "Spawn the resolved AgentLaunch directly (absolute program + argv, no shell); never \
+         interpolate the agent name or any input into a command line.",
         hits,
     );
 }
@@ -774,6 +774,247 @@ fn progress_buffers_are_bounded() {
     assert_eq!(
         tori::redact::stream_cut(&long, tori::STREAM_HOLD_CAP),
         long.len()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Agent installs (ADR-0073)
+
+/// Package managers and downloaders. A product source that names one of these as
+/// a whole string literal is about to spawn it.
+const INSTALL_PROGRAMS: &[&str] = &[
+    "npm", "npx", "pnpm", "yarn", "bun", "bunx", "uv", "uvx", "pip", "pip3", "pipx", "curl", "wget",
+];
+
+fn workspace_path(p: &Path) -> String {
+    p.strip_prefix(workspace_root())
+        .unwrap_or(p)
+        .display()
+        .to_string()
+}
+
+fn product_sources(dir: &str) -> Vec<ProductSource> {
+    let mut files = Vec::new();
+    rs_files(&workspace_root().join(dir), &mut files);
+    files.sort();
+    assert!(!files.is_empty(), "no sources found under {dir}");
+    files.iter().map(|p| ProductSource::load(p)).collect()
+}
+
+/// ADR-0073: Tori receives a resolved launch and runs it. Finding, downloading,
+/// verifying and installing an agent is koi's job; Tori has no archive, checksum,
+/// registry or package-manager code, and names no URL.
+#[test]
+fn tori_has_no_install_or_registry_code() {
+    let mut hits = Vec::new();
+    for src in tori_sources() {
+        for (line, n) in src.find(&[
+            "zip::",
+            "tar::",
+            "flate2",
+            "bzip2",
+            "sha2",
+            "Sha256",
+            "koi_shared",
+            "registry",
+            "Registry",
+            "InstallRecord",
+        ]) {
+            hits.push(format!("crates/tori/src/{}:{line}: {n}", src.name()));
+        }
+        for (at, s) in &src.strings {
+            let t = s.trim();
+            if INSTALL_PROGRAMS.contains(&t)
+                || t.starts_with("https://")
+                || t.starts_with("http://")
+                || t.contains("npm install")
+                || t.contains("npx ")
+            {
+                hits.push(format!(
+                    "crates/tori/src/{}:{}: \"{s}\"",
+                    src.name(),
+                    src.line_of(*at)
+                ));
+            }
+        }
+    }
+    report(
+        "Tori carries install, download or registry code",
+        "Tori runs the AgentLaunch its caller resolved (ResolveAgent) and nothing else. \
+         The ACP registry client and the installer live in koi (crates/koi/src/agents/).",
+        hits,
+    );
+}
+
+/// The registry ships `npx -y <package>@<version>`; koi never runs an `npx -y`
+/// (or `--yes`) whose package is not pinned to an exact version, so a run can
+/// never fetch "whatever is newest". A constant (`npx --yes SKILLS_CLI`) is
+/// resolved in the same file and must itself be pinned.
+#[test]
+fn no_unpinned_npx_yes_in_the_workspace() {
+    fn pinned(spec: &str) -> bool {
+        // `name@1.2.3` or `@scope/name@1.2.3`: an `@` after the first char, then a digit.
+        spec.get(1..)
+            .and_then(|rest| rest.find('@'))
+            .is_some_and(|i| spec[i + 2..].starts_with(|c: char| c.is_ascii_digit()))
+    }
+    fn tokens(text: &str) -> Vec<&str> {
+        text.split(|c: char| {
+            !(c.is_ascii_alphanumeric() || matches!(c, '@' | '/' | '.' | '_' | '-' | ':'))
+        })
+        .filter(|t| !t.is_empty())
+        .collect()
+    }
+    let constant = |text: &str, name: &str| -> Option<String> {
+        let at = text.find(&format!("const {name}: &str = \""))?;
+        let rest = &text[at..];
+        let open = rest.find('"')? + 1;
+        let close = rest[open..].find('"')?;
+        Some(rest[open..open + close].to_string())
+    };
+    let root = workspace_root();
+    let mut files: Vec<(PathBuf, String)> = workspace_files(|p| {
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        matches!(ext, "rs" | "sh" | "toml" | "json" | "yml" | "yaml") || name.contains("Dockerfile")
+    });
+    for extra in ["install.sh", "scripts", ".github"] {
+        let p = root.join(extra);
+        let mut found = Vec::new();
+        if p.is_dir() {
+            fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+                for e in std::fs::read_dir(dir).unwrap().flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        walk(&p, out);
+                    } else {
+                        out.push(p);
+                    }
+                }
+            }
+            walk(&p, &mut found);
+        } else if p.is_file() {
+            found.push(p);
+        }
+        for f in found {
+            if let Ok(t) = std::fs::read_to_string(&f) {
+                files.push((f, t));
+            }
+        }
+    }
+    assert!(files.len() > 10, "the workspace scan found too few files");
+    let mut hits = Vec::new();
+    for (path, text) in &files {
+        // This file names the pattern it hunts.
+        if path.ends_with("crates/tori/tests/architecture.rs") {
+            continue;
+        }
+        // Rust: product code and its literals only (no comments, no test items).
+        let scanned = if path.extension().is_some_and(|e| e == "rs") {
+            let src = ProductSource::load(path);
+            let mut b = src.code.clone().into_bytes();
+            for (at, s) in &src.strings {
+                let at = (*at).min(b.len());
+                let end = (at + s.len()).min(b.len());
+                b[at..end].copy_from_slice(&s.as_bytes()[..end - at]);
+            }
+            String::from_utf8_lossy(&b).into_owned()
+        } else {
+            text.clone()
+        };
+        let toks = tokens(&scanned);
+        for (i, t) in toks.iter().enumerate() {
+            if *t != "npx" {
+                continue;
+            }
+            let window = &toks[i + 1..(i + 9).min(toks.len())];
+            let Some(y) = window.iter().position(|w| *w == "-y" || *w == "--yes") else {
+                continue;
+            };
+            let Some(spec) = window[y + 1..].iter().find(|w| !w.starts_with('-')) else {
+                continue;
+            };
+            let resolved = if spec.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
+                constant(text, spec).unwrap_or_default()
+            } else {
+                spec.to_string()
+            };
+            if !pinned(&resolved) {
+                hits.push(format!("{}: npx … {spec}", workspace_path(path)));
+            }
+        }
+    }
+    report(
+        "An `npx -y` runs a package that is not pinned to an exact version",
+        "Pin it (`name@1.2.3`), or install the agent with `koi agents install` instead.",
+        hits,
+    );
+}
+
+/// A run never installs, downloads or upgrades an agent. The run-time path
+/// (koi-shared's registry types and resolver, yokai's `agent_launch`) only reads
+/// install records and takes a shared lease; nothing in yokai spawns a package
+/// manager or calls koi's installer, which only `koi agents` reaches.
+#[test]
+fn no_agent_install_happens_during_a_run() {
+    let mut hits = Vec::new();
+    let run_path = [
+        "crates/koi-shared/src/acp_agents.rs",
+        "crates/koi-shared/src/registry.rs",
+        "crates/yokai/src/agent_launch.rs",
+    ];
+    for rel in run_path {
+        let path = workspace_root().join(rel);
+        assert!(path.is_file(), "{rel} moved; update this sensor");
+        let src = ProductSource::load(&path);
+        let lease_holder = rel.ends_with("acp_agents.rs");
+        let mut needles: Vec<&str> = vec![
+            "Command::new",
+            "std::process",
+            "tokio::process",
+            "curl",
+            "remove_dir_all",
+            "remove_file",
+        ];
+        needles.extend(
+            WRITE_APIS
+                .iter()
+                .filter(|n| !(lease_holder && **n == "OpenOptions")),
+        );
+        for (line, n) in src.find(&needles) {
+            hits.push(format!("{rel}:{line}: {n}"));
+        }
+    }
+    for src in product_sources("crates/yokai/src") {
+        let rel = workspace_path(&src.path);
+        for (line, n) in src.find(&["agents::install", "install::execute", "RealTools"]) {
+            hits.push(format!("{rel}:{line}: {n}"));
+        }
+        for (at, s) in &src.strings {
+            let t = s.trim();
+            // `curl` stays allowed for the sandbox's own yokai ELF (ADR-0064), never agents.
+            if INSTALL_PROGRAMS.contains(&t) && !(t == "curl" && rel.ends_with("linux_artifact.rs"))
+            {
+                hits.push(format!("{rel}:{}: \"{s}\"", src.line_of(*at)));
+            }
+        }
+    }
+    // koi's installer is reached from the `koi agents` command only.
+    for src in product_sources("crates/koi/src") {
+        let rel = workspace_path(&src.path);
+        if rel.ends_with("agents/mod.rs") || rel.ends_with("agents/install.rs") {
+            continue;
+        }
+        for (line, n) in src.find(&["install::execute", "install::plan", "RealTools"]) {
+            hits.push(format!("{rel}:{line}: {n}"));
+        }
+    }
+    report(
+        "An agent can be installed or downloaded outside `koi agents`",
+        "Installs are explicit: a run resolves PATH, then an install record, then fails \
+         with `koi agents install <name>`. Keep download and install code in \
+         crates/koi/src/agents/.",
+        hits,
     );
 }
 

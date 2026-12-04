@@ -86,6 +86,8 @@ These live in [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main
 | [0061](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0061-setup-timeline-and-final-review.md) | Setup timeline, model style choice and a final review with Start run |
 | [0062](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0062-remove-swarms.md) | Every Build phase is one coder and one judge (replaces 0045 to 0048) |
 | [0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md) | Progress edits follow the run's board format; JSON boards are locked and replaced atomically |
+| [0064](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0064-download-release-linux-yokai.md) | Sandboxes download the release Linux yokai instead of building it from a checkout (amends 0024 and 0027) |
+| [0065](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0065-headless-closed-pipe-stops-the-run.md) | A closed stdout pipe stops a headless run (amended by 0071) |
 | [0066](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md) | The agent always acts without asking; Tori neither retains nor re-emits secrets (amends 0003) |
 | [0067](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md) | Track the latest ACP SDK major, speak stable protocol v1 |
 | [0068](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md) | Tori follows ACP v1 duties: checked handshake, typed failures, graceful cancel, narrow session close |
@@ -93,5 +95,6 @@ These live in [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main
 | [0070](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0070-stop-reason-policy.md) | yokai's stop-reason policy: continue partial turns, halt on login and refusal |
 | [0071](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0071-graceful-abort.md) | Aborts stop the agent gracefully first; a second abort forces |
 | [0072](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0072-opt-in-acp-traffic-log.md) | An opt-in ACP traffic log for debugging adapters: off by default, redacted, bounded, never committable |
+| [0073](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0073-agents-from-the-acp-registry.md) | Agents come from the ACP registry, installed explicitly by `koi agents` with checksums that fail closed; your own binary on `PATH` wins and Tori stays network-free |
 
 Junji's own packaging decisions are in [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), outside the installed skill.

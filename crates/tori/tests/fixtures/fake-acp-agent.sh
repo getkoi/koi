@@ -26,6 +26,8 @@
 scenario=$1
 log=$2
 echo "pid $$" >> "$log"
+# The launch's extra env reaches the child (ADR-0073).
+[ -n "$FAKE_ACP_MARK" ] && echo "mark $FAKE_ACP_MARK" >> "$log"
 
 # The request id, JSON-encoded as received (the SDK sends string ids).
 id_of() { printf '%s' "$1" | sed -nE 's/^[{]"jsonrpc":"2.0","id":("[^"]*"|[0-9]+).*/\1/p'; }

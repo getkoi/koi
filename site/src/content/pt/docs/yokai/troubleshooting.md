@@ -49,7 +49,8 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 
 | Mensagem ou sintoma | Causa | Correção |
 | --- | --- | --- |
-| `` `cursor-agent` was not found on PATH `` (ou `node`, `npx`, `opencode`) | O adaptador do agente não está instalado | Instale. O `yokai doctor` diz o que falta |
+| `` `…` is not installed (… no registry install); run `koi agents install …` `` | O binário ACP do agente não está no `PATH` e o koi não o instalou. Uma execução nunca baixa um agente | Rode o comando mostrado ou coloque o binário do próprio agente no `PATH`. Veja [Agentes](/docs/koi/agents) |
+| `` `…` (the adapter for `…`) no longer exists; reinstall it `` | O agente instalado foi apagado depois que o Yokai o resolveu | Rode `koi agents install <nome>` de novo |
 | `` the agent adapter for `…` exited during startup ``, com linhas `stderr:` | O adaptador saiu antes do handshake do ACP, muitas vezes por falta de login ou instalação quebrada | Leia as linhas `stderr:`. Rode o agente uma vez à mão |
 | `` `…` needs a login before it can run … yokai stopped without retrying `` | O agente respondeu *authentication required*. O yokai para na hora: sem nova tentativa, sem outro candidato, sem outro agente | Faça login pelo próprio agente (a mensagem diz como; veja [login dos agentes](/docs/yokai/cli#login-dos-agentes)) e rode `yokai` de novo. A mensagem lista os métodos de login quando o agente os envia |
 | `` `…` refused to continue (stop reason: refusal) `` | O agente recusou a tarefa, e o próximo candidato também (ou não havia outro). Nenhum sensor rodou e nenhum reparo foi gasto | Procure no plano da fase ou no prompt algo que o agente não vai fazer, mude e rode `yokai` de novo |

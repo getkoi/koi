@@ -3,8 +3,10 @@
 Tori runs one agent turn over ACP and streams what the agent did. It is the only
 code in koi that talks to coding agents. Decision records: driver
 [ADR-0066](../yokai/docs/adr/0066-autonomous-permission-and-non-retention.md)
-and, for the opt-in traffic log,
-[ADR-0072](../yokai/docs/adr/0072-opt-in-acp-traffic-log.md).
+for the opt-in traffic log,
+[ADR-0072](../yokai/docs/adr/0072-opt-in-acp-traffic-log.md), and for how an
+agent is found and launched,
+[ADR-0073](../yokai/docs/adr/0073-agents-from-the-acp-registry.md).
 User-facing summary: the site's Security and privacy page.
 
 ## Stance
@@ -21,6 +23,23 @@ User-facing summary: the site's Security and privacy page.
   the turn finishes without error (token-savings lanes keep it on purpose to
   resume). The one exception is the opt-in ACP traffic log below, written only
   when the caller opens one.
+
+## Launching the agent (ADR-0073, `src/launch.rs`)
+
+- **Tori does not choose what to run.** The caller passes a `ResolveAgent`; for
+  each agent name it returns an `AgentLaunch` (absolute program, argv, extra env)
+  or a typed error (`AgentNotFound` with the install command). Tori holds no
+  per-agent recipe, no `PATH` lookup and no `npx` fallback.
+- **The launch is checked before spawning.** The program must be absolute and
+  NUL-free, argv has at most 64 entries of 4 KiB each, env names are plain and
+  values NUL-free; a program that disappeared since it was resolved is
+  `AgentNotFound` ("reinstall it"). The resolver's message is redacted.
+- **No network, no install.** Finding, downloading, verifying and installing
+  agents is koi's (`koi agents`, `crates/koi/src/agents/`), never part of a turn.
+  Yokai's resolver reads install records and takes a shared lease on the version
+  it launches so `koi agents update` never deletes a running binary. The
+  architecture sensors fail if Tori gains registry, archive, checksum or
+  package-manager code, or if any run-time path spawns an installer.
 
 ## Redaction (`src/redact.rs`)
 
@@ -167,4 +186,6 @@ The invariants below are enforced by tests; the `tori-security` skill
   `OpenOptions` with `create_new` and `0600`, in `acp_log.rs`.
 - Never open an `AcpLog` inside Tori or keep one in a global: the caller opens it
   for a launch and passes it on `TurnRequest::acp_log`.
-- Keep spawning without a shell.
+- Keep spawning without a shell, and only the resolved `AgentLaunch`. Do not add
+  agent recipes, `PATH` lookups, downloads or `npx` fallbacks to Tori: they belong
+  to koi's resolver and installer.

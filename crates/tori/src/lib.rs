@@ -290,6 +290,7 @@ pub trait AgentConnector: Send + Sync {
 pub mod acp_log;
 pub mod cancel;
 pub mod events;
+pub mod launch;
 pub mod live_session;
 pub mod native_acp;
 pub mod outcome;
@@ -303,6 +304,7 @@ pub use events::{
     PlanPriority, PlanSnapshot, PlanStatus, SessionInfo, ToolCallEvent, ToolContent, ToolKind,
     ToolLocation, ToolStatus,
 };
+pub use launch::{AgentLaunch, FixedLaunches, ResolveAgent};
 pub use native_acp::{list_models, list_session_options, NativeAcpConnector};
 pub use outcome::{AuthMethodInfo, AuthMethodKind, StopReason, ToriError, TurnErrorKind};
 pub use progress::{

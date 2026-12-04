@@ -98,9 +98,14 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
 
 - [ ] No shell program or `-c` in Tori string literals. Sensor:
   `cargo test -p tori --test architecture tori_spawns_without_a_shell`.
-- [ ] Unknown or shell-shaped agent names are rejected, never spliced. Sensors:
-  `native_acp::tests::agent_command_rejects_names_outside_the_recipes`,
-  `native_acp::tests::agent_command_rejects_gemini`.
+- [ ] Unknown or shell-shaped agent names are rejected, never spliced; only
+  aliases and registry ids resolve. Sensor:
+  `cargo test -p koi-shared acp_agents::tests::aliases_and_registry_ids_resolve_and_nothing_else_does`.
+- [ ] A launch is an absolute program with bounded, NUL-free argv and env, and the
+  connector starts exactly what was resolved. Sensors:
+  `launch::tests::launches_must_be_absolute_programs_with_clean_argv`,
+  `native_acp::tests::fake::the_connector_starts_the_resolved_launch_with_its_env`,
+  `native_acp::tests::fake::an_unresolved_agent_fails_the_turn_as_not_found`.
 
 ## 8. Bounded buffers
 
@@ -244,6 +249,60 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
 - [ ] The warning is one line and names the file; the cockpit shows the chip.
   Sensors: `cargo test -p yokai --lib acp_log::tests::the_warning_names_the_file_and_what_it_holds`,
   `tui::tests::the_plan_is_one_checklist_kept_at_the_live_end_and_the_title_heads_the_pane`.
+
+## 13. Agents from the ACP registry (ADR-0073)
+
+- [ ] Tori has no install, download, archive, checksum or registry code, and
+  names no package manager or URL. Sensors:
+  `cargo test -p tori --test architecture tori_has_no_install_or_registry_code`,
+  `cargo test -p tori --test architecture tori_dependencies_match_the_allow_list`.
+- [ ] A run never installs: the run-time path (`koi-shared` `acp_agents.rs`,
+  `registry.rs`, yokai `agent_launch.rs`) spawns nothing and writes only the
+  lease; yokai never calls koi's installer or a package manager; only
+  `koi agents` reaches `install::execute`. Sensor:
+  `cargo test -p tori --test architecture no_agent_install_happens_during_a_run`.
+- [ ] No `npx -y` / `--yes` with an unpinned package in the workspace. Sensor:
+  `cargo test -p tori --test architecture no_unpinned_npx_yes_in_the_workspace`.
+- [ ] Resolution order PATH → install record → typed not-installed with the
+  install command; a broken record is not trusted. Sensors:
+  `acp_agents::tests::a_path_binary_wins_over_a_registry_install`,
+  `acp_agents::tests::not_installed_names_the_install_command`,
+  `acp_agents::tests::a_record_pointing_outside_its_folder_is_broken_not_trusted`,
+  `agent_launch::tests::not_installed_is_agent_not_found_with_the_install_command`,
+  `launch::tests::a_missing_program_is_agent_not_found`.
+- [ ] Checksums fail closed: registry sha256, else the GitHub release digest,
+  else refused before any download; a mismatch leaves nothing. Sensors:
+  `install::tests::a_good_checksum_installs_records_and_resolves`,
+  `install::tests::a_wrong_checksum_is_rejected_and_leaves_nothing`,
+  `install::tests::a_missing_checksum_is_refused_before_downloading`,
+  `install::tests::a_github_release_without_registry_sha_uses_the_release_digest`,
+  `source::tests::github_release_digests_are_read_from_the_release_api`.
+- [ ] npm agents are pinned, scripts off, integrity recorded; `uvx` refused.
+  Sensors: `install::tests::an_npm_agent_installs_pinned_with_scripts_off_and_its_integrity_recorded`,
+  `install::tests::uvx_agents_are_refused_with_the_reason`,
+  `registry::tests::package_specs_must_be_plain_names_with_exact_versions`.
+- [ ] Only HTTPS; installer formats refused; hostile archives (`..`, absolute,
+  links, devices, duplicates) refused and leave nothing. Sensors:
+  `install::tests::non_https_archives_never_reach_the_network`,
+  `source::tests::non_https_urls_are_refused_before_any_request`,
+  `archive::tests::formats_come_from_the_url_path_and_installers_are_refused`,
+  `archive::tests::hostile_tar_entries_are_refused`,
+  `archive::tests::hostile_zip_entries_are_refused`,
+  `archive::tests::duplicate_entries_never_overwrite`,
+  `install::tests::hostile_archives_are_refused_and_leave_nothing`,
+  `install::tests::a_declared_command_missing_from_the_archive_is_refused`.
+- [ ] The registry document is validated before it is cached; hostile entries are
+  skipped; offline falls back to the cache. Sensors:
+  `registry::tests::hostile_entries_are_skipped_or_their_targets_dropped`,
+  `registry::tests::the_document_itself_is_bounded_and_shaped`,
+  `source::tests::a_bad_document_never_replaces_a_good_cache`,
+  `source::tests::offline_falls_back_to_the_cache_and_says_so`.
+- [ ] Atomic, explicit updates; a version in use is never deleted. Sensors:
+  `install::tests::an_interrupted_install_leaves_no_half_installed_version`,
+  `install::tests::update_is_explicit_recorded_and_keeps_a_version_in_use`,
+  `install::tests::remove_forgets_the_record_and_keeps_a_version_in_use`,
+  `acp_agents::tests::a_held_lease_marks_the_version_in_use`,
+  `agent_launch::tests::a_registry_install_resolves_with_its_args_env_and_a_lease`.
 
 ## Always
 

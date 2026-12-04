@@ -104,8 +104,23 @@ its own runtime.
 _Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
 
 **Agent**:
-The external coding tool that does the actual work in a phase: Claude Code, Codex, Cursor, Gemini, OpenCode.
+The external coding tool that does the actual work in a phase: Claude Code, Codex, Cursor, OpenCode,
+Google Antigravity, or any other agent in the ACP registry. Named by an alias (`claude`, `codex`,
+`cursor`, `opencode`, `antigravity`: the **verified** agents) or a raw registry id (unverified).
 _Avoid_: model, harness, LLM, assistant, bot, candidate
+
+**Agent launch**:
+What the driver hands Tori to start an agent: an absolute program, its arguments and extra env
+(`tori::AgentLaunch`, from a `ResolveAgent`). Resolved from the agent's own ACP binary on `PATH`,
+else an **agent install**; otherwise the turn fails with "not installed" and the install command
+(ADR-0073). Tori never picks the program itself.
+_Avoid_: recipe, adapter command, npx fallback
+
+**Agent install**:
+One version of an agent that `koi agents install` downloaded from the ACP registry, checked
+against its checksum, and recorded in `installed.json` under the agents dir. Made and updated only
+by `koi agents`, never during a run; a running driver holds a lease on the version it launched.
+_Avoid_: auto-install, download (a run never downloads), cache
 
 **Model**:
 The specific LLM an Agent runs for a phase: e.g. opus or sonnet inside Claude Code, or one of

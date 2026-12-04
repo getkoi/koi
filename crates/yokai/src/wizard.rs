@@ -23,7 +23,6 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use std::path::{Path, PathBuf};
-use std::process::{Command as StdCommand, Stdio};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use yokai::config::{RoleOverride, RolesFileConfig, SandboxBackend};
@@ -32,10 +31,11 @@ const TYPE_YOUR_OWN: &str = "Type your own…";
 
 /// Shown when `list_models` cannot reach the selected agent (missing binary,
 /// spawn fail, auth fail, timeout). Keep fallback rows so init can still write.
-const AGENT_NOT_FOUND: &str = "the agent was not found, install and log-in first.";
+const AGENT_NOT_FOUND: &str =
+    "the agent was not found: install it with `koi agents install <name>`, then log in.";
 
-/// Cap for an in-flight model fetch. If ACP/`npx` hangs past this, the Model
-/// step must still leave Loading (Claude and Codex share the Node adapter path).
+/// Cap for an in-flight model fetch. If the adapter hangs past this, the Model
+/// step must still leave Loading.
 const MODEL_FETCH_DEADLINE: Duration = Duration::from_secs(12);
 
 /// Animate the loading row without blocking input. Frames cycle every 300ms.
@@ -56,9 +56,12 @@ fn is_loading_models_row(label: &str) -> bool {
     label.starts_with("loading models")
 }
 
-/// Agents the init wizard offers. Keep in lockstep with `agent_command` in tori
-/// (claude, cursor, opencode, codex — ADR-0003).
-const WIZARD_AGENTS: &[&str] = &["claude", "cursor", "opencode", "codex"];
+/// Agents the init wizard offers: the verified aliases first, then unverified
+/// registry agents installed with `koi agents install` (ADR-0073).
+fn wizard_agents() -> &'static [String] {
+    static AGENTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    AGENTS.get_or_init(yokai::agent_launch::offered)
+}
 
 fn is_type_your_own(label: &str) -> bool {
     label.starts_with("Type your own")
@@ -87,31 +90,10 @@ fn model_fetch_failure(agent: &str, result: Result<(), &str>) -> String {
     }
 }
 
-fn which_bin(name: &str) -> Option<PathBuf> {
-    let Ok(output) = StdCommand::new("which")
-        .arg(name)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-    else {
-        return None;
-    };
-    if !output.status.success() {
-        return None;
-    }
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if path.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(path))
-    }
-}
-
-/// True when the agent's launch tool is known and missing from PATH — skip the
-/// ACP wait.
+/// True when the agent resolves neither from PATH nor from a registry install —
+/// skip the ACP wait (the run would fail with the install command).
 fn agent_adapter_unavailable(agent: &str) -> bool {
-    tori::preflight::adapter_tool(agent).is_some_and(|t| which_bin(t.program).is_none())
+    yokai::agent_launch::resolver().resolution(agent).is_err()
 }
 
 fn fetch_deadline_expired(started: Instant, now: Instant) -> bool {
@@ -485,11 +467,12 @@ impl Wizard {
         let tx = self.model_tx.clone();
         self.fetch_task = Some(tokio::spawn(async move {
             let timed = tokio::time::timeout(MODEL_FETCH_DEADLINE, async {
-                let result = tori::list_models(&agent, &repo)
+                let resolver = yokai::agent_launch::shared();
+                let result = tori::list_models(resolver.as_ref(), &agent, &repo)
                     .await
                     .map_err(|e| e.to_string());
                 let session_options = if result.is_ok() {
-                    tori::list_session_options(&agent, &repo)
+                    tori::list_session_options(resolver.as_ref(), &agent, &repo)
                         .await
                         .map_err(|e| e.to_string())
                 } else {
@@ -632,13 +615,14 @@ impl Wizard {
     }
 
     fn cycle_browse_agent(&mut self, delta: isize) {
-        let i = WIZARD_AGENTS
+        let agents = wizard_agents();
+        let i = agents
             .iter()
-            .position(|a| *a == self.draft.agent.as_str())
+            .position(|a| *a == self.draft.agent)
             .unwrap_or(0);
-        let n = WIZARD_AGENTS.len() as isize;
+        let n = agents.len() as isize;
         let j = (i as isize + delta).rem_euclid(n) as usize;
-        let next = WIZARD_AGENTS[j];
+        let next = agents[j].as_str();
         if next != self.draft.agent.as_str() {
             self.draft.agent = next.to_string();
             self.start_model_fetch();
@@ -763,8 +747,8 @@ impl Wizard {
 
     fn band_option_rows(&self, tier: yokai::ModelTier) -> Vec<OptionRow> {
         let mut rows = Vec::new();
-        for a in WIZARD_AGENTS {
-            let current = *a == self.draft.agent.as_str();
+        for a in wizard_agents() {
+            let current = *a == self.draft.agent;
             rows.push(OptionRow {
                 label: format!("browse: {a}"),
                 detail: Some(if current {
@@ -818,9 +802,8 @@ impl Wizard {
 
     fn options_for(&self, step: StepId) -> Vec<OptionRow> {
         match step {
-            StepId::Agent => WIZARD_AGENTS
+            StepId::Agent => wizard_agents()
                 .iter()
-                .copied()
                 .map(|a| OptionRow {
                     label: a.to_string(),
                     detail: None,
@@ -981,7 +964,7 @@ impl Wizard {
                 .position(|o| o.label == self.draft.agent)
                 .unwrap_or(0),
             StepId::Band(_) => {
-                let n_browse = WIZARD_AGENTS.len();
+                let n_browse = wizard_agents().len();
                 opts.iter()
                     .position(|o| o.label.starts_with("[x] "))
                     .unwrap_or(n_browse)
@@ -2137,21 +2120,23 @@ mod tests {
     }
 
     #[test]
-    fn which_bin_misses_unknown_program() {
-        assert!(which_bin("koi-definitely-not-a-real-adapter-bin").is_none());
+    fn agent_adapter_unavailable_tracks_resolution() {
+        assert_eq!(
+            agent_adapter_unavailable("cursor"),
+            yokai::agent_launch::resolver()
+                .resolution("cursor")
+                .is_err()
+        );
+        assert!(agent_adapter_unavailable("not an agent"));
     }
 
     #[test]
-    fn agent_adapter_unavailable_when_launch_tool_missing() {
-        assert!(
-            agent_adapter_unavailable("cursor") == which_bin("cursor-agent").is_none(),
-            "cursor unavailable should track cursor-agent on PATH"
+    fn the_wizard_offers_the_verified_agents_first() {
+        let agents = wizard_agents();
+        assert_eq!(
+            &agents[..5],
+            &["claude", "cursor", "opencode", "codex", "antigravity"]
         );
-        assert!(
-            agent_adapter_unavailable("opencode") == which_bin("opencode").is_none(),
-            "opencode unavailable should track opencode on PATH"
-        );
-        assert!(!agent_adapter_unavailable("gemini"));
     }
 
     #[test]

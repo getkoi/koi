@@ -376,9 +376,13 @@ fn npx_agent(id: &str) -> &str {
     }
 }
 
+/// The `skills` CLI version `koi setup --source npx` runs: pinned, so `npx --yes` never
+/// fetches whatever is newest (ADR-0073: no unpinned `npx` anywhere).
+pub const SKILLS_CLI: &str = "skills@1.10.1";
+
 fn run_npx(plan: &Plan) -> Result<()> {
     let mut cmd = Command::new("npx");
-    cmd.args(["--yes", "skills", "add", "getkoi/koi"]);
+    cmd.args(["--yes", SKILLS_CLI, "add", "getkoi/koi"]);
     for skill in selected_skills(plan.helper) {
         cmd.args(["--skill", skill.name]);
     }

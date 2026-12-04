@@ -47,9 +47,9 @@ One installer puts the `koi` command on your machine. `koi setup` then installs 
 
 ## 1. Install a coding agent
 
-Install and sign in to one of the agents Yokai supports: Claude Code, Codex, Cursor CLI or OpenCode. If you only use Junji, any agent that loads skills works; `koi setup` also knows Gemini CLI.
+Install and sign in to one of the agents Yokai supports: Claude Code, Codex, Cursor CLI, OpenCode or Google Antigravity. If you only use Junji, any agent that loads skills works; `koi setup` also knows Gemini CLI.
 
-For Yokai, Claude Code and Codex also need Node.js. Yokai starts their ACP adapter (`claude-agent-acp` or `codex-acp`) from your `PATH` if it is installed, and otherwise through `npx -y`. [Yokai commands](/en/docs/yokai/cli#agent-login) lists how each agent signs in.
+Yokai starts the agent's ACP binary from your `PATH` (`claude-agent-acp`, `codex-acp`, `cursor-agent`, `opencode`). If it is not there, install it from the ACP registry once koi is installed, for example `koi agents install claude`. A run never downloads an agent on its own. [Agents](/en/docs/koi/agents) has the list, the checksum rules and where installs live; [Yokai commands](/en/docs/yokai/cli#agent-login) lists how each agent signs in.
 
 ## 2. Install koi
 
@@ -109,7 +109,7 @@ In a repository with no Junji run yet, `koi doctor` skips the project checks. Ru
 koi update
 ```
 
-`koi update` installs the newest release of `koi` and `yokai`, the same version for both, and re-copies the skills `koi setup` installed so they match. While Koi is in alpha, beta or release candidate, it follows prereleases. `koi` and `yokai` mention a newer release at most once a day ("koi X available — run `koi update`"); they never update on their own, and stay quiet in CI, headless runs and the sandbox.
+`koi update` installs the newest release of `koi` and `yokai`, the same version for both, and re-copies the skills `koi setup` installed so they match. It does not touch agents: `koi agents update` updates the ones koi installed, and `koi doctor` says when one has a newer version. While Koi is in alpha, beta or release candidate, it follows prereleases. `koi` and `yokai` mention a newer release at most once a day ("koi X available — run `koi update`"); they never update on their own, and stay quiet in CI, headless runs and the sandbox.
 
 ## Sandbox mode
 
@@ -120,7 +120,7 @@ Sandbox mode needs nothing extra from you. On the first sandbox launch, Yokai do
 - `koi: command not found` after the shell installer. Add `~/.cargo/bin` to your `PATH` and open a new terminal.
 - The agent does not recognize `/junji`. The skill was installed for a different agent, or the agent was not restarted. `koi doctor` lists where each agent's skills are.
 - `koi doctor` says a skill's version differs from `koi`. Run `koi update`, or `koi setup --sync` to re-copy the skills at the current version.
-- `yokai doctor --probe` fails for Claude Code or Codex with an adapter error. Install Node.js so `npx` is available, then try again.
+- `yokai doctor` says the agent is not installed. Put the agent's ACP binary on your `PATH`, or run the command it shows, for example `koi agents install claude`. See [Agents](/en/docs/koi/agents).
 - The doctor says the agent is not configured. Sign in through the agent itself, for example `claude auth login` or `/connect` in OpenCode. Yokai has no login of its own.
 
 Next: [First run](/en/docs/koi/quickstart).

@@ -44,9 +44,15 @@ Isso vale para as mensagens e o raciocínio do agente, nomes de ferramentas, cam
 
 O ACP permite que o agente peça ao cliente para ler e gravar arquivos, abrir terminais ou fazer uma pergunta ao usuário. O Tori não oferece nada disso. O agente usa as próprias ferramentas no repositório. Um cliente no meio não o confinaria, e numa execução sem supervisão não há quem responda a uma pergunta.
 
+## O binário do agente
+
+O Yokai roda primeiro o binário ACP do agente que está no seu `PATH`, então um agente que você mesmo gerencia continua sob o seu controle. Se não houver, ele roda uma versão que você instalou com `koi agents install`. Uma execução nunca baixa, instala ou atualiza um agente, e nenhuma chamada `npx` busca um pacote sem versão fixa.
+
+O koi só instala o que consegue conferir: um sha256 do registry ACP ou da release do agente no GitHub, ou, para agentes npm, uma versão exata com os scripts de instalação desligados e a integridade do npm registrada. Sem um checksum confiável, ele recusa. Os downloads são só HTTPS, instaladores e scripts de instalação nunca rodam, e as entradas do arquivo não podem cair fora da pasta do agente. O próprio Tori não tem código de rede nem de instalação: ele inicia o programa que recebe. Veja [Agentes](/docs/koi/agents).
+
 ## Conferido a cada mudança
 
-Essas garantias são testadas, não só prometidas. Toda mudança no koi roda verificações automáticas que falham se o Tori passar a gravar um arquivo novo, abrir um log do ACP que ninguém pediu, falar com a rede, ganhar uma dependência não declarada ou um recurso experimental do protocolo, oferecer ao agente acesso a arquivos ou terminal, rodar o agente por um shell, ou deixar um segredo plantado chegar ao terminal ou a um arquivo no commit.
+Essas garantias são testadas, não só prometidas. Toda mudança no koi roda verificações automáticas que falham se o Tori passar a gravar um arquivo novo, abrir um log do ACP que ninguém pediu, falar com a rede, ganhar uma dependência não declarada ou um recurso experimental do protocolo, oferecer ao agente acesso a arquivos ou terminal, rodar o agente por um shell, ganhar código de instalação ou download, instalar um agente durante uma execução, rodar um `npx -y` sem versão fixa, ou deixar um segredo plantado chegar ao terminal ou a um arquivo no commit.
 
 ## Dependências
 

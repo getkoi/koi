@@ -41,7 +41,9 @@ No seu projeto, dentro do agente de código:
 ```
 
 Para deixar o resto rodar sozinho, use `/junji goal`, ou `yokai setup` e depois `yokai` no
-terminal.
+terminal. O Yokai usa o binário ACP do agente que está no seu `PATH`, ou um que você instala do
+registry ACP com `koi agents install <nome>`. Uma execução nunca baixa um agente. Veja
+[Agentes](https://www.getkoi.dev/docs/koi/agents).
 
 **Atenção:** o agente age sem pedir confirmação. O Koi foi feito para execuções sem supervisão;
 seus sensores e o Git são a rede de segurança. Veja
@@ -53,6 +55,7 @@ seus sensores e o Git são a rede de segurança. Veja
 - [Guia do Junji](https://www.getkoi.dev/docs/junji/guide)
 - [Rodar sozinho](https://www.getkoi.dev/docs/koi/autonomous)
 - [Segurança e privacidade](https://www.getkoi.dev/docs/koi/security)
+- [Agentes](https://www.getkoi.dev/docs/koi/agents)
 - [Yokai](https://www.getkoi.dev/docs/yokai)
 - [Resumo dos comandos](https://www.getkoi.dev/docs/koi/cheatsheet)
 

@@ -44,6 +44,62 @@ impl Check {
     }
 }
 
+/// Where `agent` resolves from (PATH or a registry install), its version, verified or
+/// not, and whether the cached registry has a newer version (ADR-0073). Fails with the
+/// install command when it does not resolve.
+pub fn agent_check(
+    resolver: &crate::agent_launch::RegistryResolver,
+    registry: Option<&koi_shared::registry::Registry>,
+    agent: &str,
+) -> Check {
+    use koi_shared::acp_agents::Source;
+    let label = format!("agent ({agent})");
+    let r = match resolver.resolution(agent) {
+        Ok(r) => r,
+        // A verified agent that is missing fails fast; an unverified name only warns (it may
+        // be a typo or not in the registry), and its first turn fails with the same message.
+        Err(ref e @ koi_shared::acp_agents::NotInstalled::Missing(ref k)) if !k.verified() => {
+            return Check::warn(label, e.to_string())
+        }
+        Err(e @ koi_shared::acp_agents::NotInstalled::UnknownName(_)) => {
+            return Check::warn(label, e.to_string())
+        }
+        Err(e) => return Check::fail(label, e.to_string()),
+    };
+    let trust = if r.known.verified() {
+        "verified".to_string()
+    } else {
+        "unverified: koi does not test this agent".to_string()
+    };
+    let mut level = if r.known.verified() {
+        Level::Ok
+    } else {
+        Level::Warn
+    };
+    let detail = match &r.source {
+        Source::Path => format!("{} · from PATH · {trust}", r.program.display()),
+        Source::Registry(rec) => {
+            let mut d = format!(
+                "{} {} · registry install ({}) · {trust}",
+                rec.id,
+                rec.version,
+                rec.kind.as_str()
+            );
+            if let Some(newer) =
+                registry.and_then(|reg| koi_shared::acp_agents::update_available(reg, rec))
+            {
+                level = Level::Warn;
+                d.push_str(&format!(
+                    " · update available: {newer} — run `koi agents update {}`",
+                    r.known.short()
+                ));
+            }
+            d
+        }
+    };
+    Check::at(level, label, detail)
+}
+
 /// Run `program args…`; return the first trimmed stdout line on exit 0, else None.
 async fn probe_version(program: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(program).args(args).output().await.ok()?;
@@ -59,26 +115,14 @@ async fn probe_version(program: &str, args: &[&str]) -> Option<String> {
 pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     let mut checks = Vec::new();
 
-    // Probe every distinct agent in use (default + roles) — fail closed (ADR-0038).
+    // Resolve every distinct agent in use (default + roles) — fail closed (ADR-0038):
+    // PATH binary, else `koi agents install` record, else the install command
+    // (ADR-0073). Update availability comes from the cached registry only: doctor
+    // never goes online for it.
+    let resolver = crate::agent_launch::resolver();
+    let registry = koi_shared::acp_agents::cached_registry();
     for agent in cfg.agents_in_use() {
-        match tori::preflight::adapter_tool(&agent) {
-            Some(t) => match probe_version(t.program, t.version_args).await {
-                Some(v) => checks.push(Check::ok(
-                    format!("{} ({agent})", t.program),
-                    v,
-                )),
-                None => checks.push(Check::fail(
-                    format!("{} ({agent})", t.program),
-                    t.install_hint,
-                )),
-            },
-            None => checks.push(Check::warn(
-                format!("agent ({agent})"),
-                format!(
-                    "`{agent}` is unsupported — claude, cursor, opencode, and codex have adapter recipes (ADR-0003)"
-                ),
-            )),
-        }
+        checks.push(agent_check(&resolver, registry.as_ref(), &agent));
     }
 
     // Skills the agent uses to prepare work (junji) and helper operations (yokai).
@@ -423,7 +467,7 @@ fn sandbox_agent_probe(cfg: &RunConfig) -> Vec<Check> {
 
     for agent in cfg.agents_in_use() {
         let probe = match agent.as_str() {
-            "claude" => "command -v node && command -v npx",
+            "claude" => "command -v claude-agent-acp",
             "codex" => "command -v codex-acp",
             "cursor" => "command -v cursor-agent",
             "opencode" => "command -v opencode",
@@ -485,6 +529,10 @@ pub fn login_hint(agent: &str) -> String {
         "cursor" => "run `cursor-agent login`".into(),
         "codex" => "run `codex login` (or set CODEX_API_KEY / OPENAI_API_KEY)".into(),
         "opencode" => "run `opencode auth login` (or `opencode`, then `/connect`)".into(),
+        "antigravity" | "antigravity-acp" => {
+            "sign in to Google Antigravity with one of the login methods `yokai doctor` lists"
+                .into()
+        }
         other => format!("log in with `{other}`'s own CLI"),
     }
 }
@@ -533,7 +581,8 @@ pub fn startup_advice(agent: &str, kind: Option<tori::TurnErrorKind>) -> String 
     use tori::TurnErrorKind as K;
     match kind {
         Some(K::AgentNotFound) => format!(
-            "adapter not installed — install `{agent}`'s ACP adapter (see `yokai doctor`) and make sure it is on PATH"
+            "not installed — run `{}` (or put the agent's own ACP binary on PATH)",
+            koi_shared::acp_agents::install_command(agent)
         ),
         Some(K::StartFailed) => {
             format!("adapter failed to start — check that `{agent}`'s adapter runs on its own")
@@ -559,8 +608,9 @@ pub fn startup_advice(agent: &str, kind: Option<tori::TurnErrorKind>) -> String 
 pub async fn handshake_check(cfg: &RunConfig, acp_log: Option<&tori::AcpLog>) -> Check {
     let mut details = Vec::new();
     let mut worst = Level::Ok;
+    let resolver = crate::agent_launch::shared();
     for agent in cfg.agents_in_use() {
-        match tori::preflight::handshake(&agent, acp_log).await {
+        match tori::preflight::handshake(resolver.as_ref(), &agent, acp_log).await {
             Ok(h) => {
                 let version = match (&h.agent_name, &h.agent_version) {
                     (Some(n), Some(v)) => format!(" · {n} {v}"),
@@ -604,7 +654,9 @@ pub async fn auth_probe(cfg: &RunConfig, acp_log: Option<&tori::AcpLog>) -> Chec
     let mut details = Vec::new();
     let mut all_ok = true;
     for agent in &agents {
-        let p = tori::preflight::auth_probe(agent, &cfg.repo, acp_log).await;
+        let p =
+            tori::preflight::auth_probe(crate::agent_launch::shared(), agent, &cfg.repo, acp_log)
+                .await;
         details.push(describe_probe(agent, &p));
         all_ok &= p.responded;
     }

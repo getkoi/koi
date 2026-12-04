@@ -7,6 +7,7 @@
 pub mod abort;
 pub mod acp_log;
 pub mod acts;
+pub mod agent_launch;
 pub use koi_shared::agents as agent_skills;
 pub mod assessment;
 pub mod backlog;

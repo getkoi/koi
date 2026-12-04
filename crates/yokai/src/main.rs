@@ -363,8 +363,10 @@ async fn main() -> Result<()> {
             }
             bail!("preflight failed — use `yokai setup` or `yokai doctor --probe`");
         }
-        let connector: Box<dyn AgentConnector> =
-            yokai::acp_log::wrap(Box::new(NativeAcpConnector), acp_log.as_ref());
+        let connector: Box<dyn AgentConnector> = yokai::acp_log::wrap(
+            Box::new(NativeAcpConnector::new(yokai::agent_launch::shared())),
+            acp_log.as_ref(),
+        );
         if headless {
             return run_headless(cfg, connector, acp_log).await;
         }

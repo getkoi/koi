@@ -553,7 +553,12 @@ mod tests {
         press(&mut wizard, &mut terminal, KeyCode::Right).await;
         assert_eq!(wizard.runtime.agent_for(Some(ModelTier::Low)), "claude");
         press(&mut wizard, &mut terminal, KeyCode::Left).await;
-        assert_eq!(wizard.runtime.agent_for(Some(ModelTier::Low)), "codex");
+        // Wraps to the last offered agent: antigravity, or an installed unverified one.
+        let offered = yokai::agent_launch::offered();
+        assert_eq!(
+            wizard.runtime.agent_for(Some(ModelTier::Low)),
+            offered.last().unwrap()
+        );
         press(&mut wizard, &mut terminal, KeyCode::Esc).await;
         render(&mut wizard, 80, 24);
         click(&mut wizard, &mut terminal, '8').await;

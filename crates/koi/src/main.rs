@@ -3,8 +3,10 @@
 //! `koi setup` installs the junji skill (and optionally the yokai helper skill and the yokai
 //! driver) at this binary's version; `koi update` moves koi and yokai to a newer release and
 //! re-syncs the skills; `koi doctor` reports what is installed; `koi board` is the board tool the
-//! junji skill and yokai's turn prompts call (framework ADR-0015).
+//! junji skill and yokai's turn prompts call (framework ADR-0015); `koi agents` installs ACP
+//! agents from the public ACP registry, explicitly and checksum-verified (driver ADR-0073).
 
+mod agents;
 mod board;
 mod doctor;
 mod setup;
@@ -42,6 +44,8 @@ enum Command {
     Doctor,
     /// Inspect a JSON board or move its selected phase one step.
     Board(board::Args),
+    /// List, install, update and remove ACP agents from the ACP registry.
+    Agents(agents::Args),
 }
 
 fn main() -> ExitCode {
@@ -54,6 +58,7 @@ fn main() -> ExitCode {
         Command::Setup(args) => setup::run(&args),
         Command::Update(args) => update::run(&args),
         Command::Doctor => doctor::run(),
+        Command::Agents(args) => agents::run(&args),
     };
     match result {
         Ok(code) => code,

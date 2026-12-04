@@ -19,11 +19,11 @@
 //! - `session/close` is sent only for sessions nobody will reattach (see
 //!   [`should_close_session`]); `-32002` counts as closed.
 //!
-//! Adapter recipes: Claude and Codex through Node npm adapters (prefer a
-//! PATH-installed binary; else `npx -y` — `@agentclientprotocol/claude-agent-acp`
-//! / `@agentclientprotocol/codex-acp`). Cursor and OpenCode through their own
-//! native ACP servers (`cursor-agent acp` and `opencode acp`, respectively;
-//! no Node). Gemini needs its adapter recipe added here (ADR-0003).
+//! Launching (ADR-0073): Tori holds no adapter recipes. The caller's
+//! [`ResolveAgent`] turns the agent name into an absolute program, argv and extra
+//! env (yokai: the developer's binary on PATH, else a `koi agents install`
+//! record); Tori checks its shape and spawns it without a shell. Tori never
+//! downloads, installs or upgrades an agent.
 //!
 //! Known gaps:
 //! - **No `--max-turns` backstop**: ACP has no turn cap; runaway protection is
@@ -47,6 +47,7 @@
 use crate::acp_log::{AcpLog, Direction, TurnLog};
 use crate::cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
 use crate::events as ev;
+use crate::launch::ResolveAgent;
 use crate::live_session::{self, ReattachKind};
 use crate::outcome::{AuthMethodInfo, AuthMethodKind, StopReason, ToriError, TurnErrorKind};
 use crate::preflight::Handshake;
@@ -68,13 +69,11 @@ use agent_client_protocol::v1::schema::{
     ToolKind,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
-use agent_client_protocol::{AcpAgent, Agent, Client, ErrorCode, LineDirection};
-use anyhow::{anyhow, bail, Result};
+use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ErrorCode, LineDirection};
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::{Command as StdCommand, Stdio};
-use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -88,13 +87,18 @@ type AcpError = agent_client_protocol::Error;
 /// the metadata parser doesn't depend on the crate's re-export path.
 type MetaMap = serde_json::Map<String, serde_json::Value>;
 
-/// Drives a coding agent over native ACP. No configuration yet; the adapter
-/// recipe is chosen per `agent` name at run time (see [`agent_command`]).
-pub struct NativeAcpConnector;
+/// Drives a coding agent over native ACP. What to start for an agent name comes
+/// from the caller's [`ResolveAgent`] (ADR-0073): Tori keeps no launch recipes,
+/// no registry and no install knowledge.
+#[derive(Clone)]
+pub struct NativeAcpConnector {
+    resolver: Arc<dyn ResolveAgent>,
+}
 
-impl Clone for NativeAcpConnector {
-    fn clone(&self) -> Self {
-        Self
+impl NativeAcpConnector {
+    /// A connector that asks `resolver` how to start each agent.
+    pub fn new(resolver: Arc<dyn ResolveAgent>) -> Self {
+        Self { resolver }
     }
 }
 
@@ -271,11 +275,11 @@ impl AgentConnector for NativeAcpConnector {
     ) -> Result<TurnSummary> {
         // session/new requires an absolute cwd; never fall back to a raw path.
         canonical_repo(&req.repo)?;
-        let cmd = match resolve_agent_command(&req.agent).await {
+        let cmd = match resolve_agent_command(self.resolver.as_ref(), &req.agent) {
             Ok(cmd) => cmd,
             Err(e) => {
-                // A recipe whose program is missing is a failed turn, like any
-                // other start failure; an unsupported agent name stays an error.
+                // An agent that does not resolve (not installed, or a launch Tori
+                // refuses) is a failed turn, like any other start failure.
                 let Some(te) = e.downcast_ref::<ToriError>() else {
                     return Err(e);
                 };
@@ -295,7 +299,7 @@ impl AgentConnector for NativeAcpConnector {
     }
 
     fn for_parallel(&self) -> Box<dyn AgentConnector> {
-        Box::new(NativeAcpConnector)
+        Box::new(self.clone())
     }
 }
 
@@ -918,9 +922,13 @@ fn failure_message(
 /// adapter from hanging the wizard.
 const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(12);
 
-pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
+pub async fn list_models(
+    resolver: &dyn ResolveAgent,
+    agent: &str,
+    repo: &Path,
+) -> Result<ModelMenu> {
     let cwd = canonical_repo(repo)?;
-    let cmd = resolve_agent_command(agent).await?;
+    let cmd = resolve_agent_command(resolver, agent)?;
     let options = read_session_config(cmd, agent, cwd, "models", LIST_MODELS_TIMEOUT, None).await?;
     Ok(model_menu(&options))
 }
@@ -929,9 +937,13 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
 /// prompt is sent**. Powers the `yokai setup` advanced session-options step (ThoughtLevel,
 /// Mode, reasoning/fast, …). Same install/auth requirements and typed errors as
 /// [`list_models`].
-pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOptionsMenu> {
+pub async fn list_session_options(
+    resolver: &dyn ResolveAgent,
+    agent: &str,
+    repo: &Path,
+) -> Result<SessionOptionsMenu> {
     let cwd = canonical_repo(repo)?;
-    let cmd = resolve_agent_command(agent).await?;
+    let cmd = resolve_agent_command(resolver, agent)?;
     let options = read_session_config(
         cmd,
         agent,
@@ -1061,11 +1073,15 @@ fn finish_listing(
     .into())
 }
 
-/// How long a bare handshake may take (an `npx` adapter may download first).
+/// How long a bare handshake may take.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(crate) async fn handshake_facts(agent: &str, log: Option<&AcpLog>) -> Result<Handshake> {
-    let cmd = resolve_agent_command(agent).await?;
+pub(crate) async fn handshake_facts(
+    resolver: &dyn ResolveAgent,
+    agent: &str,
+    log: Option<&AcpLog>,
+) -> Result<Handshake> {
+    let cmd = resolve_agent_command(resolver, agent)?;
     handshake_with(cmd, agent, HANDSHAKE_TIMEOUT, log).await
 }
 
@@ -1142,133 +1158,22 @@ fn canonical_repo(repo: &Path) -> Result<PathBuf> {
     })
 }
 
-/// Resolve an agent name to its ACP adapter launch recipe. Scoped to Claude,
-/// Cursor, OpenCode, and Codex (ADR-0003); everything else is unsupported until
-/// its recipe is added. A recipe whose program is not on `PATH` fails with a
-/// [`ToriError`] of kind [`TurnErrorKind::AgentNotFound`] before anything spawns.
-async fn resolve_agent_command(agent: &str) -> Result<AcpAgent> {
-    let name = agent.to_string();
-    let (cmd, missing) = tokio::task::spawn_blocking(move || {
-        let cmd = agent_command(&name)?;
-        let missing = missing_program(&cmd);
-        Ok::<_, anyhow::Error>((cmd, missing))
-    })
-    .await
-    .map_err(|e| anyhow!("resolving `{agent}`: {e}"))??;
-    if let Some(program) = missing {
-        return Err(ToriError {
-            kind: TurnErrorKind::AgentNotFound,
-            message: crate::redact::redact(&format!(
-                "`{program}` was not found on PATH; install it to run `{agent}` (see `yokai doctor`)"
-            )),
-            stderr_tail: Vec::new(),
-            auth_methods: Vec::new(),
-        }
-        .into());
-    }
-    Ok(cmd)
-}
-
-/// The recipe's program when it is a bare name that `PATH` does not resolve.
-fn missing_program(cmd: &AcpAgent) -> Option<String> {
-    let program = cmd.config().command();
-    if program.components().count() != 1 {
-        return None;
-    }
-    let name = program.to_str()?;
-    which_bin(name).is_none().then(|| name.to_string())
-}
-
-fn agent_command(agent: &str) -> Result<AcpAgent> {
-    match agent {
-        "claude" => npx_acp_adapter("claude-agent-acp", "@agentclientprotocol/claude-agent-acp"),
-        "codex" => npx_acp_adapter("codex-acp", "@agentclientprotocol/codex-acp"),
-        // Native ACP server — no adapter, no Node.
-        "cursor" => AcpAgent::from_str("cursor-agent acp")
-            .map_err(|e| anyhow!("spawning cursor-agent: {e}")),
-        // Native ACP server — no adapter, no Node. OpenCode documents this
-        // stdio JSON-RPC entry point at https://opencode.ai/docs/acp/.
-        "opencode" => AcpAgent::from_str("opencode acp")
-            .map_err(|e| anyhow!("spawning OpenCode ACP server: {e}")),
-        other => bail!(
-            "only `claude`, `cursor`, `opencode`, and `codex` are supported \
-             (got `{other}`); gemini needs its adapter recipe added here (ADR-0003)"
-        ),
-    }
-}
-
-/// Prefer a PATH-installed adapter binary, else `npx -y`. Do not probe with
-/// `npx --no-install --help`: that spawn inherits the TTY by default and can
-/// freeze a TUI (or stall two seconds) before the ACP session even opens.
-/// Shared by Claude and Codex (both Node npm adapters).
-fn npx_acp_adapter(bin: &str, pkg: &str) -> Result<AcpAgent> {
-    if which_bin(bin).is_some() {
-        return AcpAgent::from_str(bin).map_err(|e| anyhow!("spawning {bin}: {e}"));
-    }
-    AcpAgent::from_str(&format!("npx -y {pkg}")).map_err(|e| anyhow!("spawning {bin}: {e}"))
-}
-
-fn which_bin(name: &str) -> Option<PathBuf> {
-    let Ok(output) = StdCommand::new("which")
-        .arg(name)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-    else {
-        return None;
-    };
-    if !output.status.success() {
-        return None;
-    }
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if path.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(path))
-    }
-}
-
-#[cfg(test)]
-const NPX_CACHE_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Used by tests to prove the probe times out instead of hanging. Launch no
-/// longer calls this (see [`npx_acp_adapter`]).
-#[cfg(test)]
-fn npx_package_cached(pkg: &str) -> bool {
-    let mut child = match StdCommand::new("npx")
-        .args(["--no-install", pkg, "--help"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(_) => return false,
-    };
-    wait_child_with_timeout(&mut child, NPX_CACHE_PROBE_TIMEOUT).is_some_and(|s| s.success())
-}
-
-/// Wait up to `timeout` for `child` to exit. Kills it on timeout and returns
-/// `None` so callers treat the probe as a miss.
-#[cfg(test)]
-fn wait_child_with_timeout(
-    child: &mut std::process::Child,
-    timeout: Duration,
-) -> Option<std::process::ExitStatus> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(_) => return None,
-        }
-    }
+/// Ask the caller's resolver how to start `agent`, check the launch's shape
+/// ([`crate::launch::AgentLaunch::check`]) and build the SDK's process recipe from it (argv, no
+/// shell; extra env added on top of the inherited environment). Never downloads
+/// or installs: an agent that does not resolve is a [`ToriError`] (usually
+/// [`TurnErrorKind::AgentNotFound`], with the caller's install hint).
+fn resolve_agent_command(resolver: &dyn ResolveAgent, agent: &str) -> Result<AcpAgent> {
+    let launch = resolver.resolve(agent).map_err(|mut e| {
+        e.message = crate::redact::redact(&e.message);
+        e
+    })?;
+    launch.check(agent)?;
+    Ok(AcpAgent::new(
+        AcpAgentConfig::new(launch.program)
+            .args(launch.args)
+            .envs(launch.env),
+    ))
 }
 
 fn format_duration(d: Duration) -> String {
@@ -2298,46 +2203,6 @@ mod tests {
         serde_json::from_str(json).expect("valid ACP session update")
     }
 
-    #[test]
-    fn agent_command_accepts_opencode() {
-        assert!(agent_command("opencode").is_ok());
-    }
-
-    #[test]
-    fn agent_command_accepts_codex() {
-        assert!(agent_command("codex").is_ok());
-    }
-
-    #[test]
-    fn agent_command_rejects_gemini() {
-        let err = agent_command("gemini").unwrap_err().to_string();
-        assert!(err.contains("gemini"), "{err}");
-        assert!(err.contains("codex"), "{err}");
-    }
-
-    /// Security sensor (tori-security skill, invariant "spawn without a shell"):
-    /// the agent name selects a fixed recipe and is never spliced into a command.
-    #[test]
-    fn agent_command_rejects_names_outside_the_recipes() {
-        for name in [
-            "",
-            "claude ",
-            "Claude",
-            "claude; touch /tmp/koi-pwned",
-            "claude && id",
-            "$(id)",
-            "`id`",
-            "cursor-agent acp",
-            "opencode acp --port 1",
-            "npx -y evil-package",
-        ] {
-            assert!(
-                agent_command(name).is_err(),
-                "agent name {name:?} must be rejected, not turned into a command"
-            );
-        }
-    }
-
     /// Security sensor (ADR-0066/0067): what Tori sends in `initialize` is stable
     /// protocol v1 with no client capability. `fs/*`, `terminal/*` and elicitation
     /// stay off by decision. If a later change advertises a capability on
@@ -2405,25 +2270,6 @@ mod tests {
             "initialize advertises client capabilities {on:?}; Tori offers none by decision \
              (ADR-0066). See .agents/skills/tori-security before changing this: {caps}"
         );
-    }
-
-    #[test]
-    fn wait_child_with_timeout_kills_slow_process() {
-        let mut child = StdCommand::new("sleep")
-            .arg("30")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn sleep");
-        assert!(wait_child_with_timeout(&mut child, Duration::from_millis(250)).is_none());
-    }
-
-    #[test]
-    fn npx_package_cached_missing_package_is_false() {
-        assert!(!npx_package_cached(
-            "@koi/this-package-does-not-exist-9f3a2c"
-        ));
     }
 
     #[test]
@@ -3509,12 +3355,66 @@ mod tests {
             }
         }
 
+        /// The connector starts exactly what the caller's resolver returned:
+        /// program, argv and the extra env (ADR-0073).
+        #[tokio::test]
+        async fn the_connector_starts_the_resolved_launch_with_its_env() {
+            let fake = Fake::new("resolved");
+            let script =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-acp-agent.sh");
+            let mut launches = crate::FixedLaunches::default();
+            launches.0.insert(
+                "fake".into(),
+                crate::AgentLaunch {
+                    program: "/bin/sh".into(),
+                    args: vec![
+                        script.display().to_string(),
+                        "end-turn".into(),
+                        fake.log.display().to_string(),
+                    ],
+                    env: [("FAKE_ACP_MARK".to_string(), "resolved".to_string())].into(),
+                },
+            );
+            let conn = NativeAcpConnector::new(Arc::new(launches));
+            let (tx, mut rx) = progress_channel();
+            let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+            let s = conn
+                .run_turn(fake.req(Duration::from_secs(20), None), tx)
+                .await
+                .unwrap();
+            drain.await.unwrap();
+            assert!(!s.is_error, "{:?}", s.error);
+            assert!(fake.log().contains("mark resolved"), "{}", fake.log());
+        }
+
+        /// An agent the resolver does not know is a failed turn of kind
+        /// AgentNotFound carrying the resolver's message; nothing is spawned.
+        #[tokio::test]
+        async fn an_unresolved_agent_fails_the_turn_as_not_found() {
+            let fake = Fake::new("unresolved");
+            let conn = NativeAcpConnector::new(Arc::new(crate::FixedLaunches::default()));
+            let (tx, mut rx) = progress_channel();
+            let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+            let s = conn
+                .run_turn(fake.req(Duration::from_secs(5), None), tx)
+                .await
+                .unwrap();
+            drain.await.unwrap();
+            assert!(s.is_error);
+            assert_eq!(s.error_kind, Some(TurnErrorKind::AgentNotFound));
+            assert!(s
+                .error
+                .unwrap()
+                .contains("no launch is configured for `fake`"));
+            assert!(fake.log().is_empty());
+        }
+
         /// Is `pid` still running? A killed child nobody has reaped yet is a
         /// zombie (`Z`), which counts as gone.
         fn alive(pid: &str) -> bool {
-            let out = StdCommand::new("ps")
+            let out = std::process::Command::new("ps")
                 .args(["-o", "stat=", "-p", pid])
-                .stderr(Stdio::null())
+                .stderr(std::process::Stdio::null())
                 .output()
                 .expect("ps runs");
             let stat = String::from_utf8_lossy(&out.stdout);
@@ -4060,101 +3960,6 @@ mod tests {
         assert_eq!(session_prompt("full spec".into(), None, true), "full spec");
     }
 
-    // Ignored by default: each spawns a real agent adapter, so it needs the
-    // agent installed + logged in, network, and a fraction of a cent. Run one to
-    // capture real `session/update` lines for the assertions above:
-    //   cargo test native_acp::tests::live_cursor -- --ignored --nocapture
-    // Drives a trivial prompt in a temp dir under `deny-all`, so it mutates
-    // nothing; it asserts only that a real turn produced progress events.
-
-    #[tokio::test]
-    #[ignore = "live: spawns a real agent (auth + network + spend)"]
-    async fn live_cursor_smoke() {
-        let s = live_smoke("cursor", None).await;
-        assert!(!s.is_error);
-    }
-
-    #[tokio::test]
-    #[ignore = "live: spawns a real agent (auth + network + spend)"]
-    async fn live_opencode_smoke() {
-        let s = live_smoke("opencode", None).await;
-        assert!(!s.is_error);
-    }
-
-    #[tokio::test]
-    #[ignore = "live: spawns a real agent (auth + network + spend)"]
-    async fn live_claude_smoke() {
-        let s = live_smoke("claude", None).await;
-        assert!(!s.is_error);
-    }
-
-    #[tokio::test]
-    #[ignore = "live: spawns a real agent (auth + network + spend)"]
-    async fn live_codex_smoke() {
-        let s = live_smoke("codex", None).await;
-        assert!(!s.is_error);
-    }
-
-    // Exercises the --model *set* path against a real claude adapter: pick a model
-    // and confirm the session reports it back. Adjust the id if claude's menu changes.
-    #[tokio::test]
-    #[ignore = "live: spawns a real agent (auth + network + spend)"]
-    async fn live_claude_model_smoke() {
-        // A real id from claude's menu (default, opus[1m], sonnet, sonnet[1m], haiku).
-        let s = live_smoke("claude", Some("haiku")).await;
-        assert!(!s.is_error, "selecting a real model should not error");
-        assert_eq!(
-            s.model.as_deref(),
-            Some("haiku"),
-            "the session should report the model we set"
-        );
-    }
-
-    async fn live_smoke(agent: &str, model: Option<&str>) -> TurnSummary {
-        use crate::progress_channel;
-        use std::time::Duration;
-
-        let dir = std::env::temp_dir().join("junji-acp-smoke");
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let (tx, mut rx) = progress_channel();
-        let drain = tokio::spawn(async move {
-            let mut events = Vec::new();
-            while let Some(e) = rx.recv().await {
-                eprintln!("EVENT {e:?}");
-                events.push(e);
-            }
-            events
-        });
-
-        let req = TurnRequest {
-            repo: dir,
-            agent: agent.to_string(),
-            model: model.map(str::to_string),
-            effort: None,
-            session_options: Default::default(),
-            timeout: Some(Duration::from_secs(120)),
-            prompt: "Reply with exactly the word READY and nothing else. \
-                     Do not call any tools or edit any files."
-                .to_string(),
-            permission: PermissionMode::ApproveReads,
-            live_session_path: None,
-            live_session_role: None,
-            resume_session_id: None,
-            continuation_prompt: None,
-            cancel: None,
-            acp_log: None,
-        };
-
-        let conn = NativeAcpConnector;
-        let summary = tokio::time::timeout(Duration::from_secs(120), conn.run_turn(req, tx))
-            .await
-            .expect("timed out waiting for the agent")
-            .expect("run_turn returned an error");
-
-        let events = drain.await.unwrap();
-        eprintln!("SUMMARY {summary:?}");
-        assert!(!events.is_empty(), "expected at least one progress event");
-        summary
-    }
+    // The live smokes (`#[ignore]`) moved to crates/yokai/tests/live_agents.rs, where
+    // they resolve agents the way a run does (ADR-0073).
 }

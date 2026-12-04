@@ -94,13 +94,14 @@ fn collect_scaffold_agents(cli_agents: &[String], project_home: &Path) -> Result
     if out.is_empty() {
         out.push("claude".into());
     }
-    // Stable order: claude → cursor → opencode → codex → others.
+    // Stable order: claude → cursor → opencode → codex → antigravity → others.
     out.sort_by_key(|a| match a.as_str() {
         "claude" => 0,
         "cursor" => 1,
         "opencode" => 2,
         "codex" => 3,
-        _ => 4,
+        "antigravity" => 4,
+        _ => 5,
     });
     Ok(out)
 }
@@ -465,11 +466,11 @@ fn agent_install_block(agent: &str) -> String {
 RUN npm install -g opencode-ai@latest \\\n\
  && command -v opencode\n"
             .to_string(),
-        "claude" => "# Claude ACP uses Node/npx; ensure node+npm+npx exist.\n\
-# Optional: RUN npm install -g @anthropic-ai/claude-code\n\
-RUN command -v node && command -v npm && command -v npx\n"
+        "claude" => "# Claude ACP adapter: tori drives `claude-agent-acp` from PATH (ADR-0073).\n\
+RUN npm install -g @agentclientprotocol/claude-agent-acp \\\n\
+ && command -v claude-agent-acp\n"
             .to_string(),
-        "codex" => "# Codex ACP (tori drives `codex-acp` / npx @agentclientprotocol/codex-acp)\n\
+        "codex" => "# Codex ACP adapter: tori drives `codex-acp` from PATH (ADR-0073).\n\
 RUN npm install -g @agentclientprotocol/codex-acp \\\n\
  && command -v codex-acp\n"
             .to_string(),
@@ -577,10 +578,7 @@ mod tests {
         r.scaffold_agents = vec!["claude".into(), "opencode".into()];
         let df = render_sandbox_dockerfile(&r, "koi-union-sandbox");
         assert!(df.contains("agent(s) `claude+opencode`"), "{df}");
-        assert!(
-            df.contains("command -v node && command -v npm && command -v npx"),
-            "{df}"
-        );
+        assert!(df.contains("command -v claude-agent-acp"), "{df}");
         assert!(df.contains("opencode-ai@latest"), "{df}");
     }
 

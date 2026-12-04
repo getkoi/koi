@@ -10,7 +10,9 @@ order: 50
 | Junji | The method skill your agent loads. Twelve verbs. | Yokai, the program |
 | Yokai | The program that runs phases unattended and verifies them. | The `/yokai` helper skill, which only prepares sensors, tiers and sandboxes |
 | Tori | The library inside Yokai that talks to agents over ACP. | The ACP adapter, which is the agent-side shim |
-| Agent | The coding tool doing the work: Claude Code, Codex, Cursor CLI, OpenCode. | Model, the LLM the agent runs |
+| Agent | The coding tool doing the work: Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity. | Model, the LLM the agent runs |
+| ACP registry | The public list of ACP agents and their releases. `koi agents install` installs from it, with checksums. | Your `PATH`, which always wins |
+| Verified agent | One of the five agents koi tests: `claude`, `codex`, `cursor`, `opencode`, `antigravity`. Other registry ids are unverified. | An installed agent |
 | Effort | One change, from `begin` to `consolidate`. Its files live in `.koi/run/`. | Effort, the reasoning level option on a model |
 | Phase | One piece of an effort small enough to verify on its own. One card on the board. | Act, a part of a phase |
 | Board | `.koi/run/BOARD.json`: `nextAction` and the ordered phase cards. Older runs use `BACKLOG.md`. | The plan, which explains why |

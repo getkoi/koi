@@ -106,6 +106,17 @@ pub fn run() -> Result<ExitCode> {
         report.line(level, &label, detail);
     }
 
+    // ACP agents: where each resolves (PATH or `koi agents install`), verified or not, and
+    // updates from the cached registry only (doctor never goes online for this).
+    match koi_shared::acp_agents::agents_dir() {
+        Some(dir) => {
+            for (ok, detail) in crate::agents::doctor_lines(&dir, path_var.as_deref()) {
+                report.line(if ok { Level::Info } else { Level::Warn }, "agent", detail);
+            }
+        }
+        None => report.line(Level::Warn, "agent", "HOME is not set; no agents folder"),
+    }
+
     // The board in this directory, if any.
     let board = repo.join(koi_board::DEFAULT_BOARD);
     if board.is_file() {

@@ -70,18 +70,18 @@ impl Draft {
         }
     }
     pub fn cycle_agent_for(&mut self, tier: Option<ModelTier>, direction: isize) {
-        let agents = ["claude", "cursor", "opencode", "codex"];
+        let agents = yokai::agent_launch::offered();
         let index = agents
             .iter()
-            .position(|a| *a == self.agent_for(tier))
+            .position(|a| a == self.agent_for(tier))
             .map_or(0, |i| {
                 (i as isize + direction).rem_euclid(agents.len() as isize) as usize
             });
         if let Some(tier) = tier {
             self.bands[tier_index(tier)][0] =
-                crate::init::stamp_candidate(agents[index], None, None);
+                crate::init::stamp_candidate(&agents[index], None, None);
         } else {
-            self.agent = agents[index].into();
+            self.agent = agents[index].clone();
             self.model.clear();
         }
     }

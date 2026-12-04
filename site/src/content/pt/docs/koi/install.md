@@ -45,9 +45,9 @@ Um instalador coloca o comando `koi` na sua máquina. Depois, `koi setup` instal
 
 ## 1. Instale um agente de código
 
-Instale um dos agentes que o Yokai aceita e entre na sua conta nele: Claude Code, Codex, Cursor CLI ou OpenCode. Se você só usa o Junji, qualquer agente que carregue skills funciona. O `koi setup` também conhece o Gemini CLI.
+Instale um dos agentes que o Yokai aceita e entre na sua conta nele: Claude Code, Codex, Cursor CLI, OpenCode ou Google Antigravity. Se você só usa o Junji, qualquer agente que carregue skills funciona. O `koi setup` também conhece o Gemini CLI.
 
-Para o Yokai, o Claude Code e o Codex também precisam do Node.js. O Yokai inicia o adaptador ACP deles (`claude-agent-acp` ou `codex-acp`) a partir do seu `PATH`, se estiver instalado. Se não estiver, usa `npx -y`. [Comandos do Yokai](/docs/yokai/cli#login-dos-agentes) mostra como cada agente faz login.
+O Yokai inicia o binário ACP do agente a partir do seu `PATH` (`claude-agent-acp`, `codex-acp`, `cursor-agent`, `opencode`). Se ele não estiver lá, instale do registry ACP depois de instalar o koi, por exemplo `koi agents install claude`. Uma execução nunca baixa um agente sozinha. [Agentes](/docs/koi/agents) traz a lista, as regras de checksum e onde ficam as instalações. [Comandos do Yokai](/docs/yokai/cli#login-dos-agentes) mostra como cada agente faz login.
 
 ## 2. Instale o koi
 
@@ -107,7 +107,7 @@ Em um repositório sem execução do Junji, o `koi doctor` pula as checagens do 
 koi update
 ```
 
-O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para os dois, e copia de novo as skills que o `koi setup` instalou, para que combinem. Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões. O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
+O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para os dois, e copia de novo as skills que o `koi setup` instalou, para que combinem. Ele não mexe nos agentes: o `koi agents update` atualiza os que o koi instalou, e o `koi doctor` avisa quando um deles tem versão nova. Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões. O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
 
 ## Modo sandbox
 
@@ -118,7 +118,7 @@ O modo sandbox não pede nada a mais. Na primeira execução em sandbox, o Yokai
 - `koi: command not found` depois do instalador de shell. Adicione `~/.cargo/bin` ao `PATH` e abra um terminal novo.
 - O agente não reconhece `/junji`. A skill foi instalada para outro agente, ou o agente não foi reiniciado. O `koi doctor` mostra onde ficam as skills de cada agente.
 - O `koi doctor` diz que a versão de uma skill é diferente da do `koi`. Rode `koi update`, ou `koi setup --sync` para copiar as skills de novo na versão atual.
-- `yokai doctor --probe` falha no Claude Code ou no Codex com erro de adaptador. Instale o Node.js para ter o `npx` e tente de novo.
+- O `yokai doctor` diz que o agente não está instalado. Coloque o binário ACP do agente no seu `PATH` ou rode o comando que ele mostra, por exemplo `koi agents install claude`. Veja [Agentes](/docs/koi/agents).
 - O doctor diz que o agente não está configurado. Faça login pelo próprio agente, por exemplo `claude auth login`, ou `/connect` no OpenCode. O Yokai não tem login próprio.
 
 Próximo passo: [Primeira execução](/docs/koi/quickstart).

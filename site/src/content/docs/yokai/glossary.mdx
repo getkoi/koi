@@ -12,6 +12,8 @@ Shared terms are in the [Glossary](/en/docs/koi/glossary). The source of truth i
 | Supervisor | The loop that picks the next phase, runs it, checks the contract and decides to continue, halt or finish. It waits for each turn; it does not fan work out. |
 | Connector | The port that runs one turn against an agent and streams progress. Today it is the ACP client in Tori. |
 | ACP adapter | The agent-side program that speaks ACP. Claude Code and Codex need one; Cursor and OpenCode have it built in. |
+| Agent launch | The program, arguments and environment Yokai hands Tori for an agent: the ACP binary on `PATH`, else a `koi agents install` version. |
+| Agent install | A version of an agent `koi agents install` downloaded from the ACP registry, checked against its checksum and recorded in `installed.json`. Never made during a run. |
 | Turn | One prompt to the agent and its work until it stops. |
 | Session | The ACP conversation a turn runs in, with a `session_id`. Normally one per turn; token savings shares them within a phase. |
 | Act | Plan, Build or Seal. Plan and Seal are one turn each; Build is many. |

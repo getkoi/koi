@@ -38,6 +38,10 @@ exceptions = [
     # Mozilla's CA bundle as data (rustls roots for the release-notice and
     # update HTTP client); permissive data license.
     { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+    # Pure-Rust port of libbzip2, used by `koi agents install` to unpack the
+    # tar.bz2 agent archives the ACP registry lists (ADR-0073). The bzip2 1.0.6
+    # license is permissive (BSD-style: keep the notice, no endorsement).
+    { crate = "libbz2-rs-sys", allow = ["bzip2-1.0.6"] },
 ]
 
 [licenses.private]

@@ -10,6 +10,8 @@ Os termos compartilhados estão no [Glossário](/docs/koi/glossary). A fonte de 
 | Supervisor | O ciclo que escolhe a próxima fase, a executa, confere o contrato e decide continuar, parar ou terminar. Ele espera cada turno e não distribui trabalho em paralelo. |
 | Conector | A porta que roda um turno contra um agente e transmite o progresso. Hoje é o cliente ACP do Tori. |
 | Adaptador ACP | O programa do lado do agente que fala ACP. O Claude Code e o Codex precisam de um. O Cursor e o OpenCode já o têm embutido. |
+| Lançamento do agente | O programa, os argumentos e o ambiente que o Yokai entrega ao Tori para um agente: o binário ACP no `PATH` ou, se não houver, uma versão do `koi agents install`. |
+| Instalação de agente | Uma versão de um agente que o `koi agents install` baixou do registry ACP, conferiu contra o checksum e registrou no `installed.json`. Nunca acontece durante uma execução. |
 | Turno | Um prompt para o agente e o trabalho dele até parar. |
 | Sessão | A conversa ACP em que um turno roda, com um `session_id`. Normalmente uma por turno. A economia de tokens as compartilha dentro de uma fase. |
 | Ato | Plan, Build ou Seal. Plan e Seal têm um turno cada. O Build tem vários. |

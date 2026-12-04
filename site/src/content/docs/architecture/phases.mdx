@@ -10,7 +10,7 @@ Yokai's supervisor is a loop. It picks the next phase, runs it, checks the resul
 
 Take one phase from the Daylist walkthrough: P2, "Persist tasks in localStorage". When you run `yokai --once`, the supervisor reads `.koi/run/BOARD.json`, finds P2 as the first `todo` card, reads its reviewed model tier, and picks an agent and model for each turn from your settings.
 
-The supervisor never edits product code. It sends a prompt to the agent, one turn at a time, through Tori. Tori speaks the Agent Client Protocol (ACP). For Claude Code and Codex it starts a Node adapter: `claude-agent-acp` or `codex-acp` if that command is on `PATH`, else `npx -y @agentclientprotocol/claude-agent-acp` or `npx -y @agentclientprotocol/codex-acp`. Cursor and OpenCode serve ACP themselves through `cursor-agent acp` and `opencode acp`. Messages travel over the adapter process's standard input and output.
+The supervisor never edits product code. It sends a prompt to the agent, one turn at a time, through Tori. Tori speaks the Agent Client Protocol (ACP). Yokai tells Tori which program to start: the agent's ACP binary on your `PATH` (`claude-agent-acp`, `codex-acp`, `cursor-agent acp`, `opencode acp`), else the version you installed from the ACP registry with `koi agents install`. Tori never downloads anything. Messages travel over the agent process's standard input and output. See [Agents](/en/docs/koi/agents).
 
 <figure class="diagram" aria-labelledby="dg-shared-ground-caption">
 <figcaption id="dg-shared-ground-caption">The repository is shared ground</figcaption>

@@ -51,7 +51,8 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| `` `cursor-agent` was not found on PATH `` (or `node`, `npx`, `opencode`) | The agent's adapter is not installed | Install it; `yokai doctor` names what is missing |
+| `` `…` is not installed (… no registry install); run `koi agents install …` `` | The agent's ACP binary is not on `PATH` and koi has not installed it. A run never downloads one | Run the command shown, or put the agent's own binary on `PATH`. See [Agents](/en/docs/koi/agents) |
+| `` `…` (the adapter for `…`) no longer exists; reinstall it `` | The installed agent was deleted after Yokai resolved it | `koi agents install <name>` again |
 | `` the agent adapter for `…` exited during startup ``, with `stderr:` lines | The adapter quit before the ACP handshake, often a missing login or a broken install | Read the `stderr:` lines; run the agent once by hand |
 | `` `…` needs a login before it can run … yokai stopped without retrying `` | The agent answered *authentication required*. yokai halts at once: no retry, no other candidate, no other agent | Log in through the agent itself (the message says how; see [agent login](/yokai/docs/cli#agent-login)), then run `yokai` again. The message lists the agent's login methods when it sends them |
 | `` `…` refused to continue (stop reason: refusal) `` | The agent declined the task, and so did the next candidate (or there was none). No sensors ran and no repair was spent | Look for something in the phase plan or prompt the agent will not do, change it, run `yokai` again |

@@ -374,7 +374,7 @@ impl Wizard {
             rows: vec![],
             evidence: None,
             ready_evidence: None,
-            connector: std::sync::Arc::new(NativeAcpConnector),
+            connector: std::sync::Arc::new(NativeAcpConnector::new(yokai::agent_launch::shared())),
             next_abort: None,
             editor_program: None,
         };

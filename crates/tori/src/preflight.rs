@@ -1,54 +1,15 @@
-//! Connector-owned preflight. The knowledge of *which* ACP adapter each agent
-//! needs — and the only honest auth check, a live round-trip — lives here, beside
-//! the adapter recipes. The `doctor` CLI (in junji) renders these into its
+//! Connector-owned preflight: the cheap `initialize`-only handshake and the
+//! live auth round-trip. Which program to start for an agent is the caller's
+//! [`ResolveAgent`] (ADR-0073); the `doctor` CLI (in yokai) renders these into its
 //! checklist; it owns presentation, this owns the facts.
 
+use crate::launch::ResolveAgent;
 use crate::outcome::{AuthMethodInfo, StopReason, TurnErrorKind};
 use crate::{
     progress_channel, AcpLog, AgentConnector, NativeAcpConnector, PermissionMode, TurnRequest,
 };
 use std::path::Path;
-
-/// The PATH tool an agent's ACP adapter needs to launch — its name, how to probe
-/// its version, and what to say if it's missing. `None` ⇒ the agent has no
-/// adapter recipe yet (unsupported; only claude, cursor, opencode, and codex do —
-/// ADR-0003).
-pub struct AdapterTool {
-    pub program: &'static str,
-    pub version_args: &'static [&'static str],
-    pub install_hint: &'static str,
-}
-
-/// claude / codex → Node (npm ACP adapters); cursor → `cursor-agent`; opencode →
-/// `opencode` (both serve ACP natively, no Node). Mirrors the recipes in
-/// [`crate::native_acp`]'s `agent_command`.
-pub fn adapter_tool(agent: &str) -> Option<AdapterTool> {
-    match agent {
-        "claude" => Some(AdapterTool {
-            program: "node",
-            version_args: &["--version"],
-            install_hint: "not found — install Node.js 18+ (the Claude ACP adapter runs on it)",
-        }),
-        "codex" => Some(AdapterTool {
-            program: "node",
-            version_args: &["--version"],
-            install_hint: "not found — install Node.js 18+ (the Codex ACP adapter runs on it)",
-        }),
-        "cursor" => Some(AdapterTool {
-            program: "cursor-agent",
-            version_args: &["--version"],
-            install_hint:
-                "not found — install Cursor's CLI (the connector drives `cursor-agent acp`)",
-        }),
-        "opencode" => Some(AdapterTool {
-            program: "opencode",
-            version_args: &["--version"],
-            install_hint:
-                "not found — install OpenCode (the connector drives `opencode acp`; https://opencode.ai/docs/)",
-        }),
-        _ => None,
-    }
-}
+use std::sync::Arc;
 
 /// Outcome of a live auth round-trip: one tiny capped turn through the real
 /// connector. The only honest auth check, since credentials live inside the
@@ -97,15 +58,24 @@ pub struct Handshake {
 /// `AgentNotFound`, `ExitedDuringStartup`, `UnsupportedProtocolVersion`,
 /// `Timeout`, … when the handshake cannot complete. `acp_log` (opt-in,
 /// ADR-0072) records the handshake's traffic.
-pub async fn handshake(agent: &str, acp_log: Option<&AcpLog>) -> anyhow::Result<Handshake> {
-    crate::native_acp::handshake_facts(agent, acp_log).await
+pub async fn handshake(
+    resolver: &dyn ResolveAgent,
+    agent: &str,
+    acp_log: Option<&AcpLog>,
+) -> anyhow::Result<Handshake> {
+    crate::native_acp::handshake_facts(resolver, agent, acp_log).await
 }
 
 /// Run one trivial capped turn (`"reply READY"`, approve-all) to prove auth
 /// end-to-end. Costs a fraction of a cent. `acp_log` (opt-in, ADR-0072) records
 /// the probe turn's traffic.
-pub async fn auth_probe(agent: &str, repo: &Path, acp_log: Option<&AcpLog>) -> AuthProbe {
-    let connector = NativeAcpConnector;
+pub async fn auth_probe(
+    resolver: Arc<dyn ResolveAgent>,
+    agent: &str,
+    repo: &Path,
+    acp_log: Option<&AcpLog>,
+) -> AuthProbe {
+    let connector = NativeAcpConnector::new(resolver);
     let (tx, mut rx) = progress_channel();
     // Drain events so the bounded channel cannot retain a full turn in RAM.
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
@@ -157,30 +127,5 @@ pub async fn auth_probe(agent: &str, repo: &Path, acp_log: Option<&AcpLog>) -> A
             stop_reason: None,
             auth_methods: Vec::new(),
         },
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::adapter_tool;
-
-    #[test]
-    fn adapter_tool_returns_opencode_acp_cli() {
-        let tool = adapter_tool("opencode").expect("OpenCode has a native ACP recipe");
-
-        assert_eq!(
-            (tool.program, tool.version_args),
-            ("opencode", &["--version"][..])
-        );
-    }
-
-    #[test]
-    fn adapter_tool_returns_node_for_codex() {
-        let tool = adapter_tool("codex").expect("Codex has a Node ACP recipe");
-
-        assert_eq!(
-            (tool.program, tool.version_args),
-            ("node", &["--version"][..])
-        );
     }
 }

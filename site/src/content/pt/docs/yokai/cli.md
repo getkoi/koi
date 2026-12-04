@@ -56,6 +56,7 @@ Quando `sandbox.enabled` é true e `--host` não foi passado, este processo vira
 | `YOKAI_THEME` | Tema inicial do cockpit |
 | `YOKAI_REDUCED_MOTION` | `1` deixa a animação do setup parada |
 | `YOKAI_SANDBOX_INNER` | Definida no supervisor dentro da sandbox; impede que ele abra outra sandbox ou o setup |
+| `KOI_AGENTS_DIR` | Onde o `koi agents install` coloca os agentes e onde o Yokai procura por eles; padrão `$XDG_DATA_HOME/koi/agents` ou `~/.local/share/koi/agents` |
 | `KOI_DATA_DIR` | Onde o lançador da sandbox guarda os binários Linux; padrão `~/.local/share/koi` |
 | `YOKAI_LINUX_BINARY` | Caminho para um `yokai` para Linux usado na sandbox; tem prioridade sobre as cópias guardadas e baixadas |
 | `ANTHROPIC_API_KEY` | Chave opcional do Claude Code; o `doctor` avisa quando não está definida, mas `claude auth login` também funciona |
@@ -64,16 +65,17 @@ Quando `sandbox.enabled` é true e `--host` não foi passado, este processo vira
 
 ## Login dos agentes
 
-O Yokai não tem login próprio. As credenciais ficam em cada agente, e o Yokai chega ao agente pelo adaptador ACP dele.
+O Yokai não tem login próprio. As credenciais ficam em cada agente, e o Yokai chega ao agente pelo binário ACP dele: o do seu `PATH` ou, se não houver, o que o `koi agents install` instalou. Uma execução nunca baixa um agente. Sem nenhum dos dois, ela para e mostra o comando de instalação. Veja [Agentes](/docs/koi/agents).
 
 | Agente | Como se conecta | Login |
 | --- | --- | --- |
-| `claude` (padrão) | `claude-agent-acp` se estiver no `PATH`; senão, `npx -y @agentclientprotocol/claude-agent-acp`. Precisa do Node.js | `claude auth login`, `claude setup-token` ou `ANTHROPIC_API_KEY` |
-| `codex` | `codex-acp` se estiver no `PATH`; senão, `npx -y @agentclientprotocol/codex-acp`. Precisa do Node.js. Dentro da sandbox, a imagem precisa instalar o `codex-acp` | Login do ChatGPT, ou `CODEX_API_KEY` / `OPENAI_API_KEY`. Na sandbox, prefira uma chave e `NO_BROWSER=1` |
-| `cursor` | `cursor-agent acp` | Credenciais do Cursor CLI |
-| `opencode` | `opencode acp` | Rode `opencode` e depois `/connect` em um provedor |
+| `claude` (padrão) | `claude-agent-acp` no `PATH`; senão, `koi agents install claude`. Dentro da sandbox, a imagem instala o `claude-agent-acp` | `claude auth login`, `claude setup-token` ou `ANTHROPIC_API_KEY` |
+| `codex` | `codex-acp` no `PATH`; senão, `koi agents install codex`. Dentro da sandbox, a imagem instala o `codex-acp` | Login do ChatGPT, ou `CODEX_API_KEY` / `OPENAI_API_KEY`. Na sandbox, prefira uma chave e `NO_BROWSER=1` |
+| `cursor` | `cursor-agent acp` no `PATH` (o koi não instala o Cursor: não há checksum publicado) | Credenciais do Cursor CLI |
+| `opencode` | `opencode acp` no `PATH`; senão, `koi agents install opencode` | Rode `opencode` e depois `/connect` em um provedor |
+| `antigravity` | `koi agents install antigravity` | O login do próprio Google Antigravity; o `yokai doctor` lista os métodos |
 
-Faça login antes de uma execução sem supervisão. Uma execução sem credenciais falha logo, em vez de travar. Gemini e arquivos de política não são aceitos.
+Qualquer outro id do registry ACP também funciona depois de instalado, marcado como não verificado. Faça login antes de uma execução sem supervisão. Uma execução sem credenciais falha logo, em vez de travar. O Gemini CLI e arquivos de política não são aceitos.
 
 ## Rodar a partir de um clone do koi
 
