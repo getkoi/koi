@@ -7,6 +7,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import { Footer, Header } from "../ui/Shell";
 import { routePlainLinks } from "../ui/link-intent";
 import { languageOf, languages, paths } from "../lib/site";
@@ -90,6 +91,7 @@ function Document({ children }: { children: React.ReactNode }) {
         </main>
         <Footer lang={lang} path={path} />
         <Scripts />
+        <SpeedInsights />
       </body>
     </html>
   );
