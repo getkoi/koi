@@ -39,7 +39,7 @@
 }
 @font-face {
   font-family: Geist Pixel;
-  src: url("/fonts/GeistPixel-Square.woff2") format("woff2");
+  src: url("./assets/fonts/GeistPixel-Square.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }

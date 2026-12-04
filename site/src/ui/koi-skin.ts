@@ -12,6 +12,7 @@ import { filmTiming } from "./koi-film-timing";
 import filmTips from "./koi-film-tips.json";
 import { createTurnWake } from "./koi-wake-turns";
 import { compactScreen, nextIdle } from "./idle";
+import { koiFilm } from "./koi-art";
 
 const { columns, rows } = filmGrid;
 
@@ -194,7 +195,7 @@ export function createKoiRenderer(
     sheet.style.width = columns * 100 + "%";
     sheet.style.height = rows * 100 + "%";
     sheet.decoding = "async";
-    sheet.src = `/art/pond/${actor.fish}-swim.webp`;
+    sheet.src = koiFilm(actor.fish);
     mask.append(sheet);
     actor.image.after(mask);
     actor.surface = mask;

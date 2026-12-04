@@ -6,7 +6,11 @@ import {
   type Language,
 } from "../lib/site";
 import { Icon } from "./Icon";
-import { placeholderStyle, sizes, storySrcSet } from "../lib/images";
+import {
+  placeholderStyle,
+  sizes as imageSizes,
+  storySrcSet,
+} from "../lib/images";
 const teasers = {
   article: {
     image: "/blog/harvest-engineering/01-fertile-soil.webp",
@@ -30,9 +34,13 @@ const teasers = {
 export function StoryTeaser({
   lang,
   story = "article",
+  sizes = imageSizes.story,
 }: {
   lang: Language;
   story?: keyof typeof teasers;
+  // The width the plate is shown at, where the page lays it out narrower
+  // than a story index does.
+  sizes?: string;
 }) {
   const t = teasers[story],
     raster = t.image.endsWith(".webp");
@@ -41,7 +49,7 @@ export function StoryTeaser({
       <img
         src={t.image}
         srcSet={raster ? storySrcSet(t.image) : undefined}
-        sizes={raster ? sizes.story : undefined}
+        sizes={raster ? sizes : undefined}
         style={placeholderStyle(t.image)}
         width="768"
         height="512"

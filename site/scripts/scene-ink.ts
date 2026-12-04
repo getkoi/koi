@@ -1,5 +1,5 @@
 // Offline art tool. Run `npm i --no-save sharp@0.35.4`, then
-// `pnpm tsx scripts/scene-ink.ts` when a drawing under public/art/scene/source
+// `pnpm tsx scripts/scene-ink.ts` when a drawing under src/assets/scene/source
 // or the water print changes. Each grey drawing on paper becomes ink with
 // alpha, black for the light page and white for the dark one: alpha = gain x
 // (paper - grey), so the sheet itself leaves no edge on the page. The sky is
@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const sharp = createRequire(import.meta.url)("sharp");
-const art = fileURLToPath(new URL("../public/art/", import.meta.url));
+const art = fileURLToPath(new URL("../src/assets/", import.meta.url));
 
 const drawings = [
   { from: "scene/source/sky.png", to: "scene/sky", paper: 250, gain: 2 },

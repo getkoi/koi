@@ -13,7 +13,7 @@ import { createRig, type Species } from "../src/ui/koi-rig";
 import { strokePeriod } from "../src/ui/swim-rhythm";
 
 const sharp = createRequire(import.meta.url)("sharp");
-const directory = new URL("../public/art/pond/", import.meta.url);
+const directory = new URL("../src/assets/pond/", import.meta.url);
 const { columns, rows } = filmGrid;
 const frameCount = columns * rows;
 const bodyWidth = 288;
