@@ -12,7 +12,7 @@ ready to try.
 - **Yokai** (optional) drives the phases on its own, in a terminal, on a server or in CI, and
   verifies each result on disk.
 
-Free forever and open source. **Docs: [getkoi.vercel.app](https://getkoi.vercel.app)**
+Free forever and open source. **Docs: [getkoi.dev](https://www.getkoi.dev)**
 
 ## Install
 
@@ -45,11 +45,11 @@ terminal.
 
 ## Learn more
 
-- [First run](https://getkoi.vercel.app/en/docs/koi/quickstart)
-- [Junji guide](https://getkoi.vercel.app/en/docs/junji/guide)
-- [Run on its own](https://getkoi.vercel.app/en/docs/koi/autonomous)
-- [Yokai](https://getkoi.vercel.app/en/docs/yokai)
-- [Command cheatsheet](https://getkoi.vercel.app/en/docs/koi/cheatsheet)
+- [First run](https://www.getkoi.dev/en/docs/koi/quickstart)
+- [Junji guide](https://www.getkoi.dev/en/docs/junji/guide)
+- [Run on its own](https://www.getkoi.dev/en/docs/koi/autonomous)
+- [Yokai](https://www.getkoi.dev/en/docs/yokai)
+- [Command cheatsheet](https://www.getkoi.dev/en/docs/koi/cheatsheet)
 
 ## Contributing
 
