@@ -4,56 +4,185 @@ description: "The agent acts without asking. What koi does to protect you, what 
 order: 27
 ---
 
-Koi is built for unattended runs. The agent works in your repository, with your environment, and nobody answers a prompt in the middle of the night. This page says plainly where koi protects you and where it leaves the job to you.
+Koi is built for unattended runs. The agent works in your repository, with your environment, and nobody answers a prompt in the middle of the night. So security here is shared: koi makes a small set of promises it can test, and the rest stays with you. This page draws that line.
+
+| | In one sentence |
+| --- | --- |
+| [What koi does](#what-koi-does) | Keeps nothing, reports nothing, and starts only the agent you chose. |
+| [What koi does not do](#what-koi-does-not-do) | It does not stand between the agent and your data, so it filters nothing. |
+| [Your responsibilities](#your-responsibilities) | The environment, the credentials in it, and what you push. |
+| [The secrets check](#the-secrets-check-honestly) | Four reminders per phase to keep credentials out of commits. Useful, not a guarantee. |
+
+## Where koi sits
+
+Most of what follows comes from one fact: koi runs beside the agent, not between the agent and your data. Yokai starts the agent and talks to it through Tori, its connector, over the agent's standard input and output. The agent then reads your files, uses your environment and calls its model provider by itself, exactly as it would if you had started it by hand.
+
+<figure class="diagram" aria-labelledby="dg-trust-caption">
+<figcaption id="dg-trust-caption">Koi sits beside the agent, not in front of your data</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-trust-caption">
+<svg viewBox="0 0 560 280" width="560" height="280" role="img" aria-labelledby="dg-trust-title dg-trust-desc">
+<title id="dg-trust-title">Your environment, Yokai and Tori, the coding agent, its provider and the repository</title>
+<desc id="dg-trust-desc">The coding agent inherits your whole environment. Yokai and Tori exchange messages with the agent over ACP on standard input and output. The agent reaches its AI provider over the network by itself; koi is not on that path. Yokai runs the sensors and writes the run records in the repository, and the agent edits and commits there.</desc>
+<defs><marker id="dg-trust-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="208" y="16" width="144" height="48" rx="4"/>
+<text class="dg-label" x="280" y="40">Your environment</text>
+<path class="dg-line" d="M280 68V100" marker-end="url(#dg-trust-head)"/>
+<text class="dg-note is-start" x="296" y="84">inherited whole</text>
+<rect class="dg-box" x="0" y="104" width="144" height="48" rx="4"/>
+<text class="dg-label" x="72" y="128">Yokai · Tori</text>
+<path class="dg-line" d="M148 128H204" marker-start="url(#dg-trust-head)" marker-end="url(#dg-trust-head)"/>
+<text class="dg-note" x="176" y="112">ACP</text>
+<rect class="dg-box" x="208" y="104" width="144" height="48" rx="4"/>
+<text class="dg-label" x="280" y="128">Coding agent</text>
+<path class="dg-line" d="M356 128H412" marker-end="url(#dg-trust-head)"/>
+<text class="dg-note" x="384" y="112">network</text>
+<rect class="dg-box" x="416" y="104" width="144" height="48" rx="4"/>
+<text class="dg-label" x="488" y="128">AI provider</text>
+<path class="dg-line" d="M72 156V212" marker-end="url(#dg-trust-head)"/>
+<text class="dg-note is-start" x="88" y="184">sensors, records</text>
+<path class="dg-line" d="M280 156V212" marker-end="url(#dg-trust-head)"/>
+<text class="dg-note is-start" x="296" y="184">edits, commits</text>
+<rect class="dg-box is-solid" x="0" y="216" width="560" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="280" y="240">Your repository</text>
+</svg>
+</div>
+</figure>
+
+Read the picture as three statements:
+
+- **Koi has no path to the provider.** What the agent sends to its model, and what that provider keeps, never passes through koi.
+- **The environment goes straight to the agent.** Koi hands it over untouched and keeps no copy.
+- **Both write to your repository.** The agent writes the change; Yokai writes the run's records and runs your sensors. Nothing leaves your machine through koi.
 
 ## What koi does
 
-- **Keeps no prompts, code or environment.** Tori, the part of Yokai that talks to the agent, does not save prompts, file contents or your environment. The only file it writes is `.koi/run/live-session.json`: the id of the agent session in flight, the agent name and the role, so an interrupted turn can reattach. On macOS and Linux only your user can read it, and setup adds it to `.gitignore`, so a session id never lands in a commit.
-- **Sends no telemetry.** koi reports nothing about you, your code or your runs. The one network call it makes on its own is a release check, at most once a day, in an interactive terminal: it reads the public release list and tells you when `koi update` has something new. CI, headless runs and the sandbox skip it, and `KOI_NO_UPDATE_CHECK` turns it off.
-- **Tori makes no network calls.** It starts the agent program it is given and talks to it over standard input and output. It has no network, download or install code.
-- **Strips terminal control sequences.** Before anything the agent says reaches the terminal, a CI log or a file Yokai writes (`FEEDBACK.md`, `RECOVERY.md`, `.koi/run/saves/`), Tori removes colors, window titles, cursor moves and screen clears, keeping line breaks and tabs. Agent text can never drive your terminal.
-- **Installs agents only with a verified checksum, never during a run.** `koi agents install` checks a sha256 from the ACP registry or the agent's release, or for npm agents pins an exact version with install scripts turned off and the integrity recorded. Without a trustworthy checksum it refuses. Downloads are HTTPS only, installers never run, and archive entries cannot land outside the agent's folder. A run uses the agent on your `PATH` first, then one you installed; it never downloads, installs or upgrades one. See [Agents](/en/docs/koi/agents).
-- **Reminds the agents to keep credentials out of commits.** At four points of every phase, the prompts tell the agents to check the phase's changes for credentials and to stop a commit that carries one. [The secrets check, honestly](#the-secrets-check-honestly) below says what that is worth, and [How Yokai runs a phase](/en/docs/architecture/phases#keeping-credentials-out-of-the-commit) shows where each layer sits.
+Each promise below is small enough to be checked by a test.
 
-These guarantees are tested, not only promised. Every change to koi runs automated checks that fail if Tori starts writing a new file, talks to the network, gains an undeclared dependency or an experimental protocol feature, offers the agent file or terminal access, runs the agent through a shell, gains install or download code, installs an agent during a run, runs an unpinned `npx -y`, or lets a planted terminal control sequence through. Every change to the Rust code also runs `cargo deny`, which fails on a known vulnerability or an unmaintained crate, on a license outside the allow-list, and on a dependency from outside crates.io. The rules and every accepted exception live in [`deny.toml`](https://github.com/getkoi/koi/blob/main/deny.toml).
+| Koi… | In practice |
+| --- | --- |
+| Keeps no prompts, code or environment | Tori writes one file, the session handle described below. Nothing else about the conversation is stored. |
+| Sends no telemetry | Koi reports nothing about you, your code or your runs. Its one network call is the release check below. |
+| Makes no network calls from Tori | Tori starts the agent program it is given and talks to it over standard input and output. It has no network, download or install code. |
+| Strips terminal control sequences | Colors, window titles, cursor moves and screen clears are removed from agent output before it reaches your terminal, a CI log or a run file. Line breaks and tabs stay. Agent text can never drive your terminal. |
+| Installs agents only with a verified checksum | `koi agents install` refuses an agent it cannot verify, and a run never downloads, installs or upgrades one. See [Agents](/en/docs/koi/agents). |
+| Reminds the agents to keep credentials out of commits | Four prompt layers in every phase. See [The secrets check, honestly](#the-secrets-check-honestly). |
+
+### The one file Tori writes
+
+`.koi/run/live-session.json` holds the id of the agent session in flight, the agent name and the role, so an interrupted turn can reattach. It holds no prompt and no code. On macOS and Linux only your user can read it, and setup adds it to `.gitignore`, so a session id never lands in a commit.
+
+### The one network call koi makes
+
+At most once a day, in an interactive terminal, koi reads the public release list and tells you when `koi update` has something new. CI, headless runs and the sandbox skip it, and `KOI_NO_UPDATE_CHECK` turns it off.
+
+### How an agent gets installed
+
+`koi agents install` checks a sha256 from the ACP registry or the agent's release. For npm agents it pins an exact version with install scripts turned off and records the integrity. Downloads are HTTPS only, installers never run, and archive entries cannot land outside the agent's folder. A run uses the agent on your `PATH` first, then one you installed.
+
+### Tested, not only promised
+
+Every change to koi runs automated checks that fail if Tori starts writing a new file, talks to the network, gains an undeclared dependency or an experimental protocol feature, offers the agent file or terminal access, runs the agent through a shell, gains install or download code, installs an agent during a run, runs an unpinned `npx -y`, or lets a planted terminal control sequence through.
+
+Every change to the Rust code also runs `cargo deny`, which fails on a known vulnerability or an unmaintained crate, on a license outside the allow-list, and on a dependency from outside crates.io. The rules and every accepted exception live in [`deny.toml`](https://github.com/getkoi/koi/blob/main/deny.toml).
 
 ## What koi does not do
 
-- **It does not filter the environment the agent inherits.** The agent gets your variables, credentials and signed-in tools. That is deliberate: it needs them to build, test and call the services your project uses.
-- **It does not ask for confirmation.** The agent can edit any file in the repository and run any command your user can run. There are no permission prompts and no setting to turn them on: an unattended run has no one to answer them. Read-only turns are the exception: the judge, recovery's diagnosis and setup's proposal jobs can only read, search and fetch. Older versions had a `--permission` flag and a `permission:` setting; both are gone.
-- **It does not filter or mask secrets in what the agent says or writes.** Everything koi relays comes from your own agent and your own sensors, in your own terminal and repository. A credential the agent prints is shown as is, and one it writes into a file is in your working tree.
-- **It does not control what the agent sends to its own provider.** The agent reads your files and talks to its model on its own terms. What it sends, and what the provider keeps, is between you and that provider.
-- **It does not scan the repository or its history.** The secrets check looks only at the current phase's changes.
-- **It keeps no traffic log.** No record of the conversation with the agent is written anywhere.
+Each of these follows from where koi sits. The last column says what to do instead.
 
-ACP also lets an agent ask its client to read and write files, run terminals or ask the user a question. Tori offers none of these: the agent uses its own tools, and a client in the middle would not confine it. [Tori, the connector](/en/docs/architecture/tori) lists what it supports of the protocol.
+| Koi does not… | Why | What covers it |
+| --- | --- | --- |
+| Filter the environment the agent inherits | The agent needs your variables, credentials and signed-in tools to build, test and call your services. | [Choose the environment](#before-a-run) and the credentials in it. |
+| Ask for confirmation | An unattended run has no one to answer. The agent can edit any file in the repository and run any command your user can run. | [The sandbox](/en/docs/architecture/sandbox), and reviewing commits. |
+| Filter or mask secrets in what the agent says or writes | Everything koi relays comes from your own agent and your own sensors, into your own terminal and repository. A filter there would be a guess. | A [secret scanner](#after-each-phase) in your gate and CI. |
+| Control what the agent sends to its provider | The agent talks to its model by itself. | The provider's own terms and settings. |
+| Scan the repository or its history | The secrets check looks only at the current phase's changes. | A [history scan](#if-a-credential-leaks) before a repository goes public. |
+| Keep a traffic log | A log would be the one place the whole conversation is stored. | Nothing to do: there is no log to protect. |
+
+Two details:
+
+- **Read-only turns are the exception to "no confirmation".** The judge, recovery's diagnosis and setup's proposal jobs can only read, search and fetch. Older versions had a `--permission` flag and a `permission:` setting; both are gone.
+- **Tori offers the agent no file or terminal access of its own.** ACP lets an agent ask its client to read and write files, run terminals or ask the user a question. Tori offers none of these: the agent uses its own tools, and a client in the middle would not confine it. [Tori, the connector](/en/docs/architecture/tori) lists what it supports of the protocol.
 
 ## Your responsibilities
 
-koi gives the agent the access you give koi. These are the parts only you can do.
+Koi gives the agent the access you give koi. These are the parts only you can do, in the order you meet them.
+
+### Before a run
 
 1. **Choose the environment you run in.** The agent inherits all of it: every exported variable, every signed-in command line tool, every file your user can read. Start Yokai from a shell that holds only what the project needs.
 2. **Use least-privilege, short-lived credentials there.** A token scoped to one repository and expiring tomorrow does far less harm in a leaked log than a personal token with full access. Prefer the narrowest scope your build and tests accept.
 3. **Use the sandbox when you do not trust the repository or the task.** A [sandbox](/en/docs/architecture/sandbox) runs the agent in a Linux container with only what you put there. A throwaway branch limits what reaches your history.
+
+### After each phase
+
 4. **Review commits before pushing or merging.** Every phase lands as one commit you can read and revert. Nothing reaches a remote unless your standing overrides or you push it.
 5. **Run a secret scanner in your gate and in CI, and turn on your Git host's secret scanning and push protection.** These are the deterministic checks. The agents' own check is a reminder; a scanner in [your sensors](/en/docs/yokai/sensors) and push protection on the host are what actually stop a credential.
+
+### Over time
+
 6. **Keep agents updated and follow each provider's security policy.** Run `koi agents update` for the agents koi installed, and update the ones you manage yourself. The provider's own terms decide what happens to the code the agent reads.
 7. **Keep your devices, repositories and backups secure.** The run's records in `.koi/run/` are committed with the rest of the repository, so they are as safe as the places that repository lives.
-8. **If a credential shows up in a log or a commit, rotate it at once.** Revoking it first is right, but it does not make the history safe: the leaked value still reveals names, formats and patterns. Replace it with a new one, then clean the history if your policy requires it.
-9. **Before making a repository public, scan its history.** A secret committed and removed months ago is still in every clone. Scan all commits, not only the current tree.
+8. **Before making a repository public, scan its history.** A secret committed and removed months ago is still in every clone. Scan all commits, not only the current tree.
 
 ## The secrets check, honestly
 
-koi does not filter secrets, so it asks the agents to keep them out of commits, at four layers in every phase:
+Koi does not filter secrets, so it asks the agents to keep them out of commits. The prompts carry that request at four layers of every phase, and a finding at any of them sends the work back to Build instead of into a commit.
 
-1. **The coder** names a secret by its variable, never its value, and checks its own changes before ending each turn.
-2. **The judge** treats a credential on an added line, or in a new file, as a blocking finding. Build runs again.
-3. **Seal** checks only the staged changes before it commits. A file that should not be versioned, such as `.env`, is left out and ignored. A value pasted into the code stops the commit and sends the phase back to Build.
-4. **Recovery** never commits over that finding. Diagnose grants another Build to remove it.
+<figure class="diagram" aria-labelledby="dg-secrets-caption">
+<figcaption id="dg-secrets-caption">A credential has four chances to be caught before the commit</figcaption>
+<div class="diagram-frame" tabindex="0" role="region" aria-labelledby="dg-secrets-caption">
+<svg viewBox="0 0 560 216" width="560" height="216" role="img" aria-labelledby="dg-secrets-title dg-secrets-desc">
+<title id="dg-secrets-title">Coder, judge, Seal and recovery before the commit</title>
+<desc id="dg-secrets-desc">The change goes from the coder to the judge, then to Seal, then into the commit. A blocking finding from the judge returns to the coder. When Seal holds the commit, recovery takes over and grants another Build, which returns to the coder; recovery never commits over the finding.</desc>
+<defs><marker id="dg-secrets-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="dg-head" d="M0 0 8 4 0 8z"/></marker></defs>
+<rect class="dg-box" x="0" y="24" width="104" height="48" rx="4"/>
+<text class="dg-label" x="52" y="48">Coder</text>
+<path class="dg-line" d="M108 48H148" marker-end="url(#dg-secrets-head)"/>
+<rect class="dg-box" x="152" y="24" width="104" height="48" rx="4"/>
+<text class="dg-label" x="204" y="48">Judge</text>
+<path class="dg-line" d="M260 48H300" marker-end="url(#dg-secrets-head)"/>
+<rect class="dg-box" x="304" y="24" width="104" height="48" rx="4"/>
+<text class="dg-label" x="356" y="48">Seal</text>
+<path class="dg-line" d="M412 48H452" marker-end="url(#dg-secrets-head)"/>
+<rect class="dg-box is-solid" x="456" y="24" width="104" height="48" rx="4"/>
+<text class="dg-label is-reverse" x="508" y="48">Commit</text>
+<path class="dg-line is-dashed" d="M204 76V112H76V76" marker-end="url(#dg-secrets-head)"/>
+<text class="dg-note" x="140" y="128">blocking finding</text>
+<path class="dg-line is-dashed" d="M356 76V148" marker-end="url(#dg-secrets-head)"/>
+<text class="dg-note is-start" x="372" y="112">holds the commit</text>
+<rect class="dg-box" x="304" y="152" width="104" height="48" rx="4"/>
+<text class="dg-label" x="356" y="176">Recovery</text>
+<path class="dg-line is-dashed" d="M300 176H28V76" marker-end="url(#dg-secrets-head)"/>
+<text class="dg-note" x="164" y="192">grants another Build</text>
+</svg>
+</div>
+</figure>
 
-The scope is the current phase's changes only: never the whole repository, never its history. It looks for credentials, not for bugs or vulnerabilities.
+| Layer | Looks at | When it finds a credential |
+| --- | --- | --- |
+| Coder | Its own changes, before ending each turn | Fixes it in the same turn. It names a secret by its variable, never its value. |
+| Judge | Lines the diff adds, and new files | Reports a blocking finding with file, line and kind of secret. Build runs again. |
+| Seal | Only the staged changes, before committing | A file that should not be versioned, such as `.env`, is left out and ignored, and the commit goes ahead. A value pasted into the code holds the commit. |
+| Recovery | The finding Seal recorded | Never commits over it. Diagnose grants another Build to remove the value. |
 
-This is influence on an agent, not a guarantee. An agent can miss a credential, misjudge one, or skip the step. The guarantee comes from the deterministic checks in your responsibilities above: a secret scanner in your gate and CI, and push protection on your Git host.
+What the check covers:
+
+- **Only the current phase's changes.** Never the whole repository, never its history.
+- **Only credentials**: tokens, keys, passwords. It does not look for bugs or vulnerabilities.
+- **No value in any report.** A finding names the file, the line and the kind of secret.
+
+[How Yokai runs a phase](/en/docs/architecture/phases#keeping-credentials-out-of-the-commit) walks through each layer and what happens when Seal holds a commit.
+
+> This is influence on an agent, not a guarantee. An agent can miss a credential, misjudge one, or skip the step. The guarantee comes from the deterministic checks in [your responsibilities](#after-each-phase): a secret scanner in your gate and CI, and push protection on your Git host.
+
+## If a credential leaks
+
+When a credential shows up in a log, a run file or a commit, treat it as exposed, even if you caught it quickly.
+
+1. **Rotate it at once.** Revoke the old value and issue a new one. Revoking alone is not enough to make the history safe: the leaked value still reveals names, formats and patterns.
+2. **Find how far it went.** A working tree is local. A commit travels with every push, clone, fork and CI run that saw it. A CI log lives as long as the CI keeps it.
+3. **Clean what you can reach.** Remove the value from the tree, and from the history if your policy requires it. Rewriting history does not reach forks, clones or caches, which is why rotating comes first.
+4. **Close the gap.** Add the scanner or push protection that would have stopped it, and narrow the credential's scope so the next leak costs less.
 
 ## Report a vulnerability
 
