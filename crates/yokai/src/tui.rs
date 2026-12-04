@@ -509,6 +509,9 @@ struct HitAreas {
 
 struct UiState {
     cfg: RunConfig,
+    /// `--acp-log` is on for this launch (ADR-0072): a chip in the agent pane's
+    /// title says so. Nothing else of the log reaches the cockpit.
+    acp_log: bool,
     /// Which body the cockpit shows; cycled by `[w]`.
     view: View,
     // ── theming ──
@@ -707,6 +710,7 @@ impl UiState {
         let reduced_motion = reduced_motion_enabled();
         let mut s = Self {
             cfg,
+            acp_log: false,
             view: View::Cockpit,
             theme_idx,
             phases: Vec::new(),
@@ -2490,6 +2494,9 @@ fn stream_title(th: &Theme, s: &UiState) -> Line<'static> {
         spans.push(Span::styled(format!("· “{t}” "), fg(th.agent)));
     }
     let mut chips = Vec::new();
+    if s.acp_log {
+        chips.push("acp log on".to_string());
+    }
     if let Some(m) = s.tracker.mode() {
         chips.push(format!("mode {m}"));
     }
@@ -4330,7 +4337,12 @@ pub enum Exit {
     Prepare,
 }
 
-pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<Exit> {
+/// `acp_log`: `--acp-log` is on (ADR-0072); the agent pane shows an `acp log on` chip.
+pub async fn run(
+    cfg: RunConfig,
+    connector: Box<dyn AgentConnector>,
+    acp_log: bool,
+) -> Result<Exit> {
     let hour = resolve_theme_hour(cfg.theme);
     let mut cfg = cfg;
     cfg.theme = Some(hour);
@@ -4350,6 +4362,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<E
     // Always-on mouse capture for the TUI session (reframe-only clicks; ADR-0008).
     execute!(std::io::stdout(), EnableMouseCapture)?;
     let mut state = UiState::new(cfg).with_deliverable_tx(deliv_tx);
+    state.acp_log = acp_log;
     // Raise The Kitsune intro (live path only — never in headless/tests).
     state.arm_intro();
     // Adaptive FPS: ~15 while streaming, ~5 while quietly waiting (ADR-0034).
@@ -5872,6 +5885,10 @@ mod tests {
         let title = stream_title(&s.theme(), &s).to_string();
         assert!(title.contains("Fix the parser"), "{title}");
         assert!(title.contains("1 cmd"), "{title}");
+        assert!(!title.contains("acp log"), "no chip unless --acp-log is on");
+        s.acp_log = true;
+        let title = stream_title(&s.theme(), &s).to_string();
+        assert!(title.contains("acp log on"), "{title}");
         // Title and commands are chips, not stream lines.
         assert!(matches!(&s.log.back().unwrap().entry, Entry::Plan(_)));
     }

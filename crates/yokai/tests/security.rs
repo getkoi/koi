@@ -38,3 +38,40 @@ fn autonomy_notice_stays_where_adr_0066_put_it() {
     assert!(read("README.md").contains("**Be aware:** the agent acts without asking"));
     assert!(read("README.pt-BR.md").contains("**Atenção:** o agente age sem pedir confirmação"));
 }
+
+/// ADR-0072: the ACP traffic log is a launch flag only. No settings file, wizard
+/// or preparation step may carry it, so a committed `yokai.yml` (or a saved
+/// setup) can never switch it on and leave it forgotten. The `--acp-log` flag
+/// itself has no environment variable (`main.rs`
+/// `acp_log_is_off_unless_the_flag_is_given`).
+#[test]
+fn the_acp_log_is_never_a_persisted_setting() {
+    let mut files = vec![
+        "crates/yokai/src/config.rs".to_string(),
+        "crates/yokai/src/settings.rs".to_string(),
+        "crates/yokai/src/wizard.rs".to_string(),
+        "crates/yokai/src/init.rs".to_string(),
+        "crates/yokai/src/setup.rs".to_string(),
+    ];
+    let prep = root().join("crates/yokai/src/preparation");
+    for entry in std::fs::read_dir(&prep).unwrap().flatten() {
+        let p = entry.path();
+        if p.extension().is_some_and(|e| e == "rs") {
+            files.push(format!(
+                "crates/yokai/src/preparation/{}",
+                p.file_name().unwrap().to_string_lossy()
+            ));
+        }
+    }
+    for rel in &files {
+        // A `TurnRequest` literal spelling the default (`acp_log: None`) is fine.
+        let text = read(rel).replace("acp_log: None", "");
+        for needle in ["acp_log", "acp-log", "AcpLog"] {
+            assert!(
+                !text.contains(needle),
+                "{rel} mentions `{needle}`: the ACP log is opt-in per launch (--acp-log), never \
+                 a saved setting (ADR-0072). See the tori-security skill."
+            );
+        }
+    }
+}

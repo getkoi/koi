@@ -1,8 +1,10 @@
 # Tori — threat model
 
 Tori runs one agent turn over ACP and streams what the agent did. It is the only
-code in koi that talks to coding agents. Decision record: driver
-[ADR-0066](../yokai/docs/adr/0066-autonomous-permission-and-non-retention.md).
+code in koi that talks to coding agents. Decision records: driver
+[ADR-0066](../yokai/docs/adr/0066-autonomous-permission-and-non-retention.md)
+and, for the opt-in traffic log,
+[ADR-0072](../yokai/docs/adr/0072-opt-in-acp-traffic-log.md).
 User-facing summary: the site's Security and privacy page.
 
 ## Stance
@@ -14,9 +16,11 @@ User-facing summary: the site's Security and privacy page.
 - **The environment is inherited by decision.** The adapter child gets the
   caller's full environment. Tori does not filter it.
 - **Tori neither retains nor re-emits.** It does not persist prompts, file
-  contents or the environment. The only file it writes is the live-session handle
-  (session id, agent, role), mode `0600` on Unix, removed when the turn finishes
-  without error (token-savings lanes keep it on purpose to resume).
+  contents or the environment. By default the only file it writes is the
+  live-session handle (session id, agent, role), mode `0600` on Unix, removed when
+  the turn finishes without error (token-savings lanes keep it on purpose to
+  resume). The one exception is the opt-in ACP traffic log below, written only
+  when the caller opens one.
 
 ## Redaction (`src/redact.rs`)
 
@@ -77,6 +81,44 @@ snapshot per plan, session info, command list, mode and config change. The worst
 case in flight is (progress channel + parked) × 32 KiB, a few MiB, and it is freed
 when the consumer reads it or the turn ends (after at most 1 s of waiting).
 
+## The opt-in ACP traffic log (ADR-0072, `src/acp_log.rs`)
+
+A debugging aid: `yokai --acp-log <file>` (or `yokai doctor --acp-log <file>`)
+records one launch's traffic as JSON Lines.
+
+- **Off by default.** `TurnRequest::acp_log` is `None` unless the caller sets it;
+  Tori never opens a log, never chooses a path and never reads a flag. Without it,
+  the SDK callback only keeps the stderr tail: nothing else is copied or queued.
+- **What is captured.** Every line the SDK writes to the adapter's stdin and reads
+  from its stdout and stderr, through `AcpAgent::with_debug` (the SDK's supported
+  tap; no `tracing` subscriber, no fork). That includes what the SDK sends on its
+  own (`$/cancel_request`, error replies) and the permission requests and answers.
+  Each record carries a timestamp, the direction, a turn number per adapter
+  connection, the agent, the role (when the caller bound one) and the session id
+  once open. `meta` lines open and close each scope (`turn`, `handshake`,
+  `listing`) and report drops, the cap and totals.
+- **What is not captured.** Anything before the adapter spawns; bytes the SDK
+  replaced with U+FFFD (invalid UTF-8); stderr past the SDK's 64 KiB per-line
+  capture; the adapter's own files, logs and network traffic. The public
+  `list_models` / `list_session_options` pass no log.
+- **Redaction.** A JSON-RPC line is parsed and every string (keys included) goes
+  through `redact`, so a token written with JSON escapes is masked once decoded.
+  Other lines, and lines over 4 × the message cap, are redacted as text before they
+  are cut (`events::clip`). Meta details are redacted too. **The log still holds
+  prompts, file contents and diffs**: redaction masks secrets and control
+  sequences, not code.
+- **Bounds.** 32 KiB per message (`MESSAGE_BYTES`; cut, `"truncated": true`,
+  original `bytes`); 64 MiB per file (`FILE_BYTES`; then `cap_reached` and lines
+  are only counted); a writer queue of `QUEUE_LINES` (4096) and `QUEUE_BYTES`
+  (8 MiB). Recording never waits: a full queue drops and counts the line, and the
+  writer reports a `dropped` line. One writer thread writes whole lines.
+- **File safety.** `AcpLog::create` refuses a path inside the folders the caller
+  names (yokai: the repository, `.koi/` and the working folder, after resolving
+  symlinks), refuses a missing folder (never created), and opens with
+  `create_new` (`O_CREAT | O_EXCL`), so an existing file or a symlink at the path
+  is refused, never followed, appended to or replaced. Mode `0600` on Unix.
+- **Sandbox.** yokai refuses the flag in sandbox mode (the run is in the VM).
+
 ## Transport (agent-client-protocol 5.x)
 
 - **No line-length or queue bound.** The SDK reads the adapter's stdout line by line
@@ -120,5 +162,9 @@ The invariants below are enforced by tests; the `tori-security` skill
   log. Its `debug`/`warn` logs redact payload-bearing errors.
 - New text-bearing `ProgressEvent` fields must go through `redact` and a cap
   (`sanitized()` in `src/events.rs`), and be planted in `tests/redaction.rs`.
-- Do not add files Tori writes; if one is unavoidable, create it owner-only.
+- Do not add files Tori writes; if one is unavoidable, create it owner-only. The
+  architecture sensor allows writes in `live_session.rs` and, only through
+  `OpenOptions` with `create_new` and `0600`, in `acp_log.rs`.
+- Never open an `AcpLog` inside Tori or keep one in a global: the caller opens it
+  for a launch and passes it on `TurnRequest::acp_log`.
 - Keep spawning without a shell.

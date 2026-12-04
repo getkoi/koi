@@ -554,12 +554,13 @@ pub fn startup_advice(agent: &str, kind: Option<tori::TurnErrorKind>) -> String 
 
 /// `initialize`-only handshake with every distinct agent in use: protocol,
 /// agent version, login methods — no session, no prompt, nothing charged.
-/// A failure names its typed cause ([`startup_advice`]).
-pub async fn handshake_check(cfg: &RunConfig) -> Check {
+/// A failure names its typed cause ([`startup_advice`]). `acp_log` records the
+/// handshakes' traffic when `--acp-log` is on (ADR-0072).
+pub async fn handshake_check(cfg: &RunConfig, acp_log: Option<&tori::AcpLog>) -> Check {
     let mut details = Vec::new();
     let mut worst = Level::Ok;
     for agent in cfg.agents_in_use() {
-        match tori::preflight::handshake(&agent).await {
+        match tori::preflight::handshake(&agent, acp_log).await {
             Ok(h) => {
                 let version = match (&h.agent_name, &h.agent_version) {
                     (Some(n), Some(v)) => format!(" · {n} {v}"),
@@ -596,13 +597,14 @@ pub async fn handshake_check(cfg: &RunConfig) -> Check {
 
 /// Live auth round-trip for every distinct agent in use (ADR-0038). Fail closed if
 /// any agent fails. A login error shows the agent's login methods and how to log
-/// in; a startup failure names its typed cause.
-pub async fn auth_probe(cfg: &RunConfig) -> Check {
+/// in; a startup failure names its typed cause. `acp_log` records the probe
+/// turns' traffic when `--acp-log` is on (ADR-0072).
+pub async fn auth_probe(cfg: &RunConfig, acp_log: Option<&tori::AcpLog>) -> Check {
     let agents = cfg.agents_in_use();
     let mut details = Vec::new();
     let mut all_ok = true;
     for agent in &agents {
-        let p = tori::preflight::auth_probe(agent, &cfg.repo).await;
+        let p = tori::preflight::auth_probe(agent, &cfg.repo, acp_log).await;
         details.push(describe_probe(agent, &p));
         all_ok &= p.responded;
     }

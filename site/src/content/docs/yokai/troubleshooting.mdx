@@ -57,6 +57,10 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 | `` `…` refused to continue (stop reason: refusal) `` | The agent declined the task, and so did the next candidate (or there was none). No sensors ran and no repair was spent | Look for something in the phase plan or prompt the agent will not do, change it, run `yokai` again |
 | Notice: `skip … (unreachable: adapter not installed)`, `(… adapter exited during startup)`, `(unstable: timed out)` | The tier walk skipped a candidate for a typed startup reason | Fix that agent (`yokai doctor` shows each agent's handshake), or let the walk use the next one |
 | `the agent speaks ACP protocol version …` | The adapter speaks a protocol version other than ACP v1 | Update or pin the adapter to one that speaks v1 |
+| An adapter misbehaves and the messages above do not explain it | You need to see what the adapter actually sent | Record the traffic with `--acp-log /tmp/acp.jsonl` (or `yokai doctor --acp-log …` for the handshake). See [Debug an agent adapter](/en/docs/yokai/debugging) |
+| `refusing to write the ACP log inside …` | The `--acp-log` path is in the repository or the working folder, where a commit could pick it up | Use a path outside the repository, such as `/tmp/acp.jsonl` |
+| `refusing to use … for the ACP log: something already exists there` | The ACP log is always a new file; an existing file or symlink is never replaced | Choose a new file name, or remove the old log after you are done with it |
+| `--acp-log is not available in sandbox mode` | The run would happen inside the VM, where the path does not exist | Add `--host` for this launch, or drop `--acp-log` |
 
 ## Sandbox
 
@@ -92,3 +96,4 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 3. Read the last line of `.koi/run/ledger.jsonl`, and `.koi/run/RECOVERY.md` and `saves/` if present.
 4. For Build failures, read `.koi/run/FEEDBACK.md`.
 5. Check [run flags](/en/docs/yokai/run) and [recovery](/en/docs/architecture/recovery).
+6. For an agent adapter that misbehaves, record an [ACP log](/en/docs/yokai/debugging), review it, and attach it to the bug report.

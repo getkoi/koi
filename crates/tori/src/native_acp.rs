@@ -44,6 +44,7 @@
 //! - **cost/tokens depend on the agent** emitting `usage_update` (standard ACP,
 //!   but optional); absent it, the ledger fields stay `None`.
 
+use crate::acp_log::{AcpLog, Direction, TurnLog};
 use crate::cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
 use crate::events as ev;
 use crate::live_session::{self, ReattachKind};
@@ -156,16 +157,41 @@ fn stderr_tail(lines: &VecDeque<String>) -> Vec<String> {
 
 type StderrBuf = Arc<Mutex<VecDeque<String>>>;
 
-/// Attach Tori's bounded stderr capture to an adapter recipe.
-fn capture_stderr(agent: AcpAgent) -> (AcpAgent, StderrBuf) {
+/// Attach Tori's bounded stderr capture to an adapter recipe, and — only when
+/// the caller opened an ACP log (ADR-0072) — the traffic tap. The SDK's
+/// `with_debug` callback is the one interception point: it sees every line
+/// written to the adapter's stdin and read from its stdout and stderr. With
+/// `log == None` the callback only keeps stderr, as before: nothing else is
+/// copied or queued.
+fn capture_stderr(agent: AcpAgent, log: Option<TurnLog>) -> (AcpAgent, StderrBuf) {
     let stderr: StderrBuf = Arc::new(Mutex::new(VecDeque::new()));
     let buf = stderr.clone();
     let agent = agent.with_debug(move |line, dir| {
+        if let Some(log) = &log {
+            log.record(log_direction(dir), line);
+        }
         if dir == LineDirection::Stderr {
             keep_stderr_line(&mut buf.lock().unwrap(), line);
         }
     });
     (agent, stderr)
+}
+
+fn log_direction(dir: LineDirection) -> Direction {
+    match dir {
+        LineDirection::Stdin => Direction::Sent,
+        LineDirection::Stdout => Direction::Received,
+        LineDirection::Stderr => Direction::Stderr,
+    }
+}
+
+/// How a logged connection ended, for its `turn_end` line.
+fn log_outcome(error_kind: Option<TurnErrorKind>, stop: Option<&StopReason>) -> serde_json::Value {
+    serde_json::json!({
+        "ok": error_kind.is_none(),
+        "error_kind": error_kind.map(|k| k.as_str()),
+        "stop_reason": stop.map(|s| s.as_str().to_string()),
+    })
 }
 
 /// What stopped a turn early.
@@ -294,6 +320,7 @@ async fn run_acp_turn(
         resume_session_id,
         continuation_prompt,
         cancel,
+        acp_log,
     } = req;
     let retain_session = continuation_prompt.is_some();
     let posture = match permission {
@@ -307,8 +334,13 @@ async fn run_acp_turn(
     let cwd = canonical_repo(&repo)?;
 
     // Capture the adapter's stderr into a bounded buffer (latest lines, each
-    // byte-capped); surfaced only if the run errors.
-    let (agent, stderr) = capture_stderr(cmd);
+    // byte-capped); surfaced only if the run errors. The traffic tap exists only
+    // when the caller opened an ACP log.
+    let turn_log = acp_log
+        .as_ref()
+        .map(|log| log.turn("turn", &agent_name, live_session_role.as_deref()));
+    let s_log = turn_log.clone();
+    let (agent, stderr) = capture_stderr(cmd, turn_log.clone());
 
     let lifecycle = events.clone();
     let emitter = ProgressEmitter::new(events);
@@ -381,6 +413,9 @@ async fn run_acp_turn(
                     &c_events,
                 )
                 .await?;
+                if let Some(log) = &s_log {
+                    log.set_session(&sid.to_string());
+                }
                 {
                     let mut a = c_acc.lock().unwrap();
                     a.session_id = Some(sid.to_string());
@@ -593,6 +628,12 @@ async fn run_acp_turn(
     }
     if let Some(path) = live_session_path.as_ref().filter(|_| !retain_session) {
         live_session::clear_if_finished(path, summary.is_error);
+    }
+    if let Some(log) = &turn_log {
+        log.end(log_outcome(
+            summary.error_kind,
+            summary.stop_reason.as_ref(),
+        ));
     }
     emitter.emit(ProgressEvent::Notice("agent adapter session closed".into()));
     // The agent is gone: give the consumer a moment to take what backpressure
@@ -880,7 +921,7 @@ const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(12);
 pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
     let cwd = canonical_repo(repo)?;
     let cmd = resolve_agent_command(agent).await?;
-    let options = read_session_config(cmd, agent, cwd, "models", LIST_MODELS_TIMEOUT).await?;
+    let options = read_session_config(cmd, agent, cwd, "models", LIST_MODELS_TIMEOUT, None).await?;
     Ok(model_menu(&options))
 }
 
@@ -891,22 +932,32 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
 pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOptionsMenu> {
     let cwd = canonical_repo(repo)?;
     let cmd = resolve_agent_command(agent).await?;
-    let options =
-        read_session_config(cmd, agent, cwd, "session options", LIST_MODELS_TIMEOUT).await?;
+    let options = read_session_config(
+        cmd,
+        agent,
+        cwd,
+        "session options",
+        LIST_MODELS_TIMEOUT,
+        None,
+    )
+    .await?;
     Ok(session_options_menu(&options))
 }
 
 /// `initialize` + `session/new` to read the session's config options, then
 /// `session/close` (the session exists only for this read). Same handshake
-/// checks and typed errors as a turn.
+/// checks and typed errors as a turn. `log` records the traffic (ADR-0072);
+/// the public listings pass `None` (setup, not a run).
 async fn read_session_config(
     cmd: AcpAgent,
     agent: &str,
     cwd: PathBuf,
     what: &str,
     limit: Duration,
+    log: Option<&AcpLog>,
 ) -> Result<Vec<SessionConfigOption>> {
-    let (cmd, stderr) = capture_stderr(cmd);
+    let turn_log = log.map(|l| l.turn("listing", agent, None));
+    let (cmd, stderr) = capture_stderr(cmd, turn_log.clone());
     let acc = Arc::new(Mutex::new(Acc::default()));
     let c_acc = acc.clone();
     let options = Arc::new(Mutex::new(Vec::new()));
@@ -924,13 +975,15 @@ async fn read_session_config(
             }
             Ok::<(), AcpError>(())
         });
-    finish_listing(
+    let outcome = finish_listing(
         tokio::time::timeout(limit, connect).await,
         agent,
         what,
         &acc,
         &stderr,
-    )?;
+    );
+    end_listing_log(turn_log.as_ref(), &outcome);
+    outcome?;
     let options = std::mem::take(&mut *options.lock().unwrap());
     Ok(options)
 }
@@ -1011,13 +1064,30 @@ fn finish_listing(
 /// How long a bare handshake may take (an `npx` adapter may download first).
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(crate) async fn handshake_facts(agent: &str) -> Result<Handshake> {
+pub(crate) async fn handshake_facts(agent: &str, log: Option<&AcpLog>) -> Result<Handshake> {
     let cmd = resolve_agent_command(agent).await?;
-    handshake_with(cmd, agent, HANDSHAKE_TIMEOUT).await
+    handshake_with(cmd, agent, HANDSHAKE_TIMEOUT, log).await
 }
 
-async fn handshake_with(cmd: AcpAgent, agent: &str, limit: Duration) -> Result<Handshake> {
-    let (cmd, stderr) = capture_stderr(cmd);
+/// Close a listing's or handshake's log scope with how it ended.
+fn end_listing_log(log: Option<&TurnLog>, outcome: &Result<()>) {
+    if let Some(log) = log {
+        let kind = outcome.as_ref().err().map(|e| {
+            e.downcast_ref::<ToriError>()
+                .map_or(TurnErrorKind::Other, |t| t.kind)
+        });
+        log.end(log_outcome(kind, None));
+    }
+}
+
+async fn handshake_with(
+    cmd: AcpAgent,
+    agent: &str,
+    limit: Duration,
+    log: Option<&AcpLog>,
+) -> Result<Handshake> {
+    let turn_log = log.map(|l| l.turn("handshake", agent, None));
+    let (cmd, stderr) = capture_stderr(cmd, turn_log.clone());
     let acc = Arc::new(Mutex::new(Acc::default()));
     let c_acc = acc.clone();
     let facts = Arc::new(Mutex::new(None));
@@ -1038,13 +1108,15 @@ async fn handshake_with(cmd: AcpAgent, agent: &str, limit: Duration) -> Result<H
             });
             Ok::<(), AcpError>(())
         });
-    finish_listing(
+    let outcome = finish_listing(
         tokio::time::timeout(limit, connect).await,
         agent,
         "the handshake",
         &acc,
         &stderr,
-    )?;
+    );
+    end_listing_log(turn_log.as_ref(), &outcome);
+    outcome?;
     let facts = facts.lock().unwrap().take();
     facts.ok_or_else(|| anyhow!("`{agent}` closed the connection before answering initialize"))
 }
@@ -3426,6 +3498,7 @@ mod tests {
                     resume_session_id: None,
                     continuation_prompt: None,
                     cancel,
+                    acp_log: None,
                 }
             }
         }
@@ -3771,6 +3844,7 @@ mod tests {
                 fake.dir.clone(),
                 "models",
                 Duration::from_secs(10),
+                None,
             )
             .await
             .unwrap();
@@ -3789,6 +3863,7 @@ mod tests {
                     fake.dir.clone(),
                     "models",
                     Duration::from_secs(10),
+                    None,
                 )
                 .await
                 .unwrap_err();
@@ -3807,7 +3882,7 @@ mod tests {
         #[tokio::test]
         async fn handshake_reports_capabilities_and_login_methods() {
             let fake = Fake::new("hs");
-            let h = handshake_with(fake.agent("close"), "fake", Duration::from_secs(10))
+            let h = handshake_with(fake.agent("close"), "fake", Duration::from_secs(10), None)
                 .await
                 .unwrap();
             assert_eq!(h.protocol_version, 1);
@@ -3817,6 +3892,157 @@ mod tests {
                 !fake.log().contains("session/new"),
                 "a handshake opens no session"
             );
+        }
+
+        /// A scratch folder outside the fake repo for an ACP log (ADR-0072).
+        fn log_dir(name: &str) -> PathBuf {
+            let dir = std::env::temp_dir().join(format!(
+                "tori-acplog-e2e-{name}-{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        }
+
+        fn log_lines(path: &Path) -> Vec<serde_json::Value> {
+            std::fs::read_to_string(path)
+                .unwrap()
+                .lines()
+                .map(|l| serde_json::from_str(l).expect("one JSON object per line"))
+                .collect()
+        }
+
+        #[tokio::test]
+        async fn a_logged_turn_records_sent_and_received_lines_redacted() {
+            let fake = Fake::new("acplog");
+            let dir = log_dir("turn");
+            let path = dir.join("acp.jsonl");
+            let log = AcpLog::create(&path, &[&fake.dir]).unwrap();
+            let token = format!("ghp_{}", "Z9y8X7w6".repeat(5));
+            let mut req = fake.req(Duration::from_secs(30), None);
+            req.prompt = format!("use {token} to push");
+            req.live_session_role = Some("coder".into());
+            req.acp_log = Some(log.clone());
+            let (s, _) = turn(&fake, "tools", req).await;
+            assert!(!s.is_error, "{:?}", s.error);
+            log.finish();
+
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                !text.contains(&token[4..]),
+                "the planted token leaked: {text}"
+            );
+            let lines = log_lines(&path);
+            let method = |l: &serde_json::Value| l["msg"]["method"].as_str().map(str::to_string);
+            let sent: Vec<_> = lines.iter().filter(|l| l["dir"] == "sent").collect();
+            let received: Vec<_> = lines.iter().filter(|l| l["dir"] == "received").collect();
+            assert!(sent
+                .iter()
+                .any(|l| method(l).as_deref() == Some("initialize")));
+            let prompt = sent
+                .iter()
+                .find(|l| method(l).as_deref() == Some("session/prompt"))
+                .expect("the prompt is logged");
+            assert!(prompt["msg"]["params"]["prompt"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains(crate::redact::REDACTED));
+            assert_eq!(prompt["session"], "s1");
+            assert!(received
+                .iter()
+                .any(|l| method(l).as_deref() == Some("session/update")));
+            assert!(received
+                .iter()
+                .any(|l| l["msg"]["result"]["stopReason"] == "end_turn"));
+            for l in sent.iter().chain(&received) {
+                assert_eq!(l["agent"], "fake");
+                assert_eq!(l["role"], "coder");
+                assert_eq!(l["turn"], 1);
+            }
+            let end = lines.iter().find(|l| l["event"] == "turn_end").unwrap();
+            assert_eq!(end["detail"]["ok"], true);
+            assert_eq!(end["detail"]["stop_reason"], "end_turn");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[tokio::test]
+        async fn a_logged_turn_keeps_the_adapter_stderr() {
+            let fake = Fake::new("acplog-stderr");
+            let dir = log_dir("stderr");
+            let path = dir.join("acp.jsonl");
+            let log = AcpLog::create(&path, &[]).unwrap();
+            let mut req = fake.req(Duration::from_secs(30), None);
+            req.acp_log = Some(log.clone());
+            let (s, _) = turn(&fake, "exit-at-startup", req).await;
+            assert!(s.is_error);
+            log.finish();
+            let lines = log_lines(&path);
+            let stderr: Vec<&str> = lines
+                .iter()
+                .filter(|l| l["dir"] == "stderr")
+                .filter_map(|l| l["line"].as_str())
+                .collect();
+            assert!(stderr.contains(&"fake-agent: not logged in"), "{lines:?}");
+            let end = lines.iter().find(|l| l["event"] == "turn_end").unwrap();
+            assert_eq!(end["detail"]["error_kind"], "exited_during_startup");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[tokio::test]
+        async fn handshakes_and_listings_are_logged_as_their_own_scopes() {
+            let fake = Fake::new("acplog-hs");
+            let dir = log_dir("hs");
+            let path = dir.join("acp.jsonl");
+            let log = AcpLog::create(&path, &[]).unwrap();
+            handshake_with(
+                fake.agent("close"),
+                "fake",
+                Duration::from_secs(10),
+                Some(&log),
+            )
+            .await
+            .unwrap();
+            read_session_config(
+                fake.agent("close"),
+                "fake",
+                fake.dir.clone(),
+                "models",
+                Duration::from_secs(10),
+                Some(&log),
+            )
+            .await
+            .unwrap();
+            log.finish();
+            let lines = log_lines(&path);
+            let kinds: Vec<_> = lines
+                .iter()
+                .filter(|l| l["event"] == "turn_start")
+                .map(|l| (l["turn"].as_u64().unwrap(), l["detail"]["kind"].clone()))
+                .collect();
+            assert_eq!(kinds, vec![(1, "handshake".into()), (2, "listing".into())]);
+            assert!(lines
+                .iter()
+                .any(|l| l["turn"] == 2 && l["msg"]["method"] == "session/new"));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// Off by default (ADR-0072): a turn without a log writes nothing and
+        /// installs no tap — the repo holds only the fake agent's own log.
+        #[tokio::test]
+        async fn without_a_log_a_turn_records_nothing() {
+            let fake = Fake::new("acplog-off");
+            let req = fake.req(Duration::from_secs(30), None);
+            assert!(req.acp_log.is_none());
+            let (s, _) = turn(&fake, "tools", req).await;
+            assert!(!s.is_error);
+            let files: Vec<_> = std::fs::read_dir(&fake.dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(files, vec!["agent.log".to_string()]);
         }
     }
 
@@ -3917,6 +4143,7 @@ mod tests {
             resume_session_id: None,
             continuation_prompt: None,
             cancel: None,
+            acp_log: None,
         };
 
         let conn = NativeAcpConnector;

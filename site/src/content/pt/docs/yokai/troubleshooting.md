@@ -55,6 +55,10 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 | `` `…` refused to continue (stop reason: refusal) `` | O agente recusou a tarefa, e o próximo candidato também (ou não havia outro). Nenhum sensor rodou e nenhum reparo foi gasto | Procure no plano da fase ou no prompt algo que o agente não vai fazer, mude e rode `yokai` de novo |
 | Aviso: `skip … (unreachable: adapter not installed)`, `(… adapter exited during startup)`, `(unstable: timed out)` | A busca por candidatos pulou um candidato por um motivo de início conhecido | Corrija esse agente (o `yokai doctor` mostra o handshake de cada agente), ou deixe a busca usar o próximo |
 | `the agent speaks ACP protocol version …` | O adaptador fala uma versão de protocolo diferente do ACP v1 | Atualize ou fixe o adaptador numa versão que fale v1 |
+| Um adaptador se comporta mal e as mensagens acima não explicam | Você precisa ver o que o adaptador realmente mandou | Grave o tráfego com `--acp-log /tmp/acp.jsonl` (ou `yokai doctor --acp-log …` para o handshake). Veja [Depurar um adaptador de agente](/docs/yokai/debugging) |
+| `refusing to write the ACP log inside …` | O caminho da `--acp-log` está no repositório ou na pasta de trabalho, onde um commit poderia pegá-lo | Use um caminho fora do repositório, como `/tmp/acp.jsonl` |
+| `refusing to use … for the ACP log: something already exists there` | O log do ACP é sempre um arquivo novo; um arquivo ou symlink que já existe nunca é substituído | Escolha outro nome de arquivo, ou apague o log antigo quando não precisar mais dele |
+| `--acp-log is not available in sandbox mode` | A execução aconteceria dentro da VM, onde o caminho não existe | Passe `--host` nesta execução, ou tire a `--acp-log` |
 
 ## Sandbox
 
@@ -90,3 +94,4 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 3. Leia a última linha de `.koi/run/ledger.jsonl` e, se existirem, `.koi/run/RECOVERY.md` e `saves/`.
 4. Em falhas de Build, leia `.koi/run/FEEDBACK.md`.
 5. Confira as [flags de execução](/docs/yokai/run) e a [recuperação](/docs/architecture/recovery).
+6. Para um adaptador de agente que se comporta mal, grave um [log do ACP](/docs/yokai/debugging), revise e anexe ao relato do bug.

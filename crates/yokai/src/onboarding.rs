@@ -44,11 +44,15 @@ pub(crate) async fn check_readiness(cfg: &RunConfig) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn doctor(cfg: &RunConfig, probe: bool) -> Result<()> {
+pub(crate) async fn doctor(
+    cfg: &RunConfig,
+    probe: bool,
+    acp_log: Option<&tori::AcpLog>,
+) -> Result<()> {
     let mut checks = preflight::structural(cfg).await;
     checks.push(preflight::auth_hint(cfg));
     // initialize only: login methods and typed startup errors, nothing charged.
-    checks.push(preflight::handshake_check(cfg).await);
+    checks.push(preflight::handshake_check(cfg, acp_log).await);
     for warning in yokai::config::removed_settings_warnings(&cfg.working_folder) {
         checks.push(preflight::Check {
             label: "settings".into(),
@@ -57,7 +61,7 @@ pub(crate) async fn doctor(cfg: &RunConfig, probe: bool) -> Result<()> {
         });
     }
     if probe {
-        checks.push(preflight::auth_probe(cfg).await);
+        checks.push(preflight::auth_probe(cfg, acp_log).await);
         checks.extend(preflight::sandbox_probe(cfg).await);
     }
     for check in &checks {

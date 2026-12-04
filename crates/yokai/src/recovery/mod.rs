@@ -59,6 +59,7 @@ pub async fn run(
     };
     let turn = TurnRequest {
         cancel: None,
+        acp_log: None,
         repo: req.repo,
         agent: req.agent,
         model: req.model,

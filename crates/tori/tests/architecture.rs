@@ -27,8 +27,14 @@ const ALLOWED_DEPENDENCIES: &[(&str, &[&str])] = &[(
 /// The only SDK features Tori enables (ADR-0067: no `unstable_*`).
 const ACP_FEATURES: &[&str] = &["process"];
 
-/// The one module allowed to write files: the live-session handle (ids only, 0600).
+/// The one module allowed to write files freely: the live-session handle (ids
+/// only, 0600).
 const FILE_WRITER: &str = "live_session.rs";
+
+/// The opt-in ACP traffic log (ADR-0072): the only other module that may open a
+/// file, and only a new, owner-only one (`OpenOptions` + `create_new` + `0600`);
+/// no other write API.
+const ACP_LOG_WRITER: &str = "acp_log.rs";
 
 /// The one module allowed to read the environment: the redactor, to mask values.
 const ENV_READER: &str = "redact.rs";
@@ -421,27 +427,93 @@ fn report(what: &str, todo: &str, hits: Vec<String>) {
     );
 }
 
+const WRITE_APIS: &[&str] = &[
+    "fs::write",
+    "File::create",
+    "OpenOptions",
+    "fs::rename",
+    "fs::copy",
+    "fs::create_dir",
+    "fs::create_dir_all",
+    "set_permissions",
+];
+
 #[test]
-fn tori_writes_files_only_in_live_session() {
+fn tori_writes_files_only_in_live_session_and_the_acp_log() {
     let mut hits = Vec::new();
+    let mut saw_acp_log = false;
     for src in tori_sources().iter().filter(|s| s.name() != FILE_WRITER) {
-        for (line, n) in src.find(&[
-            "fs::write",
-            "File::create",
-            "OpenOptions",
-            "fs::rename",
-            "fs::copy",
-            "fs::create_dir",
-            "fs::create_dir_all",
-            "set_permissions",
-        ]) {
+        let acp_log = src.name() == ACP_LOG_WRITER;
+        saw_acp_log |= acp_log;
+        for (line, n) in src.find(WRITE_APIS) {
+            // The ACP log opens its one file; nothing else.
+            if acp_log && n == "OpenOptions" {
+                continue;
+            }
             hits.push(format!("crates/tori/src/{}:{line}: {n}", src.name()));
+        }
+        if acp_log {
+            // A new file (O_CREAT|O_EXCL: no clobbering, no symlink following),
+            // owner-only, never appended to or truncated.
+            for needle in ["create_new(true)", "mode(0o600)"] {
+                if !src.code.contains(needle) {
+                    hits.push(format!(
+                        "crates/tori/src/{ACP_LOG_WRITER}: no longer opens with {needle}"
+                    ));
+                }
+            }
+            for needle in [".append(", ".truncate(true)", ".create(true)"] {
+                if src.code.contains(needle) {
+                    hits.push(format!(
+                        "crates/tori/src/{ACP_LOG_WRITER}: opens with {needle} (the log is a new file only)"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        saw_acp_log,
+        "crates/tori/src/{ACP_LOG_WRITER} moved; update this sensor"
+    );
+    report(
+        "Tori writes a file outside live_session.rs and the opt-in ACP log",
+        "Tori retains nothing: it writes the live-session handle and, only when the caller \
+         opens one, the ACP traffic log (a new 0600 file). Keep prompts, file contents, env \
+         and transcripts off disk otherwise.",
+        hits,
+    );
+}
+
+/// ADR-0072: the ACP log is off by default. Tori never opens one (the caller
+/// chooses the path and hands it over on `TurnRequest::acp_log`), and holds none
+/// in a global that could switch it on behind a caller's back.
+#[test]
+fn only_the_caller_opens_an_acp_log() {
+    let mut hits = Vec::new();
+    for src in tori_sources() {
+        if src.name() != ACP_LOG_WRITER {
+            for (line, n) in src.find(&["AcpLog::create", "AcpLog::start"]) {
+                hits.push(format!("crates/tori/src/{}:{line}: {n}", src.name()));
+            }
+        }
+        for (n, line) in src.code.lines().enumerate() {
+            let global = line.contains("static ")
+                || line.contains("OnceLock")
+                || line.contains("thread_local");
+            if global && (line.contains("AcpLog") || line.contains("TurnLog")) {
+                hits.push(format!(
+                    "crates/tori/src/{}:{}: {}",
+                    src.name(),
+                    n + 1,
+                    line.trim()
+                ));
+            }
         }
     }
     report(
-        "Tori writes a file outside live_session.rs",
-        "Tori retains nothing: the only file it writes is the live-session handle. \
-         Keep prompts, file contents, env and transcripts off disk.",
+        "Tori opens or keeps an ACP log by itself",
+        "The ACP log is opt-in per turn: only the caller creates one and passes it on \
+         TurnRequest::acp_log (None by default).",
         hits,
     );
 }
@@ -680,6 +752,12 @@ fn progress_buffers_are_bounded() {
         assert!(ev::SESSION_TITLE_BYTES <= ev::SHORT_FIELD_BYTES);
         assert!(ev::COMMANDS <= 256);
         assert!(ev::CONFIG_VALUES <= 256);
+        // ADR-0072: the opt-in ACP log's caps — one message, the file, and what
+        // may wait for the writer.
+        assert!(tori::acp_log::MESSAGE_BYTES <= 64 * 1024);
+        assert!(tori::acp_log::FILE_BYTES <= 256 * 1024 * 1024);
+        assert!(tori::acp_log::QUEUE_BYTES <= 16 * 1024 * 1024);
+        assert!(tori::acp_log::QUEUE_LINES <= 8192);
         assert!(
             (tori::PROGRESS_CHANNEL_CAP + tori::progress::PENDING_TOOL_CALLS)
                 * ev::TOOL_CONTENT_BYTES

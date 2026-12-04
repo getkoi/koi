@@ -178,6 +178,7 @@ mod tests {
             live_session_role: None,
             resume_session_id: None,
             cancel: None,
+            acp_log: None,
         }
     }
 
