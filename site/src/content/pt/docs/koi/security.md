@@ -22,7 +22,7 @@ O agente herda o seu ambiente: variáveis, credenciais e ferramentas com login f
 
 O Tori é a parte do Yokai que conversa com o agente. Ele não salva prompts, conteúdo de arquivos nem o seu ambiente. O único arquivo que ele grava é `.koi/run/live-session.json`: o id da sessão do agente em andamento, o nome do agente e o papel, para um turno interrompido poder se religar. No macOS e no Linux, só o seu usuário consegue ler esse arquivo. Uma sessão só é religada pelo mesmo agente, no mesmo papel.
 
-O próprio Yokai grava os registros da execução em `.koi/run/`, que vão para o commit: o quadro, os planos das fases, o `FEEDBACK.md`, os registros da recuperação, a lista de sessões e o registro de custo.
+O próprio Yokai grava os registros da execução em `.koi/run/`, que vão para o commit: o quadro, os planos das fases, o `FEEDBACK.md`, os registros da recuperação, a lista de sessões e o registro de custo. O identificador da sessão fica de fora: o setup o coloca no `.gitignore` do repositório, então um id de sessão nunca entra num commit.
 
 ## O que fica fora dos logs e dos arquivos no commit
 
@@ -32,13 +32,17 @@ Antes que qualquer coisa que o agente diga chegue ao terminal, a um log de CI ou
 - Troca por `[redacted]` os valores de variáveis de ambiente cujo nome parece segredo (contém `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASS` ou `CREDENTIALS`). Valores com menos de oito caracteres ficam como estão.
 - Troca por `[redacted]` formatos comuns de token: chaves `sk-` da OpenAI e da Anthropic, tokens do GitHub, do Slack, do GitLab e do npm, ids de chave de acesso da AWS e tokens `Bearer`.
 
-Isso vale para as mensagens e o raciocínio do agente, nomes de ferramentas, caminhos de arquivos editados, avisos, a saída de erro do adaptador do agente e o texto que o Yokai grava em `FEEDBACK.md`, `RECOVERY.md` e `.koi/run/saves/`.
+Isso vale para as mensagens e o raciocínio do agente, nomes de ferramentas, caminhos de arquivos editados, avisos, a saída de erro do adaptador do agente, tudo o que o Yokai imprime no modo headless e o texto que o Yokai grava em `FEEDBACK.md`, `RECOVERY.md` e `.koi/run/saves/`.
 
 É o melhor esforço possível. Não pega um segredo sem nome ou formato reconhecível, e não mexe no que o próprio agente grava em arquivos ou coloca em commits. Revise os diffs antes de fazer push.
 
 ## O que o Tori não oferece ao agente
 
 O ACP permite que o agente peça ao cliente para ler e gravar arquivos, abrir terminais ou fazer uma pergunta ao usuário. O Tori não oferece nada disso. O agente usa as próprias ferramentas no repositório. Um cliente no meio não o confinaria, e numa execução sem supervisão não há quem responda a uma pergunta.
+
+## Conferido a cada mudança
+
+Essas garantias são testadas, não só prometidas. Toda mudança no koi roda verificações automáticas que falham se o Tori passar a gravar um arquivo novo, falar com a rede, ganhar uma dependência não declarada ou um recurso experimental do protocolo, oferecer ao agente acesso a arquivos ou terminal, rodar o agente por um shell, ou deixar um segredo plantado chegar ao terminal ou a um arquivo no commit.
 
 ## Dependências
 

@@ -416,7 +416,7 @@ async fn run_headless(cfg: config::RunConfig, connector: Box<dyn AgentConnector>
     let mut out = std::io::stdout();
     match pump_headless(sup.run(tx), rx, &mut out).await? {
         Headless::Finished(Outcome::Halt(reason)) => {
-            eprintln!("\n⚠ halt — {reason}");
+            eprintln!("\n⚠ halt — {}", tori::redact(&reason));
             std::process::exit(2);
         }
         Headless::Finished(_) => Ok(()),
@@ -499,7 +499,17 @@ enum Rendered {
     Err(String),
 }
 
+/// Format and redact one event. Progress text is already redacted by Tori, but
+/// logs and halts can carry sensor output (a failing check's last line), and all
+/// of it may land in a CI log: redact everything headless prints (ADR-0066).
 fn render_event(ev: SupervisorEvent) -> Rendered {
+    match format_event(ev) {
+        Rendered::Out(text) => Rendered::Out(tori::redact(&text)),
+        Rendered::Err(text) => Rendered::Err(tori::redact(&text)),
+    }
+}
+
+fn format_event(ev: SupervisorEvent) -> Rendered {
     let out = |s: String| Rendered::Out(format!("{s}\n"));
     match ev {
         SupervisorEvent::Log(m) => out(format!("· {m}")),
@@ -719,6 +729,80 @@ mod tests {
             String::from_utf8(out).unwrap(),
             "· hello\n\n✓ advanced phase P1\n"
         );
+    }
+
+    /// Security sensor (tori-security skill): a secret planted in agent output,
+    /// sensor output and halts never reaches headless stdout or stderr. Agent
+    /// events go through Tori's real emitter, then the real headless pump.
+    #[tokio::test]
+    async fn headless_output_never_prints_a_planted_secret() {
+        const GH: &str = "ghp_0123456789abcdefghijABCDEFGHIJ";
+        const SK: &str = "sk-proj-AAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let leaks = |text: &str| text.contains("ghp_0123") || text.contains("sk-proj-AAAA");
+
+        // Agent side: Tori's emitter, the token split across chunks.
+        let (ptx, mut prx) = tori::progress_channel();
+        let em = tori::ProgressEmitter::new(ptx);
+        let line = format!("calling with {GH} and {SK}\n");
+        em.emit(ProgressEvent::AgentText(line[..20].to_string()));
+        em.emit(ProgressEvent::AgentText(line[20..].to_string()));
+        em.emit(ProgressEvent::Thought(format!("maybe {SK} works ")));
+        em.emit(ProgressEvent::ToolCall {
+            name: format!("curl -H 'Authorization: Bearer {GH}'"),
+            detail: GH.into(),
+        });
+        em.emit(ProgressEvent::FileEdit {
+            path: format!("/tmp/{GH}.txt"),
+        });
+        em.emit(ProgressEvent::Notice(format!("error: {SK}")));
+        em.emit(ProgressEvent::Raw(format!(
+            "stderr: \u{1b}[31m{GH}\u{1b}[0m"
+        )));
+        em.flush();
+        drop(em);
+        let mut agent_events = Vec::new();
+        while let Some(ev) = prx.recv().await {
+            agent_events.push(ev);
+        }
+        assert!(agent_events.len() >= 6, "{agent_events:?}");
+
+        // Supervisor side: logs carrying sensor output, then the headless pump.
+        let (tx, rx) = channel(PROGRESS_CHANNEL_CAP);
+        let run = async move {
+            for event in agent_events {
+                tx.send(SupervisorEvent::Progress { event }).await.unwrap();
+            }
+            tx.send(SupervisorEvent::Log(format!("sensor said {GH}")))
+                .await
+                .unwrap();
+            tx.send(SupervisorEvent::PhaseStarted {
+                id: "P1".into(),
+                title: format!("rotate {SK}"),
+            })
+            .await
+            .unwrap();
+            Ok(Outcome::Advanced("P1".into()))
+        };
+        let mut out = Vec::new();
+        pump_headless(run, rx, &mut out).await.unwrap();
+        let stdout = String::from_utf8(out).unwrap();
+        assert!(!leaks(&stdout), "secret on headless stdout: {stdout}");
+        assert!(
+            !stdout.contains('\u{1b}'),
+            "escape on headless stdout: {stdout:?}"
+        );
+        assert!(stdout.contains("[redacted]"), "{stdout}");
+
+        // Halts and stops go to stderr through the same renderer.
+        for ev in [
+            SupervisorEvent::Halted(format!("gate red: auth failed for {GH}")),
+            SupervisorEvent::Stopped(format!("agent died: {SK}")),
+        ] {
+            match render_event(ev) {
+                Rendered::Err(text) => assert!(!leaks(&text), "secret on stderr: {text}"),
+                Rendered::Out(text) => panic!("halts belong on stderr: {text}"),
+            }
+        }
     }
 
     #[tokio::test]

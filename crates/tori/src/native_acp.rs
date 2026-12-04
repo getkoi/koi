@@ -101,6 +101,15 @@ fn truncate_line(line: &str, max: usize) -> String {
     format!("{}…", &line[..end])
 }
 
+/// Keep one adapter stderr line: the latest [`STDERR_KEEP_LINES`] lines win,
+/// each cut to [`STDERR_LINE_BYTES`] bytes, so a chatty adapter cannot grow memory.
+fn keep_stderr_line(buf: &mut std::collections::VecDeque<String>, line: &str) {
+    if buf.len() >= STDERR_KEEP_LINES {
+        buf.pop_front();
+    }
+    buf.push_back(truncate_line(line, STDERR_LINE_BYTES));
+}
+
 /// The re-emitted stderr tail: the last [`STDERR_TAIL_LINES`] lines, each at most
 /// [`STDERR_LINE_BYTES`] bytes and redacted.
 fn stderr_tail(lines: &std::collections::VecDeque<String>) -> Vec<String> {
@@ -163,11 +172,7 @@ impl AgentConnector for NativeAcpConnector {
             let buf = stderr.clone();
             agent_command(&agent_name)?.with_debug(move |line, dir| {
                 if dir == LineDirection::Stderr {
-                    let mut b = buf.lock().unwrap();
-                    if b.len() >= STDERR_KEEP_LINES {
-                        b.pop_front();
-                    }
-                    b.push_back(truncate_line(line, STDERR_LINE_BYTES));
+                    keep_stderr_line(&mut buf.lock().unwrap(), line);
                 }
             })
         };
@@ -220,10 +225,7 @@ impl AgentConnector for NativeAcpConnector {
                 agent_client_protocol::on_receive_request!(),
             )
             .connect_with(agent, move |conn: ConnectionTo<Agent>| async move {
-                let init = conn
-                    .send_request(InitializeRequest::new(ProtocolVersion::V1))
-                    .block_task()
-                    .await?;
+                let init = conn.send_request(initialize_request()).block_task().await?;
                 let (sid, mut current_options, resumed) = open_session(
                     &conn,
                     cwd,
@@ -434,9 +436,7 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
             agent_client_protocol::on_receive_request!(),
         )
         .connect_with(cmd, move |conn: ConnectionTo<Agent>| async move {
-            conn.send_request(InitializeRequest::new(ProtocolVersion::V1))
-                .block_task()
-                .await?;
+            conn.send_request(initialize_request()).block_task().await?;
             let session = conn
                 .send_request(NewSessionRequest::new(cwd))
                 .block_task()
@@ -491,9 +491,7 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
             agent_client_protocol::on_receive_request!(),
         )
         .connect_with(cmd, move |conn: ConnectionTo<Agent>| async move {
-            conn.send_request(InitializeRequest::new(ProtocolVersion::V1))
-                .block_task()
-                .await?;
+            conn.send_request(initialize_request()).block_task().await?;
             let session = conn
                 .send_request(NewSessionRequest::new(cwd))
                 .block_task()
@@ -514,6 +512,14 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
 
     let menu = menu.lock().unwrap().clone();
     Ok(menu)
+}
+
+/// The `initialize` request Tori sends: stable protocol v1 (ADR-0067) and no
+/// client capability. `fs/*`, `terminal/*` and elicitation stay unadvertised by
+/// decision (ADR-0066); the `initialize_advertises_no_client_capability` test
+/// guards it.
+fn initialize_request() -> InitializeRequest {
+    InitializeRequest::new(ProtocolVersion::V1)
 }
 
 /// The repo as an absolute, canonical path for `session/new`. A repo that cannot
@@ -1370,6 +1376,91 @@ mod tests {
         assert!(err.contains("codex"), "{err}");
     }
 
+    /// Security sensor (tori-security skill, invariant "spawn without a shell"):
+    /// the agent name selects a fixed recipe and is never spliced into a command.
+    #[test]
+    fn agent_command_rejects_names_outside_the_recipes() {
+        for name in [
+            "",
+            "claude ",
+            "Claude",
+            "claude; touch /tmp/koi-pwned",
+            "claude && id",
+            "$(id)",
+            "`id`",
+            "cursor-agent acp",
+            "opencode acp --port 1",
+            "npx -y evil-package",
+        ] {
+            assert!(
+                agent_command(name).is_err(),
+                "agent name {name:?} must be rejected, not turned into a command"
+            );
+        }
+    }
+
+    /// Security sensor (ADR-0066/0067): what Tori sends in `initialize` is stable
+    /// protocol v1 with no client capability. `fs/*`, `terminal/*` and elicitation
+    /// stay off by decision. If a later change advertises a capability on
+    /// purpose (e.g. `session.notices`), add its JSON key to `DELIBERATE` with the
+    /// ADR that decided it, and extend the tori-security checklist.
+    #[test]
+    fn initialize_advertises_no_client_capability() {
+        const DELIBERATE: &[&str] = &[];
+        let json = serde_json::to_value(initialize_request()).unwrap();
+        assert_eq!(
+            json["protocolVersion"], 1,
+            "Tori speaks stable ACP v1: {json}"
+        );
+        let caps = &json["clientCapabilities"];
+        let off = |v: &serde_json::Value| v.is_null() || v == &serde_json::Value::Bool(false);
+        assert!(
+            off(&caps["fs"]["readTextFile"]),
+            "fs/read_text_file advertised: {caps}"
+        );
+        assert!(
+            off(&caps["fs"]["writeTextFile"]),
+            "fs/write_text_file advertised: {caps}"
+        );
+        assert!(off(&caps["terminal"]), "terminal/* advertised: {caps}");
+        assert!(
+            caps["elicitation"].is_null(),
+            "elicitation advertised: {caps}"
+        );
+
+        // Nothing else switched on either: every leaf is false, null or empty.
+        fn on_leaves(path: &str, v: &serde_json::Value, out: &mut Vec<String>) {
+            match v {
+                serde_json::Value::Bool(true) => out.push(path.to_string()),
+                serde_json::Value::Object(m) if path.is_empty() || !m.is_empty() => {
+                    for (k, child) in m {
+                        let p = if path.is_empty() {
+                            k.clone()
+                        } else {
+                            format!("{path}.{k}")
+                        };
+                        on_leaves(&p, child, out);
+                    }
+                }
+                serde_json::Value::Object(_) => out.push(path.to_string()),
+                serde_json::Value::Null | serde_json::Value::Bool(false) => {}
+                other => out.push(format!("{path}={other}")),
+            }
+        }
+        let mut on = Vec::new();
+        on_leaves("", caps, &mut on);
+        on.retain(|p| {
+            !DELIBERATE
+                .iter()
+                .any(|d| p == d || p.starts_with(&format!("{d}.")))
+        });
+        assert!(
+            on.is_empty(),
+            "initialize advertises client capabilities {on:?}; Tori offers none by decision \
+             (ADR-0066). See .agents/skills/tori-security before changing this: {caps}"
+        );
+    }
+
     #[test]
     fn wait_child_with_timeout_kills_slow_process() {
         let mut child = StdCommand::new("sleep")
@@ -1616,6 +1707,20 @@ mod tests {
             "{last:?}"
         );
         assert!(last.ends_with("red"));
+    }
+
+    /// Security sensor (bounded buffers): the stderr capture keeps the latest
+    /// lines only, each byte-capped, however much the adapter writes.
+    #[test]
+    fn stderr_capture_is_bounded_and_keeps_the_latest_lines() {
+        let mut buf = std::collections::VecDeque::new();
+        for i in 0..(STDERR_KEEP_LINES * 3) {
+            keep_stderr_line(&mut buf, &format!("{i} {}", "z".repeat(2_000)));
+        }
+        assert_eq!(buf.len(), STDERR_KEEP_LINES);
+        assert!(buf.iter().all(|l| l.len() <= STDERR_LINE_BYTES));
+        let last = STDERR_KEEP_LINES * 3 - 1;
+        assert!(buf.back().unwrap().starts_with(&format!("{last} ")));
     }
 
     #[test]

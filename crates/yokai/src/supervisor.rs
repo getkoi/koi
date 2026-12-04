@@ -1652,6 +1652,8 @@ mod tests {
         hang_first: std::sync::atomic::AtomicBool,
         error_all: std::sync::atomic::AtomicBool,
         last_resume: std::sync::Mutex<Option<String>>,
+        /// `(prompt, posture)` of every turn, for the ADR-0066 posture sensor.
+        turns: std::sync::Arc<std::sync::Mutex<Vec<(String, PermissionMode)>>>,
     }
 
     impl FakeConnector {
@@ -1668,6 +1670,7 @@ mod tests {
                 hang_first: std::sync::atomic::AtomicBool::new(false),
                 error_all: std::sync::atomic::AtomicBool::new(false),
                 last_resume: std::sync::Mutex::new(None),
+                turns: Default::default(),
             }
         }
         fn hanging() -> Self {
@@ -1693,6 +1696,10 @@ mod tests {
             use std::sync::atomic::Ordering;
             let i = self.calls.fetch_add(1, Ordering::SeqCst);
             *self.last_resume.lock().unwrap() = req.resume_session_id.clone();
+            self.turns
+                .lock()
+                .unwrap()
+                .push((req.prompt.clone(), req.permission.clone()));
             if self.hang_first.load(Ordering::SeqCst) && i == 0 {
                 std::future::pending::<()>().await;
             }
@@ -2492,9 +2499,7 @@ mod tests {
         // The gate is red until a `marker` file exists — the *re-run* coder writes it.
         let dir = setup_tengu_repo("#!/usr/bin/env bash\ntest -f marker\n");
         let repo = dir.path().to_path_buf();
-        let sup = Supervisor::new(
-            cfg_in_repo(&repo),
-            Box::new(FakeConnector::scripted(vec![
+        let connector = FakeConnector::scripted(vec![
                 TurnBehavior::effect(|_| {}), // first Build coder — no marker, gate red
                 TurnBehavior::effect(|_| {}).with_text(
                     "{\"next\":\"grant_build\",\"diagnosis\":\"the coder never created the marker\",\"guide\":\"create the marker file\"}",
@@ -2509,8 +2514,9 @@ mod tests {
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 via diagnose"]);
                 }),
-            ])),
-        );
+            ]);
+        let turns = connector.turns.clone();
+        let sup = Supervisor::new(cfg_in_repo(&repo), Box::new(connector));
         let tx = event_tx();
         let mut st = LoopState::default();
 
@@ -2526,6 +2532,22 @@ mod tests {
             !dirty.iter().any(|p| p.contains("marker")),
             "marker should be committed: {dirty:?}"
         );
+        // Security sensor (ADR-0066): Diagnose is read-only, every other turn here
+        // (coder, re-run, seal) writes.
+        let turns = turns.lock().unwrap();
+        let diagnose = |p: &str| p.contains("You are DIAGNOSING");
+        assert!(
+            turns.iter().any(|(p, _)| diagnose(p)),
+            "no Diagnose turn ran"
+        );
+        for (prompt, posture) in turns.iter() {
+            let head = prompt.lines().next().unwrap_or("");
+            if diagnose(prompt) {
+                assert!(matches!(posture, PermissionMode::ApproveReads), "{head}");
+            } else if !prompt.contains("code reviewer") {
+                assert!(matches!(posture, PermissionMode::ApproveAll), "{head}");
+            }
+        }
     }
 
     #[tokio::test]

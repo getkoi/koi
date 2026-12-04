@@ -51,7 +51,9 @@ What it does not cover:
 - anything the agent itself writes to files, commits, or sends over the network.
 
 Yokai reuses `tori::redact` for agent- and sensor-derived text it commits under
-`.koi/run/` (`FEEDBACK.md`, `saves/*.md`, `RECOVERY.md`).
+`.koi/run/` (`FEEDBACK.md`, `saves/*.md`, `RECOVERY.md`) and for every line headless
+mode prints (logs and halts can carry a failing sensor's output). Yokai's managed
+`.gitignore` block keeps the session handles out of commits.
 
 ## Transport (agent-client-protocol 5.x)
 
@@ -76,6 +78,9 @@ not confine an agent that keeps its own tools. Elicitation needs a human to answ
 mid-turn, and an unattended run has none.
 
 ## Rules for contributors
+
+The invariants below are enforced by tests; the `tori-security` skill
+(`.agents/skills/tori-security/` at the repo root) lists each one with its sensor.
 
 - **Never install a trace-level `tracing` subscriber** in a binary that links Tori.
   The ACP SDK (5.x) still logs every JSON-RPC message at `trace`. It masks only MCP

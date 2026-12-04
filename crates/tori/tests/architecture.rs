@@ -1,0 +1,700 @@
+//! Security sensors for Tori's architecture. Each test guards one invariant of
+//! the `tori-security` skill (`.agents/skills/tori-security/` at the repo root);
+//! read it before changing an allow-list here. The scans are plain text: they
+//! drop comments and `#[cfg(test)]` items, so test code may use what product
+//! code may not.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+const SKILL: &str = ".agents/skills/tori-security/SKILL.md";
+
+/// Tori's direct dependencies, per Cargo.toml section. A new entry needs a
+/// justification in the change and a clean `cargo deny check`; no HTTP or
+/// WebSocket client, no telemetry or analytics crate.
+const ALLOWED_DEPENDENCIES: &[(&str, &[&str])] = &[(
+    "dependencies",
+    &[
+        "agent-client-protocol",
+        "anyhow",
+        "async-trait",
+        "serde",
+        "serde_json",
+        "tokio",
+    ],
+)];
+
+/// The only SDK features Tori enables (ADR-0067: no `unstable_*`).
+const ACP_FEATURES: &[&str] = &["process"];
+
+/// The one module allowed to write files: the live-session handle (ids only, 0600).
+const FILE_WRITER: &str = "live_session.rs";
+
+/// The one module allowed to read the environment: the redactor, to mask values.
+const ENV_READER: &str = "redact.rs";
+
+fn tori_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn workspace_root() -> PathBuf {
+    tori_dir().join("../..").canonicalize().unwrap()
+}
+
+// ---------------------------------------------------------------------------
+// Cargo.toml
+
+/// `section -> dependency names` for every `*dependencies` table, including
+/// `[target.'…'.dependencies]` and dotted `[dependencies.name]` tables.
+fn dependency_tables(manifest: &str) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut section: Option<String> = None;
+    for raw in manifest.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            let name = line.trim_matches(|c| c == '[' || c == ']').trim();
+            section = None;
+            if let Some((table, dep)) = name
+                .rsplit_once('.')
+                .filter(|(t, _)| t.ends_with("dependencies"))
+            {
+                out.entry(table.to_string())
+                    .or_default()
+                    .push(dep.to_string());
+            } else if name.ends_with("dependencies") {
+                out.entry(name.to_string()).or_default();
+                section = Some(name.to_string());
+            }
+            continue;
+        }
+        if let (Some(s), Some((key, _))) = (&section, line.split_once('=')) {
+            let key = key.trim().trim_matches('"');
+            let dep = key.split('.').next().unwrap_or(key).to_string();
+            let deps = out.get_mut(s).unwrap();
+            if !deps.contains(&dep) {
+                deps.push(dep);
+            }
+        }
+    }
+    for deps in out.values_mut() {
+        deps.sort();
+    }
+    out
+}
+
+#[test]
+fn tori_dependencies_match_the_allow_list() {
+    let manifest = std::fs::read_to_string(tori_dir().join("Cargo.toml")).unwrap();
+    let got = dependency_tables(&manifest);
+    let want: BTreeMap<String, Vec<String>> = ALLOWED_DEPENDENCIES
+        .iter()
+        .map(|(s, deps)| {
+            let mut d: Vec<String> = deps.iter().map(|x| x.to_string()).collect();
+            d.sort();
+            (s.to_string(), d)
+        })
+        .collect();
+    assert_eq!(
+        got, want,
+        "crates/tori/Cargo.toml dependencies changed. A new dependency in Tori needs a \
+         written justification and a clean `cargo deny check`, and must not add network, \
+         telemetry or a tracing subscriber. If it is justified, update \
+         ALLOWED_DEPENDENCIES in crates/tori/tests/architecture.rs and the checklist in {SKILL}."
+    );
+}
+
+#[test]
+fn acp_sdk_enables_no_unstable_feature() {
+    let manifest = std::fs::read_to_string(tori_dir().join("Cargo.toml")).unwrap();
+    let line = manifest
+        .lines()
+        .find(|l| l.trim_start().starts_with("agent-client-protocol"))
+        .expect("agent-client-protocol is declared inline in [dependencies]");
+    assert!(
+        !line.contains("unstable"),
+        "Tori speaks stable ACP v1 only (ADR-0067); remove the unstable feature: {line}"
+    );
+    let features: Vec<&str> = line
+        .split_once("features")
+        .and_then(|(_, rest)| rest.split_once('[').map(|(_, r)| r))
+        .and_then(|rest| rest.split_once(']').map(|(f, _)| f))
+        .map(|f| {
+            f.split(',')
+                .map(|x| x.trim().trim_matches('"'))
+                .filter(|x| !x.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        features, ACP_FEATURES,
+        "agent-client-protocol features changed (ADR-0067 enables only what Tori uses). \
+         A new feature needs its own decision record; see {SKILL}: {line}"
+    );
+    assert!(
+        !line.contains("default-features = false") || ACP_FEATURES.is_empty(),
+        "unexpected default-features change: {line}"
+    );
+}
+
+/// No crate in the workspace may turn on an unstable ACP feature either: Cargo
+/// unifies features, so one would reach Tori.
+#[test]
+fn no_workspace_crate_enables_unstable_acp_features() {
+    for (path, text) in workspace_files(|p| p.file_name().is_some_and(|n| n == "Cargo.toml")) {
+        for (n, line) in text.lines().enumerate() {
+            if line.contains("agent-client-protocol") && line.contains("unstable") {
+                panic!(
+                    "{}:{}: enables an unstable ACP feature; Tori speaks stable v1 only \
+                     (ADR-0067, {SKILL}): {line}",
+                    path.display(),
+                    n + 1
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Source scan
+
+/// Source with comments blanked (`code` also blanks string and char literals),
+/// byte offsets preserved so line numbers stay true.
+struct Cleaned {
+    code: Vec<u8>,
+    /// String literals as `(start offset, contents)`.
+    strings: Vec<(usize, String)>,
+}
+
+fn clean(src: &str) -> Cleaned {
+    let b = src.as_bytes();
+    let mut code = b.to_vec();
+    let mut strings = Vec::new();
+    let blank = |code: &mut Vec<u8>, from: usize, to: usize| {
+        for c in &mut code[from..to] {
+            if *c != b'\n' {
+                *c = b' ';
+            }
+        }
+    };
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'/' && b.get(i + 1) == Some(&b'/') {
+            let end = b[i..]
+                .iter()
+                .position(|&x| x == b'\n')
+                .map_or(b.len(), |p| i + p);
+            blank(&mut code, i, end);
+            i = end;
+        } else if c == b'/' && b.get(i + 1) == Some(&b'*') {
+            let mut depth = 0;
+            let mut j = i;
+            while j < b.len() {
+                if b[j] == b'/' && b.get(j + 1) == Some(&b'*') {
+                    depth += 1;
+                    j += 2;
+                } else if b[j] == b'*' && b.get(j + 1) == Some(&b'/') {
+                    depth -= 1;
+                    j += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    j += 1;
+                }
+            }
+            blank(&mut code, i, j);
+            i = j;
+        } else if (c == b'r' || (c == b'b' && b.get(i + 1) == Some(&b'r')))
+            && !prev_is_ident(b, i)
+            && raw_string_start(b, i + usize::from(c == b'b')).is_some()
+        {
+            let at = i + usize::from(c == b'b');
+            let (hashes, body) = raw_string_start(b, at).unwrap();
+            let close: Vec<u8> = std::iter::once(b'"')
+                .chain(std::iter::repeat_n(b'#', hashes))
+                .collect();
+            let end = b[body..]
+                .windows(close.len())
+                .position(|w| w == close.as_slice())
+                .map_or(b.len(), |p| body + p);
+            strings.push((i, src[body..end].to_string()));
+            let stop = (end + close.len()).min(b.len());
+            blank(&mut code, i, stop);
+            i = stop;
+        } else if c == b'"' {
+            let mut j = i + 1;
+            while j < b.len() && b[j] != b'"' {
+                j += if b[j] == b'\\' { 2 } else { 1 };
+            }
+            let end = j.min(b.len());
+            strings.push((i, src[i + 1..end].to_string()));
+            blank(&mut code, i, (end + 1).min(b.len()));
+            i = end + 1;
+        } else if c == b'\'' {
+            // Char literal, or a lifetime / label (left alone).
+            let len = if b.get(i + 1) == Some(&b'\\') {
+                b[i + 2..].iter().position(|&x| x == b'\'').map(|p| p + 3)
+            } else {
+                let w = utf8_width(b.get(i + 1).copied().unwrap_or(0));
+                (b.get(i + 1 + w) == Some(&b'\'')).then_some(w + 2)
+            };
+            match len {
+                Some(n) => {
+                    blank(&mut code, i, i + n);
+                    i += n;
+                }
+                None => i += 1,
+            }
+        } else {
+            i += 1;
+        }
+    }
+    Cleaned { code, strings }
+}
+
+fn prev_is_ident(b: &[u8], i: usize) -> bool {
+    i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')
+}
+
+/// At `b[i] == 'r'`: `Some((hash count, body start))` when a raw string opens here.
+fn raw_string_start(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    if b.get(i) != Some(&b'r') {
+        return None;
+    }
+    let hashes = b[i + 1..].iter().take_while(|&&x| x == b'#').count();
+    (b.get(i + 1 + hashes) == Some(&b'"')).then_some((hashes, i + 2 + hashes))
+}
+
+fn utf8_width(lead: u8) -> usize {
+    match lead {
+        0xF0..=0xFF => 4,
+        0xE0..=0xEF => 3,
+        0xC0..=0xDF => 2,
+        _ => 1,
+    }
+}
+
+/// Byte ranges of items behind `#[cfg(test)]` (in comment- and string-free code).
+fn test_ranges(code: &[u8]) -> Vec<(usize, usize)> {
+    let attr = b"#[cfg(test)]";
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(p) = code[i..].windows(attr.len()).position(|w| w == attr) {
+        let start = i + p;
+        let mut j = start + attr.len();
+        let mut depth = 0i32;
+        let mut end = code.len();
+        while j < code.len() {
+            match code[j] {
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth -= 1,
+                b';' if depth == 0 => {
+                    end = j + 1;
+                    break;
+                }
+                b'{' if depth == 0 => {
+                    let mut braces = 0i32;
+                    while j < code.len() {
+                        match code[j] {
+                            b'{' => braces += 1,
+                            b'}' => {
+                                braces -= 1;
+                                if braces == 0 {
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                        j += 1;
+                    }
+                    end = (j + 1).min(code.len());
+                    break;
+                }
+                _ => {}
+            }
+            j += 1;
+        }
+        out.push((start, end));
+        i = end;
+    }
+    out
+}
+
+/// One product source file: code without comments and test items, plus its
+/// string literals outside test items.
+struct ProductSource {
+    path: PathBuf,
+    original: String,
+    code: String,
+    strings: Vec<(usize, String)>,
+}
+
+impl ProductSource {
+    fn load(path: &Path) -> Self {
+        let original = std::fs::read_to_string(path).unwrap();
+        let Cleaned { mut code, strings } = clean(&original);
+        let ranges = test_ranges(&code);
+        for &(s, e) in &ranges {
+            for c in &mut code[s..e] {
+                if *c != b'\n' {
+                    *c = b' ';
+                }
+            }
+        }
+        let strings = strings
+            .into_iter()
+            .filter(|(at, _)| !ranges.iter().any(|&(s, e)| (s..e).contains(at)))
+            .collect();
+        Self {
+            path: path.to_path_buf(),
+            code: String::from_utf8_lossy(&code).into_owned(),
+            original,
+            strings,
+        }
+    }
+
+    fn line_of(&self, at: usize) -> usize {
+        self.original[..at.min(self.original.len())]
+            .matches('\n')
+            .count()
+            + 1
+    }
+
+    fn name(&self) -> String {
+        self.path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// `(line, needle)` for each needle found in the code as a whole path/word.
+    fn find(&self, needles: &[&str]) -> Vec<(usize, String)> {
+        let b = self.code.as_bytes();
+        let mut hits = Vec::new();
+        for needle in needles {
+            let mut from = 0;
+            while let Some(p) = self.code[from..].find(needle) {
+                let at = from + p;
+                let end = at + needle.len();
+                let word =
+                    |x: Option<&u8>| x.is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_');
+                if !word(at.checked_sub(1).and_then(|k| b.get(k))) && !word(b.get(end)) {
+                    hits.push((self.line_of(at), needle.to_string()));
+                }
+                from = end;
+            }
+        }
+        hits
+    }
+}
+
+fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            if p.file_name()
+                .is_some_and(|n| n != "target" && n != "node_modules")
+            {
+                rs_files(&p, out);
+            }
+        } else if p.extension().is_some_and(|e| e == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+fn tori_sources() -> Vec<ProductSource> {
+    let mut files = Vec::new();
+    rs_files(&tori_dir().join("src"), &mut files);
+    files.sort();
+    assert!(!files.is_empty(), "no sources found under crates/tori/src");
+    files.iter().map(|p| ProductSource::load(p)).collect()
+}
+
+fn report(what: &str, todo: &str, hits: Vec<String>) {
+    assert!(
+        hits.is_empty(),
+        "{what}:\n  {}\n{todo} See {SKILL}.",
+        hits.join("\n  ")
+    );
+}
+
+#[test]
+fn tori_writes_files_only_in_live_session() {
+    let mut hits = Vec::new();
+    for src in tori_sources().iter().filter(|s| s.name() != FILE_WRITER) {
+        for (line, n) in src.find(&[
+            "fs::write",
+            "File::create",
+            "OpenOptions",
+            "fs::rename",
+            "fs::copy",
+            "fs::create_dir",
+            "fs::create_dir_all",
+            "set_permissions",
+        ]) {
+            hits.push(format!("crates/tori/src/{}:{line}: {n}", src.name()));
+        }
+    }
+    report(
+        "Tori writes a file outside live_session.rs",
+        "Tori retains nothing: the only file it writes is the live-session handle. \
+         Keep prompts, file contents, env and transcripts off disk.",
+        hits,
+    );
+}
+
+#[test]
+fn tori_has_no_network_client() {
+    let mut hits = Vec::new();
+    for src in tori_sources() {
+        for (line, n) in src.find(&[
+            "reqwest",
+            "hyper",
+            "ureq",
+            "surf",
+            "isahc",
+            "curl",
+            "tungstenite",
+            "tokio_tungstenite",
+            "websocket",
+            "TcpStream",
+            "TcpListener",
+            "UdpSocket",
+            "std::net",
+            "tokio::net",
+        ]) {
+            hits.push(format!("crates/tori/src/{}:{line}: {n}", src.name()));
+        }
+    }
+    report(
+        "Tori uses a network API",
+        "Tori talks to the agent over the child's stdio only: no HTTP, WebSocket, \
+         telemetry or analytics.",
+        hits,
+    );
+}
+
+#[test]
+fn tori_spawns_without_a_shell() {
+    const SHELLS: &[&str] = &[
+        "sh",
+        "bash",
+        "zsh",
+        "dash",
+        "fish",
+        "ksh",
+        "cmd",
+        "cmd.exe",
+        "powershell",
+        "pwsh",
+    ];
+    let mut hits = Vec::new();
+    for src in tori_sources() {
+        for (at, s) in &src.strings {
+            let first = s.split_whitespace().next().unwrap_or("");
+            let program = first.rsplit('/').next().unwrap_or(first);
+            if SHELLS.contains(&program) || s.trim() == "-c" || s.trim() == "/C" {
+                hits.push(format!(
+                    "crates/tori/src/{}:{}: \"{s}\"",
+                    src.name(),
+                    src.line_of(*at)
+                ));
+            }
+        }
+    }
+    report(
+        "Tori names a shell or passes `-c`",
+        "Spawn the adapter directly from a fixed recipe (argv, no shell); never interpolate \
+         the agent name or any input into a command line.",
+        hits,
+    );
+}
+
+#[test]
+fn tori_neither_filters_nor_logs_the_environment() {
+    let mut hits = Vec::new();
+    for src in tori_sources() {
+        for (line, n) in src.find(&["env_clear", "env_remove"]) {
+            hits.push(format!(
+                "crates/tori/src/{}:{line}: {n} (the agent inherits the env by decision)",
+                src.name()
+            ));
+        }
+        if src.name() != ENV_READER {
+            for (line, n) in src.find(&["env::vars", "env::vars_os", "env::var", "env::var_os"]) {
+                hits.push(format!(
+                    "crates/tori/src/{}:{line}: {n} (only redact.rs reads env, to mask it)",
+                    src.name()
+                ));
+            }
+        }
+        for (line, n) in src.find(&["println!", "eprintln!", "print!", "eprint!", "dbg!"]) {
+            hits.push(format!("crates/tori/src/{}:{line}: {n} (Tori emits only through the redacted progress channel)", src.name()));
+        }
+    }
+    report(
+        "Tori touches the environment or prints directly",
+        "The agent inherits the developer's env untouched; Tori never logs it or prints \
+         outside ProgressEmitter.",
+        hits,
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Workspace
+
+/// Every file under `crates/` (skipping build output) that matches `keep`.
+fn workspace_files(keep: impl Fn(&Path) -> bool) -> Vec<(PathBuf, String)> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if p.file_name()
+                    .is_some_and(|n| n != "target" && n != "node_modules")
+                {
+                    walk(&p, out);
+                }
+            } else {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&workspace_root().join("crates"), &mut files);
+    files.push(workspace_root().join("Cargo.toml"));
+    files.sort();
+    files
+        .into_iter()
+        .filter(|p| keep(p))
+        .filter_map(|p| std::fs::read_to_string(&p).ok().map(|t| (p, t)))
+        .collect()
+}
+
+/// The ACP SDK logs every JSON-RPC message (prompts, file contents, tool output)
+/// at `trace`. No crate in the workspace installs a `tracing` subscriber.
+#[test]
+fn no_crate_installs_a_tracing_subscriber() {
+    // Built from pieces so this file does not match itself.
+    let needles = [
+        concat!("tracing", "_subscriber"),
+        concat!("tracing", "-subscriber"),
+        concat!("subscriber::", "set_global_default"),
+        concat!("subscriber::", "set_default"),
+        concat!("subscriber::", "with_default"),
+        concat!("tracing", "_log"),
+        concat!("tracing", "-log"),
+    ];
+    let me = Path::new(file!()).file_name().unwrap().to_owned();
+    let mut hits = Vec::new();
+    let files = workspace_files(|p| {
+        p.file_name().is_some_and(|n| {
+            n == "Cargo.toml" || (n != me && p.extension().is_some_and(|e| e == "rs"))
+        })
+    });
+    assert!(
+        files.len() > 5,
+        "workspace scan found too few files: {}",
+        files.len()
+    );
+    for (path, text) in files {
+        for (n, line) in text.lines().enumerate() {
+            if let Some(needle) = needles.iter().find(|x| line.contains(**x)) {
+                hits.push(format!("{}:{}: {needle}", path.display(), n + 1));
+            }
+        }
+    }
+    report(
+        "a crate installs or depends on a tracing subscriber",
+        "The ACP SDK logs every message at trace; a subscriber would put prompts and file \
+         contents in logs. Do not add one.",
+        hits,
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Permission
+
+/// Two internal postures, nothing user-facing (ADR-0066). The exhaustive match
+/// stops compiling if a posture (a deny-all or "ask" mode) is added back.
+#[test]
+fn permission_postures_are_the_two_internal_ones() {
+    fn label(m: &tori::PermissionMode) -> &'static str {
+        match m {
+            tori::PermissionMode::ApproveAll => "write roles",
+            tori::PermissionMode::ApproveReads => "read-only roles",
+        }
+    }
+    assert_eq!(label(&tori::PermissionMode::default()), "write roles");
+    assert_eq!(
+        label(&tori::PermissionMode::ApproveReads),
+        "read-only roles"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Bounded buffers
+
+/// What Tori holds from the agent stays bounded: the progress channel, the
+/// pending text under backpressure and the per-stream hold. (The stderr capture
+/// is guarded by `native_acp::tests::stderr_capture_is_bounded_and_keeps_the_latest_lines`.)
+#[test]
+fn progress_buffers_are_bounded() {
+    let (tx, _rx) = tori::progress_channel();
+    assert_eq!(tx.max_capacity(), tori::PROGRESS_CHANNEL_CAP);
+    // Compile-time: raising a cap past these limits fails the build of this test.
+    const {
+        assert!(
+            tori::PROGRESS_CHANNEL_CAP <= 1024,
+            "progress channel cap grew past 1024"
+        );
+        assert!(
+            tori::PENDING_TEXT_CAP <= 1024 * 1024,
+            "pending text cap grew past 1 MiB"
+        );
+        assert!(
+            tori::STREAM_HOLD_CAP <= 64 * 1024,
+            "stream hold cap grew past 64 KiB"
+        );
+    }
+    // A whitespace-free run longer than the hold is released, not held.
+    let long = "x".repeat(tori::STREAM_HOLD_CAP + 1);
+    assert_eq!(
+        tori::redact::stream_cut(&long, tori::STREAM_HOLD_CAP),
+        long.len()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The scanner itself
+
+#[test]
+fn scanner_skips_comments_test_items_and_literals_but_sees_code() {
+    let src = r##"
+// fs::write in a comment
+/* File::create in a block */
+fn product() { let _ = "OpenOptions in a string"; let c = '{'; std::fs::write("p", b"x"); }
+#[cfg(test)]
+fn helper() -> Result<(), String> { std::fs::write("t", "}"); Ok(()) }
+#[cfg(test)]
+mod tests { fn t() { let _ = std::fs::File::create("x"); let s = r#"bash -c"#; } }
+fn after<'a>(x: &'a str) -> &'a str { Command::new("sh"); x }
+"##;
+    let dir = std::env::temp_dir().join(format!("tori-arch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("probe.rs");
+    std::fs::write(&path, src).unwrap();
+    let s = ProductSource::load(&path);
+    let hits = s.find(&["fs::write", "File::create", "OpenOptions"]);
+    assert_eq!(hits, vec![(4, "fs::write".to_string())], "{}", s.code);
+    let strings: Vec<&str> = s.strings.iter().map(|(_, x)| x.as_str()).collect();
+    assert!(strings.contains(&"sh"), "{strings:?}");
+    assert!(!strings.iter().any(|x| x.contains("bash")), "{strings:?}");
+    assert!(
+        s.code.contains("fn after"),
+        "code after test items survives"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
