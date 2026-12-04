@@ -847,12 +847,18 @@ fn classify(e: &AcpError, acc: &Acc) -> TurnErrorKind {
         {
             return TurnErrorKind::ExitedDuringStartup;
         }
-        if e.code == ErrorCode::INTERNAL_ERROR
-            && e.data
-                .as_ref()
-                .and_then(|d| d.as_str())
-                .is_some_and(|d| d.contains("os error"))
-        {
+        let io = e
+            .data
+            .as_ref()
+            .and_then(|d| d.as_str())
+            .filter(|d| e.code == ErrorCode::INTERNAL_ERROR && d.contains("os error"));
+        if let Some(io) = io {
+            // A broken pipe means the process did start and was already gone
+            // when Tori wrote `initialize` (common on Linux, where the write
+            // loses the race with the exit report).
+            if io.contains("Broken pipe") || io.contains("os error 32") {
+                return TurnErrorKind::ExitedDuringStartup;
+            }
             // The SDK wraps a failed spawn as an internal error carrying the io error.
             return TurnErrorKind::StartFailed;
         }
@@ -3135,6 +3141,13 @@ mod tests {
         assert_eq!(
             classify(&spawn, &acc_with(false)),
             TurnErrorKind::StartFailed
+        );
+
+        // The process started and died before reading `initialize`.
+        let pipe = AcpError::internal_error().data("Broken pipe (os error 32)");
+        assert_eq!(
+            classify(&pipe, &acc_with(false)),
+            TurnErrorKind::ExitedDuringStartup
         );
 
         let other = AcpError::new(-32603, "boom");

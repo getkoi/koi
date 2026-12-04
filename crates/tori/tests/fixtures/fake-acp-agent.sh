@@ -6,7 +6,7 @@
 # Usage: fake-acp-agent.sh <scenario> <log-file>
 #
 # Scenarios:
-#   exit-at-startup  writes to stderr and exits 3 before reading anything
+#   exit-at-startup  reads the first request, writes to stderr and exits 3
 #   v2               answers initialize with protocolVersion 2
 #   auth             session/new fails with auth_required (-32000)
 #   refuse           the prompt ends with stopReason refusal
@@ -41,6 +41,10 @@ chunk() {
 }
 
 if [ "$scenario" = exit-at-startup ]; then
+  # Read the first request before dying, like an adapter that boots, checks
+  # its login and gives up. Exiting without reading would race the client's
+  # write of `initialize` (EPIPE), and the stderr below could be lost.
+  IFS= read -r _first || true
   echo "fake-agent: starting" >&2
   echo "fake-agent: not logged in" >&2
   exit 3

@@ -474,7 +474,7 @@ mod tests {
         let http = FakeHttp::with(&[("https://registry.test/registry.json", FIXTURE.to_vec())]);
         let e = env(tmp.path(), &http, &NoTools);
         let mut out = Vec::new();
-        list(&e, false, &mut out).unwrap();
+        let _ = list(&e, false, &mut out).unwrap();
         let text = String::from_utf8(out).unwrap();
         let verified = text.find("Verified agents").unwrap();
         let unverified = text.find("Unverified agents").unwrap();
