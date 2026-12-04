@@ -25,3 +25,19 @@ test("structured data is valid JSON and cannot close its script tag", () => {
   expect(data["@context"]).toBe("https://schema.org");
   expect(data.itemListElement[0].name).toBe("</script><b>");
 });
+
+test("articles name their author and every page fills the twitter card", () => {
+  const head = metadata("pt", "/historias/x", "X", "Y", {
+    type: "article",
+    published: "2026-09-02",
+  });
+  const byName = Object.fromEntries(
+    head.meta.flatMap((m) => ("name" in m ? [[m.name, m.content]] : [])),
+  );
+  expect(byName.author).toBe("Matheus P. Silva");
+  expect(byName["twitter:title"]).toBe("X · Koi");
+  expect(byName["twitter:description"]).toBe("Y");
+  expect(byName["twitter:image"]).toBe(shareImage.url);
+  const plain = metadata("pt", "/preco", "Preço", "Grátis.");
+  expect(plain.meta.some((m) => "name" in m && m.name === "author")).toBe(false);
+});

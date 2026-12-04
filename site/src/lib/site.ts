@@ -72,6 +72,7 @@ export const published = { article: "2026-09-02", ways: "2026-12-03" };
 type JsonLd = Record<string, unknown>;
 export type HeadExtras = {
   type?: "website" | "article";
+  // Marks the page as an article by the site's author.
   published?: string;
   data?: JsonLd[];
 };
@@ -109,11 +110,15 @@ export function metadata(
       { property: "og:locale:alternate", content: ogLocale[other] },
       ...(extras.published
         ? [
+            { name: "author", content: author },
             { property: "article:published_time", content: extras.published },
             { property: "article:author", content: origin + paths[lang].author },
           ]
         : []),
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: name },
+      { name: "twitter:description", content: description },
+      { name: "twitter:image", content: shareImage.url },
       { name: "twitter:image:alt", content: shareImage.alt[lang] },
     ],
     links: [
