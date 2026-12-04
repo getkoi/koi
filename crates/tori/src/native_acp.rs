@@ -212,6 +212,8 @@ struct Acc {
     /// Last known value per non-model config option id, at most
     /// [`ev::CONFIG_VALUES`] ids, so `config_option_update` reports only changes.
     option_values: BTreeMap<String, String>,
+    /// The session title the agent last set (redacted, bounded); for the summary.
+    session_title: Option<String>,
 }
 
 impl Acc {
@@ -229,6 +231,7 @@ impl Acc {
             stop_reason: self.stop_reason.clone(),
             error_kind: None,
             auth_methods: self.auth_methods.clone(),
+            session_title: self.session_title.clone(),
         }
     }
 }
@@ -1802,6 +1805,13 @@ fn handle_update(
                 title: patch(&info.title),
                 updated_at: patch(&info.updated_at),
             };
+            if let Some(title) = &info.title {
+                // Kept for the turn summary (yokai's session log): redacted and
+                // bounded exactly as the emitted event will be.
+                acc.lock().unwrap().session_title = title
+                    .as_deref()
+                    .map(|t| ev::short(t, ev::SESSION_TITLE_BYTES));
+            }
             if info.title.is_some() || info.updated_at.is_some() {
                 events.emit(ProgressEvent::SessionInfo(info));
             }
@@ -2829,6 +2839,27 @@ mod tests {
             let shown = format!("{evs:?}");
             assert!(!shown.contains("ghp_0123"), "{json}: {shown}");
         }
+    }
+
+    #[test]
+    fn session_title_reaches_the_summary_redacted_bounded_and_clearable() {
+        let t = "ghp_0123456789abcdefghijABCDEFGHIJ";
+        let (a, _) = drain(upd(&format!(
+            r#"{{"sessionUpdate":"session_info_update","title":"Fix {t} {}"}}"#,
+            "x".repeat(2000)
+        )));
+        let title = a.summary("cursor".into()).session_title.unwrap();
+        assert!(!title.contains("ghp_0123"), "{title}");
+        assert!(title.starts_with("Fix "), "{title}");
+        assert!(title.len() <= ev::SESSION_TITLE_BYTES, "{}", title.len());
+        // `updatedAt` alone leaves the title alone; an explicit null clears it.
+        let acc = Mutex::new(a);
+        let emitter = ProgressEmitter::new(tokio::sync::mpsc::channel(8).0);
+        let update = |json: &str| handle_update(upd(json), &emitter, &acc, false);
+        update(r#"{"sessionUpdate":"session_info_update","updatedAt":"now"}"#);
+        assert!(acc.lock().unwrap().session_title.is_some());
+        update(r#"{"sessionUpdate":"session_info_update","title":null}"#);
+        assert!(acc.lock().unwrap().session_title.is_none());
     }
 
     #[test]

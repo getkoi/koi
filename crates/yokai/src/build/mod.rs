@@ -215,6 +215,9 @@ pub async fn run(
         .await?;
         add_cost(&mut cost_usd, coder_summary.accounted_cost());
         add_tokens(&mut tokens, coder_summary.accounted_tokens());
+        // A login error, a refusal or an abort ends the loop before the sensors:
+        // judging the tree would only judge work that never happened (ADR-0070).
+        let stop = crate::turn_policy::check(&coder_summary);
         let _ = events
             .send(LoopEvent::TurnCompleted {
                 iter: n,
@@ -222,6 +225,7 @@ pub async fn run(
                 summary: coder_summary,
             })
             .await;
+        stop?;
 
         // Sense — sensor commands against the tree.
         if let Some(folder) = &req.reviewed_gate {
@@ -256,6 +260,7 @@ pub async fn run(
                     let (report, judge_summary) = run_judge(connector, j, &req, &events).await?;
                     add_cost(&mut cost_usd, judge_summary.accounted_cost());
                     add_tokens(&mut tokens, judge_summary.accounted_tokens());
+                    let stop = crate::turn_policy::check(&judge_summary);
                     let _ = events
                         .send(LoopEvent::TurnCompleted {
                             iter: n,
@@ -263,6 +268,7 @@ pub async fn run(
                             summary: judge_summary,
                         })
                         .await;
+                    stop?;
                     Some(report)
                 }
                 None => {

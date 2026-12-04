@@ -1,6 +1,7 @@
 # 0065 — A closed stdout pipe stops a headless run
 
-Status: accepted.
+Status: accepted. Amended by [0071](0071-graceful-abort.md): a live agent turn is first
+cancelled with `session/cancel` and given a bounded wait before the run is dropped.
 
 ## Decision
 

@@ -59,6 +59,22 @@ impl Wizard {
             changed = true;
         }
         trim_logs(&mut self.logs);
+        // A graceful stop is underway (ADR-0071): finish it once the agent has
+        // stopped, or kill it when the bound runs out.
+        if let Some(deadline) = pending.stopping {
+            let finished = pending.task.is_finished();
+            if finished || Instant::now() >= deadline {
+                self.cancel_job().await;
+                if !finished {
+                    self.status = format!(
+                        "The agent did not stop within {}s — killed it. Your draft and saved checkpoints are preserved.",
+                        yokai::abort::STOP_BOUND.as_secs()
+                    );
+                }
+                return true;
+            }
+            return changed;
+        }
         if !pending.task.is_finished() {
             return changed;
         }
@@ -291,7 +307,7 @@ impl Wizard {
     pub(super) fn propose_environment(&mut self, feedback: String) -> Result<()> {
         self.reload()?;
         let cfg = self.cfg.clone();
-        let connector = self.connector.clone();
+        let connector = self.turn_connector();
         self.start(JobKind::Dockerfile, move |logs| {
             tokio::spawn(async move {
                 JobResult::Dockerfile(

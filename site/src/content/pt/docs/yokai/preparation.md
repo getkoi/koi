@@ -30,7 +30,7 @@ Uma linha do tempo vertical à esquerda mostra cada etapa e o estado dela. Cliqu
 
 ## Navegação
 
-As setas para cima e para baixo trocam de campo e de botão. As setas laterais mudam escolhas simples. Enter abre um seletor ou aperta um botão. Tab, o mouse e os atalhos de letra também funcionam. Escape fecha Details, sai de um editor de tier, cancela um trabalho em andamento ou sai de uma tela parada.
+As setas para cima e para baixo trocam de campo e de botão. As setas laterais mudam escolhas simples. Enter abre um seletor ou aperta um botão. Tab, o mouse e os atalhos de letra também funcionam. Escape fecha Details, sai de um editor de tier, cancela um trabalho em andamento ou sai de uma tela parada. Cancelar enquanto um agente escreve uma proposta primeiro pede que ele pare (`session/cancel`, até 11 segundos); aperte `c` de novo para parar na hora. Um erro de login ou uma recusa não é repetido: a mensagem diz o que corrigir.
 
 Tarefas longas mostram uma Kitsune animada, o tempo decorrido e o que está rodando. `YOKAI_REDUCED_MOTION=1` deixa a Kitsune parada. A saída bruta fica em Details.
 

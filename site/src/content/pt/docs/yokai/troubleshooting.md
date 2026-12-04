@@ -39,7 +39,11 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 | `HALT: agent turn … timed out` | O turno passou de `agent_timeout_secs` (padrão 1800). O Yokai pediu ao agente que parasse (`session/cancel`), esperou até 5 segundos e encerrou o adaptador | Aumente o valor, ou descubra por que o agente travou |
 | Aviso: `effort … exposes no … selection` | `effort` em um agente sem seletor de raciocínio, muitas vezes o Cursor | Tire `effort` desse candidato. Use `speed` ou `session_options` |
 | `cost ceiling reached`, `token ceiling reached` | `--max-cost` ou `--max-tokens` | Aumente ou retire a flag |
-| Todos os candidatos pulados | Problema de login ou de cota em todos os candidatos | Corrija o agente, ou espere `tiers.retry_after_secs` |
+| Todos os candidatos pulados | Problema de cota ou de acesso em todos os candidatos | Corrija o agente, ou espere `tiers.retry_after_secs` |
+| Aviso: `max_tokens: the work is partial — continuing in the same session (1/2)` | O agente bateu no limite de saída ou de requisições antes de terminar | Nada. O yokai pede que ele continue, no máximo duas vezes |
+| `the agent stopped on max_tokens again after 2 continuation(s) …` | Ainda parcial depois de duas continuações | O turno falha como qualquer falha do agente (`r` retoma). Divida a fase ou aumente o limite do próprio agente |
+| `stopping — sent session/cancel to the agent; waiting up to 11s …` | Você apertou `x` (ou `q`) durante um turno do agente | Espere a parada limpa, ou aperte a tecla de novo para encerrar na hora |
+| `the agent did not stop in time — killed it` | O agente ignorou o `session/cancel` por 11 segundos | Nada. A sessão fica guardada e `r` retoma |
 
 ## Início do agente e login
 
@@ -47,7 +51,9 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 | --- | --- | --- |
 | `` `cursor-agent` was not found on PATH `` (ou `node`, `npx`, `opencode`) | O adaptador do agente não está instalado | Instale. O `yokai doctor` diz o que falta |
 | `` the agent adapter for `…` exited during startup ``, com linhas `stderr:` | O adaptador saiu antes do handshake do ACP, muitas vezes por falta de login ou instalação quebrada | Leia as linhas `stderr:`. Rode o agente uma vez à mão |
-| `` `…` needs a login before it can run `` | O agente respondeu *authentication required* | Faça login pelo próprio agente (veja [login dos agentes](/docs/yokai/cli#login-dos-agentes)). A mensagem lista os métodos de login quando o agente os envia |
+| `` `…` needs a login before it can run … yokai stopped without retrying `` | O agente respondeu *authentication required*. O yokai para na hora: sem nova tentativa, sem outro candidato, sem outro agente | Faça login pelo próprio agente (a mensagem diz como; veja [login dos agentes](/docs/yokai/cli#login-dos-agentes)) e rode `yokai` de novo. A mensagem lista os métodos de login quando o agente os envia |
+| `` `…` refused to continue (stop reason: refusal) `` | O agente recusou a tarefa, e o próximo candidato também (ou não havia outro). Nenhum sensor rodou e nenhum reparo foi gasto | Procure no plano da fase ou no prompt algo que o agente não vai fazer, mude e rode `yokai` de novo |
+| Aviso: `skip … (unreachable: adapter not installed)`, `(… adapter exited during startup)`, `(unstable: timed out)` | A busca por candidatos pulou um candidato por um motivo de início conhecido | Corrija esse agente (o `yokai doctor` mostra o handshake de cada agente), ou deixe a busca usar o próximo |
 | `the agent speaks ACP protocol version …` | O adaptador fala uma versão de protocolo diferente do ACP v1 | Atualize ou fixe o adaptador numa versão que fale v1 |
 
 ## Sandbox

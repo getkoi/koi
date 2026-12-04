@@ -4,6 +4,7 @@
 //! Yokai owns interactive onboarding, durable configuration and diagnostics.
 //! Junji prepares the repository files independently of this executable.
 
+pub mod abort;
 pub mod acts;
 pub use koi_shared::agents as agent_skills;
 pub mod assessment;
@@ -32,6 +33,7 @@ pub mod sessions;
 pub mod supervisor;
 pub mod tiers;
 pub mod tui;
+pub mod turn_policy;
 pub mod vcs;
 
 pub use config::{

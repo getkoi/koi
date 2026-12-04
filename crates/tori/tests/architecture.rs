@@ -677,6 +677,7 @@ fn progress_buffers_are_bounded() {
         assert!(ev::TOOL_CONTENT_ITEMS <= 64);
         assert!(ev::TOOL_LOCATIONS <= 256);
         assert!(ev::PLAN_ENTRIES <= 256);
+        assert!(ev::SESSION_TITLE_BYTES <= ev::SHORT_FIELD_BYTES);
         assert!(ev::COMMANDS <= 256);
         assert!(ev::CONFIG_VALUES <= 256);
         assert!(

@@ -52,22 +52,30 @@ Yokai sends no notifications. The exit code is the signal: wire it to an alert o
 
 ## What the agent stream shows
 
-Besides the agent's text, both front ends print one short line for what the agent reports along the way:
+Besides the agent's text, the cockpit keeps a small model of what the agent reports along the way ([ADR-0069](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md)):
+
+- **Tool calls.** One row per call, rewritten in place as the call moves on: `·` pending, `⚙` running (`✎` for an edit), `✓` done, `✗` failed, `⊘` cancelled. The row shows the title the agent settles on, the file, and for an edit the counts (`+12 −3`, or `new file +40`) with up to four changed lines under it. `· preview cut` means some lines were left out.
+- **Cancelled calls.** A call still open when the turn ends (finished, aborted or killed) is marked `⊘ … · cancelled`.
+- **Plan.** One checklist (`☰ plan 2/5 done · now: <step>`, then `[x]`, `[~]`, `[ ]` rows), kept at the live end of the stream and replaced on every update.
+- **Session title, mode and commands.** Shown in the agent pane's title (`“Fix the parser” · mode code · 12 cmds`), not as stream lines.
+- **Other updates.** A session option change or a non-text block (`image block · image/png`) prints one `…` line.
+
+Headless prints compact lines instead:
 
 | Line | When |
 | --- | --- |
-| `⚙ <title> · <kind>` | A tool call starts |
-| `✎ <file>` | An edit starts on a named file |
-| `✎ <file> · +12 −3` | An edit finishes with a diff; `(preview cut)` when it was too large to carry whole |
-| `… ✗ <title> failed` | A tool call fails |
-| `… plan 2/5 done · now: <step>` | The agent updates its plan |
-| `… session title: <title>` | The agent names the session |
-| `… 4 commands: /test /web …` | The agent lists its slash commands |
+| `⚙ <title> · execute` | A command or fetch starts running |
+| `✓ <title>` | A tool call finishes |
+| `✎ <title> · <file> · +12 −3` | An edit finishes |
+| `✗ <title> · failed` | A tool call fails |
+| `⊘ <title> · cancelled` | The turn ended before the call did |
+| `☰ plan 2/5 done · now: <step>` | The agent updates its plan |
+| `◆ session title: <title>` | The agent names the session |
+| `… 4 commands available` | The number of slash commands changes |
 | `… mode: <mode>` | The session's mode changes |
-| `… <option>: <value>` | A session option changes (the model keeps its own `⊙ model:` line) |
-| `… image block · image/png` | The agent sends something other than text; only its kind, type and name are shown |
+| `… <option>: <value>` | A session option changes |
 
-Steps in between, such as a tool call moving from pending to running, print nothing. Everything is redacted before it is printed, diffs are cut to a few kilobytes, and none of it is saved to disk.
+Everything is redacted before it is printed, and none of it is saved to disk except the session title, which `sessions.jsonl` keeps (redacted) with the turn's stop reason. Memory is bounded: 64 tool calls per turn (finished ones are dropped first), 12 plan rows, 4 preview lines of 160 characters, inside the stream's existing line and byte budget. The `--json` board is unchanged; it reports card progress, not the agent's activity ([ADR-0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md)).
 
 ## What can go wrong
 

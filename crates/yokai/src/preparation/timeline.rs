@@ -118,6 +118,106 @@ mod tests {
         assert!(!wizard.start_requested);
     }
 
+    /// An agent turn that stops on its cancel token (unless `deaf`), like Tori.
+    struct CancelAware {
+        deaf: bool,
+        saw_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    #[async_trait::async_trait]
+    impl tori::AgentConnector for CancelAware {
+        async fn run_turn(
+            &self,
+            req: tori::TurnRequest,
+            _events: tokio::sync::mpsc::Sender<tori::ProgressEvent>,
+        ) -> anyhow::Result<tori::TurnSummary> {
+            let token = req.cancel.expect("job turns carry a cancel token");
+            token.cancelled().await;
+            self.saw_cancel
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            if self.deaf {
+                std::future::pending::<()>().await;
+            }
+            Ok(yokai::abort::cancelled_summary(&req.agent))
+        }
+        fn for_parallel(&self) -> Box<dyn tori::AgentConnector> {
+            unimplemented!()
+        }
+    }
+
+    fn start_agent_job(
+        wizard: &mut Wizard,
+        deaf: bool,
+    ) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        let saw = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        wizard.connector = std::sync::Arc::new(CancelAware {
+            deaf,
+            saw_cancel: saw.clone(),
+        });
+        let connector = wizard.turn_connector();
+        let draft = wizard.assessment.clone().unwrap();
+        wizard.start(JobKind::Generate, move |_| {
+            tokio::spawn(async move {
+                let (tx, _rx) = tori::progress_channel();
+                let req = tori::TurnRequest {
+                    continuation_prompt: None,
+                    repo: ".".into(),
+                    agent: "cursor".into(),
+                    model: None,
+                    effort: None,
+                    session_options: Default::default(),
+                    timeout: None,
+                    prompt: "p".into(),
+                    permission: tori::PermissionMode::ApproveReads,
+                    live_session_path: None,
+                    live_session_role: None,
+                    resume_session_id: None,
+                    cancel: None,
+                };
+                let r = connector.run_turn(req, tx).await;
+                JobResult::Assessment(draft, r.map(|_| ()))
+            })
+        });
+        saw
+    }
+
+    #[tokio::test]
+    async fn cancel_stops_a_live_agent_turn_gracefully_and_a_second_cancel_forces() {
+        let (_dir, overrides) = fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.select(Step::Assessment).unwrap();
+        // Graceful: the first c sends session/cancel and the job winds down.
+        let saw = start_agent_job(&mut wizard, false);
+        while wizard.pending.as_ref().unwrap().abort.in_flight() == 0 {
+            tokio::task::yield_now().await;
+        }
+        press(&mut wizard, KeyCode::Char('c')).await;
+        assert!(wizard.pending.as_ref().unwrap().stopping.is_some());
+        assert!(
+            wizard.status.contains("press c again to force"),
+            "{}",
+            wizard.status
+        );
+        while wizard.pending.is_some() {
+            tokio::task::yield_now().await;
+            wizard.poll_job().await;
+        }
+        assert!(saw.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(wizard.status.starts_with("Cancelled"), "{}", wizard.status);
+        // Force: an agent that ignores the cancel is killed by the second c.
+        let saw = start_agent_job(&mut wizard, true);
+        while wizard.pending.as_ref().unwrap().abort.in_flight() == 0 {
+            tokio::task::yield_now().await;
+        }
+        press(&mut wizard, KeyCode::Char('c')).await;
+        while !saw.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        assert!(wizard.pending.is_some(), "still waiting for the deaf agent");
+        press(&mut wizard, KeyCode::Char('c')).await;
+        assert!(wizard.pending.is_none());
+    }
+
     #[tokio::test]
     async fn editing_an_inspected_step_cancels_work_and_keeps_the_prior_draft() {
         let (_dir, overrides) = fixture();

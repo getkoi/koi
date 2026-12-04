@@ -49,6 +49,27 @@ Atenção: o agente age sem pedir confirmação. O Yokai foi feito para execuç�
 
 Não há configuração de permissão. Se um script ainda passa `--permission`, tire a flag: o Yokai não a aceita mais. Uma chave `permission:` que sobrou no `yokai.yml` é ignorada com um aviso e some na próxima vez que o setup salvar. Veja [Segurança e privacidade](/docs/koi/security).
 
+## Como um turno pode terminar
+
+Todo turno do agente termina com um motivo de parada. O Yokai age sobre ele sem perguntar ([ADR-0070](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0070-stop-reason-policy.md)):
+
+| Parada | O que acontece |
+| --- | --- |
+| Terminou (`end_turn`) | O turno está pronto |
+| Limite de saída ou de requisições (`max_tokens`, `max_turn_requests`) | O Yokai pede que o agente continue na mesma sessão, no máximo duas vezes. Se ainda ficar parcial, o turno falha com o motivo |
+| Recusa | O Yokai tenta uma vez o próximo candidato da faixa, numa sessão nova. Uma segunda recusa, ou a falta de outro candidato, para a execução com o motivo. Nenhuma verificação roda e nenhum reparo é gasto |
+| Cancelado | Você parou. A execução fica estacionada e `r` retoma |
+| Precisa de login | A execução para na hora, com os métodos de login do agente e como entrar. Sem nova tentativa e sem passar para outro agente |
+| Adaptador ausente, caiu ao iniciar, protocolo errado, tempo esgotado | O candidato é pulado com esse motivo e o próximo roda |
+
+O `.koi/run/sessions.jsonl` registra o motivo de parada de cada turno e o título que o agente deu à sessão.
+
+## Pare uma execução
+
+`x` no cockpit para a fase em andamento. Quando o agente está no meio de um turno, o Yokai envia `session/cancel` e mostra `stopping…` por até 11 segundos enquanto o agente para com cuidado. A sessão fica guardada, então `r` continua de onde parou. Aperte `x` de novo para encerrar o agente na hora. Sair funciona igual: o cockpit fica aberto até o agente parar, e `q` de novo força ([ADR-0071](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0071-graceful-abort.md)).
+
+No modo headless, fechar o pipe de saída (`yokai --headless | head`) para a execução do mesmo jeito: o Yokai imprime um aviso no stderr, espera até 11 segundos pelo agente e sai com status 141.
+
 ## Depois de uma parada
 
 A execução continua a partir dos arquivos no disco, então uma parada não perde nada que já foi verificado. Se você parou uma fase com `x`, aperte `r` no cockpit. Depois de um HALT, corrija a causa e rode de novo. Se fechou o terminal ou a máquina reiniciou, rode `yokai` de novo no mesmo repositório. Ele lê o status do cartão: um cartão `building` continua no Build, um cartão `sealing` continua no Seal. Um turno de agente interrompido pode se religar à sessão dele por meio de `.koi/run/live-session.json`.

@@ -36,6 +36,7 @@ use tokio::{
     task::JoinHandle,
 };
 use tori::NativeAcpConnector;
+use yokai::abort::{AbortHandle, AbortRequest, CancellableConnector, STOP_BOUND};
 use yokai::{
     config::{self, Overrides},
     ModelTier, RunConfig, SandboxBackend, ThemeHour,
@@ -103,6 +104,11 @@ enum JobKind {
 struct Pending {
     kind: JobKind,
     task: JoinHandle<JobResult>,
+    /// Cancels the job's agent turn with `session/cancel` (ADR-0071).
+    abort: AbortHandle,
+    /// Set by the first cancel while a turn is live: when the graceful stop
+    /// gives up and the job is killed instead.
+    stopping: Option<Instant>,
     logs: UnboundedReceiver<String>,
     started: Instant,
     activity: loading::Activity,
@@ -111,6 +117,21 @@ struct Pending {
 impl Drop for Pending {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+/// Stop a job now: a live agent turn first gets `session/cancel` and up to
+/// [`STOP_BOUND`] to stop cleanly; then (or at once, when there is no live turn
+/// or a stop was already underway) the task is aborted, which kills the agent.
+async fn stop_pending(pending: &mut Pending) {
+    let stopped = pending.stopping.is_none()
+        && pending.abort.abort() == AbortRequest::Graceful
+        && tokio::time::timeout(STOP_BOUND, &mut pending.task)
+            .await
+            .is_ok();
+    if !stopped {
+        pending.task.abort();
+        let _ = (&mut pending.task).await;
     }
 }
 
@@ -157,6 +178,8 @@ struct Wizard {
     evidence: Option<evidence::Evidence>,
     ready_evidence: Option<evidence::Evidence>,
     connector: std::sync::Arc<dyn tori::AgentConnector>,
+    /// The abort handle of the job about to start (see [`Wizard::turn_connector`]).
+    next_abort: Option<AbortHandle>,
     /// Program used for Dockerfile and script edits. Unset reads `$VISUAL`, then `$EDITOR`.
     editor_program: Option<String>,
 }
@@ -236,11 +259,10 @@ pub(crate) async fn run(
         }
     }
     .await;
-    if let Some(pending) = wizard.pending.take() {
-        pending.task.abort();
-        // Wait for cancellation to drop subprocess guards and temporary files.
-        let mut pending = pending;
-        let _ = (&mut pending.task).await;
+    if let Some(mut pending) = wizard.pending.take() {
+        // Stop the agent cleanly when it is mid-turn, then wait for cancellation
+        // to drop subprocess guards and temporary files.
+        stop_pending(&mut pending).await;
     }
     if let Some(mut picker) = wizard.models.take() {
         picker.close().await;
@@ -353,6 +375,7 @@ impl Wizard {
             evidence: None,
             ready_evidence: None,
             connector: std::sync::Arc::new(NativeAcpConnector),
+            next_abort: None,
             editor_program: None,
         };
         wizard.load_step()?;
@@ -403,10 +426,27 @@ impl Wizard {
         self.complete_step(Step::Runtime);
         Ok(())
     }
+    /// `[c]` / Esc on a running job: a live agent turn gets `session/cancel` and
+    /// the job keeps running (bounded) until the agent stops; `[c]` again, or a
+    /// job with no live turn, stops it at once (ADR-0071).
+    async fn request_cancel(&mut self) {
+        if let Some(pending) = &mut self.pending {
+            if pending.stopping.is_none() && pending.abort.abort() == AbortRequest::Graceful {
+                pending.stopping = Some(Instant::now() + STOP_BOUND);
+                self.status = format!(
+                    "Stopping the agent (sent session/cancel; up to {}s)… press c again to force",
+                    STOP_BOUND.as_secs()
+                );
+                return;
+            }
+        }
+        self.cancel_job().await;
+    }
+    /// Stop the running job now (graceful first when its agent is mid-turn and no
+    /// stop is underway yet, bounded by [`STOP_BOUND`]).
     async fn cancel_job(&mut self) {
         if let Some(mut pending) = self.pending.take() {
-            pending.task.abort();
-            let _ = (&mut pending.task).await;
+            stop_pending(&mut pending).await;
             self.failed = Some(pending.kind);
         }
         self.auto = false;
@@ -477,6 +517,13 @@ impl Wizard {
         };
         self.select(next)
     }
+    /// The connector for a job that runs agent turns: tied to a fresh abort
+    /// handle that [`Self::start`] gives the job.
+    fn turn_connector(&mut self) -> std::sync::Arc<dyn tori::AgentConnector> {
+        let abort = AbortHandle::new();
+        self.next_abort = Some(abort.clone());
+        std::sync::Arc::new(CancellableConnector::new(self.connector.clone(), abort))
+    }
     fn start(&mut self, kind: JobKind, make: impl FnOnce(jobs::Logs) -> JoinHandle<JobResult>) {
         let (tx, rx) = unbounded_channel();
         self.logs.clear();
@@ -489,6 +536,8 @@ impl Wizard {
         self.trail.states[self.step.index()] = timeline::State::Working;
         self.pending = Some(Pending {
             kind,
+            abort: self.next_abort.take().unwrap_or_default(),
+            stopping: None,
             task: make(tx),
             logs: rx,
             started: Instant::now(),
@@ -500,7 +549,7 @@ impl Wizard {
         self.reload()?;
         self.changed(self.step);
         let cfg = self.cfg.clone();
-        let connector = self.connector.clone();
+        let connector = self.turn_connector();
         match self.step {
             Step::Sensors => {
                 let draft = self.sensors.take().context("no sensor draft")?;
@@ -950,12 +999,14 @@ impl Wizard {
                 }
                 KeyCode::PageUp => self.output_scroll = self.output_scroll.saturating_add(10),
                 KeyCode::PageDown => self.output_scroll = self.output_scroll.saturating_sub(10),
-                KeyCode::Esc | KeyCode::Char('c' | 'q') => {
+                KeyCode::Esc | KeyCode::Char('c') => {
+                    self.trail.preview = None;
+                    self.request_cancel().await;
+                }
+                KeyCode::Char('q') => {
                     self.trail.preview = None;
                     self.cancel_job().await;
-                    if key == KeyCode::Char('q') {
-                        return Ok(Some(false));
-                    }
+                    return Ok(Some(false));
                 }
                 _ => {}
             }

@@ -16,7 +16,7 @@ yokai guidance sensors|assess|sandbox # print the bundled helper rules
 
 There are no `configure`, `sensors` or `assess` subcommands. Preparation happens in the [wizard](/en/docs/yokai/preparation) or through the `/yokai` helper skill.
 
-`setup` needs an interactive terminal on the host and a Git repository. `doctor` checks tools, the run files, the gate review, whether the Junji skill is installed (`koi doctor` lists every agent and skill version) and which Linux `yokai` a sandbox launch will use; `--probe` also contacts the configured agents to confirm they are signed in. `guidance` needs no project.
+`setup` needs an interactive terminal on the host and a Git repository. `doctor` checks tools, the run files, the gate review, whether the Junji skill is installed (`koi doctor` lists every agent and skill version) and which Linux `yokai` a sandbox launch will use. It also starts each configured agent's adapter for the ACP handshake only (no session, no prompt, nothing charged) and shows the protocol, the agent's version and its login methods; a failure says whether the adapter is missing, crashed at startup, speaks another protocol or timed out. `--probe` also runs one tiny turn per agent to confirm it is signed in; a login error shows how to log in. `guidance` needs no project.
 
 ## Options
 

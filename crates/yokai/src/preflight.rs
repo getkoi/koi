@@ -476,6 +476,19 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
     )
 }
 
+/// How a user logs in to `agent` with the agent's own CLI — what yokai says when
+/// a run stops on a login error and the agent advertises no login method
+/// (Claude's adapter advertises none). Tori and yokai never log in themselves.
+pub fn login_hint(agent: &str) -> String {
+    match agent {
+        "claude" => "run `claude auth login` (or set ANTHROPIC_API_KEY)".into(),
+        "cursor" => "run `cursor-agent login`".into(),
+        "codex" => "run `codex login` (or set CODEX_API_KEY / OPENAI_API_KEY)".into(),
+        "opencode" => "run `opencode auth login` (or `opencode`, then `/connect`)".into(),
+        other => format!("log in with `{other}`'s own CLI"),
+    }
+}
+
 fn env_nonempty(key: &str) -> bool {
     std::env::var(key)
         .map(|value| !value.is_empty())
@@ -513,37 +526,136 @@ fn auth_hint_for(agent: &str) -> Check {
     }
 }
 
+/// What to do about a startup failure of `agent`, by its typed kind — so a
+/// missing adapter, a crash at startup, a protocol mismatch and a timeout each
+/// read differently in doctor, preflight and the tier walk.
+pub fn startup_advice(agent: &str, kind: Option<tori::TurnErrorKind>) -> String {
+    use tori::TurnErrorKind as K;
+    match kind {
+        Some(K::AgentNotFound) => format!(
+            "adapter not installed — install `{agent}`'s ACP adapter (see `yokai doctor`) and make sure it is on PATH"
+        ),
+        Some(K::StartFailed) => {
+            format!("adapter failed to start — check that `{agent}`'s adapter runs on its own")
+        }
+        Some(K::ExitedDuringStartup) => format!(
+            "adapter exited during startup — run `{agent}`'s CLI once by hand; a missing login or a broken install usually shows there"
+        ),
+        Some(K::UnsupportedProtocolVersion) => format!(
+            "unsupported ACP protocol version — update `{agent}`'s adapter (yokai speaks ACP v1)"
+        ),
+        Some(K::Timeout) => {
+            format!("timed out starting — `{agent}`'s adapter did not answer in time; retry, or check its network and install")
+        }
+        Some(K::AuthRequired) => format!("needs a login — {}", login_hint(agent)),
+        _ => "could not run".into(),
+    }
+}
+
+/// `initialize`-only handshake with every distinct agent in use: protocol,
+/// agent version, login methods — no session, no prompt, nothing charged.
+/// A failure names its typed cause ([`startup_advice`]).
+pub async fn handshake_check(cfg: &RunConfig) -> Check {
+    let mut details = Vec::new();
+    let mut worst = Level::Ok;
+    for agent in cfg.agents_in_use() {
+        match tori::preflight::handshake(&agent).await {
+            Ok(h) => {
+                let version = match (&h.agent_name, &h.agent_version) {
+                    (Some(n), Some(v)) => format!(" · {n} {v}"),
+                    (None, Some(v)) => format!(" · {v}"),
+                    (Some(n), None) => format!(" · {n}"),
+                    (None, None) => String::new(),
+                };
+                let login = if h.auth_methods.is_empty() {
+                    format!("login: none advertised ({})", login_hint(&agent))
+                } else {
+                    format!(
+                        "login: {}",
+                        crate::turn_policy::describe_methods(&h.auth_methods)
+                    )
+                };
+                details.push(format!(
+                    "{agent}: ACP v{}{version} · {login}",
+                    h.protocol_version
+                ));
+            }
+            Err(e) => {
+                worst = Level::Fail;
+                let kind = e.downcast_ref::<tori::ToriError>().map(|t| t.kind);
+                details.push(format!(
+                    "{agent}: {} ({})",
+                    startup_advice(&agent, kind),
+                    tori::redact(&e.to_string())
+                ));
+            }
+        }
+    }
+    Check::at(worst, "agent handshake", details.join(" · "))
+}
+
 /// Live auth round-trip for every distinct agent in use (ADR-0038). Fail closed if
-/// any agent fails.
+/// any agent fails. A login error shows the agent's login methods and how to log
+/// in; a startup failure names its typed cause.
 pub async fn auth_probe(cfg: &RunConfig) -> Check {
     let agents = cfg.agents_in_use();
     let mut details = Vec::new();
     let mut all_ok = true;
     for agent in &agents {
         let p = tori::preflight::auth_probe(agent, &cfg.repo).await;
-        if p.responded {
-            let cost = p
-                .cost_usd
-                .map(|c| format!(" (~${c:.4})"))
-                .unwrap_or_default();
-            details.push(format!("{agent}: ok{cost}"));
-        } else if p.agent_error {
-            all_ok = false;
-            details.push(format!(
-                "{agent}: ran but reported an error — configure credentials, then retry"
-            ));
-        } else {
-            all_ok = false;
-            details.push(format!(
-                "{agent}: could not run — {}",
-                p.error.unwrap_or_default()
-            ));
-        }
+        details.push(describe_probe(agent, &p));
+        all_ok &= p.responded;
     }
     if all_ok {
         Check::ok("auth probe", details.join(" · "))
     } else {
         Check::fail("auth probe", details.join(" · "))
+    }
+}
+
+/// One agent's auth-probe outcome, by typed cause.
+fn describe_probe(agent: &str, p: &tori::preflight::AuthProbe) -> String {
+    use tori::TurnErrorKind as K;
+    if p.responded {
+        let cost = p
+            .cost_usd
+            .map(|c| format!(" (~${c:.4})"))
+            .unwrap_or_default();
+        return format!("{agent}: ok{cost}");
+    }
+    match p.error_kind {
+        Some(K::AuthRequired) => {
+            let methods = if p.auth_methods.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " (login methods: {})",
+                    crate::turn_policy::describe_methods(&p.auth_methods)
+                )
+            };
+            format!("{agent}: needs a login{methods} — {}", login_hint(agent))
+        }
+        Some(
+            kind @ (K::AgentNotFound
+            | K::StartFailed
+            | K::ExitedDuringStartup
+            | K::UnsupportedProtocolVersion
+            | K::Timeout),
+        ) => format!("{agent}: {}", startup_advice(agent, Some(kind))),
+        _ if p.stop_reason == Some(tori::StopReason::Refusal) => {
+            format!(
+                "{agent}: answered with a refusal — the agent works, but declined the probe prompt"
+            )
+        }
+        _ if p.agent_error => format!(
+            "{agent}: ran but reported an error — {}; configure credentials ({}), then retry",
+            p.error.as_deref().unwrap_or("no detail"),
+            login_hint(agent)
+        ),
+        _ => format!(
+            "{agent}: could not run — {}",
+            p.error.as_deref().unwrap_or("no detail")
+        ),
     }
 }
 
@@ -555,4 +667,69 @@ pub async fn fail_fast(cfg: &RunConfig) -> Vec<Check> {
         .into_iter()
         .filter(|c| c.level == Level::Fail)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tori::preflight::AuthProbe;
+    use tori::TurnErrorKind as K;
+
+    fn failed(kind: Option<K>, agent_error: bool) -> AuthProbe {
+        AuthProbe {
+            responded: false,
+            agent_error,
+            cost_usd: None,
+            error: Some("boom".into()),
+            error_kind: kind,
+            stop_reason: None,
+            auth_methods: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn each_startup_failure_reads_differently() {
+        let kinds = [
+            K::AgentNotFound,
+            K::StartFailed,
+            K::ExitedDuringStartup,
+            K::UnsupportedProtocolVersion,
+            K::Timeout,
+            K::AuthRequired,
+        ];
+        let texts: Vec<String> = kinds
+            .iter()
+            .map(|k| startup_advice("cursor", Some(*k)))
+            .collect();
+        for (i, a) in texts.iter().enumerate() {
+            for b in &texts[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        assert!(texts[0].contains("not installed"));
+        assert!(texts[3].contains("ACP v1"));
+        assert!(texts[5].contains("cursor-agent login"));
+    }
+
+    #[test]
+    fn the_auth_probe_names_the_login_and_its_methods() {
+        let mut p = failed(Some(K::AuthRequired), true);
+        p.auth_methods = vec![tori::AuthMethodInfo {
+            id: "cursor_login".into(),
+            name: "Cursor login".into(),
+            description: None,
+            kind: tori::AuthMethodKind::Agent,
+        }];
+        let text = describe_probe("cursor", &p);
+        assert!(text.contains("needs a login"), "{text}");
+        assert!(text.contains("Cursor login (cursor_login)"), "{text}");
+        assert!(text.contains("cursor-agent login"), "{text}");
+        let text = describe_probe("cursor", &failed(Some(K::AgentNotFound), false));
+        assert!(text.contains("not installed"), "{text}");
+        let text = describe_probe("codex", &failed(None, true));
+        assert!(
+            text.contains("boom") && text.contains("codex login"),
+            "{text}"
+        );
+    }
 }

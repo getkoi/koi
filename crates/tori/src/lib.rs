@@ -194,6 +194,9 @@ pub struct TurnSummary {
     /// Login methods the agent advertised in `initialize` (empty if it never
     /// answered or offers none). For doctor / preflight display only.
     pub auth_methods: Vec<AuthMethodInfo>,
+    /// The session title the agent last set (`session_info_update`), redacted and
+    /// bounded like [`SessionInfo`]'s; `None` when it set none or cleared it.
+    pub session_title: Option<String>,
 }
 
 /// Per-turn deltas of session totals. Token occupancy is only a fallback estimate.

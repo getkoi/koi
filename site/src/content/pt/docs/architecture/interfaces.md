@@ -50,22 +50,30 @@ O Yokai não manda notificações. O código de saída é o sinal: ligue-o a um 
 
 ## O que o fluxo do agente mostra
 
-Além do texto do agente, as duas interfaces imprimem uma linha curta para o que o agente informa no caminho:
+Além do texto do agente, o cockpit guarda um modelo pequeno do que o agente informa no caminho ([ADR-0069](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md)):
+
+- **Chamadas de ferramenta.** Uma linha por chamada, reescrita no lugar conforme a chamada avança: `·` pendente, `⚙` rodando (`✎` numa edição), `✓` pronta, `✗` falhou, `⊘` cancelada. A linha mostra o título final que o agente deu, o arquivo e, numa edição, as contagens (`+12 −3`, ou `new file +40`) com até quatro linhas alteradas embaixo. `· preview cut` quer dizer que algumas linhas ficaram de fora.
+- **Chamadas canceladas.** Uma chamada ainda aberta quando o turno termina (concluído, abortado ou encerrado à força) fica marcada `⊘ … · cancelled`.
+- **Plano.** Uma lista só (`☰ plan 2/5 done · now: <passo>`, depois linhas `[x]`, `[~]`, `[ ]`), mantida no fim do fluxo e trocada a cada atualização.
+- **Título da sessão, modo e comandos.** Aparecem no título do painel do agente (`“Fix the parser” · mode code · 12 cmds`), não como linhas do fluxo.
+- **Outras atualizações.** Uma opção da sessão que muda ou um bloco que não é texto (`image block · image/png`) imprime uma linha `…`.
+
+O headless imprime linhas compactas:
 
 | Linha | Quando |
 | --- | --- |
-| `⚙ <título> · <tipo>` | Uma chamada de ferramenta começa |
-| `✎ <arquivo>` | Uma edição começa num arquivo conhecido |
-| `✎ <arquivo> · +12 −3` | Uma edição termina com um diff; `(preview cut)` quando ele era grande demais para vir inteiro |
-| `… ✗ <título> failed` | Uma chamada de ferramenta falha |
-| `… plan 2/5 done · now: <passo>` | O agente atualiza o plano |
-| `… session title: <título>` | O agente dá nome à sessão |
-| `… 4 commands: /test /web …` | O agente lista os comandos de barra |
+| `⚙ <título> · execute` | Um comando ou download começa a rodar |
+| `✓ <título>` | Uma chamada de ferramenta termina |
+| `✎ <título> · <arquivo> · +12 −3` | Uma edição termina |
+| `✗ <título> · failed` | Uma chamada de ferramenta falha |
+| `⊘ <título> · cancelled` | O turno terminou antes da chamada |
+| `☰ plan 2/5 done · now: <passo>` | O agente atualiza o plano |
+| `◆ session title: <título>` | O agente dá nome à sessão |
+| `… 4 commands available` | O número de comandos de barra muda |
 | `… mode: <modo>` | O modo da sessão muda |
-| `… <opção>: <valor>` | Uma opção da sessão muda (o modelo continua na linha `⊙ model:`) |
-| `… image block · image/png` | O agente manda algo que não é texto; só o tipo, o formato e o nome aparecem |
+| `… <opção>: <valor>` | Uma opção da sessão muda |
 
-Os passos intermediários, como uma chamada que sai de pendente para em andamento, não imprimem nada. Tudo é redigido antes de ser impresso, os diffs são cortados em poucos kilobytes e nada disso vai para o disco.
+Tudo é redigido antes de ser impresso, e nada disso vai para o disco, exceto o título da sessão, que o `sessions.jsonl` guarda (redigido) junto com o motivo de parada do turno. A memória é limitada: 64 chamadas por turno (as concluídas saem primeiro), 12 linhas de plano, 4 linhas de prévia com 160 caracteres, dentro do limite de linhas e bytes que o fluxo já tinha. O quadro `--json` não muda; ele informa o progresso dos cards, não a atividade do agente ([ADR-0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md)).
 
 ## O que pode dar errado
 

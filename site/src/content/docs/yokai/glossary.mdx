@@ -37,6 +37,11 @@ Shared terms are in the [Glossary](/en/docs/koi/glossary). The source of truth i
 | Phase rail | The cockpit strip `plan → coder → sensors → judge → seal → gate`. |
 | Deliverable | The commit range a phase produced, shown in the Deliverable view. |
 | Stopped | You pressed `x`, or the agent was interrupted. `r` continues. |
+| Stopping | After `x` or quit, while the agent stops cleanly (`session/cancel`, up to 11 s). `x` again kills it. |
+| Stop reason | How the agent ended a turn: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or `cancelled`. Recorded in `sessions.jsonl`. |
+| Continuation | A short prompt in the same session asking the agent to finish after a partial stop. At most two per turn. |
+| Tool-call row | One stream line per tool call, rewritten in place until it is done, failed or cancelled. |
+| Agent plan | The checklist the agent reports while it works. Not the phase plan. |
 | Halt | The run will not continue: cost ceiling, unapproved gated phase, or a miss with recovery off. |
 | Sandbox launcher | The host `yokai` that creates the VM and starts the inner supervisor. |
 

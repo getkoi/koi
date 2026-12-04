@@ -39,14 +39,14 @@ The stream is not a log. The durable record of every turn is `.koi/run/sessions.
 | `w` | Cycle views |
 | `t` | Cycle themes |
 | `p` | Open setup while stopped; during a phase it waits for the phase to end |
-| `x` | Stop the running phase: kills the agent and shows STOPPED |
+| `x` | Stop the running phase: asks the agent to stop (`stopping…`, up to 11 s), then shows STOPPED; `x` again kills it at once |
 | `r` | Resume a STOPPED run from the same files |
-| `q`, `Esc` | Ask to quit; `y` confirms and kills the agent, `n` cancels |
+| `q`, `Esc` | Ask to quit; `y` confirms and stops the agent the same way (the cockpit closes once it has stopped; `q` again forces), `n` cancels |
 | `↑` `↓` `←` `→` | Scroll the stream or the deliverable |
 | `PgUp` `PgDn` | Page |
 | Shift + wheel | Scroll sideways |
 
-The chips in the footer are clickable. Stop shows only while a phase runs and Resume only while stopped. A HALT shows neither: `r` cannot continue a broken contract. Fix the cause and launch again.
+The chips in the footer are clickable. Stop shows only while a phase runs (it becomes `x force stop` while stopping) and Resume only while stopped. A HALT shows neither: `r` cannot continue a broken contract. Fix the cause and launch again.
 
 ## Context gauge
 

@@ -37,14 +37,14 @@ O fluxo não é um log. O registro durável de cada turno é `.koi/run/sessions.
 | `w` | Alterna as vistas |
 | `t` | Alterna os temas |
 | `p` | Abre o setup com a execução parada; durante uma fase, espera a fase terminar |
-| `x` | Para a fase em andamento: encerra o agente e mostra STOPPED |
+| `x` | Para a fase em andamento: pede ao agente que pare (`stopping…`, até 11 s) e mostra STOPPED; `x` de novo encerra na hora |
 | `r` | Retoma uma execução STOPPED a partir dos mesmos arquivos |
-| `q`, `Esc` | Pede para sair; `y` confirma e encerra o agente, `n` cancela |
+| `q`, `Esc` | Pede para sair; `y` confirma e para o agente do mesmo jeito (o cockpit fecha quando ele parar; `q` de novo força), `n` cancela |
 | `↑` `↓` `←` `→` | Rolam o fluxo ou a entrega |
 | `PgUp` `PgDn` | Página |
 | Shift + roda | Rola para os lados |
 
-Os botões do rodapé são clicáveis. Stop só aparece enquanto uma fase roda, e Resume só com a execução parada. Um HALT não mostra nenhum dos dois: `r` não continua um contrato quebrado. Corrija a causa e inicie de novo.
+Os botões do rodapé são clicáveis. Stop só aparece enquanto uma fase roda (vira `x force stop` enquanto para), e Resume só com a execução parada. Um HALT não mostra nenhum dos dois: `r` não continua um contrato quebrado. Corrija a causa e inicie de novo.
 
 ## Medidor de contexto
 

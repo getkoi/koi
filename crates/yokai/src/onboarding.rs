@@ -47,6 +47,8 @@ pub(crate) async fn check_readiness(cfg: &RunConfig) -> Result<()> {
 pub(crate) async fn doctor(cfg: &RunConfig, probe: bool) -> Result<()> {
     let mut checks = preflight::structural(cfg).await;
     checks.push(preflight::auth_hint(cfg));
+    // initialize only: login methods and typed startup errors, nothing charged.
+    checks.push(preflight::handshake_check(cfg).await);
     for warning in yokai::config::removed_settings_warnings(&cfg.working_folder) {
         checks.push(preflight::Check {
             label: "settings".into(),

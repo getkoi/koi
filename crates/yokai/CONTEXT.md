@@ -349,6 +349,36 @@ that candidate is not retried until retry-after elapses. Missing effort/speed is
 skip. A red gate or not-converged is the work failing, not a skip.
 _Avoid_: halt, fallback, failure (work failure is the gate)
 
+**Stop reason**:
+How the agent says a turn ended: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or
+`cancelled`. Yokai's policy (ADR-0070): a partial stop gets a **continuation**; a refusal tries the
+next candidate once, then halts; `cancelled` is a **graceful abort**; a login error halts at once.
+Recorded per turn in the session log.
+_Avoid_: exit code, finish reason, status
+
+**Continuation**:
+A short "continue where you stopped" prompt in the same session after a partial stop
+(`max_tokens`, `max_turn_requests`), at most twice per turn. Not a retry (the session and its work
+are kept) and not a session replacement (that is token savings' answer to context exhaustion).
+_Avoid_: retry, resume (that is `[r]`), follow-up
+
+**Graceful abort**:
+Stopping a live turn with ACP `session/cancel` and a bounded wait (11 s) before killing the
+adapter (ADR-0071). The cockpit shows **stopping…** meanwhile; a second abort forces the kill. The
+session is kept and the run parks **Stopped**.
+_Avoid_: kill (that is the fallback), pause, interrupt
+
+**Tool-call row**:
+One line in the **agent stream** per tool call, rewritten in place as the call moves from pending to
+running to done, failed or cancelled; it accumulates the call's title, file and diff preview.
+Bounded per turn.
+_Avoid_: tool log, tool event (one row folds many events)
+
+**Agent plan**:
+The checklist the agent reports while it works (ACP plan updates), shown as one entry at the live end
+of the **agent stream**. Not the phase plan (`.koi/plans/`) and not the Plan act.
+_Avoid_: plan (alone), todo list
+
 **Progress event**:
 A single normalized update streamed from a connector during a turn: the agent's message text, its reasoning
 (a **thought**), a tool call, a file edit, a context-window **usage** update (tokens-in-context vs. the

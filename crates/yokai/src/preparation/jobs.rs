@@ -104,6 +104,9 @@ pub(super) async fn propose<T: serde::de::DeserializeOwned>(
 ) -> Result<T> {
     match propose_once(cfg, connector, prompt.clone(), logs).await {
         Ok(proposal) => Ok(proposal),
+        // A login error, a refusal or a cancel is not a bad proposal: a retry
+        // would hit the same wall (ADR-0070) or undo the user's cancel.
+        Err(stop) if stop.downcast_ref::<yokai::turn_policy::RunStop>().is_some() => Err(stop),
         Err(first) => {
             let _ = logs.send(format!("\nProposal failed: {first:#}\nRetrying once with the same read-only permissions…\n"));
             let retry = format!("{prompt}\nThe previous attempt failed: {first:#}. Return the requested JSON field types exactly. Do not execute checks, edit files, or remove failing checks to resolve this error.");
@@ -160,6 +163,16 @@ async fn propose_once<T: serde::de::DeserializeOwned>(
     };
     while let Ok(event) = rx.try_recv() {
         collect(event, &mut output, logs);
+    }
+    let mut result = result;
+    result.agent.get_or_insert_with(|| candidate.agent.clone());
+    yokai::turn_policy::check(&result)?;
+    if result.stop_reason == Some(tori::StopReason::Refusal) {
+        return Err(yokai::turn_policy::RunStop::Refused(format!(
+            "`{}` refused to write this proposal (stop reason: refusal) — adjust the request (r) or edit the draft by hand",
+            candidate.agent
+        ))
+        .into());
     }
     if result.is_error {
         bail!(

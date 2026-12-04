@@ -58,7 +58,8 @@ pub struct AuthProbe {
     pub agent_error: bool,
     /// Reported cost of the probe turn, if the agent emitted `usage_update`.
     pub cost_usd: Option<f64>,
-    /// The turn could not run at all (e.g. adapter failed to launch).
+    /// Why the probe failed: the agent's error when it ran but failed (e.g. the
+    /// login message), or why the turn could not run at all (redacted).
     pub error: Option<String>,
     /// Typed cause when the probe failed (e.g. [`TurnErrorKind::AuthRequired`]).
     pub error_kind: Option<TurnErrorKind>,
@@ -136,7 +137,8 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
             responded: false,
             agent_error: true,
             cost_usd: None,
-            error: None,
+            // Already redacted by the connector; carries the login instruction.
+            error: s.error,
             error_kind: s.error_kind,
             stop_reason: s.stop_reason,
             auth_methods: s.auth_methods,

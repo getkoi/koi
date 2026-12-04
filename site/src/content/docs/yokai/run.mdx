@@ -51,6 +51,27 @@ Be aware: the agent acts without asking for confirmation. Yokai is built for una
 
 There is no permission setting. If a script still passes `--permission`, remove the flag: Yokai no longer accepts it. A `permission:` key left in `yokai.yml` is ignored with a warning and dropped the next time setup saves. See [Security and privacy](/en/docs/koi/security).
 
+## How a turn can end
+
+Every agent turn ends with a stop reason. Yokai acts on it without asking ([ADR-0070](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0070-stop-reason-policy.md)):
+
+| Stop | What happens |
+| --- | --- |
+| Finished (`end_turn`) | The turn is done |
+| Output or request limit (`max_tokens`, `max_turn_requests`) | Yokai asks the agent to continue in the same session, at most twice. Still partial after that, the turn fails with the reason |
+| Refusal | Yokai tries the next candidate in the band once, in a fresh session. A second refusal, or no other candidate, halts the run with the reason. No checks run and no repair is spent |
+| Cancelled | You stopped it. The run parks and `r` resumes |
+| Login needed | The run halts at once with the agent's login methods and how to log in. No retry and no walk to another agent |
+| Adapter missing, crashed at start, wrong protocol, timed out | The candidate is skipped with that reason and the next one runs |
+
+`.koi/run/sessions.jsonl` records each turn's stop reason and the session title the agent gave it.
+
+## Stop a run
+
+`x` in the cockpit stops the running phase. When the agent is mid-turn, Yokai sends it `session/cancel` and shows `stopping…` for up to 11 seconds while the agent stops cleanly; its session is kept, so `r` continues it. Press `x` again to kill the agent at once. Quitting works the same way: the cockpit stays open until the agent has stopped, and `q` again forces it ([ADR-0071](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0071-graceful-abort.md)).
+
+In headless mode, closing the output pipe (`yokai --headless | head`) stops the run the same way: Yokai prints a note on stderr, waits up to 11 seconds for the agent, then exits with status 141.
+
 ## After a stop
 
 A run continues from the files on disk, so a stop loses nothing that was verified. If you stopped a phase with `x`, press `r` in the cockpit. After a halt, fix the cause and launch again. If you closed the terminal or the machine restarted, run `yokai` again in the same repository. It reads the card status: a `building` card continues in Build, a `sealing` card continues in Seal. An interrupted agent turn can reattach to its session through `.koi/run/live-session.json`.

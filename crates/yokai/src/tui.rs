@@ -390,8 +390,6 @@ enum Entry {
     },
     Agent(String),
     Thought(String),
-    Tool(String),
-    File(String),
     Model(String),
     Notice(String),
     Raw(String),
@@ -412,6 +410,10 @@ enum Entry {
     },
     Halt(String),
     System(String),
+    /// One tool call, rewritten in place as its updates arrive (ADR-0069).
+    ToolCall(crate::progress_line::ToolRow),
+    /// The agent's plan checklist; only the latest one is kept.
+    Plan(crate::progress_line::PlanView),
 }
 
 impl Entry {
@@ -423,8 +425,6 @@ impl Entry {
             Entry::Iter { .. } => 0,
             Entry::Agent(s)
             | Entry::Thought(s)
-            | Entry::Tool(s)
-            | Entry::File(s)
             | Entry::Model(s)
             | Entry::Notice(s)
             | Entry::Raw(s)
@@ -434,6 +434,8 @@ impl Entry {
             Entry::Sensor { name, .. } => name.len(),
             Entry::Judge { .. } => 0,
             Entry::Verified { id, .. } => id.len(),
+            Entry::ToolCall(row) => row.bytes(),
+            Entry::Plan(plan) => plan.bytes(),
         }
     }
 
@@ -561,6 +563,12 @@ struct UiState {
     cur: String,
     /// Partial reasoning line being streamed — a stream separate from `cur`.
     cur_thought: String,
+    /// Structured-event state of the live turn: tool-call rows, plan, session
+    /// title, mode, command count (bounded; see `progress_line`).
+    tracker: crate::progress_line::Tracker,
+    /// `[q]` confirmed while work was in flight: the cockpit stays open until the
+    /// drive loop has stopped the agent (or this deadline passes).
+    quitting: Option<Instant>,
     // ── live attribution context (drives the pane title) ──
     cur_phase: Option<String>,
     cur_act: Option<Act>,
@@ -632,6 +640,9 @@ enum WaitKind {
 enum DriveUi {
     #[default]
     Live,
+    /// `[x]` sent `session/cancel`; waiting (bounded) for the agent to stop.
+    /// `[x]` again forces the kill (ADR-0071).
+    Stopping,
     Stopped,
     Halted,
     Complete,
@@ -725,6 +736,8 @@ impl UiState {
             drive: DriveUi::Live,
             cur: String::new(),
             cur_thought: String::new(),
+            tracker: crate::progress_line::Tracker::new(),
+            quitting: None,
             cur_phase: None,
             cur_act: None,
             cur_recovery: None,
@@ -1127,6 +1140,124 @@ impl UiState {
         }
     }
 
+    /// `[x]` / the stop chip: the first press asks the drive loop to stop the
+    /// agent gracefully (ADR-0071); a press while stopping forces the kill.
+    fn request_abort(&mut self, ctrl_tx: &UnboundedSender<Control>) {
+        match self.drive {
+            DriveUi::Live => {
+                let _ = ctrl_tx.send(Control::Abort);
+                self.drive = DriveUi::Stopping;
+                self.status = "stopping — waiting for the agent ([x] again to force)".into();
+                self.dirty = true;
+            }
+            DriveUi::Stopping => {
+                let _ = ctrl_tx.send(Control::Abort);
+                self.status = "forcing stop — killing the agent".into();
+                self.dirty = true;
+            }
+            DriveUi::Stopped | DriveUi::Halted | DriveUi::Complete => {}
+        }
+    }
+
+    /// `[q]` confirmed: keep the cockpit open while the drive loop stops the
+    /// agent, bounded by [`crate::abort::STOP_BOUND`] plus slack.
+    fn begin_quit(&mut self) {
+        self.quitting = Some(Instant::now() + crate::abort::STOP_BOUND + Duration::from_secs(3));
+        self.status = "quitting — stopping the agent ([q] again to force)".into();
+        self.dirty = true;
+    }
+
+    /// Fold a structured event into the tracker and show what changed: a
+    /// tool-call row (rewritten in place), the plan checklist (moved to the live
+    /// end), a notice line, or a pane-title chip (title, mode, command count).
+    fn apply_structured(&mut self, ev: &ProgressEvent) {
+        use crate::progress_line::Update;
+        let Some(update) = self.tracker.apply(ev) else {
+            return;
+        };
+        match update {
+            Update::Tool { row, first, .. } => {
+                self.status = if row.is_edit() {
+                    format!(
+                        "file updated · {}",
+                        row.path.as_deref().unwrap_or(row.title.as_str())
+                    )
+                } else {
+                    format!("latest tool · {}", row.title)
+                };
+                if first {
+                    // A new call (ids repeat across turns): always a new row.
+                    self.flush_streams();
+                    self.push(Entry::ToolCall(row));
+                } else {
+                    self.upsert_tool(row);
+                }
+            }
+            Update::Plan(plan) => {
+                if let Some(i) = self
+                    .log
+                    .iter()
+                    .rposition(|it| matches!(it.entry, Entry::Plan(_)))
+                {
+                    if let Some(old) = self.log.remove(i) {
+                        self.log_bytes = self.log_bytes.saturating_sub(old.retained_bytes());
+                    }
+                }
+                self.flush_streams();
+                self.push(Entry::Plan(plan));
+            }
+            Update::Title(_) | Update::Mode(_) | Update::Commands(_) => {
+                // Pane-title chips: no stream line.
+                self.stream_dirty = true;
+            }
+            Update::Config(text) | Update::Block(text) => {
+                self.flush_streams();
+                self.push(Entry::Notice(text));
+            }
+        }
+    }
+
+    /// Rewrite a tool call's row where it is, or add it at the live end.
+    fn upsert_tool(&mut self, row: crate::progress_line::ToolRow) {
+        let found = self
+            .log
+            .iter()
+            .rposition(|it| matches!(&it.entry, Entry::ToolCall(r) if r.id == row.id));
+        match found {
+            Some(i) => {
+                let new = LogItem {
+                    entry: Entry::ToolCall(row),
+                };
+                let nb = new.retained_bytes();
+                let old = std::mem::replace(&mut self.log[i], new);
+                self.log_bytes = self.log_bytes.saturating_sub(old.retained_bytes()) + nb;
+                while self.log_bytes > LOG_BYTE_BUDGET && self.log.len() > 1 {
+                    if !self.evict_oldest() {
+                        break;
+                    }
+                }
+                self.stream_dirty = true;
+            }
+            None => {
+                self.flush_streams();
+                self.push(Entry::ToolCall(row));
+            }
+        }
+    }
+
+    /// The live turn ended (recorded, stopped or halted): rows still running
+    /// are marked cancelled and the tracker forgets the turn's tool calls.
+    fn finish_turn(&mut self) {
+        for row in self.tracker.finish_turn() {
+            self.upsert_tool(row);
+        }
+    }
+
+    fn flush_streams(&mut self) {
+        self.flush_cur();
+        self.flush_thought();
+    }
+
     /// Flush any partial agent-text line into the stream.
     fn flush_cur(&mut self) {
         if !self.cur.is_empty() {
@@ -1432,7 +1563,7 @@ impl UiState {
                 if let Some(a) = self.hits.footer_action {
                     if contains(a) {
                         return match self.drive {
-                            DriveUi::Live => MouseOutcome::Abort,
+                            DriveUi::Live | DriveUi::Stopping => MouseOutcome::Abort,
                             DriveUi::Stopped => MouseOutcome::Resume,
                             DriveUi::Halted | DriveUi::Complete => MouseOutcome::Consumed,
                         };
@@ -1555,9 +1686,10 @@ impl UiState {
             SupervisorEvent::Progress {
                 event: ProgressEvent::Usage { .. } | ProgressEvent::ContextWindow { .. },
             } => {}
-            // A structured event with no line (an intermediate tool-call status)
-            // must not break a streamed line in two.
-            SupervisorEvent::Progress { event } if crate::progress_line::is_silent(event) => {}
+            // Structured events flush only when they add a line (see
+            // `apply_structured`): a tool-call row rewritten in place must not
+            // break a streamed line in two.
+            SupervisorEvent::Progress { event } if crate::progress_line::is_structured(event) => {}
             _ => {
                 self.flush_cur();
                 self.flush_thought();
@@ -1686,6 +1818,7 @@ impl UiState {
             // A turn finished and was recorded — append it so the sessions view shows
             // it live, grouped under its phase. Already persisted by the emitter.
             SupervisorEvent::SessionRecorded(rec) => {
+                self.finish_turn();
                 if rec.act == Some(Act::Build) && rec.role.as_deref() == Some("coder") {
                     self.rail_advance(PhaseRailStation::Sensors);
                 }
@@ -1711,29 +1844,20 @@ impl UiState {
                             self.status = "receiving agent output".into()
                         }
                         ProgressEvent::Thought(_) => self.status = "receiving reasoning".into(),
-                        ProgressEvent::ToolCall(tc) => {
-                            use crate::progress_line::{describe, LineKind};
-                            match describe(&p) {
-                                Some(l) if l.kind == LineKind::Tool => {
-                                    let title = tc.title.as_deref().unwrap_or_default();
-                                    self.status = format!("latest tool · {title}")
-                                }
-                                Some(l) if l.kind == LineKind::File => {
-                                    self.status = format!("file updated · {}", l.text)
-                                }
-                                _ => {}
-                            }
-                        }
                         _ => {}
                     }
                 }
                 match p {
-                    ProgressEvent::SessionOpened {
-                        agent,
-                        session_id,
-                        resumed,
-                    } => {
-                        self.open_session(agent, session_id, resumed);
+                    ev @ ProgressEvent::SessionOpened { .. } => {
+                        self.tracker.apply(&ev);
+                        if let ProgressEvent::SessionOpened {
+                            agent,
+                            session_id,
+                            resumed,
+                        } = ev
+                        {
+                            self.open_session(agent, session_id, resumed);
+                        }
                     }
                     ProgressEvent::AgentText(t) => {
                         self.accumulate(&t);
@@ -1741,9 +1865,8 @@ impl UiState {
                     ProgressEvent::Thought(t) => {
                         self.accumulate_thought(&t);
                     }
-                    // Structured events (ADR-0069): one compact line each, or
-                    // none for intermediate tool-call statuses. Placeholder until
-                    // the cockpit grows tool-call, diff and plan views.
+                    // Structured events (ADR-0069): tool-call rows, the plan
+                    // checklist, the session title and the agent's offers.
                     ev @ (ProgressEvent::ToolCall(_)
                     | ProgressEvent::NonTextContent { .. }
                     | ProgressEvent::Plan(_)
@@ -1751,14 +1874,7 @@ impl UiState {
                     | ProgressEvent::AvailableCommands(_)
                     | ProgressEvent::Mode { .. }
                     | ProgressEvent::ConfigChanged(_)) => {
-                        use crate::progress_line::{describe, LineKind};
-                        if let Some(l) = describe(&ev) {
-                            self.push(match l.kind {
-                                LineKind::Tool => Entry::Tool(l.text),
-                                LineKind::File => Entry::File(l.text),
-                                LineKind::Notice => Entry::Notice(l.text),
-                            });
-                        }
+                        self.apply_structured(&ev);
                     }
                     ProgressEvent::Model(m) => {
                         if !self.live_sessions.contains_key(&None)
@@ -1852,6 +1968,7 @@ impl UiState {
                 )));
             }
             SupervisorEvent::Stopped(r) => {
+                self.finish_turn();
                 self.refresh_phases();
                 self.running = None;
                 self.wait_kind = WaitKind::None;
@@ -1861,6 +1978,7 @@ impl UiState {
                 self.push(Entry::Halt(r));
             }
             SupervisorEvent::Halted(r) => {
+                self.finish_turn();
                 self.refresh_phases();
                 self.running = None;
                 self.wait_kind = WaitKind::None;
@@ -2061,14 +2179,6 @@ fn entry_line(th: &Theme, e: &Entry, act: Option<Act>) -> Line<'static> {
                 Style::default().fg(th.think).add_modifier(Modifier::ITALIC),
             ),
         ]),
-        Entry::Tool(t) => bar(vec![
-            Span::styled("⚙ ", bold(th.tool)),
-            Span::styled(t.clone(), fg(th.tool)),
-        ]),
-        Entry::File(p) => bar(vec![
-            Span::styled("✎ ", bold(th.file)),
-            Span::styled(p.clone(), fg(th.file)),
-        ]),
         Entry::Model(m) => bar(vec![
             Span::styled("⊙ ", fg(th.mute)),
             Span::styled(format!("model {m}"), fg(th.mute)),
@@ -2133,10 +2243,88 @@ fn entry_line(th: &Theme, e: &Entry, act: Option<Act>) -> Line<'static> {
             Span::styled("✓ ", bold(th.done)),
             Span::styled(m.clone(), bold(th.done)),
         ]),
+        Entry::ToolCall(row) => {
+            use crate::progress_line::RowStatus;
+            let c = match row.status {
+                RowStatus::Failed => th.fail,
+                RowStatus::Cancelled | RowStatus::Pending => th.mute,
+                _ if row.is_edit() => th.file,
+                _ => th.tool,
+            };
+            let mark = if row.is_edit() && !row.status.is_finished() {
+                "✎"
+            } else {
+                row.status.mark()
+            };
+            bar(vec![
+                Span::styled(format!("{mark} "), bold(c)),
+                Span::styled(row.text(), fg(c)),
+            ])
+        }
+        Entry::Plan(plan) => bar(vec![
+            Span::styled("☰ ", bold(th.tool)),
+            Span::styled(plan.summary(), fg(th.tool)),
+        ]),
         // Banners are handled in `build_stream` (they need blank-line spacing and
         // reset the rail context); never reached here.
         Entry::Phase { .. } | Entry::Act(_) | Entry::Iter { .. } => Line::from(""),
     }
+}
+
+/// The lines under a tool-call row: its diff preview, indented on the rail.
+fn tool_detail_lines(
+    th: &Theme,
+    row: &crate::progress_line::ToolRow,
+    act: Option<Act>,
+) -> Vec<Line<'static>> {
+    let rail = act_color(th, act);
+    let Some(d) = &row.diff else {
+        return Vec::new();
+    };
+    d.lines
+        .iter()
+        .map(|(sign, text)| {
+            let c = if *sign == '+' { th.pass } else { th.fail };
+            Line::from(vec![
+                Span::styled("▎ ", fg(rail)),
+                Span::styled("    ", fg(th.mute)),
+                Span::styled(format!("{sign} {text}"), fg(c)),
+            ])
+        })
+        .collect()
+}
+
+/// The checklist under the plan summary.
+fn plan_detail_lines(
+    th: &Theme,
+    plan: &crate::progress_line::PlanView,
+    act: Option<Act>,
+) -> Vec<Line<'static>> {
+    use tori::PlanStatus;
+    let rail = act_color(th, act);
+    let mut out: Vec<Line<'static>> = plan
+        .rows
+        .iter()
+        .map(|(status, text)| {
+            let (mark, c) = match status {
+                PlanStatus::Completed => ("[x]", th.mute),
+                PlanStatus::InProgress => ("[~]", th.tool),
+                PlanStatus::Pending => ("[ ]", th.agent),
+            };
+            Line::from(vec![
+                Span::styled("▎ ", fg(rail)),
+                Span::styled(format!("    {mark} "), bold(c)),
+                Span::styled(text.clone(), fg(c)),
+            ])
+        })
+        .collect();
+    if plan.hidden > 0 {
+        out.push(Line::from(vec![
+            Span::styled("▎ ", fg(rail)),
+            Span::styled(format!("    … {} more", plan.hidden), fg(th.mute)),
+        ]));
+    }
+    out
 }
 
 /// A phase banner: a heavy left mark, the id + title, then a rule to the edge.
@@ -2266,6 +2454,14 @@ fn build_stream(th: &Theme, s: &UiState, width: usize) -> Vec<Line<'static>> {
                 out.push(act_banner(th, *a, width));
             }
             Entry::Iter { n, max } => out.push(iter_banner(th, *n, *max, act, width)),
+            Entry::ToolCall(row) => {
+                out.push(entry_line(th, &item.entry, act));
+                out.extend(tool_detail_lines(th, row, act));
+            }
+            Entry::Plan(plan) => {
+                out.push(entry_line(th, &item.entry, act));
+                out.extend(plan_detail_lines(th, plan, act));
+            }
             other => out.push(entry_line(th, other, act)),
         }
     }
@@ -2289,6 +2485,22 @@ fn stream_title(th: &Theme, s: &UiState) -> Line<'static> {
                 ));
             }
         }
+    }
+    if let Some(t) = s.tracker.title() {
+        spans.push(Span::styled(format!("· “{t}” "), fg(th.agent)));
+    }
+    let mut chips = Vec::new();
+    if let Some(m) = s.tracker.mode() {
+        chips.push(format!("mode {m}"));
+    }
+    if let Some(n) = s.tracker.commands() {
+        chips.push(format!("{n} cmd{}", if n == 1 { "" } else { "s" }));
+    }
+    if !chips.is_empty() {
+        spans.push(Span::styled(
+            format!("· {} ", chips.join(" · ")),
+            fg(th.mute),
+        ));
     }
     Line::from(spans)
 }
@@ -2695,6 +2907,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     let status_color = if s.done || s.drive == DriveUi::Complete {
         th.done
     } else if s.drive == DriveUi::Stopped
+        || s.drive == DriveUi::Stopping
         || s.drive == DriveUi::Halted
         || s.status.starts_with("HALT")
         || s.status.starts_with("STOPPED")
@@ -2814,6 +3027,8 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
         " done "
     } else if s.drive == DriveUi::Stopped {
         " stopped "
+    } else if s.drive == DriveUi::Stopping || s.quitting.is_some() {
+        " stopping… "
     } else if s.drive == DriveUi::Halted {
         " halted "
     } else {
@@ -2844,6 +3059,7 @@ fn ui(f: &mut Frame, s: &mut UiState, dt: FxDuration) {
     };
     s.hits.footer_action = match s.drive {
         DriveUi::Live => Some(paint(" x stop ", chip_style(&th, th.halt))),
+        DriveUi::Stopping => Some(paint(" x force stop ", chip_style(&th, th.fail))),
         DriveUi::Stopped => Some(paint(" r resume ", chip_style(&th, th.done))),
         DriveUi::Halted | DriveUi::Complete => None,
     };
@@ -3939,11 +4155,25 @@ fn handle_input(
                 state.end_splash();
                 return InputOutcome::Continue;
             }
+            // Quitting: the drive loop is stopping the agent. Quit keys again
+            // force the kill; everything else waits.
+            if state.quitting.is_some() {
+                if matches!(
+                    k.code,
+                    KeyCode::Char('q') | KeyCode::Char('x') | KeyCode::Char('y') | KeyCode::Esc
+                ) {
+                    let _ = ctrl_tx.send(Control::Quit);
+                    state.status = "forcing stop — killing the agent".into();
+                    state.dirty = true;
+                }
+                return InputOutcome::Continue;
+            }
             // Quit popup owns the keyboard while open.
             if state.quit_confirm {
                 match k.code {
                     KeyCode::Char('y') | KeyCode::Char('Y') => {
                         let _ = ctrl_tx.send(Control::Quit);
+                        state.quit_confirm = false;
                         return InputOutcome::Quit;
                     }
                     KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Char('q') => {
@@ -3975,11 +4205,7 @@ fn handle_input(
                     state.dirty = true;
                     let _ = ctrl_tx.send(Control::Prepare);
                 }
-                KeyCode::Char('x') => {
-                    if state.drive == DriveUi::Live {
-                        let _ = ctrl_tx.send(Control::Abort);
-                    }
-                }
+                KeyCode::Char('x') => state.request_abort(ctrl_tx),
                 KeyCode::Char('r') => {
                     if state.drive == DriveUi::Stopped {
                         let _ = ctrl_tx.send(Control::Resume);
@@ -4083,9 +4309,7 @@ fn handle_input(
                 let _ = ctrl_tx.send(Control::Quit);
                 return InputOutcome::Quit;
             }
-            MouseOutcome::Abort => {
-                let _ = ctrl_tx.send(Control::Abort);
-            }
+            MouseOutcome::Abort => state.request_abort(ctrl_tx),
             MouseOutcome::Resume => {
                 let _ = ctrl_tx.send(Control::Resume);
             }
@@ -4138,6 +4362,13 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<E
             outcome = Exit::Prepare;
             break Ok(());
         }
+        // Quit waits for the drive loop to stop the agent (ADR-0071); the
+        // deadline is a backstop over the loop's own bound.
+        if let Some(deadline) = state.quitting {
+            if drive.is_finished() || Instant::now() >= deadline {
+                break Ok(());
+            }
+        }
         let frame_ms = state.frame_ms();
         // Recreate the interval when the budget changes so quiet waits don't
         // keep waking at 30 Hz.
@@ -4163,7 +4394,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<E
                     }
                     Some(ev) = input_rx.recv() => {
                         if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
-                            break 'main Ok(());
+                            state.begin_quit();
                         }
                     }
                     Some(msg) = deliv_rx.recv() => {
@@ -4188,7 +4419,11 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<E
         }
 
         // ── Wait for the next wake reason ─────────────────────────────────────
-        if animating || state.quiet_waiting() || state.preparation_queued {
+        if animating
+            || state.quiet_waiting()
+            || state.preparation_queued
+            || state.quitting.is_some()
+        {
             tokio::select! {
                 _ = tick.tick() => {
                     if state.quiet_waiting() {
@@ -4200,7 +4435,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<E
                 }
                 Some(ev) = input_rx.recv() => {
                     if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
-                        break 'main Ok(());
+                        state.begin_quit();
                     }
                 }
                 Some(msg) = deliv_rx.recv() => {
@@ -4215,7 +4450,7 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<E
                 }
                 Some(ev) = input_rx.recv() => {
                     if matches!(handle_input(&mut state, &ctrl_tx, ev), InputOutcome::Quit) {
-                        break 'main Ok(());
+                        state.begin_quit();
                     }
                 }
                 Some(msg) = deliv_rx.recv() => {
@@ -4653,6 +4888,8 @@ mod tests {
             is_error: false,
             work_item: None,
             work_title: None,
+            stop_reason: None,
+            title: None,
             ended_at_unix: 1,
         }
     }
@@ -5458,10 +5695,236 @@ mod tests {
     fn x_aborts_only_while_live() {
         let mut s = UiState::new(test_cfg());
         assert_eq!(press(&mut s, 'x'), vec![Control::Abort]);
+        assert_eq!(s.drive, DriveUi::Stopping);
         s.drive = DriveUi::Stopped;
         assert!(press(&mut s, 'x').is_empty());
         s.drive = DriveUi::Halted;
         assert!(press(&mut s, 'x').is_empty());
+    }
+
+    #[test]
+    fn a_second_x_while_stopping_forces_and_the_footer_says_so() {
+        let mut s = UiState::new(test_cfg());
+        assert_eq!(press(&mut s, 'x'), vec![Control::Abort]);
+        assert_eq!(s.drive, DriveUi::Stopping);
+        assert!(s.status.contains("[x] again to force"), "{}", s.status);
+        // The drive loop reads a second Abort while stopping as "force".
+        assert_eq!(press(&mut s, 'x'), vec![Control::Abort]);
+        assert!(s.status.contains("forcing"), "{}", s.status);
+        let frame = render(100, 18, |s| {
+            s.drive = DriveUi::Stopping;
+        });
+        assert!(frame.contains("x force stop"), "{frame}");
+        assert!(frame.contains("stopping"), "{frame}");
+        // The loop parks: the cockpit leaves the stopping state.
+        s.apply_event(SupervisorEvent::Stopped(crate::turn_policy::ABORTED.into()));
+        assert_eq!(s.drive, DriveUi::Stopped);
+    }
+
+    #[test]
+    fn quitting_keeps_the_cockpit_until_the_loop_stops_and_quit_again_forces() {
+        let mut s = UiState::new(test_cfg());
+        s.quit_confirm = true;
+        let (tx, mut rx) = unbounded_channel();
+        let y = Event::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+        assert!(matches!(handle_input(&mut s, &tx, y), InputOutcome::Quit));
+        s.begin_quit();
+        assert!(s.quitting.is_some());
+        assert_eq!(rx.try_recv().unwrap(), Control::Quit);
+        // Other keys wait; quit keys send a second Quit (force).
+        assert!(press(&mut s, 'w').is_empty());
+        assert_eq!(press(&mut s, 'q'), vec![Control::Quit]);
+        let deadline = s.quitting.unwrap();
+        assert!(deadline <= Instant::now() + crate::abort::STOP_BOUND + Duration::from_secs(4));
+    }
+
+    fn tool_update(id: &str, status: Option<tori::ToolStatus>) -> tori::ToolCallEvent {
+        tori::ToolCallEvent {
+            id: id.into(),
+            started: false,
+            title: None,
+            kind: None,
+            status,
+            locations: None,
+            content: None,
+        }
+    }
+
+    fn tool_rows(s: &UiState) -> Vec<crate::progress_line::ToolRow> {
+        s.log
+            .iter()
+            .filter_map(|it| match &it.entry {
+                Entry::ToolCall(r) => Some(r.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_tool_call_is_one_row_rewritten_in_place_with_its_diff_preview() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(progress(tool_started("Edit", tori::ToolKind::Edit)));
+        s.apply_event(progress(ProgressEvent::AgentText(
+            "after the start\n".into(),
+        )));
+        let mut u = tool_update("call-Edit", Some(tori::ToolStatus::Completed));
+        u.title = Some("Edit config.json".into());
+        u.content = Some(vec![tori::ToolContent::Diff(tori::DiffPreview::new(
+            "config.json".into(),
+            Some("a\nold\nz\n".into()),
+            "a\nnew\nz\n".into(),
+        ))]);
+        s.apply_event(progress(ProgressEvent::ToolCall(u)));
+        let rows = tool_rows(&s);
+        assert_eq!(rows.len(), 1, "one row per call id");
+        assert_eq!(rows[0].status, crate::progress_line::RowStatus::Done);
+        assert_eq!(rows[0].title, "Edit config.json");
+        // The row stayed where it started: before the agent text.
+        assert!(matches!(s.log.back().unwrap().entry, Entry::Agent(_)));
+        let lines: Vec<String> = build_stream(&s.theme(), &s, 100)
+            .iter()
+            .map(|l| l.to_string())
+            .collect();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("Edit config.json · config.json · +3 −3")
+                    || l.contains("Edit config.json · +3 −3")),
+            "{lines:?}"
+        );
+        assert!(lines.iter().any(|l| l.contains("- old")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("+ new")), "{lines:?}");
+        let expected: usize = s.log.iter().map(LogItem::retained_bytes).sum();
+        assert_eq!(
+            s.log_bytes, expected,
+            "in-place rewrites keep the byte count"
+        );
+    }
+
+    #[test]
+    fn unfinished_tool_calls_are_marked_cancelled_when_the_turn_ends() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(progress(tool_started(
+            "cargo build",
+            tori::ToolKind::Execute,
+        )));
+        s.apply_event(SupervisorEvent::SessionRecorded(sess(
+            "P1",
+            Some(Act::Plan),
+            None,
+            None,
+            None,
+            None,
+        )));
+        let rows = tool_rows(&s);
+        assert_eq!(rows[0].status, crate::progress_line::RowStatus::Cancelled);
+        // A later call with the same id (a new turn) gets a new row.
+        s.apply_event(progress(tool_started(
+            "cargo build",
+            tori::ToolKind::Execute,
+        )));
+        assert_eq!(tool_rows(&s).len(), 2);
+    }
+
+    #[test]
+    fn the_plan_is_one_checklist_kept_at_the_live_end_and_the_title_heads_the_pane() {
+        let mut s = UiState::new(test_cfg());
+        let plan = |done: usize| {
+            ProgressEvent::Plan(tori::PlanSnapshot {
+                entries: (0..3)
+                    .map(|i| tori::PlanEntry {
+                        content: format!("step {i}"),
+                        priority: tori::PlanPriority::Medium,
+                        status: if i < done {
+                            tori::PlanStatus::Completed
+                        } else {
+                            tori::PlanStatus::Pending
+                        },
+                    })
+                    .collect(),
+                truncated: false,
+            })
+        };
+        s.apply_event(progress(plan(0)));
+        s.apply_event(progress(ProgressEvent::AgentText("working\n".into())));
+        s.apply_event(progress(plan(2)));
+        let plans: Vec<_> = s
+            .log
+            .iter()
+            .filter(|it| matches!(it.entry, Entry::Plan(_)))
+            .collect();
+        assert_eq!(plans.len(), 1);
+        assert!(matches!(&s.log.back().unwrap().entry, Entry::Plan(p) if p.done == 2));
+        s.apply_event(progress(ProgressEvent::SessionInfo(tori::SessionInfo {
+            title: Some(Some("Fix the parser".into())),
+            updated_at: None,
+        })));
+        s.apply_event(progress(ProgressEvent::AvailableCommands(
+            tori::CommandList {
+                commands: vec![tori::CommandInfo {
+                    name: "review".into(),
+                    description: String::new(),
+                    hint: None,
+                }],
+                truncated: false,
+            },
+        )));
+        let title = stream_title(&s.theme(), &s).to_string();
+        assert!(title.contains("Fix the parser"), "{title}");
+        assert!(title.contains("1 cmd"), "{title}");
+        // Title and commands are chips, not stream lines.
+        assert!(matches!(&s.log.back().unwrap().entry, Entry::Plan(_)));
+    }
+
+    #[test]
+    fn a_notice_after_held_text_keeps_arrival_order() {
+        let mut s = UiState::new(test_cfg());
+        s.apply_event(progress(ProgressEvent::AgentText("partial line".into())));
+        s.apply_event(progress(ProgressEvent::Notice(
+            "agent adapter session closed".into(),
+        )));
+        let texts: Vec<String> = s
+            .log
+            .iter()
+            .filter_map(|it| match &it.entry {
+                Entry::Agent(t) | Entry::Notice(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, vec!["partial line", "agent adapter session closed"]);
+    }
+
+    #[test]
+    fn many_tool_calls_stay_within_the_stream_budget() {
+        let mut s = UiState::new(test_cfg());
+        let big = "x".repeat(7000);
+        for i in 0..(LOG_LINE_CAP * 2) {
+            let id = format!("c{i}");
+            s.apply_event(progress(ProgressEvent::ToolCall(tori::ToolCallEvent {
+                id: id.clone(),
+                started: true,
+                title: Some(format!("edit {i}")),
+                kind: Some(tori::ToolKind::Edit),
+                status: Some(tori::ToolStatus::Pending),
+                locations: Some(vec![]),
+                content: Some(vec![]),
+            })));
+            let mut u = tool_update(&id, Some(tori::ToolStatus::Completed));
+            u.content = Some(vec![tori::ToolContent::Diff(tori::DiffPreview::new(
+                format!("f{i}.rs"),
+                Some(big.clone()),
+                format!("{big}y"),
+            ))]);
+            s.apply_event(progress(ProgressEvent::ToolCall(u)));
+        }
+        assert!(s.log.len() <= LOG_LINE_CAP);
+        assert!(s.log_bytes <= LOG_BYTE_BUDGET);
+        assert!(s.tracker.rows().count() <= crate::progress_line::TOOL_ROWS);
+        for row in tool_rows(&s) {
+            for (_, line) in &row.diff.unwrap().lines {
+                assert!(line.chars().count() <= crate::progress_line::LINE_CHARS);
+            }
+        }
     }
 
     #[test]

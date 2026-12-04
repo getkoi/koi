@@ -40,6 +40,8 @@ pub const TOOL_CONTENT_BYTES: usize = 32 * 1024;
 pub const TOOL_LOCATIONS: usize = 32;
 /// Most plan entries carried per plan snapshot.
 pub const PLAN_ENTRIES: usize = 64;
+/// Most bytes kept of a session title.
+pub const SESSION_TITLE_BYTES: usize = 512;
 /// Most slash commands carried per command list.
 pub const COMMANDS: usize = 64;
 /// Most config values carried per config change.
@@ -437,7 +439,9 @@ impl SessionInfo {
 
     pub fn sanitized(self) -> Self {
         SessionInfo {
-            title: self.title.map(|t| t.map(|t| short(&t, 512))),
+            title: self
+                .title
+                .map(|t| t.map(|t| short(&t, SESSION_TITLE_BYTES))),
             updated_at: self.updated_at.map(|t| t.map(|t| short(&t, 64))),
         }
     }

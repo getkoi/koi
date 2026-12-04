@@ -19,7 +19,8 @@
 //! - `SessionInfo`: one pending slot, later fields merged in.
 //! - `ConfigChanged`: one pending list, merged by option id (latest value wins),
 //!   capped at [`crate::events::CONFIG_VALUES`].
-//! - `Notice` / `Raw` / `NonTextContent`: dropped when the channel is full.
+//! - `Notice` / `Raw` / `NonTextContent`: dropped when the channel is full. A
+//!   `Notice` / `Raw` first releases held stream text, so it never overtakes it.
 //! - `Usage`: keep only the latest if Full (side-band gauge).
 //! - Other events: flush pending text and pending structured events first, then
 //!   `try_send` (drop on Full).
@@ -234,13 +235,18 @@ impl ProgressEmitter {
             ProgressEvent::AgentText(t) => self.emit_streamed(false, t),
             ProgressEvent::Thought(t) => self.emit_streamed(true, t),
             ProgressEvent::Usage { used, size } => self.emit_usage(used, size),
+            // A notice ("stop: end_turn", "agent adapter session closed") must
+            // never overtake text the stream carry is still holding: release the
+            // held tail (redacted) first, so the agent's last words come before it.
             ProgressEvent::Notice(n) => {
+                self.flush_pending_streams(true);
                 let _ = self
                     .inner
                     .tx
                     .try_send(ProgressEvent::Notice(redact::redact(&n)));
             }
             ProgressEvent::Raw(r) => {
+                self.flush_pending_streams(true);
                 let _ = self
                     .inner
                     .tx
@@ -525,6 +531,36 @@ fn trim_pending_front(pending: &mut String, cap: usize) {
 mod tests {
     use super::*;
     use crate::ToolStatus;
+
+    #[test]
+    fn a_notice_never_overtakes_held_agent_text() {
+        // The stream carry holds the partial last word; the closing notices of a
+        // turn must come after it, not before (the "READY after session closed"
+        // ordering glitch).
+        let (tx, mut rx) = progress_channel();
+        let em = ProgressEmitter::new(tx);
+        em.emit(ProgressEvent::AgentText("all done: READY".into()));
+        em.emit(ProgressEvent::Notice("stop: end_turn".into()));
+        em.emit(ProgressEvent::Raw("stderr: bye".into()));
+        let mut order = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            order.push(match ev {
+                ProgressEvent::AgentText(t) => format!("text:{t}"),
+                ProgressEvent::Notice(n) => format!("notice:{n}"),
+                ProgressEvent::Raw(r) => format!("raw:{r}"),
+                other => format!("{other:?}"),
+            });
+        }
+        let text: String = order
+            .iter()
+            .filter_map(|o| o.strip_prefix("text:"))
+            .collect();
+        assert_eq!(text, "all done: READY", "{order:?}");
+        let last_text = order.iter().rposition(|o| o.starts_with("text:")).unwrap();
+        let notice = order.iter().position(|o| o.starts_with("notice:")).unwrap();
+        assert!(last_text < notice, "{order:?}");
+        assert_eq!(order.last().unwrap(), "raw:stderr: bye");
+    }
 
     #[tokio::test]
     async fn coalesces_text_when_channel_full() {

@@ -2,6 +2,8 @@
 
 Status: accepted — amends [0004](0004-autonomous-by-default.md) (TUI escape hatches) and
 [0009](0009-per-session-records-and-the-sessions-view.md) (when a session may be reattached).
+Amended by [0071](0071-graceful-abort.md): `[x]` first cancels a live turn with `session/cancel`
+(bounded), a second `[x]` kills it.
 Worklog act pickup is unchanged ([0040](0040-worklog-act-status.md)). Amended by
 [0045](0045-swarm-inside-build.md): sequential split / merge / coder / judge / seal reattach via
 `.koi/run/live-session.json`. Worker turns reattach via `{scratch}/live-session.json`. Abort

@@ -135,6 +135,9 @@ pub(crate) async fn run(
                 None,
                 None,
             );
+            // A login error, a refusal or an abort stops here, before the
+            // "plan on disk rescues an errored Plan" path (ADR-0070).
+            crate::turn_policy::check(&summary)?;
             if summary.is_error {
                 match existing_phase_plan(cfg, phase)? {
                     Some(path) => {
@@ -208,6 +211,7 @@ async fn seal_only(
         None,
         None,
     );
+    crate::turn_policy::check(&seal_summary)?;
     Ok(ActsOutcome::Sealed {
         summary: seal_summary,
         build_gate: None,
@@ -321,6 +325,7 @@ async fn build_and_seal(
                 stop_reason: None,
                 error_kind: None,
                 auth_methods: Vec::new(),
+                session_title: None,
             },
         });
     }
@@ -356,6 +361,7 @@ async fn build_and_seal(
         None,
         None,
     );
+    crate::turn_policy::check(&seal_summary)?;
     // The phase's ledger row is the whole flow: carried + every Build turn + Seal.
     Ok(ActsOutcome::Sealed {
         summary: TurnSummary {
@@ -378,6 +384,7 @@ async fn build_and_seal(
             stop_reason: None,
             error_kind: None,
             auth_methods: Vec::new(),
+            session_title: None,
         },
         build_gate: build_gate.map(|gate| BuildGateCache {
             gate,
@@ -569,9 +576,10 @@ async fn build(
             }
         })
     };
-    let verdict = crate::build::run(req, connector, ltx).await?;
+    let verdict = crate::build::run(req, connector, ltx).await;
+    // Let the forwarder record the last turn even when the loop stopped the run.
     let _ = fwd.await;
-    Ok(verdict)
+    verdict
 }
 
 /// Agent string for a recorded session: walk result, else the preferred candidate.

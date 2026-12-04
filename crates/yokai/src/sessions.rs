@@ -90,9 +90,13 @@ pub fn record(
         tokens: summary.tokens,
         context_size: summary.context_size,
         cost_usd: summary.cost_usd,
-        is_error: summary.is_error,
+        // yokai's own abort is not an agent failure (ADR-0071).
+        is_error: summary.is_error && !crate::turn_policy::was_aborted(summary),
         work_item: work_item.map(str::to_string),
         work_title: work_title.map(str::to_string),
+        stop_reason: stop_reason_label(summary),
+        // Tori already redacted and bounded it; redact again at the file boundary.
+        title: summary.session_title.as_deref().map(tori::redact),
         ended_at_unix: now_unix(),
     };
     if let Err(e) = append(sessions_path, &rec) {
@@ -101,6 +105,17 @@ pub fn record(
         )));
     }
     let _ = tx.try_send(SupervisorEvent::SessionRecorded(rec));
+}
+
+/// The `stop_reason` written to the session log: the agent's, else `cancelled`
+/// for a turn yokai aborted before the agent confirmed. A fixed vocabulary, plus
+/// a newer agent reason passed through (bounded) — never free text.
+fn stop_reason_label(summary: &TurnSummary) -> Option<String> {
+    match &summary.stop_reason {
+        Some(reason) => Some(tori::events::short(reason.as_str(), 64)),
+        None if crate::turn_policy::was_aborted(summary) => Some("cancelled".into()),
+        None => None,
+    }
 }
 
 #[cfg(test)]
@@ -124,6 +139,8 @@ mod tests {
             is_error: false,
             work_item: None,
             work_title: None,
+            stop_reason: None,
+            title: None,
             ended_at_unix: 1,
         }
     }
@@ -160,6 +177,124 @@ mod tests {
         assert_eq!(got[4].act, None);
         assert_eq!(got[4].turn_label(), "");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_lines_without_stop_reason_or_title_still_parse_and_new_ones_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.jsonl");
+        // A line written before the fields existed (phase 4 and earlier).
+        let old = r#"{"phase":"P0","act":"Plan","agent":"cursor","model":"m","session_id":"s","tokens":10,"context_size":100,"cost_usd":0.1,"is_error":false,"work_item":null,"work_title":null,"ended_at_unix":3}"#;
+        std::fs::write(&path, format!("{old}\n")).unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let summary = TurnSummary {
+            session_id: Some("s2".into()),
+            stop_reason: Some(tori::StopReason::MaxTokens),
+            session_title: Some("Fix ghp_0123456789abcdefghijABCDEFGHIJ config".into()),
+            ..Default::default()
+        };
+        record(
+            &path,
+            &tx,
+            "P0",
+            "cursor",
+            None,
+            None,
+            Some("repair"),
+            &summary,
+            None,
+            None,
+        );
+        let got = read(&path);
+        assert_eq!(got.len(), 2);
+        assert_eq!(
+            (got[0].stop_reason.as_deref(), got[0].title.as_deref()),
+            (None, None)
+        );
+        assert_eq!(got[1].stop_reason.as_deref(), Some("max_tokens"));
+        let title = got[1].title.as_deref().unwrap();
+        assert!(
+            title.starts_with("Fix ") && !title.contains("ghp_0123"),
+            "{title}"
+        );
+        // A line without the fields does not gain them on disk.
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.lines().next().unwrap().contains("stop_reason"));
+    }
+
+    #[test]
+    fn an_aborted_turn_is_recorded_cancelled_not_as_an_agent_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.jsonl");
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let aborted = crate::abort::cancelled_summary("cursor");
+        record(
+            &path,
+            &tx,
+            "P0",
+            "cursor",
+            Some(Act::Seal),
+            None,
+            None,
+            &aborted,
+            None,
+            None,
+        );
+        let timed_out = TurnSummary {
+            is_error: true,
+            error_kind: Some(tori::TurnErrorKind::Timeout),
+            stop_reason: Some(tori::StopReason::Cancelled),
+            ..Default::default()
+        };
+        record(
+            &path,
+            &tx,
+            "P0",
+            "cursor",
+            Some(Act::Seal),
+            None,
+            None,
+            &timed_out,
+            None,
+            None,
+        );
+        let got = read(&path);
+        assert!(!got[0].is_error);
+        assert_eq!(got[0].stop_reason.as_deref(), Some("cancelled"));
+        // A timeout is still an agent failure, even though Tori cancelled it.
+        assert!(got[1].is_error);
+    }
+
+    /// Security sensor (tori-security skill): the free-text fields Phase 5 added
+    /// to `sessions.jsonl` never carry a secret to disk.
+    #[test]
+    fn the_session_title_and_stop_reason_are_redacted_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.jsonl");
+        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let gh = "ghp_0123456789abcdefghijABCDEFGHIJ";
+        let summary = TurnSummary {
+            session_title: Some(format!("rotate {gh}")),
+            stop_reason: Some(tori::StopReason::Other(format!("weird {gh}"))),
+            ..Default::default()
+        };
+        record(
+            &path,
+            &tx,
+            "P0",
+            "cursor",
+            Some(Act::Plan),
+            None,
+            None,
+            &summary,
+            None,
+            None,
+        );
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("ghp_0123"), "secret on disk: {raw}");
+        let got = read(&path);
+        assert!(got[0].title.as_deref().unwrap().starts_with("rotate "));
+        assert!(got[0].stop_reason.is_some());
     }
 
     #[test]

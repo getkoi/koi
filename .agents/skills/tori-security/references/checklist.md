@@ -45,12 +45,16 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   is never exposed. Sensor: `native_acp::tests::auth_methods_are_neutral_redacted_and_drop_env`.
 - [ ] `.koi/run/` writers redact: `FEEDBACK.md` (`build::feedback::tests::section_redacts_tokens_and_escape_sequences`),
   `saves/*.md` and `RECOVERY.md` (`recovery::save::tests::saves_and_index_are_redacted`).
-  `ledger.jsonl`, `sessions.jsonl` and `session-reuse/` hold ids and numbers only;
-  a new free-text field there needs `tori::redact` and a test.
+  `ledger.jsonl` and `session-reuse/` hold ids and numbers only; a new free-text
+  field there needs `tori::redact` and a test. `sessions.jsonl`'s free-text fields
+  (`title`, `stop_reason`, ADR-0070) are redacted and bounded. Sensor:
+  `cargo test -p yokai --lib sessions::tests::the_session_title_and_stop_reason_are_redacted_on_disk`.
 - [ ] Headless stdout and stderr are redacted, agent events through Tori's real
-  emitter and logs/halts through `render_event`; every structured event prints
-  its line in that test, so the check sees it. Sensor:
+  emitter, then `HeadlessView` (tool-call, plan, title, mode, command lines and
+  the cancelled rows printed at turn end) and logs/halts through `render_event`;
+  every structured line prints in that test, so the check sees it. Sensor:
   `cargo test -p yokai --bin yokai headless_output_never_prints_a_planted_secret`.
+  A new headless line goes through `redact_rendered` and into that test.
 
 ## 3. No network
 
@@ -129,6 +133,23 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `native_acp::tests::fake::an_agent_ignoring_cancel_is_killed_after_the_grace`,
   `native_acp::tests::fake::dropping_the_turn_still_kills_the_agent_at_once`,
   `native_acp::tests::fake::timeout_takes_the_graceful_path`.
+- [ ] yokai's stops are bounded too (ADR-0071): every abort path goes through an
+  `AbortHandle` and `CancellableConnector`; a graceful stop waits at most
+  `abort::STOP_BOUND`, a second abort drops the work at once. Sensors:
+  `cargo test -p yokai --lib abort::`,
+  `supervisor::tests::abort_with_a_live_turn_sends_cancel_and_parks_cleanly`,
+  `supervisor::tests::a_second_abort_kills_an_agent_that_ignores_cancel`,
+  `supervisor::tests::quit_with_a_live_turn_stops_it_gracefully_and_a_second_quit_forces`,
+  `cargo test -p yokai --bin yokai closed_stdout_cancels_a_live_turn_before_dropping_the_run`,
+  `cargo test -p yokai --bin yokai cancel_stops_a_live_agent_turn_gracefully_and_a_second_cancel_forces`.
+- [ ] The cockpit's structured-event state is bounded (`progress_line::TOOL_ROWS`,
+  `PLAN_ROWS`, `DIFF_PREVIEW_LINES` × `LINE_CHARS`) inside the stream budget.
+  Sensors: `progress_line::tests::rows_are_bounded_and_finished_ones_go_first`,
+  `progress_line::tests::the_diff_preview_is_bounded_and_says_when_it_is_cut`,
+  `tui::tests::many_tool_calls_stay_within_the_stream_budget`.
+- [ ] A notice never overtakes held agent text (a held tail is flushed first, so
+  "session closed" cannot print before the text it follows). Sensor:
+  `progress::tests::a_notice_never_overtakes_held_agent_text`.
 - [ ] Once a cancel is in flight, permission requests are answered `cancelled`,
   whatever the posture. Sensor:
   `native_acp::tests::fake::permission_requests_during_a_cancel_are_answered_cancelled`.

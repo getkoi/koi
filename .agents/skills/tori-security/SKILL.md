@@ -15,8 +15,10 @@ nothing secret**. Policy lives in
 [crates/tori/SECURITY.md](../../../crates/tori/SECURITY.md),
 [ADR-0066](../../../crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md),
 [ADR-0067](../../../crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md)
-[ADR-0068](../../../crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md)
-and [ADR-0069](../../../crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md);
+[ADR-0068](../../../crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md),
+[ADR-0069](../../../crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md),
+[ADR-0070](../../../crates/yokai/docs/adr/0070-stop-reason-policy.md)
+and [ADR-0071](../../../crates/yokai/docs/adr/0071-graceful-abort.md);
 this skill turns it into invariants with sensors.
 
 ## Threat model
@@ -59,7 +61,9 @@ this skill turns it into invariants with sensors.
    notification handler never waits on a consumer, and the end-of-turn wait for
    parked events is bounded. A cancelled or timed-out
    turn ends within `CANCEL_GRACE` + `SHUTDOWN_SLACK`; dropping the turn kills the
-   adapter at once.
+   adapter at once. yokai's own stops (cockpit, quit, headless closed pipe,
+   supervisor, preparation jobs) wait at most `abort::STOP_BOUND`, and a second
+   abort kills at once. The cockpit's tool-call, plan and title state is capped.
 9. **Stable ACP v1.** No `unstable_*` SDK feature; `fs/*`, `terminal/*` and
    elicitation are not advertised; another protocol version is refused; Tori
    never authenticates or runs a login for the agent.
