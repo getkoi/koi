@@ -1,5 +1,5 @@
-// Nitro route rules for the site: the old-URL redirects and the cache
-// headers. vite.config.ts hands them to nitro(), which turns them into
+// Nitro route rules for the site: the old-URL redirects, the cache
+// headers and the security headers. vite.config.ts hands them to nitro(), which turns them into
 // Vercel's CDN routes on deploy and applies them in `pnpm start` locally.
 // Every redirect here must agree with legacyTarget(), which the dev server
 // and the client router use; scripts/hosting.test.ts checks that.
@@ -57,6 +57,34 @@ export function redirects(): [string, string][] {
   return r;
 }
 
+// Sent on every response. The CSP allows only this origin: the pages, the
+// koi's worker, the clips and Vercel's analytics scripts are all served from
+// here. Inline scripts and styles stay allowed because the prerendered pages
+// carry TanStack Start's hydration scripts and React inline styles.
+export const securityHeaders: Record<string, string> = {
+  "content-security-policy": [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "media-src 'self'",
+    "connect-src 'self'",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "upgrade-insecure-requests",
+  ].join("; "),
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy":
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+  "cross-origin-opener-policy": "same-origin",
+};
+
 type RouteRule = {
   redirect?: { to: string; status: 308 };
   headers?: Record<string, string>;
@@ -64,6 +92,7 @@ type RouteRule = {
 
 export function routeRules(publicDir = "public") {
   const rules: Record<string, RouteRule> = {
+    "/**": { headers: securityHeaders },
     // Hashed build output never changes under its name.
     "/assets/**": {
       headers: { "cache-control": "public, max-age=31536000, immutable" },
