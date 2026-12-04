@@ -1,0 +1,47 @@
+---
+title: Security and privacy
+description: "The agent acts without asking. What Yokai and its connector, Tori, keep, what they hide from logs and committed files, and what stays your responsibility."
+order: 27
+---
+
+Koi is built for unattended runs. That shapes what it asks for and what it keeps.
+
+## Be aware: the agent does not ask
+
+The agent acts without asking for confirmation. It can edit any file in the repository and run any command your user can run. There are no permission prompts and no setting to turn them on: an unattended run has no one to answer them.
+
+The safety net is the gate and Git. Every phase is checked by your sensors and lands as one commit you can review or revert. If that is not enough for your project, run Yokai in a [sandbox](/en/docs/architecture/sandbox) or on a throwaway branch.
+
+Read-only turns are the exception. The judge, recovery's diagnosis and setup's proposal jobs can only read, search and fetch; Yokai refuses their other tool requests.
+
+Older versions had a `--permission` flag and a `permission:` setting. Both are gone. Remove the flag from scripts; a leftover `permission:` key loads with a one-line warning and is dropped the next time setup saves.
+
+## Your environment
+
+The agent inherits your environment: its variables, credentials and signed-in tools. This is deliberate. The agent needs them to build, test and call the services your project uses. Yokai does not filter them. If a credential should not be in reach of an agent, do not export it in the shell that starts Yokai, or use a sandbox.
+
+## What Tori keeps
+
+Tori is the part of Yokai that talks to the agent. It does not save prompts, file contents or your environment. The only file it writes is `.koi/run/live-session.json`: the id of the agent session in flight, the agent name and the role, so an interrupted turn can reattach. On macOS and Linux only your user can read it. A session is only reattached by the same agent in the same role.
+
+Yokai itself writes the run's records in `.koi/run/`, which you commit: the board, the phase plans, `FEEDBACK.md`, the recovery saves, the session list and the cost ledger.
+
+## What is hidden from logs and committed files
+
+Before anything the agent says reaches the terminal, a CI log or a committed file, Tori cleans it:
+
+- It removes terminal control sequences (colors, window titles, cursor moves), keeping line breaks and tabs.
+- It replaces the values of environment variables whose name looks secret (it contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASS` or `CREDENTIALS`) with `[redacted]`. Values shorter than eight characters are left alone.
+- It replaces common token shapes with `[redacted]`: OpenAI and Anthropic `sk-` keys, GitHub tokens, Slack tokens, GitLab and npm tokens, AWS access key ids and `Bearer` tokens.
+
+This covers the agent's messages and reasoning, tool names, edited file paths, notices, the agent adapter's error output and the text Yokai writes to `FEEDBACK.md`, `RECOVERY.md` and `.koi/run/saves/`.
+
+It is best effort. It does not catch a secret with no recognizable name or shape, and it does not touch what the agent writes to files or commits itself. Review diffs before you push them.
+
+## What Tori does not offer the agent
+
+ACP lets an agent ask its client to read and write files, run terminals, or ask the user a question. Tori offers none of these. The agent uses its own tools in the repository; a client in the middle would not confine it, and there is no one to answer a question during an unattended run.
+
+## Report a vulnerability
+
+See [SECURITY.md](https://github.com/getkoi/koi/blob/main/SECURITY.md) in the repository.

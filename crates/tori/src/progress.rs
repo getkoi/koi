@@ -11,7 +11,15 @@
 //! - `Notice` / `Raw`: dropped when the channel is full.
 //! - `Usage`: keep only the latest if Full (side-band gauge).
 //! - Other events: flush pending text first, then `try_send` (drop on Full).
+//!
+//! Every text-bearing event is redacted here ([`crate::redact`]), so every
+//! consumer (headless, TUI, `.koi/run/` files) receives clean text. Streamed
+//! `AgentText` / `Thought` chunks pass through a small per-stream *carry*: the
+//! tail that might be the start of a secret, token or escape sequence split
+//! across chunks is held (at most [`STREAM_HOLD_CAP`] bytes) until the next chunk,
+//! a non-text event, or [`ProgressEmitter::flush`] completes it.
 
+use crate::redact;
 use crate::ProgressEvent;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, Receiver, Sender};
@@ -21,6 +29,11 @@ pub const PROGRESS_CHANNEL_CAP: usize = 256;
 
 /// Hard cap on coalesced pending `AgentText` / `Thought` bytes under backpressure.
 pub const PENDING_TEXT_CAP: usize = 256 * 1024;
+
+/// Most bytes of a streamed chunk held back, unredacted, waiting for the rest of
+/// a possible secret. A whitespace-free run longer than this is released as-is
+/// (after redaction).
+pub const STREAM_HOLD_CAP: usize = 4 * 1024;
 
 /// Create a bounded progress channel at [`PROGRESS_CHANNEL_CAP`].
 pub fn progress_channel() -> (Sender<ProgressEvent>, Receiver<ProgressEvent>) {
@@ -38,6 +51,9 @@ struct Inner {
     pending_text: Mutex<String>,
     pending_thought: Mutex<String>,
     pending_usage: Mutex<Option<(u64, u64)>>,
+    /// Raw tails of streamed text not yet redacted (see module docs).
+    carry_text: Mutex<String>,
+    carry_thought: Mutex<String>,
 }
 
 impl ProgressEmitter {
@@ -48,6 +64,8 @@ impl ProgressEmitter {
                 pending_text: Mutex::new(String::new()),
                 pending_thought: Mutex::new(String::new()),
                 pending_usage: Mutex::new(None),
+                carry_text: Mutex::new(String::new()),
+                carry_thought: Mutex::new(String::new()),
             }),
         }
     }
@@ -58,25 +76,97 @@ impl ProgressEmitter {
             ProgressEvent::AgentText(t) => self.emit_streamed(false, t),
             ProgressEvent::Thought(t) => self.emit_streamed(true, t),
             ProgressEvent::Usage { used, size } => self.emit_usage(used, size),
-            ProgressEvent::Notice(_) | ProgressEvent::Raw(_) => {
-                let _ = self.inner.tx.try_send(ev);
+            ProgressEvent::Notice(n) => {
+                let _ = self
+                    .inner
+                    .tx
+                    .try_send(ProgressEvent::Notice(redact::redact(&n)));
+            }
+            ProgressEvent::Raw(r) => {
+                let _ = self
+                    .inner
+                    .tx
+                    .try_send(ProgressEvent::Raw(redact::redact(&r)));
             }
             other => {
-                self.flush_pending_streams();
+                let other = match other {
+                    ProgressEvent::ToolCall { name, detail } => ProgressEvent::ToolCall {
+                        name: redact::redact(&name),
+                        detail: redact::redact(&detail),
+                    },
+                    ProgressEvent::FileEdit { path } => ProgressEvent::FileEdit {
+                        path: redact::redact(&path),
+                    },
+                    other => other,
+                };
+                self.flush_pending_streams(true);
                 let _ = self.inner.tx.try_send(other);
             }
         }
     }
 
-    /// Flush any coalesced text / thought / usage left in pending buffers.
+    /// Flush any coalesced text / thought / usage left in pending buffers,
+    /// releasing (redacted) any held stream tail.
     pub fn flush(&self) {
-        self.flush_pending_streams();
+        self.flush_pending_streams(true);
         if let Some((used, size)) = self.inner.pending_usage.lock().unwrap().take() {
             let _ = self.inner.tx.try_send(ProgressEvent::Usage { used, size });
         }
     }
 
     fn emit_streamed(&self, thought: bool, chunk: String) {
+        if chunk.is_empty() {
+            return;
+        }
+        // Switching between thought and message text completes the other
+        // stream's held tail, so it is not shown after the new stream's text.
+        if !self.carry(!thought).is_empty() {
+            self.release_carry(!thought);
+            self.flush_one(!thought);
+        }
+        let ready = {
+            let mut carry = self.carry(thought);
+            carry.push_str(&chunk);
+            let cut = redact::stream_cut(&carry, STREAM_HOLD_CAP);
+            if cut == 0 {
+                return;
+            }
+            let ready = redact::redact(&carry[..cut]);
+            carry.drain(..cut);
+            ready
+        };
+        self.send_streamed(thought, ready);
+    }
+
+    fn carry(&self, thought: bool) -> std::sync::MutexGuard<'_, String> {
+        if thought {
+            self.inner.carry_thought.lock().unwrap()
+        } else {
+            self.inner.carry_text.lock().unwrap()
+        }
+    }
+
+    /// Redact whatever the carry holds and queue it as pending text.
+    fn release_carry(&self, thought: bool) {
+        let held = std::mem::take(&mut *self.carry(thought));
+        if held.is_empty() {
+            return;
+        }
+        let clean = redact::redact(&held);
+        if clean.is_empty() {
+            return;
+        }
+        let mut pending = if thought {
+            self.inner.pending_thought.lock().unwrap()
+        } else {
+            self.inner.pending_text.lock().unwrap()
+        };
+        pending.push_str(&clean);
+        trim_pending_front(&mut pending, PENDING_TEXT_CAP);
+    }
+
+    /// Send already-redacted streamed text, coalescing into pending when full.
+    fn send_streamed(&self, thought: bool, chunk: String) {
         if chunk.is_empty() {
             return;
         }
@@ -111,7 +201,9 @@ impl ProgressEmitter {
     }
 
     fn emit_usage(&self, used: u64, size: u64) {
-        self.flush_pending_streams();
+        // Side-band: flush redacted pending text, but keep held tails held so a
+        // usage tick mid-token cannot split a secret.
+        self.flush_pending_streams(false);
         match self.inner.tx.try_send(ProgressEvent::Usage { used, size }) {
             Ok(()) => {
                 *self.inner.pending_usage.lock().unwrap() = None;
@@ -123,7 +215,11 @@ impl ProgressEmitter {
         }
     }
 
-    fn flush_pending_streams(&self) {
+    fn flush_pending_streams(&self, release_carry: bool) {
+        if release_carry {
+            self.release_carry(false);
+            self.release_carry(true);
+        }
         self.flush_one(false);
         self.flush_one(true);
     }
@@ -193,18 +289,18 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(1);
         let em = ProgressEmitter::new(tx);
 
-        em.emit(ProgressEvent::AgentText("a".into()));
+        em.emit(ProgressEvent::AgentText("a ".into()));
         // Fill: second send goes to pending (capacity 1, one already queued).
-        em.emit(ProgressEvent::AgentText("b".into()));
-        em.emit(ProgressEvent::AgentText("c".into()));
+        em.emit(ProgressEvent::AgentText("b ".into()));
+        em.emit(ProgressEvent::AgentText("c ".into()));
 
         let first = rx.recv().await.expect("first chunk");
-        assert!(matches!(first, ProgressEvent::AgentText(t) if t == "a"));
+        assert!(matches!(first, ProgressEvent::AgentText(t) if t == "a "));
 
-        // Drain freed a slot; flush pushes coalesced "bc".
+        // Drain freed a slot; flush pushes coalesced "b c ".
         em.flush();
         let second = rx.recv().await.expect("coalesced");
-        assert!(matches!(second, ProgressEvent::AgentText(t) if t == "bc"));
+        assert!(matches!(second, ProgressEvent::AgentText(t) if t == "b c "));
     }
 
     #[tokio::test]
@@ -242,6 +338,104 @@ mod tests {
             }
             other => panic!("expected AgentText, got {other:?}"),
         }
+    }
+
+    fn drain_all(rx: &mut Receiver<ProgressEvent>) -> Vec<ProgressEvent> {
+        let mut evs = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            evs.push(e);
+        }
+        evs
+    }
+
+    fn text_of(evs: &[ProgressEvent]) -> String {
+        evs.iter()
+            .map(|e| match e {
+                ProgressEvent::AgentText(t)
+                | ProgressEvent::Thought(t)
+                | ProgressEvent::Notice(t)
+                | ProgressEvent::Raw(t) => t.clone(),
+                ProgressEvent::ToolCall { name, detail } => format!("{name} {detail}"),
+                ProgressEvent::FileEdit { path } => path.clone(),
+                _ => String::new(),
+            })
+            .collect::<Vec<_>>()
+            .join("|")
+    }
+
+    #[tokio::test]
+    async fn holds_a_partial_word_until_it_completes() {
+        let (tx, mut rx) = progress_channel();
+        let em = ProgressEmitter::new(tx);
+        em.emit(ProgressEvent::AgentText("hello wo".into()));
+        let first = drain_all(&mut rx);
+        assert!(matches!(&first[..], [ProgressEvent::AgentText(t)] if t == "hello "));
+        em.emit(ProgressEvent::AgentText("rld".into()));
+        assert!(drain_all(&mut rx).is_empty(), "partial word stays held");
+        em.flush();
+        let rest = drain_all(&mut rx);
+        assert!(matches!(&rest[..], [ProgressEvent::AgentText(t)] if t == "world"));
+    }
+
+    #[tokio::test]
+    async fn switching_streams_releases_the_other_held_tail_first() {
+        let (tx, mut rx) = progress_channel();
+        let em = ProgressEmitter::new(tx);
+        em.emit(ProgressEvent::Thought("thinking hard".into()));
+        em.emit(ProgressEvent::AgentText("answer ".into()));
+        let evs = drain_all(&mut rx);
+        assert!(
+            matches!(&evs[..], [ProgressEvent::Thought(a), ProgressEvent::Thought(b), ProgressEvent::AgentText(c)]
+                if a == "thinking " && b == "hard" && c == "answer "),
+            "{evs:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn redacts_tokens_and_escapes_split_across_chunks_and_events() {
+        let (tx, mut rx) = progress_channel();
+        let em = ProgressEmitter::new(tx);
+        for chunk in [
+            "token gh",
+            "p_0123456789abc",
+            "defghijABCDEFGHIJ \u{1b}]0;ti",
+            "tle\u{7}ok ",
+        ] {
+            em.emit(ProgressEvent::AgentText(chunk.into()));
+        }
+        for chunk in ["auth Bearer ", "abcdefghijkl0123 done"] {
+            em.emit(ProgressEvent::Thought(chunk.into()));
+        }
+        // A usage tick mid-stream must not release a held tail.
+        em.emit(ProgressEvent::Thought(" sk-ant-AAAAAAAAAA".into()));
+        em.emit(ProgressEvent::Usage { used: 1, size: 2 });
+        em.emit(ProgressEvent::Thought("AAAAAAAAAAAAAA end".into()));
+        em.emit(ProgressEvent::ToolCall {
+            name: "run \u{1b}[1mcurl -H 'Authorization: Bearer abcdefghijkl0123'".into(),
+            detail: "execute".into(),
+        });
+        em.emit(ProgressEvent::FileEdit {
+            path: "/tmp/ghp_0123456789abcdefghijABCDEFGHIJ.txt".into(),
+        });
+        em.emit(ProgressEvent::Notice("xoxb-1234567890-abcdefghij".into()));
+        em.emit(ProgressEvent::Raw(
+            "stderr: \u{1b}[31mAKIAIOSFODNN7EXAMPLE".into(),
+        ));
+        em.flush();
+        let all = text_of(&drain_all(&mut rx));
+        for leaked in [
+            "ghp_0123",
+            "abcdefghijkl0123",
+            "sk-ant-AAAA",
+            "xoxb-1234",
+            "AKIAIOSF",
+            "title",
+            "\u{1b}",
+        ] {
+            assert!(!all.contains(leaked), "{leaked} leaked in {all:?}");
+        }
+        assert!(all.contains("token |[redacted] |ok "), "{all:?}");
+        assert!(all.contains("Bearer [redacted]"), "{all:?}");
     }
 
     #[tokio::test]

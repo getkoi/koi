@@ -29,7 +29,7 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 
 | ADR | Decisão |
 |-----|-------|
-| [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Só o conector ACP nativo |
+| [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Só o conector ACP nativo (modos de permissão alterados pelo 0066) |
 | [0004](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0004-autonomous-by-default.md) | Ritmo autônomo; as aprovações humanas agora param por padrão (alterado pelo ADR-0053) |
 | [0005](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md) | Divide a execução em um workspace; extrai o `tori` como porta compartilhada |
 | [0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md) | Tengu: um harness de autocorreção com um juiz consultivo |
@@ -84,5 +84,6 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 | [0061](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0061-setup-timeline-and-final-review.md) | Linha do tempo do setup, escolha do estilo de modelo e uma revisão final com Start run |
 | [0062](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0062-remove-swarms.md) | Toda fase de Build é um coder e um juiz (substitui do 0045 ao 0048) |
 | [0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md) | As edições de progresso seguem o formato do quadro da execução; quadros JSON são travados e substituídos de forma atômica |
+| [0066](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md) | O agente sempre age sem pedir confirmação; o Tori não guarda nem repete segredos (altera o 0003) |
 
 As decisões de empacotamento do próprio Junji estão em [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), fora da skill instalada.

@@ -89,9 +89,7 @@ impl Wizard {
         }
         match self.step {
             Step::Runtime if self.choosing_style => "How should Yokai choose models?",
-            Step::Runtime if self.expanded => {
-                "Adjust permissions, limits, and other runtime settings."
-            }
+            Step::Runtime if self.expanded => "Adjust limits and other runtime settings.",
             Step::Runtime if self.editing_tier.is_some() => {
                 "Choose the agent and model for this tier."
             }

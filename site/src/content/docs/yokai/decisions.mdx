@@ -31,7 +31,7 @@ These live in [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main
 
 | ADR | Decision |
 |-----|-------|
-| [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Native ACP connector only |
+| [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Native ACP connector only (permission modes amended by 0066) |
 | [0004](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0004-autonomous-by-default.md) | Autonomous pacing; human gates now halt by default (amended by ADR-0053) |
 | [0005](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md) | Split the driver into a workspace; extract `tori` as the shared port |
 | [0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md) | Tengu: a self-correction harness with an advisory judge |
@@ -86,5 +86,6 @@ These live in [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main
 | [0061](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0061-setup-timeline-and-final-review.md) | Setup timeline, model style choice and a final review with Start run |
 | [0062](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0062-remove-swarms.md) | Every Build phase is one coder and one judge (replaces 0045 to 0048) |
 | [0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md) | Progress edits follow the run's board format; JSON boards are locked and replaced atomically |
+| [0066](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md) | The agent always acts without asking; Tori neither retains nor re-emits secrets (amends 0003) |
 
 Junji's own packaging decisions are in [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), outside the installed skill.

@@ -186,6 +186,7 @@ pub async fn run(
             prompt,
             permission: PermissionMode::ApproveAll,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: req
                 .walk
@@ -199,7 +200,10 @@ pub async fn run(
                     )
                 }),
         }
-        .bind_live_session(req.live_session_path.as_deref());
+        .bind_live_session(
+            req.live_session_path.as_deref(),
+            crate::config::RoleKind::Coder.as_str(),
+        );
         let coder_summary = run_turn_forwarding(
             connector,
             coder,
@@ -355,6 +359,7 @@ async fn run_judge(
         prompt: prompts::judge(&req.spec),
         permission: PermissionMode::ApproveReads,
         live_session_path: None,
+        live_session_role: None,
         resume_session_id: None,
         continuation_prompt: req
             .walk
@@ -362,7 +367,10 @@ async fn run_judge(
             .filter(|ctx| ctx.token_savings)
             .map(|ctx| prompts::judge(&crate::session_reuse::spec_reference(ctx))),
     }
-    .bind_live_session(req.live_session_path.as_deref());
+    .bind_live_session(
+        req.live_session_path.as_deref(),
+        crate::config::RoleKind::Judge.as_str(),
+    );
     let (ptx, mut prx) = progress_channel();
     let collector = {
         let events = events.clone();

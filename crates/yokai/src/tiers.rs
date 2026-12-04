@@ -360,6 +360,7 @@ mod tests {
             prompt: "hi".into(),
             permission: tori::PermissionMode::ApproveAll,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
         };
@@ -422,6 +423,7 @@ mod tests {
             prompt: "hi".into(),
             permission: tori::PermissionMode::ApproveAll,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
         };

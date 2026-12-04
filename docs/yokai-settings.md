@@ -33,7 +33,7 @@ from an idle main screen. Approved checkpoints survive exit; unapproved drafts b
   select a band to edit its agent/model. Choose an agent (`a`), model (`m`), and environment (`e`). Uppercase keys
   also work; `i` edits a sandbox image. Fields show the current draft. The searchable ACP model menu
   includes the agent default, custom IDs, and retry. **Tiers** reopens band configuration; **Model style**
-  returns to the first choice. **Details → More settings** holds permissions, limits, and fallback
+  returns to the first choice. **Details → More settings** holds limits and fallback
   candidate lists, carrying unsaved form edits with it. Unedited settings are preserved.
 - **Environment:** readiness is inspected automatically. If a sandbox needs repair, Yokai proposes a
   repository-backed Dockerfile. Review it, then choose **Approve and build** to save it, build the
@@ -78,7 +78,8 @@ separate work, then return to Sensors. It never invents a passing script to fini
 
 Settings resolve as built-in defaults → `.koi/yokai.yml` → `.koi/run/yokai.yml` → explicit CLI flags.
 Each mapping merges recursively, including roles, session options, sandbox settings and tier bands.
-Lists replace as a whole, preserving candidate order. `null` clears a value to its built-in default;
+Lists replace as a whole, preserving candidate order. A leftover `permission:` key is ignored with a
+warning and dropped on the next save: the agent always acts without asking (driver ADR-0066). `null` clears a value to its built-in default;
 `[]` deliberately clears a list such as `build.guides`. A supplied empty tier list is invalid.
 An omitted tier band inherits the lower layer, then the built-in candidate.
 
@@ -88,7 +89,6 @@ For example, durable settings:
 agent: claude
 agent_timeout_secs: 2400
 sensor_timeout_secs: 1200
-permission: approve-all
 token_savings: false
 build:
   judge: true

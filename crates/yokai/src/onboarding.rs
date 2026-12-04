@@ -47,6 +47,13 @@ pub(crate) async fn check_readiness(cfg: &RunConfig) -> Result<()> {
 pub(crate) async fn doctor(cfg: &RunConfig, probe: bool) -> Result<()> {
     let mut checks = preflight::structural(cfg).await;
     checks.push(preflight::auth_hint(cfg));
+    for warning in yokai::config::removed_settings_warnings(&cfg.working_folder) {
+        checks.push(preflight::Check {
+            label: "settings".into(),
+            level: preflight::Level::Warn,
+            detail: warning.into(),
+        });
+    }
     if probe {
         checks.push(preflight::auth_probe(cfg).await);
         checks.extend(preflight::sandbox_probe(cfg).await);
@@ -59,6 +66,7 @@ pub(crate) async fn doctor(cfg: &RunConfig, probe: bool) -> Result<()> {
         };
         println!("{mark} {}: {}", check.label, check.detail);
     }
+    println!("! {}", yokai::config::AUTONOMY_NOTICE);
     if checks.iter().any(|c| c.level == preflight::Level::Fail) {
         bail!("not ready — fix the reported issues; run `yokai setup` in a terminal");
     }

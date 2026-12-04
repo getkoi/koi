@@ -118,8 +118,14 @@ _Avoid_: agent, harness, LLM, tier, candidate
 The **tier** selected for a turn kind through `roles.<slot>.tier` in Yokai settings (ADR-0038, ADR-0049). Slots are plan, coder, judge, seal, triage, repair, and fix. Plan / coder / judge / seal:
 omit ⇒ the phase **tier**. Repair / Fix / Diagnose (triage): omit ⇒ **ultra**. The cockpit shows
 the **active** candidate for the live turn.
-_Avoid_: permission mode (run-global), session options map (run-global in v1), agent/model/effort
+_Avoid_: permission posture (fixed per role, not a profile setting), session options map (run-global in v1), agent/model/effort
 override (retired; the candidate list is the inheritance root)
+
+**Permission posture**:
+How Tori answers an agent's permission request: approve-all for write roles (plan, coder, seal,
+repair, fix), approve-reads for read-only roles (judge, diagnose, preparation). Internal and fixed
+per role; not a setting. The agent acts without asking for confirmation (ADR-0066).
+_Avoid_: permission mode, `--permission`, deny-all (removed)
 
 
 **Effort**:

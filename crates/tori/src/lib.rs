@@ -70,17 +70,17 @@ pub enum ProgressEvent {
     Raw(String),
 }
 
-/// How much the agent is allowed to do without a human. Mapped to the agent
-/// client's permission flags at the connector boundary.
+/// How the connector answers the agent's permission requests. Internal posture
+/// fixed per role by the caller — never a user setting (ADR-0066): koi is built
+/// for unattended runs, so the agent acts without asking.
 #[derive(Debug, Clone, Default)]
 pub enum PermissionMode {
-    /// Auto-approve everything. Default — unattended runs.
+    /// Auto-approve everything. Write roles (plan, coder, seal, repair, fix).
     #[default]
     ApproveAll,
-    /// Auto-approve reads; deny writes (no prompt is possible headless).
+    /// Auto-approve reads, searches and fetches; deny the rest. Read-only roles
+    /// (judge, diagnose, preparation) — there is no one to prompt.
     ApproveReads,
-    /// Deny everything — a dry run.
-    DenyAll,
 }
 
 /// What a caller hands a connector to run one turn.
@@ -112,19 +112,26 @@ pub struct TurnRequest {
     /// The connector writes the id as soon as the session exists and clears it
     /// when this turn finishes without error, unless `continuation_prompt` is set.
     pub live_session_path: Option<PathBuf>,
+    /// Caller role label (`coder`, `judge`, …) stored with the live-session handle,
+    /// so a session is only reattached by the same agent *and* role. Set by
+    /// [`Self::bind_live_session`].
+    pub live_session_role: Option<String>,
     /// Session to reattach (`session/resume`, else `session/load`). `None` ⇒
     /// `session/new`. The caller reads this from [`live_session`] when the stored
-    /// agent matches this turn.
+    /// agent and role match this turn.
     pub resume_session_id: Option<String>,
 }
 
 impl TurnRequest {
-    /// Fill [`Self::live_session_path`] / [`Self::resume_session_id`] from `path`
-    /// when the stored agent matches this turn.
-    pub fn bind_live_session(mut self, path: Option<&std::path::Path>) -> Self {
+    /// Fill [`Self::live_session_path`] / [`Self::live_session_role`] /
+    /// [`Self::resume_session_id`] from `path` when the stored agent **and role**
+    /// match this turn. A handle for another agent or role (or an old handle with
+    /// no role) is stale: it is cleared and a new session opens.
+    pub fn bind_live_session(mut self, path: Option<&std::path::Path>, role: &str) -> Self {
         if let Some(p) = path {
-            self.resume_session_id = live_session::resume_id_for_agent(p, &self.agent);
+            self.resume_session_id = live_session::resume_id_for(p, &self.agent, role);
             self.live_session_path = Some(p.to_path_buf());
+            self.live_session_role = Some(role.to_string());
         }
         self
     }
@@ -239,8 +246,12 @@ pub mod live_session;
 pub mod native_acp;
 pub mod preflight;
 pub mod progress;
+pub mod redact;
 pub use native_acp::{list_models, list_session_options, NativeAcpConnector};
-pub use progress::{progress_channel, ProgressEmitter, PENDING_TEXT_CAP, PROGRESS_CHANNEL_CAP};
+pub use progress::{
+    progress_channel, ProgressEmitter, PENDING_TEXT_CAP, PROGRESS_CHANNEL_CAP, STREAM_HOLD_CAP,
+};
+pub use redact::redact;
 
 #[cfg(test)]
 mod tests {
@@ -266,40 +277,46 @@ mod tests {
             prompt: String::new(),
             permission: PermissionMode::ApproveAll,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
         }
     }
 
+    fn handle(agent: &str, role: Option<&str>) -> live_session::LiveSession {
+        live_session::LiveSession {
+            session_id: "s1".into(),
+            agent: agent.into(),
+            role: role.map(str::to_string),
+        }
+    }
+
     #[test]
-    fn bind_live_session_reads_matching_agent() {
+    fn bind_live_session_reads_matching_agent_and_role() {
         let path = tmp("match");
-        live_session::write_atomic(
-            &path,
-            &live_session::LiveSession {
-                session_id: "s1".into(),
-                agent: "claude".into(),
-            },
-        )
-        .unwrap();
-        let t = req("claude").bind_live_session(Some(&path));
+        live_session::write_atomic(&path, &handle("claude", Some("coder"))).unwrap();
+        let t = req("claude").bind_live_session(Some(&path), "coder");
         assert_eq!(t.resume_session_id.as_deref(), Some("s1"));
         assert_eq!(t.live_session_path.as_deref(), Some(path.as_path()));
+        assert_eq!(t.live_session_role.as_deref(), Some("coder"));
         live_session::clear(&path);
+    }
+
+    #[test]
+    fn bind_live_session_ignores_same_agent_other_role() {
+        let path = tmp("role");
+        live_session::write_atomic(&path, &handle("claude", Some("coder"))).unwrap();
+        let t = req("claude").bind_live_session(Some(&path), "judge");
+        assert!(t.resume_session_id.is_none());
+        assert_eq!(t.live_session_role.as_deref(), Some("judge"));
+        assert!(!path.is_file(), "another role's handle must be cleared");
     }
 
     #[test]
     fn bind_live_session_ignores_wrong_agent() {
         let path = tmp("mismatch");
-        live_session::write_atomic(
-            &path,
-            &live_session::LiveSession {
-                session_id: "s1".into(),
-                agent: "claude".into(),
-            },
-        )
-        .unwrap();
-        let t = req("cursor").bind_live_session(Some(&path));
+        live_session::write_atomic(&path, &handle("claude", Some("coder"))).unwrap();
+        let t = req("cursor").bind_live_session(Some(&path), "coder");
         assert!(t.resume_session_id.is_none());
         assert_eq!(t.live_session_path.as_deref(), Some(path.as_path()));
         assert!(!path.is_file(), "stale handle must be cleared");

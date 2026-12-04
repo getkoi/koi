@@ -26,7 +26,9 @@ pub fn write_episode(saves_dir: &Path, index_path: &Path, ep: &Episode) -> Resul
     let n = next_ordinal(saves_dir)?;
     let name = format!("{n:04}.md");
     let path = saves_dir.join(&name);
-    fs::write(&path, render_body(n, ep)).with_context(|| format!("writing {}", path.display()))?;
+    // Agent-derived prose lands in committed files: redact it (`tori::redact`).
+    fs::write(&path, tori::redact(&render_body(n, ep)))
+        .with_context(|| format!("writing {}", path.display()))?;
     append_index(index_path, n, ep)?;
     Ok(path)
 }
@@ -106,13 +108,13 @@ fn append_index(index_path: &Path, n: u32, ep: &Episode) -> Result<()> {
     if fresh {
         write!(f, "{INDEX_HEADER}")?;
     }
-    writeln!(
-        f,
+    let line = format!(
         "\n- [{n:04}](saves/{n:04}.md) — {} {} — {}",
         ep.phase,
         ep.mode.as_str(),
         ep.decision
-    )?;
+    );
+    writeln!(f, "{}", tori::redact(&line))?;
     Ok(())
 }
 
@@ -145,5 +147,34 @@ mod tests {
         let bodies = recent_bodies(&saves, 3);
         assert!(bodies.contains("# Save 0001"));
         assert!(bodies.contains("# Save 0002"));
+    }
+
+    #[test]
+    fn saves_and_index_are_redacted() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = dir.path().join("saves");
+        let index = dir.path().join("RECOVERY.md");
+        let ep = Episode {
+            phase: "P0".into(),
+            mode: RecoveryMode::Diagnose,
+            miss: "auth failed: Bearer abcdefghijklmnop0123".into(),
+            decision: "fix \u{1b}]0;title\u{7}now".into(),
+            why: "key sk-proj-AAAAAAAAAAAAAAAAAAAAAAAAAAAA leaked".into(),
+            outcome: "unresolved".into(),
+            pointer: None,
+        };
+        let path = write_episode(&saves, &index, &ep).unwrap();
+        let body = fs::read_to_string(path).unwrap();
+        let idx = fs::read_to_string(&index).unwrap();
+        for text in [&body, &idx] {
+            assert!(!text.contains("abcdefghijklmnop0123"), "{text}");
+            assert!(!text.contains("sk-proj-AAAA"), "{text}");
+            assert!(
+                !text.contains('\u{1b}') && !text.contains("title"),
+                "{text:?}"
+            );
+        }
+        assert!(body.contains("Bearer [redacted]"));
+        assert!(idx.contains("fix now"));
     }
 }

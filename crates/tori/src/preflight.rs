@@ -79,6 +79,7 @@ pub async fn auth_probe(agent: &str, repo: &Path) -> AuthProbe {
         // A probe only reads/replies; approving all keeps it from stalling.
         permission: PermissionMode::ApproveAll,
         live_session_path: None,
+        live_session_role: None,
         resume_session_id: None,
         continuation_prompt: None,
     };

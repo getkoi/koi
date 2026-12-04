@@ -43,15 +43,11 @@ yokai --agent claude --model opus --effort high
 
 Essas flags montam um candidato para todos os turnos e ignoram as listas de tiers. Deixe-as de fora para usar os [tiers](/docs/architecture/models).
 
-## Permissões
+## Sem pedidos de permissão
 
-| `--permission` | Efeito |
-| --- | --- |
-| `approve-all` | Aprova todo pedido de ferramenta (padrão) |
-| `approve-reads` | Aprova leituras e nega escritas |
-| `deny-all` | Nega tudo, como um ensaio |
+Atenção: o agente age sem pedir confirmação. O Yokai foi feito para execuções sem supervisão, então a rede de segurança é o gate e o Git, não os prompts. Use uma [sandbox](/docs/architecture/sandbox) ou um branch descartável se isso preocupa você. Turnos só de leitura (o juiz, o diagnóstico) só podem ler, buscar e fazer fetch.
 
-A rede de segurança do trabalho sem supervisão é o gate e o Git, não os prompts.
+Não há configuração de permissão. Se um script ainda passa `--permission`, tire a flag: o Yokai não a aceita mais. Uma chave `permission:` que sobrou no `yokai.yml` é ignorada com um aviso e some na próxima vez que o setup salvar. Veja [Segurança e privacidade](/docs/koi/security).
 
 ## Depois de uma parada
 

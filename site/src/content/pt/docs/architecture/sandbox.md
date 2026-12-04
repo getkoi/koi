@@ -4,7 +4,7 @@ No modo sandbox, o yokai do host inicia uma VM Linux e roda um segundo yokai den
 
 ## Por que uma sandbox
 
-Execuções sem supervisão usam `approve-all` por padrão: o agente pode rodar qualquer comando. Uma sandbox limita o que esse comando alcança e dá a toda execução as mesmas ferramentas, definidas em um arquivo do seu repositório. A próxima pessoa que clonar o repositório consegue montar o mesmo ambiente.
+O agente age sem pedir confirmação: ele pode rodar qualquer comando. Uma sandbox limita o que esse comando alcança e dá a toda execução as mesmas ferramentas, definidas em um arquivo do seu repositório. A próxima pessoa que clonar o repositório consegue montar o mesmo ambiente.
 
 O modo sandbox é opcional. Sem ele, o Yokai roda na sua máquina com o que estiver instalado nela.
 

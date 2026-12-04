@@ -17,10 +17,14 @@
 //!   the supervisor's stall guard, the wall-clock turn timeout
 //!   ([`DEFAULT_TURN_TIMEOUT`](crate::DEFAULT_TURN_TIMEOUT)), plus (interactively)
 //!   the human.
-//! - **No fine-grained permission policy**: the three coarse postures
-//!   (approve-all / approve-reads / deny-all) are the whole surface. The
-//!   `request_permission` decision is factored into [`decide`] so a Rust-native
-//!   policy evaluator can slot in later without touching the trait (ADR-0003).
+//! - **No fine-grained permission policy**: two internal postures — approve-all
+//!   for write roles, approve-reads for read-only roles — are the whole surface;
+//!   neither is user-configurable (ADR-0066). The `request_permission` decision is
+//!   factored into [`decide`] so a Rust-native policy evaluator can slot in later
+//!   without touching the trait.
+//! - **No child cwd**: `agent-client-protocol` 1.3.0's `AcpAgent` exposes no way
+//!   to set the adapter's working directory, so the child inherits the caller's;
+//!   the repo reaches the agent as the canonical `session/new` cwd instead.
 //! - **cost/tokens depend on the agent** emitting `usage_update` (standard ACP,
 //!   but optional); absent it, the ledger fields stay `None`.
 
@@ -74,7 +78,36 @@ impl Clone for NativeAcpConnector {
 enum Posture {
     ApproveAll,
     ApproveReads,
-    DenyAll,
+}
+
+/// Most stderr lines kept from the adapter (the latest win).
+const STDERR_KEEP_LINES: usize = 200;
+/// Most stderr lines re-emitted when a turn fails.
+const STDERR_TAIL_LINES: usize = 12;
+/// Most bytes kept per stderr line; longer lines are cut with `…`.
+pub(crate) const STDERR_LINE_BYTES: usize = 512;
+
+/// Cut `line` to at most `max` bytes on a char boundary, marking the cut with `…`.
+fn truncate_line(line: &str, max: usize) -> String {
+    if line.len() <= max {
+        return line.to_string();
+    }
+    let mut end = max.saturating_sub('…'.len_utf8());
+    while end > 0 && !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &line[..end])
+}
+
+/// The re-emitted stderr tail: the last [`STDERR_TAIL_LINES`] lines, each at most
+/// [`STDERR_LINE_BYTES`] bytes and redacted.
+fn stderr_tail(lines: &std::collections::VecDeque<String>) -> Vec<String> {
+    let skip = lines.len().saturating_sub(STDERR_TAIL_LINES);
+    lines
+        .iter()
+        .skip(skip)
+        .map(|l| crate::redact::redact(&truncate_line(l, STDERR_LINE_BYTES)))
+        .collect()
 }
 
 /// Run totals gathered from notifications/responses while the connection runs,
@@ -108,6 +141,7 @@ impl AgentConnector for NativeAcpConnector {
             prompt,
             permission,
             live_session_path,
+            live_session_role,
             resume_session_id,
             continuation_prompt,
         } = req;
@@ -115,26 +149,26 @@ impl AgentConnector for NativeAcpConnector {
         let posture = match permission {
             PermissionMode::ApproveAll => Posture::ApproveAll,
             PermissionMode::ApproveReads => Posture::ApproveReads,
-            PermissionMode::DenyAll => Posture::DenyAll,
         };
         let budget = timeout.unwrap_or(DEFAULT_TURN_TIMEOUT);
+        // session/new requires an absolute cwd; never fall back to a raw path.
+        let cwd = canonical_repo(&repo)?;
 
-        // Capture the adapter's stderr into a bounded buffer; surfaced only if
-        // the run errors (quiet on success, diagnostic on failure).
-        let stderr = Arc::new(Mutex::new(Vec::<String>::new()));
+        // Capture the adapter's stderr into a bounded buffer (latest lines, each
+        // byte-capped); surfaced only if the run errors.
+        let stderr = Arc::new(Mutex::new(std::collections::VecDeque::<String>::new()));
         let agent = {
             let buf = stderr.clone();
             agent_command(&agent_name)?.with_debug(move |line, dir| {
                 if dir == LineDirection::Stderr {
                     let mut b = buf.lock().unwrap();
-                    if b.len() < 200 {
-                        b.push(line.to_string());
+                    if b.len() >= STDERR_KEEP_LINES {
+                        b.pop_front();
                     }
+                    b.push_back(truncate_line(line, STDERR_LINE_BYTES));
                 }
             })
         };
-        // session/new requires an absolute cwd.
-        let cwd = std::fs::canonicalize(&repo).unwrap_or(repo);
 
         let lifecycle = events.clone();
         let emitter = ProgressEmitter::new(events);
@@ -212,6 +246,7 @@ impl AgentConnector for NativeAcpConnector {
                         &live_session::LiveSession {
                             session_id: sid.to_string(),
                             agent: persist_agent.clone(),
+                            role: live_session_role.clone(),
                         },
                     );
                     if retain_session {
@@ -335,15 +370,13 @@ impl AgentConnector for NativeAcpConnector {
             }
         };
         if let Err(e) = result {
+            let error = crate::redact::redact(&e.to_string());
             summary.is_error = true;
-            summary.error = Some(e.to_string());
-            emitter.emit(ProgressEvent::Notice(format!("error: {e}")));
+            emitter.emit(ProgressEvent::Notice(format!("error: {error}")));
+            summary.error = Some(error);
             // Surface the tail of the adapter's stderr — the usual place the real
             // cause hides (auth, a crashed agent process, a bad adapter version).
-            let tail: Vec<String> = {
-                let b = stderr.lock().unwrap();
-                b.iter().rev().take(12).rev().cloned().collect()
-            };
+            let tail = stderr_tail(&stderr.lock().unwrap());
             for line in tail {
                 emitter.emit(ProgressEvent::Raw(format!("stderr: {line}")));
             }
@@ -370,9 +403,9 @@ impl AgentConnector for NativeAcpConnector {
 const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(12);
 
 pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
-    let cmd = resolve_agent_command(agent).await?;
     // session/new requires an absolute cwd.
-    let cwd = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
+    let cwd = canonical_repo(repo)?;
+    let cmd = resolve_agent_command(agent).await?;
     let menu = Arc::new(Mutex::new(ModelMenu::default()));
     let m = menu.clone();
 
@@ -413,7 +446,12 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
     tokio::time::timeout(LIST_MODELS_TIMEOUT, connect)
         .await
         .map_err(|_| anyhow!("listing models for `{agent}` timed out"))?
-        .map_err(|e| anyhow!("listing models for `{agent}`: {e}"))?;
+        .map_err(|e| {
+            anyhow!(
+                "listing models for `{agent}`: {}",
+                crate::redact::redact(&e.to_string())
+            )
+        })?;
 
     let menu = menu.lock().unwrap().clone();
     Ok(menu)
@@ -423,8 +461,8 @@ pub async fn list_models(agent: &str, repo: &Path) -> Result<ModelMenu> {
 /// prompt is sent**. Powers the `yokai setup` advanced session-options step (ThoughtLevel,
 /// Mode, reasoning/fast, …). Same install/auth requirements as [`list_models`].
 pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOptionsMenu> {
+    let cwd = canonical_repo(repo)?;
     let cmd = resolve_agent_command(agent).await?;
-    let cwd = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
     let menu = Arc::new(Mutex::new(SessionOptionsMenu::default()));
     let m = menu.clone();
 
@@ -465,10 +503,26 @@ pub async fn list_session_options(agent: &str, repo: &Path) -> Result<SessionOpt
     tokio::time::timeout(LIST_MODELS_TIMEOUT, connect)
         .await
         .map_err(|_| anyhow!("listing session options for `{agent}` timed out"))?
-        .map_err(|e| anyhow!("listing session options for `{agent}`: {e}"))?;
+        .map_err(|e| {
+            anyhow!(
+                "listing session options for `{agent}`: {}",
+                crate::redact::redact(&e.to_string())
+            )
+        })?;
 
     let menu = menu.lock().unwrap().clone();
     Ok(menu)
+}
+
+/// The repo as an absolute, canonical path for `session/new`. A repo that cannot
+/// be resolved fails the turn rather than handing the agent a relative path.
+fn canonical_repo(repo: &Path) -> Result<PathBuf> {
+    std::fs::canonicalize(repo).map_err(|e| {
+        anyhow!(
+            "cannot resolve the repository path `{}` ({e}); the agent was not started",
+            repo.display()
+        )
+    })
 }
 
 /// Resolve an agent name to its ACP adapter launch recipe. Scoped to Claude,
@@ -1191,9 +1245,8 @@ fn callback_ok(
 fn decide(req: &RequestPermissionRequest, posture: Posture) -> RequestPermissionOutcome {
     let allow = match posture {
         Posture::ApproveAll => true,
-        Posture::DenyAll => false,
-        // Headless, there is no one to prompt: approve non-mutating tools, deny
-        // the rest (the `--approve-reads` posture: deny on no prompt).
+        // Read-only roles (judge, diagnose, preparation): approve non-mutating
+        // tools, deny the rest — there is no one to prompt.
         Posture::ApproveReads => matches!(
             req.tool_call.fields.kind.unwrap_or(ToolKind::Other),
             ToolKind::Read | ToolKind::Fetch | ToolKind::Search
@@ -1529,10 +1582,55 @@ mod tests {
     }
 
     #[test]
-    fn deny_all_selects_reject() {
+    fn approve_reads_keeps_fetch_and_search() {
+        for kind in ["fetch", "search"] {
+            assert_eq!(
+                selected(decide(&perm_req(kind), Posture::ApproveReads)),
+                "allow",
+                "{kind}"
+            );
+        }
         assert_eq!(
-            selected(decide(&perm_req("read"), Posture::DenyAll)),
+            selected(decide(&perm_req("execute"), Posture::ApproveReads)),
             "reject"
+        );
+    }
+
+    #[test]
+    fn stderr_tail_is_bounded_by_lines_and_bytes_and_redacted() {
+        let mut lines = std::collections::VecDeque::new();
+        for i in 0..40 {
+            lines.push_back(format!("line {i}"));
+        }
+        lines.push_back("y".repeat(10_000));
+        lines.push_back("token ghp_0123456789abcdefghijABCDEFGHIJ \u{1b}[31mred".to_string());
+        let tail = stderr_tail(&lines);
+        assert_eq!(tail.len(), STDERR_TAIL_LINES);
+        assert!(tail.iter().all(|l| l.len() <= STDERR_LINE_BYTES));
+        assert!(tail[tail.len() - 2].ends_with('…'));
+        let last = tail.last().unwrap();
+        assert!(
+            !last.contains("ghp_0123") && !last.contains('\u{1b}'),
+            "{last:?}"
+        );
+        assert!(last.ends_with("red"));
+    }
+
+    #[test]
+    fn truncate_line_respects_char_boundaries() {
+        let s = "é".repeat(400);
+        let t = truncate_line(&s, 101);
+        assert!(t.len() <= 101 && t.ends_with('…'));
+        assert_eq!(truncate_line("short", 10), "short");
+    }
+
+    #[test]
+    fn missing_repo_fails_instead_of_using_a_raw_path() {
+        let err = canonical_repo(Path::new("/definitely/not/a/koi/repo")).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("cannot resolve the repository path"),
+            "{err}"
         );
     }
 
@@ -1700,8 +1798,9 @@ mod tests {
             prompt: "Reply with exactly the word READY and nothing else. \
                      Do not call any tools or edit any files."
                 .to_string(),
-            permission: PermissionMode::DenyAll,
+            permission: PermissionMode::ApproveReads,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
         };

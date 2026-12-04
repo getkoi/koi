@@ -43,11 +43,16 @@ In your project, inside your coding agent:
 To let the rest run on its own, use `/junji goal`, or `yokai setup` and then `yokai` in a
 terminal.
 
+**Be aware:** the agent acts without asking for confirmation. Koi is built for unattended runs;
+your sensors and Git are the safety net. See
+[Security and privacy](https://www.getkoi.dev/en/docs/koi/security).
+
 ## Learn more
 
 - [First run](https://www.getkoi.dev/en/docs/koi/quickstart)
 - [Junji guide](https://www.getkoi.dev/en/docs/junji/guide)
 - [Run on its own](https://www.getkoi.dev/en/docs/koi/autonomous)
+- [Security and privacy](https://www.getkoi.dev/en/docs/koi/security)
 - [Yokai](https://www.getkoi.dev/en/docs/yokai)
 - [Command cheatsheet](https://www.getkoi.dev/en/docs/koi/cheatsheet)
 

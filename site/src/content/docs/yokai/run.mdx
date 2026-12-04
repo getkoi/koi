@@ -45,15 +45,11 @@ yokai --agent claude --model opus --effort high
 
 These flags build one candidate for every turn and skip the tier lists. Leave them out to use the [tiers](/en/docs/architecture/models).
 
-## Permissions
+## No permission prompts
 
-| `--permission` | Effect |
-| --- | --- |
-| `approve-all` | Approve every tool request (default) |
-| `approve-reads` | Approve reads, deny writes |
-| `deny-all` | Deny everything, a dry run |
+Be aware: the agent acts without asking for confirmation. Yokai is built for unattended runs, so the safety net is the gate and Git, not prompts. Use a [sandbox](/en/docs/architecture/sandbox) or a throwaway branch if that is a concern. Read-only turns (the judge, diagnosis) can only read, search and fetch.
 
-The safety net for unattended work is the gate and Git, not prompts.
+There is no permission setting. If a script still passes `--permission`, remove the flag: Yokai no longer accepts it. A `permission:` key left in `yokai.yml` is ignored with a warning and dropped the next time setup saves. See [Security and privacy](/en/docs/koi/security).
 
 ## After a stop
 

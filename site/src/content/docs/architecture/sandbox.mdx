@@ -6,7 +6,7 @@ order: 90
 
 ## Why a sandbox
 
-Unattended runs default to `approve-all`: the agent may run any command. A sandbox limits what that can reach and gives every run the same tools, defined in a file your repository owns. The next person who clones the repository can build the same environment.
+The agent acts without asking for confirmation: it may run any command. A sandbox limits what that can reach and gives every run the same tools, defined in a file your repository owns. The next person who clones the repository can build the same environment.
 
 Sandbox mode is optional. Without it, Yokai runs on your machine with whatever is installed there.
 

@@ -45,7 +45,7 @@ A turn is one prompt and the agent's work until it stops. Each turn follows the 
 2. `session/new`: Tori opens a session in the repository directory. An interrupted turn can reattach with `session/resume` or `session/load`.
 3. `session/prompt`: Tori sends the turn prompt. While the agent works, `session/update` messages stream its text, thoughts, tool calls and file edits back to the cockpit.
 
-When the agent asks permission to use a tool, Tori answers `session/request_permission` from the run's permission mode. The default is `approve-all`, because the safety net is the gate and Git, not prompts. Cost and token counts come from the agent; if it does not report usage, the cockpit shows a dash.
+When the agent asks permission to use a tool, Tori answers `session/request_permission` itself: it approves everything for roles that write (plan, coder, seal, repair, fix) and only reads, searches and fetches for read-only roles (the judge, diagnosis, setup jobs). There is no setting for this; the safety net is the gate and Git, not prompts. See [Security and privacy](/en/docs/koi/security). Cost and token counts come from the agent; if it does not report usage, the cockpit shows a dash.
 
 By default every turn gets a fresh session, so the agent starts from what is on disk. [Token savings](/en/docs/yokai/configuration#token-savings) reuses two sessions per phase instead.
 

@@ -2786,6 +2786,7 @@ mod tests {
                 prompt: String::new(),
                 permission: PermissionMode::ApproveAll,
                 live_session_path: None,
+                live_session_role: None,
                 resume_session_id: Some("sess-1".into()),
                 continuation_prompt: None,
             },

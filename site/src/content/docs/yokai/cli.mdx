@@ -29,7 +29,6 @@ All options work with bare `yokai` and with `setup`.
 | `--agent <name>` | tier lists | Pins this launch: `claude`, `cursor`, `opencode` or `codex` |
 | `--model <id>` | tier lists | Pins this launch; opaque ID |
 | `--effort <level>` | tier lists | Pins this launch; opaque level |
-| `--permission <mode>` | `permission` | `approve-all`; also `approve-reads`, `deny-all` |
 | `--max-iters <n>` | `build.max_iters` | Unlimited when unset everywhere |
 | `--token-savings` | `token_savings` | Two sessions per phase, review required |
 | `--no-token-savings` | `token_savings` | Turn off a saved `true` |
@@ -44,6 +43,8 @@ All options work with bare `yokai` and with `setup`.
 | `--detail` | none | Kept for compatibility; setup always ends with a review |
 
 Exit codes: `0` when the run advanced or completed, `2` on a halt in headless mode, non-zero on a preflight error.
+
+`--permission` was removed: the agent always acts without asking for confirmation. Drop the flag from scripts; Yokai rejects it as an unknown option. See [Security and privacy](/en/docs/koi/security).
 
 When `sandbox.enabled` is true and `--host` is not given, this process becomes the launcher and starts an inner `yokai` in the VM with `YOKAI_SANDBOX_INNER=1`.
 

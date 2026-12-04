@@ -67,10 +67,11 @@ pub async fn run(
         prompt: req.prompt,
         permission: req.permission,
         live_session_path: None,
+        live_session_role: None,
         resume_session_id: None,
         continuation_prompt: None,
     }
-    .bind_live_session(req.live_session_path.as_deref());
+    .bind_live_session(req.live_session_path.as_deref(), req.role.as_str());
     let summary = if let Some(ctx) = req.walk.as_ref() {
         crate::tiers::run_turn(connector, ctx, req.role, turn, ptx).await?
     } else {

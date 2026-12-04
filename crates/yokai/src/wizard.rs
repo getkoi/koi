@@ -8,7 +8,7 @@
 
 use crate::init::{
     band_dirty_index, build_model_choices, cascade_bands, format_candidate, move_candidate,
-    perm_kebab, restamp_and_cascade, roles_any_set, toggle_model, ModelChoice, Resolved,
+    restamp_and_cascade, roles_any_set, toggle_model, ModelChoice, Resolved,
 };
 use crate::setup::{is_agentless_stock_image, sandbox_build_command, suggested_sandbox_image_tag};
 use anyhow::Result;
@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as StdCommand, Stdio};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
-use yokai::config::{PermissionChoice, RoleOverride, RolesFileConfig, SandboxBackend};
+use yokai::config::{RoleOverride, RolesFileConfig, SandboxBackend};
 
 const TYPE_YOUR_OWN: &str = "Type your own…";
 
@@ -159,7 +159,6 @@ impl RoleSlot {
 enum StepId {
     Agent,
     Band(yokai::ModelTier),
-    Permission,
     Sandbox,
     Backend,
     Image,
@@ -180,7 +179,6 @@ impl StepId {
             Self::Band(yokai::ModelTier::Medium) => "Medium",
             Self::Band(yokai::ModelTier::High) => "High",
             Self::Band(yokai::ModelTier::Ultra) => "Ultra",
-            Self::Permission => "Permission",
             Self::Sandbox => "Sandbox",
             Self::Backend => "Backend",
             Self::Image => "Image",
@@ -383,7 +381,6 @@ impl Wizard {
                     StepId::Band(yokai::ModelTier::Medium),
                     StepId::Band(yokai::ModelTier::High),
                     StepId::Band(yokai::ModelTier::Ultra),
-                    StepId::Permission,
                     StepId::BuildIters,
                     StepId::TokenSavings,
                     StepId::Recovery,
@@ -830,20 +827,6 @@ impl Wizard {
                 })
                 .collect(),
             StepId::Band(tier) => self.band_option_rows(tier),
-            StepId::Permission => vec![
-                OptionRow {
-                    label: "approve-all".into(),
-                    detail: Some("auto-approve everything (unattended default)".into()),
-                },
-                OptionRow {
-                    label: "approve-reads".into(),
-                    detail: Some("approve reads, deny writes".into()),
-                },
-                OptionRow {
-                    label: "deny-all".into(),
-                    detail: Some("a dry run".into()),
-                },
-            ],
             StepId::Sandbox => vec![
                 OptionRow {
                     label: "No".into(),
@@ -1003,11 +986,6 @@ impl Wizard {
                     .position(|o| o.label.starts_with("[x] "))
                     .unwrap_or(n_browse)
             }
-            StepId::Permission => match self.draft.permission {
-                PermissionChoice::ApproveAll => 0,
-                PermissionChoice::ApproveReads => 1,
-                PermissionChoice::DenyAll => 2,
-            },
             StepId::Sandbox => {
                 if self.draft.sandbox_enabled {
                     1
@@ -1115,10 +1093,6 @@ impl Wizard {
                 "Ultra band — rare, hours-long, unsplittable work",
                 "Need at least one candidate on every band",
             ),
-            StepId::Permission => (
-                "Permission — how much may the agent do unattended?",
-                "the safety net is sensors + git, not per-action prompts",
-            ),
             StepId::Sandbox => (
                 "Run yokai inside a sandbox?",
                 "isolates the agent + supervisor in a Linux VM; default is host",
@@ -1212,13 +1186,6 @@ impl Wizard {
                     self.status = Some("pick at least one candidate (Space to toggle)".into());
                     return ApplyResult::Stay;
                 }
-            }
-            StepId::Permission => {
-                self.draft.permission = match row.label.as_str() {
-                    "approve-reads" => PermissionChoice::ApproveReads,
-                    "deny-all" => PermissionChoice::DenyAll,
-                    _ => PermissionChoice::ApproveAll,
-                };
             }
             StepId::Sandbox => {
                 let enabled = row.label == "Yes";
@@ -2013,8 +1980,8 @@ impl Wizard {
                 }
                 lines.push(review_line(
                     &self.theme,
-                    "permission",
-                    perm_kebab(r.permission),
+                    "autonomy",
+                    yokai::config::AUTONOMY_NOTICE,
                 ));
                 lines.push(review_line(
                     &self.theme,
@@ -2194,7 +2161,7 @@ mod tests {
             yokai::ModelTier::Medium
         )));
         assert!(!shows_model_fetch_error(StepId::Agent));
-        assert!(!shows_model_fetch_error(StepId::Permission));
+        assert!(!shows_model_fetch_error(StepId::BuildIters));
     }
 
     #[test]

@@ -27,7 +27,6 @@ Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`.
 | `--agent <name>` | listas de tiers | Fixa nesta execução: `claude`, `cursor`, `opencode` ou `codex` |
 | `--model <id>` | listas de tiers | Fixa nesta execução; ID opaco |
 | `--effort <level>` | listas de tiers | Fixa nesta execução; nível opaco |
-| `--permission <mode>` | `permission` | `approve-all`; também `approve-reads`, `deny-all` |
 | `--max-iters <n>` | `build.max_iters` | Sem limite quando não definido em lugar nenhum |
 | `--token-savings` | `token_savings` | Duas sessões por fase, com revisão obrigatória |
 | `--no-token-savings` | `token_savings` | Desliga um `true` salvo |
@@ -42,6 +41,8 @@ Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`.
 | `--detail` | nada | Mantida por compatibilidade; o setup sempre termina com uma revisão |
 
 Códigos de saída: `0` quando a execução avançou ou terminou, `2` em uma parada no modo headless, diferente de zero em erro na verificação inicial.
+
+A flag `--permission` foi removida: o agente sempre age sem pedir confirmação. Tire a flag dos scripts; o Yokai a recusa como opção desconhecida. Veja [Segurança e privacidade](/docs/koi/security).
 
 Quando `sandbox.enabled` é true e `--host` não foi passado, este processo vira o lançador e inicia um `yokai` interno na VM com `YOKAI_SANDBOX_INNER=1`.
 

@@ -652,7 +652,6 @@ impl Wizard {
                     agent: None,
                     model: None,
                     effort: None,
-                    permission: None,
                     max_iters: None,
                 },
                 self.cfg.theme.unwrap_or(ThemeHour::Terminal),
@@ -1363,7 +1362,8 @@ impl Wizard {
                     }
                 }
                 text.push("".into());
-                text.push("More settings opens the full editor with your draft, including fallback candidates, permissions, and limits.".into());
+                text.push("More settings opens the full editor with your draft, including fallback candidates and limits.".into());
+                text.push(yokai::config::AUTONOMY_NOTICE.into());
                 text.push("Setup ends with a final review and Start run.".into());
             }
             Step::Sandbox => {
@@ -1735,7 +1735,6 @@ mod tests {
             agent: None,
             model: None,
             effort: None,
-            permission: None,
             max_iters: None,
             allow_gated: false,
             run_once: false,

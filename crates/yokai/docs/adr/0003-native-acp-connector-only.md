@@ -1,6 +1,8 @@
 # 0003 — Native ACP connector only
 
-Status: accepted
+Status: accepted — amended by [0066](0066-autonomous-permission-and-non-retention.md): the three
+user-facing permission modes are gone; Tori keeps two internal postures (approve-all for write
+roles, approve-reads for read-only roles).
 
 ## Decision
 

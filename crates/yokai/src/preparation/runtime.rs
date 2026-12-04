@@ -290,7 +290,6 @@ mod tests {
                 agent: None,
                 model: None,
                 effort: None,
-                permission: None,
                 max_iters: None,
             },
             yokai::ThemeHour::Terminal,

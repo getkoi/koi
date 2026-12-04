@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use std::path::{Path, PathBuf};
-use yokai::config::{self, PermissionChoice, RoleOverride, RolesFileConfig, SandboxBackend};
+use yokai::config::{self, RoleOverride, RolesFileConfig, SandboxBackend};
 use yokai::{Candidate, ModelTier};
 
 /// What `init` was asked for: where to write, and any pre-supplied values (flags).
@@ -15,7 +15,6 @@ pub struct InitOptions {
     pub agent: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
-    pub permission: Option<PermissionChoice>,
     pub max_iters: Option<u32>,
 }
 
@@ -33,7 +32,6 @@ pub(crate) struct Resolved {
     pub(crate) ultra: Vec<Candidate>,
     /// Opaque ACP session-config overrides (Cursor reasoning/fast, Mode, …).
     pub(crate) session_options: std::collections::BTreeMap<String, String>,
-    pub(crate) permission: PermissionChoice,
     pub(crate) max_iters: Option<u32>,
     pub(crate) build_judge: bool,
     /// Recovery on/off (ADR-0044). Default true.
@@ -142,7 +140,6 @@ impl Resolved {
             high,
             ultra,
             session_options: Default::default(),
-            permission: PermissionChoice::ApproveAll,
             max_iters: None,
             build_judge: true,
             recovery: true,
@@ -301,10 +298,6 @@ pub(crate) async fn run_draft(
         high,
         ultra,
         session_options: proj.session_options.unwrap_or_default(),
-        permission: opts
-            .permission
-            .or(proj.permission)
-            .unwrap_or(PermissionChoice::ApproveAll),
         max_iters: opts.max_iters.or(build.max_iters),
         build_judge: build.judge.unwrap_or(true),
         recovery: proj.recovery.as_ref().map(|r| r.enabled).unwrap_or(true),
@@ -431,11 +424,11 @@ fn render_config_yml(r: &Resolved) -> String {
 # Per-run choices (--once, --headless, --guarded, --host) are NOT here — they are
 # launch flags, never persisted.
 # Sandbox settings share this file; sensors stay in .koi/sensors/.
+# Be aware: the agent acts without asking for confirmation (ADR-0066).
 
 {tiers}
 {session_options}
 {timeouts}
-permission: {perm}          # approve-all | approve-reads | deny-all
 token_savings: {token_savings} # reuse two sessions per phase; review required, no delegation
 {roles}
 build:
@@ -448,7 +441,6 @@ recovery: {recovery}          # repair + diagnose → fix → re-enter; false = 
         tiers = render_tiers_yml(r),
         session_options = session_options,
         timeouts = timeouts,
-        perm = perm_kebab(r.permission),
         roles = roles,
         iters = iters,
         token_savings = r.token_savings,
@@ -545,14 +537,6 @@ roles:\n\
     )
 }
 
-pub(crate) fn perm_kebab(p: PermissionChoice) -> &'static str {
-    match p {
-        PermissionChoice::ApproveAll => "approve-all",
-        PermissionChoice::ApproveReads => "approve-reads",
-        PermissionChoice::DenyAll => "deny-all",
-    }
-}
-
 pub(crate) async fn is_git_repo(repo: &Path) -> bool {
     tokio::process::Command::new("git")
         .args(["rev-parse", "--is-inside-work-tree"])
@@ -582,7 +566,6 @@ mod tests {
             agent: None,
             model: None,
             effort: None,
-            permission: None,
             max_iters: None,
         }
     }

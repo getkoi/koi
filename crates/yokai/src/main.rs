@@ -13,9 +13,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use tokio::sync::mpsc::channel;
-use tori::{
-    AgentConnector, NativeAcpConnector, PermissionMode, ProgressEvent, PROGRESS_CHANNEL_CAP,
-};
+use tori::{AgentConnector, NativeAcpConnector, ProgressEvent, PROGRESS_CHANNEL_CAP};
 use yokai::config::{self, DEFAULT_WORKING_FOLDER};
 use yokai::preflight;
 use yokai::supervisor::{Outcome, Supervisor, SupervisorEvent};
@@ -85,10 +83,6 @@ struct Cli {
     /// Stream plain text instead of the TUI (also implied when stdout isn't a TTY).
     #[arg(global = true, long)]
     headless: bool,
-
-    /// How much the agent may do without a human. Overrides yokai.yml.
-    #[arg(global = true, long, value_enum)]
-    permission: Option<PermissionArg>,
 
     /// Max Build correction iterations. Overrides yokai.yml `build.max_iters`.
     /// Omit both the flag and the YAML key for unlimited.
@@ -172,26 +166,6 @@ impl From<ThemeArg> for config::ThemeHour {
     }
 }
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
-enum PermissionArg {
-    /// Auto-approve everything (unattended autonomy).
-    ApproveAll,
-    /// Auto-approve reads; deny writes.
-    ApproveReads,
-    /// Deny everything (dry run).
-    DenyAll,
-}
-
-impl From<PermissionArg> for PermissionMode {
-    fn from(p: PermissionArg) -> Self {
-        match p {
-            PermissionArg::ApproveAll => PermissionMode::ApproveAll,
-            PermissionArg::ApproveReads => PermissionMode::ApproveReads,
-            PermissionArg::DenyAll => PermissionMode::DenyAll,
-        }
-    }
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
     let a = Cli::parse();
@@ -256,7 +230,6 @@ async fn main() -> Result<()> {
         agent: a.agent.clone(),
         model: a.model.clone(),
         effort: a.effort.clone(),
-        permission: a.permission.map(Into::into),
         max_iters: a.max_iters,
         allow_gated: a.allow_gated,
         run_once: a.once,
@@ -265,6 +238,16 @@ async fn main() -> Result<()> {
         theme: a.theme.map(Into::into),
     };
     let mut cfg = preparation::resolve(&overrides, a.host)?;
+    if !doctor
+        && a.preparation_job.is_none()
+        && a.smoke_sensors.is_none()
+        && !yokai::sandbox::is_inner()
+    {
+        // Removed keys (ADR-0066): load, ignore, and say so once per launch.
+        for warning in config::removed_settings_warnings(&cfg.working_folder) {
+            eprintln!("⚠ {warning}");
+        }
+    }
     if let Some(operation) = &a.preparation_job {
         return preparation::child_with_lease(
             &cfg,
@@ -395,12 +378,6 @@ fn supervisor_args(a: &Cli) -> Vec<String> {
         ("--max-cost", a.max_cost.map(|v| v.to_string())),
         ("--max-tokens", a.max_tokens.map(|v| v.to_string())),
         ("--max-iters", a.max_iters.map(|v| v.to_string())),
-        (
-            "--permission",
-            a.permission
-                .and_then(|v| v.to_possible_value())
-                .map(|v| v.get_name().to_owned()),
-        ),
         (
             "--theme",
             a.theme
@@ -621,8 +598,6 @@ mod tests {
             "4.5",
             "--max-tokens",
             "12000",
-            "--permission",
-            "approve-reads",
             "--theme",
             "hiru",
             "--allow-gated",
@@ -636,11 +611,13 @@ mod tests {
         assert!(launch.once && launch.detail && launch.allow_gated);
         assert_eq!(launch.max_cost, Some(4.5));
         assert_eq!(launch.max_tokens, Some(12000));
-        assert!(matches!(
-            launch.permission,
-            Some(PermissionArg::ApproveReads)
-        ));
         assert!(matches!(launch.theme, Some(ThemeArg::Hiru)));
+    }
+
+    #[test]
+    fn permission_flag_is_gone() {
+        // ADR-0066: the agent always acts without asking; no flag to change it.
+        assert!(Cli::try_parse_from(["yokai", "--permission", "approve-all"]).is_err());
     }
 
     #[test]

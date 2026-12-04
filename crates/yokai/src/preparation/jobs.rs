@@ -140,6 +140,7 @@ async fn propose_once<T: serde::de::DeserializeOwned>(
             prompt,
             permission: PermissionMode::ApproveReads,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
         },
         tx,

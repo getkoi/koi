@@ -36,9 +36,9 @@ pub mod vcs;
 pub use config::{
     leftover_tengu_yml, load_project, load_sandbox, parse_memory_bytes, project_config_path,
     project_home_of, resolve, sandbox_config_path, validate_tiers, BuildConfig, Overrides,
-    PermissionChoice, ProjectConfig, RecoveryFileConfig, RoleKind, RoleOverride, RoleTiers,
-    RolesFileConfig, RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, ThemeHour,
-    TiersConfig, TiersFileConfig, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME,
+    ProjectConfig, RecoveryFileConfig, RoleKind, RoleOverride, RoleTiers, RolesFileConfig,
+    RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, ThemeHour, TiersConfig,
+    TiersFileConfig, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME,
     DEFAULT_WORKING_FOLDER, SANDBOX_DOCKERFILE_NAME, SETUP_SCRIPT_NAME,
 };
 pub use domain::{Candidate, LedgerKind, ModelTier, SkipReason};

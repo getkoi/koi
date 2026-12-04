@@ -47,6 +47,7 @@ impl Wizard {
                 }
                 .into(),
             );
+            lines.push(yokai::config::AUTONOMY_NOTICE.into());
             lines
         } else {
             self.review_text(theme)

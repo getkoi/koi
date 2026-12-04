@@ -43,11 +43,16 @@ No seu projeto, dentro do agente de código:
 Para deixar o resto rodar sozinho, use `/junji goal`, ou `yokai setup` e depois `yokai` no
 terminal.
 
+**Atenção:** o agente age sem pedir confirmação. O Koi foi feito para execuções sem supervisão;
+seus sensores e o Git são a rede de segurança. Veja
+[Segurança e privacidade](https://www.getkoi.dev/docs/koi/security).
+
 ## Saiba mais
 
 - [Primeira execução](https://www.getkoi.dev/docs/koi/quickstart)
 - [Guia do Junji](https://www.getkoi.dev/docs/junji/guide)
 - [Rodar sozinho](https://www.getkoi.dev/docs/koi/autonomous)
+- [Segurança e privacidade](https://www.getkoi.dev/docs/koi/security)
 - [Yokai](https://www.getkoi.dev/docs/yokai)
 - [Resumo dos comandos](https://www.getkoi.dev/docs/koi/cheatsheet)
 

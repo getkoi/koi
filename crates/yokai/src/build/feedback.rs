@@ -76,6 +76,8 @@ pub(crate) fn append_iteration(
 }
 
 /// Render one iteration's section (pure — separated from IO for testing).
+/// Sensor output and judge text are agent/sensor-derived and land in a committed
+/// file, so the whole section is redacted (`tori::redact`).
 pub(crate) fn iteration_section(
     n: u32,
     failing: &[&SensorOutcome],
@@ -112,7 +114,7 @@ pub(crate) fn iteration_section(
         }
     }
 
-    s
+    tori::redact(&s)
 }
 
 #[cfg(test)]
@@ -163,6 +165,18 @@ mod tests {
         assert!(s.contains("blocking"));
         assert!(s.contains("a.rs:3"));
         assert!(s.contains("off-by-one"));
+    }
+
+    #[test]
+    fn section_redacts_tokens_and_escape_sequences() {
+        let o = out(
+            "auth",
+            1,
+            "\u{1b}[31mfailed\u{1b}[0m with ghp_0123456789abcdefghijABCDEFGHIJ",
+        );
+        let s = iteration_section(1, &[&o], None);
+        assert!(s.contains("failed with [redacted]"), "{s}");
+        assert!(!s.contains("ghp_0123") && !s.contains('\u{1b}'), "{s:?}");
     }
 
     #[test]
