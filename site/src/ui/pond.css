@@ -192,12 +192,11 @@
 }
 /* The cover opening, once per document load (data-opening). A sheet of the
    page's own colour covers everything below the top bar; on it the path is
-   typed behind a block caret. Under the sheet the koi start swimming in
-   place, so their start is never seen. When they are under way the script
-   sets data-opened: the sheet lifts and the print settles in block by block.
-   Opacity and transform only, started by CSS at first paint, so it runs
-   while the page hydrates. Not shown without scripting or under reduced
-   motion. If the script never reports, everything opens by itself (6 s). */
+   typed behind a block caret and the pond is sketched. At 650 ms the sheet
+   clears and the print settles in block by block; by 1.2 s it is gone. All
+   of it is timed by CSS from first paint, so it never waits for the script
+   or the koi: they surface once their first frames are drawn. Opacity and
+   transform only. Not shown without scripting or under reduced motion. */
 .cover-splash {
   display: none;
 }
@@ -207,7 +206,8 @@
     position: fixed;
     inset: 0;
     z-index: 5;
-    animation: splash-lift 500ms var(--ease-fade) 6000ms forwards;
+    pointer-events: none;
+    animation: splash-gone 1ms linear 1150ms forwards;
   }
   /* The sheet's colour is its own layer, so it can clear before the sketch
      drawn on it does. */
@@ -216,6 +216,10 @@
     position: absolute;
     inset: 0;
     background: var(--page);
+    animation: splash-clear 450ms var(--ease-fade) 650ms forwards;
+  }
+  .cover-splash > svg {
+    animation: splash-clear 350ms var(--ease-fade) 800ms forwards;
   }
   /* The pond is sketched on the sheet before it lifts. Each current is one
      stroke whose dash covers the whole path (pathLength 1) and slides into
@@ -237,7 +241,7 @@
   .splash-draw {
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
-    animation: splash-draw 1500ms var(--ease) var(--wait, 0ms) forwards;
+    animation: splash-draw 650ms var(--ease) var(--wait, 0ms) forwards;
   }
   .splash-sketch mask path {
     stroke: #fff;
@@ -246,7 +250,7 @@
   .splash-sketch .splash-guide {
     stroke: color-mix(in srgb, var(--ink) 38%, transparent);
     stroke-dasharray: 2 9;
-    animation: splash-drift 2400ms linear infinite;
+    animation: splash-drift 1200ms linear infinite;
   }
   .splash-rings {
     position: absolute;
@@ -262,70 +266,42 @@
     stroke-dasharray: 3 7;
     opacity: 0;
     scale: 0.35;
-    animation: splash-ring 1300ms var(--ease) var(--wait, 0ms) forwards;
+    animation: splash-ring 600ms var(--ease) var(--wait, 0ms) forwards;
   }
   .splash-rings circle:first-child {
     stroke-dasharray: none;
-  }
-  /* The sheet clears in opacity and the pond behind it comes up through it
-     (1.1 s); the sketch stays over the real water for a moment and then
-     fades too. These animations must not share a name with the one above: a
-     running animation that only changes its timing is not restarted, and the
-     sheet would vanish at once instead of fading. */
-  [data-opened="now"] > .cover-splash {
-    pointer-events: none;
-    animation: splash-gone 1ms linear 1600ms forwards;
-  }
-  [data-opened="now"] > .cover-splash::before {
-    animation: splash-clear 1100ms var(--ease-fade) forwards;
-  }
-  [data-opened="now"] > .cover-splash > svg {
-    animation: splash-clear 900ms var(--ease-fade) 650ms forwards;
-  }
-  /* The script reported after the sheet had lifted by itself. */
-  [data-opened="late"] > .cover-splash {
-    display: none;
   }
   /* The path and its headline stay above the sheet, where the cover will
      show them. */
   [data-opening] :is(.cover-copy, .cover-copy h1, .cover-lead) {
     z-index: 6;
   }
-  /* The headline arrives on the sheet, under the path, once it is typed. */
+  /* The headline arrives on the sheet, under the path, as it is typed. */
   [data-opening] .cover-lead > :first-child {
-    animation: cover-settle 900ms var(--ease) 880ms backwards;
+    animation: cover-settle 450ms var(--ease) 300ms backwards;
   }
-  /* What waits for the sheet to lift: the panes' veils and the print. */
-  [data-opening]:not([data-opened])
-    :is(.cover-lead > :not(:first-child), .specimen, .cover-credit),
-  [data-opening]:not([data-opened])
-    :is(.cover-copy, .cover-copy h1, .cover-lead)::before {
-    animation: cover-wait 600ms var(--ease-fade) 6000ms backwards;
-  }
-  [data-opened="now"]
+  /* As the sheet clears: the panes' veils and the print. */
+  [data-opening]
     :is(.cover-lead > :not(:first-child), .specimen, .cover-credit) {
-    animation: cover-settle 900ms var(--ease) backwards;
+    animation: cover-settle 450ms var(--ease) 650ms backwards;
   }
-  [data-opened="now"] :is(.cover-copy, .cover-copy h1, .cover-lead)::before {
-    animation: cover-veil 900ms var(--ease-fade) backwards;
+  [data-opening] :is(.cover-copy, .cover-copy h1, .cover-lead)::before {
+    animation: cover-veil 450ms var(--ease-fade) 650ms backwards;
   }
-  [data-opened="now"] .cover-lead > :nth-child(2) {
-    animation-delay: 160ms;
+  [data-opening] .cover-lead > :nth-child(3) {
+    animation-delay: 720ms;
   }
-  [data-opened="now"] .cover-lead > :nth-child(3) {
-    animation-delay: 300ms;
+  [data-opening] .specimen {
+    animation-delay: 790ms;
   }
-  [data-opened="now"] .specimen {
-    animation-delay: 440ms;
-  }
-  [data-opened="now"] .cover-credit {
-    animation-delay: 580ms;
+  [data-opening] .cover-credit {
+    animation-delay: 860ms;
   }
 
-  /* Typing: one character every 90 ms, after a beat with the caret alone. */
+  /* Typing: one character every 45 ms, after a beat with the caret alone. */
   .cover-glyph {
     position: relative;
-    --typed: calc(380ms + var(--glyph) * 90ms);
+    --typed: calc(150ms + var(--glyph) * 45ms);
   }
   [data-opening] .cover-glyph > span {
     animation: cover-type 1ms steps(1, end) var(--typed) backwards;
@@ -348,22 +324,16 @@
     margin-left: 0;
   }
   [data-opening] .cover-glyph:first-child::before {
-    animation: caret-hold 380ms steps(1, end);
+    animation: caret-hold 150ms steps(1, end);
   }
   [data-opening] .cover-glyph:not(:last-child)::after {
-    animation: caret-hold 90ms steps(1, end) var(--typed);
+    animation: caret-hold 45ms steps(1, end) var(--typed);
   }
   .cover-glyph:last-child::after {
     animation: caret-blink 1100ms steps(1, end) infinite;
   }
   [data-opening] .cover-glyph:last-child::after {
     animation-delay: var(--typed);
-  }
-}
-@keyframes splash-lift {
-  to {
-    opacity: 0;
-    visibility: hidden;
   }
 }
 /* Hidden from its first instant: a 1 ms animation can end a hair short of its
@@ -399,11 +369,6 @@
   }
 }
 @keyframes cover-veil {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes cover-wait {
   from {
     opacity: 0;
   }
