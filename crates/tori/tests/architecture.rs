@@ -642,6 +642,7 @@ fn permission_postures_are_the_two_internal_ones() {
 /// is guarded by `native_acp::tests::stderr_capture_is_bounded_and_keeps_the_latest_lines`.)
 #[test]
 fn progress_buffers_are_bounded() {
+    use tori::events as ev;
     let (tx, _rx) = tori::progress_channel();
     assert_eq!(tx.max_capacity(), tori::PROGRESS_CHANNEL_CAP);
     // Compile-time: raising a cap past these limits fails the build of this test.
@@ -658,7 +659,37 @@ fn progress_buffers_are_bounded() {
             tori::STREAM_HOLD_CAP <= 64 * 1024,
             "stream hold cap grew past 64 KiB"
         );
+        // ADR-0069: what one structured event may carry, and how many tool calls
+        // the emitter parks under backpressure. Worst case in memory stays a few
+        // MiB: (channel + parked) events × the per-event content budget.
+        assert!(
+            tori::progress::PENDING_TOOL_CALLS <= 64,
+            "parked tool calls grew past 64"
+        );
+        assert!(
+            ev::TOOL_CONTENT_BYTES <= 64 * 1024,
+            "tool content budget grew past 64 KiB per event"
+        );
+        assert!(ev::DIFF_SIDE_BYTES <= ev::TOOL_CONTENT_BYTES / 2);
+        assert!(ev::TOOL_TEXT_BYTES <= ev::TOOL_CONTENT_BYTES);
+        assert!(ev::RESOURCE_TEXT_BYTES <= ev::TOOL_CONTENT_BYTES);
+        assert!(ev::SHORT_FIELD_BYTES <= 4 * 1024);
+        assert!(ev::TOOL_CONTENT_ITEMS <= 64);
+        assert!(ev::TOOL_LOCATIONS <= 256);
+        assert!(ev::PLAN_ENTRIES <= 256);
+        assert!(ev::COMMANDS <= 256);
+        assert!(ev::CONFIG_VALUES <= 256);
+        assert!(
+            (tori::PROGRESS_CHANNEL_CAP + tori::progress::PENDING_TOOL_CALLS)
+                * ev::TOOL_CONTENT_BYTES
+                <= 32 * 1024 * 1024,
+            "worst-case structured payload in flight grew past 32 MiB"
+        );
     }
+    // A huge diff is cut to its caps with the cut flagged (bounded at run time too).
+    let huge = "line\n".repeat(100_000);
+    let (kept, cut) = ev::clip(&huge, ev::DIFF_SIDE_BYTES, ev::DIFF_SIDE_LINES);
+    assert!(cut && kept.len() <= ev::DIFF_SIDE_BYTES);
     // A whitespace-free run longer than the hold is released, not held.
     let long = "x".repeat(tori::STREAM_HOLD_CAP + 1);
     assert_eq!(

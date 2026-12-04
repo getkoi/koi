@@ -1555,6 +1555,9 @@ impl UiState {
             SupervisorEvent::Progress {
                 event: ProgressEvent::Usage { .. } | ProgressEvent::ContextWindow { .. },
             } => {}
+            // A structured event with no line (an intermediate tool-call status)
+            // must not break a streamed line in two.
+            SupervisorEvent::Progress { event } if crate::progress_line::is_silent(event) => {}
             _ => {
                 self.flush_cur();
                 self.flush_thought();
@@ -1708,11 +1711,18 @@ impl UiState {
                             self.status = "receiving agent output".into()
                         }
                         ProgressEvent::Thought(_) => self.status = "receiving reasoning".into(),
-                        ProgressEvent::ToolCall { name, .. } => {
-                            self.status = format!("latest tool · {name}")
-                        }
-                        ProgressEvent::FileEdit { path } => {
-                            self.status = format!("file updated · {path}")
+                        ProgressEvent::ToolCall(tc) => {
+                            use crate::progress_line::{describe, LineKind};
+                            match describe(&p) {
+                                Some(l) if l.kind == LineKind::Tool => {
+                                    let title = tc.title.as_deref().unwrap_or_default();
+                                    self.status = format!("latest tool · {title}")
+                                }
+                                Some(l) if l.kind == LineKind::File => {
+                                    self.status = format!("file updated · {}", l.text)
+                                }
+                                _ => {}
+                            }
                         }
                         _ => {}
                     }
@@ -1731,16 +1741,24 @@ impl UiState {
                     ProgressEvent::Thought(t) => {
                         self.accumulate_thought(&t);
                     }
-                    ProgressEvent::ToolCall { name, detail } => {
-                        let text = if detail.is_empty() {
-                            name
-                        } else {
-                            format!("{name} · {detail}")
-                        };
-                        self.push(Entry::Tool(text));
-                    }
-                    ProgressEvent::FileEdit { path } => {
-                        self.push(Entry::File(path));
+                    // Structured events (ADR-0069): one compact line each, or
+                    // none for intermediate tool-call statuses. Placeholder until
+                    // the cockpit grows tool-call, diff and plan views.
+                    ev @ (ProgressEvent::ToolCall(_)
+                    | ProgressEvent::NonTextContent { .. }
+                    | ProgressEvent::Plan(_)
+                    | ProgressEvent::SessionInfo(_)
+                    | ProgressEvent::AvailableCommands(_)
+                    | ProgressEvent::Mode { .. }
+                    | ProgressEvent::ConfigChanged(_)) => {
+                        use crate::progress_line::{describe, LineKind};
+                        if let Some(l) = describe(&ev) {
+                            self.push(match l.kind {
+                                LineKind::Tool => Entry::Tool(l.text),
+                                LineKind::File => Entry::File(l.text),
+                                LineKind::Notice => Entry::Notice(l.text),
+                            });
+                        }
                     }
                     ProgressEvent::Model(m) => {
                         if !self.live_sessions.contains_key(&None)
@@ -4218,6 +4236,19 @@ pub async fn run(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Result<E
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tool call's start, as Tori reports it.
+    fn tool_started(title: &str, kind: tori::ToolKind) -> ProgressEvent {
+        ProgressEvent::ToolCall(tori::ToolCallEvent {
+            id: format!("call-{title}"),
+            started: true,
+            title: Some(title.into()),
+            kind: Some(kind),
+            status: Some(tori::ToolStatus::Pending),
+            locations: Some(Vec::new()),
+            content: Some(Vec::new()),
+        })
+    }
     use ratatui::crossterm::event::KeyEvent;
 
     fn test_cfg() -> RunConfig {
@@ -5203,10 +5234,7 @@ mod tests {
             title: "Interface".into(),
         });
         state.apply_event(SupervisorEvent::Progress {
-            event: ProgressEvent::ToolCall {
-                name: "read".into(),
-                detail: "src/main.rs".into(),
-            },
+            event: tool_started("read", tori::ToolKind::Read),
         });
         assert_eq!(state.status, "latest tool · read");
         state.apply_event(SupervisorEvent::Progress {
@@ -5705,10 +5733,7 @@ mod tests {
             )));
             s.apply_event(SupervisorEvent::ActStarted { act: Act::Build });
             s.apply_event(SupervisorEvent::IterationStarted { n: 2, max: Some(3) });
-            s.apply_event(progress(ProgressEvent::ToolCall {
-                name: "edit".into(),
-                detail: "src/lib.rs".into(),
-            }));
+            s.apply_event(progress(tool_started("edit", tori::ToolKind::Other)));
             s.apply_event(SupervisorEvent::SensorResult {
                 name: "gate".into(),
                 passed: false,

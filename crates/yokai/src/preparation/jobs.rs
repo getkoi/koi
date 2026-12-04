@@ -196,8 +196,11 @@ fn collect(event: ProgressEvent, output: &mut String, logs: &Logs) {
             let _ = logs.send(chunk);
         }
         ProgressEvent::TurnRestarted => output.clear(),
-        ProgressEvent::ToolCall { name, detail } => {
-            let _ = logs.send(format!("Reading: {name} {detail}\n"));
+        // Only a call's start is a new activity; its updates stay quiet.
+        ProgressEvent::ToolCall(tc) if tc.started => {
+            let title = tc.title.as_deref().unwrap_or_default();
+            let kind = tc.kind.map_or("", |k| k.as_str());
+            let _ = logs.send(format!("Reading: {title} {kind}\n"));
         }
         _ => {}
     }

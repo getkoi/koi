@@ -35,13 +35,37 @@ pub enum ProgressEvent {
     /// text. Same streaming shape as `AgentText`: raw chunks a consumer coalesces
     /// into flowing lines, never one fragment per line.
     Thought(String),
-    ToolCall {
-        name: String,
-        detail: String,
+    /// One step of a tool call's life — its start (the agent's `tool_call`) or an
+    /// update (`tool_call_update`), tracked by id. Carries kind, status, title,
+    /// locations and bounded content (text, diffs). An edit is a tool call of kind
+    /// [`ToolKind::Edit`] whose locations / diffs name the file (ADR-0069).
+    /// Backpressure: coalesced per id, terminal status kept (see [`ProgressEmitter`]).
+    ToolCall(ToolCallEvent),
+    /// A non-text content block (image, audio, resource, resource link) in the
+    /// agent's message (`thought == false`) or reasoning stream. Metadata only;
+    /// binary data is never carried. Dropped when the channel is full.
+    NonTextContent {
+        thought: bool,
+        block: NonTextBlock,
     },
-    FileEdit {
-        path: String,
+    /// The agent's plan, complete (each snapshot replaces the last). Latest wins
+    /// under backpressure.
+    Plan(PlanSnapshot),
+    /// Session metadata changed (title, updated-at). Merged under backpressure.
+    SessionInfo(SessionInfo),
+    /// The slash commands the agent offers now. Latest wins under backpressure.
+    AvailableCommands(CommandList),
+    /// The session's current mode changed (`current_mode_update`). `name` is the
+    /// mode's display name when the agent listed its modes at session open.
+    /// Latest wins under backpressure.
+    Mode {
+        id: String,
+        name: Option<String>,
     },
+    /// Non-model session config options whose value changed
+    /// (`config_option_update`); a model change is reported as [`Self::Model`].
+    /// Merged by option id under backpressure.
+    ConfigChanged(Vec<ConfigValue>),
     /// The model the agent is running this turn (its ACP `Model` config option),
     /// reported once the session opens. `None`-equivalent simply never fires.
     Model(String),
@@ -256,6 +280,7 @@ pub trait AgentConnector: Send + Sync {
 }
 
 pub mod cancel;
+pub mod events;
 pub mod live_session;
 pub mod native_acp;
 pub mod outcome;
@@ -263,6 +288,11 @@ pub mod preflight;
 pub mod progress;
 pub mod redact;
 pub use cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
+pub use events::{
+    BlockKind, CommandInfo, CommandList, ConfigValue, DiffPreview, NonTextBlock, PlanEntry,
+    PlanPriority, PlanSnapshot, PlanStatus, SessionInfo, ToolCallEvent, ToolContent, ToolKind,
+    ToolLocation, ToolStatus,
+};
 pub use native_acp::{list_models, list_session_options, NativeAcpConnector};
 pub use outcome::{AuthMethodInfo, AuthMethodKind, StopReason, ToriError, TurnErrorKind};
 pub use progress::{

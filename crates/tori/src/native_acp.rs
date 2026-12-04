@@ -45,6 +45,7 @@
 //!   but optional); absent it, the ledger fields stay `None`.
 
 use crate::cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
+use crate::events as ev;
 use crate::live_session::{self, ReattachKind};
 use crate::outcome::{AuthMethodInfo, AuthMethodKind, StopReason, ToriError, TurnErrorKind};
 use crate::preflight::Handshake;
@@ -62,7 +63,8 @@ use agent_client_protocol::v1::schema::{
     SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
     SessionConfigSelectOption, SessionConfigSelectOptions, SessionConfigValueId, SessionId,
     SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, StopReason as AcpStopReason,
-    TextContent, ToolCallStatus, ToolKind,
+    TextContent, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
+    ToolKind,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{AcpAgent, Agent, Client, ErrorCode, LineDirection};
@@ -114,6 +116,11 @@ pub(crate) const STDERR_LINE_BYTES: usize = 512;
 /// How long `session/close` may take before Tori stops waiting (the session is
 /// done either way; the process is shut down right after).
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long the end of a turn waits for the consumer to take events still
+/// parked under backpressure (e.g. a terminal tool-call status) before dropping them.
+const SETTLE_WAIT: Duration = Duration::from_secs(1);
+/// Most session modes remembered for naming `current_mode_update`.
+const MODE_NAMES_CAP: usize = 32;
 
 /// Cut `line` to at most `max` bytes on a char boundary, marking the cut with `…`.
 fn truncate_line(line: &str, max: usize) -> String {
@@ -199,6 +206,12 @@ struct Acc {
     /// answer `cancelled` (ACP requires it once `session/cancel` is in flight).
     cancel: Option<CancelReason>,
     stop_reason: Option<StopReason>,
+    /// Mode ids → display names the agent listed at session open (for
+    /// `current_mode_update`), at most [`MODE_NAMES_CAP`].
+    mode_names: Vec<(String, String)>,
+    /// Last known value per non-model config option id, at most
+    /// [`ev::CONFIG_VALUES`] ids, so `config_option_update` reports only changes.
+    option_values: BTreeMap<String, String>,
 }
 
 impl Acc {
@@ -356,7 +369,7 @@ async fn run_acp_turn(
             let setup = async {
                 let init = handshake(&conn, &c_acc).await?;
                 let can_close = init.agent_capabilities.session_capabilities.close.is_some();
-                let (sid, mut current_options, resumed) = open_session(
+                let (sid, mut current_options, resumed, modes) = open_session(
                     &conn,
                     cwd,
                     &init.agent_capabilities,
@@ -368,6 +381,8 @@ async fn run_acp_turn(
                 {
                     let mut a = c_acc.lock().unwrap();
                     a.session_id = Some(sid.to_string());
+                    a.mode_names = modes;
+                    remember_options(&mut a, &current_options);
                     if !resumed {
                         // A failed load may have replayed usage from the old session.
                         a.tokens = None;
@@ -424,13 +439,14 @@ async fn run_acp_turn(
                 .await?
                 {
                     current_options = after;
+                    remember_options(&mut c_acc.lock().unwrap(), &current_options);
                     if let Some(m) =
                         select_config(&current_options, SessionConfigOptionCategory::Model)
                     {
                         report_model(&m.current, m.current_context, &c_events, &c_acc);
                     }
                 }
-                let _ = apply_session_overrides(
+                let applied = apply_session_overrides(
                     &conn,
                     &sid,
                     current_options,
@@ -440,6 +456,9 @@ async fn run_acp_turn(
                     &c_events,
                 )
                 .await?;
+                // Overrides Tori set itself are reported as Notices already; a
+                // later `config_option_update` echoing them is not a change.
+                remember_options(&mut c_acc.lock().unwrap(), &applied);
                 Ok::<_, AcpError>((sid, can_close, resumed))
             };
             let (sid, can_close, resumed) = tokio::select! {
@@ -573,7 +592,9 @@ async fn run_acp_turn(
         live_session::clear_if_finished(path, summary.is_error);
     }
     emitter.emit(ProgressEvent::Notice("agent adapter session closed".into()));
-    emitter.flush();
+    // The agent is gone: give the consumer a moment to take what backpressure
+    // parked (a terminal tool-call status, the last plan) before dropping it.
+    emitter.settle(SETTLE_WAIT).await;
     Ok(summary)
 }
 
@@ -1627,7 +1648,15 @@ async fn open_session(
     resume_id: Option<&str>,
     skip_stream: &AtomicBool,
     events: &ProgressEmitter,
-) -> Result<(SessionId, Vec<SessionConfigOption>, bool), agent_client_protocol::Error> {
+) -> Result<
+    (
+        SessionId,
+        Vec<SessionConfigOption>,
+        bool,
+        Vec<(String, String)>,
+    ),
+    agent_client_protocol::Error,
+> {
     let can_resume = caps.session_capabilities.resume.is_some();
     let can_load = caps.load_session;
     let kind = live_session::reattach_kind(resume_id, can_resume, can_load);
@@ -1642,7 +1671,12 @@ async fn open_session(
                 {
                     Ok(resp) => {
                         events.emit(ProgressEvent::Notice(format!("resumed ACP session {id}")));
-                        return Ok((sid, resp.config_options.unwrap_or_default(), true));
+                        return Ok((
+                            sid,
+                            resp.config_options.unwrap_or_default(),
+                            true,
+                            mode_names(resp.modes.as_ref()),
+                        ));
                     }
                     // A login problem would fail session/new too: report it as is.
                     Err(e) if e.code == ErrorCode::AUTH_REQUIRED => return Err(e),
@@ -1663,7 +1697,12 @@ async fn open_session(
                 match loaded {
                     Ok(resp) => {
                         events.emit(ProgressEvent::Notice(format!("loaded ACP session {id}")));
-                        return Ok((sid, resp.config_options.unwrap_or_default(), true));
+                        return Ok((
+                            sid,
+                            resp.config_options.unwrap_or_default(),
+                            true,
+                            mode_names(resp.modes.as_ref()),
+                        ));
                     }
                     Err(e) if e.code == ErrorCode::AUTH_REQUIRED => return Err(e),
                     Err(e) => {
@@ -1684,11 +1723,38 @@ async fn open_session(
         .send_request(NewSessionRequest::new(cwd))
         .block_task()
         .await?;
+    let modes = mode_names(session.modes.as_ref());
     Ok((
         session.session_id,
         session.config_options.unwrap_or_default(),
         false,
+        modes,
     ))
+}
+
+/// Mode id → display name pairs from a session's mode state, capped.
+fn mode_names(
+    modes: Option<&agent_client_protocol::v1::schema::SessionModeState>,
+) -> Vec<(String, String)> {
+    modes
+        .map(|m| {
+            m.available_modes
+                .iter()
+                .take(MODE_NAMES_CAP)
+                .map(|mode| (ev::short(&mode.id.0, 128), ev::short(&mode.name, 256)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Record the current value of every non-model config option (capped), so a
+/// later `config_option_update` reports only what changed.
+fn remember_options(acc: &mut Acc, options: &[SessionConfigOption]) {
+    for opt in session_options_menu(options).options {
+        if acc.option_values.contains_key(&opt.id) || acc.option_values.len() < ev::CONFIG_VALUES {
+            acc.option_values.insert(opt.id, opt.current);
+        }
+    }
 }
 
 /// Map one ACP `session/update` to a [`ProgressEvent`] (and fold usage totals
@@ -1713,44 +1779,70 @@ fn handle_update(
         return;
     }
     match update {
-        SessionUpdate::AgentMessageChunk(chunk) => {
-            if let ContentBlock::Text(t) = chunk.content {
-                if !t.text.is_empty() {
-                    events.emit(ProgressEvent::AgentText(t.text));
+        SessionUpdate::AgentMessageChunk(chunk) => emit_chunk(chunk.content, false, events),
+        // Mirror AgentMessageChunk: forward raw streaming text so the consumer
+        // coalesces it into flowing lines, rather than trimming each tiny delta
+        // into its own one-word line. The `Thought` kind carries the "this is
+        // reasoning" signal — no marker baked into the text.
+        SessionUpdate::AgentThoughtChunk(chunk) => emit_chunk(chunk.content, true, events),
+        SessionUpdate::ToolCall(tc) => events.emit(ProgressEvent::ToolCall(tool_call_started(tc))),
+        SessionUpdate::ToolCallUpdate(u) => {
+            events.emit(ProgressEvent::ToolCall(tool_call_updated(u)))
+        }
+        SessionUpdate::Plan(p) => events.emit(ProgressEvent::Plan(plan_snapshot(p))),
+        SessionUpdate::SessionInfoUpdate(info) => {
+            let patch = |f: &agent_client_protocol::schema::MaybeUndefined<String>| {
+                if f.is_undefined() {
+                    None
+                } else {
+                    Some(f.value().cloned())
                 }
+            };
+            let info = ev::SessionInfo {
+                title: patch(&info.title),
+                updated_at: patch(&info.updated_at),
+            };
+            if info.title.is_some() || info.updated_at.is_some() {
+                events.emit(ProgressEvent::SessionInfo(info));
             }
         }
-        SessionUpdate::AgentThoughtChunk(chunk) => {
-            // Mirror AgentMessageChunk: forward raw streaming text so the consumer
-            // coalesces it into flowing lines, rather than trimming each tiny delta
-            // into its own one-word line. The `Thought` kind carries the "this is
-            // reasoning" signal — no marker baked into the text.
-            if let ContentBlock::Text(t) = chunk.content {
-                if !t.text.is_empty() {
-                    events.emit(ProgressEvent::Thought(t.text));
-                }
-            }
+        SessionUpdate::AvailableCommandsUpdate(cmds) => {
+            let total = cmds.available_commands.len();
+            let commands = cmds
+                .available_commands
+                .into_iter()
+                .take(ev::COMMANDS)
+                .map(|c| ev::CommandInfo {
+                    name: c.name,
+                    description: c.description,
+                    hint: match c.input {
+                        Some(
+                            agent_client_protocol::v1::schema::AvailableCommandInput::Unstructured(
+                                i,
+                            ),
+                        ) => Some(i.hint),
+                        _ => None,
+                    },
+                })
+                .collect();
+            events.emit(ProgressEvent::AvailableCommands(ev::CommandList {
+                commands,
+                truncated: total > ev::COMMANDS,
+            }));
         }
-        SessionUpdate::ToolCall(tc) => {
-            if tc.kind == ToolKind::Edit {
-                if let Some(loc) = tc.locations.first() {
-                    events.emit(ProgressEvent::FileEdit {
-                        path: loc.path.display().to_string(),
-                    });
-                    return;
-                }
-            }
-            events.emit(ProgressEvent::ToolCall {
-                name: tc.title,
-                detail: kind_str(tc.kind).to_string(),
-            });
+        SessionUpdate::CurrentModeUpdate(m) => {
+            let id = m.current_mode_id.0.to_string();
+            let name = acc
+                .lock()
+                .unwrap()
+                .mode_names
+                .iter()
+                .find(|(mode, _)| *mode == id)
+                .map(|(_, name)| name.clone());
+            events.emit(ProgressEvent::Mode { id, name });
         }
-        SessionUpdate::ToolCallUpdate(tcu) if tcu.fields.status == Some(ToolCallStatus::Failed) => {
-            let title = tcu.fields.title.unwrap_or_else(|| "tool".to_string());
-            events.emit(ProgressEvent::Notice(format!("✗ {title} failed")));
-        }
-        SessionUpdate::Plan(_) => {
-            events.emit(ProgressEvent::Notice("plan updated".to_string()));
+        SessionUpdate::ConfigOptionUpdate(update) => {
+            config_changed(&update.config_options, events, acc);
         }
         SessionUpdate::UsageUpdate(u) => {
             // Two consumers, one notification. Fold the totals into the summary for
@@ -1771,9 +1863,247 @@ fn handle_update(
                 size: u.size,
             });
         }
-        // tool_call_update without a failure, user echoes, mode/command/config
-        // updates, and any future #[non_exhaustive] variants: protocol noise.
+        // Only sent during session/load replay, which is suppressed above
+        // (`skip_stream`); outside a replay it would echo Tori's own prompt.
+        SessionUpdate::UserMessageChunk(_) => {}
+        // Capability-gated updates Tori does not advertise (`plan`,
+        // `session.notices`, `session.compaction`, `subagents`): an agent MUST
+        // NOT send them; if one does anyway they are ignored. Subagents,
+        // compaction and richer plans are out of scope by decision (ADR-0069).
+        SessionUpdate::PlanUpdate(_)
+        | SessionUpdate::PlanRemoved(_)
+        | SessionUpdate::Notice(_)
+        | SessionUpdate::CompactionUpdate(_)
+        | SessionUpdate::CompactionSummaryChunk(_)
+        | SessionUpdate::SubagentUpdate(_)
+        | SessionUpdate::SessionMessage(_)
+        | SessionUpdate::SessionMessageChunk(_) => {}
+        // Future #[non_exhaustive] variants: protocol noise until mapped.
         _ => {}
+    }
+}
+
+/// A message or thought chunk: text streams on; any other block becomes a
+/// [`ProgressEvent::NonTextContent`] (metadata only) so nothing vanishes silently.
+fn emit_chunk(content: ContentBlock, thought: bool, events: &ProgressEmitter) {
+    match content {
+        ContentBlock::Text(t) => {
+            if !t.text.is_empty() {
+                events.emit(if thought {
+                    ProgressEvent::Thought(t.text)
+                } else {
+                    ProgressEvent::AgentText(t.text)
+                });
+            }
+        }
+        other => {
+            if let Some(block) = non_text_block(other) {
+                events.emit(ProgressEvent::NonTextContent { thought, block });
+            }
+        }
+    }
+}
+
+/// Metadata of a non-text content block; binary data is never copied. `None`
+/// for text (handled as a stream) and future block kinds.
+fn non_text_block(content: ContentBlock) -> Option<ev::NonTextBlock> {
+    use agent_client_protocol::v1::schema::EmbeddedResourceResource as Res;
+    let block = |kind, mime_type, uri, name, text| ev::NonTextBlock {
+        kind,
+        mime_type,
+        uri,
+        name,
+        text,
+        truncated: false,
+    };
+    Some(match content {
+        ContentBlock::Image(i) => block(ev::BlockKind::Image, Some(i.mime_type), i.uri, None, None),
+        ContentBlock::Audio(a) => block(ev::BlockKind::Audio, Some(a.mime_type), None, None, None),
+        ContentBlock::ResourceLink(l) => block(
+            ev::BlockKind::ResourceLink,
+            l.mime_type,
+            Some(l.uri),
+            Some(l.name),
+            None,
+        ),
+        ContentBlock::Resource(r) => match r.resource {
+            Res::TextResourceContents(t) => block(
+                ev::BlockKind::Resource,
+                t.mime_type,
+                Some(t.uri),
+                None,
+                Some(t.text),
+            ),
+            Res::BlobResourceContents(b) => block(
+                ev::BlockKind::Resource,
+                b.mime_type,
+                Some(b.uri),
+                None,
+                None,
+            ),
+            _ => block(ev::BlockKind::Resource, None, None, None, None),
+        },
+        _ => return None,
+    })
+}
+
+fn tool_kind(kind: ToolKind) -> ev::ToolKind {
+    match kind {
+        ToolKind::Read => ev::ToolKind::Read,
+        ToolKind::Edit => ev::ToolKind::Edit,
+        ToolKind::Delete => ev::ToolKind::Delete,
+        ToolKind::Move => ev::ToolKind::Move,
+        ToolKind::Search => ev::ToolKind::Search,
+        ToolKind::Execute => ev::ToolKind::Execute,
+        ToolKind::Think => ev::ToolKind::Think,
+        ToolKind::Fetch => ev::ToolKind::Fetch,
+        ToolKind::SwitchMode => ev::ToolKind::SwitchMode,
+        // Other + any future #[non_exhaustive] kinds.
+        _ => ev::ToolKind::Other,
+    }
+}
+
+fn tool_status(status: ToolCallStatus) -> ev::ToolStatus {
+    match status {
+        ToolCallStatus::InProgress => ev::ToolStatus::InProgress,
+        ToolCallStatus::Completed => ev::ToolStatus::Completed,
+        ToolCallStatus::Failed => ev::ToolStatus::Failed,
+        // Pending + any future #[non_exhaustive] status: not running yet.
+        _ => ev::ToolStatus::Pending,
+    }
+}
+
+fn tool_locations(locations: Vec<ToolCallLocation>) -> Vec<ev::ToolLocation> {
+    locations
+        .into_iter()
+        .take(ev::TOOL_LOCATIONS)
+        .map(|l| ev::ToolLocation {
+            path: l.path.display().to_string(),
+            line: l.line,
+        })
+        .collect()
+}
+
+/// Map a tool call's content list (the whole list: an update replaces it).
+/// `terminal` content cannot occur (Tori advertises no terminal) and `session`
+/// references need `subagents`: both are skipped. Items past
+/// [`ev::TOOL_CONTENT_ITEMS`] are only counted; the emitter applies the byte caps.
+fn tool_content(items: Vec<ToolCallContent>) -> Vec<ev::ToolContent> {
+    let total = items.len();
+    let mut out: Vec<ev::ToolContent> = items
+        .into_iter()
+        .take(ev::TOOL_CONTENT_ITEMS)
+        .filter_map(|c| match c {
+            ToolCallContent::Content(c) => match c.content {
+                ContentBlock::Text(t) => Some(ev::ToolContent::Text {
+                    text: t.text,
+                    truncated: false,
+                }),
+                other => non_text_block(other).map(ev::ToolContent::Block),
+            },
+            ToolCallContent::Diff(d) => Some(ev::ToolContent::Diff(ev::DiffPreview::new(
+                d.path.display().to_string(),
+                d.old_text,
+                d.new_text,
+            ))),
+            // Terminal, Session, future kinds: not shown.
+            _ => None,
+        })
+        .collect();
+    if total > ev::TOOL_CONTENT_ITEMS {
+        out.push(ev::ToolContent::Omitted {
+            count: total - ev::TOOL_CONTENT_ITEMS,
+        });
+    }
+    out
+}
+
+/// The agent's `tool_call`: the full state of a call (start, or re-announcement).
+fn tool_call_started(tc: ToolCall) -> ev::ToolCallEvent {
+    ev::ToolCallEvent {
+        id: tc.tool_call_id.0.to_string(),
+        started: true,
+        title: Some(tc.title),
+        kind: Some(tool_kind(tc.kind)),
+        status: Some(tool_status(tc.status)),
+        locations: Some(tool_locations(tc.locations)),
+        content: Some(tool_content(tc.content)),
+    }
+}
+
+/// The agent's `tool_call_update`: every field but the id is optional; a
+/// present `content` / `locations` replaces the whole list.
+fn tool_call_updated(u: ToolCallUpdate) -> ev::ToolCallEvent {
+    let f = u.fields;
+    ev::ToolCallEvent {
+        id: u.tool_call_id.0.to_string(),
+        started: false,
+        title: f.title,
+        kind: f.kind.map(tool_kind),
+        status: f.status.map(tool_status),
+        locations: f.locations.map(tool_locations),
+        content: f.content.map(tool_content),
+    }
+}
+
+fn plan_snapshot(plan: agent_client_protocol::v1::schema::Plan) -> ev::PlanSnapshot {
+    use agent_client_protocol::v1::schema::{PlanEntryPriority, PlanEntryStatus};
+    let total = plan.entries.len();
+    ev::PlanSnapshot {
+        entries: plan
+            .entries
+            .into_iter()
+            .take(ev::PLAN_ENTRIES)
+            .map(|e| ev::PlanEntry {
+                content: e.content,
+                priority: match e.priority {
+                    PlanEntryPriority::High => ev::PlanPriority::High,
+                    PlanEntryPriority::Low => ev::PlanPriority::Low,
+                    _ => ev::PlanPriority::Medium,
+                },
+                status: match e.status {
+                    PlanEntryStatus::InProgress => ev::PlanStatus::InProgress,
+                    PlanEntryStatus::Completed => ev::PlanStatus::Completed,
+                    _ => ev::PlanStatus::Pending,
+                },
+            })
+            .collect(),
+        truncated: total > ev::PLAN_ENTRIES,
+    }
+}
+
+/// `config_option_update` carries every option. A changed model goes through
+/// [`report_model`] (the existing [`ProgressEvent::Model`], never twice for the
+/// same value); other options are reported only when their value changed.
+fn config_changed(options: &[SessionConfigOption], events: &ProgressEmitter, acc: &Mutex<Acc>) {
+    if let Some(m) = select_config(options, SessionConfigOptionCategory::Model) {
+        let known = acc.lock().unwrap().model.clone();
+        if known.as_deref() != Some(m.current.0.as_ref()) {
+            report_model(&m.current, m.current_context, events, acc);
+        }
+    }
+    let mut changed = Vec::new();
+    {
+        let mut a = acc.lock().unwrap();
+        for opt in session_options_menu(options).options {
+            if a.option_values.get(&opt.id) == Some(&opt.current) {
+                continue;
+            }
+            if a.option_values.contains_key(&opt.id) || a.option_values.len() < ev::CONFIG_VALUES {
+                a.option_values.insert(opt.id.clone(), opt.current.clone());
+            }
+            if changed.len() < ev::CONFIG_VALUES {
+                changed.push(ev::ConfigValue {
+                    id: opt.id,
+                    name: opt.name,
+                    category: opt.category,
+                    value: opt.current,
+                });
+            }
+        }
+    }
+    if !changed.is_empty() {
+        events.emit(ProgressEvent::ConfigChanged(changed));
     }
 }
 
@@ -1828,22 +2158,6 @@ fn pick(options: &[PermissionOption], allow: bool) -> Option<PermissionOptionId>
         .find(|o| o.kind == once)
         .or_else(|| options.iter().find(|o| o.kind == always))
         .map(|o| o.option_id.clone())
-}
-
-fn kind_str(kind: ToolKind) -> &'static str {
-    match kind {
-        ToolKind::Read => "read",
-        ToolKind::Edit => "edit",
-        ToolKind::Delete => "delete",
-        ToolKind::Move => "move",
-        ToolKind::Search => "search",
-        ToolKind::Execute => "execute",
-        ToolKind::Think => "think",
-        ToolKind::Fetch => "fetch",
-        ToolKind::SwitchMode => "switch_mode",
-        // Other + any future #[non_exhaustive] kinds: no detail, just the title.
-        _ => "",
-    }
 }
 
 #[cfg(test)]
@@ -2066,21 +2380,455 @@ mod tests {
         );
     }
 
+    /// The one tool-call event a single update produced.
+    fn tool_event(evs: &[ProgressEvent]) -> &ev::ToolCallEvent {
+        let calls: Vec<_> = evs
+            .iter()
+            .filter_map(|e| match e {
+                ProgressEvent::ToolCall(tc) => Some(tc),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls.len(), 1, "{evs:?}");
+        calls[0]
+    }
+
     #[test]
     fn maps_tool_call_and_edit() {
         let (_a, evs) = drain(upd(
             r#"{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Read foo.rs","kind":"read"}"#,
         ));
-        assert!(evs
-            .iter()
-            .any(|e| matches!(e, ProgressEvent::ToolCall { name, .. } if name == "Read foo.rs")));
+        let tc = tool_event(&evs);
+        assert_eq!(tc.id, "t1");
+        assert!(tc.started);
+        assert_eq!(tc.title.as_deref(), Some("Read foo.rs"));
+        assert_eq!(tc.kind, Some(ev::ToolKind::Read));
+        // ACP default status for a new tool call.
+        assert_eq!(tc.status, Some(ev::ToolStatus::Pending));
+        assert_eq!(tc.locations.as_deref(), Some(&[][..]));
+        assert_eq!(tc.content.as_deref(), Some(&[][..]));
 
         let (_a, evs) = drain(upd(
-            r#"{"sessionUpdate":"tool_call","toolCallId":"t2","title":"Edit bar.rs","kind":"edit","locations":[{"path":"bar.rs"}]}"#,
+            r#"{"sessionUpdate":"tool_call","toolCallId":"t2","title":"Edit bar.rs","kind":"edit","status":"in_progress","locations":[{"path":"bar.rs","line":7}]}"#,
         ));
-        assert!(evs
+        let tc = tool_event(&evs);
+        assert_eq!(tc.kind, Some(ev::ToolKind::Edit));
+        assert_eq!(tc.status, Some(ev::ToolStatus::InProgress));
+        assert_eq!(
+            tc.locations.as_deref(),
+            Some(
+                &[ev::ToolLocation {
+                    path: "bar.rs".into(),
+                    line: Some(7)
+                }][..]
+            )
+        );
+    }
+
+    #[test]
+    fn maps_failed_tool_update() {
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"tool_call_update","toolCallId":"t3","status":"failed","title":"Edit x"}"#,
+        ));
+        let tc = tool_event(&evs);
+        assert!(!tc.started);
+        assert_eq!(tc.status, Some(ev::ToolStatus::Failed));
+        assert_eq!(tc.title.as_deref(), Some("Edit x"));
+    }
+
+    #[test]
+    fn tool_update_with_only_an_id_and_a_status_leaves_the_rest_unchanged() {
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"tool_call_update","toolCallId":"call_001","status":"completed"}"#,
+        ));
+        let tc = tool_event(&evs);
+        assert_eq!(
+            tc,
+            &ev::ToolCallEvent {
+                id: "call_001".into(),
+                started: false,
+                title: None,
+                kind: None,
+                status: Some(ev::ToolStatus::Completed),
+                locations: None,
+                content: None,
+            }
+        );
+    }
+
+    #[test]
+    fn tool_update_content_replaces_the_whole_list() {
+        // The spec's example: a completed update carrying text content.
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"tool_call_update","toolCallId":"call_001","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Analysis complete: Found 3 issues"}}]}"#,
+        ));
+        let tc = tool_event(&evs);
+        assert_eq!(
+            tc.content,
+            Some(vec![ev::ToolContent::Text {
+                text: "Analysis complete: Found 3 issues".into(),
+                truncated: false
+            }])
+        );
+        // An explicit empty list clears the content (Some(empty), not None).
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"tool_call_update","toolCallId":"call_001","content":[],"locations":[]}"#,
+        ));
+        let tc = tool_event(&evs);
+        assert_eq!(tc.content, Some(vec![]));
+        assert_eq!(tc.locations, Some(vec![]));
+        assert_eq!(tc.status, None);
+    }
+
+    #[test]
+    fn tool_diff_content_and_locations_are_carried() {
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"tool_call_update","toolCallId":"call_002","status":"completed","locations":[{"path":"/home/user/project/src/config.json"}],"content":[{"type":"diff","path":"/home/user/project/src/config.json","oldText":"{\n  \"debug\": false\n}","newText":"{\n  \"debug\": true\n}"}]}"#,
+        ));
+        let tc = tool_event(&evs);
+        let d = tc.first_diff().expect("diff");
+        assert_eq!(d.path, "/home/user/project/src/config.json");
+        assert_eq!(d.old_text.as_deref(), Some("{\n  \"debug\": false\n}"));
+        assert_eq!(d.new_text, "{\n  \"debug\": true\n}");
+        assert_eq!((d.old_lines, d.new_lines), (3, 3));
+        assert!(!d.truncated);
+        // A new file has no old text.
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"tool_call","toolCallId":"c3","title":"Write","kind":"edit","content":[{"type":"diff","path":"new.rs","newText":"fn main() {}\n"}]}"#,
+        ));
+        assert_eq!(tool_event(&evs).first_diff().unwrap().old_text, None);
+    }
+
+    #[test]
+    fn oversized_diff_is_truncated_and_flagged() {
+        let big = "let x = 1;\n".repeat(20_000);
+        let json = serde_json::json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "big",
+            "content": [{"type": "diff", "path": "gen.rs", "oldText": big, "newText": big}]
+        });
+        let (_a, evs) = drain(serde_json::from_value(json).unwrap());
+        let d = tool_event(&evs).first_diff().unwrap().clone();
+        assert!(d.truncated);
+        assert_eq!(d.new_lines, 20_000, "line counts describe the full diff");
+        assert!(d.new_text.len() <= ev::DIFF_SIDE_BYTES);
+        assert!(d.new_text.lines().count() <= ev::DIFF_SIDE_LINES);
+        assert!(d.old_text.unwrap().len() <= ev::DIFF_SIDE_BYTES);
+    }
+
+    #[test]
+    fn many_content_items_are_counted_not_carried() {
+        let items: Vec<_> = (0..100)
+            .map(|i| serde_json::json!({"type":"content","content":{"type":"text","text":format!("chunk {i}")}}))
+            .collect();
+        let json = serde_json::json!({"sessionUpdate":"tool_call_update","toolCallId":"m","content":items});
+        let (_a, evs) = drain(serde_json::from_value(json).unwrap());
+        let content = tool_event(&evs).content.clone().unwrap();
+        assert_eq!(content.len(), ev::TOOL_CONTENT_ITEMS + 1);
+        assert_eq!(
+            content.last(),
+            Some(&ev::ToolContent::Omitted {
+                count: 100 - ev::TOOL_CONTENT_ITEMS
+            })
+        );
+    }
+
+    #[test]
+    fn terminal_and_unknown_tool_content_are_ignored_safely() {
+        // Tori advertises no terminal; an agent sending one anyway, an unknown
+        // content type and unknown fields must neither fail nor show up.
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"tool_call","toolCallId":"t","title":"Run","kind":"execute","futureField":{"x":1},"content":[{"type":"terminal","terminalId":"term_1"},{"type":"hologram","data":"?"},{"type":"content","content":{"type":"text","text":"ok"},"extra":true}],"locations":[{"path":"a.rs","line":1,"column":9}]}"#,
+        ));
+        let tc = tool_event(&evs);
+        assert_eq!(
+            tc.content,
+            Some(vec![ev::ToolContent::Text {
+                text: "ok".into(),
+                truncated: false
+            }])
+        );
+        assert_eq!(tc.locations.as_ref().map(Vec::len), Some(1));
+        // Unknown kind and status values fall back instead of failing.
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"tool_call","toolCallId":"u","title":"?","kind":"teleport","status":"exploding"}"#,
+        ));
+        let tc = tool_event(&evs);
+        assert_eq!(tc.kind, Some(ev::ToolKind::Other));
+        assert_eq!(tc.status, Some(ev::ToolStatus::Pending));
+    }
+
+    #[test]
+    fn plan_becomes_a_snapshot_with_its_entries() {
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"plan","entries":[{"content":"Analyze the existing codebase structure","priority":"high","status":"pending"},{"content":"Identify components that need refactoring","priority":"high","status":"in_progress"},{"content":"Create unit tests for critical functions","priority":"medium","status":"completed"},{"content":"bad","priority":"urgent","status":"pending"}]}"#,
+        ));
+        let plan = evs
             .iter()
-            .any(|e| matches!(e, ProgressEvent::FileEdit { path } if path == "bar.rs")));
+            .find_map(|e| match e {
+                ProgressEvent::Plan(p) => Some(p),
+                _ => None,
+            })
+            .expect("plan event");
+        // The entry with an unknown priority is skipped by the schema, not fatal.
+        assert_eq!(plan.entries.len(), 3);
+        assert_eq!(plan.entries[1].status, ev::PlanStatus::InProgress);
+        assert_eq!(plan.entries[2].priority, ev::PlanPriority::Medium);
+        assert_eq!(plan.progress(), (1, 3));
+        assert!(!plan.truncated);
+        assert!(
+            !evs.iter()
+                .any(|e| matches!(e, ProgressEvent::Notice(n) if n == "plan updated")),
+            "the generic notice is gone: {evs:?}"
+        );
+    }
+
+    #[test]
+    fn plan_entries_are_capped() {
+        let entries: Vec<_> = (0..200)
+            .map(|i| serde_json::json!({"content":format!("step {i}"),"priority":"low","status":"pending"}))
+            .collect();
+        let (_a, evs) = drain(
+            serde_json::from_value(serde_json::json!({"sessionUpdate":"plan","entries":entries}))
+                .unwrap(),
+        );
+        let ProgressEvent::Plan(plan) = &evs[0] else {
+            panic!("{evs:?}")
+        };
+        assert_eq!(plan.entries.len(), ev::PLAN_ENTRIES);
+        assert!(plan.truncated);
+    }
+
+    #[test]
+    fn session_info_update_sets_clears_or_leaves_fields() {
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"session_info_update","title":"Implement user authentication","updatedAt":"2025-10-29T14:22:15Z","_meta":{"tags":["feature"]}}"#,
+        ));
+        assert!(matches!(&evs[..], [ProgressEvent::SessionInfo(i)]
+            if i.title == Some(Some("Implement user authentication".into()))
+                && i.updated_at == Some(Some("2025-10-29T14:22:15Z".into()))));
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"session_info_update","title":null}"#,
+        ));
+        assert!(matches!(&evs[..], [ProgressEvent::SessionInfo(i)]
+            if i.title == Some(None) && i.updated_at.is_none()));
+        // Nothing to report: no event.
+        let (_a, evs) = drain(upd(r#"{"sessionUpdate":"session_info_update"}"#));
+        assert!(evs.is_empty(), "{evs:?}");
+    }
+
+    #[test]
+    fn available_commands_carry_names_descriptions_and_hints() {
+        let (_a, evs) = drain(upd(
+            r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"web","description":"Search the web for information","input":{"hint":"query to search for"}},{"name":"test","description":"Run tests for the current project"}]}"#,
+        ));
+        let [ProgressEvent::AvailableCommands(list)] = &evs[..] else {
+            panic!("{evs:?}")
+        };
+        assert_eq!(list.commands.len(), 2);
+        assert_eq!(list.commands[0].name, "web");
+        assert_eq!(
+            list.commands[0].hint.as_deref(),
+            Some("query to search for")
+        );
+        assert_eq!(list.commands[1].hint, None);
+        assert!(!list.truncated);
+    }
+
+    #[test]
+    fn current_mode_update_is_named_from_the_session_modes() {
+        let (tx, mut rx) = progress_channel();
+        let emitter = ProgressEmitter::new(tx);
+        let acc = Mutex::new(Acc {
+            mode_names: vec![("code".into(), "Code".into())],
+            ..Acc::default()
+        });
+        for json in [
+            r#"{"sessionUpdate":"current_mode_update","currentModeId":"code"}"#,
+            r#"{"sessionUpdate":"current_mode_update","currentModeId":"architect"}"#,
+        ] {
+            handle_update(upd(json), &emitter, &acc, false);
+        }
+        emitter.flush();
+        drop(emitter);
+        let mut modes = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            if let ProgressEvent::Mode { id, name } = e {
+                modes.push((id, name));
+            }
+        }
+        assert_eq!(
+            modes,
+            vec![
+                ("code".to_string(), Some("Code".to_string())),
+                ("architect".to_string(), None)
+            ]
+        );
+    }
+
+    #[test]
+    fn config_option_update_reports_changes_once_and_the_model_as_model() {
+        let (tx, mut rx) = progress_channel();
+        let emitter = ProgressEmitter::new(tx);
+        let acc = Mutex::new(Acc::default());
+        let options = |model: &str, effort: &str| {
+            serde_json::json!({"sessionUpdate":"config_option_update","configOptions":[
+                {"id":"model","name":"Model","category":"model","type":"select","currentValue":model,
+                 "options":[{"value":"opus","name":"Opus"},{"value":"sonnet","name":"Sonnet"}]},
+                {"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":effort,
+                 "options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}
+            ]})
+        };
+        // Seen at session open.
+        {
+            let seed: SessionUpdate = serde_json::from_value(options("opus", "low")).unwrap();
+            let SessionUpdate::ConfigOptionUpdate(u) = seed else {
+                unreachable!()
+            };
+            let mut a = acc.lock().unwrap();
+            a.model = Some("opus".into());
+            remember_options(&mut a, &u.config_options);
+        }
+        for (model, effort) in [("opus", "low"), ("opus", "high"), ("sonnet", "high")] {
+            handle_update(
+                serde_json::from_value(options(model, effort)).unwrap(),
+                &emitter,
+                &acc,
+                false,
+            );
+        }
+        emitter.flush();
+        drop(emitter);
+        let mut evs = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            evs.push(e);
+        }
+        let changed: Vec<_> = evs
+            .iter()
+            .filter_map(|e| match e {
+                ProgressEvent::ConfigChanged(v) => Some(v.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            changed,
+            vec![vec![ev::ConfigValue {
+                id: "effort".into(),
+                name: "Effort".into(),
+                category: Some("ThoughtLevel".into()),
+                value: "high".into()
+            }]],
+            "{evs:?}"
+        );
+        let models: Vec<_> = evs
+            .iter()
+            .filter_map(|e| match e {
+                ProgressEvent::Model(m) => Some(m.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(models, vec!["sonnet"], "the model is never reported twice");
+        assert_eq!(acc.lock().unwrap().model.as_deref(), Some("sonnet"));
+    }
+
+    #[test]
+    fn non_text_message_blocks_are_signalled_without_their_data() {
+        let cases = [
+            (
+                r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"}}"#,
+                ev::BlockKind::Image,
+            ),
+            (
+                r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"audio","mimeType":"audio/wav","data":"UklGRiQAAABXQVZFZm10"}}"#,
+                ev::BlockKind::Audio,
+            ),
+            (
+                r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"resource_link","uri":"file:///home/user/document.pdf","name":"document.pdf","mimeType":"application/pdf","size":1024000}}"#,
+                ev::BlockKind::ResourceLink,
+            ),
+            (
+                r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"resource","resource":{"uri":"file:///home/user/script.py","mimeType":"text/x-python","text":"def hello():\n    print('Hello, world!')"}}}"#,
+                ev::BlockKind::Resource,
+            ),
+            (
+                r#"{"sessionUpdate":"agent_thought_chunk","content":{"type":"resource","resource":{"uri":"file:///blob.bin","blob":"AAECAw=="}}}"#,
+                ev::BlockKind::Resource,
+            ),
+        ];
+        for (json, kind) in cases {
+            let (_a, evs) = drain(upd(json));
+            let [ProgressEvent::NonTextContent { thought, block }] = &evs[..] else {
+                panic!("{json}: {evs:?}")
+            };
+            assert_eq!(block.kind, kind);
+            assert_eq!(*thought, json.contains("thought"));
+            let shown = format!("{evs:?}");
+            for data in ["iVBORw0KGgo", "UklGRiQ", "AAECAw=="] {
+                assert!(!shown.contains(data), "binary data carried: {shown}");
+            }
+        }
+        let (_a, evs) = drain(upd(cases[3].0));
+        let [ProgressEvent::NonTextContent { block, .. }] = &evs[..] else {
+            panic!()
+        };
+        assert_eq!(block.uri.as_deref(), Some("file:///home/user/script.py"));
+        assert!(block.text.as_deref().unwrap().contains("def hello"));
+        let (_a, evs) = drain(upd(cases[2].0));
+        let [ProgressEvent::NonTextContent { block, .. }] = &evs[..] else {
+            panic!()
+        };
+        assert_eq!(block.name.as_deref(), Some("document.pdf"));
+        assert_eq!(block.mime_type.as_deref(), Some("application/pdf"));
+    }
+
+    #[test]
+    fn gated_and_replay_only_updates_are_ignored_safely() {
+        for json in [
+            r#"{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"echo"}}"#,
+            r#"{"sessionUpdate":"notice","severity":"warning","title":"Heads up","description":"x"}"#,
+            r#"{"sessionUpdate":"plan_removed","planId":"p1"}"#,
+            r#"{"sessionUpdate":"plan_update","plan":{"type":"markdown","planId":"p1","content":"Steps"}}"#,
+        ] {
+            // Parsing may or may not accept every gated shape; either way the
+            // mapper must emit nothing for it.
+            if let Ok(update) = serde_json::from_str::<SessionUpdate>(json) {
+                let (_a, evs) = drain(update);
+                assert!(evs.is_empty(), "{json}: {evs:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn new_fields_are_redacted_by_the_emitter() {
+        let t = "ghp_0123456789abcdefghijABCDEFGHIJ";
+        for json in [
+            format!(
+                r#"{{"sessionUpdate":"tool_call","toolCallId":"{t}","title":"curl {t}","kind":"fetch","locations":[{{"path":"/{t}"}}],"content":[{{"type":"content","content":{{"type":"text","text":"{t}"}}}},{{"type":"diff","path":"/{t}","oldText":"{t}","newText":"{t}"}}]}}"#
+            ),
+            format!(r#"{{"sessionUpdate":"tool_call_update","toolCallId":"x","title":"{t}"}}"#),
+            format!(
+                r#"{{"sessionUpdate":"plan","entries":[{{"content":"{t}","priority":"high","status":"pending"}}]}}"#
+            ),
+            format!(r#"{{"sessionUpdate":"session_info_update","title":"{t}","updatedAt":"{t}"}}"#),
+            format!(
+                r#"{{"sessionUpdate":"available_commands_update","availableCommands":[{{"name":"{t}","description":"{t}","input":{{"hint":"{t}"}}}}]}}"#
+            ),
+            format!(r#"{{"sessionUpdate":"current_mode_update","currentModeId":"{t}"}}"#),
+            format!(
+                r#"{{"sessionUpdate":"agent_message_chunk","content":{{"type":"resource_link","uri":"https://x/{t}","name":"{t}","mimeType":"{t}"}}}}"#
+            ),
+            format!(
+                r#"{{"sessionUpdate":"agent_message_chunk","content":{{"type":"resource","resource":{{"uri":"file:///{t}","text":"{t}"}}}}}}"#
+            ),
+            format!(
+                r#"{{"sessionUpdate":"config_option_update","configOptions":[{{"id":"{t}","name":"{t}","category":"{t}","type":"select","currentValue":"{t}","options":[{{"value":"{t}","name":"{t}"}}]}}]}}"#
+            ),
+        ] {
+            let (_a, evs) = drain(upd(&json));
+            assert!(!evs.is_empty(), "{json}");
+            let shown = format!("{evs:?}");
+            assert!(!shown.contains("ghp_0123"), "{json}: {shown}");
+        }
     }
 
     #[test]
@@ -2190,16 +2938,6 @@ mod tests {
         // No Model selector ⇒ empty menu, no current.
         assert!(model_menu(&[]).models.is_empty());
         assert!(model_menu(&[]).current.is_none());
-    }
-
-    #[test]
-    fn maps_failed_tool_update() {
-        let (_a, evs) = drain(upd(
-            r#"{"sessionUpdate":"tool_call_update","toolCallId":"t3","status":"failed","title":"Edit x"}"#,
-        ));
-        assert!(evs
-            .iter()
-            .any(|e| matches!(e, ProgressEvent::Notice(n) if n.contains("failed"))));
     }
 
     fn perm_req(kind: &str) -> RequestPermissionRequest {
@@ -2787,6 +3525,47 @@ mod tests {
                 .iter()
                 .any(|n| n.starts_with("stop: refusal")));
             assert!(!fake.log().contains("session/close"));
+        }
+
+        #[tokio::test]
+        async fn a_tool_call_is_tracked_by_id_from_start_to_finish() {
+            let fake = Fake::new("tools");
+            let (s, events) = turn(&fake, "tools", fake.req(Duration::from_secs(30), None)).await;
+            assert!(!s.is_error, "{:?}", s.error);
+            let calls: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProgressEvent::ToolCall(tc) if tc.id == "call_1" => Some(tc),
+                    _ => None,
+                })
+                .collect();
+            let statuses: Vec<_> = calls.iter().map(|c| c.status).collect();
+            assert_eq!(
+                statuses,
+                vec![
+                    Some(ev::ToolStatus::Pending),
+                    Some(ev::ToolStatus::InProgress),
+                    Some(ev::ToolStatus::Completed)
+                ],
+                "{events:?}"
+            );
+            assert!(calls[0].started && !calls[1].started);
+            assert_eq!(calls[0].kind, Some(ev::ToolKind::Edit));
+            let diff = calls[2]
+                .first_diff()
+                .expect("the completed update carries the diff");
+            assert_eq!(diff.path, "config.json");
+            assert_eq!(diff.new_text, "debug: true\n");
+            assert!(events.iter().any(|e| matches!(e,
+                ProgressEvent::Plan(p) if p.progress() == (1, 2))));
+            assert!(events.iter().any(|e| matches!(e,
+                ProgressEvent::SessionInfo(i) if i.title == Some(Some("Flip the debug flag".into())))));
+            assert!(events.iter().any(|e| matches!(e,
+                ProgressEvent::AvailableCommands(c) if c.commands[0].name == "test")));
+            assert!(
+                events.iter().any(|e| matches!(e,
+                ProgressEvent::NonTextContent { block, .. } if block.kind == ev::BlockKind::Image))
+            );
         }
 
         #[tokio::test]

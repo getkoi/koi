@@ -50,6 +50,25 @@ Without `--once`, it runs phase after phase until a halt or the end of the board
 
 Yokai sends no notifications. The exit code is the signal: wire it to an alert of your own, or let a CI job fail on it. Agent interrupts map to a halt in headless mode. Relaunch to continue; there is no `--resume` flag. [Run on its own](/en/docs/koi/autonomous) has recipes for `tmux`, `nohup`, alerts and GitHub Actions.
 
+## What the agent stream shows
+
+Besides the agent's text, both front ends print one short line for what the agent reports along the way:
+
+| Line | When |
+| --- | --- |
+| `⚙ <title> · <kind>` | A tool call starts |
+| `✎ <file>` | An edit starts on a named file |
+| `✎ <file> · +12 −3` | An edit finishes with a diff; `(preview cut)` when it was too large to carry whole |
+| `… ✗ <title> failed` | A tool call fails |
+| `… plan 2/5 done · now: <step>` | The agent updates its plan |
+| `… session title: <title>` | The agent names the session |
+| `… 4 commands: /test /web …` | The agent lists its slash commands |
+| `… mode: <mode>` | The session's mode changes |
+| `… <option>: <value>` | A session option changes (the model keeps its own `⊙ model:` line) |
+| `… image block · image/png` | The agent sends something other than text; only its kind, type and name are shown |
+
+Steps in between, such as a tool call moving from pending to running, print nothing. Everything is redacted before it is printed, diffs are cut to a few kilobytes, and none of it is saved to disk.
+
 ## What can go wrong
 
 - The cockpit looks frozen with `waiting on sensors…`. A long test suite is running and the cockpit drops to a low frame rate while it waits. Raise `sensor_timeout_secs` if suites legitimately take longer than 15 minutes.

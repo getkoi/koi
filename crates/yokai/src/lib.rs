@@ -24,6 +24,7 @@ pub mod ledger;
 pub mod linux_artifact;
 pub mod mascot;
 pub mod preflight;
+pub mod progress_line;
 pub mod recovery;
 pub mod sandbox;
 mod session_reuse;

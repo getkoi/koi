@@ -16,6 +16,7 @@ use tokio::sync::mpsc::channel;
 use tori::{AgentConnector, NativeAcpConnector, ProgressEvent, PROGRESS_CHANNEL_CAP};
 use yokai::config::{self, DEFAULT_WORKING_FOLDER};
 use yokai::preflight;
+use yokai::progress_line::LineKind;
 use yokai::supervisor::{Outcome, Supervisor, SupervisorEvent};
 use yokai::tui;
 
@@ -576,8 +577,25 @@ fn format_progress(p: &ProgressEvent) -> String {
         ),
         ProgressEvent::AgentText(t) => t.clone(),
         ProgressEvent::Thought(t) => t.clone(),
-        ProgressEvent::ToolCall { name, .. } => format!("  ⚙ {name}\n"),
-        ProgressEvent::FileEdit { path } => format!("  ✎ {path}\n"),
+        // Structured events (ADR-0069): a compact line, or nothing for an
+        // intermediate tool-call status. Placeholder until richer views land.
+        ProgressEvent::ToolCall(_)
+        | ProgressEvent::NonTextContent { .. }
+        | ProgressEvent::Plan(_)
+        | ProgressEvent::SessionInfo(_)
+        | ProgressEvent::AvailableCommands(_)
+        | ProgressEvent::Mode { .. }
+        | ProgressEvent::ConfigChanged(_) => match yokai::progress_line::describe(p) {
+            Some(l) => {
+                let icon = match l.kind {
+                    LineKind::Tool => '⚙',
+                    LineKind::File => '✎',
+                    LineKind::Notice => '…',
+                };
+                format!("  {icon} {}\n", l.text)
+            }
+            None => String::new(),
+        },
         ProgressEvent::Model(m) => format!("  ⊙ model: {m}\n"),
         ProgressEvent::Usage { used, size } => format!("  ▒ context {used}/{size} tok\n"),
         ProgressEvent::ContextWindow { size } => format!("  ▒ context window {size} tok\n"),
@@ -646,14 +664,44 @@ mod tests {
         );
     }
 
+    fn tool(id: &str, started: bool, status: tori::ToolStatus) -> tori::ToolCallEvent {
+        tori::ToolCallEvent {
+            id: id.into(),
+            started,
+            title: started.then(|| "Read".into()),
+            kind: started.then_some(tori::ToolKind::Other),
+            status: Some(status),
+            locations: started.then(Vec::new),
+            content: started.then(Vec::new),
+        }
+    }
+
     #[test]
     fn format_progress_names_the_tool_without_a_worker_prefix() {
-        let line = format_progress(&ProgressEvent::ToolCall {
-            name: "Read".into(),
-            detail: String::new(),
-        });
-        assert!(line.contains("Read"), "{line}");
+        let line = format_progress(&ProgressEvent::ToolCall(tool(
+            "c1",
+            true,
+            tori::ToolStatus::Pending,
+        )));
+        assert_eq!(line, "  ⚙ Read\n");
         assert!(!line.starts_with('['), "{line}");
+    }
+
+    #[test]
+    fn format_progress_prints_one_line_per_structured_event_worth_one() {
+        // Intermediate statuses print nothing; a failure prints one line.
+        let running = ProgressEvent::ToolCall(tool("c1", false, tori::ToolStatus::InProgress));
+        assert_eq!(format_progress(&running), "");
+        let failed = ProgressEvent::ToolCall(tool("c1", false, tori::ToolStatus::Failed));
+        assert_eq!(format_progress(&failed), "  … ✗ tool failed\n");
+        let mode = ProgressEvent::Mode {
+            id: "code".into(),
+            name: Some("Code".into()),
+        };
+        assert_eq!(format_progress(&mode), "  … mode: Code\n");
+        for line in [format_progress(&failed), format_progress(&mode)] {
+            assert_eq!(line.matches('\n').count(), 1, "{line:?}");
+        }
     }
 
     /// A writer whose reader has gone away after `ok` successful writes.
@@ -747,13 +795,74 @@ mod tests {
         em.emit(ProgressEvent::AgentText(line[..20].to_string()));
         em.emit(ProgressEvent::AgentText(line[20..].to_string()));
         em.emit(ProgressEvent::Thought(format!("maybe {SK} works ")));
-        em.emit(ProgressEvent::ToolCall {
-            name: format!("curl -H 'Authorization: Bearer {GH}'"),
-            detail: GH.into(),
+        // Structured events (ADR-0069): every printed field carries a secret.
+        em.emit(ProgressEvent::ToolCall(tori::ToolCallEvent {
+            title: Some(format!("curl -H 'Authorization: Bearer {GH}'")),
+            kind: Some(tori::ToolKind::Fetch),
+            ..tool(GH, true, tori::ToolStatus::Pending)
+        }));
+        em.emit(ProgressEvent::ToolCall(tori::ToolCallEvent {
+            title: Some(format!("write {SK}")),
+            kind: Some(tori::ToolKind::Edit),
+            locations: Some(vec![tori::ToolLocation {
+                path: format!("/tmp/{GH}.txt"),
+                line: None,
+            }]),
+            ..tool("c2", true, tori::ToolStatus::Pending)
+        }));
+        em.emit(ProgressEvent::ToolCall(tori::ToolCallEvent {
+            content: Some(vec![tori::ToolContent::Diff(tori::DiffPreview::new(
+                format!("/srv/{SK}.rs"),
+                Some(format!("key = {GH}\n")),
+                format!("key = {SK}\n"),
+            ))]),
+            ..tool("c2", false, tori::ToolStatus::Completed)
+        }));
+        em.emit(ProgressEvent::ToolCall(tori::ToolCallEvent {
+            title: Some(format!("run {GH}")),
+            ..tool("c3", false, tori::ToolStatus::Failed)
+        }));
+        em.emit(ProgressEvent::NonTextContent {
+            thought: false,
+            block: tori::NonTextBlock {
+                kind: tori::BlockKind::ResourceLink,
+                mime_type: Some(format!("text/{SK}")),
+                uri: Some(format!("https://example.com/?t={GH}")),
+                name: Some(SK.into()),
+                text: None,
+                truncated: false,
+            },
         });
-        em.emit(ProgressEvent::FileEdit {
-            path: format!("/tmp/{GH}.txt"),
+        em.emit(ProgressEvent::Plan(tori::PlanSnapshot {
+            entries: vec![tori::PlanEntry {
+                content: format!("rotate {GH}"),
+                priority: tori::PlanPriority::High,
+                status: tori::PlanStatus::InProgress,
+            }],
+            truncated: false,
+        }));
+        em.emit(ProgressEvent::SessionInfo(tori::SessionInfo {
+            title: Some(Some(format!("Leak {SK}"))),
+            updated_at: None,
+        }));
+        em.emit(ProgressEvent::AvailableCommands(tori::CommandList {
+            commands: vec![tori::CommandInfo {
+                name: GH.into(),
+                description: SK.into(),
+                hint: None,
+            }],
+            truncated: false,
+        }));
+        em.emit(ProgressEvent::Mode {
+            id: GH.into(),
+            name: Some(SK.into()),
         });
+        em.emit(ProgressEvent::ConfigChanged(vec![tori::ConfigValue {
+            id: GH.into(),
+            name: SK.into(),
+            category: None,
+            value: GH.into(),
+        }]));
         em.emit(ProgressEvent::Notice(format!("error: {SK}")));
         em.emit(ProgressEvent::Raw(format!(
             "stderr: \u{1b}[31m{GH}\u{1b}[0m"
@@ -764,7 +873,7 @@ mod tests {
         while let Some(ev) = prx.recv().await {
             agent_events.push(ev);
         }
-        assert!(agent_events.len() >= 6, "{agent_events:?}");
+        assert!(agent_events.len() >= 14, "{agent_events:?}");
 
         // Supervisor side: logs carrying sensor output, then the headless pump.
         let (tx, rx) = channel(PROGRESS_CHANNEL_CAP);
@@ -792,6 +901,20 @@ mod tests {
             "escape on headless stdout: {stdout:?}"
         );
         assert!(stdout.contains("[redacted]"), "{stdout}");
+        // Every structured event above printed its line (so the check saw it).
+        for shown in [
+            "⚙ curl",
+            "✎ /tmp/",
+            "+1 −1",
+            "failed",
+            "resource_link block",
+            "plan 0/1",
+            "session title:",
+            "1 command",
+            "mode:",
+        ] {
+            assert!(stdout.contains(shown), "{shown} missing: {stdout}");
+        }
 
         // Halts and stops go to stderr through the same renderer.
         for ev in [

@@ -26,7 +26,8 @@ every consumer gets clean text:
 | Covered | How |
 | --- | --- |
 | `AgentText`, `Thought` | Streamed through a per-stream carry: the tail that may continue in the next chunk (a partial word, a trailing `Bearer`, an unterminated escape) is held, at most `STREAM_HOLD_CAP` bytes, until it completes or a non-text event / `flush` releases it |
-| `ToolCall` name and detail, `FileEdit` path, `Notice`, `Raw` | Redacted whole |
+| `Notice`, `Raw` | Redacted whole |
+| Structured events (ADR-0069): `ToolCall` (id, title, location paths, text content, diff path and old/new text), `NonTextContent` (MIME type, URI, name, text excerpt), `Plan` entries, `SessionInfo`, `AvailableCommands`, `Mode`, `ConfigChanged` | Every string redacted **then** cut to its cap (`crates/tori/src/events.rs`), so a cut never leaves part of a token |
 | Adapter stderr tail | Last 12 lines, each cut to 512 bytes, redacted |
 | `TurnSummary.error`, `list_models` / `list_session_options` / `preflight::handshake` errors (`ToriError.message`, `ToriError.stderr_tail`) | Redacted |
 | Login methods from `initialize` (`AuthMethodInfo` id, name, description, terminal args) | Redacted; a terminal method's `env` is dropped, never exposed |
@@ -56,6 +57,25 @@ Yokai reuses `tori::redact` for agent- and sensor-derived text it commits under
 `.koi/run/` (`FEEDBACK.md`, `saves/*.md`, `RECOVERY.md`) and for every line headless
 mode prints (logs and halts can carry a failing sensor's output). Yokai's managed
 `.gitignore` block keeps the session handles out of commits.
+
+## What Tori holds in memory (ADR-0069)
+
+Tori now carries pieces of customer code in memory, never on disk: a tool call's
+diff (old and new text) and text output, and an embedded text resource's excerpt.
+All of it is bounded and redacted before it leaves the emitter:
+
+- a diff keeps at most 8 KiB and 200 lines per side, with a `truncated` flag and the
+  full line counts; tool text 4 KiB / 80 lines; a resource excerpt 2 KiB / 40 lines;
+- one tool-call event carries at most 16 content items and 32 KiB of text; one-line
+  fields at most 1 KiB; plans, commands and config changes 64 / 64 / 32 entries;
+- text over 64 KiB is cut at a whitespace before redaction, far past what is kept;
+- binary content (image or audio data, blob resources) is never copied, only its
+  kind, MIME type, URI and name.
+
+Under backpressure the emitter parks at most 32 tool calls (merged by id) plus one
+snapshot per plan, session info, command list, mode and config change. The worst
+case in flight is (progress channel + parked) × 32 KiB, a few MiB, and it is freed
+when the consumer reads it or the turn ends (after at most 1 s of waiting).
 
 ## Transport (agent-client-protocol 5.x)
 
@@ -98,6 +118,7 @@ The invariants below are enforced by tests; the `tori-security` skill
   The ACP SDK (5.x) still logs every JSON-RPC message at `trace`. It masks only MCP
   `env` and header values; prompts, file contents and tool output would land in the
   log. Its `debug`/`warn` logs redact payload-bearing errors.
-- New text-bearing `ProgressEvent` fields must go through `redact`.
+- New text-bearing `ProgressEvent` fields must go through `redact` and a cap
+  (`sanitized()` in `src/events.rs`), and be planted in `tests/redaction.rs`.
 - Do not add files Tori writes; if one is unavoidable, create it owner-only.
 - Keep spawning without a shell.

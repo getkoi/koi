@@ -17,6 +17,9 @@
 #   cancel-perm      streams "working"; after session/cancel asks a permission and
 #                    ends cancelled only if the client answered it cancelled
 #   hang             streams "working", then ignores everything (even SIGTERM)
+#   tools            reports a plan, a session title, commands, an image block
+#                    and one tool call's lifecycle (pending → in_progress →
+#                    completed with a diff), then ends with end_turn
 #
 # Test-only. Never used by product code.
 
@@ -28,6 +31,9 @@ echo "pid $$" >> "$log"
 id_of() { printf '%s' "$1" | sed -nE 's/^[{]"jsonrpc":"2.0","id":("[^"]*"|[0-9]+).*/\1/p'; }
 reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"; }
 fail() { printf '{"jsonrpc":"2.0","id":%s,"error":{"code":%s,"message":"%s"}}\n' "$1" "$2" "$3"; }
+update() {
+  printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":%s}}\n' "$1"
+}
 chunk() {
   printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"%s\\n"}}}}\n' "$1"
 }
@@ -67,6 +73,16 @@ while IFS= read -r line; do
       prompt_id=$id
       case $scenario in
         refuse) reply "$id" '{"stopReason":"refusal"}' ;;
+        tools)
+          update '{"sessionUpdate":"plan","entries":[{"content":"Read config","priority":"high","status":"completed"},{"content":"Flip debug","priority":"medium","status":"in_progress"}]}'
+          update '{"sessionUpdate":"session_info_update","title":"Flip the debug flag"}'
+          update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"test","description":"Run tests"}]}'
+          update '{"sessionUpdate":"agent_message_chunk","content":{"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="}}'
+          update '{"sessionUpdate":"tool_call","toolCallId":"call_1","title":"Edit config.json","kind":"edit","status":"pending","locations":[{"path":"config.json"}]}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"in_progress"}'
+          update '{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"completed","content":[{"type":"diff","path":"config.json","oldText":"debug: false\n","newText":"debug: true\n"}]}'
+          reply "$id" '{"stopReason":"end_turn"}'
+          ;;
         cancel|cancel-perm) chunk working ;;
         hang)
           chunk working

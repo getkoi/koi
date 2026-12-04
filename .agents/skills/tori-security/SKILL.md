@@ -15,7 +15,8 @@ nothing secret**. Policy lives in
 [crates/tori/SECURITY.md](../../../crates/tori/SECURITY.md),
 [ADR-0066](../../../crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md),
 [ADR-0067](../../../crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md)
-and [ADR-0068](../../../crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md);
+[ADR-0068](../../../crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md)
+and [ADR-0069](../../../crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md);
 this skill turns it into invariants with sensors.
 
 ## Threat model
@@ -37,7 +38,9 @@ this skill turns it into invariants with sensors.
    (`live_session.rs`: session id, agent, role; `0600`). No prompt, file content,
    env or transcript on disk. The handle is gitignored by yokai's managed block.
 2. **Redacts everything it emits.** Progress events, the stderr tail and error
-   strings pass through `tori::redact`. Yokai redacts what it writes to
+   strings pass through `tori::redact`; structured payloads (tool calls, diffs,
+   plans, session info, commands, mode, config, non-text blocks) are redacted
+   *then* capped by their `sanitized()`. Yokai redacts what it writes to
    `.koi/run/` and everything headless prints.
 3. **No network.** No HTTP/WebSocket client, telemetry or analytics; the agent is
    reached over the child's stdio only.
@@ -51,7 +54,10 @@ this skill turns it into invariants with sensors.
 7. **No shell.** The adapter is spawned from a fixed recipe chosen by agent name;
    the name is never interpolated into a command.
 8. **Bounded buffers and bounded stops.** Stderr capture and tail, progress
-   channel, pending text and stream hold all have caps. A cancelled or timed-out
+   channel, pending text, stream hold, every field read from the agent (diffs,
+   tool text, lists) and the events parked under backpressure all have caps; the
+   notification handler never waits on a consumer, and the end-of-turn wait for
+   parked events is bounded. A cancelled or timed-out
    turn ends within `CANCEL_GRACE` + `SHUTDOWN_SLACK`; dropping the turn kills the
    adapter at once.
 9. **Stable ACP v1.** No `unstable_*` SDK feature; `fs/*`, `terminal/*` and

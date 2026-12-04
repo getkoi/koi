@@ -48,6 +48,25 @@ Sem `--once`, ele executa uma fase depois da outra até uma parada ou o fim do q
 
 O Yokai não manda notificações. O código de saída é o sinal: ligue-o a um alerta seu, ou deixe um job de CI falhar com ele. No modo headless, interrupções do agente viram parada definitiva. Rode de novo para continuar. Não existe flag `--resume`. [Rodar sozinho](/docs/koi/autonomous) tem receitas para `tmux`, `nohup`, alertas e GitHub Actions.
 
+## O que o fluxo do agente mostra
+
+Além do texto do agente, as duas interfaces imprimem uma linha curta para o que o agente informa no caminho:
+
+| Linha | Quando |
+| --- | --- |
+| `⚙ <título> · <tipo>` | Uma chamada de ferramenta começa |
+| `✎ <arquivo>` | Uma edição começa num arquivo conhecido |
+| `✎ <arquivo> · +12 −3` | Uma edição termina com um diff; `(preview cut)` quando ele era grande demais para vir inteiro |
+| `… ✗ <título> failed` | Uma chamada de ferramenta falha |
+| `… plan 2/5 done · now: <passo>` | O agente atualiza o plano |
+| `… session title: <título>` | O agente dá nome à sessão |
+| `… 4 commands: /test /web …` | O agente lista os comandos de barra |
+| `… mode: <modo>` | O modo da sessão muda |
+| `… <opção>: <valor>` | Uma opção da sessão muda (o modelo continua na linha `⊙ model:`) |
+| `… image block · image/png` | O agente manda algo que não é texto; só o tipo, o formato e o nome aparecem |
+
+Os passos intermediários, como uma chamada que sai de pendente para em andamento, não imprimem nada. Tudo é redigido antes de ser impresso, os diffs são cortados em poucos kilobytes e nada disso vai para o disco.
+
 ## O que pode dar errado
 
 - O cockpit parece congelado com `waiting on sensors…`. Uma suíte de testes longa está rodando, e o cockpit baixa a taxa de quadros enquanto espera. Aumente `sensor_timeout_secs` se as suítes realmente levam mais de 15 minutos.

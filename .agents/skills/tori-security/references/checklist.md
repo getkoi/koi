@@ -21,7 +21,14 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
 ## 2. Everything emitted is redacted
 
 - [ ] A secret planted in the env never reaches any `ProgressEvent`, split across
-  chunks at every offset. Sensor: `cargo test -p tori --test redaction`.
+  chunks at every offset, nor in any string field of a structured variant (tool
+  call, diff, plan, session info, commands, mode, config, non-text block) — whole
+  or half. Sensor: `cargo test -p tori --test redaction` (asserts all 7 structured
+  variants were checked; a new variant or field is planted there).
+- [ ] The mapper's output is redacted for every new `session/update` field.
+  Sensors: `native_acp::tests::new_fields_are_redacted_by_the_emitter`,
+  `progress::tests::structured_payloads_are_redacted_and_bounded_by_the_emitter`,
+  `events::tests::clip_redacts_before_cutting_so_a_token_never_leaks_half`.
 - [ ] Token shapes and escapes split across chunks and events are masked. Sensors:
   `progress::tests::redacts_tokens_and_escapes_split_across_chunks_and_events`,
   `redact::tests::split_chunks_never_leak_a_secret_or_escape`,
@@ -41,7 +48,8 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `ledger.jsonl`, `sessions.jsonl` and `session-reuse/` hold ids and numbers only;
   a new free-text field there needs `tori::redact` and a test.
 - [ ] Headless stdout and stderr are redacted, agent events through Tori's real
-  emitter and logs/halts through `render_event`. Sensor:
+  emitter and logs/halts through `render_event`; every structured event prints
+  its line in that test, so the check sees it. Sensor:
   `cargo test -p yokai --bin yokai headless_output_never_prints_a_planted_secret`.
 
 ## 3. No network
@@ -96,6 +104,23 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `cargo test -p tori --test architecture progress_buffers_are_bounded`,
   `progress::tests::pending_text_stays_within_cap_under_backpressure`,
   `redact::tests::stream_cut_holds_partial_words_bearer_and_escapes`.
+- [ ] Every field read from the agent is capped (diff 8 KiB / 200 lines per side,
+  tool text, resource excerpt, one-line fields, item and entry counts, 32 KiB per
+  tool-call event), and binary content is never copied. Sensors:
+  `cargo test -p tori --test architecture progress_buffers_are_bounded` (compile-time
+  caps), `native_acp::tests::oversized_diff_is_truncated_and_flagged`,
+  `native_acp::tests::many_content_items_are_counted_not_carried`,
+  `native_acp::tests::plan_entries_are_capped`,
+  `native_acp::tests::non_text_message_blocks_are_signalled_without_their_data`,
+  `events::tests::content_budget_counts_what_it_leaves_out`.
+- [ ] Backpressure never blocks the agent and loses no terminal tool-call status
+  while avoidable: tool calls merge by id (at most `PENDING_TOOL_CALLS`, non-terminal
+  dropped first), snapshots keep the latest, non-text blocks drop; the end-of-turn
+  `settle` wait is bounded. Sensors:
+  `progress::tests::tool_updates_coalesce_per_id_and_keep_the_terminal_status`,
+  `progress::tests::parked_tool_calls_are_bounded_and_drop_non_terminal_ones_first`,
+  `progress::tests::snapshots_keep_the_latest_and_session_info_merges`,
+  `progress::tests::settle_waits_briefly_for_the_consumer_to_take_a_terminal_status`.
 - [ ] Known unbounded: the SDK's line reader and queues (`crates/tori/SECURITY.md`,
   "Transport"). A new buffer Tori holds gets a cap and a test.
 - [ ] Stopping a turn is bounded: after `session/cancel` the agent gets
@@ -115,8 +140,14 @@ with `cargo test -p <crate> <test_name>`. Paths are from the repo root.
   `cargo test -p tori --test architecture acp_sdk_enables_no_unstable_feature`,
   `cargo test -p tori --test architecture no_workspace_crate_enables_unstable_acp_features`.
 - [ ] `initialize` is protocol v1 with no client capability (`fs/*`, `terminal/*`,
-  elicitation off); `clientInfo` (name `tori`, crate version) is identification,
-  not a capability. Sensor: `native_acp::tests::initialize_advertises_no_client_capability`.
+  elicitation off; nor `plan`, `session.notices`, compaction or `subagents`);
+  `clientInfo` (name `tori`, crate version) is identification, not a capability.
+  Sensor: `native_acp::tests::initialize_advertises_no_client_capability`.
+- [ ] Capability-gated updates an agent sends anyway (`plan_update`, `plan_removed`,
+  `notice`, compaction, subagent messages) and replay-only `user_message_chunk`
+  produce no event; `terminal` tool content is skipped. Sensors:
+  `native_acp::tests::gated_and_replay_only_updates_are_ignored_safely`,
+  `native_acp::tests::terminal_and_unknown_tool_content_are_ignored_safely`.
 - [ ] An agent answering another protocol version is refused before any session.
   Sensors: `native_acp::tests::protocol_version_other_than_v1_is_refused`,
   `native_acp::tests::sdk_version_refusals_are_typed_as_unsupported_protocol`,
