@@ -3,6 +3,8 @@ import {
   intro,
   metadata,
   paths,
+  published,
+  structured,
   storyTitle,
   waysTitle,
   words,
@@ -55,12 +57,31 @@ const descriptions = {
   },
 };
 export function pageHead(value: string, page: Page) {
-  const l = locale(value);
-  return metadata(
-    l,
-    paths[l][page],
-    page === "home" || page === "article" || page === "ways"
-      ? titles[l][page] : words[l][page],
-    page === "home" ? intro[l] : descriptions[l][page],
-  );
+  const l = locale(value),
+    path = paths[l][page],
+    title =
+      page === "home" || page === "article" || page === "ways"
+        ? titles[l][page]
+        : words[l][page],
+    description = page === "home" ? intro[l] : descriptions[l][page];
+  if (page === "article" || page === "ways")
+    return metadata(l, path, title, description, {
+      type: "article",
+      published: published[page],
+      data: [
+        structured.article(l, path, title, description, published[page]),
+        structured.breadcrumbs([
+          ["Koi", paths[l].home],
+          [words[l].stories, paths[l].stories],
+          [title, path],
+        ]),
+      ],
+    });
+  const data =
+    page === "home"
+      ? [...structured.site(l), structured.software(l, intro[l])]
+      : page === "pricing"
+        ? [structured.software(l, description)]
+        : [];
+  return metadata(l, path, title, description, { data });
 }

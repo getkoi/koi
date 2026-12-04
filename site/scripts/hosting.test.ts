@@ -35,3 +35,11 @@ test("art and photos get a day of cache, pages none", () => {
   expect(rules["/yoru-kitsune-grey.svg"].headers?.["cache-control"]).toContain("max-age=86400");
   expect(rules["/assets/**"].headers?.["cache-control"]).toContain("immutable");
 });
+
+test("every response carries the security headers", () => {
+  const headers = routeRules()["/**"].headers ?? {};
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  expect(headers["content-security-policy"]).toContain("default-src 'self'");
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+});

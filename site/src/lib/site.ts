@@ -1,4 +1,4 @@
-import { languages, translatePath, type Language } from "./i18n.ts";
+import { languages, paths, translatePath, type Language } from "./i18n.ts";
 export * from "./i18n.ts";
 export const origin = "https://www.getkoi.dev";
 export const repo = "https://github.com/getkoi/koi";
@@ -57,23 +57,69 @@ Check .koi/run/ for work in progress. If you find any, show me where it stands a
 
 Wait for my approval. Then run the first phase, run the agreed checks, and commit. Stop there so I can check the result before the rest runs on its own.`,
 };
+// The share card every page uses: the landing art at 1200×630, the size
+// link previews expect, as JPEG because some of them skip WebP.
+export const shareImage = {
+  url: origin + "/art/share.jpg",
+  width: 1200,
+  height: 630,
+  alt: {
+    pt: "Ilustração a nanquim de duas carpas koi nadando entre pedras.",
+    en: "Ink illustration of two koi fish swimming past rocks.",
+  },
+};
+export const published = { article: "2026-09-02", ways: "2026-12-03" };
+type JsonLd = Record<string, unknown>;
+export type HeadExtras = {
+  type?: "website" | "article";
+  // Marks the page as an article by the site's author.
+  published?: string;
+  data?: JsonLd[];
+};
+// Keeps "</script>" inside a string from closing the tag.
+const ldJson = (data: JsonLd) =>
+  JSON.stringify({ "@context": "https://schema.org", ...data }).replace(
+    /</g,
+    "\\u003c",
+  );
 export function metadata(
   lang: Language,
   path: string,
   title: string,
   description: string,
+  extras: HeadExtras = {},
 ) {
-  const name = title + " · Koi";
+  const name = title + " · Koi",
+    other = lang === "pt" ? "en" : "pt",
+    ogLocale = { pt: "pt_BR", en: "en_US" };
   return {
     meta: [
       { title: name },
       { name: "description", content: description },
+      { property: "og:type", content: extras.type ?? "website" },
+      { property: "og:site_name", content: "Koi" },
       { property: "og:title", content: name },
       { property: "og:description", content: description },
       { property: "og:url", content: origin + path },
-      { property: "og:image", content: origin + "/art/koi.webp" },
-      { property: "og:locale", content: lang === "pt" ? "pt_BR" : "en_US" },
+      { property: "og:image", content: shareImage.url },
+      { property: "og:image:type", content: "image/jpeg" },
+      { property: "og:image:width", content: String(shareImage.width) },
+      { property: "og:image:height", content: String(shareImage.height) },
+      { property: "og:image:alt", content: shareImage.alt[lang] },
+      { property: "og:locale", content: ogLocale[lang] },
+      { property: "og:locale:alternate", content: ogLocale[other] },
+      ...(extras.published
+        ? [
+            { name: "author", content: author },
+            { property: "article:published_time", content: extras.published },
+            { property: "article:author", content: origin + paths[lang].author },
+          ]
+        : []),
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: name },
+      { name: "twitter:description", content: description },
+      { name: "twitter:image", content: shareImage.url },
+      { name: "twitter:image:alt", content: shareImage.alt[lang] },
     ],
     links: [
       { rel: "canonical", href: origin + path },
@@ -82,9 +128,90 @@ export function metadata(
         hrefLang: languages[l],
         href: origin + translatePath(path, l),
       })),
+      // Portuguese is the site's default language, served at the root.
+      {
+        rel: "alternate",
+        hrefLang: "x-default",
+        href: origin + translatePath(path, "pt"),
+      },
     ],
+    scripts: (extras.data ?? []).map((data) => ({
+      type: "application/ld+json",
+      children: ldJson(data),
+    })),
   };
 }
+
+// schema.org nodes for the structured data in page heads.
+const organization = {
+  "@type": "Organization",
+  "@id": origin + "/#organization",
+  name: "Koi",
+  url: origin + "/",
+  logo: origin + "/apple-touch-icon.png",
+  sameAs: [repo],
+};
+export const structured = {
+  site: (lang: Language): JsonLd[] => [
+    {
+      "@type": "WebSite",
+      "@id": origin + "/#website",
+      name: "Koi",
+      alternateName: "getkoi.dev",
+      url: origin + "/",
+      inLanguage: languages[lang],
+      publisher: { "@id": origin + "/#organization" },
+    },
+    organization,
+  ],
+  software: (lang: Language, description: string): JsonLd => ({
+    "@type": "SoftwareApplication",
+    name: "Koi",
+    url: origin + paths[lang].home,
+    description,
+    applicationCategory: "DeveloperApplication",
+    operatingSystem: "macOS, Linux",
+    license: "https://opensource.org/licenses/MIT",
+    isAccessibleForFree: true,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    image: shareImage.url,
+    sameAs: [repo],
+    author: { "@type": "Person", name: author, url: github },
+    publisher: { "@id": origin + "/#organization" },
+  }),
+  article: (
+    lang: Language,
+    path: string,
+    headline: string,
+    description: string,
+    date: string,
+  ): JsonLd => ({
+    "@type": "Article",
+    headline,
+    description,
+    url: origin + path,
+    mainEntityOfPage: origin + path,
+    inLanguage: languages[lang],
+    datePublished: date,
+    image: shareImage.url,
+    author: {
+      "@type": "Person",
+      name: author,
+      url: origin + paths[lang].author,
+      sameAs: [github, linkedin],
+    },
+    publisher: { "@id": origin + "/#organization" },
+  }),
+  breadcrumbs: (items: [string, string][]): JsonLd => ({
+    "@type": "BreadcrumbList",
+    itemListElement: items.map(([name, path], i) => ({
+      "@type": "ListItem",
+      position: i + 1,
+      name,
+      item: origin + path,
+    })),
+  }),
+};
 
 export const storyTitle = "Harvest Engineering";
 export const waysTitle = { pt: "Os caminhos do Koi", en: "The Paths of Koi" };
