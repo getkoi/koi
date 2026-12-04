@@ -8,7 +8,6 @@ import { StoryTeaser } from "../ui/StoryTeaser";
 import { whenSettled } from "../ui/idle";
 import pondInk from "../assets/scene/pond-ink.webp";
 import pondDark from "../assets/scene/pond-dark.webp";
-import pixelFont from "../assets/fonts/GeistPixel-Square.woff2";
 const stages = {
   pt: [
     [
@@ -399,7 +398,8 @@ export function Home({ lang }: { lang: Language }) {
           is a CSS background, which the browser only finds after the
           stylesheet. These hints (React moves them to the head) start it with
           the document, in the scheme being shown. The path's pixel face is
-          the first thing typed on the sheet. */}
+          left to the stylesheet: a preloaded font is fetched at the highest
+          priority and held back the first paint on a slow connection. */}
       <link
         rel="preload"
         as="image"
@@ -413,13 +413,6 @@ export function Home({ lang }: { lang: Language }) {
         href={pondDark}
         media="(prefers-color-scheme: dark)"
         fetchPriority="high"
-      />
-      <link
-        rel="preload"
-        as="font"
-        type="font/woff2"
-        crossOrigin="anonymous"
-        href={pixelFont}
       />
       {opening && <CoverSplash />}
       <section className="wrap cover">
