@@ -18,7 +18,8 @@ Chat like `references/chat.md`. Write the project plan as **explanation** and `C
    instruct the user to `/junji design …` with references) **before** locking surface-related decisions.
    Pure backend / library / non-UI work: skip entirely.
 2. **Reason.** Work out the approach: major moving parts, how the new thing plugs in, what stays out. Form a
-   position *before* grilling it.
+   position *before* grilling it. Done when you can state the approach in a few sentences and name
+   each decision it rests on: those decisions are the grill's first frontier.
 3. **Grill.** Follow **`verbs/grill.md`** (same method as the standalone `grill` verb: frontier rounds).
    Output: **locked decisions** plus a sharpened **`.koi/run/CONTEXT.md › Language`** glossary.
 4. **Define the verification bar (load-bearing).** Objective, automatable gate that proves a phase correct

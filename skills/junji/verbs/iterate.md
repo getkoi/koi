@@ -21,7 +21,8 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
    `DESIGN.md` → follow **`verbs/design.md`** (or instruct `/junji design …`) before locking surface
    decisions. Pure backend / library / non-UI work: skip entirely.
 2. **Reason.** Form a position on the request *before* grilling: what changes, what stays out, a candidate
-   slice list (count, boundaries, `depends_on`, gated).
+   slice list (count, boundaries, `depends_on`, gated). Done when every part of the request sits in
+   a candidate slice or on the stays-out list.
 3. **Grill.** Follow **`verbs/grill.md`**. The frontier includes the slice list (how many phases, each
    phase's in/out, `depends_on`, and gated). Do **not** write phase
    files or cards until the frontier is empty and the user confirms shared understanding.

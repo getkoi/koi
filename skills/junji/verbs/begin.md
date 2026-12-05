@@ -130,5 +130,7 @@ the board, notes, or method templates by hand: copy them.
         ```
 
    On a first fill, leave **Verification bar**, **Locked decisions**, and **Standing overrides** as the
-   template left them. Do **not** leave Skills as the template placeholders once scout has run.
+   template left them. Done when each observable section above (What this is, Language, File map,
+   Toolchain, Deliverable spec model, Skills) holds what the repo shows or an explicit "not found" /
+   `none`, with no template placeholder left in it.
 4. **Stop.** First line: `Next action: /junji plan`. Then what you copied and surveyed. **Decide nothing.**
