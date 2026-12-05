@@ -1,0 +1,51 @@
+---
+title: Codex
+description: "Set up Codex as Yokai's agent: install the ACP adapter, sign in, choose a model and prepare the sandbox image."
+order: 17.2
+---
+
+| | |
+| --- | --- |
+| Name in `.koi/yokai.yml` and `--agent` | `codex` |
+| Registry id | `codex-acp` |
+| Binary on `PATH` that wins | `codex-acp` |
+| `koi agents install` | Yes |
+
+## Install
+
+```bash
+koi agents install codex
+```
+
+koi installs the Codex ACP adapter from the registry and checks it before recording the install. If `codex-acp` is already on your `PATH`, Yokai uses that one.
+
+## Sign in
+
+Use one of these:
+
+- Run `codex login` with [Codex](https://developers.openai.com/codex)'s own CLI.
+- Set `CODEX_API_KEY` or `OPENAI_API_KEY` in the environment that starts Yokai.
+
+`yokai doctor` reports the key when one is set and warns when none is. `yokai doctor --probe` sends one real turn to confirm the login works.
+
+## Choose a model
+
+```yaml
+# .koi/yokai.yml
+agent: codex
+model: gpt-6-sol
+```
+
+Use the ids your Codex menu offers: `yokai setup` lists them. Leave `model` out to use the agent's default, and leave `effort` unset for the first run. [Agents and models](/en/docs/yokai/models) has a full tier mapping.
+
+## In a sandbox
+
+The Dockerfile Yokai proposes installs the adapter with `npm install -g @agentclientprotocol/codex-acp`. The VM needs its own credentials: see [Sign the agent in](/en/docs/yokai/sandbox#sign-the-agent-in).
+
+## If it does not work
+
+| What you see | What to do |
+| --- | --- |
+| `codex` is not installed | Run `koi agents install codex` |
+| "needs a login" | Run `codex login`, or set `CODEX_API_KEY` / `OPENAI_API_KEY`, then `yokai doctor --probe` |
+| A model id is rejected | Copy the id from the picker in `yokai setup` |
