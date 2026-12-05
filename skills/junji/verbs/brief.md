@@ -12,15 +12,17 @@ Chat like `references/chat.md` (Brief subsection). Do not write working-folder f
 
 ## Prerequisites
 
-- Requires `.koi/run/BACKLOG.md` (a real `begin`). If missing, say so and stop: point at `/junji begin`.
+- Requires the active board: `.koi/run/BOARD.json`, else legacy `.koi/run/BACKLOG.md` (a real `begin`).
+  If neither exists, say so and stop: point at `/junji begin`.
   Do **not** scaffold the working folder from this verb.
-- If no BACKLOG heading is `[done]`, stop. First line: `0 of M landed. Next action: /junji <pointer>`.
+- If no phase is `[done]` (card `status: done`, or a legacy heading), stop. First line: `0 of M landed. Next action: /junji <pointer>`.
   Then: `Nothing shipped yet.` Do not preview `PLAN.md`.
 
 ## Protocol
 
 1. **Read (working folder only).**
-   - `BACKLOG.md`: Next action, phase headings (count M, count N = `[done]`), carry-forward.
+   - The active board: next action, phases (count M, count N = `[done]`), and carry-forward
+     (`BOARD.json` + `NOTES.md`, or legacy `BACKLOG.md`).
    - Every `[done]` phase plan: **Outcome** and **Explicitly out** only. Skip Approach.
    - `CONTEXT.md`: toolchain, file map, verification bar, Locked decisions and standing overrides that
      affect **use**, not strategy rationale.
@@ -64,7 +66,7 @@ Chat like `references/chat.md` (Brief subsection). Do not write working-folder f
 
 - Finding *what shipped* is this verb's job; *decisions* belong to grilling.
 - The briefing is not stored. Re-run `/junji brief` after more phases `[done]` to refresh it.
-- `consolidate` removes the sources with `.koi/run/`: after that this verb is illegal (no BACKLOG).
+- `consolidate` removes the sources with `.koi/run/`: after that this verb is illegal (no board).
 
 ## Worked example
 

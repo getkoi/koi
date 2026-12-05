@@ -30,7 +30,7 @@ impl Draft {
         feedback: &str,
         logs: &Logs,
     ) -> Result<BTreeMap<String, PhaseOverride>> {
-        jobs::propose(cfg, connector, format!("{}\nRead {} and {}, repository instructions and project files in {}. Respect standing directives and human gates. Read-only proposal: no edits, checks, delegation or commits. Return ONLY JSON mapping exactly the unfinished phase IDs to tier and reason. Preserve existing choices unless scope justifies changing them. No fingerprints.\nScope:\n{}\nExisting choices:\n{}\nHuman revision request:\n{}", crate::guidance::ASSESS, cfg.context_path().display(), cfg.method_path().display(), cfg.repo.display(), serde_json::to_string(&self.scope)?, serde_json::to_string(&self.choices)?, feedback), logs).await
+        jobs::propose(cfg, connector, format!("{}\nRead {} and {}, repository instructions and project files in {}. Respect standing directives and human gates. Read-only proposal: no edits, checks, delegation or commits. Return ONLY JSON mapping exactly the unfinished phase IDs to tier and reason. Preserve existing choices unless scope justifies changing them. No fingerprints.\nScope:\n{}\nExisting choices:\n{}\nHuman revision request:\n{}", crate::guidance::Operation::Assess.proposal(), cfg.context_path().display(), cfg.method_path().display(), cfg.repo.display(), serde_json::to_string(&self.scope)?, serde_json::to_string(&self.choices)?, feedback), logs).await
     }
     pub fn save(&self, cfg: &RunConfig) -> Result<()> {
         if yokai::settings::read(&cfg.working_folder.join("yokai.yml"))? != self.existing {

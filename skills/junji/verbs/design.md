@@ -15,7 +15,8 @@ Chat like `references/chat.md`. Write design notes and `DESIGN.md` as **referenc
 
 ## Prerequisites
 
-- Requires `.koi/run/BACKLOG.md` (a real `begin`). If missing, say so and stop: point at `/junji begin`.
+- Requires the active board: `.koi/run/BOARD.json`, else legacy `.koi/run/BACKLOG.md` (a real `begin`).
+  If neither exists, say so and stop: point at `/junji begin`.
   Do **not** scaffold the working folder from this verb.
 - Does **not** require `PLAN.md`.
 
