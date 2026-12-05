@@ -54,6 +54,8 @@ npx skills add getkoi/koi --skill yokai
 
 A skill e o assistente gravam os mesmos registros, então uma aprovação em um vale no outro. `yokai guidance sensors`, `assess` ou `sandbox` mostra as regras da skill no terminal.
 
+A mesma skill tem uma operação fora da preparação: `/yokai turn` passa um prompt a outro agente com o [`yokai turn`](/docs/yokai/cli#um-turno-fora-de-uma-execução). Não precisa de projeto preparado.
+
 ## O que pode dar errado
 
 - Uma verificação obrigatória não existe, por exemplo o projeto não tem comando de teste. O setup aponta a lacuna e não salva um gate completo. Acrescente a verificação real como um trabalho separado, muitas vezes uma fase de bootstrap rodada com `/junji next`, e volte.

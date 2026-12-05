@@ -12,8 +12,9 @@ yokai [OPTIONS]                       # prepare if needed, then run phases
 yokai setup [OPTIONS]                 # open the preparation wizard
 yokai doctor [--probe]                # read-only checks
 yokai turn <agent> [prompt]           # one agent turn outside a run
+yokai turn --list [agent]             # agents, or one agent's models
 yokai migrate [--prefer legacy|new]   # convert Koi CLI settings
-yokai guidance sensors|assess|sandbox # print the bundled helper rules
+yokai guidance sensors|assess|sandbox|turn # print the bundled helper rules
 ```
 
 There are no `configure`, `sensors` or `assess` subcommands. Preparation happens in the [wizard](/en/docs/yokai/preparation) or through the `/yokai` helper skill.
@@ -34,6 +35,8 @@ git diff --staged | yokai turn claude --model opus -   # prompt from stdin
 - `--wait-for <file>` keeps the agent open after its turn until the file exists, for agents that finish work in the background. OpenCode's image tool is one: `yokai turn opencode --wait-for koi.png "Generate ... and save it as koi.png"`. The file must be new or changed and not empty. `--wait-timeout <seconds>` (default 300) bounds the wait from the end of the turn.
 - Of the global options, only `--repo`, `--model` and `--effort` apply. The agent is the first argument: a verified name or an installed registry id (`koi agents list`).
 - It always runs on the host, with a new session each time.
+- `yokai turn --list` prints the agents and whether each is installed. `yokai turn --list <agent>` starts that agent, sends no prompt, and prints its models with the default marked `*`. Pass one of those ids to `--model`.
+- From a coding agent, the `/yokai turn` operation of the [helper skill](/en/docs/yokai/preparation) picks the agent and model, writes the prompt and checks the result. `yokai guidance turn` prints its rules.
 - Stdout uses the same lines as `--headless`. Stderr gets one closing line.
 
 | Exit status | Meaning |

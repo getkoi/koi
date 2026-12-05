@@ -57,6 +57,8 @@ npx skills add getkoi/koi --skill yokai
 
 The helper and the wizard write the same records, so an approval in one counts in the other. `yokai guidance sensors`, `assess` or `sandbox` prints the helper's rules in a terminal.
 
+The same skill has one operation outside preparation: `/yokai turn` hands one prompt to another agent with [`yokai turn`](/en/docs/yokai/cli#one-turn-outside-a-run). It needs no prepared project.
+
 ## What can go wrong
 
 - A required check does not exist, for example the project has no test command. Setup reports a gap and will not save a complete gate. Add the real check as separate work, often a bootstrap phase run with `/junji next`, and come back.

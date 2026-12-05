@@ -38,7 +38,7 @@
       "source": "./",
       "strict": false,
       "version": "1.0.0-alpha.8",
-      "description": "Optional helpers for Yokai-owned verification, phase assessment and sandbox setup.",
+      "description": "Optional helpers for Yokai-owned verification, phase assessment and sandbox setup, and for handing one prompt to another agent.",
       "author": {
         "name": "matheusps",
         "url": "https://github.com/matheusps"

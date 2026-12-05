@@ -9,8 +9,9 @@ yokai [OPTIONS]                       # prepara se preciso e executa fases
 yokai setup [OPTIONS]                 # abre o assistente de preparação
 yokai doctor [--probe]                # verificações somente leitura
 yokai turn <agent> [prompt]           # um turno de agente fora de uma execução
+yokai turn --list [agent]             # os agentes, ou os modelos de um agente
 yokai migrate [--prefer legacy|new]   # converte configurações da CLI do Koi
-yokai guidance sensors|assess|sandbox # mostra as regras da skill auxiliar
+yokai guidance sensors|assess|sandbox|turn # mostra as regras da skill auxiliar
 ```
 
 Não existem os subcomandos `configure`, `sensors` nem `assess`. A preparação acontece no [assistente](/docs/yokai/preparation) ou pela skill auxiliar `/yokai`.
@@ -31,6 +32,8 @@ git diff --staged | yokai turn claude --model opus -   # prompt pelo stdin
 - `--wait-for <arquivo>` mantém o agente aberto depois do turno até o arquivo existir, para agentes que terminam o trabalho em segundo plano. A ferramenta de imagem do OpenCode é um caso: `yokai turn opencode --wait-for koi.png "Gere ... e salve como koi.png"`. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. `--wait-timeout <segundos>` (padrão 300) limita a espera a partir do fim do turno.
 - Das opções globais, só `--repo`, `--model` e `--effort` valem. O agente é o primeiro argumento: um nome verificado ou um id do registry instalado (`koi agents list`).
 - Roda sempre no host, com uma sessão nova a cada vez.
+- `yokai turn --list` mostra os agentes e se cada um está instalado. `yokai turn --list <agente>` inicia esse agente, não envia prompt e mostra os modelos dele, com o padrão marcado com `*`. Passe um desses ids em `--model`.
+- A partir de um agente de código, a operação `/yokai turn` da [skill auxiliar](/docs/yokai/preparation) escolhe o agente e o modelo, escreve o prompt e confere o resultado. `yokai guidance turn` mostra as regras dela.
 - O stdout usa as mesmas linhas do `--headless`. O stderr recebe uma linha de fechamento.
 
 | Código de saída | Significado |

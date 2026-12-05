@@ -99,5 +99,6 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 | [0076](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0076-one-off-agent-turn.md) | `yokai turn`: um turno de agente fora de uma execução; papel de escrita, sem gate, sem commit e sem sessão guardada |
 | [0077](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0077-tori-waits-for-subagents.md) | O Tori anuncia `subagents`, acompanha as sessões filhas e mantém o turno aberto até nenhuma filha estar trabalhando |
 | [0078](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0078-keep-the-agent-open-for-background-work.md) | Quem chama pode manter o agente aberto depois do turno; `yokai turn --wait-for <arquivo>` espera trabalho terminado em segundo plano |
+| [0079](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0079-turn-list-and-skill-operation.md) | `yokai turn --list` mostra agentes e modelos; a skill auxiliar ganha a operação `/yokai turn` |
 
 As decisões de empacotamento do próprio Junji estão em [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), fora da skill instalada.

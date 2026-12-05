@@ -143,9 +143,14 @@ enum Command {
     /// asking and may edit the repository. `--repo`, `--model` and `--effort` apply.
     Turn {
         /// Agent to run (claude | cursor | opencode | codex | antigravity, or an installed id).
-        name: String,
+        #[arg(required_unless_present = "list")]
+        name: Option<String>,
         /// The prompt. Omit it, or pass `-`, to read it from stdin.
         prompt: Option<String>,
+        /// List instead of running: the agents a turn can use, or, with an
+        /// agent, the models it offers.
+        #[arg(long, conflicts_with_all = ["prompt", "wait_for"])]
+        list: bool,
         /// Keep the agent open after its turn until this file exists (new or
         /// changed). For agents that finish work in the background, such as
         /// an image job. Relative to `--repo`.
@@ -227,8 +232,25 @@ async fn main() -> Result<()> {
         prompt,
         wait_for,
         wait_timeout,
+        list,
     }) = &a.command
     {
+        if *list {
+            match name {
+                None => print!("{}", one_turn::list_agents()),
+                Some(agent) => match one_turn::list_models(&repo, agent).await {
+                    Ok(models) => print!("{models}"),
+                    Err(e) => bail!(
+                        "cannot list the models of `{agent}`: {}",
+                        tori::sanitize(&format!("{e:#}"))
+                    ),
+                },
+            }
+            return Ok(());
+        }
+        let name = name
+            .as_deref()
+            .expect("clap requires the agent unless --list");
         let wait = wait_for.as_deref().map(|file| {
             one_turn::FileWait::new(&repo, file, std::time::Duration::from_secs(*wait_timeout))
         });
@@ -890,7 +912,7 @@ mod tests {
             Cli::try_parse_from(["yokai", "turn", "codex", "fix it", "--model", "m"]).unwrap();
         assert!(matches!(
             &cli.command,
-            Some(Command::Turn { name, prompt, .. }) if name == "codex" && prompt.as_deref() == Some("fix it")
+            Some(Command::Turn { name, prompt, .. }) if name.as_deref() == Some("codex") && prompt.as_deref() == Some("fix it")
         ));
         assert_eq!(cli.model.as_deref(), Some("m"));
         let cli = Cli::try_parse_from(["yokai", "turn", "codex"]).unwrap();
@@ -906,6 +928,16 @@ mod tests {
             Some(Command::Turn { wait_for: Some(f), wait_timeout: 300, .. }) if f.to_str() == Some("a.png")
         ));
         assert!(Cli::try_parse_from(["yokai", "turn", "x", "y", "--wait-timeout", "9"]).is_err());
+        for args in [
+            &["yokai", "turn", "--list"][..],
+            &["yokai", "turn", "--list", "codex"],
+        ] {
+            assert!(matches!(
+                Cli::try_parse_from(args).unwrap().command,
+                Some(Command::Turn { list: true, .. })
+            ));
+        }
+        assert!(Cli::try_parse_from(["yokai", "turn", "--list", "codex", "a prompt"]).is_err());
     }
 
     #[test]

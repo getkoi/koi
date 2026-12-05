@@ -11,7 +11,7 @@ disposable context windows. It ships as method + runtimes:
 - **junji** (method): the agent skill in [`skills/junji/`](skills/junji/) — the only *method* skill.
   Project-agnostic; skill markdown and run prefs live in `.koi/run/`; durable project home
   (`sensors/`, `yokai.yml`) lives at `.koi/` — never in the skill itself.
-- **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images; not a second method beside junji.
+- **yokai skill** (helper): [`skills/yokai/`](skills/yokai/) — prepare sensors, assess phase tiers/strategies and configure sandbox images, and hand one prompt to another agent (`/yokai turn`); not a second method beside junji.
 - **koi** is the product umbrella, the `.koi/` convention, and the **`koi` executable**
   ([`crates/koi/`](crates/koi/), framework [ADR-0015](docs/adr/0015-koi-cli.md)): `koi setup` (terminal
   wizard: detects coding agents, installs the junji skill and optional yokai helper skill from the
@@ -119,7 +119,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
 ## Conventions
 
 - **Skills.** **junji** is the only exported *method* skill (twelve verbs via progressive disclosure under
-  `verbs/`), and its source is [`skills/junji/`](skills/junji/). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`) — not a second
+  `verbs/`), and its source is [`skills/junji/`](skills/junji/). **yokai** is a thin *driver/project-home helper* skill (`sensors`, `assess`, `sandbox`, `turn`) — not a second
   method. Keep `skills/`, the plugin entries in
   [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) and
   [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), and the README in sync. Run
@@ -166,7 +166,7 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   Explicit setup waits for Start run or Save and exit and can save runtime settings before a method plan.
   Do not restore public `configure`, `sensors` or
   `assess` subcommands. Keep `doctor`, `migrate`, `guidance`, `turn` (one agent turn outside a run,
-  ADR-0076: a write role, no project needed, no run file touched; `--wait-for`, ADR-0078) and helper skill operations.
+  ADR-0076: a write role, no project needed, no run file touched; `--wait-for`, ADR-0078; `--list`, ADR-0079) and helper skill operations.
 - Use one active preparation step with automatic generation/checks and contextual confirmation buttons.
   Approve and test authorizes smoke plus whole-gate saving only if every check passes; failures need review.
   Keep one read-only proposal retry, cancellable streamed jobs and advanced controls under Details.

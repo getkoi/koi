@@ -99,6 +99,56 @@ pub(crate) async fn watch(wait: FileWait, hold: KeepOpen) -> bool {
     }
 }
 
+/// `yokai turn --list`: the agents a turn can use, one per line, without
+/// starting any of them. `installed` means the agent resolves (on `PATH` or a
+/// `koi agents` install); it says nothing about being logged in.
+pub(crate) fn list_agents() -> String {
+    use tori::ResolveAgent;
+    let resolver = yokai::agent_launch::resolver();
+    let names = yokai::agent_launch::offered();
+    let width = names.iter().map(String::len).max().unwrap_or(0);
+    let mut out = String::from("agents:\n");
+    for name in &names {
+        let state = match resolver.resolve(name) {
+            Ok(_) => "installed".to_string(),
+            Err(_) => format!("not installed (koi agents install {name})"),
+        };
+        out.push_str(&format!("  {name:width$}  {state}\n"));
+    }
+    out.push_str("models of one agent: yokai turn --list <agent>\n");
+    tori::sanitize(&out)
+}
+
+/// `yokai turn --list <agent>`: the models the agent offers, one per line, the
+/// default marked with `*`. Starts the adapter for the listing only: no prompt,
+/// nothing charged.
+pub(crate) async fn list_models(repo: &Path, agent: &str) -> Result<String> {
+    let resolver = yokai::agent_launch::shared();
+    let menu = tori::list_models(resolver.as_ref(), agent, repo).await?;
+    Ok(format_models(agent, &menu))
+}
+
+fn format_models(agent: &str, menu: &tori::ModelMenu) -> String {
+    if menu.models.is_empty() {
+        return tori::sanitize(&format!(
+            "{agent} models: none listed; the agent uses its own default\n"
+        ));
+    }
+    let width = menu.models.iter().map(|m| m.id.len()).max().unwrap_or(0);
+    let mut out = format!("{agent} models (* = default):\n");
+    for m in &menu.models {
+        let mark = if menu.current.as_deref() == Some(m.id.as_str()) {
+            '*'
+        } else {
+            ' '
+        };
+        let name = if m.name == m.id { "" } else { m.name.as_str() };
+        out.push_str(format!("{mark} {:width$}  {name}", m.id).trim_end());
+        out.push('\n');
+    }
+    tori::sanitize(&out)
+}
+
 /// The prompt from the argument, or from stdin when it is absent or `-`.
 pub(crate) fn read_prompt(arg: Option<&str>) -> Result<String> {
     let prompt = match arg {
@@ -435,6 +485,34 @@ mod tests {
             .expect("the limit ends the wait");
         assert!(!found && hold.is_released());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn models_are_listed_one_per_line_with_the_default_marked() {
+        let model = |id: &str, name: &str| tori::ModelInfo {
+            id: id.into(),
+            name: name.into(),
+            description: None,
+            context_window: None,
+        };
+        let menu = tori::ModelMenu {
+            current: Some("b".into()),
+            models: vec![model("a-long-id", "A\u{1b}[31m"), model("b", "b")],
+        };
+        assert_eq!(
+            format_models("codex", &menu),
+            "codex models (* = default):\n  a-long-id  A\n* b\n"
+        );
+        assert!(format_models("x", &tori::ModelMenu::default()).contains("none listed"));
+    }
+
+    #[test]
+    fn agents_are_listed_without_starting_any() {
+        let out = list_agents();
+        assert!(out.starts_with("agents:\n"), "{out}");
+        for name in ["claude", "codex", "cursor", "opencode", "antigravity"] {
+            assert!(out.contains(&format!("  {name}")), "{out}");
+        }
     }
 
     #[test]

@@ -56,6 +56,7 @@ One prompt→stop exchange with an agent: the connector's unit of work (`TurnReq
 junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005).
 Multiple turns can share a session in token savings mode.
 A **one-off turn** (`yokai turn`, ADR-0076) is a turn outside any phase: no gate, no commit, no kept session.
+`yokai turn --list` names the agents and one agent's models; `/yokai turn` is the skill operation that drives it (ADR-0079).
 _Avoid_: phase (junji's unit, above a turn), request, run.
 
 **Session**:
