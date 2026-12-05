@@ -12,7 +12,13 @@ import {
   repo,
   type Language,
 } from "../src/lib/site.ts";
-import type { Catalog, DocumentBody, RecipeCard } from "../src/lib/catalog.ts";
+import {
+  docKinds,
+  type Catalog,
+  type DocKind,
+  type DocumentBody,
+  type RecipeCard,
+} from "../src/lib/catalog.ts";
 import { RECIPES } from "../src/data/recipes.ts";
 import { localRecipe } from "./recipes-pt.ts";
 import { verbs } from "../src/lib/verbs.ts";
@@ -130,6 +136,11 @@ export function generateContent() {
     full: Record<Language, string[]> = { pt: [], en: [] },
     urls = new Set<string>();
   const root = "src/content/docs";
+  const docKind = (id: string, kind: unknown) => {
+    if (!docKinds.some((k) => k === kind))
+      throw new Error(id + ": frontmatter kind must be one of " + docKinds.join(", "));
+    return kind as DocKind;
+  };
   const files = (fs.readdirSync(root, { recursive: true }) as string[])
     .filter((name) => name.endsWith(".mdx"))
     .sort();
@@ -154,6 +165,7 @@ export function generateContent() {
         description,
         group: id.split("/")[0],
         order: Number(en.data.order),
+        kind: docKind(id, en.data.kind),
       });
       const verbGuide = id === "junji/guide";
       const headerLead =

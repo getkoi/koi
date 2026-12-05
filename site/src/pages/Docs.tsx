@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { paths, words, type Language } from "../lib/site";
-import type { Topic, DocumentBody } from "../lib/catalog";
-import catalog from "../generated/catalog.json";
+import {
+  kindLabels,
+  type Catalog,
+  type Topic,
+  type DocumentBody,
+} from "../lib/catalog";
+import catalogJson from "../generated/catalog.json";
 import { Icon } from "../ui/Icon";
 import { StressControl, stressTopics } from "../ui/StressControl";
 import { readingTasks, taskTopics } from "../lib/handbook";
@@ -18,6 +23,7 @@ import {
   portraitOf,
   sizes,
 } from "../lib/images";
+const catalog = catalogJson as Catalog;
 export function Docs({ lang }: { lang: Language }) {
   const pt = lang === "pt",
     p = paths[lang];
@@ -39,7 +45,9 @@ export function Docs({ lang }: { lang: Language }) {
   const result = items
     .filter((it) => query.trim() || !taskTopics.some((id) => id === it.id))
     .filter((it) =>
-      clean(it.title + " " + it.group + " " + it.description).includes(
+      clean(
+        [it.title, it.group, kindLabels[it.kind][lang], it.description].join(" "),
+      ).includes(
         clean(query.trim()),
       ),
     );
@@ -51,7 +59,7 @@ export function Docs({ lang }: { lang: Language }) {
         { id: "first-phase", text: pt ? "Guias" : "Guides" },
         {
           id: "browse",
-          text: pt ? "Referência" : "Reference",
+          text: pt ? "Todos os tópicos" : "All topics",
         },
       ]}
     >
@@ -89,7 +97,7 @@ export function Docs({ lang }: { lang: Language }) {
           </div>
         </section>
         <div className="catalog-bar" id="verb-index-title">
-          <h2 id="browse">{pt ? "Referência" : "Reference"}</h2>
+          <h2 id="browse">{pt ? "Todos os tópicos" : "All topics"}</h2>
           <label className="search">
             <Icon name="search" />
             <input
@@ -109,6 +117,8 @@ export function Docs({ lang }: { lang: Language }) {
             <a key={it.id} href={p.docs + "/" + it.id}>
               <span className="topic-group">
                 {it.group === "architecture" && pt ? "arquitetura" : it.group}
+                {" · "}
+                {kindLabels[it.kind][lang].toLowerCase()}
               </span>
               <div>
                 <h3>{it.title}</h3>
