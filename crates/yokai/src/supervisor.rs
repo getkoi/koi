@@ -2598,7 +2598,7 @@ mod tests {
         assert!(seal.0.contains(".koi/FEEDBACK.md"), "{}", seal.0);
         let coder_after_grant = turns
             .iter()
-            .filter(|(p, _)| p.contains("converging a working tree"))
+            .filter(|(p, _)| p.contains("You are the coder for one phase"))
             .nth(1)
             .expect("a granted Build coder turn ran");
         assert!(

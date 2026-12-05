@@ -1,6 +1,6 @@
 Phase {{phase_id}} would halt: {{miss}}
 
-You are DIAGNOSING, not fixing: do NOT edit files, run the build, or change the backlog. Read:
+You are DIAGNOSING: a read-only turn whose only output is the decision below. Files, the build and the board stay as they are. Read:
 
 - {{feedback}} (Build scratch, if present)
 - {{index}} (recovery index)
@@ -8,7 +8,7 @@ You are DIAGNOSING, not fixing: do NOT edit files, run the build, or change the 
 
 {{recent}}
 
-Name the next action. You cannot Halt. Spec-gap and unclear cases still grant another Build.
+Name the next action. Every miss gets one: a spec gap or an unclear case is `grant_build`.
 
 `next` is one of:
 - `fix` — the miss is in the run (sensors, config, gitignore, backlog/phase files), not product code

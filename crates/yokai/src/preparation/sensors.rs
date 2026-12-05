@@ -1,5 +1,6 @@
 //! Review state is a draft until commands have been smoked and the whole gate approved.
 use super::jobs::{self, Logs};
+use super::prompts;
 use crate::sensor_setup::{self, Proposal, ScriptProposal, SmokeResult};
 use anyhow::{bail, Result};
 use std::{collections::BTreeMap, path::Path};
@@ -106,7 +107,19 @@ impl Draft {
         feedback: &str,
         logs: &Logs,
     ) -> Result<Proposal> {
-        let prompt = format!("{}\nRead {} and {}, repository instructions and existing checks in {}. Respect standing directives and human gates. Read-only proposal: no writes, checks, delegation or commits. Return ONLY one JSON object with exactly the fields and types in the example below. rationale, content, source, covers and each removal reason are strings. prerequisites, gaps and exclusions are arrays of strings, not objects. Use empty arrays/maps when there are no entries. Replace every example value with repository-backed evidence; do not copy the placeholder script or removal.\nResponse format example:\n{}\nInclude all retained scripts. Never remove genuine failing checks. Source must identify the actual file and command. Selected environment: {:?}, sandbox={}, image={}.\nVerification bar:\n{}\nOriginal scripts:\n{}\nCurrent proposal:\n{}\nHuman revision request:\n{}", crate::guidance::SENSORS, cfg.context_path().display(), cfg.method_path().display(), cfg.repo.display(), sensor_setup::PROPOSAL_EXAMPLE, cfg.sandbox.backend, cfg.sandbox.enabled, cfg.sandbox.resolved_image(), self.bar, serde_json::to_string(&self.original)?, serde_json::to_string(&self.proposal)?, feedback);
+        let prompt = prompts::sensors(&prompts::Sensors {
+            context: &cfg.context_path().display().to_string(),
+            method: &cfg.method_path().display().to_string(),
+            repo: &cfg.repo.display().to_string(),
+            example: sensor_setup::PROPOSAL_EXAMPLE,
+            backend: &format!("{:?}", cfg.sandbox.backend),
+            sandbox: &cfg.sandbox.enabled.to_string(),
+            image: cfg.sandbox.resolved_image(),
+            bar: &self.bar,
+            original: &serde_json::to_string(&self.original)?,
+            proposal: &serde_json::to_string(&self.proposal)?,
+            feedback,
+        });
         jobs::propose(cfg, connector, prompt, logs).await
     }
 
@@ -373,7 +386,9 @@ mod tests {
                 request.permission,
                 tori::PermissionMode::ApproveReads
             ));
-            assert!(request.prompt.contains(crate::guidance::SENSORS));
+            assert!(request
+                .prompt
+                .contains(crate::guidance::Operation::Sensors.proposal()));
             assert!(request.prompt.contains(sensor_setup::PROPOSAL_EXAMPLE));
             assert!(request.prompt.contains("arrays of strings, not objects"));
             assert!(request

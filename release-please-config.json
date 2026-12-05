@@ -134,10 +134,6 @@
         },
         {
           "type": "generic",
-          "path": "AGENTS.md"
-        },
-        {
-          "type": "generic",
           "path": "site/src/content/docs/koi/install.mdx"
         },
         {

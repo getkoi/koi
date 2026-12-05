@@ -3,6 +3,8 @@
 use serde::Deserialize;
 use std::path::Path;
 
+use crate::build::prompts::{LEGACY_PROGRESS, UNATTENDED};
+
 /// Substitute `{{name}}` placeholders.
 pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
     let mut out = template.to_string();
@@ -35,6 +37,8 @@ pub fn repair(
                 diagnosis.unwrap_or("No prior diagnosis; classify the listed paths."),
             ),
             ("feedback", &feedback_path.display().to_string()),
+            ("unattended", UNATTENDED.trim()),
+            ("legacy_progress", LEGACY_PROGRESS.trim()),
         ],
     )
     .trim()
@@ -74,7 +78,12 @@ pub fn diagnose(
 pub fn fix(phase_id: &str, diagnosis: &str) -> String {
     fill(
         include_str!("../../prompts/fix.md"),
-        &[("phase_id", phase_id), ("diagnosis", diagnosis)],
+        &[
+            ("phase_id", phase_id),
+            ("diagnosis", diagnosis),
+            ("unattended", UNATTENDED.trim()),
+            ("legacy_progress", LEGACY_PROGRESS.trim()),
+        ],
     )
     .trim()
     .to_string()
@@ -291,6 +300,31 @@ mod tests {
         );
         assert!(p.contains("--redact"), "{p}");
         assert!(p.contains("never the whole tree or the history"), "{p}");
+    }
+
+    #[test]
+    fn repair_and_fix_carry_the_shared_boundaries() {
+        let repair = repair("P0", &[], None, Path::new("/tmp/FEEDBACK.md"));
+        let fix = fix("P0", "sensor path wrong");
+        for p in [repair, fix] {
+            assert!(!p.contains("{{"), "{p}");
+            assert!(p.contains("stay as the human approved them"), "{p}");
+            assert!(p.contains("On a legacy BACKLOG.md"), "{p}");
+        }
+    }
+
+    #[test]
+    fn diagnose_always_names_a_next_action() {
+        let p = diagnose(
+            "P3",
+            "Build did not converge",
+            Path::new("/tmp/FEEDBACK.md"),
+            Path::new("/tmp/RECOVERY.md"),
+            Path::new("/tmp/saves"),
+            "",
+        );
+        assert!(p.contains("Every miss gets one"), "{p}");
+        assert!(!p.contains("Halt"), "{p}");
     }
 
     #[test]

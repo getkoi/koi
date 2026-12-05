@@ -18,7 +18,7 @@ use tori::{
 mod feedback;
 mod guide;
 mod judge;
-mod prompts;
+pub(crate) mod prompts;
 mod sensor;
 mod verdict;
 
@@ -794,7 +794,7 @@ mod tests {
         let p = prompts::coder("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &[]);
         assert!(p.contains("SPECTEXT"));
         assert!(p.contains("FEEDBACK.md"));
-        assert!(p.contains("Do NOT git commit"));
+        assert!(p.contains("do not run `git commit`"));
     }
 
     #[test]
