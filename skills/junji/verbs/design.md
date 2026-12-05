@@ -80,14 +80,8 @@ already clear.
    - Under Sources: cite every reference note and link the project design doc when present. Record only
      **this-run deltas** relative to the parent when a parent exists.
    - Fill or update `.koi/run/CONTEXT.md › Design contract`: path to `.koi/run/DESIGN.md` plus one line
-     that human-facing surfaces in this run must obey that file. Read `.koi/run/CONTEXT.md` first and
-     replace a span copied from that read. On a fresh skeleton the binding lines are still the block
-     below. A fence inside this list is indented with the list; that indent is not in the file.
-
-     ```context-file
-     - **Binding file:** `<.koi/run/DESIGN.md | none>`
-     - **Rule:** <e.g. "Any human-facing surface in this run must obey `.koi/run/DESIGN.md`" | "n/a — no UI">
-     ```
+     that human-facing surfaces in this run must obey that file. Edit per
+     `references/docs.md` › Editing `.koi/run/CONTEXT.md`.
 
      Create the section if the read shows it is missing.
 

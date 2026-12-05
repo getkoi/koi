@@ -51,7 +51,7 @@ orientation is the root [AGENTS.md](../../AGENTS.md).
 ## Turn prompts
 
 Every prompt yokai sends an agent is a file in [`prompts/`](prompts/), filled by
-`src/build/prompts.rs`, `src/recovery/prompts.rs` and `src/preparation/prompts.rs` (ADR-0016). The
+`src/build/prompts.rs`, `src/recovery/prompts.rs` and `src/preparation/prompts.rs` (ADR-0080). The
 tests in those modules, and mocks in `src/acts.rs`, `src/supervisor.rs` and `src/build/mod.rs`,
 match on phrases of the prompt text: change the wording and those phrases together.
 `prompts/shared/` holds text several prompts include; `prompts/propose-*.md` open with the proposal

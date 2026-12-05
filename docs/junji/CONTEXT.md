@@ -44,7 +44,7 @@ _Avoid_: window (the parent session), autonomous driver
 One of the method's twelve dispatchable commands, parsed as the first argument to `/junji`. The pipeline is
 `begin → (research*|design*) → plan → refine → next … → (iterate → next …)* → consolidate`, with
 `research`, `design`, `grill`, `brief`, and `goal` available on demand at any point (none of those five advances
-the Next-action pointer). `iterate` is on demand after every phase is `[done]`; it moves the pointer only
+the Next-action pointer). `iterate` is on demand after every phase is `done`; it moves the pointer only
 `consolidate → next`. `review` is on demand once the tree is clean and no phase is in flight; it never
 occupies the pointer and sets it to `next` only on Request changes. `goal` never occupies the pointer
 (same class as `brief`).
@@ -58,7 +58,7 @@ options. An unknown option stops the verb.
 _Avoid_: standing override, status tag, strategy, tier, yokai launch flag
 
 **begin**:
-The verb that copies `METHOD.md` and `BACKLOG.md` from the skill templates (byte-identical, no rewrite)
+The verb that copies `METHOD.md`, `BOARD.json` and `NOTES.md` from the skill templates (byte-identical, no rewrite)
 and surveys the repo for *observable* facts into `CONTEXT.md` (candidate terms, file map, toolchain,
 **Skill scout**). Makes no load-bearing decisions and is idempotent. CONTEXT is the only file it authors.
 _Avoid_: init (the driver's CLI wizard, a different thing), setup (the CLI's project-home
@@ -93,7 +93,7 @@ grill sharpens a plan before code exists; review reads a PR diff after it.
 _Avoid_: review (the verb, a different thing), interrogate, critique
 
 **brief**:
-An on-demand verb that returns a chat-only product briefing synthesized from `[done]` Outcomes and
+An on-demand verb that returns a chat-only product briefing synthesized from `done` Outcomes and
 CONTEXT: a regenerable projection, never stored, never moving Next action. Distinct from **Chat
 contract** and from **Outcome**.
 _Avoid_: recap, status, handoff, summary, chat contract
@@ -117,7 +117,7 @@ _Avoid_: run (the driver's CLI subcommand), execute-all, step
 An on-demand verb that asks the harness for its long-running goal tool and passes one objective:
 complete runnable phases one by one by running `/junji next --subagent` and waiting for each child's
 Report. This window does not run phases. If the tool is missing, it stops and leaves `.koi/run/` and
-the tree untouched. `--until <phase>` stops after that backlog heading id, inclusive. `--allow-gated`
+the tree untouched. `--until <phase>` stops after that card id, inclusive. `--allow-gated`
 pre-authorizes gated phases for this goal run, subject to standing directives, and the objective tells
 the goal window to pass that sentence into every child task. On a halt, it stops and does not retry.
 It does not run `consolidate` or `iterate`; `--review` makes it alternate draining runnable phases
@@ -129,20 +129,20 @@ _Avoid_: Goal & scope (a phase-plan section), autonomous driver, yokai launch fl
 **review**:
 An on-demand verb that reviews the branch's PR diff against its base (`--base <ref>`, else
 `gh pr view`, else `origin/HEAD`) and against the spec on disk (PLAN, CONTEXT locks and bar, DESIGN,
-each `[done]` phase's In scope / Explicitly out / Outcome), tests first with one mutation probe, then
+each `done` phase's In scope / Explicitly out / Outcome), tests first with one mutation probe, then
 five axes: correctness, readability and simplicity, architecture, security, performance. Writes one
 **review note** under `.koi/run/reviews/` and appends every Critical / Required **finding** as an
 ordinary **fix phase** (heading + `phases/phase-NN-*.md`), then commits those working-folder files.
-Stops on a dirty tree or an in-flight phase; remaining `[todo]` only warn. Writes no product code and
+Stops on a dirty tree or an in-flight phase; remaining `todo` only warn. Writes no product code and
 never `FEEDBACK.md`; posts nothing to GitHub; never runs the verification bar. `--subagent` delegates
 one round to a fresh child. Neither **grill** (plan-time) nor yokai's **judge** (one Build iteration
 inside a phase).
 _Avoid_: judge (yokai's advisory Build reviewer), grill, code review bot, audit
 
 **iterate**:
-The verb that, after every phase is `[done]`, grills a request (including how to slice it) and appends N
-already-specced phases to the backlog. Each includes a heading and a full `phases/phase-NN-*.md` contract. The verb then commits those working-folder artifacts. Write no product code. Never occupies Next action; sets the
-pointer to `/junji next`. Repeatable, serial (illegal while any phase is not `[done]`). Distinct from yokai
+The verb that, after every phase is `done`, grills a request (including how to slice it) and appends N
+already-specced phases to the board. Each includes a card and a full `phases/phase-NN-*.md` contract. The verb then commits those working-folder artifacts. Write no product code. Never occupies Next action; sets the
+pointer to `/junji next`. Repeatable, serial (illegal while any phase is not `done`). Distinct from yokai
 Build **iteration**.
 _Avoid_: iteration (Build loop pass), refine (live-list reshape), plan (rewrites strategy), task
 
@@ -310,9 +310,8 @@ _Avoid_: research (the verb), investigate
 
 **Fix phase**:
 An ordinary **phase** the `review` verb appends for one cluster of Critical / Required findings
-(by subsystem or root cause, Critical first): a `### [gated] [<tier>] [todo] PN - Fix: <cluster>`
-heading continuing `P{max+1}`, every tag before `[todo]`, `[gated]` only under the `refine` rule,
-copying the tier tag of the `[done]` phase it mostly touches, plus a full phase plan whose
+(by subsystem or root cause, Critical first): a `todo` card titled
+`Fix: <cluster>` continuing `P{max+1}`, gated only under the `refine` rule, plus a full phase plan whose
 In scope is those findings. `next`, `goal`, and yokai run it with no special casing. Not a Build
 **iteration** and not a FEEDBACK entry.
 _Avoid_: follow-up, patch, review task, iteration, FEEDBACK item
@@ -380,13 +379,13 @@ _Avoid_: spec (overloaded: see below), output, artifact
 
 **Chat contract**:
 How a junji window chats with a human: lead with position + next action, number steps, show the win, no
-preamble. SSOT `references/chat.md`; always-on summary in `SKILL.md › Chat`; `next` windows follow
+preamble. SSOT `references/chat.md`, reached from a pointer in `SKILL.md`; `next` windows follow
 `METHOD.md › Report`. Not a verb. The **brief** verb still obeys this contract, with an extra three-block
 product shape.
 _Avoid_: talk contract, tone guide, ADHD mode, style prompt
 
 **Document type**:
-The fixed purpose of a working-folder file: **explanation** (PLAN), **reference** (CONTEXT, BACKLOG,
+The fixed purpose of a working-folder file: **explanation** (PLAN), **reference** (CONTEXT, the board,
 DESIGN, research / design / review notes), **how-to** (METHOD, phase plan). Consolidate follows the host outline. SSOT
 `references/docs.md`. Junji does not generate tutorials. Types are method-fixed, not chosen per project.
 The **brief** verb writes no file and is not a document type. The **goal** verb writes no file either.
@@ -431,11 +430,11 @@ _Avoid_: runner, orchestrator, bot
 - **"step"**: not a method term, though the `next` protocol is numbered 1-7. The unit is the **phase**;
   under yokai the named sub-units are *acts* (Plan/Build/Seal) and *iterations*. Say which; never "step".
 - **"iterate" vs "iteration"**: **iterate** is the junji verb that grills a post-execution delta onto the
-  backlog. **Iteration** is yokai's Build-loop pass (one coder turn, then sensors, then optional judge).
+  board. **Iteration** is yokai's Build-loop pass (one coder turn, then sensors, then optional judge).
   Never use one word for the other.
-- **"building" vs "iteration" vs "station"**: backlog **`[building]`** is the act-level heading tag.
+- **"building" vs "iteration" vs "station"**: the card status **`building`** is the act-level status.
   A Build **iteration** is one coder→sensors→judge pass. A rail **station** is yokai TUI chrome, not a
-  backlog tag.
+  card status.
 - **"driver"**: the method's *autonomous driver* is the abstract supervisor concept; *the driver* in the
   root `CONTEXT.md` is the Rust application that implements it.
 - **"subagent"**: one host child for `/junji next --subagent` or `/junji review --subagent`. It runs
@@ -461,16 +460,16 @@ _Avoid_: runner, orchestrator, bot
 `refine`. It creates ordered, independently-verifiable phases with dependencies and human gates;
 then `next` runs the first one.
 **Dev:** And where does a fresh window look to know what to do?
-**Expert:** `CONTEXT.md` and `BACKLOG.md`: never `PLAN.md`. PLAN is the human rationale; CONTEXT is the
-execution contract a window obeys, and BACKLOG's Next-action pointer says which verb comes next.
+**Expert:** `CONTEXT.md` and the board: never `PLAN.md`. PLAN is the human rationale; CONTEXT is the
+execution contract a window obeys, and the board's Next-action pointer says which verb comes next.
 **Dev:** What if the agent says the phase is done but the gate is red?
 **Expert:** Then it isn't done. The verification bar decides: every documented verification command must exit 0.
 Never weaken a sensor to pass; fix the root cause or halt.
-**Dev:** Every phase is `[done]` and Next action says consolidate, but I want another slice.
+**Dev:** Every phase is `done` and Next action says consolidate, but I want another slice.
 **Expert:** `/junji iterate` with the request. It grills (including how to slice), writes the phase
 contracts, commits that markdown, and sets Next action to `/junji next`. Then `next` or yokai. `refine`
-will not add work once the list is all `[done]`.
-**Dev:** Three phases are `[done]` and I need to show someone what they can use.
+will not add work once the list is all `done`.
+**Dev:** Three phases are `done` and I need to show someone what they can use.
 **Expert:** `/junji brief`. It reads Outcomes and CONTEXT and returns a short product briefing in chat,
 what works, how to run/check, what to watch. It writes nothing and does not move Next action.
 **Dev:** The phase plan has a Goal & scope section. Is that `/junji goal`?
@@ -479,6 +478,6 @@ phases one by one with `/junji next --subagent`. It writes nothing and does not 
 **Dev:** The PR is up. Can junji review it before I ask a human?
 **Expert:** `/junji review`. Clean tree, nothing in flight. It diffs the branch against its base, checks
 the diff against PLAN, CONTEXT locks, DESIGN, and each phase's Outcome, probes the tests once, then
-grades findings. Critical and Required become ordinary fix phases on the backlog and Next action is
+grades findings. Critical and Required become ordinary fix phases on the board and Next action is
 `/junji next`; the rest wait in `reviews/review-01.md`. `/junji goal --review` repeats drain and
 review up to three rounds.

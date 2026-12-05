@@ -113,7 +113,8 @@ mod tests {
     fn plan_stops_before_implement() {
         let p = plan("/hww", false, "P0", "phase-00-<slug>.md");
         assert!(p.contains("PLANNING steps only"));
-        assert!(p.contains("Do NOT implement"));
+        assert!(p.contains("the phase plan as the turn's only change"));
+        assert!(p.contains("nothing is committed"));
     }
 
     #[test]
@@ -150,7 +151,7 @@ mod tests {
     fn build_spec_wraps_plan_body() {
         let p = build_spec("SPECTEXT");
         assert!(p.contains("SPECTEXT"));
-        assert!(p.contains("do NOT commit"));
+        assert!(p.contains("End with the work uncommitted"));
     }
 
     #[test]
@@ -252,6 +253,7 @@ mod tests {
         assert!(p.contains("/tmp/run/FEEDBACK.md"), "{p}");
         assert!(!p.contains("{{feedback}}"), "{p}");
         assert!(p.contains("never the value"), "{p}");
+        assert!(p.contains("`koi board move --outcome"), "{p}");
         // The check runs before anything is marked done.
         assert!(p.find("credentials check").unwrap() < p.find("mark it done").unwrap());
     }

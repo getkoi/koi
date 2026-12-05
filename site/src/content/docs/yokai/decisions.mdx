@@ -103,5 +103,6 @@ These live in [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main
 | [0077](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0077-tori-waits-for-subagents.md) | Tori advertises `subagents`, tracks child sessions and keeps a turn open until no child is working |
 | [0078](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0078-keep-the-agent-open-for-background-work.md) | A caller can keep the agent open after its turn; `yokai turn --wait-for <file>` waits for work finished in the background |
 | [0079](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0079-turn-list-and-skill-operation.md) | `yokai turn --list` shows agents and models; the helper skill gains a `/yokai turn` operation |
+| [0080](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0080-prompt-files-for-every-turn.md) | Every turn prompt is a file in `prompts/`; shared text is included once and proposal turns get only the proposal half of a policy |
 
 Junji's own packaging decisions are in [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), outside the installed skill.

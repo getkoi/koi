@@ -41,7 +41,7 @@ sets the same version in:
 | `skills/yokai/SKILL.md` | `metadata.version` (marked line) |
 | `.claude-plugin/marketplace.json` | every `plugins[].version` |
 | `.codex-plugin/plugin.json` | `version` |
-| `README.md`, `README.pt-BR.md`, `RELEASE.md`, `AGENTS.md`, `install.sh`, `site/src/content/{docs,pt/docs}/koi/{install,greenfield,cheatsheet}.*` | the `v<version>` in the pinned installer URL (inside version blocks) |
+| `README.md`, `README.pt-BR.md`, `RELEASE.md`, `install.sh`, `site/src/content/{docs,pt/docs}/koi/{install,greenfield,cheatsheet}.*` | the `v<version>` in the pinned installer URL (inside version blocks) |
 | `CHANGELOG.md`, `version.txt`, `.release-please-manifest.json` | release-please's own files |
 
 The root `Cargo.toml` is a virtual workspace, which release-please's `rust` strategy cannot bump,

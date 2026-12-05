@@ -1,6 +1,6 @@
 Phase {{phase_id}} would halt: {{miss}}
 
-You are DIAGNOSING, not fixing: do NOT edit files, run the build, or change the backlog. Read:
+You are DIAGNOSING: a read-only turn whose only output is the decision below. Files, the build and the board stay as they are. Read:
 
 - {{feedback}} (Build scratch, if present)
 - {{index}} (recovery index)

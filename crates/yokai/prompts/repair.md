@@ -18,8 +18,8 @@ Credentials — this turn commits, so check what you commit:
 - A secret's value never goes into a commit message or the note; name it by file, line and kind.
 
 Rules that always apply:
-- Do NOT stage tool/editor noise (e.g. `.cursor/`, `.DS_Store`) or generated driver bookkeeping (`.koi/*.jsonl`, `.koi/RECOVERY.md`, `.koi/saves/`, `.koi/run/*.jsonl`, `.koi/run/RECOVERY.md`, `.koi/run/saves/`, `live-session.json`, `session-reuse/`).
-- Do NOT modify product code or re-run the build — the gate already proved the work correct.
+- Every commit leaves out tool/editor noise (e.g. `.cursor/`, `.DS_Store`) and generated driver bookkeeping (`.koi/*.jsonl`, `.koi/RECOVERY.md`, `.koi/saves/`, `.koi/run/*.jsonl`, `.koi/run/RECOVERY.md`, `.koi/run/saves/`, `live-session.json`, `session-reuse/`).
+- Product code and the build stay as they are: the gate already proved the work correct.
 
 Then emit a single-line JSON object describing what you did, and nothing after it:
 {"decision": "<what you committed, ignored/untracked, or transcribed>", "why": "<why it was safe>", "pointer": "<the new commit SHA, or null>"}

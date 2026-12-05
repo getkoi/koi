@@ -113,32 +113,14 @@ Two senses of "compact":
 - **Context compaction** (`/compact`): keep ONE long human session alive. A fresh window per phase makes it unnecessary.
 - **Card compaction**: replace a finished card's description with its short verified outcome: done by `next` every phase. **Always do this.**
 
-## Chat
+## Chat and documents
 
-How you speak to a human. Full contract: `references/chat.md`. `next` windows that only have
-METHOD follow its **Report** subsection.
-
-- First line: position + next action (`Next action: /junji <verb>`; in `next` also `Phase N of M — title`;
-  in `brief` also `N of M landed`).
-- Number multi-step work. Chat lists cap at 5; more → must-now vs later.
-- When something landed, one concrete win (what works, or the gate result).
-- Tangents last. Errors are cause + fix.
-- No preamble, recap, or closing pleasantries. Time estimates only when a human is waiting: never on phases.
-- Grill: whole frontier, numbered, recommended answers. If a round would exceed ~5, ADR-worthy first.
-  Full explain when asked; confirm destructive work; halt on a red gate. Do not collapse grill to one question.
-- Brief: first line `N of M landed. Next action:`; then Shipped / Use · Check / Watch in plain language.
-  Writes nothing. Full shape: `references/chat.md` › Brief.
-
-## Documents
-
-Types are fixed. Full rules: `references/docs.md`.
-
-| File | Type |
-|---|---|
-| `PLAN.md` or `PLAN.html` | explanation (why) |
-| `CONTEXT.md`, `BOARD.json`, `NOTES.md`, `DESIGN.md`, research/design/review notes | reference (facts) |
-| `METHOD.md`, phase plan | how-to |
-| consolidate deliverable | host outline; default = explanation + locked facts, not a changelog |
+- **Chat.** Before the first message to a human, read `references/chat.md`. Its core: the first
+  line is position + next action (`Next action: /junji <verb>`), then the win or the ask. `next`
+  windows that only have METHOD follow its **Report** subsection, the same contract.
+- **Documents.** Before writing a working-folder file, read `references/docs.md`. Each file has
+  one fixed type: explanation (PLAN), reference (CONTEXT, the board, notes), or how-to (METHOD,
+  phase plans).
 
 ## Verbs
 
@@ -198,4 +180,3 @@ and existing sensors as they are.
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
 - Honor `CONTEXT.md › Skills` Must rows for the current role (*when* matching). On `next` / coder /
   judge / seal, Must rows are the only skills loaded, and they are in-repo `SKILL.md` files.
-- Chat like `references/chat.md`. Write working-folder files per `references/docs.md`.

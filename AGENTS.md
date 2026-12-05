@@ -81,20 +81,12 @@ node --test tests/junji/*.test.cjs                   # after touching skills/jun
 Some yokai TUI tests need a real terminal; run the suite under a pty when there is none
 (`script -q /dev/null cargo test --locked` on macOS).
 
-<!-- x-release-please-start-version -->
-`./install.sh` release-builds and installs the `koi` and `yokai` binaries into `~/.cargo/bin` (contributors;
-`--with-sandbox-artifacts` also builds the Linux sandbox ELF). Users install releases with
-the koi shell installer
-(`curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.9/koi-installer.sh | sh`),
-then `koi setup` (skills from the release's `koi-skills.tar.gz`, yokai from the same release's
-`yokai-installer.sh`); `koi update` updates both binaries and re-syncs the skills, and `koi doctor` checks
-everything. `npx skills add getkoi/koi --skill junji` (or `--skill yokai`) and, in Claude Code,
-`/plugin marketplace add getkoi/koi` then `/plugin install junji@getkoi` remain alternatives; sandbox mode
-downloads the matching Linux `yokai` release asset (driver ADR-0064). One repository, one version and one
-`vX.Y.Z` tag cover the crates, both skills, the skills archive and the plugin manifests (framework
-ADR-0014/0015); `koi` and `yokai` ship as binaries. To try `koi setup` locally, build the archive with
-`bash scripts/package-skills.sh` and pass `--skills-archive`, always with a temporary `HOME`. See [RELEASE.md](RELEASE.md).
-<!-- x-release-please-end -->
+`./install.sh` release-builds and installs the `koi` and `yokai` binaries into `~/.cargo/bin`
+(`--with-sandbox-artifacts` also builds the Linux sandbox ELF). How users install a release is in the
+[README](README.md); how a release is cut is in [RELEASE.md](RELEASE.md). One repository, one version
+and one `vX.Y.Z` tag cover the crates, both skills, the skills archive and the plugin manifests
+(framework ADR-0014/0015). To try `koi setup` locally, build the archive with
+`bash scripts/package-skills.sh` and pass `--skills-archive`, always with a temporary `HOME`.
 
 The site in [`site/`](site/) is a TanStack Start project built with Nitro, on Node 24 and pnpm 12: from
 `site/`, `pnpm install --frozen-lockfile`, then `pnpm dev` / `pnpm run check` / `pnpm test` /

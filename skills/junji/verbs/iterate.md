@@ -27,8 +27,8 @@ per `references/docs.md`. Crystallize locks like `verbs/grill.md`.
    phase's in/out, `depends_on`, and gated). Do **not** write phase
    files or cards until the frontier is empty and the user confirms shared understanding.
 4. **Crystallize.** Already happening during the grill. New terms → `.koi/run/CONTEXT.md › Language`.
-   New locks → CONTEXT (fact) + `PLAN.md › Key decisions` (rationale). Read `.koi/run/CONTEXT.md`
-   before each of those edits and replace a span copied from that read. Do not rewrite PLAN's
+   New locks → CONTEXT (fact) + `PLAN.md › Key decisions` (rationale), editing per
+   `references/docs.md` › Editing `.koi/run/CONTEXT.md`. Do not rewrite PLAN's
    problem/approach unless the goal is reframed (standing override). Record bar changes in CONTEXT;
    Yokai must review its gate again before running. Visual locks → `.koi/run/DESIGN.md`.
 5. **Write the cards.** Continue `P{max+1}` (yokai only parses `P<digits>`). For each settled phase:
