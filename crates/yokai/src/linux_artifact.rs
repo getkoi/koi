@@ -13,7 +13,6 @@
 //! Network access goes through [`Fetcher`] so tests never touch the network.
 
 use anyhow::{bail, Context, Result};
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -291,7 +290,7 @@ pub fn parse_sha256(text: &str) -> Result<String> {
 
 fn sha256_file(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(format!("{:x}", Sha256::digest(&bytes)))
+    Ok(crate::gate_review::sha256_hex(&bytes))
 }
 
 #[cfg(unix)]
@@ -375,7 +374,7 @@ mod tests {
     }
 
     fn sha_line(bytes: &[u8], name: &str) -> Vec<u8> {
-        format!("{:x}  {name}\n", Sha256::digest(bytes)).into_bytes()
+        format!("{}  {name}\n", crate::gate_review::sha256_hex(bytes)).into_bytes()
     }
 
     #[test]

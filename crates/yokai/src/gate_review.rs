@@ -91,8 +91,16 @@ pub struct Metadata {
 }
 
 pub(crate) fn fingerprint(text: &str) -> String {
+    sha256_hex(text.as_bytes())
+}
+
+/// Lowercase hex sha256 of `bytes`.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(text.as_bytes()))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 impl Review {
