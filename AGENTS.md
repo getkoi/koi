@@ -165,7 +165,8 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   prepared bare launches still execute directly. Configuration first asks One model or Use tiers.
   Explicit setup waits for Start run or Save and exit and can save runtime settings before a method plan.
   Do not restore public `configure`, `sensors` or
-  `assess` subcommands. Keep `doctor`, `migrate`, `guidance` and helper skill operations.
+  `assess` subcommands. Keep `doctor`, `migrate`, `guidance`, `turn` (one agent turn outside a run,
+  ADR-0076: a write role, no project needed, no run file touched; `--wait-for`, ADR-0078) and helper skill operations.
 - Use one active preparation step with automatic generation/checks and contextual confirmation buttons.
   Approve and test authorizes smoke plus whole-gate saving only if every check passes; failures need review.
   Keep one read-only proposal retry, cancellable streamed jobs and advanced controls under Details.

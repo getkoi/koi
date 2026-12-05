@@ -8,6 +8,7 @@ Todos os subcomandos e flags do yokai, as variáveis de ambiente que ele lê e c
 yokai [OPTIONS]                       # prepara se preciso e executa fases
 yokai setup [OPTIONS]                 # abre o assistente de preparação
 yokai doctor [--probe]                # verificações somente leitura
+yokai turn <agent> [prompt]           # um turno de agente fora de uma execução
 yokai migrate [--prefer legacy|new]   # converte configurações da CLI do Koi
 yokai guidance sensors|assess|sandbox # mostra as regras da skill auxiliar
 ```
@@ -16,9 +17,32 @@ Não existem os subcomandos `configure`, `sensors` nem `assess`. A preparação 
 
 O `setup` precisa de um terminal interativo no host e de um repositório Git. O `doctor` confere as ferramentas, os arquivos da execução, a revisão do gate, se a skill Junji está instalada (o `koi doctor` lista cada agente e a versão de cada skill) e qual `yokai` para Linux uma execução em sandbox vai usar. Também inicia o adaptador de cada agente configurado só para o handshake do ACP (sem sessão, sem prompt, sem custo) e mostra o protocolo, a versão do agente e os métodos de login. Uma falha diz se o adaptador não está instalado, caiu ao iniciar, fala outro protocolo ou estourou o tempo. Com `--probe`, também roda um turno mínimo por agente para confirmar que está logado; um erro de login mostra como entrar. O `guidance` não precisa de projeto.
 
+## Um turno fora de uma execução
+
+O `yokai turn` envia um prompt a um agente e mostra o que ele faz. Use para passar uma tarefa a outro agente a partir do shell ou de uma sessão de um agente de código.
+
+```bash
+yokai turn codex "Renomeie o tipo Order para Purchase e ajuste as chamadas"
+git diff --staged | yokai turn claude --model opus -   # prompt pelo stdin
+```
+
+- Não precisa de projeto preparado e não altera arquivos da execução. Nenhum gate, sensor ou juiz roda, e nada é commitado.
+- O agente age sem pedir confirmação e pode editar o repositório. Leia o diff depois.
+- `--wait-for <arquivo>` mantém o agente aberto depois do turno até o arquivo existir, para agentes que terminam o trabalho em segundo plano. A ferramenta de imagem do OpenCode é um caso: `yokai turn opencode --wait-for koi.png "Gere ... e salve como koi.png"`. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. `--wait-timeout <segundos>` (padrão 300) limita a espera a partir do fim do turno.
+- Das opções globais, só `--repo`, `--model` e `--effort` valem. O agente é o primeiro argumento: um nome verificado ou um id do registry instalado (`koi agents list`).
+- Roda sempre no host, com uma sessão nova a cada vez.
+- O stdout usa as mesmas linhas do `--headless`. O stderr recebe uma linha de fechamento.
+
+| Código de saída | Significado |
+| --- | --- |
+| `0` | O agente encerrou o turno |
+| `1` | O turno falhou: agente não instalado, sem login, caiu ou estourou o tempo |
+| `2` | O agente parou antes (limite de tokens ou de requisições, recusa), ou o arquivo do `--wait-for` não apareceu; o trabalho pode estar parcial |
+| `141` | O leitor do stdout saiu; o turno foi cancelado |
+
 ## Opções
 
-Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`.
+Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`. O `turn` usa só `--repo`, `--model` e `--effort`.
 
 | Flag | Substitui | Padrão e observações |
 | --- | --- | --- |

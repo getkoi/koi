@@ -20,6 +20,11 @@
 #   tools            reports a plan, a session title, commands, an image block
 #                    and one tool call's lifecycle (pending → in_progress →
 #                    completed with a diff), then ends with end_turn
+#   subagent         announces a running child session, ends the prompt, and one
+#                    second later the child runs a tool, goes idle and the parent
+#                    writes a closing line (ADR-0077)
+#   subagent-hang    announces a running child, ends the prompt, streams
+#                    "working"; the child goes idle only on session/cancel
 #
 # Test-only. Never used by product code.
 
@@ -89,6 +94,25 @@ while IFS= read -r line; do
           update '{"sessionUpdate":"tool_call_update","toolCallId":"call_1","status":"completed","content":[{"type":"diff","path":"config.json","oldText":"debug: false\n","newText":"debug: true\n"}]}'
           reply "$id" '{"stopReason":"end_turn"}'
           ;;
+        subagent)
+          update '{"sessionUpdate":"subagent_update","sessionId":"c1","title":"Painter","state":{"state":"running"}}'
+          printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"c1","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Paint koi.png","kind":"execute","status":"in_progress"}}}'
+          printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"c1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"child chatter"}}}}'
+          printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"c1","update":{"sessionUpdate":"usage_update","used":999999,"size":1000000}}}'
+          reply "$id" '{"stopReason":"end_turn"}'
+          (
+            sleep 1
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"c1","update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed"}}}'
+            update '{"sessionUpdate":"subagent_update","sessionId":"c1","state":{"state":"idle","stopReason":"end_turn"}}'
+            chunk "child done"
+            echo "child finished" >> "$log"
+          ) &
+          ;;
+        subagent-hang)
+          update '{"sessionUpdate":"subagent_update","sessionId":"c1","title":"Painter","state":{"state":"running"}}'
+          reply "$id" '{"stopReason":"end_turn"}'
+          chunk working
+          ;;
         cancel|cancel-perm) chunk working ;;
         hang)
           chunk working
@@ -100,7 +124,9 @@ while IFS= read -r line; do
       ;;
     *'"method":"session/cancel"'*)
       echo "session/cancel" >> "$log"
-      if [ "$scenario" = cancel-perm ]; then
+      if [ "$scenario" = subagent-hang ]; then
+        update '{"sessionUpdate":"subagent_update","sessionId":"c1","state":{"state":"idle","stopReason":"cancelled"}}'
+      elif [ "$scenario" = cancel-perm ]; then
         printf '%s\n' '{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"toolCallId":"t1","kind":"edit"},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}}'
       else
         reply "$prompt_id" '{"stopReason":"cancelled"}'

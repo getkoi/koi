@@ -11,6 +11,7 @@ kind: reference
 yokai [OPTIONS]                       # prepare if needed, then run phases
 yokai setup [OPTIONS]                 # open the preparation wizard
 yokai doctor [--probe]                # read-only checks
+yokai turn <agent> [prompt]           # one agent turn outside a run
 yokai migrate [--prefer legacy|new]   # convert Koi CLI settings
 yokai guidance sensors|assess|sandbox # print the bundled helper rules
 ```
@@ -19,9 +20,32 @@ There are no `configure`, `sensors` or `assess` subcommands. Preparation happens
 
 `setup` needs an interactive terminal on the host and a Git repository. `doctor` checks tools, the run files, the gate review, whether the Junji skill is installed (`koi doctor` lists every agent and skill version) and which Linux `yokai` a sandbox launch will use. It also starts each configured agent's adapter for the ACP handshake only (no session, no prompt, nothing charged) and shows the protocol, the agent's version and its login methods; a failure says whether the adapter is missing, crashed at startup, speaks another protocol or timed out. `--probe` also runs one tiny turn per agent to confirm it is signed in; a login error shows how to log in. `guidance` needs no project.
 
+## One turn outside a run
+
+`yokai turn` sends one prompt to one agent and prints what the agent does. Use it to hand a task to another agent from a shell or from a coding-agent session.
+
+```bash
+yokai turn codex "Rename the Order type to Purchase and fix the call sites"
+git diff --staged | yokai turn claude --model opus -   # prompt from stdin
+```
+
+- It needs no prepared project and changes no run file. No gate, sensor or judge runs, and nothing is committed.
+- The agent acts without asking and may edit the repository. Read the diff afterwards.
+- `--wait-for <file>` keeps the agent open after its turn until the file exists, for agents that finish work in the background. OpenCode's image tool is one: `yokai turn opencode --wait-for koi.png "Generate ... and save it as koi.png"`. The file must be new or changed and not empty. `--wait-timeout <seconds>` (default 300) bounds the wait from the end of the turn.
+- Of the global options, only `--repo`, `--model` and `--effort` apply. The agent is the first argument: a verified name or an installed registry id (`koi agents list`).
+- It always runs on the host, with a new session each time.
+- Stdout uses the same lines as `--headless`. Stderr gets one closing line.
+
+| Exit status | Meaning |
+| --- | --- |
+| `0` | The agent ended the turn |
+| `1` | The turn failed: agent not installed, not logged in, crashed or timed out |
+| `2` | The agent stopped early (token or request limit, refusal), or the `--wait-for` file did not appear; the work may be partial |
+| `141` | The reader of stdout went away; the turn was cancelled |
+
 ## Options
 
-All options work with bare `yokai` and with `setup`.
+All options work with bare `yokai` and with `setup`. `turn` uses only `--repo`, `--model` and `--effort`.
 
 | Flag | Overrides | Default and notes |
 | --- | --- | --- |

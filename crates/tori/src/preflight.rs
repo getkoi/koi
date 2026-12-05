@@ -79,6 +79,7 @@ pub async fn auth_probe(resolver: Arc<dyn ResolveAgent>, agent: &str, repo: &Pat
         live_session_path: None,
         live_session_role: None,
         resume_session_id: None,
+        keep_open: None,
         continuation_prompt: None,
         cancel: None,
     };

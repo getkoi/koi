@@ -63,6 +63,55 @@ impl CancelToken {
     }
 }
 
+/// Keeps the adapter alive after the prompt is answered, until the caller lets
+/// it go (ADR-0078). For work an agent finishes after its turn without
+/// reporting it as a child session (a background job that writes a file).
+///
+/// Put a clone on [`crate::TurnRequest::keep_open`]. Tori calls nothing on the
+/// caller: it marks the hold as started once the prompt is answered and no
+/// child session is working, then waits for [`KeepOpen::release`]. The turn's
+/// cancel token and budget still end the wait, as a cancelled or timed-out turn.
+/// Releasing before the hold starts means there is no hold.
+#[derive(Debug, Clone, Default)]
+pub struct KeepOpen {
+    started: CancelToken,
+    released: CancelToken,
+}
+
+impl KeepOpen {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Let the turn finish: Tori closes the session and shuts the adapter down.
+    pub fn release(&self) {
+        self.released.cancel();
+    }
+
+    pub fn is_released(&self) -> bool {
+        self.released.is_cancelled()
+    }
+
+    /// Resolves once [`Self::release`] has been called.
+    pub async fn released(&self) {
+        self.released.cancelled().await
+    }
+
+    /// Resolves once the prompt is answered and Tori is holding the adapter open.
+    pub async fn started(&self) {
+        self.started.cancelled().await
+    }
+
+    pub fn is_started(&self) -> bool {
+        self.started.is_cancelled()
+    }
+
+    /// Called by a connector when it starts holding the adapter open.
+    pub fn mark_started(&self) {
+        self.started.cancel();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

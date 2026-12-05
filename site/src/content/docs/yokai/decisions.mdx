@@ -99,5 +99,8 @@ These live in [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/main
 | [0073](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0073-agents-from-the-acp-registry.md) | Agents come from the ACP registry, installed explicitly by `koi agents` with checksums that fail closed; your own binary on `PATH` wins and Tori stays network-free |
 | [0074](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0074-secrets-check-in-layers-by-prompt.md) | Secrets check in layers, by prompt: coder, judge, Seal and recovery keep credentials out of the phase's commit, scoped to the phase's changes; influence on an agent, not a guarantee |
 | [0075](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0075-setup-asks-before-agent-turns-and-hides-unused-steps.md) | Setup starts no agent turn unasked and shows only the steps a project needs; phase tiers are required only when tiers use different models |
+| [0076](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0076-one-off-agent-turn.md) | `yokai turn`: one agent turn outside a run; a write role with no gate, no commit and no kept session |
+| [0077](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0077-tori-waits-for-subagents.md) | Tori advertises `subagents`, tracks child sessions and keeps a turn open until no child is working |
+| [0078](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0078-keep-the-agent-open-for-background-work.md) | A caller can keep the agent open after its turn; `yokai turn --wait-for <file>` waits for work finished in the background |
 
 Junji's own packaging decisions are in [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), outside the installed skill.

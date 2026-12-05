@@ -55,6 +55,7 @@ _Avoid_: backend, plugin, driver (the driver *has* connectors), adapter (reserve
 One prompt→stop exchange with an agent: the connector's unit of work (`TurnRequest` → `TurnSummary`). A
 junji *phase* runs as one or more turns; the connector knows turns, not phases (ADR-0005).
 Multiple turns can share a session in token savings mode.
+A **one-off turn** (`yokai turn`, ADR-0076) is a turn outside any phase: no gate, no commit, no kept session.
 _Avoid_: phase (junji's unit, above a turn), request, run.
 
 **Session**:
@@ -139,7 +140,7 @@ override (retired; the candidate list is the inheritance root)
 
 **Permission posture**:
 How Tori answers an agent's permission request: approve-all for write roles (plan, coder, seal,
-repair, fix), approve-reads for read-only roles (judge, diagnose, preparation). Internal and fixed
+repair, fix, and a one-off turn), approve-reads for read-only roles (judge, diagnose, preparation). Internal and fixed
 per role; not a setting. The agent acts without asking for confirmation (ADR-0066).
 _Avoid_: permission mode, `--permission`, deny-all (removed)
 
