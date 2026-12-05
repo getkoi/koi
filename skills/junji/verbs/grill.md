@@ -166,7 +166,7 @@ If any of the three is missing, a Locked-decisions line is enough.
 
 That resolved into two glossary entries. The shape below is an illustration of a filled Language
 entry. It is not text already in `.koi/run/CONTEXT.md`, and it is not a span in
-`skills/junji/CONTEXT.md` or `crates/yokai/CONTEXT.md`. Record the real term by editing a span the
+`docs/junji/CONTEXT.md` or `crates/yokai/CONTEXT.md`. Record the real term by editing a span the
 run file actually contains.
 
 ```text

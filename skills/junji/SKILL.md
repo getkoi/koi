@@ -199,7 +199,7 @@ The working folder is always `.koi/run/` at the repo root. `begin` needs `koi` (
   whitespace and indentation. A `context-file` block shows a fresh-template span. A fence inside a
   list is indented with that list; that indent is not in the file, so pasting the fence body as the
   old text misses. Copy the span from the read, and use the block only while the read still shows it.
-  `skills/junji/CONTEXT.md` and `crates/yokai/CONTEXT.md` are separate documents.
+  `docs/junji/CONTEXT.md` and `crates/yokai/CONTEXT.md` are separate documents.
 - When `.koi/run/DESIGN.md` exists, human-facing work must obey it (same weight as Locked decisions).
 - Honor `CONTEXT.md › Skills` Must rows for the current role (*when* matching). Do not load Available
   on `next` / coder / judge / seal. In-repo `SKILL.md` only: never user-global plugins.

@@ -42,7 +42,7 @@ disposable context windows. It ships as method + runtimes:
     shared by koi and yokai.
 - [`skills/`](skills/) — the exported skills:
   - `skills/junji/` — the **junji** method skill: thin `SKILL.md` + `verbs/` (progressive
-    disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
+    disclosure), `templates/`, thin `references/`
     (autonomous-driver), and `scripts/` (zero-dependency Node 18+ CommonJS: `create-html-plan.cjs`). The board
     tool is `koi board`, not a script. Everything in this folder ships to users (also as the release's
     `koi-skills.tar.gz`, built by `scripts/package-skills.sh`), so links out of it stay absolute URLs.
@@ -52,6 +52,8 @@ disposable context windows. It ships as method + runtimes:
 - [`docs/`](docs/) — decision records:
   - `docs/adr/` — **framework** ADRs: the shared skill + driver on-disk convention.
   - `docs/adr/junji/` — **method** ADRs (skill packaging, verbs), kept outside the installed skill.
+  - `docs/junji/` — the **method** glossary ([`CONTEXT.md`](docs/junji/CONTEXT.md)) and `diagrams.md`, kept outside
+    the installed skill.
 - [`site/`](site/) — the marketing site and human guides (TanStack Start + Bun; product brand **koi**).
   `site/vercel.json` makes `site/` the Vercel root directory. See **Design context** below.
 - [`examples/`](examples/) — the demo repository (`demo-orders-export/`, a prepared `.koi/`) and the
@@ -62,7 +64,7 @@ disposable context windows. It ships as method + runtimes:
   and [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) publish one Codex plugin with both skills.
 - [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — the domain-model entry point. **Start here for terminology:** it
   maps the repo's contexts to their glossaries — driver → [`CONTEXT.md`](crates/yokai/CONTEXT.md), method →
-  [`skills/junji/CONTEXT.md`](skills/junji/CONTEXT.md).
+  [`docs/junji/CONTEXT.md`](docs/junji/CONTEXT.md).
 
 ## Build, test, lint
 

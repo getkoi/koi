@@ -52,7 +52,7 @@ Read `.koi/run/CONTEXT.md` immediately before each edit. The old text is a conti
 from that read, whitespace and indentation included. A `context-file` block shows that template span
 for a fresh copy. A fence inside a list is indented with that list; the indent is not part of the
 span, and pasting the raw fence body misses. If the read no longer contains the span, edit the text
-the read shows. `skills/junji/CONTEXT.md` and `crates/yokai/CONTEXT.md` are other files; their glossary
+the read shows. `docs/junji/CONTEXT.md` and `crates/yokai/CONTEXT.md` are other files; their glossary
 entries are not spans in the run file.
 
 ## Examples
