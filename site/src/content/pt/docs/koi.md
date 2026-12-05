@@ -41,11 +41,13 @@ Comece só com o Junji. Adicione o Yokai quando quiser juiz, recuperação e tet
 
 A [Visão geral do sistema](/docs/architecture) mostra como as partes se ligam.
 
-## Comece
+## Por onde começar
 
 1. [Instale](/docs/koi/install) a skill Junji e, se quiser, o Yokai.
 2. Siga a [Primeira execução](/docs/koi/quickstart) em um repositório existente, ou o [passo a passo](/docs/koi/greenfield) para criar um app pequeno a partir de um repositório vazio.
 3. [Deixe o resto rodar sozinho](/docs/koi/autonomous).
+
+Para ver todos os verbos do Junji em uma execução, siga o [tutorial do Junji](/docs/junji/guide).
 
 Se quiser só experimentar, o [prompt da primeira execução](/guia) é uma única mensagem para colar no seu agente.
 

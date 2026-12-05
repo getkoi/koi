@@ -29,15 +29,15 @@ O Yokai é um programa em Rust, o comando `yokai`. Funciona com Claude Code, Cod
 
 [Como o Yokai executa uma fase](/docs/architecture/phases) explica o mecanismo.
 
-## A primeira execução
+## Por onde começar
 
-Você precisa do Git, de um agente logado e de um repositório em que o Junji já rodou `begin`, `plan` e `refine`.
+O Yokai executa um quadro que o Junji já preparou com `begin`, `plan` e `refine`.
 
-1. [Instale o Yokai](/docs/koi/install#3-rode-o-koi-setup).
-2. [Prepare o projeto](/docs/yokai/preparation) com `yokai setup --once`: escolha o agente e o modelo e revise as verificações e os tiers das fases.
-3. [Execute uma fase](/docs/yokai/run) e confira o commit. Depois rode `yokai`, ou `yokai --headless`, e deixe o resto rodando.
-
-Se algo parar, procure a mensagem em [Diagnóstico da execução](/docs/yokai/troubleshooting).
+- [Instale o Yokai](/docs/koi/install#3-rode-o-koi-setup) ao lado da skill Junji.
+- [Prepare o projeto](/docs/yokai/preparation) escolhendo o agente e o modelo e revisando as verificações e os tiers das fases.
+- [Execute as fases](/docs/yokai/run): comece uma execução, defina os limites e continue depois de uma parada.
+- [Passo a passo: um projeto novo](/docs/koi/greenfield) faz tudo isso em um app pequeno, a partir de um repositório vazio.
+- [Diagnóstico da execução](/docs/yokai/troubleshooting) explica as mensagens que param uma execução.
 
 ## Próximas cartas
 

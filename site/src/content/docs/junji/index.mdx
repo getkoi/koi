@@ -11,22 +11,13 @@ Junji is the method part of Koi: a skill made of twelve verbs that your agent lo
 
 Use it for work that will not fit in one chat: a migration, a port, a large refactor, a new app.
 
-## Try it
+## Where to start
 
-Install the `koi` CLI ([Install](/en/docs/koi/install)), then let it add the skill to your agent:
+- [Install](/en/docs/koi/install) adds the skill to your agent.
+- [Tutorial: a whole Junji run](/en/docs/junji/guide) takes one small change from an idea to a closed run.
+- [First run](/en/docs/koi/quickstart) plans a change in an existing repository and runs its first phase.
 
-```sh
-koi setup
-```
-
-`npx skills add getkoi/koi --skill junji` also works. In Claude Code you can install it as a plugin instead: `/plugin marketplace add getkoi/koi`, then `/plugin install junji@getkoi`. The skill's board commands are `koi board status` and `koi board move`, from the `koi` CLI that `koi setup` comes with; when `koi` is missing, the agent asks you to install it and edits the board by hand only if you decline.
-
-Open your agent at the repository root and start:
-
-```text
-/junji begin
-/junji plan I want to solve [problem]. The change is ready when [expected outcome].
-```
+## How a run flows
 
 <figure class="harvest-figure">
 <figcaption>From plan to delivery</figcaption>
