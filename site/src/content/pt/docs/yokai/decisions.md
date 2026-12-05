@@ -29,7 +29,7 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 
 | ADR | Decisão |
 |-----|-------|
-| [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Só o conector ACP nativo |
+| [0003](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0003-native-acp-connector-only.md) | Só o conector ACP nativo (modos de permissão alterados pelo 0066; receitas por agente substituídas pelo 0073) |
 | [0004](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0004-autonomous-by-default.md) | Ritmo autônomo; as aprovações humanas agora param por padrão (alterado pelo ADR-0053) |
 | [0005](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0005-workspace-split-extract-acp-connector.md) | Divide a execução em um workspace; extrai o `tori` como porta compartilhada |
 | [0006](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0006-tengu-self-correction-harness.md) | Tengu: um harness de autocorreção com um juiz consultivo |
@@ -84,5 +84,17 @@ Estas ficam em [`crates/yokai/docs/adr/`](https://github.com/getkoi/koi/tree/mai
 | [0061](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0061-setup-timeline-and-final-review.md) | Linha do tempo do setup, escolha do estilo de modelo e uma revisão final com Start run |
 | [0062](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0062-remove-swarms.md) | Toda fase de Build é um coder e um juiz (substitui do 0045 ao 0048) |
 | [0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md) | As edições de progresso seguem o formato do quadro da execução; quadros JSON são travados e substituídos de forma atômica |
+| [0064](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0064-download-release-linux-yokai.md) | As sandboxes baixam o yokai Linux da release em vez de compilá-lo a partir de um checkout (altera o 0024 e o 0027) |
+| [0065](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0065-headless-closed-pipe-stops-the-run.md) | Um pipe de stdout fechado para uma execução headless (alterado pelo 0071) |
+| [0066](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0066-autonomous-permission-and-non-retention.md) | O agente sempre age sem pedir confirmação; o Tori não guarda nem filtra nada (altera o 0003; confirmado pelo 0072) |
+| [0067](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0067-latest-acp-sdk-on-stable-protocol-v1.md) | Seguir o major mais novo do SDK do ACP, falando o protocolo v1 estável |
+| [0068](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0068-acp-v1-correctness-graceful-cancel-and-close-policy.md) | O Tori cumpre os deveres do ACP v1: handshake conferido, falhas tipadas, cancelamento gracioso, `session/close` restrito |
+| [0069](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md) | O Tori informa chamadas de ferramenta, planos e atualizações da sessão como eventos limitados e agrupados |
+| [0070](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0070-stop-reason-policy.md) | Política do yokai para o motivo de parada: continua turnos parciais, para em login e recusa |
+| [0071](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0071-graceful-abort.md) | Abortar para o agente com cuidado primeiro; abortar de novo força |
+| [0072](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0072-no-acp-traffic-log.md) | Sem gravação do tráfego ACP: o Tori grava só o identificador da sessão; para ver o tráfego de um adaptador, use um script intermediário por fora |
+| [0073](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0073-agents-from-the-acp-registry.md) | Os agentes vêm do registry ACP, instalados de forma explícita pelo `koi agents`, com checksums que falham fechado; o seu binário no `PATH` tem prioridade e o Tori continua sem rede |
+| [0074](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0074-secrets-check-in-layers-by-prompt.md) | Checagem de segredos em camadas, por prompt: coder, juiz, Seal e recuperação mantêm credenciais fora do commit da fase, só nas mudanças da fase; influência sobre um agente, não garantia |
+| [0075](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0075-setup-asks-before-agent-turns-and-hides-unused-steps.md) | O setup não inicia turno de agente sem pedido e mostra só as etapas que o projeto precisa; tiers de fase só são exigidos quando os tiers usam modelos diferentes |
 
 As decisões de empacotamento do próprio Junji estão em [`docs/adr/junji/`](https://github.com/getkoi/koi/tree/main/docs/adr/junji), fora da skill instalada.

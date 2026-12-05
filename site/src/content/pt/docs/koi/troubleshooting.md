@@ -31,12 +31,16 @@ Para falhas de gate, de sandbox, de Build e de recuperação durante uma execuç
 | `koi: command not found` ou `yokai: command not found` | A pasta de instalação não está no `PATH` | Adicione `~/.cargo/bin` (onde o instalador de shell coloca os dois) ao `PATH`, ou rode o instalador de novo. O `koi doctor` também aponta uma cópia antiga que vem antes no `PATH` |
 | `koi doctor`: `yokai` diferente do koi | Os dois binários vêm de releases diferentes | `koi update` instala a mesma release dos dois |
 | Doctor: skill `junji` não instalada | O doctor não achou a skill nas pastas de skills do agente | Rode `koi setup`. A skill auxiliar `yokai` é opcional |
-| `spawning claude adapter…` ou um erro de `codex-acp` | Falta o Node.js ou o agente | Instale o agente e, para o Claude Code e o Codex, o Node.js. Rode o doctor de novo |
-| `spawning cursor-agent…` | O Cursor CLI não está instalado | Instale o CLI do Cursor. O Yokai roda `cursor-agent acp` |
+| Doctor ou execução: `` `…` is not installed (… no registry install); run `koi agents install …` `` | O binário ACP do agente não está no `PATH` e o koi não o instalou | Rode o comando mostrado, por exemplo `koi agents install claude`, ou coloque o binário do próprio agente no `PATH`. Veja [Agentes](/docs/koi/agents) |
+| O `koi agents install` recusa: sem checksum | O registry não publica sha256 para esse agente e ele não é uma release do GitHub (o Cursor, hoje) | Instale o agente você mesmo (`cursor-agent`, no caso do Cursor). O Yokai usa o do `PATH` |
+| O `koi agents install` recusa um agente `uvx` | O koi ainda não consegue conferir pacotes Python | Instale o agente você mesmo e coloque o binário dele no `PATH` |
+| Doctor: `update available … koi agents update <nome>` | O registry em cache tem uma versão mais nova que a instalada pelo koi | Rode `koi agents update <nome>` quando quiser. Uma execução nunca atualiza sozinha |
+| Doctor: agente marcado como não verificado | O nome é um id do registry fora dos cinco agentes verificados | Pode funcionar, mas o koi não testa. Prefira `claude`, `codex`, `cursor`, `opencode` ou `antigravity` |
+| `` `cursor` is not installed (no `cursor-agent` on PATH …) `` | O CLI do Cursor não está no `PATH` | Instale você mesmo o CLI do Cursor. O Yokai roda `cursor-agent acp`. O `koi agents install cursor` sugerido recusa, porque o Cursor não publica checksum |
 | Para logo com erro do agente | O agente não está logado | Faça login pelo agente (`claude auth login`, `/connect` no OpenCode) e rode `yokai doctor --probe` |
 | Doctor: working folder ✗ | Não existe `.koi/run/`, ou você não está na raiz do repositório | Rode `/junji begin`, `plan` e `refine` primeiro |
 | `not a git repo` | A pasta não está dentro de um repositório Git | Rode `git init` e faça um primeiro commit |
-| Agente não aceito na configuração | `agent` não é `claude`, `cursor`, `opencode` nem `codex` | Escolha um agente no `yokai setup` |
+| `` `…` is not an agent name `` | `agent` não é um dos cinco nomes nem um id do registry (espaços, maiúsculas ou caminhos não são nomes) | Use `claude`, `codex`, `cursor`, `opencode`, `antigravity` ou um id do `koi agents list`, ou escolha um agente no `yokai setup` |
 | Configuração antiga encontrada | `config.yml` ou `sandbox.yml` antigos da CLI do Koi | Rode `yokai migrate` e resolva os conflitos que ele listar |
 | `tiers.medium must list at least one candidate` | Uma faixa de tier é uma lista vazia | Adicione um candidato, ou rode `yokai setup` de novo |
 

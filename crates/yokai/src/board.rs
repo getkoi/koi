@@ -258,6 +258,7 @@ mod tests {
     #[test]
     fn yaml_phase_overrides_conflict_and_checks_read_live_cards() {
         let (_dir, mut cfg) = run_folder();
+        cfg.tiers = cfg.tiers.with_distinct_high();
         let path = cfg.working_folder.join("BOARD.json");
         fs::write(
             &path,

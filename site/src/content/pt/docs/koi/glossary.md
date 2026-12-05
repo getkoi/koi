@@ -8,7 +8,9 @@ As palavras que o Junji e o Yokai usam, o que cada uma quer dizer e a palavra co
 | Junji | A skill do método que o seu agente carrega. Doze verbos. | Yokai, o programa |
 | Yokai | O programa que executa fases sem supervisão e as verifica. | A skill auxiliar `/yokai`, que só prepara sensores, tiers e sandboxes |
 | Tori | A biblioteca dentro do Yokai que conversa com os agentes por ACP. | O adaptador ACP, a peça do lado do agente |
-| Agente | A ferramenta de código que faz o trabalho: Claude Code, Codex, Cursor CLI, OpenCode. | Modelo, o LLM que o agente usa |
+| Agente | A ferramenta de código que faz o trabalho: Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity. | Modelo, o LLM que o agente usa |
+| Registry ACP | A lista pública de agentes ACP e das releases deles. O `koi agents install` instala a partir dela, com checksum. | O seu `PATH`, que sempre tem prioridade |
+| Agente verificado | Um dos cinco agentes que o koi testa: `claude`, `codex`, `cursor`, `opencode`, `antigravity`. Os outros ids do registry são não verificados. | Um agente instalado |
 | Trabalho (effort) | Uma mudança, do `begin` ao `consolidate`. Os arquivos dela ficam em `.koi/run/`. | Effort, a opção de nível de raciocínio de um modelo |
 | Fase | Um pedaço do trabalho pequeno o bastante para ser verificado sozinho. Um cartão no quadro. | Ato, uma parte da fase |
 | Quadro | `.koi/run/BOARD.json`: o `nextAction` e os cartões das fases em ordem. Execuções antigas em Markdown usam `BACKLOG.md`. | O plano, que explica o porquê |

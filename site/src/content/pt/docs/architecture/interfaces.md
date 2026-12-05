@@ -37,7 +37,7 @@ Se a máquina perder energia, a próxima execução do `yokai` continua sozinha 
 
 ## Headless na prática
 
-O modo headless é o jeito de a execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele precisa de um projeto totalmente preparado: sensores revisados, um tier e um motivo para cada fase não concluída e configurações salvas. Se faltar algo, ele para com uma mensagem em vez de perguntar. Rode `yokai doctor` nessa máquina antes.
+O modo headless é o jeito de a execução seguir sem ninguém no terminal: jobs de CI, máquinas remotas, um `nohup` no seu notebook. Ele precisa de um projeto totalmente preparado: sensores revisados, configurações salvas e, quando os tiers usam modelos diferentes, um tier e um motivo para cada fase não concluída. Se faltar algo, ele para com uma mensagem em vez de perguntar. Rode `yokai doctor` nessa máquina antes.
 
 ```bash
 yokai --headless --max-cost 25
@@ -47,6 +47,33 @@ echo $?   # 0 quando a execução avançou ou terminou, 2 em uma parada definiti
 Sem `--once`, ele executa uma fase depois da outra até uma parada ou o fim do quadro. Uma parada imprime `⚠ halt — <motivo>` no stderr. Se o Yokai nem consegue começar, por exemplo porque falta preparação, ele sai com outro código diferente de zero antes de qualquer fase rodar.
 
 O Yokai não manda notificações. O código de saída é o sinal: ligue-o a um alerta seu, ou deixe um job de CI falhar com ele. No modo headless, interrupções do agente viram parada definitiva. Rode de novo para continuar. Não existe flag `--resume`. [Rodar sozinho](/docs/koi/autonomous) tem receitas para `tmux`, `nohup`, alertas e GitHub Actions.
+
+## O que o fluxo do agente mostra
+
+Além do texto do agente, o cockpit guarda um modelo pequeno do que o agente informa no caminho ([ADR-0069](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md)):
+
+- **Chamadas de ferramenta.** Uma linha por chamada, reescrita no lugar conforme a chamada avança: `·` pendente, `⚙` rodando (`✎` numa edição), `✓` pronta, `✗` falhou, `⊘` cancelada. A linha mostra o título final que o agente deu, o arquivo e, numa edição, as contagens (`+12 −3`, ou `new file +40`) com até quatro linhas alteradas embaixo. `· preview cut` quer dizer que algumas linhas ficaram de fora.
+- **Chamadas canceladas.** Uma chamada ainda aberta quando o turno termina (concluído, abortado ou encerrado à força) fica marcada `⊘ … · cancelled`.
+- **Plano.** Uma lista só (`☰ plan 2/5 done · now: <passo>`, depois linhas `[x]`, `[~]`, `[ ]`), mantida no fim do fluxo e trocada a cada atualização.
+- **Título da sessão, modo e comandos.** Aparecem no título do painel do agente (`“Fix the parser” · mode code · 12 cmds`), não como linhas do fluxo.
+- **Outras atualizações.** Uma opção da sessão que muda ou um bloco que não é texto (`image block · image/png`) imprime uma linha `…`.
+
+O headless imprime linhas compactas:
+
+| Linha | Quando |
+| --- | --- |
+| `⚙ <título> · execute` | Um comando ou download começa a rodar |
+| `✓ <título>` | Uma chamada de ferramenta termina |
+| `✎ <título> · <arquivo> · +12 −3` | Uma edição termina |
+| `✗ <título> · failed` | Uma chamada de ferramenta falha |
+| `⊘ <título> · cancelled` | O turno terminou antes da chamada |
+| `☰ plan 2/5 done · now: <passo>` | O agente atualiza o plano |
+| `◆ session title: <título>` | O agente dá nome à sessão |
+| `… 4 commands available` | O número de comandos de barra muda |
+| `… mode: <modo>` | O modo da sessão muda |
+| `… <opção>: <valor>` | Uma opção da sessão muda |
+
+Tudo perde as sequências de controle do terminal antes de ser impresso, e nada disso vai para o disco, exceto o título da sessão, que o `sessions.jsonl` guarda (também limpo) junto com o motivo de parada do turno. A memória é limitada: 64 chamadas por turno (as concluídas saem primeiro), 12 linhas de plano, 4 linhas de prévia com 160 caracteres, dentro do limite de linhas e bytes que o fluxo já tinha. O quadro `--json` não muda; ele informa o progresso dos cards, não a atividade do agente ([ADR-0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md)).
 
 ## O que pode dar errado
 

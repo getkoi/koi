@@ -4,7 +4,9 @@
 //! Yokai owns interactive onboarding, durable configuration and diagnostics.
 //! Junji prepares the repository files independently of this executable.
 
+pub mod abort;
 pub mod acts;
+pub mod agent_launch;
 pub use koi_shared::agents as agent_skills;
 pub mod assessment;
 pub mod backlog;
@@ -24,6 +26,7 @@ pub mod ledger;
 pub mod linux_artifact;
 pub mod mascot;
 pub mod preflight;
+pub mod progress_line;
 pub mod recovery;
 pub mod sandbox;
 mod session_reuse;
@@ -31,14 +34,15 @@ pub mod sessions;
 pub mod supervisor;
 pub mod tiers;
 pub mod tui;
+pub mod turn_policy;
 pub mod vcs;
 
 pub use config::{
     leftover_tengu_yml, load_project, load_sandbox, parse_memory_bytes, project_config_path,
     project_home_of, resolve, sandbox_config_path, validate_tiers, BuildConfig, Overrides,
-    PermissionChoice, ProjectConfig, RecoveryFileConfig, RoleKind, RoleOverride, RoleTiers,
-    RolesFileConfig, RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, ThemeHour,
-    TiersConfig, TiersFileConfig, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME,
+    ProjectConfig, RecoveryFileConfig, RoleKind, RoleOverride, RoleTiers, RolesFileConfig,
+    RunConfig, SandboxBackend, SandboxConfig, SandboxFileConfig, ThemeHour, TiersConfig,
+    TiersFileConfig, APPLE_DEFAULT_CPUS, APPLE_DEFAULT_MEMORY, DEFAULT_PROJECT_HOME,
     DEFAULT_WORKING_FOLDER, SANDBOX_DOCKERFILE_NAME, SETUP_SCRIPT_NAME,
 };
 pub use domain::{Candidate, LedgerKind, ModelTier, SkipReason};

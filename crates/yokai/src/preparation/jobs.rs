@@ -104,6 +104,9 @@ pub(super) async fn propose<T: serde::de::DeserializeOwned>(
 ) -> Result<T> {
     match propose_once(cfg, connector, prompt.clone(), logs).await {
         Ok(proposal) => Ok(proposal),
+        // A login error, a refusal or a cancel is not a bad proposal: a retry
+        // would hit the same wall (ADR-0070) or undo the user's cancel.
+        Err(stop) if stop.downcast_ref::<yokai::turn_policy::RunStop>().is_some() => Err(stop),
         Err(first) => {
             let _ = logs.send(format!("\nProposal failed: {first:#}\nRetrying once with the same read-only permissions…\n"));
             let retry = format!("{prompt}\nThe previous attempt failed: {first:#}. Return the requested JSON field types exactly. Do not execute checks, edit files, or remove failing checks to resolve this error.");
@@ -130,6 +133,7 @@ async fn propose_once<T: serde::de::DeserializeOwned>(
     let (tx, mut rx) = tori::progress_channel();
     let turn = connector.run_turn(
         TurnRequest {
+            cancel: None,
             continuation_prompt: None,
             repo: cfg.repo.clone(),
             agent: candidate.agent.clone(),
@@ -140,6 +144,7 @@ async fn propose_once<T: serde::de::DeserializeOwned>(
             prompt,
             permission: PermissionMode::ApproveReads,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
         },
         tx,
@@ -158,6 +163,16 @@ async fn propose_once<T: serde::de::DeserializeOwned>(
     };
     while let Ok(event) = rx.try_recv() {
         collect(event, &mut output, logs);
+    }
+    let mut result = result;
+    result.agent.get_or_insert_with(|| candidate.agent.clone());
+    yokai::turn_policy::check(&result)?;
+    if result.stop_reason == Some(tori::StopReason::Refusal) {
+        return Err(yokai::turn_policy::RunStop::Refused(format!(
+            "`{}` refused to write this proposal (stop reason: refusal) — adjust the request (r) or edit the draft by hand",
+            candidate.agent
+        ))
+        .into());
     }
     if result.is_error {
         bail!(
@@ -194,8 +209,11 @@ fn collect(event: ProgressEvent, output: &mut String, logs: &Logs) {
             let _ = logs.send(chunk);
         }
         ProgressEvent::TurnRestarted => output.clear(),
-        ProgressEvent::ToolCall { name, detail } => {
-            let _ = logs.send(format!("Reading: {name} {detail}\n"));
+        // Only a call's start is a new activity; its updates stay quiet.
+        ProgressEvent::ToolCall(tc) if tc.started => {
+            let title = tc.title.as_deref().unwrap_or_default();
+            let kind = tc.kind.map_or("", |k| k.as_str());
+            let _ = logs.send(format!("Reading: {title} {kind}\n"));
         }
         _ => {}
     }

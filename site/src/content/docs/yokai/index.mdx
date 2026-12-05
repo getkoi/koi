@@ -19,7 +19,7 @@ order: 10
 
 Use Yokai when the plan is reviewed, the phases are on the board, and you want them to run on their own in a terminal, on a server or in CI. It suits overnight runs, long migrations and CI jobs. It stops and shows why when it needs you: a gated phase, a halt, or the end of the board. For a single phase you want to watch closely, `/junji next` in your agent is simpler, and `/junji goal` runs several in your agent's chat. [Run on its own](/en/docs/koi/autonomous) compares the two.
 
-Yokai is a Rust program, the `yokai` command. It works with Claude Code, Codex, Cursor CLI and OpenCode. It does not need the Junji skill installed; it reads the files Junji wrote.
+Yokai is a Rust program, the `yokai` command. It works with Claude Code, Codex, Cursor CLI, OpenCode and Google Antigravity, and with other agents from the ACP registry ([Agents](/en/docs/koi/agents)). It does not need the Junji skill installed; it reads the files Junji wrote.
 
 ## What it adds over Junji alone
 
@@ -35,7 +35,7 @@ Yokai is a Rust program, the `yokai` command. It works with Claude Code, Codex, 
 
 You need Git, a signed-in agent, and a repository where Junji has run `begin`, `plan` and `refine`.
 
-1. [Install Yokai](/en/docs/koi/install#3-install-yokai-optional).
+1. [Install Yokai](/en/docs/koi/install#3-run-koi-setup).
 2. [Prepare the project](/en/docs/yokai/preparation) with `yokai setup --once`: choose the agent and model, review the checks and the phase tiers.
 3. [Run one phase](/en/docs/yokai/run) and inspect the commit. Then run `yokai`, or `yokai --headless`, and leave the rest running.
 

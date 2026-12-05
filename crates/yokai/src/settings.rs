@@ -127,12 +127,14 @@ pub fn load(working_folder: &Path) -> Result<Value, Error> {
     Ok(value)
 }
 
-/// Drop a leftover `swarm:` block and `phases.*.strategy` the next time a file is saved.
+/// Drop a leftover `swarm:` block, the removed `permission:` key (ADR-0066) and
+/// `phases.*.strategy` the next time a file is saved.
 fn omit_retired_execution_fields(value: &mut Value) {
     let Some(map) = value.as_mapping_mut() else {
         return;
     };
     map.remove(Value::String("swarm".into()));
+    map.remove(Value::String("permission".into()));
     let Some(phases) = map
         .get_mut(Value::String("phases".into()))
         .and_then(Value::as_mapping_mut)

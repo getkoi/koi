@@ -177,6 +177,7 @@ pub async fn run(
         // FEEDBACK.md. ApproveAll: it must be free to edit files unattended.
         let prompt = prompts::coder(&req.spec, &feedback_abs, &req.guides);
         let coder = TurnRequest {
+            cancel: None,
             repo: req.repo.clone(),
             agent: req.agent.clone(),
             model: req.model.clone(),
@@ -186,6 +187,7 @@ pub async fn run(
             prompt,
             permission: PermissionMode::ApproveAll,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: req
                 .walk
@@ -199,7 +201,10 @@ pub async fn run(
                     )
                 }),
         }
-        .bind_live_session(req.live_session_path.as_deref());
+        .bind_live_session(
+            req.live_session_path.as_deref(),
+            crate::config::RoleKind::Coder.as_str(),
+        );
         let coder_summary = run_turn_forwarding(
             connector,
             coder,
@@ -210,6 +215,9 @@ pub async fn run(
         .await?;
         add_cost(&mut cost_usd, coder_summary.accounted_cost());
         add_tokens(&mut tokens, coder_summary.accounted_tokens());
+        // A login error, a refusal or an abort ends the loop before the sensors:
+        // judging the tree would only judge work that never happened (ADR-0070).
+        let stop = crate::turn_policy::check(&coder_summary);
         let _ = events
             .send(LoopEvent::TurnCompleted {
                 iter: n,
@@ -217,6 +225,7 @@ pub async fn run(
                 summary: coder_summary,
             })
             .await;
+        stop?;
 
         // Sense — sensor commands against the tree.
         if let Some(folder) = &req.reviewed_gate {
@@ -251,6 +260,7 @@ pub async fn run(
                     let (report, judge_summary) = run_judge(connector, j, &req, &events).await?;
                     add_cost(&mut cost_usd, judge_summary.accounted_cost());
                     add_tokens(&mut tokens, judge_summary.accounted_tokens());
+                    let stop = crate::turn_policy::check(&judge_summary);
                     let _ = events
                         .send(LoopEvent::TurnCompleted {
                             iter: n,
@@ -258,6 +268,7 @@ pub async fn run(
                             summary: judge_summary,
                         })
                         .await;
+                    stop?;
                     Some(report)
                 }
                 None => {
@@ -346,6 +357,7 @@ async fn run_judge(
     events: &Sender<LoopEvent>,
 ) -> Result<(JudgeReport, TurnSummary)> {
     let turn = TurnRequest {
+        cancel: None,
         repo: req.repo.clone(),
         agent: judge.agent.clone().unwrap_or_else(|| req.agent.clone()),
         model: judge.model.clone().or_else(|| req.model.clone()),
@@ -355,6 +367,7 @@ async fn run_judge(
         prompt: prompts::judge(&req.spec),
         permission: PermissionMode::ApproveReads,
         live_session_path: None,
+        live_session_role: None,
         resume_session_id: None,
         continuation_prompt: req
             .walk
@@ -362,7 +375,10 @@ async fn run_judge(
             .filter(|ctx| ctx.token_savings)
             .map(|ctx| prompts::judge(&crate::session_reuse::spec_reference(ctx))),
     }
-    .bind_live_session(req.live_session_path.as_deref());
+    .bind_live_session(
+        req.live_session_path.as_deref(),
+        crate::config::RoleKind::Judge.as_str(),
+    );
     let (ptx, mut prx) = progress_channel();
     let collector = {
         let events = events.clone();

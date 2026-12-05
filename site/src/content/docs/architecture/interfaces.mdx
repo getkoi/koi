@@ -39,7 +39,7 @@ If the machine loses power, the next `yokai` launch continues on its own from th
 
 ## Headless in practice
 
-Headless is how a run goes on with nobody at the terminal: CI jobs, remote machines, a `nohup` on your laptop. It needs a fully prepared project: reviewed sensors, a tier and reason for every unfinished phase, and saved settings. If anything is missing it stops with a message instead of asking. Run `yokai doctor` on that machine first.
+Headless is how a run goes on with nobody at the terminal: CI jobs, remote machines, a `nohup` on your laptop. It needs a fully prepared project: reviewed sensors, saved settings and, when your tiers use different models, a tier and reason for every unfinished phase. If anything is missing it stops with a message instead of asking. Run `yokai doctor` on that machine first.
 
 ```bash
 yokai --headless --max-cost 25
@@ -49,6 +49,33 @@ echo $?   # 0 when the run advanced or completed, 2 on a halt
 Without `--once`, it runs phase after phase until a halt or the end of the board. A halt prints `⚠ halt — <reason>` on stderr. If Yokai cannot start at all, for example because preparation is missing, it exits with another non-zero code before any phase runs.
 
 Yokai sends no notifications. The exit code is the signal: wire it to an alert of your own, or let a CI job fail on it. Agent interrupts map to a halt in headless mode. Relaunch to continue; there is no `--resume` flag. [Run on its own](/en/docs/koi/autonomous) has recipes for `tmux`, `nohup`, alerts and GitHub Actions.
+
+## What the agent stream shows
+
+Besides the agent's text, the cockpit keeps a small model of what the agent reports along the way ([ADR-0069](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0069-tori-progress-events-tool-call-lifecycle-bounded-and-coalesced.md)):
+
+- **Tool calls.** One row per call, rewritten in place as the call moves on: `·` pending, `⚙` running (`✎` for an edit), `✓` done, `✗` failed, `⊘` cancelled. The row shows the title the agent settles on, the file, and for an edit the counts (`+12 −3`, or `new file +40`) with up to four changed lines under it. `· preview cut` means some lines were left out.
+- **Cancelled calls.** A call still open when the turn ends (finished, aborted or killed) is marked `⊘ … · cancelled`.
+- **Plan.** One checklist (`☰ plan 2/5 done · now: <step>`, then `[x]`, `[~]`, `[ ]` rows), kept at the live end of the stream and replaced on every update.
+- **Session title, mode and commands.** Shown in the agent pane's title (`“Fix the parser” · mode code · 12 cmds`), not as stream lines.
+- **Other updates.** A session option change or a non-text block (`image block · image/png`) prints one `…` line.
+
+Headless prints compact lines instead:
+
+| Line | When |
+| --- | --- |
+| `⚙ <title> · execute` | A command or fetch starts running |
+| `✓ <title>` | A tool call finishes |
+| `✎ <title> · <file> · +12 −3` | An edit finishes |
+| `✗ <title> · failed` | A tool call fails |
+| `⊘ <title> · cancelled` | The turn ended before the call did |
+| `☰ plan 2/5 done · now: <step>` | The agent updates its plan |
+| `◆ session title: <title>` | The agent names the session |
+| `… 4 commands available` | The number of slash commands changes |
+| `… mode: <mode>` | The session's mode changes |
+| `… <option>: <value>` | A session option changes |
+
+Everything loses its terminal control sequences before it is printed, and none of it is saved to disk except the session title, which `sessions.jsonl` keeps (also stripped) with the turn's stop reason. Memory is bounded: 64 tool calls per turn (finished ones are dropped first), 12 plan rows, 4 preview lines of 160 characters, inside the stream's existing line and byte budget. The `--json` board is unchanged; it reports card progress, not the agent's activity ([ADR-0063](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0063-json-board-progress.md)).
 
 ## What can go wrong
 

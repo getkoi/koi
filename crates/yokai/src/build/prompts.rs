@@ -36,7 +36,9 @@ pub fn plan(hww: &str, gated: bool, phase_id: &str, file: &str) -> String {
 
 /// Seal-act turn prompt: METHOD completion steps 6–7.
 /// `gated` is true only when the phase is gated and this run pre-authorized it.
-pub fn seal(phase_id: &str, hww: &str, gated: bool) -> String {
+/// `feedback_abs` is where Seal records a held commit (a possible secret), so
+/// recovery sends the phase back to Build (ADR-0074).
+pub fn seal(phase_id: &str, hww: &str, gated: bool, feedback_abs: &Path) -> String {
     let gated = if gated {
         " This [gated] phase is pre-authorized for this run: pass --allow-gated to board move."
     } else {
@@ -44,7 +46,12 @@ pub fn seal(phase_id: &str, hww: &str, gated: bool) -> String {
     };
     fill(
         include_str!("../../prompts/seal.md"),
-        &[("id", phase_id), ("hww", hww), ("gated", gated)],
+        &[
+            ("id", phase_id),
+            ("hww", hww),
+            ("gated", gated),
+            ("feedback", &feedback_abs.display().to_string()),
+        ],
     )
     .trim()
     .to_string()
@@ -119,14 +126,16 @@ mod tests {
 
     #[test]
     fn seal_names_the_phase() {
-        let p = seal("P3", "/hww", false);
+        let p = seal("P3", "/hww", false, Path::new("/tmp/FEEDBACK.md"));
         assert!(p.contains("Phase P3"));
         assert!(p.contains("COMPLETION steps"));
         assert!(
             !p.contains("{{gated}}") && !p.contains("pre-authorized"),
             "{p}"
         );
-        assert!(seal("P3", "/hww", true).contains("pass --allow-gated"));
+        assert!(
+            seal("P3", "/hww", true, Path::new("/tmp/FEEDBACK.md")).contains("pass --allow-gated")
+        );
     }
 
     #[test]
@@ -170,8 +179,58 @@ mod tests {
 
     #[test]
     fn seal_points_at_skills_for_seal() {
-        let p = seal("P3", "/hww", false);
+        let p = seal("P3", "/hww", false, Path::new("/tmp/FEEDBACK.md"));
         assert!(p.contains("Skills"));
         assert!(p.contains("**seal**"));
+    }
+
+    // ── Secrets check in layers (ADR-0074) ──
+
+    #[test]
+    fn coder_checks_its_own_changes_for_credentials() {
+        let p = coder("SPECTEXT", Path::new("/tmp/FEEDBACK.md"), &[]);
+        assert!(p.contains("variable name"), "{p}");
+        assert!(p.contains("check your OWN changes for credentials"), "{p}");
+        assert!(p.contains("gitleaks git --pre-commit --redact"), "{p}");
+        assert!(p.contains("git ls-files -o --exclude-standard"), "{p}");
+        assert!(
+            p.contains("never point it at the whole tree or the history"),
+            "{p}"
+        );
+        assert!(p.contains("read the diff yourself"), "{p}");
+    }
+
+    #[test]
+    fn judge_blocks_an_added_credential_without_its_value() {
+        let p = judge("SPECTEXT");
+        assert!(p.contains("line the diff ADDS"), "{p}");
+        assert!(p.contains("is a \"blocking\" finding"), "{p}");
+        assert!(p.contains("never its value"), "{p}");
+        assert!(p.contains("run no scanner"), "{p}");
+    }
+
+    #[test]
+    fn seal_checks_only_staged_changes_and_records_a_held_commit() {
+        let p = seal("P3", "/hww", false, Path::new("/tmp/run/FEEDBACK.md"));
+        assert!(p.contains("check ONLY the staged changes"), "{p}");
+        assert!(
+            p.contains("gitleaks git --pre-commit --staged --redact"),
+            "{p}"
+        );
+        assert!(p.contains("git diff --cached"), "{p}");
+        assert!(
+            p.contains("Never scan the whole tree or the history"),
+            "{p}"
+        );
+        assert!(p.contains("add it to `.gitignore`"), "{p}");
+        assert!(
+            p.contains("commit nothing and leave the phase not done"),
+            "{p}"
+        );
+        assert!(p.contains("/tmp/run/FEEDBACK.md"), "{p}");
+        assert!(!p.contains("{{feedback}}"), "{p}");
+        assert!(p.contains("never the value"), "{p}");
+        // The check runs before anything is marked done.
+        assert!(p.find("credentials check").unwrap() < p.find("mark it done").unwrap());
     }
 }

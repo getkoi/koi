@@ -214,7 +214,9 @@ impl AgentConnector for LaneConnector<'_> {
             save(&usage_path, &Usage::default())?;
             save(&candidate_path, &candidate)?;
         }
-        req = req.bind_live_session(Some(&handle));
+        // Lanes share one conversation per session role (ADR-0050/0051): key the
+        // handle on the lane's role, not the turn's.
+        req = req.bind_live_session(Some(&handle), self.role.session_role().as_str());
         let mut summary = self.inner.run_turn(req.clone(), events.clone()).await?;
         account(&mut summary, &usage_path)?;
         if summary.is_error
@@ -240,6 +242,8 @@ impl AgentConnector for LaneConnector<'_> {
                     iter: None,
                     work_item: None,
                     work_title: None,
+                    stop_reason: summary.stop_reason.as_ref().map(|r| r.as_str().to_string()),
+                    title: summary.session_title.as_deref().map(tori::sanitize),
                     ended_at_unix: crate::ledger::now_unix(),
                 },
             ))?;
@@ -265,6 +269,7 @@ impl AgentConnector for LaneConnector<'_> {
                 &tori::live_session::LiveSession {
                     session_id: id.clone(),
                     agent: candidate.agent,
+                    role: Some(self.role.session_role().as_str().into()),
                 },
             ))?;
         }
@@ -356,6 +361,7 @@ mod tests {
 
     fn request() -> TurnRequest {
         TurnRequest {
+            cancel: None,
             repo: PathBuf::from("."),
             agent: "ignored".into(),
             model: None,
@@ -365,6 +371,7 @@ mod tests {
             prompt: crate::build::coder("LARGE SPEC", Path::new("/tmp/FEEDBACK.md"), &[]),
             permission: tori::PermissionMode::ApproveAll,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
         }

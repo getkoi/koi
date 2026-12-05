@@ -86,13 +86,15 @@ With this file, a `medium` phase codes with Sonnet and is reviewed by Opus. If t
 
 ## Who chooses the tier
 
-Yokai proposes a tier and a reason for each unfinished phase during setup, or the optional `/yokai assess` helper does it from chat. You approve with Approve and continue. A saved, complete choice is authoritative: Yokai does not ask again at the next launch or check it against a hash. Reconsider it yourself when a phase's scope changes. Headless startup stops if a phase has no tier or no reason.
+With one model for every tier there is nothing to choose: phases need no tier, setup has no Phases step, and headless startup does not ask for one.
+
+When your tiers use different models, each unfinished phase needs a tier and a reason. In the Phases step of setup, Use defaults fills Medium where a tier is missing, and Propose with the agent asks your agent for a tier and a reason per phase. The optional `/yokai assess` helper does the same from chat. You approve with Approve and continue. A saved, complete choice is authoritative: Yokai does not ask again at the next launch or check it against a hash. Reconsider it yourself when a phase's scope changes. With different models per tier, headless startup stops if a phase has no tier or no reason.
 
 A rough guide: `low` for mechanical edits with clear checks, `medium` for bounded work with good tests, `high` for cross-module changes and migrations, `ultra` for tightly coupled work where another failed attempt is expensive. [Agents and models](/en/docs/yokai/models) suggests concrete models.
 
 ## What can go wrong
 
-- `missing or incomplete phase assessment`. A phase has no `model-tier` or no `reason`. Open `yokai setup` and approve the proposals.
+- `missing or incomplete phase assessment`. Your tiers use different models and a phase has no `model-tier` or no `reason`. Open `yokai setup` and complete the Phases step.
 - `tiers.medium must list at least one candidate`. A band is an empty list. Add a candidate or rerun setup.
 - Every candidate skipped. The agent is logged out or out of quota. Fix the login, or wait for `retry_after_secs`.
 - A notice like `effort ... exposes no ... selection`. The turn still runs, but the candidate sets `effort` on an agent that has no reasoning selector, often Cursor. Remove `effort` from that candidate.

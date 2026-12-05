@@ -22,9 +22,9 @@ impl Wizard {
             self.method_text(theme)
         } else if self.step == Step::Ready && !self.expanded {
             let mut lines = Vec::new();
-            for step in Step::ALL.into_iter().take(4) {
+            for step in self.steps().into_iter().filter(|s| *s != Step::Ready) {
                 lines.push(heading(
-                    &format!("{}  {}", step.index() + 1, step.label()),
+                    &format!("{}  {}", self.number(step), step.label()),
                     theme,
                 ));
                 if matches!(
@@ -47,6 +47,17 @@ impl Wizard {
                 }
                 .into(),
             );
+            lines.push("".into());
+            lines.push(
+                if self.cfg.token_savings {
+                    "Token savings is on: each phase reuses two agent sessions (one to plan, code and seal, one to review) and spends fewer tokens. Agents may not delegate to subagents."
+                } else {
+                    "Token savings is off: every agent turn opens a fresh session. Turn it on to reuse two sessions per phase and spend fewer tokens."
+                }
+                .into(),
+            );
+            lines.push("".into());
+            lines.push(yokai::config::AUTONOMY_NOTICE.into());
             lines
         } else {
             self.review_text(theme)
@@ -231,14 +242,14 @@ impl Wizard {
                             if self.step != Step::Ready {
                                 return None;
                             }
-                            Step::ALL
+                            self.steps()
                                 .into_iter()
-                                .take(4)
+                                .filter(|step| *step != Step::Ready)
                                 .find(|step| {
                                     line.to_string()
-                                        .starts_with(&format!("{}  ", step.index() + 1))
+                                        .starts_with(&format!("{}  ", self.number(*step)))
                                 })
-                                .map(Step::key)
+                                .map(|step| (b'0' + self.number(step) as u8) as char)
                         });
                     if let Some(key) = key {
                         fields.push((line_offset, height, key));
@@ -590,6 +601,29 @@ impl Wizard {
             return vec!["Preparing repository-backed checks…".into()];
         };
         let mut text = vec![];
+        if draft.proposal.scripts.is_empty() {
+            return vec![
+                heading("No checks yet", theme),
+                "".into(),
+                "Checks are the scripts Yokai runs after every phase to decide whether it passed.".into(),
+                "".into(),
+                "Continue without checks runs with none: each phase is reviewed by the judge only, and nothing runs your tests. The choice is saved in .koi/yokai.yml until you add scripts.".into(),
+                "".into(),
+                "Propose with the agent asks your agent to draft them from the verification bar, CI and package scripts. You can give it instructions first. It is one read-only agent turn, and nothing is saved until you approve.".into(),
+                "".into(),
+                format!(
+                    "Or write them yourself: add executable scripts to {} and choose Reload.",
+                    {
+                        let dir = self.cfg.sensors_dir();
+                        dir.strip_prefix(&self.cfg.repo)
+                            .unwrap_or(&dir)
+                            .display()
+                            .to_string()
+                    }
+                )
+                .into(),
+            ];
+        }
         if let Some((name, script)) = draft.proposal.scripts.iter().nth(self.row) {
             text.push(heading(name, theme));
             text.push("".into());

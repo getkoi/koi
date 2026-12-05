@@ -16,7 +16,8 @@ disposable context windows. It ships as method + runtimes:
   ([`crates/koi/`](crates/koi/), framework [ADR-0015](docs/adr/0015-koi-cli.md)): `koi setup` (terminal
   wizard: detects coding agents, installs the junji skill and optional yokai helper skill from the
   release's `koi-skills.tar.gz`, optionally installs yokai of the same version), `koi update`, `koi doctor`,
-  and `koi board status|move` (the JSON board tool).
+  `koi board status|move` (the JSON board tool), and `koi agents list|install|update|remove` (ACP agents
+  from the public ACP registry, checksummed, never installed during a run; ADR-0073).
 - **Junji** creates its folders and copies templates itself, and needs `koi` for board operations:
   when `koi` is missing the skill stops and asks the user to install it (hand edits only after an
   explicit decline). It requires runnable verification commands, human gates and commits; sensor
@@ -24,7 +25,8 @@ disposable context windows. It ships as method + runtimes:
 - **yokai** (driver): the setup/diagnostics owner and a fail-fast supervisor that runs a junji project's phases through a coding
   agent (Plan → Build → Seal, optional recovery) and verifies each on disk, never trusting the agent's
   self-report.
-- **tori**: the shared ACP connector port used by yokai.
+- **tori**: the shared ACP connector port used by yokai. It runs the `AgentLaunch` its caller resolves
+  (PATH first, then a `koi agents` install) and has no network or install code.
 
 ## Where things live
 
@@ -32,11 +34,12 @@ disposable context windows. It ships as method + runtimes:
   - `crates/yokai/` — the `yokai` binary (supervisor + TUI + Build loop + recovery), the **driver** glossary
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
-  - `crates/koi/` — the `koi` binary (setup wizard, update, doctor, board CLI).
+  - `crates/koi/` — the `koi` binary (setup wizard, update, doctor, board CLI, `agents` installer).
   - `crates/koi-board/` — the one JSON board implementation (status, move, locked atomic edits) that
     `koi board` and yokai share.
-  - `crates/koi-shared/` — agent and skill-folder detection, release asset URLs and the daily
-    release notice, shared by koi and yokai.
+  - `crates/koi-shared/` — agent and skill-folder detection, release asset URLs, the daily
+    release notice, and the ACP registry types plus agent resolution (`registry`, `acp_agents`),
+    shared by koi and yokai.
 - [`skills/`](skills/) — the exported skills:
   - `skills/junji/` — the **junji** method skill: thin `SKILL.md` + `verbs/` (progressive
     disclosure), method glossary ([`CONTEXT.md`](skills/junji/CONTEXT.md)), `templates/`, thin `references/`
@@ -120,6 +123,9 @@ Bar: WCAG 2.1 AA, keyboard-navigable, and full `prefers-reduced-motion` fallback
   [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) and
   [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), and the README in sync. Run
   `bash scripts/link-skills.sh` to symlink local skills into `~/.claude/skills` for local testing.
+- **Tori security.** Read [`crates/tori/SECURITY.md`](crates/tori/SECURITY.md) before changing
+  `crates/tori` (code or dependencies) or any `TurnRequest` call site; its "Rules for contributors"
+  list each invariant with the test that proves it.
 - **Decisions are ADRs.** A decision that changes driver behavior → `crates/yokai/docs/adr/`; a
   system-wide decision about the shared skill + driver on-disk convention → `docs/adr/`; a method-skill
   packaging decision → `docs/adr/junji/`; a site design decision → `site/`.

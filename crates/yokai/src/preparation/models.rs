@@ -59,7 +59,8 @@ impl Picker {
         self.status =
             "Loading the agent's model menu… You can still use its default or a custom ID.".into();
         self.task = Some(tokio::spawn(async move {
-            tori::list_models(&agent, &repo).await
+            let resolver = yokai::agent_launch::shared();
+            tori::list_models(resolver.as_ref(), &agent, &repo).await
         }));
     }
 

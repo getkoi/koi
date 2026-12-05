@@ -50,7 +50,6 @@ build:
 | `tiers.retry_after_secs` | Seconds | `3600` |
 | `roles.<role>.tier` | `low`, `medium`, `high`, `ultra` for `plan`, `coder`, `judge`, `seal`, `triage`, `repair`, `fix` | Phase tier for the first four, `ultra` for the last three |
 | `session_options` | Map of ACP option name to value, for example `Mode: agent` | Empty |
-| `permission` | `approve-all`, `approve-reads`, `deny-all` | `approve-all` |
 | `agent_timeout_secs` | Seconds per agent turn | `1800` |
 | `sensor_timeout_secs` | Seconds per sensor script | `900` |
 | `token_savings` | `true`, `false` | `false` |
@@ -67,6 +66,8 @@ build:
 A candidate has `agent` and optionally `model`, `effort` and `speed`. `speed` is an opaque session option, applied as `fast` for that turn. Unknown role names are errors.
 
 Launch-only choices never go in these files: `--max-cost`, `--max-tokens`, `--once`, `--headless`, `--host`, `--allow-gated`, `--theme`.
+
+`permission` was removed. The agent always acts without asking for confirmation ([Security and privacy](/en/docs/koi/security)). An older file that still has `permission:` loads: Yokai prints a one-line warning, ignores the key and drops it the next time setup saves. You can delete it by hand.
 
 ## Phase assessments
 
@@ -90,7 +91,7 @@ Approve these in setup's Phases step or with `/yokai assess`. A complete, saved 
 
 ## Token savings
 
-`token_savings: true`, or `yokai --token-savings` for one launch, keeps two agent sessions per phase instead of one per turn:
+`token_savings: true` (the Token savings choice on the last screen of `yokai setup`), or `yokai --token-savings` for one launch, keeps two agent sessions per phase instead of one per turn:
 
 - one session for Plan, every coder turn and Seal, chosen by the coder role;
 - one session for every judge turn, chosen by the judge role.

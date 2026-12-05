@@ -25,7 +25,8 @@ _Avoid_: test success, phase approval, plan approval
 **Phase assessment**:
 A reviewed choice of model-capability tier, with a short reason, for one unfinished phase.
 Human-approved YAML from the helper or CLI is authoritative without a separate approval receipt.
-Missing or incomplete entries stop unattended execution; scope changes are reconsidered through
+Required only when the tiers use different models (ADR-0075); then missing or incomplete entries
+stop unattended execution; scope changes are reconsidered through
 the assessment workflow. There is no execution-strategy choice (ADR-0062, framework ADR-0012).
 _Avoid_: method plan, phase approval, time estimate, strategy, plain, swarm
 
@@ -72,7 +73,7 @@ _Avoid_: cheap model, two-session cap, swarm
 Crash-safe handle for the ACP session that was in flight when a turn was interrupted. Plan, coder,
 judge, and seal turns write `.koi/run/live-session.json`. Written the moment the session exists;
 cleared only when that turn finishes without error. Not the session log.
-Ignored (and cleared) when its `agent` does not match the next turn.
+Ignored (and cleared) when its `agent` or `role` does not match the next turn.
 Token savings retains separate phase-scoped handles after successful turns as well.
 _Avoid_: session log, sessions.jsonl, Claude CLI `--resume`
 
@@ -98,14 +99,29 @@ _Avoid_: step map, progress bar, act banner (those live in the agent stream), sp
 
 **ACP adapter**:
 The per-agent shim that makes an agent speak ACP: what a connector actually talks to. Sometimes a separate
-program the connector launches (Claude Code and Codex need one); sometimes built into the agent itself (Cursor CLI and
-OpenCode serve ACP natively). Whether an agent's adapter is external is what decides if that agent drags in
+program the connector launches (Claude Code and Codex need one; Antigravity's comes from the ACP registry); sometimes
+built into the agent itself (Cursor CLI and OpenCode serve ACP natively). Whether an agent's adapter is external is what decides if that agent drags in
 its own runtime.
 _Avoid_: bridge, wrapper, connector (the connector consumes the adapter)
 
 **Agent**:
-The external coding tool that does the actual work in a phase: Claude Code, Codex, Cursor, Gemini, OpenCode.
+The external coding tool that does the actual work in a phase: Claude Code, Codex, Cursor, OpenCode,
+Google Antigravity, or any other agent in the ACP registry. Named by an alias (`claude`, `codex`,
+`cursor`, `opencode`, `antigravity`: the **verified** agents) or a raw registry id (unverified).
 _Avoid_: model, harness, LLM, assistant, bot, candidate
+
+**Agent launch**:
+What the driver hands Tori to start an agent: an absolute program, its arguments and extra env
+(`tori::AgentLaunch`, from a `ResolveAgent`). Resolved from the agent's own ACP binary on `PATH`,
+else an **agent install**; otherwise the turn fails with "not installed" and the install command
+(ADR-0073). Tori never picks the program itself.
+_Avoid_: recipe, adapter command, npx fallback
+
+**Agent install**:
+One version of an agent that `koi agents install` downloaded from the ACP registry, checked
+against its checksum, and recorded in `installed.json` under the agents dir. Made and updated only
+by `koi agents`, never during a run; a running driver holds a lease on the version it launched.
+_Avoid_: auto-install, download (a run never downloads), cache
 
 **Model**:
 The specific LLM an Agent runs for a phase: e.g. opus or sonnet inside Claude Code, or one of
@@ -118,8 +134,14 @@ _Avoid_: agent, harness, LLM, tier, candidate
 The **tier** selected for a turn kind through `roles.<slot>.tier` in Yokai settings (ADR-0038, ADR-0049). Slots are plan, coder, judge, seal, triage, repair, and fix. Plan / coder / judge / seal:
 omit ⇒ the phase **tier**. Repair / Fix / Diagnose (triage): omit ⇒ **ultra**. The cockpit shows
 the **active** candidate for the live turn.
-_Avoid_: permission mode (run-global), session options map (run-global in v1), agent/model/effort
+_Avoid_: permission posture (fixed per role, not a profile setting), session options map (run-global in v1), agent/model/effort
 override (retired; the candidate list is the inheritance root)
+
+**Permission posture**:
+How Tori answers an agent's permission request: approve-all for write roles (plan, coder, seal,
+repair, fix), approve-reads for read-only roles (judge, diagnose, preparation). Internal and fixed
+per role; not a setting. The agent acts without asking for confirmation (ADR-0066).
+_Avoid_: permission mode, `--permission`, deny-all (removed)
 
 
 **Effort**:
@@ -200,9 +222,20 @@ the run's `CONTEXT.md › Skills`).
 _Avoid_: skill (the prompt itself), subagent, system prompt, guide.
 
 **Feedback thread** (`FEEDBACK.md`):
-The on-disk, append-only record of sensor and judge findings. Yokai is its **sole writer**; the
-coder reads it on the next iteration. A Build miss is yokai-appended like other Build findings.
+The on-disk, append-only record of sensor and judge findings. Yokai writes it during the Build
+loop; the coder reads it on the next iteration. A Build miss is yokai-appended like other Build
+findings. The one other writer is a Seal that holds its commit over a possible secret: it appends a
+`## Seal: possible secret` section (kind, file, line — never the value) for recovery to read.
 _Avoid_: log, report, review comments, transcript.
+
+**Secrets check**:
+The prompt-level reminder, in layers, to keep credentials out of a phase's commit (ADR-0074): the
+coder (and Fix/Repair) checks its own changes, the **judge** blocks a credential on an added line,
+**Seal** checks only the staged changes and holds the commit for a pasted value, and recovery never
+commits over a recorded finding (Diagnose grants Build). Scope is the current phase's changes only,
+never the whole repository or its history. Influence on an agent, not a guarantee: yokai runs no
+scanner of its own.
+_Avoid_: secret scanning (yokai runs none), redaction, masking, secret filter, security review.
 
 **Spec**:
 The task the Build loop is converging toward. When junji is the caller, the spec *is* the phase
@@ -343,16 +376,48 @@ that candidate is not retried until retry-after elapses. Missing effort/speed is
 skip. A red gate or not-converged is the work failing, not a skip.
 _Avoid_: halt, fallback, failure (work failure is the gate)
 
+**Stop reason**:
+How the agent says a turn ended: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or
+`cancelled`. Yokai's policy (ADR-0070): a partial stop gets a **continuation**; a refusal tries the
+next candidate once, then halts; `cancelled` is a **graceful abort**; a login error halts at once.
+Recorded per turn in the session log.
+_Avoid_: exit code, finish reason, status
+
+**Continuation**:
+A short "continue where you stopped" prompt in the same session after a partial stop
+(`max_tokens`, `max_turn_requests`), at most twice per turn. Not a retry (the session and its work
+are kept) and not a session replacement (that is token savings' answer to context exhaustion).
+_Avoid_: retry, resume (that is `[r]`), follow-up
+
+**Graceful abort**:
+Stopping a live turn with ACP `session/cancel` and a bounded wait (11 s) before killing the
+adapter (ADR-0071). The cockpit shows **stopping…** meanwhile; a second abort forces the kill. The
+session is kept and the run parks **Stopped**.
+_Avoid_: kill (that is the fallback), pause, interrupt
+
+**Tool-call row**:
+One line in the **agent stream** per tool call, rewritten in place as the call moves from pending to
+running to done, failed or cancelled; it accumulates the call's title, file and diff preview.
+Bounded per turn.
+_Avoid_: tool log, tool event (one row folds many events)
+
+**Agent plan**:
+The checklist the agent reports while it works (ACP plan updates), shown as one entry at the live end
+of the **agent stream**. Not the phase plan (`.koi/plans/`) and not the Plan act.
+_Avoid_: plan (alone), todo list
+
 **Progress event**:
 A single normalized update streamed from a connector during a turn: the agent's message text, its reasoning
-(a **thought**), a tool call, a file edit, a context-window **usage** update (tokens-in-context vs. the
+(a **thought**), one step of a tool call (its start or an update, tracked by id; an edit is a tool call
+of kind `edit` with its diff preview), the **agent plan**, the session title, mode, slash commands or a
+changed session option, a non-text block (metadata only), a context-window **usage** update (tokens-in-context vs. the
 model's window size), or the model's **declared** context window (its size read from the model's config
 metadata at session open, for agents that stream no live usage): mapped from the agent's raw output so the
 TUI stays agent-agnostic. Message text and thoughts stream as raw chunks a consumer coalesces into the
 **agent stream**; the window updates are side-band telemetry that drive the context gauge and never enter
 that line stream. Channels and coalesced pending buffers are **bounded** (tori's `ProgressEmitter`): under
-backpressure, text coalesces within a cap and notices may drop: the ACP handler never blocks on a full
-queue (ADR-0025).
+backpressure, text coalesces within a cap, tool calls merge by id (terminal status kept), snapshots keep
+the latest and notices may drop: the ACP handler never blocks on a full queue (ADR-0025, ADR-0069).
 _Avoid_: message, notification, token
 
 **Stall**:
@@ -405,8 +470,8 @@ dark/light as theme names (say yoru / hiru); calling **terminal** an hour
 
 **Deliverable**:
 The commit range (`head_before`→`head_after`) that proved a phase run moved HEAD: what the
-TUI's Deliverable view reads (ADR-0019). Distinct from the live `FileEdit` stream (paths only,
-during a turn) and from the contract's `commit_made` boolean (whether HEAD moved, not what it
+TUI's Deliverable view reads (ADR-0019). Distinct from the live **tool-call rows** (edits with a
+bounded diff preview, during a turn) and from the contract's `commit_made` boolean (whether HEAD moved, not what it
 left).
 _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliverable)
 
@@ -449,7 +514,7 @@ _Avoid_: diff view, changes, delivery, patch (a patch is a file slice of a deliv
   bounded); the **session log** is durable per-turn JSONL on disk. Do not say "session log" for live
   scrollback (ADR-0025).
 - **"Deliverable" vs live edits**: a **deliverable** is the post-verify commit range on disk; live
-  `FileEdit` progress events are path-only breadcrumbs during a turn, not a deliverable.
+  edit tool calls (a **tool-call row** with a bounded diff preview) are breadcrumbs during a turn, not a deliverable.
 - **"Recovery" vs "Stall"**: a **stall** is a *blind* liveness miss (second consecutive no-progress);
   **recovery** is a *targeted* cycle on a *classified* contract violation. Repair pre-empts the stall for a
   green-gate bookkeeping miss. Never call a recovery a retry.

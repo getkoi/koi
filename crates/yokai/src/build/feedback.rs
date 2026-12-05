@@ -1,6 +1,8 @@
 //! The feedback thread (`FEEDBACK.md`) — the on-disk channel that carries
 //! correction context across fresh, memoryless agent turns (CONTEXT.md › Feedback
-//! thread). Yokai is its **sole writer**; the coder reads it each iteration.
+//! thread). Yokai writes it during the Build loop; the coder reads it each
+//! iteration. Outside the loop, a Seal that holds its commit over a possible
+//! secret appends a `## Seal: possible secret` section for recovery (ADR-0074).
 //!
 //! Lifecycle: a new phase's first Build overwrites any prior file (a new thread).
 //! Same-phase re-entry (a `[building]` resume or a triage-granted run) keeps the
@@ -76,6 +78,9 @@ pub(crate) fn append_iteration(
 }
 
 /// Render one iteration's section (pure — separated from IO for testing).
+/// Sensor output and judge text are agent/sensor-derived and land in a committed
+/// file, so the whole section is sanitized (`tori::sanitize`: terminal control
+/// sequences stripped).
 pub(crate) fn iteration_section(
     n: u32,
     failing: &[&SensorOutcome],
@@ -112,7 +117,7 @@ pub(crate) fn iteration_section(
         }
     }
 
-    s
+    tori::sanitize(&s)
 }
 
 #[cfg(test)]
@@ -163,6 +168,18 @@ mod tests {
         assert!(s.contains("blocking"));
         assert!(s.contains("a.rs:3"));
         assert!(s.contains("off-by-one"));
+    }
+
+    #[test]
+    fn section_strips_escape_sequences() {
+        let o = out(
+            "auth",
+            1,
+            "\u{1b}[31mfailed\u{1b}[0m with \u{1b}]0;title\u{7}code 7",
+        );
+        let s = iteration_section(1, &[&o], None);
+        assert!(s.contains("failed with code 7"), "{s}");
+        assert!(!s.contains("title") && !s.contains('\u{1b}'), "{s:?}");
     }
 
     #[test]

@@ -58,6 +58,8 @@ pub fn verification_bar(context: &str) -> Result<String, Error> {
 }
 
 /// Capture the current bar and discovered scripts. Missing or unreadable inputs fail closed.
+/// An empty script set is a valid gate only once a human reviewed it as such
+/// ([`check_folder`]): the project then runs without checks, on the judge alone.
 pub fn capture(cfg: &RunConfig) -> Result<Review, Error> {
     capture_folder(&cfg.working_folder)
 }
@@ -67,11 +69,6 @@ fn capture_folder(working_folder: &Path) -> Result<Review, Error> {
     let scripts =
         crate::sensors::discover(&crate::config::project_home_of(working_folder).join("sensors"))
             .map_err(|e| Error::Invalid(format!("cannot discover sensors: {e}")))?;
-    if scripts.is_empty() {
-        return Err(Error::Invalid(
-            "no sensor scripts — run interactive `yokai` to prepare and review the gate".into(),
-        ));
-    }
     let mut contents = BTreeMap::new();
     for script in scripts {
         contents.insert(format!("{}.sh", script.name), read(&script.path)?);
@@ -111,6 +108,11 @@ impl Review {
                 .collect(),
         }
     }
+}
+
+/// True when the reviewed gate is "no checks": no sensor scripts, by a saved human choice.
+pub fn runs_without_checks(cfg: &RunConfig) -> bool {
+    capture(cfg).is_ok_and(|review| review.scripts.is_empty()) && check(cfg).is_ok()
 }
 
 /// Durable settings contain fingerprints, not duplicate script bodies.
@@ -169,6 +171,11 @@ pub fn check_folder(working_folder: &Path) -> Result<(), Error> {
     let config = crate::settings::durable_path(working_folder);
     let value = crate::settings::read(&config)?.unwrap_or_default();
     let Some(metadata) = value.get("gate_review") else {
+        if current.scripts.is_empty() {
+            return Err(Error::Invalid(
+                "no sensor scripts — run interactive `yokai` to add checks or choose to run without them".into(),
+            ));
+        }
         return Err(Error::Invalid("gate review missing from .koi/yokai.yml — run interactive `yokai` (legacy receipts require migration)".into()));
     };
     let saved: Metadata = serde_yaml::from_value(metadata.clone())?;

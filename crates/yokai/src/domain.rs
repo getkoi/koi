@@ -371,6 +371,16 @@ pub struct SessionRecord {
     /// Work-item title when this session was a swarm worker turn (display).
     #[serde(default)]
     pub work_title: Option<String>,
+    /// How the turn ended: the agent's stop reason (`end_turn`, `max_tokens`,
+    /// `max_turn_requests`, `refusal`, `cancelled`, …), or `cancelled` when
+    /// yokai aborted it. `None` when the agent never answered the prompt (or the
+    /// line predates the field). Metadata only (ADR-0070).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<String>,
+    /// The session title the agent set, sanitized and bounded (`None` when it set
+    /// none, or the line predates the field).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub ended_at_unix: u64,
 }
 

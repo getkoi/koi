@@ -3,7 +3,6 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tori::PermissionMode;
 
 /// Durable project home at the repo root (framework ADR-0004).
 pub const DEFAULT_PROJECT_HOME: &str = ".koi";
@@ -149,6 +148,20 @@ impl TiersConfig {
         }
     }
 
+    /// Every band holds the same candidates, so a phase's tier changes nothing:
+    /// the "one model" setup. Phase tiers are then neither asked for nor required.
+    pub fn is_uniform(&self) -> bool {
+        self.low == self.medium && self.medium == self.high && self.high == self.ultra
+    }
+
+    /// A different model on the high band, so tiers are not uniform (tests).
+    pub fn with_distinct_high(mut self) -> Self {
+        if let Some(first) = self.high.first_mut() {
+            first.model = Some("big-model".into());
+        }
+        self
+    }
+
     pub fn list(&self, tier: crate::domain::ModelTier) -> &[crate::domain::Candidate] {
         match tier {
             crate::domain::ModelTier::Low => &self.low,
@@ -210,8 +223,6 @@ pub struct RunConfig {
     pub allow_gated: bool,
     /// Run exactly one phase then stop (`--once`) instead of looping until a halt.
     pub run_once: bool,
-    /// How much the agent may do without a human.
-    pub permission: PermissionMode,
     /// Build loop tuning (`build:` in yokai.yml): max_iters, judge, guides.
     pub build: BuildConfig,
     /// Recovery on/off (ADR-0044). Default on: repair plus diagnose → fix → re-enter.
@@ -529,7 +540,6 @@ impl RunConfig {
             sensor_timeout: None,
             allow_gated: false,
             run_once: false,
-            permission: PermissionMode::default(),
             build: BuildConfig {
                 max_iters: Some(1),
                 judge: false,
@@ -627,24 +637,33 @@ fn compose_pin(cli: &Overrides, tiers: &TiersConfig) -> crate::domain::Candidate
     }
 }
 
-/// How much the agent may do without a human — the config-file spelling of
-/// [`PermissionMode`].
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PermissionChoice {
-    ApproveAll,
-    ApproveReads,
-    DenyAll,
+/// Shown wherever the removed permission option used to appear (setup, wizard,
+/// `doctor`; ADR-0066). koi has no confirmation prompts by design.
+pub const AUTONOMY_NOTICE: &str = "Be aware: the agent acts without asking for confirmation. \
+koi is built for unattended runs; the gate and Git are the safety net. Use a sandbox or a \
+throwaway branch if that is a concern.";
+
+/// One-line warning for a `permission:` key left in an old `yokai.yml` (ADR-0066).
+pub const PERMISSION_REMOVED_WARNING: &str = "`permission:` in yokai.yml was removed and is \
+ignored: the agent always acts without asking (delete the key to silence this warning)";
+
+/// Warnings about removed settings keys still present in `yokai.yml` (durable or
+/// effort). Reads the merged settings; never writes. Unreadable settings yield no
+/// warnings here (resolution reports those errors itself).
+pub fn removed_settings_warnings(working_folder: &Path) -> Vec<&'static str> {
+    let Ok(value) = crate::settings::load(working_folder) else {
+        return Vec::new();
+    };
+    removed_key_warnings(&value)
 }
 
-impl From<PermissionChoice> for PermissionMode {
-    fn from(p: PermissionChoice) -> Self {
-        match p {
-            PermissionChoice::ApproveAll => PermissionMode::ApproveAll,
-            PermissionChoice::ApproveReads => PermissionMode::ApproveReads,
-            PermissionChoice::DenyAll => PermissionMode::DenyAll,
-        }
+/// [`removed_settings_warnings`] for an already-loaded settings mapping.
+pub fn removed_key_warnings(value: &serde_yaml::Value) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if value.get("permission").is_some() {
+        out.push(PERMISSION_REMOVED_WARNING);
     }
+    out
 }
 
 /// Setup's model-selection style; candidate lists still determine execution.
@@ -676,7 +695,10 @@ pub struct ProjectConfig {
     pub agent_timeout_secs: Option<u64>,
     /// Sensor wall-clock seconds; omit ⇒ 900 (15m).
     pub sensor_timeout_secs: Option<u64>,
-    pub permission: Option<PermissionChoice>,
+    /// Removed (ADR-0066). Accepted so an old file still loads; ignored, reported
+    /// by [`removed_settings_warnings`], and dropped on the next save.
+    #[serde(default, skip_serializing)]
+    pub permission: Option<serde_yaml::Value>,
     pub recovery: Option<RecoveryFileConfig>,
     /// Build loop knobs (`max_iters`, `judge`, `guides`).
     pub build: Option<BuildFileConfig>,
@@ -855,7 +877,6 @@ pub struct Overrides {
     pub agent: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
-    pub permission: Option<PermissionMode>,
     pub max_iters: Option<u32>,
     pub allow_gated: bool,
     pub run_once: bool,
@@ -882,6 +903,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let recovery_file = proj.recovery;
     let recovery = recovery_file.as_ref().map(|r| r.enabled).unwrap_or(true);
     let _ = proj.swarm;
+    let _ = proj.permission;
     let _ = recovery_file
         .as_ref()
         .and_then(|r| r.legacy_model.as_deref());
@@ -936,10 +958,6 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         sensor_timeout: proj.sensor_timeout_secs.map(std::time::Duration::from_secs),
         allow_gated: cli.allow_gated,
         run_once: cli.run_once,
-        permission: cli
-            .permission
-            .or(proj.permission.map(Into::into))
-            .unwrap_or_default(),
         build,
         recovery,
         roles,
@@ -965,7 +983,6 @@ mod tests {
             agent: None,
             model: None,
             effort: None,
-            permission: None,
             max_iters: None,
             allow_gated: false,
             run_once: false,
@@ -1379,6 +1396,30 @@ tiers:
         assert!(cfg.build.judge);
         let project = load_project(dir.path()).unwrap();
         assert_eq!(project.swarm.unwrap().max_workers, Some(3));
+    }
+
+    #[test]
+    fn removed_permission_key_loads_with_a_one_line_warning_and_is_dropped_on_save() {
+        for value in ["deny-all", "approve-reads", "approve-all", "{ bogus: 1 }"] {
+            let dir = tempfile::tempdir().unwrap();
+            write_cfg(dir.path(), &format!("permission: {value}\n"));
+            resolve(overrides_in(dir.path().to_path_buf()))
+                .unwrap_or_else(|e| panic!("{value}: {e}"));
+            let warnings = removed_settings_warnings(dir.path());
+            assert_eq!(warnings, vec![PERMISSION_REMOVED_WARNING], "{value}");
+            assert!(!PERMISSION_REMOVED_WARNING.contains('\n'));
+            assert!(PERMISSION_REMOVED_WARNING.contains("removed and is ignored"));
+            let path = dir.path().join("yokai.yml");
+            let value = crate::settings::read(&path).unwrap().unwrap();
+            crate::settings::write(&path, &value).unwrap();
+            assert!(removed_settings_warnings(dir.path()).is_empty());
+            assert!(!std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("permission"));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        write_cfg(dir.path(), "");
+        assert!(removed_settings_warnings(dir.path()).is_empty());
     }
 
     #[test]

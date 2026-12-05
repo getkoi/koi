@@ -10,10 +10,10 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| Missing or incomplete phase assessment | A card has no `yokai.model-tier` or no `yokai.reason` | Approve tiers in `yokai setup` or with `/yokai assess` |
+| Missing or incomplete phase assessment | Your tiers use different models and a card has no `yokai.model-tier` or no `yokai.reason` | Approve tiers in `yokai setup` or with `/yokai assess` |
 | Gate review changed or missing | The bar, a sensor or the environment changed, or an old receipt needs migration | `yokai migrate` for an old receipt; otherwise review the checks in `yokai setup` |
 | Smoke review fails with a script error | Bad syntax, wrong working directory, missing tool | Fix the script or the environment and test again. Keep real product failures as they are |
-| Gate red on every phase | No sensors, or a check that always fails | Run each script with `bash .koi/sensors/NN-name.sh` and fix what it reports. See [Sensors](/en/docs/yokai/sensors) |
+| Gate red on every phase | A check that always fails | Run each script with `bash .koi/sensors/NN-name.sh` and fix what it reports. See [Sensors](/en/docs/yokai/sensors) |
 | `gate red after phase P2 (sensor …)` though Build was green | Seal changed product code, or a test is flaky | The card is back to `todo` and `nextAction` is `/junji next`. Fix the cause and relaunch. Seal's commit stays |
 | `phase P2 marked done but produced no commit` | The agent marked the card and did not commit | With recovery on, Repair commits if the gate is green |
 | `phase P2 left uncommitted changes` | Build output or a stray file in the tree | Repair ignores regenerable noise; commit or delete anything else yourself |
@@ -30,6 +30,7 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 | The judge never runs | Expected while any sensor is red | Fix what the sensors report first |
 | Judge blocks repeatedly | A real problem, or a preference the coder does not know | Fix the finding, or write the rule into a skill or a `build.guides` file |
 | Repair skipped | `recovery: false` | Turn recovery on, or commit by hand |
+| Seal held the commit: possible secret (`## Seal: possible secret` in `.koi/run/FEEDBACK.md`, then `phase P2 made no progress in 2 runs`) | Seal found a credential pasted into the code in the staged changes. It commits nothing and leaves the card in `sealing` | Nothing with recovery on: Diagnose grants a Build that removes the value, then Seal commits. With recovery off, replace the value with a reference to configuration and relaunch. If the value was real, rotate it. See [Keeping credentials out of the commit](/en/docs/architecture/phases#keeping-credentials-out-of-the-commit) |
 | A reopened card lost its scope | Seal replaced the description with the outcome | The scope is in `.koi/run/phases/phase-NN-*.md`; Plan reuses it |
 
 ## Timeouts and quiet screens
@@ -37,11 +38,27 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
 | `waiting on sensors…` and a quiet stream | A long check is running | Wait, or raise `sensor_timeout_secs` (default 900) |
-| `waiting on agent…`, gauge idle with Cursor | Cursor sends no live usage | Normal; watch the stream |
-| `HALT: agent turn … timed out` | The turn ran past `agent_timeout_secs` (default 1800) | Raise it, or find why the agent hung |
+| `waiting` in the header, gauge idle with Cursor | Cursor sends no live usage | Normal; watch the stream |
+| `HALT: agent turn … timed out` | The turn ran past `agent_timeout_secs` (default 1800). Yokai asked the agent to stop (`session/cancel`), waited up to 5 seconds, then ended the adapter | Raise it, or find why the agent hung |
 | Notice: `effort … exposes no … selection` | `effort` on an agent without a reasoning selector, often Cursor | Remove `effort` from that candidate; use `speed` or `session_options` |
 | `cost ceiling reached`, `token ceiling reached` | `--max-cost` or `--max-tokens` | Raise or drop the flag |
-| Every candidate skipped | Login or quota problem on every candidate | Fix the agent, or wait `tiers.retry_after_secs` |
+| Every candidate skipped | Quota or reachability problem on every candidate | Fix the agent, or wait `tiers.retry_after_secs` |
+| Notice: `max_tokens: the work is partial — continuing in the same session (1/2)` | The agent hit its output or request limit before finishing | Nothing; yokai asks it to continue, at most twice |
+| `the agent stopped on max_tokens again after 2 continuation(s) …` | Still partial after two continuations | The turn fails like any agent failure (`r` resumes); split the phase or raise the agent's own limit |
+| `stopping — sent session/cancel to the agent; waiting up to 11s …` | You pressed `x` (or `q`) during an agent turn | Wait for the clean stop, or press the key again to kill it at once |
+| `the agent did not stop in time — killed it` | The agent ignored `session/cancel` for 11 seconds | Nothing; the session is kept and `r` resumes |
+
+## Agent start and login
+
+| Message or symptom | Cause | Fix |
+| --- | --- | --- |
+| `` `…` is not installed (… no registry install); run `koi agents install …` `` | The agent's ACP binary is not on `PATH` and koi has not installed it. A run never downloads one | Run the command shown, or put the agent's own binary on `PATH`. See [Agents](/en/docs/koi/agents) |
+| `` `…` (the adapter for `…`) no longer exists; reinstall it `` | The installed agent was deleted after Yokai resolved it | `koi agents install <name>` again |
+| `` the agent adapter for `…` exited during startup ``, with `stderr:` lines | The adapter quit before the ACP handshake, often a missing login or a broken install | Read the `stderr:` lines; run the agent once by hand |
+| `` `…` needs a login before it can run … yokai stopped without retrying `` | The agent answered *authentication required*. yokai halts at once: no retry, no other candidate, no other agent | Log in through the agent itself (the message says how; see [agent login](/yokai/docs/cli#agent-login)), then run `yokai` again. The message lists the agent's login methods when it sends them |
+| `` `…` refused to continue (stop reason: refusal) `` | The agent declined the task, and so did the next candidate (or there was none). No sensors ran and no repair was spent | Look for something in the phase plan or prompt the agent will not do, change it, run `yokai` again |
+| Notice: `skip … (unreachable: adapter not installed)`, `(… adapter exited during startup)`, `(unstable: timed out)` | The tier walk skipped a candidate for a typed startup reason | Fix that agent (`yokai doctor` shows each agent's handshake), or let the walk use the next one |
+| `the agent speaks ACP protocol version …` | The adapter speaks a protocol version other than ACP v1 | Update or pin the adapter to one that speaks v1 |
 
 ## Sandbox
 

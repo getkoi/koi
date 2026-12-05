@@ -1,6 +1,10 @@
 # 0003 — Native ACP connector only
 
-Status: accepted
+Status: accepted — amended by [0066](0066-autonomous-permission-and-non-retention.md): the three
+user-facing permission modes are gone; Tori keeps two internal postures (approve-all for write
+roles, approve-reads for read-only roles). Amended by [0073](0073-agents-from-the-acp-registry.md): Tori holds
+no per-agent recipes and no `npx` fallback; the caller resolves each agent's launch from `PATH` or a
+`koi agents install`.
 
 ## Decision
 

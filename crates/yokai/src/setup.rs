@@ -94,13 +94,14 @@ fn collect_scaffold_agents(cli_agents: &[String], project_home: &Path) -> Result
     if out.is_empty() {
         out.push("claude".into());
     }
-    // Stable order: claude → cursor → opencode → codex → others.
+    // Stable order: claude → cursor → opencode → codex → antigravity → others.
     out.sort_by_key(|a| match a.as_str() {
         "claude" => 0,
         "cursor" => 1,
         "opencode" => 2,
         "codex" => 3,
-        _ => 4,
+        "antigravity" => 4,
+        _ => 5,
     });
     Ok(out)
 }
@@ -302,21 +303,35 @@ const GITIGNORE_MARKER: &str = "# --- junji: coding-agent & tool droppings ---";
 
 /// The repo-root `.gitignore` block Yokai manages: external coding-agent /
 /// tool droppings that would otherwise dirty the working tree and trip junji's
-/// post-phase clean-tree check (the `.cursor/` in the motivating halt). The
-/// driver's own `.koi/*.jsonl` audit logs are deliberately NOT listed — the
-/// supervisor's dirty-check excludes them, and they must stay *tracked* so
-/// `consolidate`'s `git rm -r .koi/run/` removes them; durable project-home files stay.
+/// post-phase clean-tree check (the `.cursor/` in the motivating halt), plus the
+/// agent-session handles ([`GITIGNORE_SESSION_HANDLES`]). The driver's own
+/// `.koi/*.jsonl` audit logs are deliberately NOT listed — the supervisor's
+/// dirty-check excludes them, and they must stay *tracked* so `consolidate`'s
+/// `git rm -r .koi/run/` removes them; durable project-home files stay.
 const GITIGNORE_BLOCK: &str = "# --- junji: coding-agent & tool droppings ---
 # Managed by Yokai setup. These dirty the
 # tree but are never part of a phase's deliverable; leaving them tripped junji's
 # post-phase clean-tree check. Edit freely.
 .cursor/
 .DS_Store
+# Agent session handles (session ids) stay on this machine; never commit them.
+.koi/run/live-session.json*
+.koi/run/session-reuse/**/live.json*
 ";
+
+/// Session-handle entries every managed block must carry (ADR-0066: nothing
+/// Tori writes is committed). Repos whose block predates them get them added
+/// under the marker on the next setup save; see [`ensure_gitignore`].
+const GITIGNORE_SESSION_HANDLES: &[&str] = &[
+    ".koi/run/live-session.json*",
+    ".koi/run/session-reuse/**/live.json*",
+];
 
 /// Ensure the repo-root `.gitignore` carries our managed block. Non-destructive
 /// (an existing `.gitignore` keeps its entries; we append) and idempotent (the
-/// marker makes a re-run a no-op). Returns whether it wrote.
+/// marker makes a re-run a no-op). A block written by an older release gets the
+/// missing session-handle entries appended at its end; nothing else in it is
+/// touched. Returns whether it wrote.
 pub(crate) fn ensure_gitignore(repo: &Path) -> Result<bool> {
     let path = repo.join(".gitignore");
     let existing = match std::fs::read_to_string(&path) {
@@ -325,7 +340,11 @@ pub(crate) fn ensure_gitignore(repo: &Path) -> Result<bool> {
         Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
     };
     if existing.contains(GITIGNORE_MARKER) {
-        return Ok(false);
+        let Some(out) = add_session_handles(&existing) else {
+            return Ok(false);
+        };
+        std::fs::write(&path, &out).with_context(|| format!("writing {}", path.display()))?;
+        return Ok(true);
     }
     let mut out = existing;
     if !out.is_empty() && !out.ends_with('\n') {
@@ -337,6 +356,32 @@ pub(crate) fn ensure_gitignore(repo: &Path) -> Result<bool> {
     out.push_str(GITIGNORE_BLOCK);
     std::fs::write(&path, &out).with_context(|| format!("writing {}", path.display()))?;
     Ok(true)
+}
+
+/// `existing` with the missing [`GITIGNORE_SESSION_HANDLES`] inserted at the end
+/// of the managed block (the first blank line after the marker, or EOF), or
+/// `None` when every entry is already present anywhere in the file.
+fn add_session_handles(existing: &str) -> Option<String> {
+    let missing: Vec<&str> = GITIGNORE_SESSION_HANDLES
+        .iter()
+        .copied()
+        .filter(|entry| !existing.lines().any(|l| l.trim() == *entry))
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+    let mut lines: Vec<&str> = existing.lines().collect();
+    let marker = lines.iter().position(|l| l.trim() == GITIGNORE_MARKER)?;
+    let end = lines[marker..]
+        .iter()
+        .position(|l| l.trim().is_empty())
+        .map_or(lines.len(), |p| marker + p);
+    for (i, entry) in missing.iter().enumerate() {
+        lines.insert(end + i, entry);
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    Some(out)
 }
 
 /// Write `.koi/Dockerfile.sandbox` once when sandbox is enabled (ADR-0028).
@@ -421,11 +466,11 @@ fn agent_install_block(agent: &str) -> String {
 RUN npm install -g opencode-ai@latest \\\n\
  && command -v opencode\n"
             .to_string(),
-        "claude" => "# Claude ACP uses Node/npx; ensure node+npm+npx exist.\n\
-# Optional: RUN npm install -g @anthropic-ai/claude-code\n\
-RUN command -v node && command -v npm && command -v npx\n"
+        "claude" => "# Claude ACP adapter: tori drives `claude-agent-acp` from PATH (ADR-0073).\n\
+RUN npm install -g @agentclientprotocol/claude-agent-acp \\\n\
+ && command -v claude-agent-acp\n"
             .to_string(),
-        "codex" => "# Codex ACP (tori drives `codex-acp` / npx @agentclientprotocol/codex-acp)\n\
+        "codex" => "# Codex ACP adapter: tori drives `codex-acp` from PATH (ADR-0073).\n\
 RUN npm install -g @agentclientprotocol/codex-acp \\\n\
  && command -v codex-acp\n"
             .to_string(),
@@ -533,10 +578,7 @@ mod tests {
         r.scaffold_agents = vec!["claude".into(), "opencode".into()];
         let df = render_sandbox_dockerfile(&r, "koi-union-sandbox");
         assert!(df.contains("agent(s) `claude+opencode`"), "{df}");
-        assert!(
-            df.contains("command -v node && command -v npm && command -v npx"),
-            "{df}"
-        );
+        assert!(df.contains("command -v claude-agent-acp"), "{df}");
         assert!(df.contains("opencode-ai@latest"), "{df}");
     }
 
@@ -696,6 +738,59 @@ mod tests {
         assert!(!yokai::sensors::has_sensors(&home.join(SENSORS_DIR_NAME)));
 
         let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    /// Security sensor (ADR-0066): the agent-session handles never land in a
+    /// commit — new blocks carry them, older blocks get them on the next save.
+    #[test]
+    fn gitignore_block_keeps_session_handles_out_of_commits() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        assert!(ensure_gitignore(repo).unwrap());
+        let fresh = std::fs::read_to_string(repo.join(".gitignore")).unwrap();
+        for entry in GITIGNORE_SESSION_HANDLES {
+            assert_eq!(fresh.lines().filter(|l| l == entry).count(), 1, "{fresh}");
+        }
+
+        // A block written by an older release (no handle entries), user lines around it.
+        let old_block = "# --- junji: coding-agent & tool droppings ---\n# Managed by Yokai setup.\n.cursor/\n.DS_Store\n";
+        std::fs::write(
+            repo.join(".gitignore"),
+            format!("target/\n\n{old_block}\n# mine\nnode_modules/\n"),
+        )
+        .unwrap();
+        assert!(ensure_gitignore(repo).unwrap(), "an old block is upgraded");
+        let upgraded = std::fs::read_to_string(repo.join(".gitignore")).unwrap();
+        assert_eq!(
+            upgraded,
+            format!(
+                "target/\n\n{old_block}.koi/run/live-session.json*\n.koi/run/session-reuse/**/live.json*\n\n# mine\nnode_modules/\n"
+            )
+        );
+        assert!(!ensure_gitignore(repo).unwrap(), "second save is a no-op");
+
+        // Git itself ignores the handles (and their atomic-write temps).
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo)
+                .output()
+                .unwrap()
+        };
+        assert!(git(&["init", "-q"]).status.success());
+        for p in [
+            ".koi/run/live-session.json",
+            ".koi/run/live-session.json.tmp",
+            ".koi/run/session-reuse/5030/coder/live.json",
+        ] {
+            let out = git(&["check-ignore", "-q", "--no-index", p]);
+            assert!(out.status.success(), "{p} is not ignored:\n{upgraded}");
+        }
+        let out = git(&["check-ignore", "-q", "--no-index", ".koi/run/BOARD.json"]);
+        assert!(
+            !out.status.success(),
+            "the rest of .koi/run stays committed"
+        );
     }
 
     #[tokio::test]

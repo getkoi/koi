@@ -15,8 +15,8 @@ Koi é o nome do sistema inteiro, da convenção da pasta `.koi/` e do comando `
 | koi | Um programa em Rust, o binário `koi`, instalado pelo `koi-installer.sh` | Instalar as skills e o `yokai` na mesma versão (`koi setup`), as atualizações (`koi update`), o diagnóstico (`koi doctor`) e os comandos de quadro que o Junji e os turnos do Yokai chamam (`koi board status`, `koi board move`) |
 | Junji | Uma skill que você instala no agente de código com `koi setup` | O método: os doze verbos, o plano, o quadro, as notas, os comandos de verificação em `CONTEXT.md` |
 | Yokai | Um programa em Rust, o binário `yokai` | A execução sem supervisão: escolher a próxima fase, executá-la por meio de um agente, conferir o resultado no disco, a recuperação, o cockpit |
-| Tori | Uma biblioteca em Rust dentro do Yokai | A conexão com o agente pelo Agent Client Protocol (ACP), um turno por vez |
-| O agente | Claude Code, Codex, Cursor CLI ou OpenCode | Ler código, editar arquivos, rodar comandos, fazer commits |
+| Tori | Uma biblioteca em Rust dentro do Yokai | A conexão com o agente pelo Agent Client Protocol (ACP), um turno por vez ([Tori, o conector](/docs/architecture/tori)) |
+| O agente | Claude Code, Codex, Cursor CLI, OpenCode, Google Antigravity ou outro agente do registry ACP | Ler código, editar arquivos, rodar comandos, fazer commits |
 
 Você pode usar só o Junji. Digita `/junji next` no agente e ele executa uma fase enquanto você acompanha. O Yokai é opcional. Ele lê os mesmos arquivos e executa as fases por você, com um segundo turno de agente revisando cada mudança e scripts no disco decidindo se ela passou.
 
@@ -87,4 +87,5 @@ Cada arquivo tem um dono. Assim, duas ferramentas não disputam o mesmo campo.
 
 - [Trabalho entre sessões](/docs/architecture/sessions): o que cada sessão nova lê e como um cartão passa pelos estados.
 - [Como o Yokai executa uma fase](/docs/architecture/phases): Plan, Build e Seal, e a checagem que fecha a fase.
+- [Tori, o conector](/docs/architecture/tori): como o Yokai conversa com o agente, e o que ele guarda.
 - [Verificação no disco](/docs/architecture/verification): por que o Yokai ignora o que o agente diz sobre o próprio trabalho.

@@ -16,7 +16,7 @@ yokai guidance sensors|assess|sandbox # print the bundled helper rules
 
 There are no `configure`, `sensors` or `assess` subcommands. Preparation happens in the [wizard](/en/docs/yokai/preparation) or through the `/yokai` helper skill.
 
-`setup` needs an interactive terminal on the host and a Git repository. `doctor` checks tools, the run files, the gate review, whether the Junji skill is installed (`koi doctor` lists every agent and skill version) and which Linux `yokai` a sandbox launch will use; `--probe` also contacts the configured agents to confirm they are signed in. `guidance` needs no project.
+`setup` needs an interactive terminal on the host and a Git repository. `doctor` checks tools, the run files, the gate review, whether the Junji skill is installed (`koi doctor` lists every agent and skill version) and which Linux `yokai` a sandbox launch will use. It also starts each configured agent's adapter for the ACP handshake only (no session, no prompt, nothing charged) and shows the protocol, the agent's version and its login methods; a failure says whether the adapter is missing, crashed at startup, speaks another protocol or timed out. `--probe` also runs one tiny turn per agent to confirm it is signed in; a login error shows how to log in. `guidance` needs no project.
 
 ## Options
 
@@ -26,10 +26,9 @@ All options work with bare `yokai` and with `setup`.
 | --- | --- | --- |
 | `--working-folder <path>` | none | `.koi/run` |
 | `--repo <path>` | none | `.` |
-| `--agent <name>` | tier lists | Pins this launch: `claude`, `cursor`, `opencode` or `codex` |
+| `--agent <name>` | tier lists | Pins this launch: `claude`, `codex`, `cursor`, `opencode`, `antigravity`, or another ACP registry id |
 | `--model <id>` | tier lists | Pins this launch; opaque ID |
 | `--effort <level>` | tier lists | Pins this launch; opaque level |
-| `--permission <mode>` | `permission` | `approve-all`; also `approve-reads`, `deny-all` |
 | `--max-iters <n>` | `build.max_iters` | Unlimited when unset everywhere |
 | `--token-savings` | `token_savings` | Two sessions per phase, review required |
 | `--no-token-savings` | `token_savings` | Turn off a saved `true` |
@@ -45,6 +44,8 @@ All options work with bare `yokai` and with `setup`.
 
 Exit codes: `0` when the run advanced or completed, `2` on a halt in headless mode, non-zero on a preflight error.
 
+`--permission` was removed: the agent always acts without asking for confirmation. Drop the flag from scripts; Yokai rejects it as an unknown option. See [Security and privacy](/en/docs/koi/security).
+
 When `sandbox.enabled` is true and `--host` is not given, this process becomes the launcher and starts an inner `yokai` in the VM with `YOKAI_SANDBOX_INNER=1`.
 
 ## Environment variables
@@ -55,6 +56,7 @@ When `sandbox.enabled` is true and `--host` is not given, this process becomes t
 | `YOKAI_REDUCED_MOTION` | `1` keeps the setup animation still |
 | `YOKAI_SANDBOX_INNER` | Set on the supervisor inside a sandbox; stops it from launching another sandbox or opening setup |
 | `KOI_DATA_DIR` | Where the sandbox launcher caches Linux binaries; default `~/.local/share/koi` |
+| `KOI_AGENTS_DIR` | Where `koi agents install` puts agents and where Yokai looks for them; default `$XDG_DATA_HOME/koi/agents` or `~/.local/share/koi/agents` |
 | `YOKAI_LINUX_BINARY` | Path to a Linux `yokai` for the sandbox; wins over the cached and downloaded copies |
 | `ANTHROPIC_API_KEY` | Optional key for Claude Code; `doctor` warns when unset, but `claude auth login` works too |
 | `CODEX_API_KEY`, `OPENAI_API_KEY` | Keys for Codex; `CODEX_API_KEY` wins |
@@ -62,16 +64,17 @@ When `sandbox.enabled` is true and `--host` is not given, this process becomes t
 
 ## Agent login
 
-Yokai has no login of its own. Credentials live in each agent, and Yokai reaches the agent through its ACP adapter.
+Yokai has no login of its own. Credentials live in each agent, and Yokai reaches the agent through its ACP binary: the one on your `PATH`, else the one `koi agents install` put in place. A run never downloads an agent; without either, it stops with the install command. See [Agents](/en/docs/koi/agents).
 
 | Agent | How it connects | Sign in |
 | --- | --- | --- |
-| `claude` (default) | `claude-agent-acp` if it is on `PATH`, else `npx -y @agentclientprotocol/claude-agent-acp`; needs Node.js | `claude auth login`, `claude setup-token`, or `ANTHROPIC_API_KEY` |
-| `codex` | `codex-acp` if it is on `PATH`, else `npx -y @agentclientprotocol/codex-acp`; needs Node.js. Inside a sandbox the image must install `codex-acp` | ChatGPT login, or `CODEX_API_KEY` / `OPENAI_API_KEY`. In a sandbox, prefer a key and `NO_BROWSER=1` |
-| `cursor` | `cursor-agent acp` | Cursor CLI credentials |
-| `opencode` | `opencode acp` | Run `opencode`, then `/connect` to a provider |
+| `claude` (default) | `claude-agent-acp` on `PATH`, else `koi agents install claude`. Inside a sandbox the image installs `claude-agent-acp` | `claude auth login`, `claude setup-token`, or `ANTHROPIC_API_KEY` |
+| `codex` | `codex-acp` on `PATH`, else `koi agents install codex`. Inside a sandbox the image installs `codex-acp` | ChatGPT login, or `CODEX_API_KEY` / `OPENAI_API_KEY`. In a sandbox, prefer a key and `NO_BROWSER=1` |
+| `cursor` | `cursor-agent acp` on `PATH` (koi cannot install Cursor: no published checksum) | Cursor CLI credentials |
+| `opencode` | `opencode acp` on `PATH`, else `koi agents install opencode` | Run `opencode`, then `/connect` to a provider |
+| `antigravity` | `koi agents install antigravity` | Google Antigravity's own sign-in; `yokai doctor` lists the methods |
 
-Sign in before an unattended run. A run without credentials fails fast instead of hanging. Gemini and policy files are not supported.
+Any other ACP registry id also works once installed, labelled unverified. Sign in before an unattended run. A run without credentials fails fast instead of hanging. Gemini CLI and policy files are not supported.
 
 ## Run from a koi clone
 

@@ -10,10 +10,14 @@ Shared terms are in the [Glossary](/en/docs/koi/glossary). The source of truth i
 | --- | --- |
 | Driver | The whole Yokai application: cockpit, supervisor and connectors. |
 | Supervisor | The loop that picks the next phase, runs it, checks the contract and decides to continue, halt or finish. It waits for each turn; it does not fan work out. |
-| Connector | The port that runs one turn against an agent and streams progress. Today it is the ACP client in Tori. |
-| ACP adapter | The agent-side program that speaks ACP. Claude Code and Codex need one; Cursor and OpenCode have it built in. |
+| Connector | The port that runs one turn against an agent and streams progress. Today it is the ACP client in Tori ([Tori, the connector](/en/docs/architecture/tori)). |
+| ACP adapter | The agent-side program that speaks ACP. Claude Code and Codex need a separate one; Cursor and OpenCode have it built in; Antigravity's comes from the ACP registry. |
+| Agent launch | The program, arguments and environment Yokai hands Tori for an agent: the ACP binary on `PATH`, else a `koi agents install` version. |
+| Agent install | A version of an agent `koi agents install` downloaded from the ACP registry, checked against its checksum and recorded in `installed.json`. Never made during a run. |
 | Turn | One prompt to the agent and its work until it stops. |
 | Session | The ACP conversation a turn runs in, with a `session_id`. Normally one per turn; token savings shares them within a phase. |
+| Live session | The session handle `.koi/run/live-session.json`: session id, agent and role of the turn in flight, so an interrupted turn can reattach. Deleted when the turn finishes without error; kept out of commits. |
+| Permission posture | How Tori answers the agent's permission requests: approve everything for roles that write, only reads, searches and fetches for read-only roles. Fixed per role; not a setting. |
 | Act | Plan, Build or Seal. Plan and Seal are one turn each; Build is many. |
 | Iteration | One Build pass: coder turn, sensors, then a judge turn if the sensors are green. |
 | Judge | A read-only turn that reviews one iteration's diff. Blocking findings veto convergence; it never grants it. |
@@ -37,6 +41,11 @@ Shared terms are in the [Glossary](/en/docs/koi/glossary). The source of truth i
 | Phase rail | The cockpit strip `plan → coder → sensors → judge → seal → gate`. |
 | Deliverable | The commit range a phase produced, shown in the Deliverable view. |
 | Stopped | You pressed `x`, or the agent was interrupted. `r` continues. |
+| Stopping | After `x` or quit, while the agent stops cleanly (`session/cancel`, up to 11 s). `x` again kills it. |
+| Stop reason | How the agent ended a turn: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or `cancelled`. Recorded in `sessions.jsonl`. |
+| Continuation | A short prompt in the same session asking the agent to finish after a partial stop. At most two per turn. |
+| Tool-call row | One stream line per tool call, rewritten in place until it is done, failed or cancelled. |
+| Agent plan | The checklist the agent reports while it works. Not the phase plan. |
 | Halt | The run will not continue: cost ceiling, unapproved gated phase, or a miss with recovery off. |
 | Sandbox launcher | The host `yokai` that creates the VM and starts the inner supervisor. |
 

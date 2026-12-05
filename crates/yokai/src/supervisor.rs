@@ -11,10 +11,12 @@
 //! The supervisor carries NO knowledge of what the code should be. The connector
 //! runs the agent; git + the gate decide "done".
 
+use crate::abort::{AbortHandle, AbortRequest, CancellableConnector, STOP_BOUND};
 use crate::config::RunConfig;
 use crate::domain::{
     Act, GateOutcome, Phase, RecoveryMarker, RecoveryMode, RunRecord, SessionRecord,
 };
+use crate::turn_policy::{self, RunStop};
 use crate::{acts, backlog, gate, ledger, recovery, sessions, vcs};
 use anyhow::Result;
 use tokio::sync::mpsc::{Sender, UnboundedReceiver};
@@ -223,7 +225,11 @@ pub fn classify(f: &ContractFacts) -> Verdict {
 
 pub struct Supervisor {
     pub cfg: RunConfig,
+    /// The connector every turn of this run goes through, wrapped so each turn
+    /// carries the run's cancel token (ADR-0071).
     pub connector: Box<dyn AgentConnector>,
+    /// Graceful abort for the turn in flight (TUI abort/quit, headless closed pipe).
+    abort: AbortHandle,
     /// Cached `.koi` path relative to the repo (stable for the run).
     wf_rel: Option<String>,
 }
@@ -231,17 +237,48 @@ pub struct Supervisor {
 impl Supervisor {
     pub fn new(cfg: RunConfig, connector: Box<dyn AgentConnector>) -> Self {
         let wf_rel = working_folder_rel_to_repo(&cfg);
+        let abort = AbortHandle::new();
+        let connector: Box<dyn AgentConnector> = Box::new(CancellableConnector::new(
+            std::sync::Arc::from(connector),
+            abort.clone(),
+        ));
         Self {
             cfg,
             connector,
+            abort,
             wf_rel,
+        }
+    }
+
+    /// The run's abort switch: `abort()` sends `session/cancel` to the live turn
+    /// and makes every later turn stop before it starts, until `reset()`.
+    pub fn abort_handle(&self) -> AbortHandle {
+        self.abort.clone()
+    }
+
+    /// Run the next pending phase once and verify it — see [`Self::step_inner`].
+    /// A turn that stops the run ([`RunStop`]: login, refusal, abort) ends the
+    /// step here: a halt with the reason, or the abort park.
+    pub async fn step_once(
+        &self,
+        st: &mut LoopState,
+        allow_gated: bool,
+        tx: &Sender<SupervisorEvent>,
+    ) -> Result<StepResult> {
+        match self.step_inner(st, allow_gated, tx).await {
+            Err(e) => match e.downcast::<RunStop>() {
+                Ok(RunStop::Aborted) => Ok(StepResult::Interrupted(turn_policy::ABORTED.into())),
+                Ok(stop) => Ok(StepResult::Halt(stop.to_string())),
+                Err(e) => Err(e),
+            },
+            other => other,
         }
     }
 
     /// Run the next pending phase once and verify it. Emits per-phase events
     /// (`PhaseStarted` / `Progress` / `PhaseVerified`) on `tx`; lifecycle events
     /// are the caller's responsibility.
-    pub async fn step_once(
+    async fn step_inner(
         &self,
         st: &mut LoopState,
         allow_gated: bool,
@@ -348,9 +385,10 @@ impl Supervisor {
         };
 
         if summary.is_error {
-            return Ok(StepResult::Interrupted(format!(
-                "agent turn for {} failed or timed out — [r] to resume",
-                next.id
+            return Ok(StepResult::Interrupted(interrupt_reason(
+                &format!("agent turn for {}", next.id),
+                "failed or timed out",
+                &summary,
             )));
         }
 
@@ -494,7 +532,7 @@ impl Supervisor {
             .await;
         let (summary, text) = self
             .run_recovery_turn(
-                recovery::repair_prompt(phase_id, dirty, diagnosis),
+                recovery::repair_prompt(phase_id, dirty, diagnosis, &self.cfg.feedback_path()),
                 PermissionMode::ApproveAll,
                 crate::config::RoleKind::Repair,
                 phase_id,
@@ -513,9 +551,12 @@ impl Supervisor {
             None,
             None,
         );
+        turn_policy::check(&summary)?;
         if summary.is_error {
-            return Ok(StepResult::Interrupted(format!(
-                "recovery turn for {phase_id} reported an error — [r] to resume"
+            return Ok(StepResult::Interrupted(interrupt_reason(
+                &format!("recovery turn for {phase_id}"),
+                "reported an error",
+                &summary,
             )));
         }
         let re_facts = self.reverify(phase_id, &head_before).await?;
@@ -621,9 +662,12 @@ impl Supervisor {
                 None,
                 None,
             );
+            turn_policy::check(&summary)?;
             if summary.is_error {
-                return Ok(StepResult::Interrupted(format!(
-                    "recovery turn for {phase_id} reported an error — [r] to resume"
+                return Ok(StepResult::Interrupted(interrupt_reason(
+                    &format!("recovery turn for {phase_id}"),
+                    "reported an error",
+                    &summary,
                 )));
             }
             let decision = recovery::parse_diagnose(&text);
@@ -766,9 +810,12 @@ impl Supervisor {
             None,
             None,
         );
+        turn_policy::check(&summary)?;
         if summary.is_error {
-            return Ok(StepResult::Interrupted(format!(
-                "recovery turn for {phase_id} reported an error — [r] to resume"
+            return Ok(StepResult::Interrupted(interrupt_reason(
+                &format!("recovery turn for {phase_id}"),
+                "reported an error",
+                &summary,
             )));
         }
         let re_facts = self.reverify(phase_id, &head_before).await?;
@@ -826,8 +873,10 @@ impl Supervisor {
         )
         .await?;
         if acts.summary().is_error {
-            return Ok(StepResult::Interrupted(format!(
-                "agent turn for {phase_id} failed or timed out — [r] to resume"
+            return Ok(StepResult::Interrupted(interrupt_reason(
+                &format!("agent turn for {phase_id}"),
+                "failed or timed out",
+                acts.summary(),
             )));
         }
         let build_gate = match &acts {
@@ -1194,29 +1243,75 @@ impl Supervisor {
                         if !park_until_resume(&mut ctrl_rx).await {
                             return;
                         }
+                        self.abort.reset();
                     }
                     Control::Resume => {}
                 }
             }
             // Run one phase, staying responsive to abort/quit while it runs.
-            // Dropping the `step` future cancels `run_turn`, whose child is spawned
-            // with `kill_on_drop`, so the agent process is actually killed. The
+            // Abort/quit with a turn live is graceful (ADR-0071): the run's token
+            // sends `session/cancel` and the step unwinds on its own, bounded by
+            // STOP_BOUND; a second request (or the bound) drops the `step`
+            // future, which kills the agent's process group at once. With no
+            // turn live (sensors, the gate) the step is dropped right away. The
             // inner block ends the borrow of `st` before we reset it on resume.
+            let mut quitting = false;
             let res = {
                 let step = self.step_once(&mut st, self.cfg.allow_gated, &tx);
                 tokio::pin!(step);
+                let mut stop_by: Option<tokio::time::Instant> = None;
                 loop {
+                    let bound = async {
+                        match stop_by {
+                            Some(at) => tokio::time::sleep_until(at).await,
+                            None => std::future::pending().await,
+                        }
+                    };
                     tokio::select! {
                         done = &mut step => break Some(done),
+                        _ = bound => {
+                            let _ = tx
+                                .send(SupervisorEvent::Log(
+                                    "the agent did not stop in time — killed it".into(),
+                                ))
+                                .await;
+                            break None;
+                        }
                         ctrl = ctrl_rx.recv() => match ctrl {
-                            None | Some(Control::Quit) => return, // drop `step` ⇒ kill the agent
-                            Some(Control::Abort) => break None,   // same kill; then park
-                            Some(Control::Resume) => {}           // ignore while a phase is live
+                            None => return, // consumer gone: drop `step` ⇒ kill the agent
+                            Some(c @ (Control::Abort | Control::Quit)) => {
+                                quitting |= c == Control::Quit;
+                                if stop_by.is_some() {
+                                    // Second request: force.
+                                    if quitting {
+                                        return;
+                                    }
+                                    break None;
+                                }
+                                match self.abort.abort() {
+                                    AbortRequest::Immediate if quitting => return,
+                                    AbortRequest::Immediate => break None,
+                                    AbortRequest::Graceful => {
+                                        let _ = tx
+                                            .send(SupervisorEvent::Log(format!(
+                                                "stopping — sent session/cancel to the agent; waiting up to {}s for a clean stop ({} again to force)",
+                                                STOP_BOUND.as_secs(),
+                                                if quitting { "q" } else { "x" }
+                                            )))
+                                            .await;
+                                        stop_by = Some(tokio::time::Instant::now() + STOP_BOUND);
+                                    }
+                                }
+                            }
+                            Some(Control::Resume) => {} // ignore while a phase is live
                             Some(Control::Prepare) => prepare = true,
                         },
                     }
                 }
             };
+            if quitting {
+                return;
+            }
 
             retrying = matches!(res, Some(Ok(StepResult::Retry)));
             if prepare && !retrying {
@@ -1228,7 +1323,7 @@ impl Supervisor {
                 return;
             }
             let park = match res {
-                None => Some("aborted — in-flight phase killed; [r] to resume".to_string()),
+                None => Some(ABORTED_KILLED.to_string()),
                 Some(Err(e)) => {
                     let _ = tx
                         .send(SupervisorEvent::Halted(format!("error: {e}")))
@@ -1277,8 +1372,26 @@ impl Supervisor {
                     return;
                 }
                 st = LoopState::default();
+                self.abort.reset();
             }
         }
+    }
+}
+
+/// Park reason when an abort had to kill the agent (no turn live, a second
+/// request, or the agent ignored `session/cancel` past [`STOP_BOUND`]).
+pub const ABORTED_KILLED: &str = "aborted — in-flight phase killed; [r] to resume";
+
+/// The park reason for a failed turn: the turn's own reason when yokai knows a
+/// specific one (partial work after the continuation bound, a typed failure),
+/// else the generic wording.
+fn interrupt_reason(what: &str, generic: &str, summary: &TurnSummary) -> String {
+    let specific = turn_policy::is_partial_failure(summary)
+        .then(|| summary.error.clone())
+        .flatten();
+    match specific {
+        Some(reason) => format!("{what} stopped: {reason} — [r] to resume"),
+        None => format!("{what} {generic} — [r] to resume"),
     }
 }
 
@@ -1293,25 +1406,13 @@ async fn park_until_resume(ctrl_rx: &mut UnboundedReceiver<Control>) -> bool {
     }
 }
 
-/// Precondition for running any phase: at least one sensor script must exist.
-/// The gate is the aggregate of `.koi/sensors/*.sh` (exit 0 ⇒ pass) and fails
-/// closed when absent, so no phase could pass anyway. Returns the halt reason
-/// when sensors are missing, else `None`.
+/// Precondition for running any phase: the gate a human reviewed still stands.
+/// That is the sensor scripts in `.koi/sensors`, or the saved choice to run without
+/// them. Returns the halt reason when it does not, else `None`.
 fn missing_gate_halt(cfg: &RunConfig) -> Option<String> {
-    let dir = cfg.sensors_dir();
-    if crate::sensors::has_sensors(&dir) {
-        return crate::gate_review::check(cfg)
-            .err()
-            .map(|e| format!("gate review required: {e}"));
-    }
-    let reason = format!(
-        "no sensors at {} — create at least one *.sh before running: each is an atomic \
-         check (exit 0 ⇒ pass) and together they are the verification bar every phase \
-         must clear. Absent, the gate fails closed: no phase can pass and no agent turn \
-         can infer the bar.",
-        dir.display()
-    );
-    Some(reason)
+    crate::gate_review::check(cfg)
+        .err()
+        .map(|e| format!("gate review required: {e}"))
 }
 
 /// The run-wide cost ceiling (ADR-0010), as a pure decision over the ledger rows —
@@ -1467,12 +1568,27 @@ mod tests {
     #[test]
     fn missing_gate_halts_with_actionable_reason() {
         let dir = tempfile::tempdir().unwrap();
-        // No sensors/ — every phase must halt before a turn.
-        let reason = missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf()))
-            .expect("a missing sensors folder must halt the run");
-        assert!(reason.contains("no sensors"));
-        assert!(reason.contains("*.sh"));
-        assert!(reason.contains("exit 0"));
+        // No sensors and no reviewed choice: every phase must halt before a turn.
+        let cfg = cfg_with_working_folder(dir.path().to_path_buf());
+        std::fs::write(cfg.context_path(), "## Verification bar\ncargo test\n").unwrap();
+        let reason = missing_gate_halt(&cfg).expect("an unreviewed empty gate must halt the run");
+        assert!(reason.contains("no sensor scripts"), "{reason}");
+        assert!(reason.contains("run without them"), "{reason}");
+    }
+
+    #[test]
+    fn a_reviewed_choice_to_run_without_checks_does_not_halt() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = cfg_with_working_folder(dir.path().to_path_buf());
+        std::fs::write(cfg.context_path(), "## Verification bar\ncargo test\n").unwrap();
+        crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
+        assert!(missing_gate_halt(&cfg).is_none());
+        assert!(crate::gate_review::runs_without_checks(&cfg));
+        // A script added later was never reviewed: the choice no longer stands.
+        let sensors = cfg.sensors_dir();
+        std::fs::create_dir_all(&sensors).unwrap();
+        std::fs::write(sensors.join("new.sh"), "exit 0\n").unwrap();
+        assert!(missing_gate_halt(&cfg).is_some());
     }
 
     #[test]
@@ -1650,8 +1766,15 @@ mod tests {
         behaviors: Vec<TurnBehavior>,
         calls: std::sync::atomic::AtomicUsize,
         hang_first: std::sync::atomic::AtomicBool,
+        /// The hanging turn ignores `session/cancel` (an unresponsive agent).
+        deaf: std::sync::atomic::AtomicBool,
+        /// Scripted summaries (stop reason, error kind…) for turns by index; the
+        /// last one repeats. Empty ⇒ the plain summary.
+        outcomes: Vec<TurnSummary>,
         error_all: std::sync::atomic::AtomicBool,
         last_resume: std::sync::Mutex<Option<String>>,
+        /// `(prompt, posture)` of every turn, for the ADR-0066 posture sensor.
+        turns: std::sync::Arc<std::sync::Mutex<Vec<(String, PermissionMode)>>>,
     }
 
     impl FakeConnector {
@@ -1666,8 +1789,11 @@ mod tests {
                 behaviors,
                 calls: std::sync::atomic::AtomicUsize::new(0),
                 hang_first: std::sync::atomic::AtomicBool::new(false),
+                deaf: std::sync::atomic::AtomicBool::new(false),
+                outcomes: Vec::new(),
                 error_all: std::sync::atomic::AtomicBool::new(false),
                 last_resume: std::sync::Mutex::new(None),
+                turns: Default::default(),
             }
         }
         fn hanging() -> Self {
@@ -1681,6 +1807,16 @@ mod tests {
             s.error_all.store(true, std::sync::atomic::Ordering::SeqCst);
             s
         }
+        /// Hangs on its first turn and ignores the cancel token.
+        fn deaf() -> Self {
+            let s = Self::hanging();
+            s.deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+            s
+        }
+        fn with_outcomes(mut self, outcomes: Vec<TurnSummary>) -> Self {
+            self.outcomes = outcomes;
+            self
+        }
     }
 
     #[async_trait]
@@ -1693,13 +1829,32 @@ mod tests {
             use std::sync::atomic::Ordering;
             let i = self.calls.fetch_add(1, Ordering::SeqCst);
             *self.last_resume.lock().unwrap() = req.resume_session_id.clone();
+            self.turns
+                .lock()
+                .unwrap()
+                .push((req.prompt.clone(), req.permission.clone()));
             if self.hang_first.load(Ordering::SeqCst) && i == 0 {
-                std::future::pending::<()>().await;
+                // Like Tori: a live turn stops on its cancel token, unless deaf.
+                match req.cancel.clone() {
+                    Some(token) if !self.deaf.load(Ordering::SeqCst) => {
+                        token.cancelled().await;
+                        let mut s = crate::abort::cancelled_summary(&req.agent);
+                        s.session_id = Some("fake".into());
+                        s.stop_reason = Some(tori::StopReason::Cancelled);
+                        return Ok(s);
+                    }
+                    _ => std::future::pending::<()>().await,
+                }
             }
             let b = &self.behaviors[i.min(self.behaviors.len() - 1)];
             (b.effect)(&req.repo);
             if let Some(t) = &b.text {
                 let _ = events.try_send(ProgressEvent::AgentText(t.clone()));
+            }
+            if !self.outcomes.is_empty() {
+                let mut s = self.outcomes[i.min(self.outcomes.len() - 1)].clone();
+                s.session_id.get_or_insert_with(|| "fake".into());
+                return Ok(s);
             }
             Ok(TurnSummary {
                 is_error: self.error_all.load(Ordering::SeqCst),
@@ -1854,6 +2009,104 @@ mod tests {
         match sup.step_once(&mut st, false, &tx).await.unwrap() {
             StepResult::Halt(m) => assert!(m.contains("produced no commit"), "{m}"),
             r => panic!("expected no-commit halt, got {r:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_login_error_halts_the_run_with_the_login_instruction_and_no_retry() {
+        let dir = setup_repo();
+        let conn = FakeConnector::noop().with_outcomes(vec![TurnSummary {
+            is_error: true,
+            error: Some("agent requires authentication".into()),
+            error_kind: Some(tori::TurnErrorKind::AuthRequired),
+            ..TurnSummary::default()
+        }]);
+        let turns = conn.turns.clone();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(conn));
+        let mut st = LoopState::default();
+        match sup.step_once(&mut st, false, &event_tx()).await.unwrap() {
+            StepResult::Halt(m) => {
+                assert!(m.contains("log in"), "{m}");
+                assert!(m.contains("without retrying"), "{m}");
+            }
+            r => panic!("expected a login halt, got {r:?}"),
+        }
+        assert_eq!(
+            turns.lock().unwrap().len(),
+            1,
+            "no retry, no walk, no recovery turn"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_halts_with_its_reason_and_runs_no_sensors() {
+        let dir = setup_repo();
+        let conn = FakeConnector::noop().with_outcomes(vec![TurnSummary {
+            stop_reason: Some(tori::StopReason::Refusal),
+            ..TurnSummary::default()
+        }]);
+        let turns = conn.turns.clone();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(conn));
+        let (tx, mut rx) = tokio::sync::mpsc::channel(PROGRESS_CHANNEL_CAP);
+        let mut st = LoopState::default();
+        let r = sup.step_once(&mut st, false, &tx).await.unwrap();
+        drop(tx);
+        match r {
+            StepResult::Halt(m) => assert!(m.contains("refus"), "{m}"),
+            r => panic!("expected a refusal halt, got {r:?}"),
+        }
+        // One candidate in the test band: one turn, never a repair turn.
+        assert_eq!(turns.lock().unwrap().len(), 1);
+        while let Some(ev) = rx.recv().await {
+            assert!(
+                !matches!(
+                    ev,
+                    SupervisorEvent::SensorResult { .. } | SupervisorEvent::GateStarted
+                ),
+                "no sensors after a refusal: {ev:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn max_tokens_continues_the_same_session_before_the_act_moves_on() {
+        let dir = setup_repo();
+        let conn = FakeConnector::noop().with_outcomes(vec![
+            TurnSummary {
+                stop_reason: Some(tori::StopReason::MaxTokens),
+                session_id: Some("s1".into()),
+                ..TurnSummary::default()
+            },
+            TurnSummary {
+                stop_reason: Some(tori::StopReason::EndTurn),
+                session_id: Some("s1".into()),
+                ..TurnSummary::default()
+            },
+        ]);
+        let resume = std::sync::Arc::new(conn);
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(ArcConn(resume.clone())));
+        let mut st = LoopState::default();
+        let _ = sup.step_once(&mut st, false, &event_tx()).await.unwrap();
+        let turns = resume.turns.lock().unwrap().clone();
+        assert!(turns.len() >= 2, "{} turns", turns.len());
+        // The second turn continued the first session.
+        assert!(resume.calls.load(std::sync::atomic::Ordering::SeqCst) >= 2);
+    }
+
+    /// Shares a FakeConnector so a test can inspect it after the supervisor owns it.
+    struct ArcConn(std::sync::Arc<FakeConnector>);
+
+    #[async_trait]
+    impl AgentConnector for ArcConn {
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            events: Sender<ProgressEvent>,
+        ) -> Result<TurnSummary> {
+            self.0.run_turn(req, events).await
+        }
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            Box::new(ArcConn(self.0.clone()))
         }
     }
 
@@ -2277,6 +2530,101 @@ mod tests {
         );
     }
 
+    /// Seal finds a pasted secret: it commits nothing, leaves the phase not done and
+    /// records the finding in FEEDBACK.md (ADR-0074).
+    fn seal_holds_the_commit() -> TurnBehavior {
+        TurnBehavior::effect(|repo| {
+            std::fs::write(
+                repo.join(".koi/FEEDBACK.md"),
+                "## Seal: possible secret\n\n- generic-api-key, config.txt:1\n",
+            )
+            .unwrap();
+        })
+    }
+
+    #[tokio::test]
+    async fn seal_holding_a_possible_secret_goes_back_to_build() {
+        // Seal declines to commit and does not mark done. The phase is not treated
+        // as done: the stall guard retries Seal once, then recovery's Diagnose reads
+        // FEEDBACK.md and grants a Build that removes the value; the next Seal commits.
+        let dir = setup_repo();
+        let repo = dir.path().to_path_buf();
+        let connector = FakeConnector::scripted(vec![
+            TurnBehavior::effect(|repo| {
+                std::fs::write(repo.join("config.txt"), "token = pasted-value\n").unwrap();
+            }), // Build coder
+            seal_holds_the_commit(),
+            seal_holds_the_commit(), // the stall guard's one retry (Seal again)
+            TurnBehavior::effect(|_| {}).with_text(
+                "{\"next\":\"grant_build\",\"diagnosis\":\"Seal held a possible secret in config.txt:1\",\"guide\":\"read the token from the environment\"}",
+            ),
+            TurnBehavior::effect(|repo| {
+                std::fs::write(repo.join("config.txt"), "token = env:API_TOKEN\n").unwrap();
+            }), // granted Build coder
+            seal_marks_done_and_commits_all(),
+        ]);
+        let turns = connector.turns.clone();
+        let sup = Supervisor::new(cfg_in_repo(&repo), Box::new(connector));
+        let tx = event_tx();
+        let mut st = LoopState::default();
+
+        assert!(
+            matches!(
+                sup.step_once(&mut st, false, &tx).await.unwrap(),
+                StepResult::Retry
+            ),
+            "a held Seal must not count as done"
+        );
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Advanced(id) => assert_eq!(id, "P0"),
+            r => panic!("expected advance after recovery's granted Build, got {r:?}"),
+        }
+        let note = std::fs::read_to_string(repo.join(".koi/RECOVERY.md")).unwrap();
+        assert!(note.contains("grant_build"), "{note}");
+        let committed = std::process::Command::new("git")
+            .args(["show", "HEAD:config.txt"])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&committed.stdout),
+            "token = env:API_TOKEN\n"
+        );
+        let turns = turns.lock().unwrap();
+        let seal = turns
+            .iter()
+            .find(|(p, _)| p.contains("COMPLETION steps"))
+            .expect("a Seal turn ran");
+        assert!(seal.0.contains(".koi/FEEDBACK.md"), "{}", seal.0);
+        let coder_after_grant = turns
+            .iter()
+            .filter(|(p, _)| p.contains("converging a working tree"))
+            .nth(1)
+            .expect("a granted Build coder turn ran");
+        assert!(
+            coder_after_grant
+                .0
+                .contains("read the token from the environment"),
+            "{}",
+            coder_after_grant.0
+        );
+    }
+
+    fn seal_marks_done_and_commits_all() -> TurnBehavior {
+        TurnBehavior::effect(|repo| {
+            let wl = repo.join(".koi/BACKLOG.md");
+            let done = std::fs::read_to_string(&wl)
+                .unwrap()
+                .replace("[todo]", "[done]")
+                .replace("[planning]", "[done]")
+                .replace("[building]", "[done]")
+                .replace("[sealing]", "[done]");
+            std::fs::write(&wl, done).unwrap();
+            git(repo, &["add", "-A"]);
+            git(repo, &["commit", "-q", "-m", "P0 work"]);
+        })
+    }
+
     #[tokio::test]
     async fn transcription_repair_marks_done_on_stall() {
         // Green gate, a commit exists, phase unmarked — stall Halt is repairable
@@ -2492,9 +2840,7 @@ mod tests {
         // The gate is red until a `marker` file exists — the *re-run* coder writes it.
         let dir = setup_tengu_repo("#!/usr/bin/env bash\ntest -f marker\n");
         let repo = dir.path().to_path_buf();
-        let sup = Supervisor::new(
-            cfg_in_repo(&repo),
-            Box::new(FakeConnector::scripted(vec![
+        let connector = FakeConnector::scripted(vec![
                 TurnBehavior::effect(|_| {}), // first Build coder — no marker, gate red
                 TurnBehavior::effect(|_| {}).with_text(
                     "{\"next\":\"grant_build\",\"diagnosis\":\"the coder never created the marker\",\"guide\":\"create the marker file\"}",
@@ -2509,8 +2855,9 @@ mod tests {
                     git(repo, &["add", "-A"]);
                     git(repo, &["commit", "-q", "-m", "P0 via diagnose"]);
                 }),
-            ])),
-        );
+            ]);
+        let turns = connector.turns.clone();
+        let sup = Supervisor::new(cfg_in_repo(&repo), Box::new(connector));
         let tx = event_tx();
         let mut st = LoopState::default();
 
@@ -2526,6 +2873,22 @@ mod tests {
             !dirty.iter().any(|p| p.contains("marker")),
             "marker should be committed: {dirty:?}"
         );
+        // Security sensor (ADR-0066): Diagnose is read-only, every other turn here
+        // (coder, re-run, seal) writes.
+        let turns = turns.lock().unwrap();
+        let diagnose = |p: &str| p.contains("You are DIAGNOSING");
+        assert!(
+            turns.iter().any(|(p, _)| diagnose(p)),
+            "no Diagnose turn ran"
+        );
+        for (prompt, posture) in turns.iter() {
+            let head = prompt.lines().next().unwrap_or("");
+            if diagnose(prompt) {
+                assert!(matches!(posture, PermissionMode::ApproveReads), "{head}");
+            } else if !prompt.contains("code reviewer") {
+                assert!(matches!(posture, PermissionMode::ApproveAll), "{head}");
+            }
+        }
     }
 
     #[tokio::test]
@@ -2744,6 +3107,135 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn abort_with_a_live_turn_sends_cancel_and_parks_cleanly() {
+        use tokio::sync::mpsc::{channel, unbounded_channel};
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::hanging()));
+        let abort = sup.abort_handle();
+        let (ev_tx, mut ev_rx) = channel(PROGRESS_CHANNEL_CAP);
+        let (ctrl_tx, ctrl_rx) = unbounded_channel();
+        let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
+        recv_until(&mut ev_rx, |e| {
+            matches!(e, SupervisorEvent::PhaseStarted { .. })
+        })
+        .await;
+        // Wait until the turn is live, then abort once.
+        while abort.in_flight() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        ctrl_tx.send(Control::Abort).unwrap();
+        match recv_until(
+            &mut ev_rx,
+            |e| matches!(e, SupervisorEvent::Log(m) if m.starts_with("stopping")),
+        )
+        .await
+        {
+            SupervisorEvent::Log(m) => {
+                assert!(m.contains("session/cancel") && m.contains("x again"), "{m}")
+            }
+            other => panic!("{other:?}"),
+        }
+        match recv_until(&mut ev_rx, |e| matches!(e, SupervisorEvent::Stopped(_))).await {
+            SupervisorEvent::Stopped(m) => assert_eq!(m, turn_policy::ABORTED),
+            other => panic!("{other:?}"),
+        }
+        // The cancelled turn is recorded, but not as an agent failure.
+        let recs = sessions::read(&cfg_in_repo(dir.path()).sessions_path());
+        assert!(recs
+            .iter()
+            .any(|r| r.stop_reason.as_deref() == Some("cancelled") && !r.is_error));
+        // Resume gets a fresh token.
+        ctrl_tx.send(Control::Resume).unwrap();
+        recv_until(&mut ev_rx, |e| {
+            matches!(e, SupervisorEvent::PhaseStarted { .. })
+        })
+        .await;
+        assert!(!abort.is_aborted());
+        ctrl_tx.send(Control::Quit).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), drive)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_second_abort_kills_an_agent_that_ignores_cancel() {
+        use tokio::sync::mpsc::{channel, unbounded_channel};
+        let dir = setup_repo();
+        let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(FakeConnector::deaf()));
+        let abort = sup.abort_handle();
+        let (ev_tx, mut ev_rx) = channel(PROGRESS_CHANNEL_CAP);
+        let (ctrl_tx, ctrl_rx) = unbounded_channel();
+        let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
+        recv_until(&mut ev_rx, |e| {
+            matches!(e, SupervisorEvent::PhaseStarted { .. })
+        })
+        .await;
+        while abort.in_flight() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        ctrl_tx.send(Control::Abort).unwrap();
+        recv_until(
+            &mut ev_rx,
+            |e| matches!(e, SupervisorEvent::Log(m) if m.starts_with("stopping")),
+        )
+        .await;
+        let started = std::time::Instant::now();
+        ctrl_tx.send(Control::Abort).unwrap();
+        match recv_until(&mut ev_rx, |e| matches!(e, SupervisorEvent::Stopped(_))).await {
+            SupervisorEvent::Stopped(m) => assert_eq!(m, ABORTED_KILLED),
+            other => panic!("{other:?}"),
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "the force kill is immediate"
+        );
+        assert_eq!(abort.in_flight(), 0, "the dropped turn is gone");
+        ctrl_tx.send(Control::Quit).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), drive)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn quit_with_a_live_turn_stops_it_gracefully_and_a_second_quit_forces() {
+        use tokio::sync::mpsc::{channel, unbounded_channel};
+        for (agent, second) in [
+            (FakeConnector::hanging(), false),
+            (FakeConnector::deaf(), true),
+        ] {
+            let dir = setup_repo();
+            let sup = Supervisor::new(cfg_in_repo(dir.path()), Box::new(agent));
+            let abort = sup.abort_handle();
+            let (ev_tx, mut ev_rx) = channel(PROGRESS_CHANNEL_CAP);
+            let (ctrl_tx, ctrl_rx) = unbounded_channel();
+            let drive = tokio::spawn(sup.drive(ctrl_rx, ev_tx));
+            recv_until(&mut ev_rx, |e| {
+                matches!(e, SupervisorEvent::PhaseStarted { .. })
+            })
+            .await;
+            while abort.in_flight() == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            ctrl_tx.send(Control::Quit).unwrap();
+            recv_until(
+                &mut ev_rx,
+                |e| matches!(e, SupervisorEvent::Log(m) if m.contains("q again")),
+            )
+            .await;
+            if second {
+                ctrl_tx.send(Control::Quit).unwrap();
+            }
+            tokio::time::timeout(Duration::from_secs(2), drive)
+                .await
+                .expect("quit ends the drive")
+                .unwrap();
+            assert!(abort.is_aborted());
+        }
+    }
+
+    #[tokio::test]
     async fn drive_parks_on_abort_then_resumes() {
         use tokio::sync::mpsc::{channel, unbounded_channel};
         let dir = setup_repo();
@@ -2777,6 +3269,7 @@ mod tests {
         tokio::spawn(async move { while rx.recv().await.is_some() {} });
         c.run_turn(
             TurnRequest {
+                cancel: None,
                 repo: PathBuf::from("."),
                 agent: "claude".into(),
                 model: None,
@@ -2786,6 +3279,7 @@ mod tests {
                 prompt: String::new(),
                 permission: PermissionMode::ApproveAll,
                 live_session_path: None,
+                live_session_role: None,
                 resume_session_id: Some("sess-1".into()),
                 continuation_prompt: None,
             },

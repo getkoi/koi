@@ -17,7 +17,7 @@ O Yokai executa as fases que o Junji preparou, uma por vez, por meio de um agent
 
 Use o Yokai quando o plano estiver revisado, as fases estiverem no quadro e você quiser que elas rodem sozinhas em um terminal, em um servidor ou no CI. Ele serve para execuções durante a noite, migrações longas e jobs de CI. Quando precisa de você, ele para e mostra o motivo: uma fase com aprovação, uma parada ou o fim do quadro. Para uma única fase que você quer acompanhar de perto, `/junji next` no agente é mais simples, e o `/junji goal` executa várias no chat do agente. [Rodar sozinho](/docs/koi/autonomous) compara os dois.
 
-O Yokai é um programa em Rust, o comando `yokai`. Funciona com Claude Code, Codex, Cursor CLI e OpenCode. Ele não precisa da skill Junji instalada: lê os arquivos que o Junji escreveu.
+O Yokai é um programa em Rust, o comando `yokai`. Funciona com Claude Code, Codex, Cursor CLI, OpenCode e Google Antigravity, e com outros agentes do registry ACP ([Agentes](/docs/koi/agents)). Ele não precisa da skill Junji instalada: lê os arquivos que o Junji escreveu.
 
 ## O que ele acrescenta ao Junji
 
@@ -33,7 +33,7 @@ O Yokai é um programa em Rust, o comando `yokai`. Funciona com Claude Code, Cod
 
 Você precisa do Git, de um agente logado e de um repositório em que o Junji já rodou `begin`, `plan` e `refine`.
 
-1. [Instale o Yokai](/docs/koi/install#3-instale-o-yokai-opcional).
+1. [Instale o Yokai](/docs/koi/install#3-rode-o-koi-setup).
 2. [Prepare o projeto](/docs/yokai/preparation) com `yokai setup --once`: escolha o agente e o modelo e revise as verificações e os tiers das fases.
 3. [Execute uma fase](/docs/yokai/run) e confira o commit. Depois rode `yokai`, ou `yokai --headless`, e deixe o resto rodando.
 

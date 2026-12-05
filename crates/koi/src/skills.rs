@@ -39,9 +39,28 @@ fn is_url(location: &str) -> bool {
 
 /// Download `url` to `dest` with curl (HTTPS only for release assets).
 pub fn download(url: &str, dest: &Path) -> Result<()> {
+    curl(url, dest, None)
+}
+
+/// Size and time limits for a download (`curl --max-filesize`, `--max-time`).
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub max_bytes: u64,
+    pub max_secs: u64,
+}
+
+/// The one HTTP client koi uses for files: `curl`, HTTPS-only (also across redirects) for
+/// `https://` URLs, failing on HTTP errors, optionally bounded in size and time.
+pub fn curl(url: &str, dest: &Path, limits: Option<Limits>) -> Result<()> {
     let mut cmd = Command::new("curl");
     if url.starts_with("https://") {
-        cmd.args(["--proto", "=https", "--tlsv1.2"]);
+        cmd.args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"]);
+    }
+    if let Some(l) = limits {
+        cmd.args(["--connect-timeout", "20", "--max-time"])
+            .arg(l.max_secs.to_string())
+            .arg("--max-filesize")
+            .arg(l.max_bytes.to_string());
     }
     let out = cmd
         .args(["-fsSL", "-o"])
@@ -73,7 +92,7 @@ impl Fetch for Curl {
 }
 
 /// Lowercase hex sha256 of a file.
-fn sha256_file(path: &Path) -> Result<String> {
+pub fn sha256_file(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     let mut file = fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;

@@ -36,6 +36,7 @@ use tokio::{
     task::JoinHandle,
 };
 use tori::NativeAcpConnector;
+use yokai::abort::{AbortHandle, AbortRequest, CancellableConnector, STOP_BOUND};
 use yokai::{
     config::{self, Overrides},
     ModelTier, RunConfig, SandboxBackend, ThemeHour,
@@ -60,9 +61,6 @@ impl Step {
     fn index(self) -> usize {
         Self::ALL.iter().position(|step| *step == self).unwrap_or(0)
     }
-    fn key(self) -> char {
-        (b'1' + self.index() as u8) as char
-    }
     fn label(self) -> &'static str {
         match self {
             Self::Runtime => "Configure runtime",
@@ -79,6 +77,8 @@ enum Confirm {
 }
 enum Input {
     Revision(String),
+    /// Optional instructions for a first proposal; empty is fine.
+    Guidance(String),
     Reason(String),
     Model(String),
     Image(String),
@@ -103,6 +103,11 @@ enum JobKind {
 struct Pending {
     kind: JobKind,
     task: JoinHandle<JobResult>,
+    /// Cancels the job's agent turn with `session/cancel` (ADR-0071).
+    abort: AbortHandle,
+    /// Set by the first cancel while a turn is live: when the graceful stop
+    /// gives up and the job is killed instead.
+    stopping: Option<Instant>,
     logs: UnboundedReceiver<String>,
     started: Instant,
     activity: loading::Activity,
@@ -111,6 +116,21 @@ struct Pending {
 impl Drop for Pending {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+/// Stop a job now: a live agent turn first gets `session/cancel` and up to
+/// [`STOP_BOUND`] to stop cleanly; then (or at once, when there is no live turn
+/// or a stop was already underway) the task is aborted, which kills the agent.
+async fn stop_pending(pending: &mut Pending) {
+    let stopped = pending.stopping.is_none()
+        && pending.abort.abort() == AbortRequest::Graceful
+        && tokio::time::timeout(STOP_BOUND, &mut pending.task)
+            .await
+            .is_ok();
+    if !stopped {
+        pending.task.abort();
+        let _ = (&mut pending.task).await;
     }
 }
 
@@ -157,6 +177,8 @@ struct Wizard {
     evidence: Option<evidence::Evidence>,
     ready_evidence: Option<evidence::Evidence>,
     connector: std::sync::Arc<dyn tori::AgentConnector>,
+    /// The abort handle of the job about to start (see [`Wizard::turn_connector`]).
+    next_abort: Option<AbortHandle>,
     /// Program used for Dockerfile and script edits. Unset reads `$VISUAL`, then `$EDITOR`.
     editor_program: Option<String>,
 }
@@ -236,11 +258,10 @@ pub(crate) async fn run(
         }
     }
     .await;
-    if let Some(pending) = wizard.pending.take() {
-        pending.task.abort();
-        // Wait for cancellation to drop subprocess guards and temporary files.
-        let mut pending = pending;
-        let _ = (&mut pending.task).await;
+    if let Some(mut pending) = wizard.pending.take() {
+        // Stop the agent cleanly when it is mid-turn, then wait for cancellation
+        // to drop subprocess guards and temporary files.
+        stop_pending(&mut pending).await;
     }
     if let Some(mut picker) = wizard.models.take() {
         picker.close().await;
@@ -352,9 +373,11 @@ impl Wizard {
             rows: vec![],
             evidence: None,
             ready_evidence: None,
-            connector: std::sync::Arc::new(NativeAcpConnector),
+            connector: std::sync::Arc::new(NativeAcpConnector::new(yokai::agent_launch::shared())),
+            next_abort: None,
             editor_program: None,
         };
+        wizard.sync_steps();
         wizard.load_step()?;
         wizard.reset_focus();
         Ok(wizard)
@@ -366,7 +389,49 @@ impl Wizard {
             .err()
             .map(|error| format!("{error:#}"));
         self.ready = false;
+        self.sync_steps();
         Ok(())
+    }
+    /// Whether setup shows a step. The sandbox step exists only with a sandbox
+    /// (on the host the final checks cover the tools), and the phase tiers only
+    /// when tiers differ: with one model for every tier there is nothing to choose.
+    fn shown(&self, step: Step) -> bool {
+        match step {
+            Step::Sandbox => self.cfg.sandbox.enabled,
+            Step::Assessment => yokai::assessment::required(&self.cfg),
+            _ => true,
+        }
+    }
+    /// The steps on screen, in order.
+    fn steps(&self) -> Vec<Step> {
+        Step::ALL
+            .into_iter()
+            .filter(|step| self.shown(*step))
+            .collect()
+    }
+    /// A step's number among the shown steps (1-based).
+    fn number(&self, step: Step) -> usize {
+        self.steps()
+            .iter()
+            .position(|shown| *shown == step)
+            .map_or(1, |index| index + 1)
+    }
+    /// A hidden step has nothing to review; a phase step that came back (tiers now
+    /// differ) is open again until its choices are complete.
+    fn sync_steps(&mut self) {
+        for step in Step::ALL {
+            if !self.shown(step) {
+                self.trail.states[step.index()] = timeline::State::Complete;
+            }
+        }
+        let phases = Step::Assessment.index();
+        if self.shown(Step::Assessment)
+            && self.trail.states[phases] == timeline::State::Complete
+            && self.method_issue.is_none()
+            && yokai::assessment::check(&self.cfg).is_err()
+        {
+            self.trail.states[phases] = timeline::State::Pending;
+        }
     }
     fn runtime_saved(&mut self) -> Result<()> {
         let environment = yokai::gate_review::environment_fingerprint(&self.cfg)?;
@@ -403,10 +468,27 @@ impl Wizard {
         self.complete_step(Step::Runtime);
         Ok(())
     }
+    /// `[c]` / Esc on a running job: a live agent turn gets `session/cancel` and
+    /// the job keeps running (bounded) until the agent stops; `[c]` again, or a
+    /// job with no live turn, stops it at once (ADR-0071).
+    async fn request_cancel(&mut self) {
+        if let Some(pending) = &mut self.pending {
+            if pending.stopping.is_none() && pending.abort.abort() == AbortRequest::Graceful {
+                pending.stopping = Some(Instant::now() + STOP_BOUND);
+                self.status = format!(
+                    "Stopping the agent (sent session/cancel; up to {}s)… press c again to force",
+                    STOP_BOUND.as_secs()
+                );
+                return;
+            }
+        }
+        self.cancel_job().await;
+    }
+    /// Stop the running job now (graceful first when its agent is mid-turn and no
+    /// stop is underway yet, bounded by [`STOP_BOUND`]).
     async fn cancel_job(&mut self) {
         if let Some(mut pending) = self.pending.take() {
-            pending.task.abort();
-            let _ = (&mut pending.task).await;
+            stop_pending(&mut pending).await;
             self.failed = Some(pending.kind);
         }
         self.auto = false;
@@ -458,7 +540,7 @@ impl Wizard {
             Step::Runtime
         } else if self.method_issue.is_some() {
             Step::Ready
-        } else if !self.environment_ready {
+        } else if self.shown(Step::Sandbox) && !self.environment_ready {
             Step::Sandbox
         } else if matches!(
             self.trail.states[Step::Sensors.index()],
@@ -466,16 +548,24 @@ impl Wizard {
         ) || yokai::gate_review::check(&self.cfg).is_err()
         {
             Step::Sensors
-        } else if matches!(
-            self.trail.states[Step::Assessment.index()],
-            timeline::State::Review | timeline::State::Failed
-        ) || yokai::assessment::check(&self.cfg).is_err()
+        } else if self.shown(Step::Assessment)
+            && (matches!(
+                self.trail.states[Step::Assessment.index()],
+                timeline::State::Review | timeline::State::Failed
+            ) || yokai::assessment::check(&self.cfg).is_err())
         {
             Step::Assessment
         } else {
             Step::Ready
         };
         self.select(next)
+    }
+    /// The connector for a job that runs agent turns: tied to a fresh abort
+    /// handle that [`Self::start`] gives the job.
+    fn turn_connector(&mut self) -> std::sync::Arc<dyn tori::AgentConnector> {
+        let abort = AbortHandle::new();
+        self.next_abort = Some(abort.clone());
+        std::sync::Arc::new(CancellableConnector::new(self.connector.clone(), abort))
     }
     fn start(&mut self, kind: JobKind, make: impl FnOnce(jobs::Logs) -> JoinHandle<JobResult>) {
         let (tx, rx) = unbounded_channel();
@@ -489,6 +579,8 @@ impl Wizard {
         self.trail.states[self.step.index()] = timeline::State::Working;
         self.pending = Some(Pending {
             kind,
+            abort: self.next_abort.take().unwrap_or_default(),
+            stopping: None,
             task: make(tx),
             logs: rx,
             started: Instant::now(),
@@ -496,11 +588,38 @@ impl Wizard {
             frame: 0,
         });
     }
+    /// Flip `token_savings` in the project settings. It changes how sessions are
+    /// used, not what was checked, so readiness stands.
+    fn toggle_token_savings(&mut self) -> Result<()> {
+        let path = yokai::settings::durable_path(&self.cfg.working_folder);
+        let mut value =
+            yokai::settings::read(&path)?.unwrap_or(serde_yaml::Value::Mapping(Default::default()));
+        value["token_savings"] = (!self.cfg.token_savings).into();
+        yokai::settings::validate(&path, &value)?;
+        yokai::settings::write(&path, &value)?;
+        self.runtime.accept_saved(&self.cfg, "token_savings")?;
+        let ready = self.ready;
+        self.reload()?;
+        self.ready = ready;
+        Ok(())
+    }
+    /// Save "no checks" as the reviewed gate: phases run on the judge alone.
+    fn skip_checks(&mut self) -> Result<()> {
+        self.reload()?;
+        let review = yokai::gate_review::capture(&self.cfg)?;
+        if !review.scripts.is_empty() {
+            self.status = "Sensor scripts exist now. Reload to review them.".into();
+            return Ok(());
+        }
+        yokai::gate_review::record(&self.cfg, &review)?;
+        self.complete_step(Step::Sensors);
+        self.next_needed()
+    }
     fn generate(&mut self, feedback: String) -> Result<()> {
         self.reload()?;
         self.changed(self.step);
         let cfg = self.cfg.clone();
-        let connector = self.connector.clone();
+        let connector = self.turn_connector();
         match self.step {
             Step::Sensors => {
                 let draft = self.sensors.take().context("no sensor draft")?;
@@ -652,7 +771,6 @@ impl Wizard {
                     agent: None,
                     model: None,
                     effort: None,
-                    permission: None,
                     max_iters: None,
                 },
                 self.cfg.theme.unwrap_or(ThemeHour::Terminal),
@@ -842,6 +960,7 @@ impl Wizard {
                 if let Some(input) = &mut self.input {
                     let value = match input {
                         Input::Revision(value)
+                        | Input::Guidance(value)
                         | Input::Reason(value)
                         | Input::Model(value)
                         | Input::Image(value) => value,
@@ -910,8 +1029,8 @@ impl Wizard {
                 KeyCode::F(n @ 1..=5) => Some(n as usize - 1),
                 _ => None,
             };
-            if let Some(index) = target {
-                self.visit(Step::ALL[index])?;
+            if let Some(step) = target.and_then(|index| self.steps().get(index).copied()) {
+                self.visit(step)?;
                 return Ok(None);
             }
         }
@@ -951,12 +1070,14 @@ impl Wizard {
                 }
                 KeyCode::PageUp => self.output_scroll = self.output_scroll.saturating_add(10),
                 KeyCode::PageDown => self.output_scroll = self.output_scroll.saturating_sub(10),
-                KeyCode::Esc | KeyCode::Char('c' | 'q') => {
+                KeyCode::Esc | KeyCode::Char('c') => {
+                    self.trail.preview = None;
+                    self.request_cancel().await;
+                }
+                KeyCode::Char('q') => {
                     self.trail.preview = None;
                     self.cancel_job().await;
-                    if key == KeyCode::Char('q') {
-                        return Ok(Some(false));
-                    }
+                    return Ok(Some(false));
                 }
                 _ => {}
             }
@@ -990,6 +1111,7 @@ impl Wizard {
         if let Some(mut input) = self.input.take() {
             let value = match &mut input {
                 Input::Revision(value)
+                | Input::Guidance(value)
                 | Input::Reason(value)
                 | Input::Model(value)
                 | Input::Image(value) => value,
@@ -998,7 +1120,9 @@ impl Wizard {
                 KeyCode::Esc => return Ok(None),
                 KeyCode::Enter => {
                     match input {
-                        Input::Revision(text) => self.generate(text)?,
+                        Input::Revision(text) | Input::Guidance(text) => {
+                            self.generate(text.trim().to_owned())?
+                        }
                         Input::Model(text) => {
                             self.runtime
                                 .set_model(self.editing_tier, text.trim().to_owned());
@@ -1232,6 +1356,19 @@ impl Wizard {
             {
                 self.input = Some(Input::Revision(String::new()))
             }
+            // A proposal is an agent turn: it starts only when asked for.
+            // It opens optional instructions first; Enter on an empty field proposes.
+            KeyCode::Char('p') if matches!(self.step, Step::Sensors | Step::Assessment) => {
+                self.input = Some(Input::Guidance(String::new()))
+            }
+            KeyCode::Char('o') if self.step == Step::Sensors => self.skip_checks()?,
+            KeyCode::Char('y') if self.step == Step::Ready => self.toggle_token_savings()?,
+            KeyCode::Char('m') if self.step == Step::Assessment => {
+                if let Some(draft) = &mut self.assessment {
+                    flow::fill_default_tier(draft);
+                }
+                self.after_suggestion();
+            }
             KeyCode::Char('e') | KeyCode::Enter if self.step == Step::Runtime => {
                 self.settings(terminal, false).await?
             }
@@ -1363,7 +1500,8 @@ impl Wizard {
                     }
                 }
                 text.push("".into());
-                text.push("More settings opens the full editor with your draft, including fallback candidates, permissions, and limits.".into());
+                text.push("More settings opens the full editor with your draft, including fallback candidates and limits.".into());
+                text.push(yokai::config::AUTONOMY_NOTICE.into());
                 text.push("Setup ends with a final review and Start run.".into());
             }
             Step::Sandbox => {
@@ -1471,6 +1609,10 @@ impl Wizard {
         if let Some(input) = &self.input {
             let (title, value) = match input {
                 Input::Revision(value) => (" Request agent revision ", value),
+                Input::Guidance(value) => (
+                    " Instructions for the agent (optional, Enter to propose) ",
+                    value,
+                ),
                 Input::Reason(value) => (" Phase reason ", value),
                 Input::Model(value) => (" Model ID (empty uses agent default) ", value),
                 Input::Image(value) => (" Sandbox image ", value),
@@ -1735,7 +1877,6 @@ mod tests {
             agent: None,
             model: None,
             effort: None,
-            permission: None,
             max_iters: None,
             allow_gated: false,
             run_once: false,
@@ -1743,6 +1884,17 @@ mod tests {
             max_tokens: None,
             theme: None,
         };
+        (dir, overrides)
+    }
+    /// [`fixture`] with a different model on the high tier, so tiers differ and the
+    /// phase step is part of setup. `fixture` itself is the one-model project.
+    pub(super) fn tiered_fixture() -> (tempfile::TempDir, Overrides) {
+        let (dir, overrides) = fixture();
+        std::fs::write(
+            dir.path().join(".koi/yokai.yml"),
+            "agent: unavailable\nsandbox: {enabled: false}\ntiers:\n  high:\n    - {agent: unavailable, model: big}\n",
+        )
+        .unwrap();
         (dir, overrides)
     }
     pub(super) fn render(wizard: &mut Wizard, width: u16, height: u16) -> String {
@@ -1943,7 +2095,7 @@ mod tests {
         let mut wizard = Wizard::new(&overrides, false, false).unwrap();
         let screen = render(&mut wizard, 100, 30);
         assert!(screen.contains("yokai  /  prepare your run"), "{screen}");
-        assert!(screen.contains("3/5  Review checks"), "{screen}");
+        assert!(screen.contains("2/3  Review checks"), "{screen}");
         render(&mut wizard, 40, 12);
         let ordinary = render(&mut wizard, 80, 24);
         assert!(

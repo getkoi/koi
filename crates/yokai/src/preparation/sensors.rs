@@ -385,10 +385,15 @@ mod tests {
                 ))
                 .await?;
             events
-                .send(tori::ProgressEvent::ToolCall {
-                    name: "read".into(),
-                    detail: "package.json".into(),
-                })
+                .send(tori::ProgressEvent::ToolCall(tori::ToolCallEvent {
+                    id: "call-1".into(),
+                    started: true,
+                    title: Some("package.json".into()),
+                    kind: Some(tori::ToolKind::Read),
+                    status: Some(tori::ToolStatus::Pending),
+                    locations: Some(Vec::new()),
+                    content: Some(Vec::new()),
+                }))
                 .await?;
             events
                 .send(tori::ProgressEvent::Thought(

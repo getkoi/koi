@@ -3,11 +3,12 @@
 use crate::config::{RoleKind, RoleTiers, RunConfig, TiersConfig};
 use crate::domain::{Candidate, LedgerKind, ModelTier, RunRecord, SkipReason};
 use crate::ledger;
+use crate::turn_policy;
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc::Sender;
-use tori::{AgentConnector, ProgressEvent, TurnRequest, TurnSummary};
+use tori::{AgentConnector, ProgressEvent, StopReason, TurnErrorKind, TurnRequest, TurnSummary};
 
 /// Inputs the walk needs besides the prompt/permission/live-session on the request.
 #[derive(Clone, Debug)]
@@ -105,6 +106,10 @@ pub(crate) async fn run_fresh_turn(
     let now = ledger::now_unix();
     let mut last_err = String::from("all candidates skipped");
     let mut attempted = 0usize;
+    // Token-savings lanes retain their session on purpose (ADR-0050/0051).
+    let retained = req.continuation_prompt.is_some();
+    // The first refusal, while the next candidate gets its one try (ADR-0070).
+    let mut refused: Option<TurnSummary> = None;
     for (i, cand) in candidates.iter().enumerate() {
         if in_cooldown(&ctx.ledger_path, cand, now, ctx.retry_after_secs) {
             let _ = events
@@ -130,30 +135,63 @@ pub(crate) async fn run_fresh_turn(
                 .await;
         }
         match connector.run_turn(req.clone(), events.clone()).await {
-            Ok(mut summary) if !summary.is_error => {
+            Ok(mut summary) => {
                 if summary.agent.is_none() {
                     summary.agent = Some(cand.agent.clone());
                 }
-                return Ok(summary);
-            }
-            Ok(mut summary) if summary.session_id.is_some() => {
-                // Mid-turn death — interrupt/reattach, not a walk.
-                if summary.agent.is_none() {
-                    summary.agent = Some(cand.agent.clone());
+                if let Some(first) = &refused {
+                    summary = turn_policy::merge_continuation(first, summary);
                 }
-                return Ok(summary);
-            }
-            Ok(summary) => {
+                // A login error or yokai's own abort is never a skip: stop the
+                // walk here (checked before the mid-turn branch: Claude's login
+                // error arrives from session/prompt, after the session opened).
+                if matches!(
+                    summary.error_kind,
+                    Some(TurnErrorKind::AuthRequired | TurnErrorKind::Cancelled)
+                ) {
+                    return Ok(summary);
+                }
+                if !summary.is_error {
+                    if summary.stop_reason == Some(StopReason::Refusal) {
+                        let next_free = candidates[i + 1..]
+                            .iter()
+                            .any(|c| !in_cooldown(&ctx.ledger_path, c, now, ctx.retry_after_secs));
+                        if refused.is_none() && next_free {
+                            let _ = events
+                                .send(ProgressEvent::Notice(format!(
+                                    "{} {} refused the turn; trying the next candidate once (fresh session)",
+                                    cand.agent,
+                                    cand.model.as_deref().unwrap_or("(default)")
+                                )))
+                                .await;
+                            req.resume_session_id = None;
+                            refused = Some(summary);
+                            continue;
+                        }
+                        let tried = refused.is_some();
+                        return Ok(turn_policy::mark_refused(summary, tried));
+                    }
+                    return continue_partial(connector, &req, summary, retained, &events).await;
+                }
+                if summary.session_id.is_some() {
+                    // Mid-turn death — interrupt/reattach, not a walk.
+                    return Ok(summary);
+                }
                 let msg = summary
                     .error
                     .clone()
                     .unwrap_or_else(|| "session did not open".into());
-                let reason = classify_skip(&msg);
+                let reason = turn_policy::skip_reason(&summary).unwrap_or(SkipReason::Unreachable);
                 record_skip(ctx, role, cand, reason)?;
                 last_err = format!("{}: {msg}", reason.as_str());
+                let hint = summary
+                    .error_kind
+                    .and_then(turn_policy::startup_hint)
+                    .map(|h| format!(": {h}"))
+                    .unwrap_or_default();
                 let _ = events
                     .send(ProgressEvent::Notice(format!(
-                        "skip {} {} ({})",
+                        "skip {} {} ({}{hint})",
                         cand.agent,
                         cand.model.as_deref().unwrap_or("(default)"),
                         reason.as_str()
@@ -179,6 +217,10 @@ pub(crate) async fn run_fresh_turn(
             }
         }
     }
+    if let Some(first) = refused {
+        // The fallback candidate could not even start: halt on the refusal.
+        return Ok(turn_policy::mark_refused(first, false));
+    }
     if attempted == 0 {
         anyhow::bail!(
             "every candidate in the {} band is in cooldown — wait or re-run `yokai`",
@@ -189,6 +231,60 @@ pub(crate) async fn run_fresh_turn(
         "all candidates in the {} band failed ({last_err})",
         ctx.resolved_tier(role).as_str()
     )
+}
+
+/// A partial stop (`max_tokens` / `max_turn_requests`): continue in the same
+/// session, at most [`turn_policy::MAX_CONTINUATIONS`] times, then fail the turn
+/// with the reason (ADR-0070). Runs through the same connector, so a
+/// token-savings lane keeps owning its handle and accounting, and its
+/// context-exhaustion replacement still applies to a continuation that fails.
+async fn continue_partial(
+    connector: &dyn AgentConnector,
+    req: &TurnRequest,
+    mut summary: TurnSummary,
+    retained: bool,
+    events: &Sender<ProgressEvent>,
+) -> Result<TurnSummary> {
+    let mut continued = 0u32;
+    while turn_policy::is_partial(&summary) {
+        let (Some(reason), Some(session)) =
+            (summary.stop_reason.clone(), summary.session_id.clone())
+        else {
+            return Ok(turn_policy::mark_still_partial(summary, continued));
+        };
+        if continued >= turn_policy::MAX_CONTINUATIONS {
+            let _ = events
+                .send(ProgressEvent::Notice(format!(
+                    "{}: still partial after {continued} continuation(s); failing the turn",
+                    reason.as_str()
+                )))
+                .await;
+            return Ok(turn_policy::mark_still_partial(summary, continued));
+        }
+        continued += 1;
+        let _ = events
+            .send(ProgressEvent::Notice(format!(
+                "{}: the work is partial — continuing in the same session ({continued}/{})",
+                reason.as_str(),
+                turn_policy::MAX_CONTINUATIONS
+            )))
+            .await;
+        let mut next = req.clone();
+        next.resume_session_id = Some(session);
+        // Only used once the session is reattached; a new session gets the full
+        // prompt. Setting it also keeps Tori from closing the session.
+        next.continuation_prompt = Some(turn_policy::continuation_prompt(&reason));
+        let later = connector.run_turn(next, events.clone()).await?;
+        summary = turn_policy::merge_continuation(&summary, later);
+    }
+    if continued > 0 && !retained && !summary.is_error {
+        // The continuation retained the handle; a finished turn drops it, as a
+        // normal turn would (a failed one keeps it for reattach, ADR-0041).
+        if let Some(path) = &req.live_session_path {
+            tori::live_session::clear_if_finished(path, false);
+        }
+    }
+    Ok(summary)
 }
 
 fn candidates_to_try(ctx: &WalkCtx, role: RoleKind) -> Vec<Candidate> {
@@ -351,6 +447,7 @@ mod tests {
             fail_agent: "down".into(),
         };
         let req = TurnRequest {
+            cancel: None,
             repo: dir.path().to_path_buf(),
             agent: "down".into(),
             model: None,
@@ -360,6 +457,7 @@ mod tests {
             prompt: "hi".into(),
             permission: tori::PermissionMode::ApproveAll,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
         };
@@ -413,6 +511,7 @@ mod tests {
             fail_agent: "down".into(),
         };
         let req = TurnRequest {
+            cancel: None,
             repo: dir.path().to_path_buf(),
             agent: "x".into(),
             model: None,
@@ -422,6 +521,7 @@ mod tests {
             prompt: "hi".into(),
             permission: tori::PermissionMode::ApproveAll,
             live_session_path: None,
+            live_session_role: None,
             resume_session_id: None,
             continuation_prompt: None,
         };
@@ -430,5 +530,237 @@ mod tests {
             .unwrap();
         assert_eq!(summary.agent.as_deref(), Some("pinned"));
         assert_eq!(conn.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// Scripted outcomes per call (last repeats); records every request.
+    struct Script {
+        outcomes: Vec<TurnSummary>,
+        requests: std::sync::Mutex<Vec<TurnRequest>>,
+    }
+
+    impl Script {
+        fn new(outcomes: Vec<TurnSummary>) -> Self {
+            Self {
+                outcomes,
+                requests: Default::default(),
+            }
+        }
+        fn requests(&self) -> Vec<TurnRequest> {
+            self.requests.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl AgentConnector for Script {
+        async fn run_turn(
+            &self,
+            req: TurnRequest,
+            _events: tokio::sync::mpsc::Sender<ProgressEvent>,
+        ) -> Result<TurnSummary> {
+            let mut calls = self.requests.lock().unwrap();
+            let mut s = self.outcomes[calls.len().min(self.outcomes.len() - 1)].clone();
+            if s.session_id.is_none() && s.error_kind.is_none() {
+                s.session_id = Some(
+                    req.resume_session_id
+                        .clone()
+                        .unwrap_or(format!("s{}", calls.len())),
+                );
+            }
+            calls.push(req);
+            Ok(s)
+        }
+        fn for_parallel(&self) -> Box<dyn AgentConnector> {
+            unreachable!()
+        }
+    }
+
+    fn stopped(reason: tori::StopReason) -> TurnSummary {
+        TurnSummary {
+            stop_reason: Some(reason),
+            tokens: Some(100),
+            ..Default::default()
+        }
+    }
+
+    fn failed(kind: tori::TurnErrorKind, session: bool) -> TurnSummary {
+        TurnSummary {
+            is_error: true,
+            error_kind: Some(kind),
+            error: Some(format!("{kind} failure")),
+            session_id: session.then(|| "open".into()),
+            ..Default::default()
+        }
+    }
+
+    async fn walk(conn: &Script, ctx: &WalkCtx) -> TurnSummary {
+        let (tx, mut rx) = tori::progress_channel();
+        tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        let req = TurnRequest {
+            cancel: None,
+            repo: ".".into(),
+            agent: "x".into(),
+            model: None,
+            effort: None,
+            session_options: Default::default(),
+            timeout: None,
+            prompt: "FULL PROMPT".into(),
+            permission: tori::PermissionMode::ApproveAll,
+            live_session_path: None,
+            live_session_role: None,
+            resume_session_id: None,
+            continuation_prompt: None,
+        };
+        run_turn(conn, ctx, crate::config::RoleKind::Coder, req, tx)
+            .await
+            .unwrap()
+    }
+
+    fn skips(ctx: &WalkCtx) -> Vec<SkipReason> {
+        ledger::read(&ctx.ledger_path)
+            .into_iter()
+            .filter(|r| r.kind == LedgerKind::Skip)
+            .filter_map(|r| r.skip_reason)
+            .collect()
+    }
+
+    use tori::StopReason as Stop;
+    use tori::TurnErrorKind as Kind;
+
+    #[tokio::test]
+    async fn end_turn_runs_exactly_one_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = walk_ctx(dir.path(), None);
+        let conn = Script::new(vec![stopped(Stop::EndTurn)]);
+        let s = walk(&conn, &ctx).await;
+        assert!(!s.is_error);
+        assert_eq!(conn.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn max_tokens_continues_in_the_same_session_then_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = walk_ctx(dir.path(), None);
+        let conn = Script::new(vec![stopped(Stop::MaxTokens), stopped(Stop::EndTurn)]);
+        let s = walk(&conn, &ctx).await;
+        assert!(!s.is_error, "{:?}", s.error);
+        let reqs = conn.requests();
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(reqs[1].agent, reqs[0].agent, "same candidate");
+        assert_eq!(
+            reqs[1].resume_session_id.as_deref(),
+            Some("s0"),
+            "same session"
+        );
+        assert!(reqs[1]
+            .continuation_prompt
+            .as_deref()
+            .is_some_and(|p| p.contains("max_tokens") && p.contains("Continue")));
+        // A new session (resume failed) would still get the whole task.
+        assert_eq!(reqs[1].prompt, "FULL PROMPT");
+        assert!(skips(&ctx).is_empty());
+    }
+
+    #[tokio::test]
+    async fn partial_work_fails_with_the_reason_after_the_continuation_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = walk_ctx(dir.path(), None);
+        let conn = Script::new(vec![stopped(Stop::MaxTurnRequests)]);
+        let s = walk(&conn, &ctx).await;
+        assert_eq!(
+            conn.requests().len() as u32,
+            1 + crate::turn_policy::MAX_CONTINUATIONS
+        );
+        assert!(s.is_error);
+        assert!(crate::turn_policy::is_partial_failure(&s));
+        assert!(s.error.as_deref().unwrap().contains("max_turn_requests"));
+        // Partial work is the normal failure path, not a run stop.
+        assert!(crate::turn_policy::check(&s).is_ok());
+    }
+
+    #[tokio::test]
+    async fn refusal_tries_the_next_candidate_once_then_halts() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = walk_ctx(dir.path(), None);
+        // Two candidates in the band ("down", "claude"); both refuse.
+        let conn = Script::new(vec![stopped(Stop::Refusal)]);
+        let s = walk(&conn, &ctx).await;
+        let reqs = conn.requests();
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(
+            (reqs[0].agent.as_str(), reqs[1].agent.as_str()),
+            ("down", "claude")
+        );
+        assert!(reqs[1].resume_session_id.is_none(), "fresh session");
+        assert!(matches!(
+            crate::turn_policy::check(&s),
+            Err(crate::turn_policy::RunStop::Refused(m)) if m.contains("next candidate")
+        ));
+        assert!(
+            skips(&ctx).is_empty(),
+            "a refusal is not an availability skip"
+        );
+        // The second candidate's success after a refusal carries on normally.
+        let conn = Script::new(vec![stopped(Stop::Refusal), stopped(Stop::EndTurn)]);
+        let s = walk(&conn, &ctx).await;
+        assert!(!s.is_error);
+        assert_eq!(s.accounted_tokens(), Some(200), "both turns are accounted");
+    }
+
+    #[tokio::test]
+    async fn refusal_with_no_other_candidate_halts_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = walk_ctx(dir.path(), Some(Candidate::new("pinned")));
+        let conn = Script::new(vec![stopped(Stop::Refusal)]);
+        let s = walk(&conn, &ctx).await;
+        assert_eq!(conn.requests().len(), 1);
+        assert!(crate::turn_policy::check(&s).is_err());
+    }
+
+    #[tokio::test]
+    async fn login_errors_stop_the_walk_even_after_the_session_opened() {
+        for session in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let ctx = walk_ctx(dir.path(), None);
+            let conn = Script::new(vec![failed(Kind::AuthRequired, session)]);
+            let s = walk(&conn, &ctx).await;
+            assert_eq!(conn.requests().len(), 1, "no other candidate is tried");
+            assert!(skips(&ctx).is_empty(), "no cooldown is recorded");
+            assert!(matches!(
+                crate::turn_policy::check(&s),
+                Err(crate::turn_policy::RunStop::AuthRequired(_))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn yokai_aborts_are_never_skips() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = walk_ctx(dir.path(), None);
+        let conn = Script::new(vec![failed(Kind::Cancelled, false)]);
+        let s = walk(&conn, &ctx).await;
+        assert_eq!(conn.requests().len(), 1);
+        assert!(skips(&ctx).is_empty());
+        assert_eq!(
+            crate::turn_policy::check(&s),
+            Err(crate::turn_policy::RunStop::Aborted)
+        );
+    }
+
+    #[tokio::test]
+    async fn startup_failures_skip_with_their_typed_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = walk_ctx(dir.path(), None);
+        let conn = Script::new(vec![
+            failed(Kind::ExitedDuringStartup, false),
+            stopped(Stop::EndTurn),
+        ]);
+        let s = walk(&conn, &ctx).await;
+        assert!(!s.is_error);
+        assert_eq!(skips(&ctx), vec![SkipReason::Unreachable]);
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = walk_ctx(dir.path(), None);
+        let conn = Script::new(vec![failed(Kind::Timeout, false), stopped(Stop::EndTurn)]);
+        walk(&conn, &ctx).await;
+        assert_eq!(skips(&ctx), vec![SkipReason::Unstable]);
     }
 }

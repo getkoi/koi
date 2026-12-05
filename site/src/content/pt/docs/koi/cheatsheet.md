@@ -15,6 +15,10 @@ koi setup                 # escolhe agentes; instala junji, a skill auxiliar do 
 koi setup --yes           # o mesmo com os padrões, sem perguntas (CI)
 koi doctor                # versões, skills por agente, PATH, yokai doctor
 koi update                # koi + yokai mais novos e, depois, sincroniza as skills
+koi agents list           # agentes ACP: verificados, não verificados, onde cada um resolve
+koi agents install claude # instala um agente do registry ACP (com checksum)
+koi agents update         # atualiza os agentes que o koi instalou (nunca durante uma execução)
+koi agents remove claude  # esquece uma instalação e apaga os arquivos dela
 koi board status          # próxima ação e fase selecionada do quadro (JSON)
 koi board move            # um passo do fluxo; --outcome "…" ao selar
 yokai doctor --probe      # confere também o login do agente

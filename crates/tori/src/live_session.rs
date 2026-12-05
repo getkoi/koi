@@ -21,11 +21,15 @@ pub enum ReattachKind {
 }
 
 /// On-disk record of the session that was in flight when the last turn was
-/// interrupted.
+/// interrupted. Reattach is keyed on `agent` + `role`; a record written before
+/// roles were stored (`role` absent) never matches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveSession {
     pub session_id: String,
     pub agent: String,
+    /// Caller role label (`coder`, `judge`, …). `None` in pre-role files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 /// Pick the ACP method for this turn from the stored id (if any) and the agent's
@@ -50,7 +54,8 @@ pub fn read(path: &Path) -> Option<LiveSession> {
     serde_json::from_str(&text).ok()
 }
 
-/// Persist `rec` atomically (write to a sibling temp, then rename).
+/// Persist `rec` atomically (write to a sibling temp, then rename). On Unix the
+/// file is created with mode `0600`: only the owner can read the session id.
 pub fn write_atomic(path: &Path, rec: &LiveSession) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -58,10 +63,30 @@ pub fn write_atomic(path: &Path, rec: &LiveSession) -> Result<()> {
     }
     let tmp = path.with_extension("json.tmp");
     let body = serde_json::to_vec(rec)?;
-    std::fs::write(&tmp, body).with_context(|| format!("writing {}", tmp.display()))?;
+    write_private(&tmp, &body).with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, path)
         .with_context(|| format!("renaming {} → {}", tmp.display(), path.display()))?;
     Ok(())
+}
+
+/// Write `body` to `path`, owner-only (`0600`) on Unix.
+fn write_private(path: &Path, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        opts.mode(0o600);
+        // A leftover temp from an older build may carry wider bits.
+        if let Ok(meta) = std::fs::metadata(path) {
+            if meta.permissions().mode() & 0o077 != 0 {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+            }
+        }
+    }
+    let mut f = opts.open(path)?;
+    f.write_all(body)
 }
 
 /// Remove the live-session file. Missing is fine.
@@ -77,12 +102,12 @@ pub fn clear_if_finished(path: &Path, is_error: bool) {
     }
 }
 
-/// Id to reattach, if the stored agent matches this turn's agent. A mismatched
-/// agent (coder vs judge vs plan) is stale: the file is cleared and the caller
-/// opens a new session.
-pub fn resume_id_for_agent(path: &Path, agent: &str) -> Option<String> {
+/// Id to reattach, if the stored agent **and role** match this turn. Another
+/// agent, another role (coder vs judge vs plan) or a pre-role record is stale:
+/// the file is cleared and the caller opens a new session.
+pub fn resume_id_for(path: &Path, agent: &str, role: &str) -> Option<String> {
     match read(path) {
-        Some(s) if s.agent == agent => Some(s.session_id),
+        Some(s) if s.agent == agent && s.role.as_deref() == Some(role) => Some(s.session_id),
         Some(_) => {
             clear(path);
             None
@@ -130,6 +155,7 @@ mod tests {
         let rec = LiveSession {
             session_id: "abc".into(),
             agent: "claude".into(),
+            role: Some("coder".into()),
         };
         write_atomic(&path, &rec).unwrap();
         assert_eq!(read(&path).as_ref(), Some(&rec));
@@ -145,10 +171,14 @@ mod tests {
             &LiveSession {
                 session_id: "s".into(),
                 agent: "claude".into(),
+                role: Some("coder".into()),
             },
         )
         .unwrap();
-        assert_eq!(resume_id_for_agent(&path, "claude").as_deref(), Some("s"));
+        assert_eq!(
+            resume_id_for(&path, "claude", "coder").as_deref(),
+            Some("s")
+        );
         assert!(path.is_file(), "matching agent keeps the file");
         clear(&path);
     }
@@ -161,11 +191,61 @@ mod tests {
             &LiveSession {
                 session_id: "s".into(),
                 agent: "claude".into(),
+                role: Some("coder".into()),
             },
         )
         .unwrap();
-        assert!(resume_id_for_agent(&path, "cursor").is_none());
+        assert!(resume_id_for(&path, "cursor", "coder").is_none());
         assert!(!path.is_file(), "mismatch must drop the stale handle");
+    }
+
+    #[test]
+    fn resume_id_clears_on_role_mismatch() {
+        let path = tmp("role");
+        write_atomic(
+            &path,
+            &LiveSession {
+                session_id: "s".into(),
+                agent: "claude".into(),
+                role: Some("coder".into()),
+            },
+        )
+        .unwrap();
+        assert!(resume_id_for(&path, "claude", "judge").is_none());
+        assert!(!path.is_file(), "another role's handle must be dropped");
+    }
+
+    #[test]
+    fn pre_role_file_reads_but_never_matches() {
+        let path = tmp("legacy");
+        std::fs::write(&path, r#"{"session_id":"old","agent":"claude"}"#).unwrap();
+        let rec = read(&path).expect("old handle still parses");
+        assert_eq!(rec.role, None);
+        assert!(resume_id_for(&path, "claude", "coder").is_none());
+        assert!(!path.is_file(), "an unkeyed handle is stale");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn handle_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = tmp("mode");
+        let rec = LiveSession {
+            session_id: "s".into(),
+            agent: "claude".into(),
+            role: Some("plan".into()),
+        };
+        write_atomic(&path, &rec).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        // Rewriting over a wider leftover temp still lands at 0600.
+        let tmp_path = path.with_extension("json.tmp");
+        std::fs::write(&tmp_path, "x").unwrap();
+        std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_atomic(&path, &rec).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        clear(&path);
     }
 
     #[test]
@@ -184,6 +264,7 @@ mod tests {
             &LiveSession {
                 session_id: "s".into(),
                 agent: "claude".into(),
+                role: Some("coder".into()),
             },
         )
         .unwrap();

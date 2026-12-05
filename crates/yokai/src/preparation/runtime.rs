@@ -70,18 +70,18 @@ impl Draft {
         }
     }
     pub fn cycle_agent_for(&mut self, tier: Option<ModelTier>, direction: isize) {
-        let agents = ["claude", "cursor", "opencode", "codex"];
+        let agents = yokai::agent_launch::offered();
         let index = agents
             .iter()
-            .position(|a| *a == self.agent_for(tier))
+            .position(|a| a == self.agent_for(tier))
             .map_or(0, |i| {
                 (i as isize + direction).rem_euclid(agents.len() as isize) as usize
             });
         if let Some(tier) = tier {
             self.bands[tier_index(tier)][0] =
-                crate::init::stamp_candidate(agents[index], None, None);
+                crate::init::stamp_candidate(&agents[index], None, None);
         } else {
-            self.agent = agents[index].into();
+            self.agent = agents[index].clone();
             self.model.clear();
         }
     }
@@ -126,14 +126,21 @@ impl Draft {
         }
     }
     pub fn accept_gate_metadata(&mut self, cfg: &RunConfig) -> Result<()> {
-        if let Some(original) = &mut self.original {
-            let current =
-                settings::read(&settings::durable_path(&cfg.working_folder))?.unwrap_or_default();
-            if let Some(metadata) = current.get("gate_review") {
-                original["gate_review"] = metadata.clone();
-            } else if let Some(mapping) = original.as_mapping_mut() {
-                mapping.remove(Value::from("gate_review"));
+        self.accept_saved(cfg, "gate_review")
+    }
+    /// Setup saved `key` itself, outside this draft: take the saved value so the
+    /// draft does not read it as a concurrent edit.
+    pub fn accept_saved(&mut self, cfg: &RunConfig, key: &str) -> Result<()> {
+        let current =
+            settings::read(&settings::durable_path(&cfg.working_folder))?.unwrap_or_default();
+        match (&mut self.original, current.get(key)) {
+            (Some(original), Some(saved)) => original[key] = saved.clone(),
+            (Some(original), None) => {
+                if let Some(mapping) = original.as_mapping_mut() {
+                    mapping.remove(Value::from(key));
+                }
             }
+            (None, _) => {}
         }
         Ok(())
     }
@@ -290,7 +297,6 @@ mod tests {
                 agent: None,
                 model: None,
                 effort: None,
-                permission: None,
                 max_iters: None,
             },
             yokai::ThemeHour::Terminal,

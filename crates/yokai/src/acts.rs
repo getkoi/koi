@@ -135,6 +135,9 @@ pub(crate) async fn run(
                 None,
                 None,
             );
+            // A login error, a refusal or an abort stops here, before the
+            // "plan on disk rescues an errored Plan" path (ADR-0070).
+            crate::turn_policy::check(&summary)?;
             if summary.is_error {
                 match existing_phase_plan(cfg, phase)? {
                     Some(path) => {
@@ -208,6 +211,7 @@ async fn seal_only(
         None,
         None,
     );
+    crate::turn_policy::check(&seal_summary)?;
     Ok(ActsOutcome::Sealed {
         summary: seal_summary,
         build_gate: None,
@@ -318,6 +322,10 @@ async fn build_and_seal(
                 is_error: carried.is_error,
                 error: None,
                 agent: None,
+                stop_reason: None,
+                error_kind: None,
+                auth_methods: Vec::new(),
+                session_title: None,
             },
         });
     }
@@ -353,6 +361,7 @@ async fn build_and_seal(
         None,
         None,
     );
+    crate::turn_policy::check(&seal_summary)?;
     // The phase's ledger row is the whole flow: carried + every Build turn + Seal.
     Ok(ActsOutcome::Sealed {
         summary: TurnSummary {
@@ -372,6 +381,10 @@ async fn build_and_seal(
             is_error: carried.is_error || seal_summary.is_error,
             error: None,
             agent: seal_summary.agent.clone(),
+            stop_reason: None,
+            error_kind: None,
+            auth_methods: Vec::new(),
+            session_title: None,
         },
         build_gate: build_gate.map(|gate| BuildGateCache {
             gate,
@@ -411,6 +424,7 @@ async fn seal(
         &phase.id,
         &hww.display().to_string(),
         phase.gated && cfg.allow_gated,
+        &abs(cfg.feedback_path()),
     );
     agent_turn(connector, cfg, phase, RoleKind::Seal, prompt, tx).await
 }
@@ -563,9 +577,10 @@ async fn build(
             }
         })
     };
-    let verdict = crate::build::run(req, connector, ltx).await?;
+    let verdict = crate::build::run(req, connector, ltx).await;
+    // Let the forwarder record the last turn even when the loop stopped the run.
     let _ = fwd.await;
-    Ok(verdict)
+    verdict
 }
 
 /// Agent string for a recorded session: walk result, else the preferred candidate.
@@ -595,6 +610,7 @@ async fn agent_turn(
         })
     };
     let req = TurnRequest {
+        cancel: None,
         repo: cfg.repo.clone(),
         agent: cfg.display_agent(role, phase.tier).to_string(),
         model: None,
@@ -604,10 +620,11 @@ async fn agent_turn(
         prompt,
         permission: PermissionMode::ApproveAll,
         live_session_path: None,
+        live_session_role: None,
         resume_session_id: None,
         continuation_prompt: None,
     }
-    .bind_live_session(Some(&cfg.live_session_path()));
+    .bind_live_session(Some(&cfg.live_session_path()), role.as_str());
     let ctx = crate::tiers::WalkCtx::from_run(cfg, &phase.id, phase.tier);
     let summary = crate::tiers::run_turn(connector, &ctx, role, req, ptx).await?;
     let _ = fwd.await;
@@ -1092,6 +1109,48 @@ mod tests {
         }
     }
 
+    /// Write roles get `ApproveAll`, the read-only judge `ApproveReads` (ADR-0066),
+    /// and every turn keys its live-session handle on its role.
+    fn assert_role_postures(connector: &ReusingConnector, want_roles: &[&str]) {
+        let calls = connector.calls.lock().unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for call in calls.iter() {
+            let role = call
+                .live_session_role
+                .as_deref()
+                .expect("role-keyed handle");
+            seen.insert(role.to_string());
+            if role == "judge" {
+                assert!(
+                    matches!(call.permission, PermissionMode::ApproveReads),
+                    "{role}"
+                );
+            } else {
+                assert!(
+                    matches!(call.permission, PermissionMode::ApproveAll),
+                    "{role}"
+                );
+            }
+        }
+        let want: std::collections::BTreeSet<String> =
+            want_roles.iter().map(|r| r.to_string()).collect();
+        assert_eq!(seen, want);
+    }
+
+    #[tokio::test]
+    async fn write_roles_approve_all_and_the_judge_approves_reads() {
+        let dir = setup_run_repo(false);
+        let mut cfg = cfg_with_wf(dir.path(), dir.path().join(".koi"));
+        cfg.build.max_iters = Some(2);
+        cfg.build.judge = true;
+        let connector = ReusingConnector::default();
+        let outcome = run(&cfg, &connector, &phase_p0(), &cfg.build, &event_tx())
+            .await
+            .unwrap();
+        assert!(matches!(outcome, ActsOutcome::Sealed { .. }));
+        assert_role_postures(&connector, &["plan", "coder", "judge", "seal"]);
+    }
+
     #[tokio::test]
     async fn token_savings_full_phase_reuses_plan_and_review_and_forces_the_judge() {
         let dir = setup_run_repo(false);
@@ -1105,6 +1164,8 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(outcome, ActsOutcome::Sealed { .. }));
+        // Lanes key reattach on the session role: plan/coder/seal share "coder".
+        assert_role_postures(&connector, &["coder", "judge"]);
         assert_eq!(outcome.summary().tokens, Some(600));
         assert_eq!(outcome.summary().cost_usd, Some(6.0));
         let records = crate::sessions::read(&cfg.sessions_path());

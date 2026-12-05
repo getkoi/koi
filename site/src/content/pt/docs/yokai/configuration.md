@@ -48,7 +48,6 @@ build:
 | `tiers.retry_after_secs` | Segundos | `3600` |
 | `roles.<role>.tier` | `low`, `medium`, `high`, `ultra` para `plan`, `coder`, `judge`, `seal`, `triage`, `repair`, `fix` | O tier da fase para os quatro primeiros, `ultra` para os três últimos |
 | `session_options` | Mapa de nome de opção ACP para valor, por exemplo `Mode: agent` | Vazio |
-| `permission` | `approve-all`, `approve-reads`, `deny-all` | `approve-all` |
 | `agent_timeout_secs` | Segundos por turno de agente | `1800` |
 | `sensor_timeout_secs` | Segundos por script de sensor | `900` |
 | `token_savings` | `true`, `false` | `false` |
@@ -65,6 +64,8 @@ build:
 Um candidato tem `agent` e, se quiser, `model`, `effort` e `speed`. `speed` é uma opção de sessão opaca, aplicada como `fast` naquele turno. Nomes de papel desconhecidos geram erro.
 
 Escolhas que valem só para uma execução nunca entram nesses arquivos: `--max-cost`, `--max-tokens`, `--once`, `--headless`, `--host`, `--allow-gated`, `--theme`.
+
+A chave `permission` foi removida. O agente sempre age sem pedir confirmação ([Segurança e privacidade](/docs/koi/security)). Um arquivo antigo que ainda tem `permission:` carrega: o Yokai mostra um aviso de uma linha, ignora a chave e a remove na próxima vez que o setup salvar. Você também pode apagá-la à mão.
 
 ## Avaliações das fases
 
@@ -88,7 +89,7 @@ Aprove essas escolhas na etapa Phases do setup ou com `/yokai assess`. Uma escol
 
 ## Economia de tokens
 
-`token_savings: true`, ou `yokai --token-savings` em uma execução, mantém duas sessões de agente por fase em vez de uma por turno:
+`token_savings: true` (a escolha Token savings na última tela do `yokai setup`), ou `yokai --token-savings` em uma execução, mantém duas sessões de agente por fase em vez de uma por turno:
 
 - uma sessão para o Plan, todos os turnos do coder e o Seal, escolhida pelo papel do coder;
 - uma sessão para todos os turnos do juiz, escolhida pelo papel do juiz.

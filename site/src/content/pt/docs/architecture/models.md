@@ -84,13 +84,15 @@ Com este arquivo, uma fase `medium` escreve código com o Sonnet e é revisada p
 
 ## Quem escolhe o tier
 
-O Yokai propõe um tier e um motivo para cada fase não concluída durante o setup, ou a skill auxiliar opcional `/yokai assess` faz isso pelo chat. Você aprova com Approve and continue. Uma escolha salva e completa é a referência: o Yokai não pergunta de novo na próxima execução nem a compara com um hash. Reavalie você mesmo quando o escopo de uma fase mudar. O modo headless para se uma fase não tem tier ou motivo.
+Com um modelo só para todos os tiers não há o que escolher: as fases não precisam de tier, o setup não tem a etapa Phases e o modo headless não pede um.
+
+Quando os tiers usam modelos diferentes, cada fase não concluída precisa de um tier e de um motivo. Na etapa Phases do setup, Use defaults preenche Medium onde falta tier, e Propose with the agent pede ao seu agente um tier e um motivo por fase. A skill auxiliar opcional `/yokai assess` faz o mesmo pelo chat. Você aprova com Approve and continue. Uma escolha salva e completa é a referência: o Yokai não pergunta de novo na próxima execução nem a compara com um hash. Reavalie você mesmo quando o escopo de uma fase mudar. Com modelos diferentes por tier, o modo headless para se uma fase não tem tier ou motivo.
 
 Um guia aproximado: `low` para edições mecânicas com verificações claras, `medium` para trabalho delimitado com bons testes, `high` para mudanças entre módulos e migrações, `ultra` para trabalho muito acoplado em que mais uma tentativa fracassada sai cara. [Agentes e modelos](/docs/yokai/models) sugere modelos concretos.
 
 ## O que pode dar errado
 
-- `missing or incomplete phase assessment`. Uma fase não tem `model-tier` ou `reason`. Abra o `yokai setup` e aprove as propostas.
+- `missing or incomplete phase assessment`. Os tiers usam modelos diferentes e uma fase não tem `model-tier` ou `reason`. Abra o `yokai setup` e conclua a etapa Phases.
 - `tiers.medium must list at least one candidate`. Uma faixa é uma lista vazia. Acrescente um candidato ou rode o setup de novo.
 - Todos os candidatos pulados. O agente está deslogado ou sem cota. Corrija o login, ou espere `retry_after_secs`.
 - Um aviso como `effort ... exposes no ... selection`. O turno roda mesmo assim, mas o candidato define `effort` em um agente sem seletor de raciocínio, muitas vezes o Cursor. Tire `effort` desse candidato.

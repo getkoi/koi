@@ -1,8 +1,11 @@
-//! Code koi and yokai share outside the board: agent skill detection, release asset URLs and
-//! the daily release notice.
+//! Code koi and yokai share outside the board: agent skill detection, release asset URLs, the
+//! daily release notice, and the ACP agent registry (parsing, aliases, install records and
+//! launch resolution; no network).
 
+pub mod acp_agents;
 pub mod agents;
 pub mod notify;
+pub mod registry;
 
 /// The GitHub repository every koi release comes from.
 pub const REPO: &str = "getkoi/koi";

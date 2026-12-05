@@ -44,6 +44,62 @@ impl Check {
     }
 }
 
+/// Where `agent` resolves from (PATH or a registry install), its version, verified or
+/// not, and whether the cached registry has a newer version (ADR-0073). Fails with the
+/// install command when it does not resolve.
+pub fn agent_check(
+    resolver: &crate::agent_launch::RegistryResolver,
+    registry: Option<&koi_shared::registry::Registry>,
+    agent: &str,
+) -> Check {
+    use koi_shared::acp_agents::Source;
+    let label = format!("agent ({agent})");
+    let r = match resolver.resolution(agent) {
+        Ok(r) => r,
+        // A verified agent that is missing fails fast; an unverified name only warns (it may
+        // be a typo or not in the registry), and its first turn fails with the same message.
+        Err(ref e @ koi_shared::acp_agents::NotInstalled::Missing(ref k)) if !k.verified() => {
+            return Check::warn(label, e.to_string())
+        }
+        Err(e @ koi_shared::acp_agents::NotInstalled::UnknownName(_)) => {
+            return Check::warn(label, e.to_string())
+        }
+        Err(e) => return Check::fail(label, e.to_string()),
+    };
+    let trust = if r.known.verified() {
+        "verified".to_string()
+    } else {
+        "unverified: koi does not test this agent".to_string()
+    };
+    let mut level = if r.known.verified() {
+        Level::Ok
+    } else {
+        Level::Warn
+    };
+    let detail = match &r.source {
+        Source::Path => format!("{} · from PATH · {trust}", r.program.display()),
+        Source::Registry(rec) => {
+            let mut d = format!(
+                "{} {} · registry install ({}) · {trust}",
+                rec.id,
+                rec.version,
+                rec.kind.as_str()
+            );
+            if let Some(newer) =
+                registry.and_then(|reg| koi_shared::acp_agents::update_available(reg, rec))
+            {
+                level = Level::Warn;
+                d.push_str(&format!(
+                    " · update available: {newer} — run `koi agents update {}`",
+                    r.known.short()
+                ));
+            }
+            d
+        }
+    };
+    Check::at(level, label, detail)
+}
+
 /// Run `program args…`; return the first trimmed stdout line on exit 0, else None.
 async fn probe_version(program: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(program).args(args).output().await.ok()?;
@@ -59,26 +115,14 @@ async fn probe_version(program: &str, args: &[&str]) -> Option<String> {
 pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     let mut checks = Vec::new();
 
-    // Probe every distinct agent in use (default + roles) — fail closed (ADR-0038).
+    // Resolve every distinct agent in use (default + roles) — fail closed (ADR-0038):
+    // PATH binary, else `koi agents install` record, else the install command
+    // (ADR-0073). Update availability comes from the cached registry only: doctor
+    // never goes online for it.
+    let resolver = crate::agent_launch::resolver();
+    let registry = koi_shared::acp_agents::cached_registry();
     for agent in cfg.agents_in_use() {
-        match tori::preflight::adapter_tool(&agent) {
-            Some(t) => match probe_version(t.program, t.version_args).await {
-                Some(v) => checks.push(Check::ok(
-                    format!("{} ({agent})", t.program),
-                    v,
-                )),
-                None => checks.push(Check::fail(
-                    format!("{} ({agent})", t.program),
-                    t.install_hint,
-                )),
-            },
-            None => checks.push(Check::warn(
-                format!("agent ({agent})"),
-                format!(
-                    "`{agent}` is unsupported — claude, cursor, opencode, and codex have adapter recipes (ADR-0003)"
-                ),
-            )),
-        }
+        checks.push(agent_check(&resolver, registry.as_ref(), &agent));
     }
 
     // Skills the agent uses to prepare work (junji) and helper operations (yokai).
@@ -198,6 +242,10 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     }
 
     match crate::gate_review::check(cfg) {
+        Ok(()) if crate::gate_review::runs_without_checks(cfg) => checks.push(Check::ok(
+            "gate review",
+            "no checks, by your choice in setup: only the judge reviews each phase",
+        )),
         Ok(()) => checks.push(Check::ok(
             "gate review",
             "verification bar and sensors match the human-reviewed gate",
@@ -423,7 +471,7 @@ fn sandbox_agent_probe(cfg: &RunConfig) -> Vec<Check> {
 
     for agent in cfg.agents_in_use() {
         let probe = match agent.as_str() {
-            "claude" => "command -v node && command -v npx",
+            "claude" => "command -v claude-agent-acp",
             "codex" => "command -v codex-acp",
             "cursor" => "command -v cursor-agent",
             "opencode" => "command -v opencode",
@@ -476,6 +524,23 @@ pub fn auth_hint(cfg: &RunConfig) -> Check {
     )
 }
 
+/// How a user logs in to `agent` with the agent's own CLI — what yokai says when
+/// a run stops on a login error and the agent advertises no login method
+/// (Claude's adapter advertises none). Tori and yokai never log in themselves.
+pub fn login_hint(agent: &str) -> String {
+    match agent {
+        "claude" => "run `claude auth login` (or set ANTHROPIC_API_KEY)".into(),
+        "cursor" => "run `cursor-agent login`".into(),
+        "codex" => "run `codex login` (or set CODEX_API_KEY / OPENAI_API_KEY)".into(),
+        "opencode" => "run `opencode auth login` (or `opencode`, then `/connect`)".into(),
+        "antigravity" | "antigravity-acp" => {
+            "sign in to Google Antigravity with one of the login methods `yokai doctor` lists"
+                .into()
+        }
+        other => format!("log in with `{other}`'s own CLI"),
+    }
+}
+
 fn env_nonempty(key: &str) -> bool {
     std::env::var(key)
         .map(|value| !value.is_empty())
@@ -513,37 +578,138 @@ fn auth_hint_for(agent: &str) -> Check {
     }
 }
 
+/// What to do about a startup failure of `agent`, by its typed kind — so a
+/// missing adapter, a crash at startup, a protocol mismatch and a timeout each
+/// read differently in doctor, preflight and the tier walk.
+pub fn startup_advice(agent: &str, kind: Option<tori::TurnErrorKind>) -> String {
+    use tori::TurnErrorKind as K;
+    match kind {
+        Some(K::AgentNotFound) => format!(
+            "not installed — run `{}` (or put the agent's own ACP binary on PATH)",
+            koi_shared::acp_agents::install_command(agent)
+        ),
+        Some(K::StartFailed) => {
+            format!("adapter failed to start — check that `{agent}`'s adapter runs on its own")
+        }
+        Some(K::ExitedDuringStartup) => format!(
+            "adapter exited during startup — run `{agent}`'s CLI once by hand; a missing login or a broken install usually shows there"
+        ),
+        Some(K::UnsupportedProtocolVersion) => format!(
+            "unsupported ACP protocol version — update `{agent}`'s adapter (yokai speaks ACP v1)"
+        ),
+        Some(K::Timeout) => {
+            format!("timed out starting — `{agent}`'s adapter did not answer in time; retry, or check its network and install")
+        }
+        Some(K::AuthRequired) => format!("needs a login — {}", login_hint(agent)),
+        _ => "could not run".into(),
+    }
+}
+
+/// `initialize`-only handshake with every distinct agent in use: protocol,
+/// agent version, login methods — no session, no prompt, nothing charged.
+/// A failure names its typed cause ([`startup_advice`]).
+pub async fn handshake_check(cfg: &RunConfig) -> Check {
+    let mut details = Vec::new();
+    let mut worst = Level::Ok;
+    let resolver = crate::agent_launch::shared();
+    for agent in cfg.agents_in_use() {
+        match tori::preflight::handshake(resolver.as_ref(), &agent).await {
+            Ok(h) => {
+                let version = match (&h.agent_name, &h.agent_version) {
+                    (Some(n), Some(v)) => format!(" · {n} {v}"),
+                    (None, Some(v)) => format!(" · {v}"),
+                    (Some(n), None) => format!(" · {n}"),
+                    (None, None) => String::new(),
+                };
+                let login = if h.auth_methods.is_empty() {
+                    format!("login: none advertised ({})", login_hint(&agent))
+                } else {
+                    format!(
+                        "login: {}",
+                        crate::turn_policy::describe_methods(&h.auth_methods)
+                    )
+                };
+                details.push(format!(
+                    "{agent}: ACP v{}{version} · {login}",
+                    h.protocol_version
+                ));
+            }
+            Err(e) => {
+                worst = Level::Fail;
+                let kind = e.downcast_ref::<tori::ToriError>().map(|t| t.kind);
+                details.push(format!(
+                    "{agent}: {} ({})",
+                    startup_advice(&agent, kind),
+                    tori::sanitize(&e.to_string())
+                ));
+            }
+        }
+    }
+    Check::at(worst, "agent handshake", details.join(" · "))
+}
+
 /// Live auth round-trip for every distinct agent in use (ADR-0038). Fail closed if
-/// any agent fails.
+/// any agent fails. A login error shows the agent's login methods and how to log
+/// in; a startup failure names its typed cause.
 pub async fn auth_probe(cfg: &RunConfig) -> Check {
     let agents = cfg.agents_in_use();
     let mut details = Vec::new();
     let mut all_ok = true;
     for agent in &agents {
-        let p = tori::preflight::auth_probe(agent, &cfg.repo).await;
-        if p.responded {
-            let cost = p
-                .cost_usd
-                .map(|c| format!(" (~${c:.4})"))
-                .unwrap_or_default();
-            details.push(format!("{agent}: ok{cost}"));
-        } else if p.agent_error {
-            all_ok = false;
-            details.push(format!(
-                "{agent}: ran but reported an error — configure credentials, then retry"
-            ));
-        } else {
-            all_ok = false;
-            details.push(format!(
-                "{agent}: could not run — {}",
-                p.error.unwrap_or_default()
-            ));
-        }
+        let p = tori::preflight::auth_probe(crate::agent_launch::shared(), agent, &cfg.repo).await;
+        details.push(describe_probe(agent, &p));
+        all_ok &= p.responded;
     }
     if all_ok {
         Check::ok("auth probe", details.join(" · "))
     } else {
         Check::fail("auth probe", details.join(" · "))
+    }
+}
+
+/// One agent's auth-probe outcome, by typed cause.
+fn describe_probe(agent: &str, p: &tori::preflight::AuthProbe) -> String {
+    use tori::TurnErrorKind as K;
+    if p.responded {
+        let cost = p
+            .cost_usd
+            .map(|c| format!(" (~${c:.4})"))
+            .unwrap_or_default();
+        return format!("{agent}: ok{cost}");
+    }
+    match p.error_kind {
+        Some(K::AuthRequired) => {
+            let methods = if p.auth_methods.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " (login methods: {})",
+                    crate::turn_policy::describe_methods(&p.auth_methods)
+                )
+            };
+            format!("{agent}: needs a login{methods} — {}", login_hint(agent))
+        }
+        Some(
+            kind @ (K::AgentNotFound
+            | K::StartFailed
+            | K::ExitedDuringStartup
+            | K::UnsupportedProtocolVersion
+            | K::Timeout),
+        ) => format!("{agent}: {}", startup_advice(agent, Some(kind))),
+        _ if p.stop_reason == Some(tori::StopReason::Refusal) => {
+            format!(
+                "{agent}: answered with a refusal — the agent works, but declined the probe prompt"
+            )
+        }
+        _ if p.agent_error => format!(
+            "{agent}: ran but reported an error — {}; configure credentials ({}), then retry",
+            p.error.as_deref().unwrap_or("no detail"),
+            login_hint(agent)
+        ),
+        _ => format!(
+            "{agent}: could not run — {}",
+            p.error.as_deref().unwrap_or("no detail")
+        ),
     }
 }
 
@@ -555,4 +721,69 @@ pub async fn fail_fast(cfg: &RunConfig) -> Vec<Check> {
         .into_iter()
         .filter(|c| c.level == Level::Fail)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tori::preflight::AuthProbe;
+    use tori::TurnErrorKind as K;
+
+    fn failed(kind: Option<K>, agent_error: bool) -> AuthProbe {
+        AuthProbe {
+            responded: false,
+            agent_error,
+            cost_usd: None,
+            error: Some("boom".into()),
+            error_kind: kind,
+            stop_reason: None,
+            auth_methods: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn each_startup_failure_reads_differently() {
+        let kinds = [
+            K::AgentNotFound,
+            K::StartFailed,
+            K::ExitedDuringStartup,
+            K::UnsupportedProtocolVersion,
+            K::Timeout,
+            K::AuthRequired,
+        ];
+        let texts: Vec<String> = kinds
+            .iter()
+            .map(|k| startup_advice("cursor", Some(*k)))
+            .collect();
+        for (i, a) in texts.iter().enumerate() {
+            for b in &texts[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        assert!(texts[0].contains("not installed"));
+        assert!(texts[3].contains("ACP v1"));
+        assert!(texts[5].contains("cursor-agent login"));
+    }
+
+    #[test]
+    fn the_auth_probe_names_the_login_and_its_methods() {
+        let mut p = failed(Some(K::AuthRequired), true);
+        p.auth_methods = vec![tori::AuthMethodInfo {
+            id: "cursor_login".into(),
+            name: "Cursor login".into(),
+            description: None,
+            kind: tori::AuthMethodKind::Agent,
+        }];
+        let text = describe_probe("cursor", &p);
+        assert!(text.contains("needs a login"), "{text}");
+        assert!(text.contains("Cursor login (cursor_login)"), "{text}");
+        assert!(text.contains("cursor-agent login"), "{text}");
+        let text = describe_probe("cursor", &failed(Some(K::AgentNotFound), false));
+        assert!(text.contains("not installed"), "{text}");
+        let text = describe_probe("codex", &failed(None, true));
+        assert!(
+            text.contains("boom") && text.contains("codex login"),
+            "{text}"
+        );
+    }
 }

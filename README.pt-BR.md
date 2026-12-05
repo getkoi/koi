@@ -41,13 +41,25 @@ No seu projeto, dentro do agente de código:
 ```
 
 Para deixar o resto rodar sozinho, use `/junji goal`, ou `yokai setup` e depois `yokai` no
-terminal.
+terminal. O Yokai usa o binário ACP do agente que está no seu `PATH`, ou um que você instala do
+registry ACP com `koi agents install <nome>`. Uma execução nunca baixa um agente. Veja
+[Agentes](https://www.getkoi.dev/docs/koi/agents). O Tori, o conector dentro do Yokai, fala ACP v1
+estável com o agente e não guarda nada além de um identificador de sessão. Veja
+[Tori, o conector](https://www.getkoi.dev/docs/architecture/tori).
+
+**Atenção:** o agente age sem pedir confirmação. O Koi foi feito para execuções sem supervisão;
+seus sensores e o Git são a rede de segurança. O koi não filtra segredos: os agentes são lembrados de
+manter credenciais fora dos commits, mas rodar um scanner de segredos no seu gate e na CI é com você. Veja
+[Segurança e privacidade](https://www.getkoi.dev/docs/koi/security).
 
 ## Saiba mais
 
 - [Primeira execução](https://www.getkoi.dev/docs/koi/quickstart)
 - [Guia do Junji](https://www.getkoi.dev/docs/junji/guide)
 - [Rodar sozinho](https://www.getkoi.dev/docs/koi/autonomous)
+- [Segurança e privacidade](https://www.getkoi.dev/docs/koi/security)
+- [Agentes](https://www.getkoi.dev/docs/koi/agents)
+- [Tori, o conector](https://www.getkoi.dev/docs/architecture/tori)
 - [Yokai](https://www.getkoi.dev/docs/yokai)
 - [Resumo dos comandos](https://www.getkoi.dev/docs/koi/cheatsheet)
 

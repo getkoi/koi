@@ -18,7 +18,7 @@ Blocos **Terminal** rodam no seu shell. Blocos **Agente de código** são mensag
 
 ## 1. Instale as ferramentas
 
-Você precisa do Git, do Node.js 24 LTS com npm e de um agente de código compatível. Instale o Claude Code, o Codex, o Cursor CLI ou o OpenCode e faça login. O [guia de login dos agentes](/docs/yokai/cli#login-dos-agentes) lista os comandos. Depois, instale o koi (Koi 1.0 alpha):
+Você precisa do Git, do Node.js 24 LTS com npm e de um agente de código compatível. Instale o Claude Code, o Codex, o Cursor CLI, o OpenCode ou o Google Antigravity e faça login. O [guia de login dos agentes](/docs/yokai/cli#login-dos-agentes) lista os comandos. Depois, instale o koi (Koi 1.0 alpha):
 
 **Terminal:**
 

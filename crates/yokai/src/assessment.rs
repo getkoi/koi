@@ -115,6 +115,13 @@ fn validate_choice(id: &str, choice: &PhaseOverride) -> Result<(), Error> {
     Ok(())
 }
 
+/// Whether unfinished phases need a reviewed tier. With one model for every tier
+/// the choice changes nothing, so it is neither asked for nor required; a phase
+/// then runs on the default tier.
+pub fn required(cfg: &RunConfig) -> bool {
+    !cfg.tiers.is_uniform()
+}
+
 pub fn check(cfg: &RunConfig) -> Result<(), Error> {
     let known = backlog::parse(&cfg.backlog_path())?;
     let mut seen = std::collections::BTreeSet::new();
@@ -138,6 +145,9 @@ pub fn check(cfg: &RunConfig) -> Result<(), Error> {
             )));
         }
     }
+    if !required(cfg) {
+        return Ok(());
+    }
     for phase in known
         .iter()
         .filter(|phase| phase.status != PhaseStatus::Done)
@@ -155,6 +165,9 @@ pub fn check_phase(cfg: &RunConfig, id: &str) -> Result<(), Error> {
         .any(|phase| phase.id == id && phase.status != PhaseStatus::Done)
     {
         return Err(Error::Invalid(format!("phase {id} is not unfinished")));
+    }
+    if !required(cfg) {
+        return Ok(());
     }
     let path = cfg.backlog_path();
     if crate::board::is_board(&path) {
@@ -248,6 +261,8 @@ mod tests {
     fn fixture() -> (tempfile::TempDir, RunConfig) {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = RunConfig::for_tests("claude");
+        // Distinct tiers: with one model for every tier no choice is required.
+        cfg.tiers = cfg.tiers.with_distinct_high();
         cfg.repo = dir.path().into();
         cfg.working_folder = dir.path().join(".koi/run");
         std::fs::create_dir_all(&cfg.working_folder).unwrap();
@@ -384,5 +399,21 @@ mod tests {
         assert!(!saved.contains("reviewed_sha256"));
         assert!(!saved.contains("strategy"));
         assert!(saved.contains("tier:"));
+    }
+
+    /// One model for every tier: a phase's tier changes nothing, so no choice is
+    /// asked for or required, at startup or before a phase.
+    #[test]
+    fn one_model_for_every_tier_needs_no_phase_choices() {
+        let (_dir, mut cfg) = fixture();
+        assert!(required(&cfg));
+        assert!(check(&cfg).is_err());
+        assert!(check_phase(&cfg, "P0").is_err());
+        cfg.tiers = crate::config::TiersConfig::uniform("claude", None, None);
+        assert!(!required(&cfg));
+        check(&cfg).unwrap();
+        check_phase(&cfg, "P0").unwrap();
+        // A phase that is not unfinished is still refused.
+        assert!(check_phase(&cfg, "P9").is_err());
     }
 }
