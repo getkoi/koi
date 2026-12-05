@@ -83,7 +83,7 @@ Some yokai TUI tests need a real terminal; run the suite under a pty when there 
 `./install.sh` release-builds and installs the `koi` and `yokai` binaries into `~/.cargo/bin` (contributors;
 `--with-sandbox-artifacts` also builds the Linux sandbox ELF). Users install releases with
 the koi shell installer
-(`curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.8/koi-installer.sh | sh`),
+(`curl --proto '=https' --tlsv1.2 -LsSf https://github.com/getkoi/koi/releases/download/v1.0.0-alpha.9/koi-installer.sh | sh`),
 then `koi setup` (skills from the release's `koi-skills.tar.gz`, yokai from the same release's
 `yokai-installer.sh`); `koi update` updates both binaries and re-syncs the skills, and `koi doctor` checks
 everything. `npx skills add getkoi/koi --skill junji` (or `--skill yokai`) and, in Claude Code,
