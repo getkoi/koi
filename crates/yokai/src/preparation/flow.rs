@@ -472,7 +472,15 @@ impl Wizard {
                     return vec![('x', "Retry"), ('h', "Details")];
                 };
                 if draft.proposal.scripts.is_empty() {
+                    // No checks is a choice, not a dead end: the agent proposal is
+                    // optional and the run can go on without sensors.
+                    let skip = if yokai::gate_review::runs_without_checks(&self.cfg) {
+                        ('n', "Continue")
+                    } else {
+                        ('o', "Continue without checks")
+                    };
                     return vec![
+                        skip,
                         ('p', "Propose with the agent"),
                         ('l', "Reload"),
                         ('h', "Details"),
@@ -1053,6 +1061,78 @@ mod tests {
         press(&mut wizard, &mut terminal, KeyCode::Char('a')).await;
         assert!(yokai::assessment::check(&wizard.cfg).is_ok());
         assert_eq!(wizard.step, Step::Ready);
+    }
+
+    #[tokio::test]
+    async fn checks_are_optional_and_the_choice_is_saved() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::fs::remove_file(dir.path().join(".koi/sensors/10-check.sh")).unwrap();
+        let proposer = Arc::new(Proposer {
+            calls: AtomicUsize::new(0),
+            fail: false,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.advance().unwrap();
+        assert_eq!(wizard.step, Step::Sensors);
+        assert_eq!(
+            wizard
+                .actions()
+                .iter()
+                .map(|(_, label)| *label)
+                .collect::<Vec<_>>(),
+            [
+                "Continue without checks",
+                "Propose with the agent",
+                "Reload",
+                "Details",
+                "Back"
+            ]
+        );
+        assert!(yokai::gate_review::check(&wizard.cfg).is_err());
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        press(&mut wizard, &mut terminal, KeyCode::Enter).await;
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 0);
+        assert!(wizard.pending.is_none());
+        assert!(yokai::gate_review::runs_without_checks(&wizard.cfg));
+        assert_eq!(wizard.step, Step::Ready);
+        // The saved choice survives a new visit, and can still be changed.
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        assert_eq!(wizard.step, Step::Ready);
+        wizard.select(Step::Sensors).unwrap();
+        assert_eq!(wizard.actions()[0].1, "Continue");
+        assert_eq!(wizard.actions()[1].1, "Propose with the agent");
+    }
+
+    #[tokio::test]
+    async fn a_proposal_takes_optional_instructions_first() {
+        let (dir, overrides) = super::super::tests::fixture();
+        std::fs::remove_file(dir.path().join(".koi/sensors/10-check.sh")).unwrap();
+        let proposer = Arc::new(GapProposer {
+            calls: AtomicUsize::new(0),
+            prompts: std::sync::Mutex::new(Vec::new()),
+            body: r##"{"rationale":"Use project check","scripts":{"10-check.sh":{"content":"bash check.sh\n","source":"check.sh","covers":"bar","prerequisites":[]}},"removals":{},"gaps":[],"exclusions":[]}"##,
+        });
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.connector = proposer.clone();
+        wizard.advance().unwrap();
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        press(&mut wizard, &mut terminal, KeyCode::Char('p')).await;
+        assert!(wizard.pending.is_none(), "asking opens the field first");
+        assert!(frame_text(&mut wizard, 100, 30).contains("Instructions for the agent"));
+        for ch in "only unit tests".chars() {
+            press(&mut wizard, &mut terminal, KeyCode::Char(ch)).await;
+        }
+        press(&mut wizard, &mut terminal, KeyCode::Enter).await;
+        complete(&mut wizard).await;
+        assert_eq!(proposer.calls.load(Ordering::SeqCst), 1);
+        assert!(
+            proposer.prompts.lock().unwrap()[0].contains("only unit tests"),
+            "the instructions reach the agent"
+        );
+        assert_eq!(wizard.actions()[0].1, "Approve and test");
     }
 
     fn open_assessment(overrides: &Overrides) {

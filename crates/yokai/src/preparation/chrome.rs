@@ -107,7 +107,11 @@ impl Wizard {
                     .as_ref()
                     .is_some_and(|draft| draft.proposal.scripts.is_empty()) =>
             {
-                "No checks yet. Ask your agent to propose them, or add scripts and reload."
+                if yokai::gate_review::runs_without_checks(&self.cfg) {
+                    "This project runs without checks: only the judge reviews each phase."
+                } else {
+                    "Checks are optional. Continue without them, ask your agent to propose some, or add scripts and reload."
+                }
             }
             Step::Sensors => "Review each check, then approve the commands to test and save them.",
             Step::Assessment

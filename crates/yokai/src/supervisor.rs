@@ -1406,25 +1406,13 @@ async fn park_until_resume(ctrl_rx: &mut UnboundedReceiver<Control>) -> bool {
     }
 }
 
-/// Precondition for running any phase: at least one sensor script must exist.
-/// The gate is the aggregate of `.koi/sensors/*.sh` (exit 0 ⇒ pass) and fails
-/// closed when absent, so no phase could pass anyway. Returns the halt reason
-/// when sensors are missing, else `None`.
+/// Precondition for running any phase: the gate a human reviewed still stands.
+/// That is the sensor scripts in `.koi/sensors`, or the saved choice to run without
+/// them. Returns the halt reason when it does not, else `None`.
 fn missing_gate_halt(cfg: &RunConfig) -> Option<String> {
-    let dir = cfg.sensors_dir();
-    if crate::sensors::has_sensors(&dir) {
-        return crate::gate_review::check(cfg)
-            .err()
-            .map(|e| format!("gate review required: {e}"));
-    }
-    let reason = format!(
-        "no sensors at {} — create at least one *.sh before running: each is an atomic \
-         check (exit 0 ⇒ pass) and together they are the verification bar every phase \
-         must clear. Absent, the gate fails closed: no phase can pass and no agent turn \
-         can infer the bar.",
-        dir.display()
-    );
-    Some(reason)
+    crate::gate_review::check(cfg)
+        .err()
+        .map(|e| format!("gate review required: {e}"))
 }
 
 /// The run-wide cost ceiling (ADR-0010), as a pure decision over the ledger rows —
@@ -1580,12 +1568,27 @@ mod tests {
     #[test]
     fn missing_gate_halts_with_actionable_reason() {
         let dir = tempfile::tempdir().unwrap();
-        // No sensors/ — every phase must halt before a turn.
-        let reason = missing_gate_halt(&cfg_with_working_folder(dir.path().to_path_buf()))
-            .expect("a missing sensors folder must halt the run");
-        assert!(reason.contains("no sensors"));
-        assert!(reason.contains("*.sh"));
-        assert!(reason.contains("exit 0"));
+        // No sensors and no reviewed choice: every phase must halt before a turn.
+        let cfg = cfg_with_working_folder(dir.path().to_path_buf());
+        std::fs::write(cfg.context_path(), "## Verification bar\ncargo test\n").unwrap();
+        let reason = missing_gate_halt(&cfg).expect("an unreviewed empty gate must halt the run");
+        assert!(reason.contains("no sensor scripts"), "{reason}");
+        assert!(reason.contains("run without them"), "{reason}");
+    }
+
+    #[test]
+    fn a_reviewed_choice_to_run_without_checks_does_not_halt() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = cfg_with_working_folder(dir.path().to_path_buf());
+        std::fs::write(cfg.context_path(), "## Verification bar\ncargo test\n").unwrap();
+        crate::gate_review::record(&cfg, &crate::gate_review::capture(&cfg).unwrap()).unwrap();
+        assert!(missing_gate_halt(&cfg).is_none());
+        assert!(crate::gate_review::runs_without_checks(&cfg));
+        // A script added later was never reviewed: the choice no longer stands.
+        let sensors = cfg.sensors_dir();
+        std::fs::create_dir_all(&sensors).unwrap();
+        std::fs::write(sensors.join("new.sh"), "exit 0\n").unwrap();
+        assert!(missing_gate_halt(&cfg).is_some());
     }
 
     #[test]

@@ -242,6 +242,10 @@ pub async fn structural(cfg: &RunConfig) -> Vec<Check> {
     }
 
     match crate::gate_review::check(cfg) {
+        Ok(()) if crate::gate_review::runs_without_checks(cfg) => checks.push(Check::ok(
+            "gate review",
+            "no checks, by your choice in setup: only the judge reviews each phase",
+        )),
         Ok(()) => checks.push(Check::ok(
             "gate review",
             "verification bar and sensors match the human-reviewed gate",

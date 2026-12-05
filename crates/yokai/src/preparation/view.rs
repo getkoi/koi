@@ -597,7 +597,9 @@ impl Wizard {
                 "".into(),
                 "Checks are the scripts Yokai runs after every phase to decide whether it passed.".into(),
                 "".into(),
-                "Propose with the agent asks your agent to draft them from the verification bar, CI and package scripts. It is one read-only agent turn, and nothing is saved until you approve.".into(),
+                "Continue without checks runs with none: each phase is reviewed by the judge only, and nothing runs your tests. The choice is saved in .koi/yokai.yml until you add scripts.".into(),
+                "".into(),
+                "Propose with the agent asks your agent to draft them from the verification bar, CI and package scripts. You can give it instructions first. It is one read-only agent turn, and nothing is saved until you approve.".into(),
                 "".into(),
                 format!(
                     "Or write them yourself: add executable scripts to {} and choose Reload.",

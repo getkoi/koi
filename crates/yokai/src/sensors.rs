@@ -74,12 +74,13 @@ pub async fn run(
 ) -> Result<GateOutcome> {
     let scripts = discover(sensors_dir)?;
     if scripts.is_empty() {
+        // Running without checks is a reviewed choice (`gate_review::check`), verified
+        // before every phase; here an empty set has nothing to fail.
         return Ok(GateOutcome {
-            passed: false,
-            code: None,
+            passed: true,
+            code: Some(0),
             output_tail: format!(
-                "no sensors at {} — add at least one *.sh (exit 0 ⇒ pass); \
-                 the gate is the aggregate of those scripts",
+                "no checks at {}: this project runs without sensor scripts",
                 sensors_dir.display()
             ),
             failed_sensor: None,

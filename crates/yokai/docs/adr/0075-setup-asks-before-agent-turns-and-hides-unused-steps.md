@@ -14,7 +14,13 @@ though every tier led to the same model. On the host, the Environment step had n
 ## Decision
 
 - **No agent turn starts unasked.** Checks and Phases offer *Propose with the agent*; nothing is
-  proposed until it is chosen. Checks also explains how to write the scripts by hand and reload.
+  proposed until it is chosen. Asking opens an optional instructions field first, so the agent can
+  be steered before the first proposal, not only after it. Checks also explains how to write the
+  scripts by hand and reload.
+- **Checks are optional.** With no sensor scripts, *Continue without checks* saves a reviewed gate
+  with zero scripts in `.koi/yokai.yml`. Phases then run on the judge alone. The gate review is
+  still verified before every phase, so a script added later stops the run until it is reviewed.
+  Without that saved choice, an empty sensors folder still stops the run.
 - **Phase choices are required only when tiers differ.** `assessment::required` is false when all
   four tier lists are equal. Then setup, `doctor`, the supervisor and headless startup ask for no
   tier or reason, and phases run on the default tier.
@@ -33,6 +39,8 @@ though every tier led to the same model. On the host, the Environment step had n
 
 ## Consequences
 
+- A project without checks has no executable gate: nothing runs its tests, and the judge is the
+  only review. The screen and `doctor` say so.
 - A project that later gives the tiers different models must complete the Phases step before the
   next run; headless startup stops with the usual message until then.
 - Saved phase choices are kept when tiers become uniform; they are simply not required.

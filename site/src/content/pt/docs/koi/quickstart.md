@@ -42,7 +42,7 @@ yokai setup --once
 O setup abre um assistente. Com um modelo só no host, ele tem três etapas:
 
 1. Configuration. Escolha o agente, o modelo e o ambiente (host ou sandbox).
-2. Checks. Os scripts de sensor que já existem abrem para revisão. Se não há nenhum, escolha Propose with the agent ou escreva os seus. Leia e escolha Approve and test. Ele só salva as verificações se todas passarem.
+2. Checks. Os scripts de sensor que já existem abrem para revisão. Se não há nenhum, escolha Propose with the agent, escreva os seus ou Continue without checks. Leia e escolha Approve and test. Ele só salva as verificações se todas passarem.
 3. Review and start. Escolha Start run. Save and exit guarda as configurações sem iniciar nenhuma fase.
 
 Uma sandbox acrescenta a etapa Environment. Modelos diferentes por tier acrescentam a etapa Phases, em que cada fase recebe um tier.

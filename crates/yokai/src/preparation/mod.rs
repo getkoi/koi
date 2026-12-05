@@ -77,6 +77,8 @@ enum Confirm {
 }
 enum Input {
     Revision(String),
+    /// Optional instructions for a first proposal; empty is fine.
+    Guidance(String),
     Reason(String),
     Model(String),
     Image(String),
@@ -586,6 +588,18 @@ impl Wizard {
             frame: 0,
         });
     }
+    /// Save "no checks" as the reviewed gate: phases run on the judge alone.
+    fn skip_checks(&mut self) -> Result<()> {
+        self.reload()?;
+        let review = yokai::gate_review::capture(&self.cfg)?;
+        if !review.scripts.is_empty() {
+            self.status = "Sensor scripts exist now. Reload to review them.".into();
+            return Ok(());
+        }
+        yokai::gate_review::record(&self.cfg, &review)?;
+        self.complete_step(Step::Sensors);
+        self.next_needed()
+    }
     fn generate(&mut self, feedback: String) -> Result<()> {
         self.reload()?;
         self.changed(self.step);
@@ -931,6 +945,7 @@ impl Wizard {
                 if let Some(input) = &mut self.input {
                     let value = match input {
                         Input::Revision(value)
+                        | Input::Guidance(value)
                         | Input::Reason(value)
                         | Input::Model(value)
                         | Input::Image(value) => value,
@@ -1081,6 +1096,7 @@ impl Wizard {
         if let Some(mut input) = self.input.take() {
             let value = match &mut input {
                 Input::Revision(value)
+                | Input::Guidance(value)
                 | Input::Reason(value)
                 | Input::Model(value)
                 | Input::Image(value) => value,
@@ -1089,7 +1105,9 @@ impl Wizard {
                 KeyCode::Esc => return Ok(None),
                 KeyCode::Enter => {
                     match input {
-                        Input::Revision(text) => self.generate(text)?,
+                        Input::Revision(text) | Input::Guidance(text) => {
+                            self.generate(text.trim().to_owned())?
+                        }
                         Input::Model(text) => {
                             self.runtime
                                 .set_model(self.editing_tier, text.trim().to_owned());
@@ -1324,9 +1342,11 @@ impl Wizard {
                 self.input = Some(Input::Revision(String::new()))
             }
             // A proposal is an agent turn: it starts only when asked for.
+            // It opens optional instructions first; Enter on an empty field proposes.
             KeyCode::Char('p') if matches!(self.step, Step::Sensors | Step::Assessment) => {
-                self.generate(String::new())?
+                self.input = Some(Input::Guidance(String::new()))
             }
+            KeyCode::Char('o') if self.step == Step::Sensors => self.skip_checks()?,
             KeyCode::Char('m') if self.step == Step::Assessment => {
                 if let Some(draft) = &mut self.assessment {
                     flow::fill_default_tier(draft);
@@ -1573,6 +1593,10 @@ impl Wizard {
         if let Some(input) = &self.input {
             let (title, value) = match input {
                 Input::Revision(value) => (" Request agent revision ", value),
+                Input::Guidance(value) => (
+                    " Instructions for the agent (optional, Enter to propose) ",
+                    value,
+                ),
                 Input::Reason(value) => (" Phase reason ", value),
                 Input::Model(value) => (" Model ID (empty uses agent default) ", value),
                 Input::Image(value) => (" Sandbox image ", value),
