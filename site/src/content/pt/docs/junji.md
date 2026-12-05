@@ -42,7 +42,7 @@ Abra o agente na raiz do repositório e comece:
 - As diretrizes permanentes em `CONTEXT.md`, como "faça commit local, nunca faça push", são seguidas à risca.
 - O `consolidate` nunca roda sem uma pessoa pedir.
 
-[Verbos do Junji](/docs/junji/guide) lista todos os verbos. [Trabalho entre sessões](/docs/architecture/sessions) explica os arquivos. Para executar fases preparadas sem supervisão, acrescente o [Yokai](/docs/yokai).
+As cartas abaixo cobrem todos os verbos. [Tutorial: uma execução completa do Junji](/docs/junji/guide) usa oito deles em uma mudança. [Trabalho entre sessões](/docs/architecture/sessions) explica os arquivos. Para executar fases preparadas sem supervisão, acrescente o [Yokai](/docs/yokai).
 
 ## Próximas cartas
 

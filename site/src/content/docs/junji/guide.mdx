@@ -1,10 +1,115 @@
 ---
-title: Junji verbs
-description: "Turn a card over for a short summary. Open the guide from the back, or use the link below the card to go straight there."
+title: "Tutorial: a whole Junji run"
+description: "Take one small change from an idea to a closed run, using only Junji in your agent's chat. About an hour, most of it spent answering questions and reading results."
 order: 20
-kind: reference
+kind: tutorial
 ---
 
-A new effort follows one path: [begin](/en/docs/junji/begin) surveys the repository, [plan](/en/docs/junji/plan) agrees on the change and its checks, [refine](/en/docs/junji/refine) splits it into phases, and [next](/en/docs/junji/next) runs one phase per call. When all phases are done, [consolidate](/en/docs/junji/consolidate) closes the run, or [iterate](/en/docs/junji/iterate) adds more.
+In this tutorial you make one small, real change in a repository you know, from the first question to the final document. You will use eight of Junji's twelve verbs, in the order a typical run uses them. You will not need Yokai.
 
-The other verbs are used when the work calls for them. [research](/en/docs/junji/research), [design](/en/docs/junji/design) and [grill](/en/docs/junji/grill) sharpen the plan. [brief](/en/docs/junji/brief) summarizes what works. [goal](/en/docs/junji/goal) runs several phases in a row. [review](/en/docs/junji/review) checks the whole branch. None of these six moves the next action on the board, except `review` when it schedules fixes.
+You need:
+
+- The Junji skill installed in your coding agent. See [Install](/en/docs/koi/install).
+- A Git repository with a clean working tree and a test command that passes today.
+- A change small enough to finish in two or three phases. A new flag, a new field in an API response, or a small page works well.
+
+The examples use one change: adding a `/health` endpoint that returns the app's version. Use your own change and your own words.
+
+## 1. Survey the repository
+
+Open your agent at the repository root and send:
+
+```text
+/junji begin
+```
+
+Junji creates `.koi/run/` and writes what it found: languages, build and test commands, skills. It decides nothing yet.
+
+Open `.koi/run/CONTEXT.md`. Check that the build and test commands are the ones you run yourself. If one is wrong, tell the agent now. Every later phase depends on these commands.
+
+## 2. Agree on the change
+
+Describe the change and what done looks like:
+
+```text
+/junji plan Add a /health endpoint that returns the app version. Done when GET /health answers 200 with {"version": "<version from package.json>"} and a test covers it.
+```
+
+Junji asks questions until nothing open could change the implementation. Answer each one. If you do not know an answer yet, say so and ask Junji to defer it.
+
+When it finishes, open `.koi/run/PLAN.md` and the verification bar in `CONTEXT.md`. The bar is the list of commands every phase must pass. Read it carefully. Junji never weakens it to get a pass, so a weak bar means weak phases.
+
+## 3. Split it into phases
+
+```text
+/junji refine
+```
+
+Junji splits the plan into phases and writes them as cards in `.koi/run/BOARD.json`. A small change usually becomes two or three phases, for example "route and handler" and "test and docs".
+
+Read the card titles. Each phase should end with something you can check. If one looks too big, ask Junji to split it.
+
+## 4. Run the first phase
+
+```text
+/junji next
+```
+
+One call runs one phase: Junji plans it, implements it, runs every command in the bar and commits. It never starts the following phase.
+
+Check the result:
+
+```bash
+git log -1 --stat
+cat .koi/run/BOARD.json
+```
+
+The first card should be `"status": "done"`, with a short outcome, and `nextAction` should be `/junji next`. If a command in the bar failed, nothing was committed and the phase stays `building`. Fix the cause in the same chat, or run `/junji next` again.
+
+## 5. See what works so far
+
+```text
+/junji brief
+```
+
+Junji answers in the chat in three blocks: what the product does now, the commands to try it, and what still needs a human eye. It writes nothing. Run the commands it gives you and try the change yourself.
+
+## 6. Let the rest run
+
+If the first phase looks right, let the remaining phases run on their own:
+
+```text
+/junji goal
+```
+
+Your agent runs each remaining phase in a fresh subagent. It stops at a red check, at a gated phase, or when the board is done, and tells you why. If your agent cannot run long goals or subagents, `goal` says so; send `/junji next` once per phase instead.
+
+## 7. Review the whole branch
+
+With every phase committed, ask for a review against your main branch:
+
+```text
+/junji review --base main
+```
+
+Junji compares the branch with the plan and writes a note in `.koi/run/reviews/`. Required fixes become new phases on the board. If the verdict is Request changes, run `/junji next` (or `/junji goal`) until those phases are done.
+
+## 8. Close the run
+
+Try the change one last time. When you accept the result:
+
+```text
+/junji consolidate
+```
+
+Junji shows the document it will save in your repository's spec folder. Read it and confirm. Then check the commit: one new document, and `.koi/run/` removed. The phase records stay in Git history.
+
+## What you did
+
+You took a change from an idea to a closed run: `begin`, `plan`, `refine`, `next`, `brief`, `goal`, `review` and `consolidate`. The plan, the checks and every result lived in your repository the whole time, so you could have stopped after any step and continued in a new chat.
+
+Next:
+
+- [Run on its own](/en/docs/koi/autonomous) to run phases in a terminal, on a server or in CI.
+- [Walkthrough: a new project](/en/docs/koi/greenfield) to start from an empty repository and hand the phases to Yokai.
+- [Junji](/en/docs/junji) for every verb, including the four this tutorial skipped: `research`, `design`, `grill` and `iterate`.

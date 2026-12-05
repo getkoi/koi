@@ -170,7 +170,7 @@ export function Doc({
 }) {
   const p = paths[lang],
     pt = lang === "pt",
-    verbGuide = topic.id === "junji/guide";
+    verbGuide = topic.id === "junji";
   const prose = useRef<HTMLDivElement>(null);
   useClips(prose, body.html);
   const [tool, verb] = topic.id.split("/");
@@ -211,7 +211,7 @@ export function Doc({
             {words[lang].docs} / {topic.group}
           </a>
           <h1>{topic.title}</h1>
-          {(!pt || verbGuide || card || topic.id === "koi") && (
+          {(!pt || verbGuide || card || tool === "junji" || topic.id === "koi") && (
             <p>{topic.description}</p>
           )}
           {card && verb && <VerbMap current={verb as Verb} lang={lang} />}

@@ -167,7 +167,7 @@ export function generateContent() {
         order: Number(en.data.order),
         kind: docKind(id, en.data.kind),
       });
-      const verbGuide = id === "junji/guide";
+      const verbGuide = id === "junji";
       const headerLead =
         id === "koi" || id === "yokai" || id.split("/")[0] === "junji";
       const article =
