@@ -23,20 +23,21 @@ There are no `configure`, `sensors` or `assess` subcommands. Preparation happens
 
 ## One turn outside a run
 
-`yokai turn` sends one prompt to one agent and prints what the agent does. Use it to hand a task to another agent from a shell or from a coding-agent session.
+`yokai turn <agent> [prompt]` sends one prompt to one agent in a new session and prints what the agent does. [Hand a task to another agent](/en/docs/yokai/turn) shows how to use it.
 
-```bash
-yokai turn codex "Rename the Order type to Purchase and fix the call sites"
-git diff --staged | yokai turn claude --model opus -   # prompt from stdin
-```
+| Form or flag | What it does |
+| --- | --- |
+| `<agent>` | A verified name or an installed registry id (`koi agents list`). `--agent` is not accepted |
+| `[prompt]` | The prompt. Omitted or `-` reads it from stdin |
+| `--list` | Prints the agents and whether each is installed. Starts no agent |
+| `--list <agent>` | Starts that agent, sends no prompt, and prints its models with the default marked `*` |
+| `--wait-for <file>` | Keeps the agent open after its turn until the file exists. The file must be new or changed, and not empty |
+| `--wait-timeout <seconds>` | Bounds the `--wait-for` wait from the end of the turn; default `300` |
+| `--repo`, `--model`, `--effort` | The only global options that apply |
 
 - It needs no prepared project and changes no run file. No gate, sensor or judge runs, and nothing is committed.
-- The agent acts without asking and may edit the repository. Read the diff afterwards.
-- `--wait-for <file>` keeps the agent open after its turn until the file exists, for agents that finish work in the background. OpenCode's image tool is one: `yokai turn opencode --wait-for koi.png "Generate ... and save it as koi.png"`. The file must be new or changed and not empty. `--wait-timeout <seconds>` (default 300) bounds the wait from the end of the turn.
-- Of the global options, only `--repo`, `--model` and `--effort` apply. The agent is the first argument: a verified name or an installed registry id (`koi agents list`).
-- It always runs on the host, with a new session each time.
-- `yokai turn --list` prints the agents and whether each is installed. `yokai turn --list <agent>` starts that agent, sends no prompt, and prints its models with the default marked `*`. Pass one of those ids to `--model`.
-- From a coding agent, the `/yokai turn` operation of the [helper skill](/en/docs/yokai/preparation) picks the agent and model, writes the prompt and checks the result. `yokai guidance turn` prints its rules.
+- The agent acts without asking and may edit the repository.
+- It always runs on the host.
 - Stdout uses the same lines as `--headless`. Stderr gets one closing line.
 
 | Exit status | Meaning |

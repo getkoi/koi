@@ -20,20 +20,21 @@ O `setup` precisa de um terminal interativo no host e de um repositório Git. O 
 
 ## Um turno fora de uma execução
 
-O `yokai turn` envia um prompt a um agente e mostra o que ele faz. Use para passar uma tarefa a outro agente a partir do shell ou de uma sessão de um agente de código.
+`yokai turn <agent> [prompt]` envia um prompt a um agente em uma sessão nova e mostra o que ele faz. [Passar uma tarefa a outro agente](/docs/yokai/turn) mostra como usar.
 
-```bash
-yokai turn codex "Renomeie o tipo Order para Purchase e ajuste as chamadas"
-git diff --staged | yokai turn claude --model opus -   # prompt pelo stdin
-```
+| Forma ou flag | O que faz |
+| --- | --- |
+| `<agent>` | Um nome verificado ou um id do registry instalado (`koi agents list`). `--agent` não é aceito |
+| `[prompt]` | O prompt. Sem ele, ou com `-`, o prompt vem do stdin |
+| `--list` | Mostra os agentes e se cada um está instalado. Não inicia nenhum agente |
+| `--list <agent>` | Inicia esse agente, não envia prompt e mostra os modelos dele, com o padrão marcado com `*` |
+| `--wait-for <arquivo>` | Mantém o agente aberto depois do turno até o arquivo existir. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio |
+| `--wait-timeout <segundos>` | Limita a espera do `--wait-for` a partir do fim do turno; padrão `300` |
+| `--repo`, `--model`, `--effort` | As únicas opções globais que valem |
 
 - Não precisa de projeto preparado e não altera arquivos da execução. Nenhum gate, sensor ou juiz roda, e nada é commitado.
-- O agente age sem pedir confirmação e pode editar o repositório. Leia o diff depois.
-- `--wait-for <arquivo>` mantém o agente aberto depois do turno até o arquivo existir, para agentes que terminam o trabalho em segundo plano. A ferramenta de imagem do OpenCode é um caso: `yokai turn opencode --wait-for koi.png "Gere ... e salve como koi.png"`. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. `--wait-timeout <segundos>` (padrão 300) limita a espera a partir do fim do turno.
-- Das opções globais, só `--repo`, `--model` e `--effort` valem. O agente é o primeiro argumento: um nome verificado ou um id do registry instalado (`koi agents list`).
-- Roda sempre no host, com uma sessão nova a cada vez.
-- `yokai turn --list` mostra os agentes e se cada um está instalado. `yokai turn --list <agente>` inicia esse agente, não envia prompt e mostra os modelos dele, com o padrão marcado com `*`. Passe um desses ids em `--model`.
-- A partir de um agente de código, a operação `/yokai turn` da [skill auxiliar](/docs/yokai/preparation) escolhe o agente e o modelo, escreve o prompt e confere o resultado. `yokai guidance turn` mostra as regras dela.
+- O agente age sem pedir confirmação e pode editar o repositório.
+- Roda sempre no host.
 - O stdout usa as mesmas linhas do `--headless`. O stderr recebe uma linha de fechamento.
 
 | Código de saída | Significado |

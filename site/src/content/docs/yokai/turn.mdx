@@ -1,0 +1,64 @@
+---
+title: Hand a task to another agent
+description: "Send one prompt to another coding agent with yokai turn: pick the agent and model, write the prompt, wait for a generated file, and check the result yourself."
+order: 35
+kind: how-to
+---
+
+## When you need it
+
+You are working in one coding agent and want another one to do something: generate an image, make a change, give a second opinion. `yokai turn` sends one prompt to one agent and prints what the agent does. It runs outside any run: no prepared project, no gate, no sensor, no judge, no commit.
+
+The other agent starts with none of your conversation. It acts without asking and may edit the repository, and nothing checks its work. You do that.
+
+## Pick the agent and the model
+
+```bash
+yokai turn --list          # the agents, and whether each is installed
+yokai turn --list codex    # that agent's models; * marks the default
+```
+
+`--list <agent>` starts the agent to ask for its models and sends no prompt. Pass an id from the list to `--model`, or leave it out for the default.
+
+## Send the prompt
+
+Run from the repository root. Say what to do, which files it touches and what to report back.
+
+```bash
+yokai turn codex "Rename the Order type to Purchase in src/ and fix the call sites. List the files you changed."
+```
+
+A long prompt goes on stdin with `-`. Stdin is then the whole prompt, so put the instructions ahead of the material:
+
+```bash
+{ echo "Review this diff for bugs. Do not edit any file."; git diff --staged; } | yokai turn claude -
+```
+
+## Wait for a generated file
+
+Some agents finish an image after their turn has ended. Name the output file in the prompt and pass the same path to `--wait-for`. Yokai keeps the agent open until the file exists.
+
+```bash
+yokai turn opencode --wait-for koi.png "Generate a watercolor koi fish, 1024x1024, with your image tool. Save it as koi.png."
+```
+
+The file must be new or changed, and not empty. `--wait-timeout <seconds>` (default 300) bounds the wait.
+
+## Check the result
+
+- **A change:** start from a clean `git status`, then read `git diff` and run the project's checks.
+- **A review:** `git status` shows no change. Treat the findings as one more opinion.
+- **An image:** open the file.
+- **Always:** read the agent's text even when the exit status is `0`. A refusal or an account error arrives as text. If the default model fails on your account, pick another from `--list`.
+
+[Yokai commands](/en/docs/yokai/cli#one-turn-outside-a-run) lists every flag and exit status.
+
+## From your agent
+
+The `/yokai turn` operation of the helper skill does these steps for you: it picks the agent and model, asks you only for what your request left open, writes the prompt, runs the turn and checks the result.
+
+```bash
+npx skills add getkoi/koi --skill yokai
+```
+
+Then ask in chat, for example: "/yokai turn generate a koi logo in opencode". `yokai guidance turn` prints the skill's rules in a terminal.
