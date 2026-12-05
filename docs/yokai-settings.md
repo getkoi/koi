@@ -7,8 +7,9 @@ is stopped. Active execution shows run controls instead.
 No installed skill is required on the execution machine. Public `configure`, `sensors` and
 `assess` subcommands have been removed; startup and explicit setup share one wizard.
 
-The optional helper skill offers `/yokai sensors`, `/yokai assess` and `/yokai sandbox`.
-The binary bundles the same policy references; `yokai guidance sensors|assess|sandbox` prints them
+The optional helper skill offers `/yokai sensors`, `/yokai assess` and `/yokai sandbox`, plus
+`/yokai turn` for one agent turn outside a run (ADR-0079).
+The binary bundles the same policy references; `yokai guidance sensors|assess|sandbox|turn` prints them
 without project setup. Sensor and assessment proposals use these references directly.
 
 ## Preparation wizard

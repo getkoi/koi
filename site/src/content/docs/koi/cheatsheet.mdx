@@ -65,7 +65,9 @@ yokai --host              # ignore the sandbox for this launch
 yokai --max-cost 5        # stop before a turn once $5 is spent
 yokai doctor [--probe]    # read-only checks
 yokai migrate             # convert legacy config.yml and sandbox.yml
-yokai guidance sensors    # print the helper policy (also assess, sandbox)
+yokai guidance sensors    # print the helper policy (also assess, sandbox, turn)
+yokai turn codex "..."     # one agent turn outside a run
+yokai turn --list [agent] # agents, or one agent's models
 ```
 
 In the cockpit: `w` cycles views, `x` stops, `r` resumes, `p` opens setup, `t` changes theme, `q` quits.

@@ -3,7 +3,8 @@
 Status: accepted. Extends the progress model of [ADR-0005](0005-workspace-split-extract-acp-connector.md)
 and the non-retention rules of [ADR-0066](0066-autonomous-permission-and-non-retention.md); keeps
 the stable-v1 scope of [ADR-0067](0067-latest-acp-sdk-on-stable-protocol-v1.md) and
-[ADR-0068](0068-acp-v1-correctness-graceful-cancel-and-close-policy.md).
+[ADR-0068](0068-acp-v1-correctness-graceful-cancel-and-close-policy.md). Amended by
+[ADR-0077](0077-tori-waits-for-subagents.md): Tori now advertises `subagents`.
 
 ## Decision
 

@@ -56,16 +56,16 @@ use crate::{
 };
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    AgentCapabilities, AuthMethod, CancelNotification, CloseSessionRequest, ContentBlock,
-    Implementation, InitializeRequest, InitializeResponse, LoadSessionRequest, NewSessionRequest,
-    PermissionOption, PermissionOptionId, PermissionOptionKind, PromptRequest,
-    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    ResumeSessionRequest, SelectedPermissionOutcome, SessionConfigId, SessionConfigKind,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
+    AgentCapabilities, AuthMethod, CancelNotification, ClientCapabilities, CloseSessionRequest,
+    ContentBlock, IdleStopReason, Implementation, InitializeRequest, InitializeResponse,
+    LoadSessionRequest, NewSessionRequest, PermissionOption, PermissionOptionId,
+    PermissionOptionKind, PromptRequest, RequestPermissionOutcome, RequestPermissionRequest,
+    RequestPermissionResponse, ResumeSessionRequest, SelectedPermissionOutcome, SessionConfigId,
+    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
     SessionConfigSelectOption, SessionConfigSelectOptions, SessionConfigValueId, SessionId,
-    SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, StopReason as AcpStopReason,
-    TextContent, ToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
-    ToolKind,
+    SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, StateUpdate,
+    StopReason as AcpStopReason, SubagentCapabilities, SubagentUpdate, TextContent, ToolCall,
+    ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate, ToolKind,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, Client, ErrorCode, LineDirection};
@@ -218,9 +218,69 @@ struct Acc {
     option_values: BTreeMap<String, String>,
     /// The session title the agent last set (sanitized, bounded); for the summary.
     session_title: Option<String>,
+    /// Child sessions the agent announced (`subagent_update`, ADR-0077), by
+    /// session id, at most [`SUBAGENTS_CAP`].
+    children: BTreeMap<String, Child>,
+    /// Signalled on every `session/update`, so the wait after the prompt
+    /// response re-checks the children and restarts its quiet window.
+    activity: Arc<tokio::sync::Notify>,
+}
+
+/// Most child sessions tracked in one turn; announcements past it are ignored.
+const SUBAGENTS_CAP: usize = 64;
+/// Once no child is working, how long the session must stay silent before the
+/// turn ends: the parent may still be writing up a child's result with no
+/// `session/prompt` pending, and ACP gives no signal for when it is done.
+const SUBAGENT_QUIET: Duration = Duration::from_secs(2);
+
+/// What Tori keeps about one child session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Child {
+    /// Display label (sanitized, bounded).
+    title: Option<String>,
+    work: ChildWork,
+}
+
+/// A child's last reported foreground state.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum ChildWork {
+    /// No state reported (or cleared): unconfirmed, so never waited for.
+    #[default]
+    Unreported,
+    Running,
+    RequiresAction,
+    /// Not working; the label is the stop reason, when one was reported.
+    Idle(Option<String>),
+    /// `unknown`, or a state this build does not know: not confirmed as working.
+    Unknown(String),
+}
+
+impl ChildWork {
+    /// The turn waits for this child before it closes the connection.
+    fn is_active(&self) -> bool {
+        matches!(self, ChildWork::Running | ChildWork::RequiresAction)
+    }
+
+    fn label(&self) -> String {
+        match self {
+            ChildWork::Unreported => "announced".into(),
+            ChildWork::Running => "running".into(),
+            ChildWork::RequiresAction => "requires action".into(),
+            ChildWork::Idle(None) => "idle".into(),
+            ChildWork::Idle(Some(reason)) => format!("idle ({reason})"),
+            ChildWork::Unknown(state) => format!("state {state}"),
+        }
+    }
 }
 
 impl Acc {
+    fn active_children(&self) -> usize {
+        self.children
+            .values()
+            .filter(|c| c.work.is_active())
+            .count()
+    }
+
     fn summary(&self, agent: String) -> TurnSummary {
         TurnSummary {
             usage_delta: None,
@@ -298,6 +358,7 @@ async fn run_acp_turn(
         resume_session_id,
         continuation_prompt,
         cancel,
+        keep_open,
     } = req;
     let retain_session = continuation_prompt.is_some();
     let posture = match permission {
@@ -342,7 +403,7 @@ async fn run_acp_turn(
                 let acc = n_acc.clone();
                 let skip = n_skip.clone();
                 async move {
-                    handle_update(note.update, &events, &acc, skip.load(Ordering::Relaxed));
+                    handle_notification(note, &events, &acc, skip.load(Ordering::Relaxed));
                     Ok::<(), AcpError>(())
                 }
             },
@@ -521,6 +582,14 @@ async fn run_acp_turn(
             let stop = stop_reason(response.stop_reason);
             c_events.emit(ProgressEvent::Notice(stop.notice()));
             c_acc.lock().unwrap().stop_reason = Some(stop.clone());
+            // ACP: the prompt response does not mean the children stopped
+            // (ADR-0077). Closing now would kill their work.
+            if !stop.is_error() {
+                wait_for_children(&conn, &sid, &c_acc, &c_events, &f_token, deadline).await?;
+            }
+            if let Some(hold) = keep_open.as_ref().filter(|_| stop.is_complete()) {
+                hold_open(hold, &c_acc, &c_events, &f_token, deadline).await?;
+            }
             if should_close_session(can_close, &stop, retain_session) {
                 close_session(&conn, &sid, Some(&c_events)).await;
             }
@@ -1069,13 +1138,18 @@ async fn handshake_with(cmd: AcpAgent, agent: &str, limit: Duration) -> Result<H
 }
 
 /// The `initialize` request Tori sends: stable protocol v1 (ADR-0067), Tori's
-/// `clientInfo`, and no client capability. `fs/*`, `terminal/*` and elicitation
-/// stay unadvertised by decision (ADR-0066); `clientInfo` is identification, not
-/// a capability. The `initialize_advertises_no_client_capability` test guards it.
+/// `clientInfo`, and one client capability, `subagents` (ADR-0077), so an agent
+/// reports the child sessions a turn must wait for. `fs/*`, `terminal/*` and
+/// elicitation stay unadvertised by decision (ADR-0066); `clientInfo` is
+/// identification, not a capability. The
+/// `initialize_advertises_only_the_subagents_capability` test guards it.
 fn initialize_request() -> InitializeRequest {
-    InitializeRequest::new(ProtocolVersion::V1).client_info(
-        Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")).title("Tori (koi)"),
-    )
+    InitializeRequest::new(ProtocolVersion::V1)
+        .client_capabilities(ClientCapabilities::new().subagents(SubagentCapabilities::new()))
+        .client_info(
+            Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+                .title("Tori (koi)"),
+        )
 }
 
 /// The repo as an absolute, canonical path for `session/new`. A repo that cannot
@@ -1668,6 +1742,237 @@ fn remember_options(acc: &mut Acc, options: &[SessionConfigOption]) {
     }
 }
 
+/// After the prompt response: keep the connection open while a child session
+/// is working (ADR-0077). Ends when no child is `running` or `requires_action`
+/// and the session has been silent for [`SUBAGENT_QUIET`]. A cancel or the turn
+/// budget sends `session/cancel` for the parent, which covers the work it was
+/// waiting on, gives the children [`CANCEL_GRACE`] to go idle, and fails the turn.
+/// A turn with no child returns at once.
+async fn wait_for_children(
+    conn: &ConnectionTo<Agent>,
+    sid: &SessionId,
+    acc: &Mutex<Acc>,
+    events: &ProgressEmitter,
+    token: &CancelToken,
+    deadline: tokio::time::Instant,
+) -> Result<(), AcpError> {
+    let activity = {
+        let a = acc.lock().unwrap();
+        if a.children.is_empty() {
+            return Ok(());
+        }
+        a.activity.clone()
+    };
+    let mut announced = 0;
+    loop {
+        // Registered before the check, so an update between the two is not missed.
+        let changed = activity.notified();
+        tokio::pin!(changed);
+        changed.as_mut().enable();
+        let active = acc.lock().unwrap().active_children();
+        if active != announced && active > 0 {
+            events.emit(ProgressEvent::Notice(format!(
+                "turn ended; waiting for {active} subagent{} still working",
+                if active == 1 { "" } else { "s" }
+            )));
+        }
+        announced = active;
+        let quiet = async {
+            if active == 0 {
+                tokio::time::sleep(SUBAGENT_QUIET).await
+            } else {
+                std::future::pending::<()>().await
+            }
+        };
+        tokio::select! {
+            _ = &mut changed => {}
+            _ = quiet => return Ok(()),
+            reason = cancel_trigger(token, deadline) => {
+                acc.lock().unwrap().cancel = Some(reason);
+                events.emit(ProgressEvent::Notice(format!(
+                    "{}: sent session/cancel; waiting up to {} for the subagents to stop",
+                    match reason {
+                        CancelReason::Caller => "cancel requested",
+                        CancelReason::Timeout => "turn budget spent",
+                    },
+                    format_duration(CANCEL_GRACE)
+                )));
+                if let Err(e) = conn.send_notification(CancelNotification::new(sid.clone())) {
+                    events.emit(ProgressEvent::Notice(format!("session/cancel failed ({e})")));
+                }
+                let stopped = async {
+                    loop {
+                        let changed = activity.notified();
+                        tokio::pin!(changed);
+                        changed.as_mut().enable();
+                        if acc.lock().unwrap().active_children() == 0 {
+                            return;
+                        }
+                        changed.await;
+                    }
+                };
+                let _ = tokio::time::timeout(CANCEL_GRACE, stopped).await;
+                return Err(AcpError::new(
+                    ErrorCode::REQUEST_CANCELLED,
+                    "the turn was stopped while subagents were still working",
+                ));
+            }
+        }
+    }
+}
+
+/// The caller asked to keep the adapter alive after the prompt (ADR-0078): wait
+/// for its release. Updates the agent still sends are handled as during the
+/// turn. A cancel or the turn budget fails the turn; nothing is in flight on
+/// the agent's side that `session/cancel` would stop, so none is sent.
+async fn hold_open(
+    hold: &crate::KeepOpen,
+    acc: &Mutex<Acc>,
+    events: &ProgressEmitter,
+    token: &CancelToken,
+    deadline: tokio::time::Instant,
+) -> Result<(), AcpError> {
+    if hold.is_released() {
+        return Ok(());
+    }
+    events.emit(ProgressEvent::Notice(
+        "turn ended; keeping the agent open until the caller releases it".into(),
+    ));
+    hold.mark_started();
+    tokio::select! {
+        _ = hold.released() => Ok(()),
+        reason = cancel_trigger(token, deadline) => {
+            acc.lock().unwrap().cancel = Some(reason);
+            Err(AcpError::new(
+                ErrorCode::REQUEST_CANCELLED,
+                "the turn was stopped while the agent was kept open",
+            ))
+        }
+    }
+}
+
+/// Route one `session/update` by the session it belongs to. The turn's own
+/// session goes to [`handle_update`]; a child session (ADR-0077) only
+/// contributes its tool calls, so the developer still sees what was done.
+fn handle_notification(
+    note: SessionNotification,
+    events: &ProgressEmitter,
+    acc: &Mutex<Acc>,
+    skip_stream: bool,
+) {
+    let SessionNotification {
+        session_id, update, ..
+    } = note;
+    let (is_child, activity) = {
+        let a = acc.lock().unwrap();
+        let own = a.session_id.as_deref();
+        // Before the session opens (a load replay) everything is the turn's own.
+        let is_child = own.is_some_and(|own| own != &*session_id.0);
+        (is_child, a.activity.clone())
+    };
+    if is_child {
+        handle_child_update(&session_id, update, events, acc, skip_stream);
+    } else if let SessionUpdate::SubagentUpdate(u) = update {
+        subagent_updated(u, events, acc, skip_stream);
+    } else {
+        handle_update(update, events, acc, skip_stream);
+    }
+    activity.notify_waiters();
+}
+
+/// An update on a child session. Tool calls are relayed with the child's id in
+/// front of the call id (ids are unique per session only). A nested
+/// `subagent_update` registers a grandchild. Everything else stays out: a
+/// child's text would garble the parent's stream, and its usage is already in
+/// the parent's totals (a client must not add it again).
+fn handle_child_update(
+    child: &SessionId,
+    update: SessionUpdate,
+    events: &ProgressEmitter,
+    acc: &Mutex<Acc>,
+    skip_stream: bool,
+) {
+    if let SessionUpdate::SubagentUpdate(u) = update {
+        return subagent_updated(u, events, acc, skip_stream);
+    }
+    if skip_stream || !acc.lock().unwrap().children.contains_key(&*child.0) {
+        // A replay, or a session nobody announced: not relayed.
+        return;
+    }
+    let mut call = match update {
+        SessionUpdate::ToolCall(tc) => tool_call_started(tc),
+        SessionUpdate::ToolCallUpdate(u) => tool_call_updated(u),
+        _ => return,
+    };
+    call.id = format!("{}/{}", child.0, call.id);
+    events.emit(ProgressEvent::ToolCall(call));
+}
+
+/// `subagent_update`: register or patch a child session and report a change of
+/// its label or state as a notice. Patch semantics per ACP: an omitted field is
+/// unchanged, `null` clears it, a value replaces it.
+fn subagent_updated(u: SubagentUpdate, events: &ProgressEmitter, acc: &Mutex<Acc>, replay: bool) {
+    use agent_client_protocol::schema::MaybeUndefined;
+    let id = u.session_id.0.to_string();
+    let (before, after) = {
+        let mut a = acc.lock().unwrap();
+        if !a.children.contains_key(&id) && a.children.len() >= SUBAGENTS_CAP {
+            return;
+        }
+        let child = a.children.entry(id.clone()).or_default();
+        let before = child.clone();
+        match u.title {
+            MaybeUndefined::Undefined => {}
+            MaybeUndefined::Null => child.title = None,
+            MaybeUndefined::Value(t) => child.title = Some(ev::short(&t, ev::SESSION_TITLE_BYTES)),
+        }
+        match u.state {
+            MaybeUndefined::Undefined => {}
+            MaybeUndefined::Null => child.work = ChildWork::Unreported,
+            MaybeUndefined::Value(state) => child.work = child_work(state),
+        }
+        if replay {
+            // History, not live work: never waited for.
+            child.work = ChildWork::Unreported;
+        }
+        (before, child.clone())
+    };
+    if replay || before == after {
+        return;
+    }
+    let name = after
+        .title
+        .clone()
+        .unwrap_or_else(|| ev::short(&id, ev::SESSION_TITLE_BYTES));
+    events.emit(ProgressEvent::Notice(format!(
+        "subagent {name}: {}",
+        after.work.label()
+    )));
+}
+
+fn child_work(state: StateUpdate) -> ChildWork {
+    match state {
+        StateUpdate::Running(_) => ChildWork::Running,
+        StateUpdate::RequiresAction(_) => ChildWork::RequiresAction,
+        StateUpdate::Idle(idle) => ChildWork::Idle(idle.stop_reason.map(|r| match r {
+            IdleStopReason::EndTurn => "end_turn".to_string(),
+            IdleStopReason::MaxTokens => "max_tokens".to_string(),
+            IdleStopReason::MaxTurnRequests => "max_turn_requests".to_string(),
+            IdleStopReason::Refusal => "refusal".to_string(),
+            IdleStopReason::Cancelled => "cancelled".to_string(),
+            IdleStopReason::Error(e) => match e.error {
+                Some(err) => ev::short(&format!("error: {}", err.message), ev::SESSION_TITLE_BYTES),
+                None => "error".to_string(),
+            },
+            IdleStopReason::Other(o) => ev::short(&o.stop_reason, 64),
+            _ => "other".to_string(),
+        })),
+        StateUpdate::Unknown(_) => ChildWork::Unknown("unknown".into()),
+        StateUpdate::Other(o) => ChildWork::Unknown(ev::short(&o.state, 64)),
+        _ => ChildWork::Unknown("other".into()),
+    }
+}
+
 /// Map one ACP `session/update` to a [`ProgressEvent`] (and fold usage totals
 /// into `acc`) — the normalized surface the UI and ledger consume.
 fn handle_update(
@@ -1785,9 +2090,10 @@ fn handle_update(
         // (`skip_stream`); outside a replay it would echo Tori's own prompt.
         SessionUpdate::UserMessageChunk(_) => {}
         // Capability-gated updates Tori does not advertise (`plan`,
-        // `session.notices`, `session.compaction`, `subagents`): an agent MUST
-        // NOT send them; if one does anyway they are ignored. Subagents,
-        // compaction and richer plans are out of scope by decision (ADR-0069).
+        // `session.notices`, `session.compaction`): an agent MUST NOT send
+        // them; if one does anyway they are ignored (ADR-0069). `subagent_update`
+        // is handled in `handle_notification` (ADR-0077); session-directed
+        // messages are transcript views Tori does not relay.
         SessionUpdate::PlanUpdate(_)
         | SessionUpdate::PlanRemoved(_)
         | SessionUpdate::Notice(_)
@@ -2140,8 +2446,9 @@ mod tests {
     /// purpose (e.g. `session.notices`), add its JSON key to `DELIBERATE` with the
     /// ADR that decided it, and update the invariants in `crates/tori/SECURITY.md`.
     #[test]
-    fn initialize_advertises_no_client_capability() {
-        const DELIBERATE: &[&str] = &[];
+    fn initialize_advertises_only_the_subagents_capability() {
+        // `subagents`: ADR-0077, so a turn waits for child sessions.
+        const DELIBERATE: &[&str] = &["subagents"];
         let json = serde_json::to_value(initialize_request()).unwrap();
         assert_eq!(
             json["protocolVersion"], 1,
@@ -2155,6 +2462,10 @@ mod tests {
             "{json}"
         );
         let caps = &json["clientCapabilities"];
+        assert!(
+            caps["subagents"].is_object(),
+            "subagents not advertised: {caps}"
+        );
         let off = |v: &serde_json::Value| v.is_null() || v == &serde_json::Value::Bool(false);
         assert!(
             off(&caps["fs"]["readTextFile"]),
@@ -3284,6 +3595,7 @@ mod tests {
                     live_session_path: None,
                     live_session_role: None,
                     resume_session_id: None,
+                    keep_open: None,
                     continuation_prompt: None,
                     cancel,
                 }
@@ -3382,6 +3694,146 @@ mod tests {
                 events.push(e);
             }
             (task.await.unwrap().unwrap(), events)
+        }
+
+        /// ADR-0077: the prompt response does not end a child's work. The turn
+        /// stays open until the child is idle, relays the child's tool calls
+        /// (id prefixed with the child session) and keeps the child's text and
+        /// usage out of the parent's stream and totals.
+        #[tokio::test]
+        async fn a_turn_waits_for_a_working_subagent() {
+            let fake = Fake::new("subagent");
+            let started = std::time::Instant::now();
+            let (s, events) =
+                turn(&fake, "subagent", fake.req(Duration::from_secs(30), None)).await;
+            assert!(!s.is_error, "{:?}", s.error);
+            assert!(started.elapsed() >= Duration::from_secs(1));
+            assert!(fake.log().contains("child finished"), "{}", fake.log());
+            assert!(fake.log().contains("\"subagents\":{}"), "{}", fake.log());
+            let notices = notices(&events);
+            for want in [
+                "subagent Painter: running",
+                "turn ended; waiting for 1 subagent still working",
+                "subagent Painter: idle (end_turn)",
+            ] {
+                assert!(notices.contains(&want), "missing {want:?} in {notices:?}");
+            }
+            let calls: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProgressEvent::ToolCall(c) => Some((c.id.as_str(), c.status)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                calls,
+                [
+                    ("c1/t1", Some(ev::ToolStatus::InProgress)),
+                    ("c1/t1", Some(ev::ToolStatus::Completed)),
+                ]
+            );
+            let text: String = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProgressEvent::AgentText(t) => Some(t.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert!(text.contains("child done"), "{text:?}");
+            assert!(!text.contains("child chatter"), "{text:?}");
+            assert_ne!(
+                s.tokens,
+                Some(999_999),
+                "a child's usage is not the parent's"
+            );
+        }
+
+        /// A cancel while a child is still working sends `session/cancel` for
+        /// the parent and fails the turn as cancelled.
+        #[tokio::test]
+        async fn a_cancel_while_a_subagent_works_cancels_the_parent() {
+            let fake = Fake::new("subagent-hang");
+            let req = fake.req(Duration::from_secs(30), Some(CancelToken::new()));
+            let (s, events) = turn(&fake, "subagent-hang", req).await;
+            assert!(s.is_error);
+            assert_eq!(
+                s.error_kind,
+                Some(TurnErrorKind::Cancelled),
+                "{:?}",
+                s.error
+            );
+            assert!(fake.log().contains("session/cancel"), "{}", fake.log());
+            assert!(notices(&events).contains(&"subagent Painter: idle (cancelled)"));
+        }
+
+        /// ADR-0078: with `keep_open`, the adapter stays alive after the prompt
+        /// is answered until the caller releases it, then closes normally.
+        #[tokio::test]
+        async fn keep_open_holds_the_adapter_until_released() {
+            let fake = Fake::new("keep-open");
+            let hold = crate::KeepOpen::new();
+            let mut req = fake.req(Duration::from_secs(30), None);
+            req.keep_open = Some(hold.clone());
+            let (tx, mut rx) = progress_channel();
+            let task = tokio::spawn(run_acp_turn(fake.agent("close"), req, tx));
+            let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+            tokio::time::timeout(Duration::from_secs(10), hold.started())
+                .await
+                .expect("the hold starts once the prompt is answered");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!task.is_finished(), "the turn waits for the release");
+            assert!(!fake.log().contains("session/close"), "{}", fake.log());
+            hold.release();
+            let s = task.await.unwrap().unwrap();
+            drain.await.unwrap();
+            assert!(!s.is_error, "{:?}", s.error);
+            assert!(fake.log().contains("session/close"), "{}", fake.log());
+        }
+
+        /// Released before the prompt is answered: no hold. A cancel during a
+        /// hold fails the turn as cancelled.
+        #[tokio::test]
+        async fn keep_open_is_skipped_when_released_and_ends_on_cancel() {
+            let fake = Fake::new("keep-open-released");
+            let hold = crate::KeepOpen::new();
+            hold.release();
+            let mut req = fake.req(Duration::from_secs(30), None);
+            req.keep_open = Some(hold.clone());
+            let (s, _) = turn(&fake, "end-turn", req).await;
+            assert!(!s.is_error && !hold.is_started());
+
+            let fake = Fake::new("keep-open-cancel");
+            let hold = crate::KeepOpen::new();
+            let cancel = CancelToken::new();
+            let mut req = fake.req(Duration::from_secs(30), Some(cancel.clone()));
+            req.keep_open = Some(hold.clone());
+            let (tx, mut rx) = progress_channel();
+            let task = tokio::spawn(run_acp_turn(fake.agent("end-turn"), req, tx));
+            let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+            hold.started().await;
+            cancel.cancel();
+            let s = task.await.unwrap().unwrap();
+            drain.await.unwrap();
+            assert_eq!(
+                s.error_kind,
+                Some(TurnErrorKind::Cancelled),
+                "{:?}",
+                s.error
+            );
+        }
+
+        /// A turn with no child session ends at once, as before.
+        #[tokio::test]
+        async fn a_turn_without_subagents_does_not_wait() {
+            let fake = Fake::new("no-subagent");
+            let started = std::time::Instant::now();
+            let (s, _) = turn(&fake, "end-turn", fake.req(Duration::from_secs(30), None)).await;
+            assert!(!s.is_error);
+            assert!(
+                started.elapsed() < SUBAGENT_QUIET,
+                "{:?}",
+                started.elapsed()
+            );
         }
 
         fn notices(events: &[ProgressEvent]) -> Vec<&str> {

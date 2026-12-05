@@ -149,6 +149,10 @@ pub struct TurnRequest {
     /// (ADR-0068). `None` ⇒ only the timeout cancels. Dropping the `run_turn`
     /// future instead still kills the adapter at once.
     pub cancel: Option<CancelToken>,
+    /// Keep the adapter alive after the prompt is answered until the caller
+    /// releases it (ADR-0078). `None` ⇒ the turn ends with the prompt (and its
+    /// child sessions, ADR-0077).
+    pub keep_open: Option<KeepOpen>,
 }
 
 impl TurnRequest {
@@ -291,7 +295,7 @@ pub mod outcome;
 pub mod preflight;
 pub mod progress;
 pub mod sanitize;
-pub use cancel::{CancelToken, CANCEL_GRACE, SHUTDOWN_SLACK};
+pub use cancel::{CancelToken, KeepOpen, CANCEL_GRACE, SHUTDOWN_SLACK};
 pub use events::{
     BlockKind, CommandInfo, CommandList, ConfigValue, DiffPreview, NonTextBlock, PlanEntry,
     PlanPriority, PlanSnapshot, PlanStatus, SessionInfo, ToolCallEvent, ToolContent, ToolKind,
@@ -331,6 +335,7 @@ mod tests {
             live_session_path: None,
             live_session_role: None,
             resume_session_id: None,
+            keep_open: None,
             continuation_prompt: None,
             cancel: None,
         }

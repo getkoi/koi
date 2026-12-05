@@ -17,13 +17,14 @@ O Tori inicia um processo do adaptador por turno e o encerra quando o turno acab
 
 1. **Resolver o lançamento.** O Yokai diz ao Tori o que iniciar para aquele nome de agente: o binário ACP do próprio agente no seu `PATH` ou, se não houver, a versão que você instalou com `koi agents install`. Sem nenhum dos dois, o turno falha na hora com "not installed" e o comando de instalação. O Tori confere o lançamento (um programa com caminho absoluto e no máximo 64 argumentos) e nunca procura, baixa ou instala nada. Veja [Agentes](/docs/koi/agents).
 2. **Iniciar o processo.** O Tori inicia o programa direto, sem shell, num grupo de processos próprio. O processo herda o seu ambiente sem filtro. A pasta de trabalho dele não muda (o SDK do ACP não oferece como definir); o agente recebe o repositório como `cwd` da sessão.
-3. **Inicializar.** O Tori manda `initialize` com a versão 1 do protocolo e o seu `clientInfo` (`tori`, a versão dele, "Tori (koi)"), sem anunciar nenhuma capacidade de cliente. Um agente que responde com outra versão é recusado: "the agent speaks ACP protocol version N; Tori supports version 1". O Tori anota os métodos de login que o agente lista. Se o adaptador sair antes de responder, o turno falha como "exited during startup", com as últimas linhas da saída de erro dele.
+3. **Inicializar.** O Tori manda `initialize` com a versão 1 do protocolo e o seu `clientInfo` (`tori`, a versão dele, "Tori (koi)"), e anuncia uma capacidade de cliente, `subagents`. Um agente que responde com outra versão é recusado: "the agent speaks ACP protocol version N; Tori supports version 1". O Tori anota os métodos de login que o agente lista. Se o adaptador sair antes de responder, o turno falha como "exited during startup", com as últimas linhas da saída de erro dele.
 4. **Abrir a sessão.** Quando há uma sessão para religar (um turno interrompido do mesmo agente e do mesmo papel, uma continuação depois de uma parada parcial ou uma trilha da economia de tokens), o Tori tenta `session/resume`, se o agente oferecer, senão `session/load`, e abre uma sessão nova com `session/new` se nenhum dos dois der certo. O load repete a conversa antiga; o Tori deixa essa repetição fora do fluxo. Um erro de login no resume ou no load aparece como erro de login, não fica escondido atrás de uma sessão nova. O identificador de sessão do Yokai recebe o id assim que a sessão existe.
 5. **Aplicar o modelo e as opções.** Se o turno pede um modelo, o Tori ajusta a opção de modelo do agente. Um modelo que o agente não oferece faz o turno falhar antes do prompt, com a lista do que ele oferece. O esforço e as outras opções de sessão das suas configurações são ajustados do mesmo jeito. Uma opção que o agente não expõe é pulada com um aviso.
 6. **Prompt.** O Tori manda o prompt como um bloco de texto. Numa sessão religada que quem chamou pediu para manter, ele manda o prompt curto de continuação em vez do completo.
 7. **Fluxo.** Cada `session/update` vira um evento de progresso: texto, raciocínio, chamadas de ferramenta com os diffs, o plano do agente, o título da sessão, o modo, os comandos de barra, as mudanças de opção e o uso. Cada evento perde as sequências de controle do terminal e passa por um limite de tamanho antes de sair do Tori. [Cockpit e modo headless](/docs/architecture/interfaces#o-que-o-fluxo-do-agente-mostra) mostra como eles aparecem.
 8. **Motivo de parada.** O agente responde ao prompt com um motivo de parada: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` ou `cancelled`. O Tori repassa o motivo como veio; o Yokai decide o que ele significa para a execução ([Como um turno pode terminar](/docs/yokai/run#como-um-turno-pode-terminar)).
-9. **Fechar.** O Tori só manda `session/close` quando o agente aceita e ninguém vai religar a sessão: o turno terminou com `end_turn` e quem chamou não pediu para mantê-la. Turnos que falharam, foram cancelados ou ficaram parciais mantêm a sessão. Depois o adaptador é encerrado: a entrada dele é fechada e, se ainda estiver rodando, ele recebe `SIGTERM` depois de 1 segundo e `SIGKILL` 2 segundos depois.
+9. **Esperar os subagentes.** A resposta do prompt não encerra o trabalho de uma sessão filha. Enquanto uma filha informa `running` ou `requires_action`, o Tori mantém a conexão aberta e depois espera dois segundos de silêncio. Um turno sem filhas pula esta etapa. Trabalho que o agente não informa como sessão filha não é esperado, a não ser que quem chamou peça ao Tori para manter o agente aberto até avisar (`yokai turn --wait-for`).
+10. **Fechar.** O Tori só manda `session/close` quando o agente aceita e ninguém vai religar a sessão: o turno terminou com `end_turn` e quem chamou não pediu para mantê-la. Turnos que falharam, foram cancelados ou ficaram parciais mantêm a sessão. Depois o adaptador é encerrado: a entrada dele é fechada e, se ainda estiver rodando, ele recebe `SIGTERM` depois de 1 segundo e `SIGKILL` 2 segundos depois.
 
 Duas outras conexões nunca mandam prompt. O `yokai setup` lista os modelos de um agente abrindo e fechando uma sessão (limite de 12 segundos), e o `yokai doctor` roda só o `initialize` (limite de 30 segundos). As duas respondem `cancelled` a qualquer pedido de permissão.
 
@@ -45,7 +46,7 @@ O Tori fala ACP v1 estável e não liga nenhum recurso instável. Aceito quer di
 
 | Área | Situação | Observação |
 | --- | --- | --- |
-| `initialize` | Aceito | Versão 1 do protocolo conferida, `clientInfo` enviado, nenhuma capacidade de cliente anunciada; métodos de login e capacidades de sessão lidos |
+| `initialize` | Aceito | Versão 1 do protocolo conferida, `clientInfo` enviado, só a capacidade `subagents` anunciada; métodos de login e capacidades de sessão lidos |
 | Autenticação (`authenticate`, `logout`) | Não aceito | Por decisão. O `yokai doctor` e a mensagem de erro mostram os métodos de login do agente; você entra pela CLI do próprio agente |
 | `session/new` | Aceito | O `cwd` é o caminho resolvido do repositório; nenhum servidor MCP e nenhuma pasta extra são passados |
 | `session/resume`, `session/load` | Aceito | Para religar um turno interrompido, uma continuação ou uma trilha da economia de tokens. Tenta o resume primeiro; a repetição do load não aparece |
@@ -84,7 +85,7 @@ O Tori fala ACP v1 estável e não liga nenhum recurso instável. Aceito quer di
 | Capacidade de plano (`plan_update`, `plan_removed`) | Não aceito | Não é anunciada; ignorada se um agente mandar |
 | Avisos (`notice`) | Não aceito | Não é anunciado; ignorado se vier |
 | Compactação | Não aceito | Não é anunciada; ignorada se vier |
-| Subagentes | Não aceito | Não é anunciado; ignorado se vier |
+| Subagentes | Parcial | Anunciado. O Tori acompanha o título e o estado de cada sessão filha, mostra as mudanças como avisos, repassa as chamadas de ferramenta da filha e mantém o turno aberto até nenhuma filha estar trabalhando. O texto, o plano e o uso de uma filha não são repassados |
 | Extensões (`_meta`, métodos com `_`) | Parcial | O `_meta` só é lido para o tamanho da janela de contexto de um modelo, e o Tori não manda nenhum. Pedidos de extensão recebem "method not found"; notificações de extensão são ignoradas |
 
 Quando o agente faz um pedido que o Tori não oferece, o SDK responde com o erro JSON-RPC "method not found" e o turno segue.
@@ -97,7 +98,7 @@ Quando o agente faz um pedido que o Tori não oferece, o SDK responde com o erro
 
 **Autenticação.** O Tori nunca faz login pelo agente: não chama `authenticate` e não roda comando de login. Quando o agente precisa de login, a execução para com os métodos de login do agente e o jeito de entrar, por exemplo `claude auth login` ([Login dos agentes](/docs/yokai/cli#login-dos-agentes)).
 
-**Ainda não feito.** Subagentes, compactação, repassar servidores MCP ao agente e manter um processo do adaptador entre turnos. Cada um precisaria de um registro de decisão próprio.
+**Ainda não feito.** Compactação, repassar servidores MCP ao agente e manter um processo do adaptador entre turnos. Cada um precisaria de um registro de decisão próprio.
 
 ## Permissões
 

@@ -20,13 +20,14 @@ Tori starts one adapter process per turn and shuts it down when the turn ends. N
 
 1. **Resolve the launch.** Yokai tells Tori what to start for the agent name: the agent's own ACP binary on your `PATH`, else the version you installed with `koi agents install`. With neither, the turn fails at once with "not installed" and the install command. Tori checks the launch (an absolute program, at most 64 arguments) and never looks anything up, downloads or installs. See [Agents](/en/docs/koi/agents).
 2. **Start the process.** Tori spawns the program directly, without a shell, as its own process group. The process inherits your environment untouched. Its working directory is not changed (the ACP SDK offers no way to set it); the agent gets the repository as the session's `cwd` instead.
-3. **Initialize.** Tori sends `initialize` with protocol version 1 and its `clientInfo` (`tori`, its version, "Tori (koi)"), and advertises no client capability. An agent that answers with another version is refused: "the agent speaks ACP protocol version N; Tori supports version 1". Tori notes the login methods the agent lists. If the adapter exits before it answers, the turn fails as "exited during startup", with the last lines of its error output.
+3. **Initialize.** Tori sends `initialize` with protocol version 1 and its `clientInfo` (`tori`, its version, "Tori (koi)"), and advertises one client capability, `subagents`. An agent that answers with another version is refused: "the agent speaks ACP protocol version N; Tori supports version 1". Tori notes the login methods the agent lists. If the adapter exits before it answers, the turn fails as "exited during startup", with the last lines of its error output.
 4. **Open the session.** When there is a session to reattach (an interrupted turn of the same agent and role, a continuation after a partial stop, or a token-savings lane), Tori tries `session/resume` if the agent offers it, else `session/load`, and opens a new session with `session/new` if neither works. A load replays the old conversation; Tori keeps the replay out of the stream. A login error during resume or load is reported as such, not hidden behind a new session. Yokai's session handle gets the session id as soon as it exists.
 5. **Apply the model and options.** If the turn names a model, Tori sets the agent's model option. A model the agent does not offer fails the turn before the prompt, with the list it does offer. Effort and other session options from your settings are set the same way. An option the agent does not expose is skipped with a notice.
 6. **Prompt.** Tori sends the prompt as one text block. In a reattached session that the caller asked to keep, it sends the short follow-up prompt instead of the full one.
 7. **Stream.** Each `session/update` becomes one progress event: text, reasoning, tool calls with their diffs, the agent's plan, the session title, mode, slash commands, option changes and usage. Every event loses its terminal control sequences and is capped before it leaves Tori. [Cockpit and headless](/en/docs/architecture/interfaces#what-the-agent-stream-shows) shows how they are displayed.
 8. **Stop reason.** The agent answers the prompt with a stop reason: `end_turn`, `max_tokens`, `max_turn_requests`, `refusal` or `cancelled`. Tori reports it as it is; Yokai decides what it means for the run ([How a turn can end](/en/docs/yokai/run#how-a-turn-can-end)).
-9. **Close.** Tori sends `session/close` only when the agent supports it and nobody will reattach the session: the turn ended with `end_turn` and the caller did not ask to keep it. Failed, cancelled and partial turns keep their session. Then the adapter is shut down: its input is closed, and if it is still running it gets `SIGTERM` after 1 second and `SIGKILL` 2 seconds later.
+9. **Wait for subagents.** A prompt answer does not end the work of a child session. While a child reports `running` or `requires_action`, Tori keeps the connection open, then waits for two seconds of silence. A turn with no child skips this step. Work an agent does not report as a child session is not waited for, unless the caller asked Tori to keep the agent open until it says so (`yokai turn --wait-for`).
+10. **Close.** Tori sends `session/close` only when the agent supports it and nobody will reattach the session: the turn ended with `end_turn` and the caller did not ask to keep it. Failed, cancelled and partial turns keep their session. Then the adapter is shut down: its input is closed, and if it is still running it gets `SIGTERM` after 1 second and `SIGKILL` 2 seconds later.
 
 Two other connections never send a prompt. `yokai setup` lists an agent's models by opening a session and closing it (12-second limit), and `yokai doctor` runs `initialize` only (30-second limit). Both answer any permission request with `cancelled`.
 
@@ -48,7 +49,7 @@ Tori speaks stable ACP v1 and enables no unstable feature. Supported means Tori 
 
 | Area | Status | Note |
 | --- | --- | --- |
-| `initialize` | Supported | Protocol version 1 checked, `clientInfo` sent, no client capability advertised; login methods and session capabilities read |
+| `initialize` | Supported | Protocol version 1 checked, `clientInfo` sent, only the `subagents` capability advertised; login methods and session capabilities read |
 | Authentication (`authenticate`, `logout`) | Not supported | By decision. `yokai doctor` and the error show the agent's login methods; you log in with the agent's own CLI |
 | `session/new` | Supported | `cwd` is the resolved repository path; no MCP servers and no extra directories are passed |
 | `session/resume`, `session/load` | Supported | To reattach an interrupted turn, a continuation or a token-savings lane. Resume first; the load replay is not shown |
@@ -87,7 +88,7 @@ Tori speaks stable ACP v1 and enables no unstable feature. Supported means Tori 
 | Plan capability (`plan_update`, `plan_removed`) | Not supported | Not advertised; ignored if an agent sends them |
 | Notices (`notice`) | Not supported | Not advertised; ignored if sent |
 | Compaction | Not supported | Not advertised; ignored if sent |
-| Subagents | Not supported | Not advertised; ignored if sent |
+| Subagents | Partial | Advertised. Tori tracks each child session's title and state, shows changes as notices, relays the child's tool calls, and keeps the turn open until no child is working. A child's text, plan and usage are not relayed |
 | Extensibility (`_meta`, `_` methods) | Partial | `_meta` is read only for a model's context-window size, and Tori sends none. Extension requests get "method not found"; extension notifications are ignored |
 
 When the agent sends a request Tori does not offer, the SDK answers it with the JSON-RPC error "method not found" and the turn goes on.
@@ -100,7 +101,7 @@ When the agent sends a request Tori does not offer, the SDK answers it with the 
 
 **Authentication.** Tori never logs in for the agent: it does not call `authenticate` and does not run a login command. When the agent needs a login, the run halts with the agent's login methods and how to sign in, for example `claude auth login` ([Agent login](/en/docs/yokai/cli#agent-login)).
 
-**Not built yet.** Subagents, compaction, passing MCP servers to the agent and keeping one adapter process across turns. Each would need its own decision record.
+**Not built yet.** Compaction, passing MCP servers to the agent and keeping one adapter process across turns. Each would need its own decision record.
 
 ## Permissions
 

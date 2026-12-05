@@ -189,6 +189,7 @@ pub async fn run(
             live_session_path: None,
             live_session_role: None,
             resume_session_id: None,
+            keep_open: None,
             continuation_prompt: req
                 .walk
                 .as_ref()
@@ -369,6 +370,7 @@ async fn run_judge(
         live_session_path: None,
         live_session_role: None,
         resume_session_id: None,
+        keep_open: None,
         continuation_prompt: req
             .walk
             .as_ref()

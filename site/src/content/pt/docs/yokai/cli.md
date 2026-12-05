@@ -8,17 +8,45 @@ Todos os subcomandos e flags do yokai, as variáveis de ambiente que ele lê e c
 yokai [OPTIONS]                       # prepara se preciso e executa fases
 yokai setup [OPTIONS]                 # abre o assistente de preparação
 yokai doctor [--probe]                # verificações somente leitura
+yokai turn <agent> [prompt]           # um turno de agente fora de uma execução
+yokai turn --list [agent]             # os agentes, ou os modelos de um agente
 yokai migrate [--prefer legacy|new]   # converte configurações da CLI do Koi
-yokai guidance sensors|assess|sandbox # mostra as regras da skill auxiliar
+yokai guidance sensors|assess|sandbox|turn # mostra as regras da skill auxiliar
 ```
 
 Não existem os subcomandos `configure`, `sensors` nem `assess`. A preparação acontece no [assistente](/docs/yokai/preparation) ou pela skill auxiliar `/yokai`.
 
 O `setup` precisa de um terminal interativo no host e de um repositório Git. O `doctor` confere as ferramentas, os arquivos da execução, a revisão do gate, se a skill Junji está instalada (o `koi doctor` lista cada agente e a versão de cada skill) e qual `yokai` para Linux uma execução em sandbox vai usar. Também inicia o adaptador de cada agente configurado só para o handshake do ACP (sem sessão, sem prompt, sem custo) e mostra o protocolo, a versão do agente e os métodos de login. Uma falha diz se o adaptador não está instalado, caiu ao iniciar, fala outro protocolo ou estourou o tempo. Com `--probe`, também roda um turno mínimo por agente para confirmar que está logado; um erro de login mostra como entrar. O `guidance` não precisa de projeto.
 
+## Um turno fora de uma execução
+
+`yokai turn <agent> [prompt]` envia um prompt a um agente em uma sessão nova e mostra o que ele faz. [Passar uma tarefa a outro agente](/docs/yokai/turn) mostra como usar.
+
+| Forma ou flag | O que faz |
+| --- | --- |
+| `<agent>` | Um nome verificado ou um id do registry instalado (`koi agents list`). `--agent` não é aceito |
+| `[prompt]` | O prompt. Sem ele, ou com `-`, o prompt vem do stdin |
+| `--list` | Mostra os agentes e se cada um está instalado. Não inicia nenhum agente |
+| `--list <agent>` | Inicia esse agente, não envia prompt e mostra os modelos dele, com o padrão marcado com `*` |
+| `--wait-for <arquivo>` | Mantém o agente aberto depois do turno até o arquivo existir. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. O stderr avisa uma vez que está esperando |
+| `--wait-timeout <segundos>` | Limita a espera do `--wait-for` a partir do fim do turno; padrão `300` |
+| `--repo`, `--model`, `--effort` | As únicas opções globais que valem |
+
+- Não precisa de projeto preparado e não altera arquivos da execução. Nenhum gate, sensor ou juiz roda, e nada é commitado.
+- O agente age sem pedir confirmação e pode editar o repositório.
+- Roda sempre no host.
+- O stdout usa as mesmas linhas do `--headless`. O stderr recebe uma linha de fechamento.
+
+| Código de saída | Significado |
+| --- | --- |
+| `0` | O agente encerrou o turno |
+| `1` | O turno falhou: agente não instalado, sem login, caiu ou estourou o tempo |
+| `2` | O agente parou antes (limite de tokens ou de requisições, recusa), ou o arquivo do `--wait-for` não apareceu; o trabalho pode estar parcial |
+| `141` | O leitor do stdout saiu; o turno foi cancelado |
+
 ## Opções
 
-Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`.
+Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`. O `turn` usa só `--repo`, `--model` e `--effort`.
 
 | Flag | Substitui | Padrão e observações |
 | --- | --- | --- |

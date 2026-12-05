@@ -3,13 +3,14 @@
 mod guidance;
 mod init;
 mod onboarding;
+mod one_turn;
 mod preparation;
 mod sensor_setup;
 mod setup;
 mod wizard;
 
 use anyhow::{bail, Result};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use tokio::sync::mpsc::channel;
@@ -136,6 +137,34 @@ enum Command {
         #[arg(long)]
         probe: bool,
     },
+    /// Run one agent turn outside a run: send a prompt, print what the agent does.
+    ///
+    /// Needs no prepared project and changes no run file. The agent acts without
+    /// asking and may edit the repository. `--repo`, `--model` and `--effort` apply.
+    Turn {
+        /// Agent to run (claude | cursor | opencode | codex | antigravity, or an installed id).
+        #[arg(required_unless_present = "list")]
+        name: Option<String>,
+        /// The prompt. Omit it, or pass `-`, to read it from stdin.
+        prompt: Option<String>,
+        /// List instead of running: the agents a turn can use, or, with an
+        /// agent, the models it offers.
+        #[arg(long, conflicts_with_all = ["prompt", "wait_for"])]
+        list: bool,
+        /// Keep the agent open after its turn until this file exists (new or
+        /// changed). For agents that finish work in the background, such as
+        /// an image job. Relative to `--repo`.
+        #[arg(long, value_name = "FILE")]
+        wait_for: Option<PathBuf>,
+        /// Longest wait for `--wait-for` once the turn has ended, in seconds.
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 300,
+            requires = "wait_for"
+        )]
+        wait_timeout: u64,
+    },
     /// Explicitly migrate legacy config.yml and sandbox.yml; keep .legacy originals.
     Migrate {
         /// Resolve conflicting values explicitly (legacy or new).
@@ -168,9 +197,56 @@ impl From<ThemeArg> for config::ThemeHour {
     }
 }
 
+/// The global options `yokai turn` reads. Its help hides the others.
+const TURN_GLOBALS: [&str; 3] = ["repo", "model", "effort"];
+
+/// The help of `yokai turn`, without the global options it ignores. Built on a copy of the
+/// command used only for display: parsing is untouched, so those options still parse.
+fn turn_help(long: bool) -> String {
+    let command = Cli::command();
+    // clap copies a global option into a subcommand only when the subcommand has none by
+    // that id, so a hidden copy placed here first is the one the help shows.
+    let ignored: Vec<clap::Arg> = command
+        .get_arguments()
+        .filter(|arg| arg.is_global_set() && !TURN_GLOBALS.contains(&arg.get_id().as_str()))
+        .map(|arg| arg.clone().hide(true))
+        .collect();
+    let mut command = command.mut_subcommand("turn", |turn| turn.args(ignored));
+    command.build();
+    let turn = command
+        .find_subcommand_mut("turn")
+        .expect("turn is a subcommand");
+    let help = if long {
+        turn.render_long_help()
+    } else {
+        turn.render_help()
+    };
+    help.to_string()
+}
+
+/// Parse the command line. `yokai turn --help` gets [`turn_help`]; everything else is clap's.
+fn parse_cli() -> Cli {
+    let args: Vec<String> = std::env::args().collect();
+    match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        Err(e) if e.kind() == clap::error::ErrorKind::DisplayHelp && asks_turn_help(&args) => {
+            print!("{}", turn_help(args.iter().any(|a| a == "--help")));
+            std::process::exit(0);
+        }
+        Err(e) => e.exit(),
+    }
+}
+
+/// Whether a help request is for the `turn` subcommand: `turn` comes before the help flag.
+fn asks_turn_help(args: &[String]) -> bool {
+    let turn = args.iter().position(|a| a == "turn");
+    let help = args.iter().position(|a| a == "--help" || a == "-h");
+    matches!((turn, help), (Some(turn), Some(help)) if turn < help)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    let a = Cli::parse();
+    let a = parse_cli();
     if let Some(Command::Guidance { operation }) = a.command {
         print!("{}", operation.text());
         return Ok(());
@@ -197,6 +273,35 @@ async fn main() -> Result<()> {
     let repo = std::fs::canonicalize(&a.repo)?;
     if setup && !init::is_git_repo(&repo).await {
         bail!("run `git init` in your project before `yokai setup`; no setup changes made");
+    }
+    if let Some(Command::Turn {
+        name,
+        prompt,
+        wait_for,
+        wait_timeout,
+        list,
+    }) = &a.command
+    {
+        if *list {
+            match name {
+                None => print!("{}", one_turn::list_agents()),
+                Some(agent) => match one_turn::list_models(&repo, agent).await {
+                    Ok(models) => print!("{models}"),
+                    Err(e) => bail!(
+                        "cannot list the models of `{agent}`: {}",
+                        tori::sanitize(&format!("{e:#}"))
+                    ),
+                },
+            }
+            return Ok(());
+        }
+        let name = name
+            .as_deref()
+            .expect("clap requires the agent unless --list");
+        let wait = wait_for.as_deref().map(|file| {
+            one_turn::FileWait::new(&repo, file, std::time::Duration::from_secs(*wait_timeout))
+        });
+        return run_turn(&a, repo, name, prompt.as_deref(), wait).await;
     }
     let working_folder = if a.working_folder.is_absolute() {
         a.working_folder.clone()
@@ -407,6 +512,61 @@ fn supervisor_args(a: &Cli) -> Vec<String> {
         }
     }
     args
+}
+
+/// `yokai turn`: one prompt, one agent, outside any run (ADR-0076).
+async fn run_turn(
+    a: &Cli,
+    repo: PathBuf,
+    agent: &str,
+    prompt: Option<&str>,
+    wait: Option<one_turn::FileWait>,
+) -> Result<()> {
+    if a.agent.is_some() {
+        bail!("`yokai turn` takes the agent as its first argument, not `--agent`");
+    }
+    let prompt = one_turn::read_prompt(prompt)?;
+    let mut req = one_turn::request(
+        repo,
+        agent.to_string(),
+        a.model.clone(),
+        a.effort.clone(),
+        prompt,
+    );
+    // `--wait-for` (ADR-0078): the watcher releases the hold when the file is there.
+    let watcher = wait.clone().map(|wait| {
+        let hold = tori::KeepOpen::new();
+        req.keep_open = Some(hold.clone());
+        tokio::spawn(one_turn::watch(wait, hold))
+    });
+    let connector = NativeAcpConnector::new(yokai::agent_launch::shared());
+    let mut out = std::io::stdout();
+    match one_turn::pump(&connector, req, &mut out).await? {
+        one_turn::End::Done(summary) => {
+            if let Some(watcher) = watcher {
+                watcher.abort();
+            }
+            let (mut code, line) = one_turn::verdict(agent, &summary);
+            eprintln!("{line}");
+            if let Some(wait) = wait.filter(|_| code == 0) {
+                let file = tori::sanitize(&wait.path().display().to_string());
+                if wait.fresh().is_some() {
+                    eprintln!("✓ file ready: {file}");
+                } else {
+                    eprintln!(
+                        "⚠ {file} did not appear within {}s of the turn's end",
+                        wait.limit().as_secs()
+                    );
+                    code = one_turn::EXIT_PARTIAL;
+                }
+            }
+            if code != 0 {
+                std::process::exit(code);
+            }
+            Ok(())
+        }
+        one_turn::End::PipeClosed => std::process::exit(EXIT_PIPE_CLOSED),
+    }
 }
 
 /// Exit status when the reader of headless stdout goes away (`yokai --headless | head`):
@@ -794,6 +954,66 @@ mod tests {
     }
 
     #[test]
+    fn turn_help_shows_only_the_global_options_it_reads() {
+        for help in [turn_help(true), turn_help(false)] {
+            assert!(help.contains("Usage: yokai turn"), "{help}");
+            for shown in ["--repo", "--model", "--effort", "--list", "--wait-for"] {
+                assert!(help.contains(shown), "{shown} missing from turn help");
+            }
+            for hidden in ["--working-folder", "--agent", "--max-iters", "--headless"] {
+                assert!(!help.contains(hidden), "{hidden} shown in turn help");
+            }
+        }
+        // Hidden from the help only: the options still parse with `turn`.
+        assert!(
+            Cli::try_parse_from(["yokai", "turn", "codex", "x", "--headless"])
+                .unwrap()
+                .headless
+        );
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert!(asks_turn_help(&args(&["yokai", "turn", "--help"])));
+        assert!(asks_turn_help(&args(&[
+            "yokai", "--repo", "x", "turn", "-h"
+        ])));
+        assert!(!asks_turn_help(&args(&["yokai", "--help"])));
+        assert!(!asks_turn_help(&args(&["yokai", "setup", "--help"])));
+    }
+
+    #[test]
+    fn turn_takes_an_agent_and_an_optional_prompt() {
+        let cli =
+            Cli::try_parse_from(["yokai", "turn", "codex", "fix it", "--model", "m"]).unwrap();
+        assert!(matches!(
+            &cli.command,
+            Some(Command::Turn { name, prompt, .. }) if name.as_deref() == Some("codex") && prompt.as_deref() == Some("fix it")
+        ));
+        assert_eq!(cli.model.as_deref(), Some("m"));
+        let cli = Cli::try_parse_from(["yokai", "turn", "codex"]).unwrap();
+        assert!(matches!(
+            &cli.command,
+            Some(Command::Turn { prompt: None, .. })
+        ));
+        assert!(Cli::try_parse_from(["yokai", "turn"]).is_err());
+        let cli =
+            Cli::try_parse_from(["yokai", "turn", "opencode", "x", "--wait-for", "a.png"]).unwrap();
+        assert!(matches!(
+            &cli.command,
+            Some(Command::Turn { wait_for: Some(f), wait_timeout: 300, .. }) if f.to_str() == Some("a.png")
+        ));
+        assert!(Cli::try_parse_from(["yokai", "turn", "x", "y", "--wait-timeout", "9"]).is_err());
+        for args in [
+            &["yokai", "turn", "--list"][..],
+            &["yokai", "turn", "--list", "codex"],
+        ] {
+            assert!(matches!(
+                Cli::try_parse_from(args).unwrap().command,
+                Some(Command::Turn { list: true, .. })
+            ));
+        }
+        assert!(Cli::try_parse_from(["yokai", "turn", "--list", "codex", "a prompt"]).is_err());
+    }
+
+    #[test]
     fn permission_flag_is_gone() {
         // ADR-0066: the agent always acts without asking; no flag to change it.
         assert!(Cli::try_parse_from(["yokai", "--permission", "approve-all"]).is_err());
@@ -1037,6 +1257,7 @@ mod tests {
                     live_session_path: None,
                     live_session_role: None,
                     resume_session_id: None,
+                    keep_open: None,
                     cancel: None,
                 },
                 ptx,

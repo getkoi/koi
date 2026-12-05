@@ -19,7 +19,8 @@ connector" (architecture) for protocol coverage.
 ## Stance
 
 - **The agent is trusted with the repo and the user's environment.** koi is built
-  for unattended runs. Write roles get `PermissionMode::ApproveAll`; read-only roles
+  for unattended runs. Write roles (and the one-off `yokai turn`, ADR-0076) get
+  `PermissionMode::ApproveAll`; read-only roles
   (judge, diagnose, preparation) get `ApproveReads` (read, search, fetch). Neither is
   user-configurable. The safety net is the gate, Git and the optional sandbox.
 - **The environment is inherited by decision.** The adapter child gets the
@@ -132,6 +133,29 @@ when the consumer reads it or the turn ends (after at most 1 s of waiting).
   directory, so it inherits the caller's; the repo is passed as the canonical
   `session/new` cwd.
 
+## Child sessions (ADR-0077)
+
+Tori advertises `subagents` so an agent reports the child sessions it starts. After
+the prompt is answered Tori keeps the connection open while a child is `running` or
+`requires_action`, then for two seconds of silence; the turn budget and the caller's
+cancel still end it (`session/cancel` for the parent, five seconds, then failure).
+Tori keeps a child's title and state, for at most 64 children. It relays a child's
+tool calls, bounded and sanitized like the parent's, and nothing else from a child.
+It sends no request for a child session. `native_acp::tests::fake`:
+`a_turn_waits_for_a_working_subagent`,
+`a_cancel_while_a_subagent_works_cancels_the_parent`,
+`a_turn_without_subagents_does_not_wait`.
+
+## Keeping the agent open (ADR-0078)
+
+A caller can set `TurnRequest.keep_open`. After an `end_turn` with no child session
+working, Tori then keeps the connection open until the caller releases it; the turn
+budget and the caller's cancel still end it, as a failed turn. Tori reads no file
+and runs no check to decide: the condition is the caller's. Only `yokai turn
+--wait-for` uses it. `native_acp::tests::fake`:
+`keep_open_holds_the_adapter_until_released`,
+`keep_open_is_skipped_when_released_and_ends_on_cancel`.
+
 ## Out of scope by decision
 
 Tori does not offer `fs/*`, `terminal/*` or elicitation. The first two would make
@@ -176,8 +200,10 @@ Unless a path is given, a `module::tests::name` test lives in `crates/tori/src/`
   `crates/yokai/src/main.rs`: `permission_flag_is_gone`;
   `crates/yokai/tests/security.rs`: `autonomy_notice_stays_where_adr_0066_put_it`.
 - **Read roles `ApproveReads`, write roles `ApproveAll`.** Judge, diagnose and
-  preparation read; every other role writes.
+  preparation read; every other role writes, including the one-off `yokai turn`
+  (ADR-0076), which keeps no session handle.
   `crates/yokai/src/acts.rs`: `write_roles_approve_all_and_the_judge_approves_reads`;
+  `crates/yokai/src/one_turn.rs`: `a_one_off_turn_is_a_write_role_and_keeps_no_session`;
   `crates/yokai/src/supervisor.rs`: `diagnose_grants_one_steered_rerun_then_advances`;
   `native_acp::tests::approve_all_selects_allow`,
   `native_acp::tests::approve_reads_allows_read_denies_edit`.
@@ -185,12 +211,12 @@ Unless a path is given, a `module::tests::name` test lives in `crates/tori/src/`
   every JSON-RPC message at `trace`; it masks only MCP `env` and header values, so
   prompts, file contents and tool output would land in the log.
   `architecture.rs`: `no_crate_installs_a_tracing_subscriber`.
-- **No unstable ACP features**, no client capability, stable protocol v1 only,
-  and Tori never authenticates for the agent. `architecture.rs`:
+- **No unstable ACP features**, one client capability (`subagents`, ADR-0077),
+  stable protocol v1 only, and Tori never authenticates for the agent. `architecture.rs`:
   `acp_sdk_enables_no_unstable_feature`,
   `no_workspace_crate_enables_unstable_acp_features`,
   `tori_never_authenticates_for_the_agent`;
-  `native_acp::tests::initialize_advertises_no_client_capability`.
+  `native_acp::tests::initialize_advertises_only_the_subagents_capability`.
 - **Every new text field goes through the sanitizer and a cap**: a new
   text-bearing `ProgressEvent` field or error path calls `tori::sanitize` and is
   bounded (`sanitized()` in `src/events.rs`), and is planted in the sensor; a new

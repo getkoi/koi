@@ -1,0 +1,65 @@
+# Passar uma tarefa a outro agente
+
+Envie um prompt a outro agente de código com o yokai turn: escolha o agente e o modelo, escreva o prompt, espere um arquivo gerado e confira o resultado você mesmo.
+
+## Quando você precisa
+
+Você está trabalhando em um agente de código e quer que outro faça algo: gerar uma imagem, fazer uma mudança, dar uma segunda opinião. O `yokai turn` envia um prompt a um agente e mostra o que ele faz. Ele roda fora de qualquer execução: sem projeto preparado, sem gate, sem sensor, sem juiz, sem commit.
+
+O outro agente começa sem nada da sua conversa. Ele age sem pedir confirmação e pode editar o repositório, e nada confere o trabalho dele. Isso fica com você.
+
+## Escolha o agente e o modelo
+
+```bash
+yokai turn --list          # os agentes, e se cada um está instalado
+yokai turn --list codex    # os modelos desse agente; * marca o padrão
+```
+
+`--list <agente>` inicia o agente para pedir os modelos e não envia prompt. Passe um id da lista em `--model`, ou deixe sem para usar o padrão.
+
+## Envie o prompt
+
+Rode na raiz do repositório. Diga o que fazer, quais arquivos entram e o que relatar no fim.
+
+```bash
+yokai turn codex "Renomeie o tipo Order para Purchase em src/ e ajuste as chamadas. Liste os arquivos que mudou."
+```
+
+Um prompt longo vai pelo stdin com `-`. O stdin passa a ser o prompt inteiro, então ponha as instruções antes do material:
+
+```bash
+{ echo "Revise este diff em busca de bugs. Não edite nenhum arquivo."; git diff --staged; } | yokai turn claude -
+```
+
+## Espere um arquivo gerado
+
+Alguns agentes terminam uma imagem depois que o turno acabou. Dê o nome do arquivo de saída no prompt e passe o mesmo caminho em `--wait-for`. O Yokai mantém o agente aberto até o arquivo existir.
+
+```bash
+yokai turn opencode --wait-for koi.png "Gere uma carpa em aquarela, 1024x1024, com a sua ferramenta de imagem. Salve como koi.png."
+```
+
+O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. `--wait-timeout <segundos>` (padrão 300) limita a espera. Enquanto espera, o stderr mostra `turn ended; waiting for <arquivo>`.
+
+## De dentro de uma sandbox
+
+O outro agente grava na sua pasta de usuário: os logs e o login dele. Se o seu agente roda comandos em uma sandbox, `yokai turn <agente>` e `yokai turn --list <agente>` precisam rodar fora dela. Um `EPERM` em um caminho dentro da sua pasta de usuário é o sinal. `yokai turn --list` sozinho não inicia nenhum agente e roda em qualquer lugar.
+
+## Confira o resultado
+
+- **Uma mudança:** comece com o `git status` limpo, depois leia o `git diff` e rode as verificações do projeto. Fora de um repositório Git, peça ao agente a lista dos arquivos que mudou e leia cada um.
+- **Uma revisão:** o `git status` não mostra mudança. Trate os achados como mais uma opinião.
+- **Uma imagem:** abra o arquivo.
+- **Sempre:** leia o texto do agente mesmo com código de saída `0`. Uma recusa ou um erro de conta chega como texto. Se o modelo padrão falhar na sua conta, escolha outro no `--list`.
+
+[Comandos do Yokai](/docs/yokai/cli#um-turno-fora-de-uma-execução) lista todas as flags e os códigos de saída.
+
+## A partir do seu agente
+
+A operação `/yokai turn` da skill auxiliar faz esses passos por você: escolhe o agente e o modelo, pergunta só o que o seu pedido deixou em aberto, escreve o prompt, roda o turno e confere o resultado.
+
+```bash
+npx skills add getkoi/koi --skill yokai
+```
+
+Depois peça no chat, por exemplo: "/yokai turn gere um logo de carpa no opencode". `yokai guidance turn` mostra as regras da skill no terminal.
