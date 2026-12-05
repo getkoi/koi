@@ -1094,7 +1094,7 @@ mod tests {
                     "[]"
                 };
                 let _ = events.send(ProgressEvent::AgentText(response.into())).await;
-            } else if req.prompt.contains("Make the necessary code changes now") {
+            } else if req.prompt.contains("You are the coder for one phase") {
                 assert!(matches!(req.permission, tori::PermissionMode::ApproveAll));
                 std::fs::write(req.repo.join("marker"), count.to_string())?;
             }

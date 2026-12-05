@@ -1,0 +1,1 @@
+The verification bar, sensor scripts, `gate_review` metadata and reviewed phase assessments stay as the human approved them during unattended work. If the work needs one of them changed, stop and report it for human review. Human gates and Standing overrides remain binding.

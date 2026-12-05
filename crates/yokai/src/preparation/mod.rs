@@ -6,6 +6,7 @@ mod flow;
 mod jobs;
 mod loading;
 mod models;
+mod prompts;
 mod runtime;
 mod sandbox_proposal;
 mod sensors;

@@ -9,4 +9,4 @@ Phase {{id}} is implemented — the code changes are already in the working tree
 - Tracked run configuration, including `.koi/yokai.yml` and `.koi/run/yokai.yml`, is a versioned input eligible for a bookkeeping commit even if edited before this phase. Respect Standing overrides; do not leave it dirty merely because it configures the driver. Generated audit logs, `FEEDBACK.md`, `live-session.json`, `saves/`, and `session-reuse/` are driver bookkeeping: exclude them from staging.
 If CONTEXT.md › Skills lists **seal**, follow those Must `SKILL.md` files for commit/hygiene only. Do not load Available. Do not modify the implementation, and do not start the next phase.
 
-Preserve ordinary BACKLOG headings: update progress without adding strategy or tier tags; keep legacy annotations and user content. Do not change the verification bar, sensor scripts, gate_review metadata or reviewed phase assessments during unattended work. A required bar change must halt for human review, not be silently accepted. Human gates and Standing overrides remain binding.
+{{unattended}} {{legacy_progress}}

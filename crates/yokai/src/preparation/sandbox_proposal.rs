@@ -1,5 +1,6 @@
 //! Repository-backed Dockerfile proposals stay in memory until build approval.
 use super::jobs;
+use super::prompts;
 use anyhow::{bail, Result};
 use serde::Deserialize;
 use yokai::{gate_review, RunConfig};
@@ -26,7 +27,15 @@ pub(super) async fn generate(
         Err(e) => return Err(e.into()),
     };
     let environment = gate_review::environment_fingerprint(cfg)?;
-    let prompt = format!("{}\nRead repository instructions, project manifests and {} in {}. Propose only the Dockerfile needed for the selected {:?} environment, image {} and agents {:?}. Read-only: do not edit, build, run checks, delegate or commit. Return ONLY one JSON object with exactly two string fields: rationale and dockerfile. Include the complete Dockerfile, preserving existing project requirements. Do not add a setup hook or require undeclared file changes. Existing Dockerfile:\n{}\nEnvironment diagnostic or revision request:\n{}", crate::guidance::Operation::Sandbox.proposal(), cfg.context_path().display(), cfg.repo.display(), cfg.sandbox.backend, cfg.sandbox.resolved_image(), cfg.agents_in_use(), original, feedback);
+    let prompt = prompts::sandbox(&prompts::Sandbox {
+        context: &cfg.context_path().display().to_string(),
+        repo: &cfg.repo.display().to_string(),
+        backend: &format!("{:?}", cfg.sandbox.backend),
+        image: cfg.sandbox.resolved_image(),
+        agents: &format!("{:?}", cfg.agents_in_use()),
+        original: &original,
+        feedback,
+    });
     let mut proposal: Proposal = jobs::propose(cfg, connector, prompt, logs).await?;
     if proposal.rationale.trim().is_empty() || proposal.dockerfile.trim().is_empty() {
         bail!("sandbox proposal needs a reason and complete Dockerfile");
