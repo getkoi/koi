@@ -55,7 +55,7 @@ manter credenciais fora dos commits, mas rodar um scanner de segredos no seu gat
 ## Saiba mais
 
 - [Primeira execução](https://www.getkoi.dev/docs/koi/quickstart)
-- [Guia do Junji](https://www.getkoi.dev/docs/junji/guide)
+- [Tutorial do Junji](https://www.getkoi.dev/docs/junji/guide)
 - [Rodar sozinho](https://www.getkoi.dev/docs/koi/autonomous)
 - [Segurança e privacidade](https://www.getkoi.dev/docs/koi/security)
 - [Agentes](https://www.getkoi.dev/docs/koi/agents)

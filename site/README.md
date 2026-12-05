@@ -33,6 +33,7 @@ The redirects and cache headers are Nitro route rules in `scripts/hosting.ts`. T
 - React page templates live in `src/pages/`. Base UI supplies the navigation menus, workflow tabs, and copy controls.
 - `src/lib/i18n.ts` maps each route in the generated TanStack route tree to both public pathnames. The same mapping drives router rewrites, language links, and metadata.
 - Edit English technical references in `src/content/docs/` and the Portuguese equivalents in `src/content/pt/docs/`. Each topic has a stable ID across languages.
+- Every English page declares one [Diátaxis](https://diataxis.fr) `kind` in its frontmatter, and the build fails without it. Pick by what the reader is doing: `tutorial` (learning by following one guided run), `how-to` (solving a task they already have), `reference` (looking up exact facts: commands, settings, verbs) or `explanation` (understanding why it works this way). Keep one kind per page; link to the page that has the other kind instead of mixing. The handbook rail groups each tool's pages by kind.
 - The build creates `/llms.txt`, `/llms-pt.txt`, full-text editions, a sitemap, and individual Markdown documents. Edit their source content and the first-run prompt in `src/lib/site.ts`.
 - Open `/docs?data=Worst` on the dev server for the long-text fixture. The controls also cover empty, single-item, and large catalogs.
 
