@@ -10,7 +10,7 @@ mod setup;
 mod wizard;
 
 use anyhow::{bail, Result};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use tokio::sync::mpsc::channel;
@@ -197,9 +197,56 @@ impl From<ThemeArg> for config::ThemeHour {
     }
 }
 
+/// The global options `yokai turn` reads. Its help hides the others.
+const TURN_GLOBALS: [&str; 3] = ["repo", "model", "effort"];
+
+/// The help of `yokai turn`, without the global options it ignores. Built on a copy of the
+/// command used only for display: parsing is untouched, so those options still parse.
+fn turn_help(long: bool) -> String {
+    let command = Cli::command();
+    // clap copies a global option into a subcommand only when the subcommand has none by
+    // that id, so a hidden copy placed here first is the one the help shows.
+    let ignored: Vec<clap::Arg> = command
+        .get_arguments()
+        .filter(|arg| arg.is_global_set() && !TURN_GLOBALS.contains(&arg.get_id().as_str()))
+        .map(|arg| arg.clone().hide(true))
+        .collect();
+    let mut command = command.mut_subcommand("turn", |turn| turn.args(ignored));
+    command.build();
+    let turn = command
+        .find_subcommand_mut("turn")
+        .expect("turn is a subcommand");
+    let help = if long {
+        turn.render_long_help()
+    } else {
+        turn.render_help()
+    };
+    help.to_string()
+}
+
+/// Parse the command line. `yokai turn --help` gets [`turn_help`]; everything else is clap's.
+fn parse_cli() -> Cli {
+    let args: Vec<String> = std::env::args().collect();
+    match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        Err(e) if e.kind() == clap::error::ErrorKind::DisplayHelp && asks_turn_help(&args) => {
+            print!("{}", turn_help(args.iter().any(|a| a == "--help")));
+            std::process::exit(0);
+        }
+        Err(e) => e.exit(),
+    }
+}
+
+/// Whether a help request is for the `turn` subcommand: `turn` comes before the help flag.
+fn asks_turn_help(args: &[String]) -> bool {
+    let turn = args.iter().position(|a| a == "turn");
+    let help = args.iter().position(|a| a == "--help" || a == "-h");
+    matches!((turn, help), (Some(turn), Some(help)) if turn < help)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    let a = Cli::parse();
+    let a = parse_cli();
     if let Some(Command::Guidance { operation }) = a.command {
         print!("{}", operation.text());
         return Ok(());
@@ -904,6 +951,32 @@ mod tests {
         assert_eq!(launch.max_cost, Some(4.5));
         assert_eq!(launch.max_tokens, Some(12000));
         assert!(matches!(launch.theme, Some(ThemeArg::Hiru)));
+    }
+
+    #[test]
+    fn turn_help_shows_only_the_global_options_it_reads() {
+        for help in [turn_help(true), turn_help(false)] {
+            assert!(help.contains("Usage: yokai turn"), "{help}");
+            for shown in ["--repo", "--model", "--effort", "--list", "--wait-for"] {
+                assert!(help.contains(shown), "{shown} missing from turn help");
+            }
+            for hidden in ["--working-folder", "--agent", "--max-iters", "--headless"] {
+                assert!(!help.contains(hidden), "{hidden} shown in turn help");
+            }
+        }
+        // Hidden from the help only: the options still parse with `turn`.
+        assert!(
+            Cli::try_parse_from(["yokai", "turn", "codex", "x", "--headless"])
+                .unwrap()
+                .headless
+        );
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert!(asks_turn_help(&args(&["yokai", "turn", "--help"])));
+        assert!(asks_turn_help(&args(&[
+            "yokai", "--repo", "x", "turn", "-h"
+        ])));
+        assert!(!asks_turn_help(&args(&["yokai", "--help"])));
+        assert!(!asks_turn_help(&args(&["yokai", "setup", "--help"])));
     }
 
     #[test]
