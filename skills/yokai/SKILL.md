@@ -2,11 +2,10 @@
 name: yokai
 description: >-
   Prepare Yokai execution: create or repair repository-backed sensor checks, assess
-  phase model tiers on board cards or in legacy YAML, or prepare sandbox images. Also hand
-  one prompt to another coding agent with `yokai turn`: generate or edit an image,
-  delegate a task, get a second opinion. Use for /yokai sensors, /yokai assess,
-  /yokai sandbox, /yokai turn, or requests to improve checks, assign model tiers, or
-  ask another agent (codex, opencode, claude, cursor, antigravity) to do something.
+  phase model tiers on board cards or in legacy YAML, or prepare sandbox images. Also
+  hand one prompt to another coding agent with `yokai turn`. Use for /yokai, requests
+  to improve checks or assign model tiers, or when the user wants another agent
+  (codex, opencode, ...) to do something: an image, a task, a review.
   Does not plan or execute Junji phases.
 license: MIT
 metadata:
@@ -29,8 +28,8 @@ choices. Read only the reference for the requested operation:
 - **sandbox**: [Sandbox recipes](references/sandbox.md). Match the execution
   environment to the selected backend and the actual sensor prerequisites.
 - **turn**: [One agent turn](references/turn.md). Hand one prompt to another coding
-  agent outside any run: pick the agent and model, write a cold prompt, run
-  `yokai turn`, then verify the result yourself. Needs no prepared project.
+  agent, outside any run. Needs no prepared project; the rest of this file is about
+  the three preparation operations.
 
 These policy references are also bundled into the executable. `yokai setup` opens
 the shared preparation wizard without an installed skill, as does the cockpit's Setup control.
