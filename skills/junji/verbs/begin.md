@@ -2,7 +2,7 @@
 
 Create the working folder and record observable facts from the repository. Leave strategy, verification requirements, and locked decisions for `plan`. Do not read the source document during `begin`.
 
-You can run `begin` when `.koi/run/` is missing, contains a legacy setup stub, or already holds project state. Preserve existing backlogs and decisions as described below.
+You can run `begin` when `.koi/run/` is missing, contains a legacy setup stub, or already holds project state. Preserve an existing board and existing decisions as described below.
 
 Chat like `references/chat.md`. Write CONTEXT as **reference** per `references/docs.md`. Do not author
 the board, notes, or method templates by hand: copy them.
@@ -15,7 +15,9 @@ the board, notes, or method templates by hand: copy them.
    Read the method, board, or notes templates into this context. Do not substitute a project
    name. Do not edit the copies.
    - If `.koi/run/METHOD.md` is absent: `METHOD.template.md` → `.koi/run/METHOD.md`.
-   - For a new run, copy `BOARD.template.json` to `BOARD.json` and `NOTES.template.md` to `NOTES.md` in the run folder. Copy only missing files. An existing `BACKLOG.md` selects the legacy layout: preserve it, including its notes. If both board formats exist, report the conflict.
+   - Copy `BOARD.template.json` → `.koi/run/BOARD.json` and `NOTES.template.md` → `.koi/run/NOTES.md`,
+     each only when missing. An existing `BACKLOG.md` is a legacy run: copy neither file and leave
+     it as it is (`references/legacy-backlog.md`).
    - If `.koi/run/CONTEXT.md` is missing, or is an untouched legacy `koi init` stub (the title line is
      exactly `# junji — not scaffolded yet` and the file has no project customizations): replace the
      whole file by copying `CONTEXT.template.md` → `.koi/run/CONTEXT.md` (`cp`). That stub is not the

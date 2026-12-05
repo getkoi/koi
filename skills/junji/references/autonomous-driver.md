@@ -25,9 +25,9 @@ an unattended turn without `koi` on PATH (for example inside a sandbox) edits th
 A failed valid check is kept and reported; it is never replaced with an easier bar.
 
 **Precondition.** The driver presumes the project is already **planned**: a human (or an earlier step) ran
-`begin` → `plan` → `refine` (and later `/junji iterate` if they wanted more work after the backlog emptied),
-so `.koi/run/` exists with a populated phase list. The driver only loops `next`: it never creates the project strategy or backlog, grills,
-iterates, reviews, or briefs. When no `[todo]` remain it surfaces consolidate (destructive); the human may `/junji iterate` instead.
+`begin` → `plan` → `refine` (and later `/junji iterate` if they wanted more work after every card was done),
+so `.koi/run/` exists with a populated board. The driver only loops `next`: it never creates the project strategy or the cards, grills,
+iterates, reviews, or briefs. When no `todo` card remains it surfaces consolidate (destructive); the human may `/junji iterate` instead.
 A **fix phase** that `/junji review` appended is an ordinary phase to the driver.
 
 **`/junji goal` is not this loop.** It is an on-demand verb in one window: it asks the harness for a
@@ -39,8 +39,8 @@ not spawn a fresh process per phase, does not recover, and has no cost ceiling. 
 
 This is a minimal custom-driver example. The shipped Yokai driver uses ACP and enables recovery by default, as described below.
 
-1. Parse the active board (`.koi/run/BOARD.json` cards, else legacy `.koi/run/BACKLOG.md` headings); find first_runnable (`[planning]`/`[building]`/`[sealing]`, else first `[todo]`). None left → go to step 4.
-2. If it's `[gated]`, **halt for a human**: never auto-run an irreversible/terminal phase *unless a human
+1. Read the board (`.koi/run/BOARD.json`); find the current card (the one in `planning` / `building` / `sealing`, else the first `todo`). None left → go to step 4.
+2. If it's gated, **halt for a human**: never auto-run an irreversible/terminal phase *unless a human
    explicitly pre-authorized it*, such as `yokai --allow-gated`. Bare Yokai halts at human gates.
    Standing directives remain binding even with that flag.
 3. Spawn a **fresh** Claude Code run (no `--resume`; the fresh process is the clean context):
@@ -53,7 +53,7 @@ This is a minimal custom-driver example. The shipped Yokai driver uses ACP and e
    ```
 
    Then **verify the contract held**:
-   - the phase is now done in the active board (`"status": "done"` or a `[done]` heading),
+   - the card is now `"status": "done"`,
    - a new commit exists (`git HEAD` advanced),
    - the verification bar from `.koi/run/CONTEXT.md` re-runs green (via every `.koi/sensors/*.sh`).
 
@@ -74,12 +74,12 @@ driver just refuses to advance until it's green. That is why wiring a strong, st
 
 - **Complete:** no runnable phases remain → surface consolidate (or iterate), exit 0. Never auto-run
   `consolidate`.
-- **Halt for human (not a failure):** the next phase is `[gated]` and the run was launched
+- **Halt for human (not a failure):** the next phase is gated and the run was launched
   without explicit `--allow-gated`. Importing a plan never grants approval.
-- **Halt on broken contract:** phase didn't mark itself `[done]`; or the gate re-run is red; or the work is left
+- **Halt on broken contract:** the card is not `done`; or the gate re-run is red; or the work is left
   uncommitted / the tree is dirty. Never paper over a violated on-disk invariant. *Exception:* when
   **recovery** is on (default), yokai intercepts the miss: repair (green-gate bookkeeping, including
-  transcription of `[done]`) then Diagnose → optional Fix → supervisor re-entry. Set `recovery: false`
+  transcription of `done`) then Diagnose → optional Fix → supervisor re-entry. Set `recovery: false`
   for fail-fast Halt. Cost ceiling, abort, and `--guarded` still Halt.
 - **Liveness guard:** if two consecutive fresh windows fail to advance the *same* phase, that stall
   enters recovery when it is on (default); `recovery: false` Halts. Don't burn tokens respawning a
@@ -113,7 +113,7 @@ require replacements, so two is not a hard cap. Normal mode still uses fresh ses
    iteration budget is spent (omit `max_iters` for unlimited). The judge can **veto** convergence (drive another iteration) but never
    **grant** it: only the gate decides green. If the loop can't converge, **recovery** (default on)
    Diagnoses and may grant another Build; `recovery: false` **halts before Seal** and leaves `.koi/run/FEEDBACK.md`.
-3. **Seal**: an agent turn does steps 6-7: compact the backlog (`[done]`, carry-forward, Outcome) and make
+3. **Seal**: an agent turn does steps 6-7: compact the card (`done`, notes, Outcome) and make
    the one commit.
 
 Yokai runs over the shared tori Connector. The driver wires the phase
@@ -124,7 +124,7 @@ plan in as its spec and the verification bar in as its authoritative sensors. Se
 
 When a phase would Halt, yokai can keep the run moving: one **repair** turn if the miss is green-gate
 bookkeeping, otherwise **Diagnose** (read-only) → optional **Fix** (run files only) → supervisor
-re-entry (transcription of `[done]` or a full-Budget Build). Diagnose cannot Halt; unreadable JSON
+re-entry (transcription of `done` or a full-Budget Build). Diagnose cannot Halt; unreadable JSON
 grants Build. Cycles and **saves** (`.koi/run/saves/NNNN.md`; `RECOVERY.md` is the index) are
 unlimited. `--max-cost` / `--max-tokens` (if set), user abort, and `--guarded` still Halt.
 

@@ -4,8 +4,8 @@ Synthesize a binding **visual / experiential contract** for any human-facing sur
 (web, mobile, desktop, TUI, docs UI) into `.koi/run/DESIGN.md`. Context for `plan`, `grill`, `iterate`, and
 `next`: not a phase plan, not module API design, and not code generation.
 
-**On demand.** Optional; run zero, one, or many times. Does **not** advance `.koi/run/BACKLOG.md › Next
-action`. Prefer sub-agents when available; **inline is allowed and equivalent**: same bar, same files.
+**On demand.** Optional; run zero, one, or many times. Leaves the board's `nextAction` as it is.
+Prefer sub-agents when available; **inline is allowed and equivalent**: same bar, same files.
 
 Universal: no product-specific MCP, no framework codegen recipes in *this* verb. Atmosphere, tokens, and
 principles in `.koi/run/DESIGN.md`. If `CONTEXT.md › Skills` names an in-repo design `SKILL.md`, **read
@@ -91,7 +91,7 @@ already clear.
 
      Create the section if the read shows it is missing.
 
-7. **Stop.** First line: `Next action:` whatever BACKLOG already says (this verb does not move it). Then
+7. **Stop.** First line: `Next action:` as the board states it (this verb does not move it). Then
    the paths written. Do not start `plan` unless the user asked (or `plan` invoked this mid-flight and
    should resume).
 

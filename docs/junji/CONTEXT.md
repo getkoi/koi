@@ -215,13 +215,24 @@ template by `begin` and never edited afterward. Includes a **Report** subsection
 without reloading the skill.
 _Avoid_: HOW-WE-WORK (old name), readme, guide, process doc
 
-**Backlog** (`BACKLOG.md`):
-The living **reference**: the Next-action pointer, the ordered phase list with status markers, and
-carry-forward decisions. Compacted by `next` every phase.
-_Avoid_: worklog (old name), todo-list, log
+**Board** (`BOARD.json`):
+The living **reference**: the Next-action pointer (`nextAction`) and the ordered phase **cards**.
+Read with `koi board status`, advanced with `koi board move`. Compacted by `next` every phase.
+_Avoid_: backlog (the legacy Markdown format), todo-list, log
+
+**Card**:
+One phase on the board: `id`, `title`, `status`, `description` (scope, then the verified outcome),
+optional `gated`. The **current card** is the one in flight, else the first `todo`.
+_Avoid_: task, heading (the legacy form), ticket
+
+**Legacy run**:
+A run that still keeps position in `BACKLOG.md` (headings with status tags, an embedded
+carry-forward section). It finishes in that format; the skill's `references/legacy-backlog.md` maps
+board terms onto it.
+_Avoid_: old board, Markdown run
 
 **Next action** (pointer):
-The line at the top of `BACKLOG.md` naming the verb a fresh or headless window runs next: the on-disk
+The board's `nextAction` string naming the verb a fresh or headless window runs next: the on-disk
 source of truth for "what's next". Advances `begin → plan → refine → next … → consolidate` (`research`,
 `design`, `grill`, `brief`, and `goal` never move it; `iterate` never occupies it and moves it only
 `consolidate → next`; `review` never occupies it and sets it to `next` only on Request changes).
@@ -321,9 +332,9 @@ A phase prefixed `[gated]` that must not auto-run: destructive, irreversible, or
 `next` stops before one unless the run was pre-authorized.
 _Avoid_: blocked, locked, paused
 
-**Status tag**:
-The bracket token on a BACKLOG heading: `[todo]` `[planning]` `[building]` `[sealing]` `[done]`. Optional
-`[gated]` prefix. Distinct from **tier**, from yokai Build **iteration**, and from the TUI rail's
+**Status**:
+A card's position in the phase workflow: `todo` → `planning` → `building` → `sealing` → `done`. A
+legacy run writes it as a bracket tag on the heading. Distinct from **tier**, from yokai Build **iteration**, and from the TUI rail's
 **stations**.
 _Avoid_: pending, in progress
 
@@ -350,9 +361,9 @@ recorded in `CONTEXT.md` and honored verbatim by every window.
 _Avoid_: setting, preference, flag
 
 **Carry-forward decisions**:
-The `BACKLOG.md` section holding non-obvious facts later phases depend on: environment gotchas, chosen
+The contents of `NOTES.md`: non-obvious facts later phases depend on: environment gotchas, chosen
 versions/APIs, architectural asymmetries. The memory a fresh window inherits.
-_Avoid_: notes, changelog, history
+_Avoid_: changelog, history
 
 ### Output and process
 
@@ -404,8 +415,8 @@ _Avoid_: runner, orchestrator, bot
 
 - **"CONTEXT.md"**: distinguish this method glossary from a managed project's execution contract under `.koi/run/`. Always say which. An edit to `.koi/run/CONTEXT.md` uses a span from that file. This glossary and [`crates/yokai/CONTEXT.md`](https://github.com/getkoi/koi/blob/main/crates/yokai/CONTEXT.md) are separate documents.
 - **"compact"**: two different operations, kept apart on purpose. *Context compaction* (`/compact`) trims
-  ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Backlog
-  compaction* trims `BACKLOG.md` so finished phases collapse to one line: a content edit `next` does every
+  ONE long human session to keep it alive; a fresh window per phase makes it unnecessary. *Card
+  compaction* replaces a finished card's description with its short verified outcome: a content edit `next` does every
   phase, regardless of context length.
 - **"spec"**: three overlapping uses: the *deliverable* (`consolidate`'s output), the *deliverable spec
   model* (its recorded shape), and the Build loop's *spec* (which, for junji, *is* the phase plan). Name which.

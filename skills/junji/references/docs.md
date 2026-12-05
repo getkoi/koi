@@ -7,7 +7,7 @@ not generate tutorials. The `brief` verb is not a document type: it writes no fi
 Always-on table lives in `SKILL.md › Documents`. Templates carry a one-line purpose; this file is
 the writing SSOT.
 
-For all file references, use the run-file mapping in SKILL.md. PLAN can be HTML or Markdown; JSON board cards carry the phase bodies, and NOTES.md holds the original carry-forward text.
+PLAN can be HTML or Markdown. Board cards carry the phase scope, and `NOTES.md` holds the carry-forward decisions.
 
 ## Types
 
@@ -17,7 +17,6 @@ For all file references, use the run-file mapping in SKILL.md. PLAN can be HTML 
 | `CONTEXT.md` | reference | fresh window | Binding facts a window obeys. No rationale. Includes Skills. |
 | `BOARD.json` | reference | fresh window | Next action and ordered phase cards. |
 | `NOTES.md` | reference | fresh window | Carry-forward decisions. |
-| `BACKLOG.md` (legacy) | reference | fresh window | Next action, phase list and carry-forward in one document. |
 | `DESIGN.md` | reference | window shipping UI | Binding visual / experiential tokens and rules. |
 | research / design notes | reference | `plan` / `grill` / `design` / `iterate` | Cited findings. Claims only. |
 | review note | reference | human / `refine` / next `review` round | One PR review round: base, diff, findings with `file:line` and severity, verdict, what was scheduled. |
@@ -86,7 +85,7 @@ Good:
 - **Parser:** old parser stays on the read path until P4; new parser writes a parallel tree.
 ```
 
-**BACKLOG (reference)**
+**Board card (reference)**
 
 Bad:
 ```
@@ -96,10 +95,8 @@ you'd rather grill more.
 
 Good:
 ```
-**Next action:** `/junji refine`
-
-### [todo] P0 - Port CLI entrypoint
-Mirror `src/cli.rs`. Gate: language + repo sensors.
+{ "id": "P0", "title": "Port CLI entrypoint", "status": "todo",
+  "description": "Mirror `src/cli.rs`. Gate: language + repo sensors." }
 ```
 
 **DESIGN (reference)**

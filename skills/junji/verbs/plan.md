@@ -89,6 +89,6 @@ Chat like `references/chat.md`. Write the project plan as **explanation** and `C
    ```
    If the bar changes, record the actual required commands. Yokai must reconcile its executable gate
    through human review before unattended execution; Junji does not edit its configuration or receipt.
-8. **Advance the pointer & stop.** Set the board’s `nextAction` (legacy `BACKLOG.md › Next action`) to `/junji refine`. First line:
+8. **Advance the pointer & stop.** Set the board's `nextAction` to `/junji refine`. First line:
    `Next action: /junji refine`. Then the runnable verification commands. **Do not
    decompose into phases: that's `refine`.**

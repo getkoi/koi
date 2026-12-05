@@ -7,12 +7,12 @@ Self-contained: no external skill required. Same method in four places:
 - **Inside `design`** (analyse): settle unsettled visual / experiential direction, or which of several
   design skills to follow, before consolidating `.koi/run/DESIGN.md`.
 - **Inside `iterate`**: harden a post-execution request, including how to slice it into phases, before
-  writing BACKLOG headings and phase contracts.
+  writing cards and phase contracts.
 - **As the `grill` verb**: a standalone pass any time the plan feels soft, scope is fuzzy, or terminology
   is drifting.
 
-**When run as the `grill` verb:** requires `.koi/run/PLAN.md`: if missing, say so and stop. Does **not**
-move the `Next action` pointer; it sharpens whatever stage you're already in.
+**When run as the `grill` verb:** requires the project plan (`PLAN.md` or `PLAN.html`): if missing, say so
+and stop. Leaves the board's `nextAction` as it is; it sharpens whatever stage you're already in.
 
 Chat like `references/chat.md`. Write PLAN as **explanation**, CONTEXT locks as **reference** (fact-only)
 per `references/docs.md`. First line of every round is the ask, not a lecture on the design tree.
