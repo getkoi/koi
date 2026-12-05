@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.0.0-alpha.8](https://github.com/getkoi/koi/compare/v1.0.0-alpha.7...v1.0.0-alpha.8) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **tori:** the --permission flag and the permission setting are gone.
+
+### Features
+
+* **site:** security headers, structured data and share previews ([#138](https://github.com/getkoi/koi/issues/138)) ([dff2d85](https://github.com/getkoi/koi/commit/dff2d85ad438944252a824b71d653f82cbbe2934))
+* **tori:** Tori evolution: security, ACP v1 correctness, richer events, registry agents ([#137](https://github.com/getkoi/koi/issues/137)) ([243de76](https://github.com/getkoi/koi/commit/243de762434fba783b02bcb26e33a9d2c2c90dc2))
+
+
+### Performance
+
+* **site:** fast cover splash, smoother koi entrance and visible-text nav names ([#140](https://github.com/getkoi/koi/issues/140)) ([f6a2e2d](https://github.com/getkoi/koi/commit/f6a2e2deea3949da52e7b20958d1b1c54c44904a))
+
 ## [1.0.0-alpha.7](https://github.com/getkoi/koi/compare/v1.0.0-alpha.6...v1.0.0-alpha.7) (2026-12-04)
 
 
