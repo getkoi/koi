@@ -6,6 +6,7 @@ import catalog from "../generated/catalog.json";
 import { words, type Language } from "../lib/site";
 import { Icon } from "./Icon";
 import { ArticleContents, type Section } from "./ArticleContents";
+import { docKinds, kindLabels } from "../lib/catalog";
 
 const exactPage = { exact: true, includeSearch: false };
 const groups = [
@@ -89,7 +90,7 @@ export function Handbook({
               </PageLink>
             </li>
           </ul>
-          <h3 className="rail-reference">{pt ? "Referência" : "Reference"}</h3>
+          <h3 className="rail-reference">{pt ? "Por ferramenta" : "By tool"}</h3>
           {groups.map((entry) => {
             const group = entry.id,
               name = entry[lang];
@@ -107,8 +108,8 @@ export function Handbook({
                   {name}
                   <Icon name="down" size={14} />
                 </summary>
-                <ul className="rail-tree">
-                  {topics.map(({ id, title }) => (
+                {(() => {
+                  const item = ({ id, title }: { id: string; title: string }) => (
                     <li key={id}>
                       <Link
                         to="/$locale/docs/$"
@@ -118,8 +119,33 @@ export function Handbook({
                         {title}
                       </Link>
                     </li>
-                  ))}
-                </ul>
+                  );
+                  // Diátaxis: the tool's own page first, then one list per kind.
+                  const entryPage = topics.filter((t) => t.id === group);
+                  const rest = topics.filter((t) => t.id !== group);
+                  const kinds = docKinds.filter((k) =>
+                    rest.some((t) => t.kind === k),
+                  );
+                  return (
+                    <>
+                      {entryPage.length > 0 && (
+                        <ul className="rail-tree">{entryPage.map(item)}</ul>
+                      )}
+                      {kinds.map((k) => (
+                        <div className="rail-kind" key={k}>
+                          {kinds.length > 1 && (
+                            <h4 className="rail-kind-label">
+                              {kindLabels[k][lang]}
+                            </h4>
+                          )}
+                          <ul className="rail-tree">
+                            {rest.filter((t) => t.kind === k).map(item)}
+                          </ul>
+                        </div>
+                      ))}
+                    </>
+                  );
+                })()}
               </details>
             );
           })}

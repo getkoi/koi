@@ -55,7 +55,7 @@ credentials out of commits, but a secret scanner in your gate and CI is yours to
 ## Learn more
 
 - [First run](https://www.getkoi.dev/en/docs/koi/quickstart)
-- [Junji guide](https://www.getkoi.dev/en/docs/junji/guide)
+- [Junji tutorial](https://www.getkoi.dev/en/docs/junji/guide)
 - [Run on its own](https://www.getkoi.dev/en/docs/koi/autonomous)
 - [Security and privacy](https://www.getkoi.dev/en/docs/koi/security)
 - [Agents](https://www.getkoi.dev/en/docs/koi/agents)

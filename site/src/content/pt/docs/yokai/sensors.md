@@ -42,14 +42,14 @@ A [biblioteca de receitas](/receitas) tem scripts para stacks comuns.
 - Se `.koi/sensors/` não tem scripts, a execução para antes do primeiro turno de agente.
 - Na revisão de fumaça do setup, o Yokai roda todos os scripts mesmo depois de uma falha, para você ver todos os resultados de uma vez.
 
-## Como os sensores são revisados
+## Revisão
 
-No `yokai setup`, a etapa Checks propõe sensores ou abre os que você já tem.
+Os sensores são revisados na etapa Checks do `yokai setup`. [Preparar um projeto](/docs/yokai/preparation) mostra o passo a passo.
 
-1. O Yokai lê a barra de verificação, as instruções do repositório, os arquivos de CI e os scripts do pacote. Para cada sensor proposto, mostra o comando de origem, o que ele cobre, a pasta em que roda e os pré-requisitos.
-2. Você lê os scripts exatos. Remover um sensor existente pede um motivo declarado. Falhar não é motivo.
-3. Approve and test roda cópias temporárias no ambiente escolhido. Se todas as verificações passam, o Yokai salva o gate inteiro e registra impressões digitais em `gate_review`, no `.koi/yokai.yml`.
-4. Um defeito do script (sintaxe errada, pasta errada, ferramenta faltando) volta para uma nova proposta. Uma falha real do produto fica como está.
+- Um sensor proposto mostra o comando de origem, o que ele cobre, a pasta em que roda e os pré-requisitos. As propostas vêm da barra de verificação, das instruções do repositório, dos arquivos de CI e dos scripts do pacote.
+- Remover um sensor existente pede um motivo declarado. Falhar não é motivo.
+- Approve and test roda cópias temporárias no ambiente escolhido. Só quando todas as verificações passam o Yokai salva o gate inteiro e registra impressões digitais em `gate_review`, no `.koi/yokai.yml`.
+- Um defeito do script (sintaxe errada, pasta errada, ferramenta faltando) volta para uma nova proposta. Uma falha real do produto fica como está.
 
 Scripts substituídos ou removidos ficam na pasta como backups ocultos `.before-review-*`. O Yokai não os roda.
 

@@ -2,6 +2,7 @@
 title: When a run stops
 description: "A run stops when it needs you, when you stop it, or when the machine does. The state is on disk, so it continues from the last verified phase in any session or agent."
 order: 23
+kind: how-to
 ---
 
 A run is meant to keep going on its own. It stops for one of three reasons: it needs a person (a gated phase, a halt, or the end of the board), you stopped it, or the process died with the chat, the terminal or the machine. In every case the state is in `.koi/run/`, committed with your code. That is what lets the next launch continue from the last verified phase, in any session and with any agent.

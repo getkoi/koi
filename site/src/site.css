@@ -1202,6 +1202,15 @@ h2,
   margin: 0.15rem 0 0.65rem;
   padding-inline-start: 0.85rem;
 }
+.rail-kind-label {
+  margin: 0.5rem 0 0;
+  padding-inline-start: 0.85rem;
+  font: 600 0.76rem/1.4 var(--sans);
+  color: var(--secondary);
+}
+.rail-group .rail-kind .rail-tree {
+  margin-block: 0.1rem 0.4rem;
+}
 .handbook-rail a[aria-current="page"] {
   background: var(--soft);
 }

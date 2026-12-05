@@ -8,22 +8,13 @@ O Junji é a parte de método do Koi: uma skill com doze verbos que o agente car
 
 Use para trabalhos que não cabem em um chat: uma migração, um port, uma refatoração grande, um app novo.
 
-## Experimente
+## Por onde começar
 
-Instale a CLI `koi` ([Instalação](/docs/koi/install)) e deixe que ela adicione a skill ao seu agente:
+- [Instalação](/docs/koi/install) adiciona a skill ao seu agente.
+- [Tutorial: uma execução completa do Junji](/docs/junji/guide) leva uma mudança pequena da ideia até a execução encerrada.
+- [Primeira execução](/docs/koi/quickstart) planeja uma mudança em um repositório existente e executa a primeira fase.
 
-```sh
-koi setup
-```
-
-`npx skills add getkoi/koi --skill junji` também funciona. No Claude Code, você também pode instalar como plugin: `/plugin marketplace add getkoi/koi` e depois `/plugin install junji@getkoi`. Os comandos de quadro da skill são `koi board status` e `koi board move`, da CLI `koi` que acompanha o `koi setup`. Quando falta o `koi`, o agente pede que você o instale e só edita o quadro à mão se você recusar.
-
-Abra o agente na raiz do repositório e comece:
-
-```text
-/junji begin
-/junji plan Quero resolver [problema]. A mudança está pronta quando [resultado esperado].
-```
+## Como uma execução avança
 
 <figure class="harvest-figure">
 <figcaption>Do plano à entrega</figcaption>
@@ -42,7 +33,7 @@ Abra o agente na raiz do repositório e comece:
 - As diretrizes permanentes em `CONTEXT.md`, como "faça commit local, nunca faça push", são seguidas à risca.
 - O `consolidate` nunca roda sem uma pessoa pedir.
 
-[Verbos do Junji](/docs/junji/guide) lista todos os verbos. [Trabalho entre sessões](/docs/architecture/sessions) explica os arquivos. Para executar fases preparadas sem supervisão, acrescente o [Yokai](/docs/yokai).
+As cartas abaixo cobrem todos os verbos. [Tutorial: uma execução completa do Junji](/docs/junji/guide) usa oito deles em uma mudança. [Trabalho entre sessões](/docs/architecture/sessions) explica os arquivos. Para executar fases preparadas sem supervisão, acrescente o [Yokai](/docs/yokai).
 
 ## Próximas cartas
 

@@ -2,6 +2,7 @@
 title: Sensors
 description: "A sensor is one shell script that runs one project check. Yokai runs them after every coder turn and after Seal, stops at the first failure, and names the script that failed."
 order: 20
+kind: reference
 ---
 
 ## What a sensor is
@@ -44,14 +45,14 @@ The [recipe library](/en/recipes) has scripts for common stacks.
 - If `.koi/sensors/` has no scripts, the run stops before the first agent turn.
 - During setup's smoke review, Yokai runs every script even after a failure, so you see all results at once.
 
-## Getting sensors reviewed
+## Review
 
-In `yokai setup`, the Checks step proposes sensors or opens the ones you have.
+Sensors are reviewed in the Checks step of `yokai setup`. [Prepare a project](/en/docs/yokai/preparation) walks through it.
 
-1. Yokai reads your verification bar, repository instructions, CI files and package scripts. For each proposed sensor it shows the source command, what it covers, its working directory and prerequisites.
-2. You read the exact scripts. Removing an existing sensor needs a stated reason; failing is not one.
-3. Approve and test runs temporary copies in the selected environment. If every check passes, Yokai saves the whole gate and records fingerprints under `gate_review` in `.koi/yokai.yml`.
-4. A script defect (bad syntax, wrong directory, missing tool) goes back for a new proposal. A real product failure stays as it is.
+- A proposed sensor shows its source command, what it covers, its working directory and its prerequisites. Proposals come from the verification bar, repository instructions, CI files and package scripts.
+- Removing an existing sensor needs a stated reason. Failing is not one.
+- Approve and test runs temporary copies in the selected environment. Only when every check passes does Yokai save the whole gate and record fingerprints under `gate_review` in `.koi/yokai.yml`.
+- A script defect (bad syntax, wrong directory, missing tool) goes back for a new proposal. A real product failure stays as it is.
 
 Replaced or removed scripts are kept as hidden `.before-review-*` backups in the folder. Yokai does not run them.
 

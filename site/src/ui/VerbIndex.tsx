@@ -12,7 +12,7 @@ export function VerbIndex({
   preview?: boolean;
 }) {
   const pt = lang === "pt";
-  const guide = paths[lang].docs + "/junji/guide";
+  const guide = paths[lang].docs + "/junji#verb-index-title";
   const entries = preview ? starterVerbs : (Object.keys(verbs) as Verb[]);
   return (
     <section className="verb-index" aria-labelledby="verb-index-title">

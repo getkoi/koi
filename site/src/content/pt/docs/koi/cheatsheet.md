@@ -78,7 +78,7 @@ No cockpit: `w` alterna as vistas, `x` para, `r` retoma, `p` abre o setup, `t` m
 | `.koi/run/yokai.yml` | Configurações do Yokai só para este trabalho |
 | `.koi/sensors/*.sh` | Verificações revisadas |
 
-Detalhes completos: [Comandos do Yokai](/docs/yokai/cli), [Verbos do Junji](/docs/junji/guide), [O que fica em .koi/](/docs/architecture/files).
+Detalhes completos: [Comandos do Yokai](/docs/yokai/cli), [Verbos do Junji](/docs/junji), [O que fica em .koi/](/docs/architecture/files).
 
 ## Próximas cartas
 

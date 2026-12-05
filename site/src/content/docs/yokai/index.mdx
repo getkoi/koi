@@ -2,6 +2,7 @@
 title: Yokai
 description: "Yokai runs the phases Junji prepared, one at a time, through a coding agent. It checks each result on disk and moves on only when the checks pass and the work is committed."
 order: 10
+kind: explanation
 ---
 
 <figure class="harvest-figure">
@@ -31,15 +32,15 @@ Yokai is a Rust program, the `yokai` command. It works with Claude Code, Codex, 
 
 [How Yokai runs a phase](/en/docs/architecture/phases) explains the mechanism.
 
-## Your first run
+## Where to start
 
-You need Git, a signed-in agent, and a repository where Junji has run `begin`, `plan` and `refine`.
+Yokai runs a board that Junji already prepared with `begin`, `plan` and `refine`.
 
-1. [Install Yokai](/en/docs/koi/install#3-run-koi-setup).
-2. [Prepare the project](/en/docs/yokai/preparation) with `yokai setup --once`: choose the agent and model, review the checks and the phase tiers.
-3. [Run one phase](/en/docs/yokai/run) and inspect the commit. Then run `yokai`, or `yokai --headless`, and leave the rest running.
-
-If something stops, look up the message in [Run troubleshooting](/en/docs/yokai/troubleshooting).
+- [Install](/en/docs/koi/install#3-run-koi-setup) adds Yokai next to the Junji skill.
+- [Prepare a project](/en/docs/yokai/preparation) chooses the agent and model and reviews the checks and phase tiers.
+- [Run phases](/en/docs/yokai/run) starts a run, sets its limits and continues after a stop.
+- [Walkthrough: a new project](/en/docs/koi/greenfield) does all of this on a small app, from an empty repository.
+- [Run troubleshooting](/en/docs/yokai/troubleshooting) explains the messages that stop a run.
 
 ## Cards to read next
 

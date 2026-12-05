@@ -2,6 +2,7 @@
 title: Migrate from the Koi CLI
 description: "The old project-setup koi command is gone; today's koi installs and checks tools. Use Junji for method work and yokai for project setup, and run yokai migrate once to move old settings."
 order: 70
+kind: how-to
 ---
 
 Earlier versions shipped a `koi` executable that prepared projects. That command was removed, with no compatibility wrapper. Since 1.0 alpha there is a new `koi` executable with a different job: it installs the Junji skill and Yokai (`koi setup`), updates them (`koi update`), checks the installation (`koi doctor`) and moves board cards (`koi board`). It never prepares a project or writes Yokai settings; see [Install](/en/docs/koi/install).

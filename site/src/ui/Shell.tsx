@@ -153,7 +153,7 @@ export function Header({ lang, path }: { lang: Language; path: string }) {
                 key: l,
                 href:
                   translatePath(path, l) +
-                  (path.endsWith("/docs/junji/guide") ? verbHash : ""),
+                  (path.endsWith("/docs/junji") ? verbHash : ""),
                 hrefLang: languages[l],
                 lang: languages[l],
                 content: (

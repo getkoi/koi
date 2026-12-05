@@ -55,7 +55,9 @@ Quando `sandbox.enabled` é true e `--host` não foi passado, este processo vira
 | `YOKAI_SANDBOX_INNER` | Definida no supervisor dentro da sandbox; impede que ele abra outra sandbox ou o setup |
 | `KOI_AGENTS_DIR` | Onde o `koi agents install` coloca os agentes e onde o Yokai procura por eles; padrão `$XDG_DATA_HOME/koi/agents` ou `~/.local/share/koi/agents` |
 | `KOI_DATA_DIR` | Onde o lançador da sandbox guarda os binários Linux; padrão `~/.local/share/koi` |
+| `KOI_AGENTS_DIR` | Onde `koi agents install` coloca os agentes e onde o Yokai os procura; padrão `$XDG_DATA_HOME/koi/agents` ou `~/.local/share/koi/agents` |
 | `YOKAI_LINUX_BINARY` | Caminho para um `yokai` para Linux usado na sandbox; tem prioridade sobre as cópias guardadas e baixadas |
+| `KOI_LINUX_BUILD_BACKEND` | Backend que `scripts/build-linux-artifacts.sh` usa em um clone do koi: `docker`, `sbx` ou `container`; não é o backend de sandbox do projeto, que é `sandbox.backend` em `.koi/yokai.yml` |
 | `ANTHROPIC_API_KEY` | Chave opcional do Claude Code; o `doctor` avisa quando não está definida, mas `claude auth login` também funciona |
 | `CODEX_API_KEY`, `OPENAI_API_KEY` | Chaves do Codex; `CODEX_API_KEY` tem prioridade |
 | `NO_BROWSER` | `1` esconde o login do Codex pelo navegador, útil em sandbox |
