@@ -530,7 +530,17 @@ impl Wizard {
                 vec![('q', "Save and exit"), ('R', "Setup"), ('h', "Details")]
             }
             Step::Ready if self.ready => {
-                vec![('s', "Start run"), ('q', "Save and exit"), ('h', "Details")]
+                let mut actions = vec![('s', "Start run")];
+                // A flag on this launch decides it; then there is nothing to choose here.
+                if self.overrides.token_savings.is_none() {
+                    actions.push(if self.cfg.token_savings {
+                        ('y', "Token savings: on")
+                    } else {
+                        ('y', "Token savings: off")
+                    });
+                }
+                actions.extend([('q', "Save and exit"), ('h', "Details")]);
+                actions
             }
             Step::Ready => vec![
                 ('n', "Check readiness"),
@@ -1133,6 +1143,42 @@ mod tests {
             "the instructions reach the agent"
         );
         assert_eq!(wizard.actions()[0].1, "Approve and test");
+    }
+
+    #[tokio::test]
+    async fn token_savings_is_asked_on_the_start_screen_and_saved() {
+        let (_dir, mut overrides) = super::super::tests::fixture();
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.select(Step::Ready).unwrap();
+        wizard.start(JobKind::Ready, |_| {
+            tokio::spawn(async { JobResult::Ready(Ok(None)) })
+        });
+        complete(&mut wizard).await;
+        assert_eq!(wizard.actions()[1].1, "Token savings: off");
+        assert!(frame_text(&mut wizard, 100, 32).contains("Token savings is off"));
+        let backend = ratatui::backend::CrosstermBackend::new(std::io::stdout());
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        press(&mut wizard, &mut terminal, KeyCode::Char('y')).await;
+        assert!(wizard.cfg.token_savings);
+        assert_eq!(wizard.actions()[1].1, "Token savings: on");
+        assert!(wizard.ready, "the choice does not undo readiness");
+        assert_eq!(wizard.actions()[0].1, "Start run");
+        wizard.runtime.reviewed_value(&wizard.cfg).unwrap();
+        assert!(
+            Wizard::new(&overrides, false, false)
+                .unwrap()
+                .cfg
+                .token_savings
+        );
+        // A flag on this launch decides it, so the screen does not ask.
+        overrides.token_savings = Some(false);
+        let mut wizard = Wizard::new(&overrides, false, false).unwrap();
+        wizard.select(Step::Ready).unwrap();
+        wizard.start(JobKind::Ready, |_| {
+            tokio::spawn(async { JobResult::Ready(Ok(None)) })
+        });
+        complete(&mut wizard).await;
+        assert_eq!(wizard.actions()[1].1, "Save and exit");
     }
 
     fn open_assessment(overrides: &Overrides) {

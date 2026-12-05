@@ -38,7 +38,7 @@ Start with `yokai doctor --probe` at the repository root. For installation and f
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
 | `waiting on sensors…` and a quiet stream | A long check is running | Wait, or raise `sensor_timeout_secs` (default 900) |
-| `waiting on agent…`, gauge idle with Cursor | Cursor sends no live usage | Normal; watch the stream |
+| `waiting` in the header, gauge idle with Cursor | Cursor sends no live usage | Normal; watch the stream |
 | `HALT: agent turn … timed out` | The turn ran past `agent_timeout_secs` (default 1800). Yokai asked the agent to stop (`session/cancel`), waited up to 5 seconds, then ended the adapter | Raise it, or find why the agent hung |
 | Notice: `effort … exposes no … selection` | `effort` on an agent without a reasoning selector, often Cursor | Remove `effort` from that candidate; use `speed` or `session_options` |
 | `cost ceiling reached`, `token ceiling reached` | `--max-cost` or `--max-tokens` | Raise or drop the flag |

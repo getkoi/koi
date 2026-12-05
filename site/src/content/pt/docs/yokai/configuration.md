@@ -89,7 +89,7 @@ Aprove essas escolhas na etapa Phases do setup ou com `/yokai assess`. Uma escol
 
 ## Economia de tokens
 
-`token_savings: true`, ou `yokai --token-savings` em uma execução, mantém duas sessões de agente por fase em vez de uma por turno:
+`token_savings: true` (a escolha Token savings na última tela do `yokai setup`), ou `yokai --token-savings` em uma execução, mantém duas sessões de agente por fase em vez de uma por turno:
 
 - uma sessão para o Plan, todos os turnos do coder e o Seal, escolhida pelo papel do coder;
 - uma sessão para todos os turnos do juiz, escolhida pelo papel do juiz.

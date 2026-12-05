@@ -78,7 +78,7 @@ Não existe flag `--resume`. Rodar de novo é o que faz a execução continuar. 
 
 ## Sessões e economia de tokens
 
-Por padrão, cada turno de agente ganha uma sessão nova e lê do disco o que precisa. Com a economia de tokens, uma fase mantém duas sessões: uma para planejar, codificar e selar, outra para as revisões.
+Por padrão, cada turno de agente ganha uma sessão nova e lê do disco o que precisa. Com a economia de tokens, uma fase mantém duas sessões: uma para planejar, codificar e selar, outra para as revisões. A última tela do `yokai setup` pergunta se você quer usá-la; as flags valem para uma execução.
 
 ```bash
 yokai --token-savings      # nesta execução

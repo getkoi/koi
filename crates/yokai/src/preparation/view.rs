@@ -47,6 +47,16 @@ impl Wizard {
                 }
                 .into(),
             );
+            lines.push("".into());
+            lines.push(
+                if self.cfg.token_savings {
+                    "Token savings is on: each phase reuses two agent sessions (one to plan, code and seal, one to review) and spends fewer tokens. Agents may not delegate to subagents."
+                } else {
+                    "Token savings is off: every agent turn opens a fresh session. Turn it on to reuse two sessions per phase and spend fewer tokens."
+                }
+                .into(),
+            );
+            lines.push("".into());
             lines.push(yokai::config::AUTONOMY_NOTICE.into());
             lines
         } else {

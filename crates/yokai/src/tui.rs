@@ -1177,14 +1177,9 @@ impl UiState {
         };
         match update {
             Update::Tool { row, first, .. } => {
-                self.status = if row.is_edit() {
-                    format!(
-                        "file updated · {}",
-                        row.path.as_deref().unwrap_or(row.title.as_str())
-                    )
-                } else {
-                    format!("latest tool · {}", row.title)
-                };
+                // The call itself is a row in the log. The header chip only names the
+                // kind of activity, so it does not change width on every call.
+                self.status = if row.is_edit() { "editing" } else { "tools" }.into();
                 if first {
                     // A new call (ids repeat across turns): always a new row.
                     self.flush_streams();
@@ -1331,13 +1326,11 @@ impl UiState {
 
     fn set_wait(&mut self, kind: WaitKind) {
         self.wait_kind = kind;
-        if kind != WaitKind::None {
-            if let Some(id) = &self.running {
-                self.status = match kind {
-                    WaitKind::Agent => format!("waiting on agent… ({id})"),
-                    WaitKind::Sensors => format!("waiting on sensors… ({id})"),
-                    WaitKind::None => self.status.clone(),
-                };
+        if self.running.is_some() {
+            match kind {
+                WaitKind::Agent => self.status = "waiting".into(),
+                WaitKind::Sensors => self.status = "checking".into(),
+                WaitKind::None => {}
             }
         }
     }
@@ -1837,13 +1830,9 @@ impl UiState {
                     self.set_wait(WaitKind::Agent);
                     self.note_progress();
                     match &p {
-                        ProgressEvent::SessionOpened { .. } => {
-                            self.status = "session connected · awaiting response".into()
-                        }
-                        ProgressEvent::AgentText(_) => {
-                            self.status = "receiving agent output".into()
-                        }
-                        ProgressEvent::Thought(_) => self.status = "receiving reasoning".into(),
+                        ProgressEvent::SessionOpened { .. } => self.status = "connected".into(),
+                        ProgressEvent::AgentText(_) => self.status = "writing".into(),
+                        ProgressEvent::Thought(_) => self.status = "thinking".into(),
                         _ => {}
                     }
                 }
@@ -2707,6 +2696,11 @@ fn chrome(area: Rect, cockpit: bool) -> Chrome {
     }
 }
 
+/// Columns kept for the header's status chip when deciding what else fits: the
+/// longest live status ("connected") plus its separator. Live statuses stay
+/// this short on purpose; the phase id is already in the header.
+const STATUS_RESERVE: usize = 12;
+
 /// Header line: yokai drives, junji owns the method. Borrows the live strings.
 /// Phase, status, and agent stay. Host, then model, then cost and tokens drop,
 /// then the role words, before those three are clipped.
@@ -2752,15 +2746,16 @@ fn fitted_header<'a>(
             DROP_MODEL,
             vec![sep.clone(), Span::styled(model, fg(th.turn))],
         ),
-        (
-            0,
-            vec![
-                sep.clone(),
-                Span::styled(s.status.as_str(), chip_style(th, status_color)),
-            ],
-        ),
     ];
-    let budget = width as usize;
+    // The status chip goes last, so its changing text never moves what is left of
+    // it. What is dropped is decided against a reserved width, not the live text,
+    // so host, model and cost do not come and go as the status changes.
+    let status = vec![
+        sep.clone(),
+        Span::styled(s.status.as_str(), chip_style(th, status_color)),
+    ];
+    let status_cols = span_cols(&status);
+    let budget = (width as usize).saturating_sub(status_cols.max(STATUS_RESERVE));
     let cost_text =
         if s.total_cost > 0.0 || s.sessions.iter().any(|record| record.cost_usd.is_some()) {
             format!("${:.4}", s.total_cost)
@@ -2793,7 +2788,12 @@ fn fitted_header<'a>(
         ));
     }
     while span_cols_pieces(&pieces) > budget && drop_one_above(&mut pieces, 0) {}
-    let mut spans: Vec<Span<'a>> = pieces.into_iter().flat_map(|(_, spans)| spans).collect();
+    let budget = width as usize;
+    let mut spans: Vec<Span<'a>> = pieces
+        .into_iter()
+        .flat_map(|(_, spans)| spans)
+        .chain(status)
+        .collect();
     if spans.first().is_some_and(|span| span.content == " · ") {
         spans.remove(0);
     }
@@ -4800,6 +4800,23 @@ mod tests {
     }
 
     #[test]
+    fn header_keeps_its_place_while_the_status_changes() {
+        let before_status = |status: &str| {
+            let frame = render(120, 24, |s| s.status = status.into());
+            let header = frame.lines().next().unwrap().to_owned();
+            header[..header.find(status).expect("status is in the header")].to_owned()
+        };
+        let still = before_status("tools");
+        assert!(
+            still.contains("host") && still.contains("tokens"),
+            "{still}"
+        );
+        for status in ["connected", "thinking", "writing", "editing", "checking"] {
+            assert_eq!(before_status(status), still, "{status} moved the header");
+        }
+    }
+
+    #[test]
     fn header_shows_host_locus_by_default() {
         let frame = render(100, 24, |_| {});
         assert!(
@@ -5332,7 +5349,7 @@ mod tests {
                     "40x12 header keeps the phase\n{header}\n{frame}"
                 );
                 assert!(
-                    header.contains("waiting on agent… (P1)"),
+                    header.contains("waiting"),
                     "40x12 header keeps the status\n{header}\n{frame}"
                 );
             }
@@ -5473,11 +5490,11 @@ mod tests {
         state.apply_event(SupervisorEvent::Progress {
             event: tool_started("read", tori::ToolKind::Read),
         });
-        assert_eq!(state.status, "latest tool · read");
+        assert_eq!(state.status, "tools");
         state.apply_event(SupervisorEvent::Progress {
             event: ProgressEvent::AgentText("Reviewing the result".into()),
         });
-        assert_eq!(state.status, "receiving agent output");
+        assert_eq!(state.status, "writing");
     }
 
     #[test]

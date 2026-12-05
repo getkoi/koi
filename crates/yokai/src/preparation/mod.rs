@@ -588,6 +588,21 @@ impl Wizard {
             frame: 0,
         });
     }
+    /// Flip `token_savings` in the project settings. It changes how sessions are
+    /// used, not what was checked, so readiness stands.
+    fn toggle_token_savings(&mut self) -> Result<()> {
+        let path = yokai::settings::durable_path(&self.cfg.working_folder);
+        let mut value =
+            yokai::settings::read(&path)?.unwrap_or(serde_yaml::Value::Mapping(Default::default()));
+        value["token_savings"] = (!self.cfg.token_savings).into();
+        yokai::settings::validate(&path, &value)?;
+        yokai::settings::write(&path, &value)?;
+        self.runtime.accept_saved(&self.cfg, "token_savings")?;
+        let ready = self.ready;
+        self.reload()?;
+        self.ready = ready;
+        Ok(())
+    }
     /// Save "no checks" as the reviewed gate: phases run on the judge alone.
     fn skip_checks(&mut self) -> Result<()> {
         self.reload()?;
@@ -1347,6 +1362,7 @@ impl Wizard {
                 self.input = Some(Input::Guidance(String::new()))
             }
             KeyCode::Char('o') if self.step == Step::Sensors => self.skip_checks()?,
+            KeyCode::Char('y') if self.step == Step::Ready => self.toggle_token_savings()?,
             KeyCode::Char('m') if self.step == Step::Assessment => {
                 if let Some(draft) = &mut self.assessment {
                     flow::fill_default_tier(draft);

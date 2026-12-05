@@ -126,14 +126,21 @@ impl Draft {
         }
     }
     pub fn accept_gate_metadata(&mut self, cfg: &RunConfig) -> Result<()> {
-        if let Some(original) = &mut self.original {
-            let current =
-                settings::read(&settings::durable_path(&cfg.working_folder))?.unwrap_or_default();
-            if let Some(metadata) = current.get("gate_review") {
-                original["gate_review"] = metadata.clone();
-            } else if let Some(mapping) = original.as_mapping_mut() {
-                mapping.remove(Value::from("gate_review"));
+        self.accept_saved(cfg, "gate_review")
+    }
+    /// Setup saved `key` itself, outside this draft: take the saved value so the
+    /// draft does not read it as a concurrent edit.
+    pub fn accept_saved(&mut self, cfg: &RunConfig, key: &str) -> Result<()> {
+        let current =
+            settings::read(&settings::durable_path(&cfg.working_folder))?.unwrap_or_default();
+        match (&mut self.original, current.get(key)) {
+            (Some(original), Some(saved)) => original[key] = saved.clone(),
+            (Some(original), None) => {
+                if let Some(mapping) = original.as_mapping_mut() {
+                    mapping.remove(Value::from(key));
+                }
             }
+            (None, _) => {}
         }
         Ok(())
     }

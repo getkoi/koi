@@ -36,7 +36,7 @@ Comece com `yokai doctor --probe` na raiz do repositório. Para problemas de ins
 | Mensagem ou sintoma | Causa | Correção |
 | --- | --- | --- |
 | `waiting on sensors…` e um fluxo quieto | Uma verificação longa está rodando | Espere, ou aumente `sensor_timeout_secs` (padrão 900) |
-| `waiting on agent…`, medidor parado com o Cursor | O Cursor não envia uso ao vivo | Normal. Acompanhe o fluxo |
+| `waiting` no cabeçalho, medidor parado com o Cursor | O Cursor não envia uso ao vivo | Normal. Acompanhe o fluxo |
 | `HALT: agent turn … timed out` | O turno passou de `agent_timeout_secs` (padrão 1800). O Yokai pediu ao agente que parasse (`session/cancel`), esperou até 5 segundos e encerrou o adaptador | Aumente o valor, ou descubra por que o agente travou |
 | Aviso: `effort … exposes no … selection` | `effort` em um agente sem seletor de raciocínio, muitas vezes o Cursor | Tire `effort` desse candidato. Use `speed` ou `session_options` |
 | `cost ceiling reached`, `token ceiling reached` | `--max-cost` ou `--max-tokens` | Aumente ou retire a flag |
