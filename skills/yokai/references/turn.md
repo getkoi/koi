@@ -32,7 +32,8 @@ edit, name the reference image and a different output file. Check: open the file
 at it.
 
 **Code task.** Start from a clean `git status`, so the diff afterwards is the agent's.
-Check: read every hunk of `git diff`, then run the project's own checks.
+Check: read every hunk of `git diff`, then run the project's own checks. Outside a Git
+repository, have the prompt ask for the list of files changed, and read each one.
 
 **Review or second opinion.** Send the material on stdin. The instructions say what to look
 for and "report only; leave every file as it is". Check: `git status` shows no change.
@@ -48,10 +49,18 @@ Relay the findings as that agent's opinion, next to your own.
 | `1` | The turn failed: not installed, not logged in, crashed, timed out | Show the user the closing line |
 | `2` | The agent stopped early, or the `--wait-for` file did not appear | Treat the work as partial |
 
+With `--wait-for`, the line `turn ended; waiting for <file>` means the agent is still
+working in the background. Let the command finish.
+
 - **The default model can be unusable on the user's account.** The turn ends `0` with the
   provider's error as text. Run again with another model from `--list`.
 - **Image tools vary by agent and account.** An agent may have none, or its provider may
   refuse; its text says which. Offer the user another agent from `--list`.
+- **The other agent writes under the user's home** (its logs, its login). When your
+  commands run in a sandbox, run `yokai turn <agent>` and `yokai turn --list <agent>`
+  outside it from the first try, each one: a permission granted to one command does not
+  carry to the next. A failure such as `EPERM` on a path under the home is this. Plain
+  `yokai turn --list` starts no agent and runs anywhere.
 - **Work an agent leaves running dies with the turn.** It survives when the agent reports
   it as a subagent, or when `--wait-for` names its output file. Image jobs are the common
   case.

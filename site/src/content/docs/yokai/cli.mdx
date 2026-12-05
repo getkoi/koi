@@ -31,7 +31,7 @@ There are no `configure`, `sensors` or `assess` subcommands. Preparation happens
 | `[prompt]` | The prompt. Omitted or `-` reads it from stdin |
 | `--list` | Prints the agents and whether each is installed. Starts no agent |
 | `--list <agent>` | Starts that agent, sends no prompt, and prints its models with the default marked `*` |
-| `--wait-for <file>` | Keeps the agent open after its turn until the file exists. The file must be new or changed, and not empty |
+| `--wait-for <file>` | Keeps the agent open after its turn until the file exists. The file must be new or changed, and not empty. Stderr says once that it is waiting |
 | `--wait-timeout <seconds>` | Bounds the `--wait-for` wait from the end of the turn; default `300` |
 | `--repo`, `--model`, `--effort` | The only global options that apply |
 

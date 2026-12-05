@@ -39,11 +39,15 @@ Alguns agentes terminam uma imagem depois que o turno acabou. Dê o nome do arqu
 yokai turn opencode --wait-for koi.png "Gere uma carpa em aquarela, 1024x1024, com a sua ferramenta de imagem. Salve como koi.png."
 ```
 
-O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. `--wait-timeout <segundos>` (padrão 300) limita a espera.
+O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. `--wait-timeout <segundos>` (padrão 300) limita a espera. Enquanto espera, o stderr mostra `turn ended; waiting for <arquivo>`.
+
+## De dentro de uma sandbox
+
+O outro agente grava na sua pasta de usuário: os logs e o login dele. Se o seu agente roda comandos em uma sandbox, `yokai turn <agente>` e `yokai turn --list <agente>` precisam rodar fora dela. Um `EPERM` em um caminho dentro da sua pasta de usuário é o sinal. `yokai turn --list` sozinho não inicia nenhum agente e roda em qualquer lugar.
 
 ## Confira o resultado
 
-- **Uma mudança:** comece com o `git status` limpo, depois leia o `git diff` e rode as verificações do projeto.
+- **Uma mudança:** comece com o `git status` limpo, depois leia o `git diff` e rode as verificações do projeto. Fora de um repositório Git, peça ao agente a lista dos arquivos que mudou e leia cada um.
 - **Uma revisão:** o `git status` não mostra mudança. Trate os achados como mais uma opinião.
 - **Uma imagem:** abra o arquivo.
 - **Sempre:** leia o texto do agente mesmo com código de saída `0`. Uma recusa ou um erro de conta chega como texto. Se o modelo padrão falhar na sua conta, escolha outro no `--list`.

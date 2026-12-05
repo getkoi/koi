@@ -42,11 +42,15 @@ Some agents finish an image after their turn has ended. Name the output file in 
 yokai turn opencode --wait-for koi.png "Generate a watercolor koi fish, 1024x1024, with your image tool. Save it as koi.png."
 ```
 
-The file must be new or changed, and not empty. `--wait-timeout <seconds>` (default 300) bounds the wait.
+The file must be new or changed, and not empty. `--wait-timeout <seconds>` (default 300) bounds the wait. While it waits, stderr shows `turn ended; waiting for <file>`.
+
+## From inside a sandbox
+
+The other agent writes under your home directory: its logs and its login. If your own agent runs commands in a sandbox, `yokai turn <agent>` and `yokai turn --list <agent>` need to run outside it. An `EPERM` on a path under your home is the sign. Plain `yokai turn --list` starts no agent and runs anywhere.
 
 ## Check the result
 
-- **A change:** start from a clean `git status`, then read `git diff` and run the project's checks.
+- **A change:** start from a clean `git status`, then read `git diff` and run the project's checks. Outside a Git repository, ask the agent to list the files it changed and read each one.
 - **A review:** `git status` shows no change. Treat the findings as one more opinion.
 - **An image:** open the file.
 - **Always:** read the agent's text even when the exit status is `0`. A refusal or an account error arrives as text. If the default model fails on your account, pick another from `--list`.

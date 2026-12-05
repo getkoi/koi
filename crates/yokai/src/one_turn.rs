@@ -75,9 +75,19 @@ impl FileWait {
     }
 }
 
+/// The line shown when the turn has ended and the file is not there yet.
+fn waiting_line(wait: &FileWait) -> String {
+    format!(
+        "· turn ended; waiting for {} (up to {}s)",
+        tori::sanitize(&wait.path.display().to_string()),
+        wait.limit.as_secs()
+    )
+}
+
 /// Watch for the file and release `hold` when it is there (same size and time
 /// on two looks, so a file still being written is not taken), or when the
-/// limit runs out after the turn ended. Returns whether the file appeared.
+/// limit runs out after the turn ended. Says once, on stderr, that it is
+/// waiting. Returns whether the file appeared.
 pub(crate) async fn watch(wait: FileWait, hold: KeepOpen) -> bool {
     let mut seen = None;
     let mut deadline = None;
@@ -90,6 +100,9 @@ pub(crate) async fn watch(wait: FileWait, hold: KeepOpen) -> bool {
         seen = now;
         if deadline.is_none() && hold.is_started() {
             deadline = Some(tokio::time::Instant::now() + wait.limit);
+            if now.is_none() {
+                eprintln!("{}", waiting_line(&wait));
+            }
         }
         if deadline.is_some_and(|d| tokio::time::Instant::now() >= d) {
             hold.release();
@@ -519,5 +532,14 @@ mod tests {
     fn an_empty_prompt_is_refused() {
         assert!(read_prompt(Some("  ")).is_err());
         assert_eq!(read_prompt(Some("fix it")).unwrap(), "fix it");
+    }
+
+    #[test]
+    fn the_waiting_line_names_the_file_and_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let wait = FileWait::new(dir.path(), Path::new("koi.png"), Duration::from_secs(300));
+        let line = waiting_line(&wait);
+        assert!(line.starts_with("· turn ended; waiting for "), "{line}");
+        assert!(line.ends_with("koi.png (up to 300s)"), "{line}");
     }
 }

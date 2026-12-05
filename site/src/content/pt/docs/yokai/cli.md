@@ -28,7 +28,7 @@ O `setup` precisa de um terminal interativo no host e de um repositório Git. O 
 | `[prompt]` | O prompt. Sem ele, ou com `-`, o prompt vem do stdin |
 | `--list` | Mostra os agentes e se cada um está instalado. Não inicia nenhum agente |
 | `--list <agent>` | Inicia esse agente, não envia prompt e mostra os modelos dele, com o padrão marcado com `*` |
-| `--wait-for <arquivo>` | Mantém o agente aberto depois do turno até o arquivo existir. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio |
+| `--wait-for <arquivo>` | Mantém o agente aberto depois do turno até o arquivo existir. O arquivo precisa ser novo ou ter mudado, e não pode estar vazio. O stderr avisa uma vez que está esperando |
 | `--wait-timeout <segundos>` | Limita a espera do `--wait-for` a partir do fim do turno; padrão `300` |
 | `--repo`, `--model`, `--effort` | As únicas opções globais que valem |
 
