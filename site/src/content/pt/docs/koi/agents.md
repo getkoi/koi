@@ -16,13 +16,15 @@ Uma execução nunca baixa, instala ou atualiza um agente. Instalar e atualizar 
 
 Cinco agentes são **verificados**: o koi testa esses agentes, e os nomes curtos abaixo funcionam no `.koi/yokai.yml`, no `--agent` e no assistente.
 
-| Nome | Id no registry | Binário no `PATH` que tem prioridade | Login |
-| --- | --- | --- | --- |
-| `claude` | `claude-acp` | `claude-agent-acp` | `claude auth login` ou `ANTHROPIC_API_KEY` |
-| `codex` | `codex-acp` | `codex-acp` | `codex login` ou `CODEX_API_KEY` / `OPENAI_API_KEY` |
-| `cursor` | `cursor` | `cursor-agent` (rodado como `cursor-agent acp`) | `cursor-agent login` |
-| `opencode` | `opencode` | `opencode` (rodado como `opencode acp`) | `opencode auth login` |
-| `antigravity` | `antigravity-acp` | nenhum: instale com o koi | O login do próprio Google Antigravity; o `yokai doctor` lista os métodos |
+| Nome | Id no registry | Binário no `PATH` que tem prioridade | Login | Configuração |
+| --- | --- | --- | --- | --- |
+| `claude` | `claude-acp` | `claude-agent-acp` | `claude auth login` ou `ANTHROPIC_API_KEY` | [Claude Code](/docs/koi/agent-claude) |
+| `codex` | `codex-acp` | `codex-acp` | `codex login` ou `CODEX_API_KEY` / `OPENAI_API_KEY` | [Codex](/docs/koi/agent-codex) |
+| `cursor` | `cursor` | `cursor-agent` (rodado como `cursor-agent acp`) | `cursor-agent login` | [Cursor](/docs/koi/agent-cursor) |
+| `opencode` | `opencode` | `opencode` (rodado como `opencode acp`) | `opencode auth login` | [OpenCode](/docs/koi/agent-opencode) |
+| `antigravity` | `antigravity-acp` | nenhum: instale com o koi | Um método no arquivo de configuração dele | [Google Antigravity](/docs/koi/agent-antigravity) |
+
+Cada página de configuração cobre instalação, login, escolha de modelo, imagem da sandbox e o que aquele agente informa.
 
 Qualquer outro id do registry também funciona, por exemplo `--agent goose`. O koi marca esse agente como **não verificado**: ele pode funcionar, mas o koi não testa. O `koi agents list` mostra os dois grupos.
 

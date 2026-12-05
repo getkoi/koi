@@ -1,0 +1,57 @@
+---
+title: Cursor
+description: "Set up Cursor as Yokai's agent: install Cursor's own CLI, sign in, choose a model, and know what Cursor does not report."
+order: 17.3
+---
+
+| | |
+| --- | --- |
+| Name in `.koi/yokai.yml` and `--agent` | `cursor` |
+| Registry id | `cursor` |
+| Binary on `PATH` that Yokai runs | `cursor-agent` (as `cursor-agent acp`) |
+| `koi agents install` | No: koi refuses it |
+
+## Install
+
+Install [Cursor](https://cursor.com/docs)'s CLI yourself, so that `cursor-agent` is on your `PATH`. Yokai runs it as `cursor-agent acp`.
+
+`koi agents install cursor` refuses: Cursor publishes no checksum, and koi never installs code it cannot check.
+
+## Sign in
+
+```bash
+cursor-agent login
+```
+
+Yokai reuses that login. `yokai doctor --probe` sends one real turn to confirm it works.
+
+## Choose a model
+
+```yaml
+# .koi/yokai.yml
+agent: cursor
+# Leave model out to use Cursor's default.
+```
+
+Cursor's display names and model ids differ, and some ids carry options in brackets. Pick the model in `yokai setup` instead of typing an id by hand.
+
+Cursor has no reasoning selector. Leave `effort` out for a Cursor candidate: Yokai skips it with a notice.
+
+## In a sandbox
+
+Yokai cannot install Cursor in the image for you. The Dockerfile it proposes stops the build on purpose until you add `cursor-agent` to the image, or install it from `.koi/sandbox-setup.sh`.
+
+## What to expect
+
+- Cursor sends no live usage. The cockpit shows `waiting` in the header and the context gauge shows the model's declared window. Both are normal.
+- When your Cursor plan has no usage left, Cursor answers the turn with "Upgrade your plan to continue" and reports it as a normal turn. Yokai sees a turn that changed nothing. Check your plan if a phase stops making progress.
+
+## If it does not work
+
+| What you see | What to do |
+| --- | --- |
+| `cursor` is not installed (no `cursor-agent` on PATH) | Install Cursor's CLI yourself |
+| `koi agents install cursor` refuses: no checksum | Expected. Install Cursor's CLI yourself |
+| "needs a login" | Run `cursor-agent login`, then `yokai doctor --probe` |
+| Notice: `effort … exposes no … selection` | Remove `effort` from the Cursor candidate |
+| "Upgrade your plan to continue" in the stream | Your Cursor plan has no usage left |
