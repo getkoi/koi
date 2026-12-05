@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0-alpha.9](https://github.com/getkoi/koi/compare/v1.0.0-alpha.8...v1.0.0-alpha.9) (2026-12-05)
+
+
+### Features
+
+* **yokai:** add `yokai turn`, one agent turn outside a run ([#149](https://github.com/getkoi/koi/issues/149)) ([56f63c7](https://github.com/getkoi/koi/commit/56f63c7a7dc8e3445276300f4c1fd9f245276ce7))
+
+
+### Documentation
+
+* **site:** add a setup page for each verified agent ([#146](https://github.com/getkoi/koi/issues/146)) ([7b86303](https://github.com/getkoi/koi/commit/7b863030835ae3623d2b2bd0a85db4716b196ae0))
+* **site:** organize the handbook with Diátaxis ([#148](https://github.com/getkoi/koi/issues/148)) ([6204e25](https://github.com/getkoi/koi/commit/6204e259e0a9a6668c854e9eac94782684ccde06))
+
 ## [1.0.0-alpha.8](https://github.com/getkoi/koi/compare/v1.0.0-alpha.7...v1.0.0-alpha.8) (2026-12-05)
 
 
