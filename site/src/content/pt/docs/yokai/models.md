@@ -121,7 +121,7 @@ Execuções antigas em Markdown guardam as avaliações de fase no YAML do traba
 
 Use a etapa Phases da linha do tempo para ver essas escolhas. Plan, coder, judge e seal normalmente herdam o tier da fase. Repair, fix e triage usam ultra por padrão. `roles.<role>.tier` muda essa escolha. A [economia de tokens](/docs/yokai/run#sessões-e-economia-de-tokens) usa os perfis do coder e do juiz e ignora os perfis separados de plan, seal e recuperação.
 
-Cada tier pode listar vários candidatos em ordem de preferência. O Yokai tenta o próximo candidato quando um turno não consegue abrir porque o preferido está inacessível, limitado ou instável. Um teste que falha é feedback sobre o produto, não motivo para passar a outro candidato. Toda reserva ainda precisa dar conta do trabalho do tier.
+Cada tier também pode listar candidatos de reserva em ordem de preferência. [Tiers de modelo](/docs/architecture/models) explica quando o Yokai passa para o próximo. Toda reserva precisa dar conta do trabalho do tier.
 
 Escolha Use tiers na primeira pergunta do setup, ou abra Tiers, para editar cada faixa. Em Details e depois More settings também ficam as listas ordenadas de reserva. Salvar One model aplica aquele par de agente e modelo às quatro faixas. As flags `--agent`, `--model` e `--effort` fixam a execução e pulam a busca entre candidatos.
 

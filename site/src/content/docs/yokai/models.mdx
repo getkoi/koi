@@ -160,10 +160,7 @@ inherit the phase tier. Repair, fix, and triage default to ultra. `roles.<role>.
 selection. [Token savings](/en/docs/yokai/run#sessions-and-token-savings) uses the coder and judge profiles and ignores separate
 plan, seal, and recovery profiles.
 
-Each tier can list several candidates in preference order. Yokai tries the next candidate when a
-turn cannot open because the preferred one is unreachable, limited, or unstable. A failing test is
-product feedback, not a reason to walk to a different candidate. Every fallback should still be
-capable of the tier's work.
+Each tier can also list fallback candidates in preference order. [Model tiers](/en/docs/architecture/models) explains when Yokai moves to the next one. Make every fallback capable of the tier's work.
 
 Choose Use tiers at setup's first question, or open Tiers, to edit individual bands.
 Details, then More settings, also exposes ordered fallback lists. Saving One model applies that

@@ -49,11 +49,7 @@ Your team never pushes from an agent. Put "commit locally, never push" in `AGENT
 
 ## Settings on the machine that runs Yokai
 
-Yokai's settings are in [Configure Yokai](/en/docs/yokai/configuration). Three environment variables matter for sandbox mode:
-
-- `KOI_DATA_DIR` changes where the sandbox launcher caches the Linux `yokai` it downloads. The default is `~/.local/share/koi`.
-- `YOKAI_LINUX_BINARY` points the launcher at a Linux `yokai` you built yourself. It wins over the cached and downloaded copies.
-- `KOI_LINUX_BUILD_BACKEND` picks the backend `scripts/build-linux-artifacts.sh` uses in a koi clone: `docker`, `sbx` or `container`. It does not choose the project's sandbox backend; that is `sandbox.backend` in `.koi/yokai.yml`.
+Yokai's settings are in [Configure Yokai](/en/docs/yokai/configuration). The environment variables it reads, including the ones for sandbox mode, are listed in [Yokai commands](/en/docs/yokai/cli).
 
 ## What can go wrong
 

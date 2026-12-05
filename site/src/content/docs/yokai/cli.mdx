@@ -59,6 +59,7 @@ When `sandbox.enabled` is true and `--host` is not given, this process becomes t
 | `KOI_DATA_DIR` | Where the sandbox launcher caches Linux binaries; default `~/.local/share/koi` |
 | `KOI_AGENTS_DIR` | Where `koi agents install` puts agents and where Yokai looks for them; default `$XDG_DATA_HOME/koi/agents` or `~/.local/share/koi/agents` |
 | `YOKAI_LINUX_BINARY` | Path to a Linux `yokai` for the sandbox; wins over the cached and downloaded copies |
+| `KOI_LINUX_BUILD_BACKEND` | Backend `scripts/build-linux-artifacts.sh` uses in a koi clone: `docker`, `sbx` or `container`; not the project's sandbox backend, which is `sandbox.backend` in `.koi/yokai.yml` |
 | `ANTHROPIC_API_KEY` | Optional key for Claude Code; `doctor` warns when unset, but `claude auth login` works too |
 | `CODEX_API_KEY`, `OPENAI_API_KEY` | Keys for Codex; `CODEX_API_KEY` wins |
 | `NO_BROWSER` | `1` hides Codex's browser login, useful in a sandbox |
