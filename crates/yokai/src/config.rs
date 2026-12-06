@@ -228,6 +228,10 @@ pub struct RunConfig {
     /// Recovery on/off (ADR-0044). Default on: repair plus diagnose → fix → re-enter.
     /// Off is fail-fast Halt on a contract/Build miss.
     pub recovery: bool,
+    /// Diagnose cycles recovery may spend on one phase per launch before it Halts.
+    /// Defaults to [`DEFAULT_RECOVERY_CYCLES`]; `None` ⇒ unbounded, only when the
+    /// settings say `recovery_cycles: unlimited` (ADR-0081).
+    pub recovery_cycles: Option<u32>,
     /// Per-slot tier lifts (ADR-0049). Plan/coder/judge/seal omit to the phase tag;
     /// repair/fix/triage omit to ultra.
     pub roles: RoleTiers,
@@ -387,11 +391,58 @@ impl ThemeHour {
     }
 }
 
+/// The Budget when neither `--max-iters` nor `build.max_iters` sets one (ADR-0081).
+pub const DEFAULT_MAX_ITERS: u32 = 3;
+
+/// Recovery's Diagnose cycles per phase when `recovery_cycles` is unset (ADR-0081).
+pub const DEFAULT_RECOVERY_CYCLES: u32 = 3;
+
+/// A limit as written in `yokai.yml` (`build.max_iters`, `recovery_cycles`): a
+/// count, or the word `unlimited`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IterLimit {
+    Count(u32),
+    Unlimited,
+}
+
+impl<'de> Deserialize<'de> for IterLimit {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Count(u32),
+            Word(String),
+        }
+        match Raw::deserialize(d) {
+            Ok(Raw::Count(n)) => Ok(Self::Count(n)),
+            Ok(Raw::Word(w)) if w == "unlimited" => Ok(Self::Unlimited),
+            _ => Err(serde::de::Error::custom(
+                "expected a whole number (0 or more) or `unlimited`",
+            )),
+        }
+    }
+}
+
+/// The effective Budget: the flag, then the file, then [`DEFAULT_MAX_ITERS`].
+/// `None` is unbounded, reachable only through `max_iters: unlimited`.
+pub fn resolve_max_iters(cli: Option<u32>, file: Option<IterLimit>) -> Option<u32> {
+    resolve_limit(cli, file, DEFAULT_MAX_ITERS)
+}
+
+fn resolve_limit(cli: Option<u32>, file: Option<IterLimit>, default: u32) -> Option<u32> {
+    match cli.map(IterLimit::Count).or(file) {
+        None => Some(default),
+        Some(IterLimit::Count(n)) => Some(n),
+        Some(IterLimit::Unlimited) => None,
+    }
+}
+
 /// Build loop knobs (Plan → Build → Seal). The gate and the judge's advisory-only
 /// authority are junji's contract, not configurable here.
 #[derive(Debug, Clone)]
 pub struct BuildConfig {
-    /// Max coder iterations for the Build act. `None` ⇒ unbounded (ADR-0044).
+    /// Max coder iterations for the Build act. Defaults to [`DEFAULT_MAX_ITERS`];
+    /// `None` ⇒ unbounded, only when the settings say `unlimited` (ADR-0081).
     /// `Some(0)` still means run zero iterations.
     pub max_iters: Option<u32>,
     /// Run the advisory review judge each iteration.
@@ -547,6 +598,7 @@ impl RunConfig {
                 guides: vec![],
             },
             recovery: true,
+            recovery_cycles: Some(DEFAULT_RECOVERY_CYCLES),
             roles: RoleTiers::default(),
             max_cost: None,
             max_tokens: None,
@@ -700,6 +752,9 @@ pub struct ProjectConfig {
     #[serde(default, skip_serializing)]
     pub permission: Option<serde_yaml::Value>,
     pub recovery: Option<RecoveryFileConfig>,
+    /// Diagnose cycles per phase: a count, or `unlimited`. Omitted or null ⇒
+    /// [`DEFAULT_RECOVERY_CYCLES`].
+    pub recovery_cycles: Option<IterLimit>,
     /// Build loop knobs (`max_iters`, `judge`, `guides`).
     pub build: Option<BuildFileConfig>,
     /// Per-role tier lifts (ADR-0049).
@@ -778,7 +833,8 @@ impl<'de> Deserialize<'de> for RecoveryFileConfig {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildFileConfig {
-    pub max_iters: Option<u32>,
+    /// A count, or `unlimited`. Omitted or null ⇒ [`DEFAULT_MAX_ITERS`].
+    pub max_iters: Option<IterLimit>,
     pub judge: Option<bool>,
     pub judge_model: Option<String>,
     pub guides: Option<Vec<PathBuf>>,
@@ -895,7 +951,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
     let token_savings = cli.token_savings.or(proj.token_savings).unwrap_or(false);
     let bf = proj.build.unwrap_or_default();
     let build = BuildConfig {
-        max_iters: cli.max_iters.or(bf.max_iters),
+        max_iters: resolve_max_iters(cli.max_iters, bf.max_iters),
         judge: token_savings || bf.judge.unwrap_or(true),
         judge_model: bf.judge_model,
         guides: bf.guides.unwrap_or_default(),
@@ -960,6 +1016,7 @@ pub fn resolve(cli: Overrides) -> Result<RunConfig> {
         run_once: cli.run_once,
         build,
         recovery,
+        recovery_cycles: resolve_limit(None, proj.recovery_cycles, DEFAULT_RECOVERY_CYCLES),
         roles,
         // Per-run launch choices (ADR-0010): straight from the flags, no file
         // fallback — like `allow_gated` / `run_once`.
@@ -1064,7 +1121,7 @@ tiers:
 
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
 
-        assert_eq!(cfg.build.max_iters, None);
+        assert_eq!(cfg.build.max_iters, Some(DEFAULT_MAX_ITERS));
         assert!(cfg.build.judge);
         assert!(cfg.recovery);
         assert_eq!(cfg.tiers.medium[0].agent, "claude");
@@ -1164,11 +1221,46 @@ tiers:
     }
 
     #[test]
-    fn resolve_omitted_max_iters_is_unbounded() {
+    fn resolve_omitted_max_iters_is_the_default() {
+        for body in ["build:\n  judge: true\n", "build:\n  max_iters: null\n"] {
+            let dir = tempfile::tempdir().unwrap();
+            write_cfg(dir.path(), body);
+            let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+            assert_eq!(cfg.build.max_iters, Some(3), "{body}");
+        }
+    }
+
+    #[test]
+    fn resolve_max_iters_unlimited_is_unbounded_and_the_flag_still_wins() {
         let dir = tempfile::tempdir().unwrap();
-        write_cfg(dir.path(), "build:\n  judge: true\n");
+        write_cfg(dir.path(), "build:\n  max_iters: unlimited\n");
         let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
         assert_eq!(cfg.build.max_iters, None);
+
+        let mut cli = overrides_in(dir.path().to_path_buf());
+        cli.max_iters = Some(2);
+        assert_eq!(resolve(cli).unwrap().build.max_iters, Some(2));
+    }
+
+    #[test]
+    fn resolve_recovery_cycles_defaults_to_three_and_reads_the_file() {
+        for (body, want) in [
+            ("", Some(3)),
+            ("recovery_cycles: 1\n", Some(1)),
+            ("recovery_cycles: unlimited\n", None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            write_cfg(dir.path(), body);
+            let cfg = resolve(overrides_in(dir.path().to_path_buf())).unwrap();
+            assert_eq!(cfg.recovery_cycles, want, "{body}");
+        }
+    }
+
+    #[test]
+    fn resolve_rejects_other_max_iters_words() {
+        let dir = tempfile::tempdir().unwrap();
+        write_cfg(dir.path(), "build:\n  max_iters: forever\n");
+        assert!(resolve(overrides_in(dir.path().to_path_buf())).is_err());
     }
 
     #[test]

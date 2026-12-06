@@ -81,8 +81,9 @@ Remember that Seal already replaced the card's `description` with the outcome. A
 
 Each recovery episode is a save: a Markdown file in `.koi/run/saves/` (`0001.md`, `0002.md`, ...) with what failed, the diagnosis, what was tried and the outcome. `.koi/run/RECOVERY.md` indexes them. Saves are records, not snapshots. "Going back" means re-entering the run from the current files, not restoring an old tree.
 
-There is no limit on cycles or saves. What stops recovery:
+Recovery spends at most 3 Diagnose cycles on one phase per launch. Set `recovery_cycles` in `.koi/yokai.yml` to change the number, or to `unlimited` to remove the limit. Saves have no limit. What stops recovery:
 
+- The cycle limit. The run halts with `recovery did not resolve <phase> after 3 cycle(s)`. Launching again gives the phase a new count.
 - `--max-cost` or `--max-tokens`, if you set them.
 - You pressing `x` to abort.
 - `--guarded`.
@@ -93,6 +94,6 @@ P3 seals and the contract check finds `dist/` uncommitted. The gate is green, so
 
 ## What can go wrong
 
-- Diagnose keeps granting Build and the sensors stay red. Read `.koi/run/saves/` and `FEEDBACK.md`. The phase plan may be wrong, or the check may expose a real design gap. Stop the run, fix the plan, and relaunch. Set `--max-cost` for unattended nights.
+- Diagnose keeps granting Build and the sensors stay red. Read `.koi/run/saves/` and `FEEDBACK.md`. The phase plan may be wrong, or the check may expose a real design gap. The run halts after 3 cycles; fix the plan and relaunch. Set `--max-cost` for unattended nights.
 - Repair leaves a path dirty. It refuses to guess about files that look like product source. Diagnose takes over; if it is still unclear, commit or delete the file yourself.
 - You want the old fail-fast behaviour. Set `recovery: false`. Any contract or Build miss then halts at once.

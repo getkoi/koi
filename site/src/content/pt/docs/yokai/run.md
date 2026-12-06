@@ -114,6 +114,7 @@ No modo headless, o código de saída diz o resultado: `0` quando a execução a
 | Avaliação de fase ausente ou incompleta | Aprove o tier e o motivo no `yokai setup` |
 | Parada em uma fase com aprovação | Esperado. Revise a fase e use `--allow-gated` se aprovar |
 | `cost ceiling reached` | Aumente ou retire `--max-cost` / `--max-tokens` |
+| `recovery did not resolve <fase> after 3 cycle(s)` | Leia `.koi/run/saves/` e o `FEEDBACK.md`, corrija o plano ou o código e rode de novo |
 | Todos os candidatos pulados | Corrija o login ou a cota do agente, ou espere `retry_after_secs` (3600 por padrão) |
 | Gate vermelho em toda fase | Rode cada sensor manualmente. Veja [Sensores](/docs/yokai/sensors) |
 

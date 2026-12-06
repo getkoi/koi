@@ -73,7 +73,7 @@ Um guia é diferente de uma skill. Uma skill é um `SKILL.md` do seu repositóri
 
 ## Orçamento
 
-`build.max_iters` em `.koi/yokai.yml` limita as iterações por Build. Deixe de fora para não ter limite. `0` quer dizer nenhuma iteração. `yokai --max-iters 3` o substitui em uma execução.
+`build.max_iters` em `.koi/yokai.yml` limita as iterações por Build. Sem ele, o limite é 3. `max_iters: unlimited` tira o limite. `0` quer dizer nenhuma iteração. `yokai --max-iters 3` o substitui em uma execução.
 
 Quando o orçamento acaba sem convergência, o Build devolve `not-converged` e deixa o `FEEDBACK.md` onde está. Com a recuperação ligada (o padrão), o Diagnose o lê e decide o que fazer. Com `recovery: false`, a execução para antes do Seal.
 

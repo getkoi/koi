@@ -4,7 +4,7 @@
 use super::judge::JudgeReport;
 use super::sensor::SensorOutcome;
 
-/// The bound on the loop. `None` is unbounded (ADR-0044). Exhausting a finite
+/// The bound on the loop. `None` is unbounded (ADR-0081: opt-in, the default is 3). Exhausting a finite
 /// budget without convergence yields a `not-converged` verdict; the caller
 /// decides what that means. `Some(0)` means run zero iterations.
 #[derive(Debug, Clone)]

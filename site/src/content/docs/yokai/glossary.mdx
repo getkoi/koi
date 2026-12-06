@@ -25,7 +25,7 @@ Shared terms are in the [Glossary](/en/docs/koi/glossary). The source of truth i
 | Guide | Fixed instructions given to the coder before it acts, from `build.guides`. |
 | Feedback thread | `FEEDBACK.md`, the append-only record of sensor and judge findings. Yokai is its only writer. |
 | Spec | What Build converges toward. With Junji, the phase plan. |
-| Budget | The iteration limit, `build.max_iters`. Unbounded when unset. |
+| Budget | The iteration limit, `build.max_iters`. 3 when unset; unbounded only with `unlimited`. |
 | Verdict | Build's result: `converged` or `not-converged`. Never "done". |
 | Contract | The four facts checked after a phase: card done, new commit, gate green, clean tree. |
 | Stall | A phase that two fresh runs in a row fail to advance. |

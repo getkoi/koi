@@ -62,7 +62,7 @@ Nem sempre você precisa de `--headless`. Toda execução em que a entrada ou a 
 | `--max-iters <n>` | Iterações de Build por fase |
 | `--allow-gated` | Autoriza as fases com aprovação nesta execução. As diretrizes permanentes continuam valendo |
 
-A recuperação não tem limite próprio de ciclos. Numa execução sem ninguém olhando, defina `--max-cost` ou `--max-tokens` para ela ter um freio.
+A recuperação para depois de 3 ciclos em uma fase (`recovery_cycles`), e cada Build depois de 3 iterações. Numa execução sem ninguém olhando, defina também `--max-cost` ou `--max-tokens` para a execução inteira ter um freio.
 
 Quando termina, o código de saída diz como:
 

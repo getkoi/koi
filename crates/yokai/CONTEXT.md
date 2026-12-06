@@ -245,7 +245,8 @@ plan (`phases/phase-NN-*.md`).
 _Avoid_: phase plan (that's junji's name for one kind of spec), ticket, requirements.
 
 **Budget**:
-The bound on the Build loop: a maximum iteration count, or unbounded when omitted. Exhaustion
+The bound on the Build loop: a maximum iteration count, 3 when omitted, or unbounded when the
+settings say `max_iters: unlimited` (ADR-0081). Exhaustion
 without convergence yields a `not-converged` verdict; the supervisor decides what that means
 (recovery intercepts it when on). Zero means run no iterations.
 _Avoid_: timeout, retry limit, max-turns, infinite (say unbounded).
@@ -431,7 +432,8 @@ _Avoid_: hang, deadlock, retry-loop
 The on/off capability (`recovery:` in Yokai settings, default on) that intercepts a classified contract
 or Build miss instead of Halting. Repair is the cheap green-gate arm; otherwise Diagnose (read-only)
 may Fix the run, then the supervisor re-enters Build or transcribes `[done]`. Never declares "done".
-Off is fail-fast Halt on the miss. Cost ceiling, abort, and `--guarded` still Halt.
+Off is fail-fast Halt on the miss. Cost ceiling, abort, `--guarded` and the cycle limit
+(`recovery_cycles`, 3 Diagnose cycles per phase per launch unless set; ADR-0081) still Halt.
 _Avoid_: last look (0010's model), continue (config key rejected), autonomous (ADR-0004's pacing),
 retry, self-heal, amabie, triage (old last-look mode; Diagnose is the cycle's read-only turn).
 

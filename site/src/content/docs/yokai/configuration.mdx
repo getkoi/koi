@@ -55,7 +55,8 @@ build:
 | `sensor_timeout_secs` | Seconds per sensor script | `900` |
 | `token_savings` | `true`, `false` | `false` |
 | `recovery` | `true`, `false` | `true` |
-| `build.max_iters` | Iterations per Build; `0` means none | Unlimited |
+| `recovery_cycles` | Diagnose cycles per phase per launch; `unlimited` means no cap | `3` |
+| `build.max_iters` | Iterations per Build; `0` means none, `unlimited` means no cap | `3` |
 | `build.judge` | `true`, `false` | `true` |
 | `build.guides` | File paths or short instructions for the coder | `[]` |
 | `sandbox.enabled` | `true`, `false` | `false` |

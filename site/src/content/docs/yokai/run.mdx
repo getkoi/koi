@@ -117,6 +117,7 @@ In headless mode the exit code tells you the result: `0` when the run advanced o
 | Missing or incomplete phase assessment | Approve the tier and reason in `yokai setup` |
 | Halt at a gated phase | Expected. Review the phase, then use `--allow-gated` if you approve it |
 | `cost ceiling reached` | Raise or drop `--max-cost` / `--max-tokens` |
+| `recovery did not resolve <phase> after 3 cycle(s)` | Read `.koi/run/saves/` and `FEEDBACK.md`, fix the plan or the code, and launch again |
 | Every candidate skipped | Fix the agent's login or quota, or wait `retry_after_secs` (3600 by default) |
 | Gate red on every phase | Run each sensor by hand; see [Sensors](/en/docs/yokai/sensors) |
 
