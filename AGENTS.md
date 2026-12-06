@@ -15,8 +15,8 @@ disposable context windows. It ships as method + runtimes:
 - **koi** is the product umbrella, the `.koi/` convention, and the **`koi` executable**
   ([`crates/koi/`](crates/koi/), framework [ADR-0015](docs/adr/0015-koi-cli.md)): `koi setup` (terminal
   wizard: detects coding agents, installs the junji skill and optional yokai helper skill from the
-  release's `koi-skills.tar.gz`, optionally installs yokai of the same version), `koi update`, `koi doctor`,
-  `koi board status|move` (the JSON board tool), and `koi agents list|install|update|remove` (ACP agents
+  release's `koi-skills.tar.gz`, optionally installs yokai of the same version), `koi update` (a live screen too, ADR-0018), `koi doctor`,
+  `koi board status|move` (the JSON board tool), bare `koi` (a read-only status panel, ADR-0017), and `koi agents list|install|update|remove` (ACP agents
   from the public ACP registry, checksummed, never installed during a run; ADR-0073).
 - **Junji** creates its folders and copies templates itself, and needs `koi` for board operations:
   when `koi` is missing the skill stops and asks the user to install it (hand edits only after an
@@ -35,6 +35,9 @@ disposable context windows. It ships as method + runtimes:
     ([`CONTEXT.md`](crates/yokai/CONTEXT.md)), and the driver's context ADRs (`crates/yokai/docs/adr/`).
   - `crates/tori/` — the agent-facing ACP connector (shared kernel).
   - `crates/koi/` — the `koi` binary (setup wizard, update, doctor, board CLI, `agents` installer).
+    The wizard's screen is `src/setup/wizard.rs`, the update's `src/update/screen.rs`, the bare
+    `koi` panel `src/status.rs`; their step list is `src/progress.rs` and their look `src/ui.rs`
+    (framework ADR-0016/0017/0018).
   - `crates/koi-board/` — the one JSON board implementation (status, move, locked atomic edits) that
     `koi board` and yokai share.
   - `crates/koi-shared/` — agent and skill-folder detection, release asset URLs, the daily

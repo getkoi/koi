@@ -608,8 +608,9 @@ impl Supervisor {
         )))
     }
 
-    /// Diagnose → optional Fix → supervisor put-back, looping until Advanced or a
-    /// real Halt (cost ceiling, interrupt). Diagnose cannot Halt (ADR-0044).
+    /// Diagnose → optional Fix → supervisor put-back, looping until Advanced, a
+    /// real Halt (cost ceiling, interrupt) or `recovery_cycles` Diagnose cycles
+    /// spent on this phase (ADR-0081). Diagnose itself cannot Halt (ADR-0044).
     async fn recover_cycle(
         &self,
         phase: &Phase,
@@ -619,10 +620,19 @@ impl Supervisor {
         tx: &Sender<SupervisorEvent>,
     ) -> Result<StepResult> {
         let phase_id = phase.id.clone();
+        let mut cycles: u32 = 0;
         loop {
             if let Some(reason) = ledger_ceiling(&self.cfg) {
                 return Ok(StepResult::Halt(reason));
             }
+            if self.cfg.recovery_cycles.is_some_and(|max| cycles >= max) {
+                return Ok(StepResult::Halt(format!(
+                    "recovery did not resolve {phase_id} after {cycles} cycle(s); read {} and {}",
+                    self.cfg.saves_dir().display(),
+                    self.cfg.feedback_path().display()
+                )));
+            }
+            cycles += 1;
             let _ = tx
                 .send(SupervisorEvent::Recovering {
                     phase: phase_id.clone(),
@@ -2889,6 +2899,31 @@ mod tests {
                 assert!(matches!(posture, PermissionMode::ApproveAll), "{head}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn recovery_halts_after_the_cycle_limit() {
+        // The gate never turns green and Diagnose keeps granting Build.
+        let dir = setup_tengu_repo("#!/usr/bin/env bash\nexit 1\n");
+        let repo = dir.path().to_path_buf();
+        let mut cfg = cfg_in_repo(&repo);
+        cfg.recovery_cycles = Some(2);
+        let connector = FakeConnector::with_effect(|_| {});
+        let turns = connector.turns.clone();
+        let sup = Supervisor::new(cfg, Box::new(connector));
+        let tx = event_tx();
+        let mut st = LoopState::default();
+        match sup.step_once(&mut st, false, &tx).await.unwrap() {
+            StepResult::Halt(m) => assert!(m.contains("after 2 cycle(s)"), "{m}"),
+            r => panic!("expected a Halt at the cycle limit, got {r:?}"),
+        }
+        let diagnoses = turns
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.0.contains("You are DIAGNOSING"))
+            .count();
+        assert_eq!(diagnoses, 2, "one Diagnose turn per cycle");
     }
 
     #[tokio::test]

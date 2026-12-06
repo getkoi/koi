@@ -12,8 +12,14 @@
 # copied there and made its own Git repository. The real HOME, its agent config and this checkout's
 # Git history are never touched.
 #
+# KOI_VIDEO_LOCAL=1 replaces the released koi with one built from this checkout (cargo build
+# --release -p koi), to record what a release does not have yet. Skills and yokai still come from
+# the release, so the checkout must be at the released version.
+#
 # Tapes declare what they need in header comments:
-#   # home: fresh | installed    fresh = no koi yet (the tape installs it); default installed
+#   # home: fresh | koi | installed
+#                                fresh = no koi yet (the tape installs it); koi = koi installed,
+#                                `koi setup` not run; default installed
 #   # poster: <seconds>          the frame, in the final video, used as the poster (negative: from the end)
 #   # speed: <factor>            play back this many times faster (default 1)
 #   # fit: <seconds>             instead of speed: play back as fast as needed to last this long
@@ -53,12 +59,23 @@ use_home() {
 }
 
 installer="https://github.com/getkoi/koi/releases/download/v$version/koi-installer.sh"
+local_koi=""
+if [ -n "${KOI_VIDEO_LOCAL:-}" ]; then
+  (cd "$here" && cargo build --release --locked -p koi)
+  local_koi="$here/target/release/koi"
+fi
+# Install koi into the current HOME: the release's, then this checkout's over it when asked.
+install_koi() {
+  curl --proto '=https' --tlsv1.2 -LsSf "$installer" | sh -s -- --quiet
+  [ -z "$local_koi" ] || cp "$local_koi" "$CARGO_HOME/bin/koi"
+}
 installed_home="$work/home"
 if [ ! -x "$installed_home/.cargo/bin/yokai" ]; then
   use_home "$installed_home"
-  curl --proto '=https' --tlsv1.2 -LsSf "$installer" | sh -s -- --quiet
+  install_koi
   koi setup --yes </dev/null
 fi
+[ -z "$local_koi" ] || cp "$local_koi" "$installed_home/.cargo/bin/koi"
 
 # A fresh copy of the demo repository, committed, at $work/<name>/orders-export.
 stage() {
@@ -118,12 +135,14 @@ for name in "${names[@]}"; do
     echo "record-videos: skipping $name (needs a coding agent; set ANTHROPIC_API_KEY)"
     continue
   fi
-  if [ "$(header "$tape" home)" = fresh ]; then
-    use_home "$work/$name-home"
-    rm -rf "${HOME:?}"/* "$HOME"/.[!.]* 2>/dev/null || true
-  else
-    use_home "$installed_home"
-  fi
+  case "$(header "$tape" home)" in
+    fresh | koi)
+      use_home "$work/$name-home"
+      rm -rf "${HOME:?}"/* "$HOME"/.[!.]* 2>/dev/null || true
+      [ "$(header "$tape" home)" = fresh ] || install_koi
+      ;;
+    *) use_home "$installed_home" ;;
+  esac
   KOI_VIDEO_REPO="$(stage "$name")"
   export KOI_VIDEO_REPO
   run_tape "$tape" "$work/$name.mp4"

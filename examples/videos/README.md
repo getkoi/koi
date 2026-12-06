@@ -35,8 +35,16 @@ rather than record the wrong thing.
 | `home-build` | not on the site (tab 2 waits for a real agent run) | The board steps and checks `/junji next` takes, typed by hand |
 | `yokai-setup` | docs › Yokai | `yokai setup` up to Start run and the cockpit opening on P0 |
 | `getting-started` | Getting started | The koi installer, `koi setup --yes`, `koi doctor` |
+| `koi-setup` | docs › Install | The interactive `koi setup`: welcome, agents, options, install, summary |
+| `koi-setup-failure` | docs › Install | `koi setup` when the yokai installer cannot be downloaded (its URL points at a release that does not exist) |
+| `koi-status` | docs › Install | Bare `koi` with one skill copy behind, `koi setup --sync`, then bare `koi` again |
 | `yokai-run` | not yet on the site (meant for Cockpit and headless, Run on its own, Terminal dashboard, goal and the Harvest story) | A full run of the three phases with a real agent |
 | `settings` | none | Shared size, font and ink-on-paper theme |
+
+To record something the released `koi` does not have yet, run with `KOI_VIDEO_LOCAL=1`: the script
+builds `koi` from this checkout and puts it over the released one; skills and `yokai` still come
+from the release. The `koi-*` tapes set their own `PATH`, so the agents they detect are the folders
+the tape creates, not what the recording machine has installed.
 
 Each tape's header comments tell the script what it needs (`# home:`, `# agent:`) and how
 to encode it (`# poster:`, `# speed:`, `# fit:`); `scripts/record-videos.sh` documents them.

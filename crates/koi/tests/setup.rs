@@ -244,3 +244,18 @@ fn sync_without_installed_skills_points_at_setup() {
         assert!(!message.contains('✓'), "{message}");
     }
 }
+
+/// Bare `koi` is a status panel only for a person at a terminal; a script still gets the help
+/// and a usage exit code.
+#[test]
+fn bare_koi_without_a_terminal_prints_the_help_and_exits_2() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let out = koi(&home, tmp.path(), &[]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(out.stdout.is_empty(), "{}", text(&out));
+    for expected in ["Usage: koi", "setup", "doctor", "With no command"] {
+        assert!(text(&out).contains(expected), "{expected}: {}", text(&out));
+    }
+}

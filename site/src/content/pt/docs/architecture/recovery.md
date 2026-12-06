@@ -78,8 +78,9 @@ Lembre que o Seal já trocou a `description` do cartão pelo resultado. Um cart�
 
 Cada episódio de recuperação é um save: um arquivo Markdown em `.koi/run/saves/` (`0001.md`, `0002.md`, ...) com o que falhou, o diagnóstico, o que foi tentado e o resultado. O `.koi/run/RECOVERY.md` os indexa. Saves são registros, não snapshots. "Voltar" quer dizer entrar de novo na execução a partir dos arquivos atuais, não restaurar uma árvore antiga.
 
-Não há limite de ciclos nem de saves. O que para a recuperação:
+A recuperação gasta no máximo 3 ciclos de Diagnose em uma fase por execução. Defina `recovery_cycles` em `.koi/yokai.yml` para mudar o número, ou `unlimited` para tirar o limite. Os saves não têm limite. O que para a recuperação:
 
+- O limite de ciclos. A execução para com `recovery did not resolve <fase> after 3 cycle(s)`. Rodar de novo dá à fase uma contagem nova.
 - `--max-cost` ou `--max-tokens`, se você os definiu.
 - Você apertar `x` para interromper.
 - `--guarded`.
@@ -90,6 +91,6 @@ A P3 passa pelo Seal e a checagem do contrato encontra `dist/` sem commit. O gat
 
 ## O que pode dar errado
 
-- O Diagnose continua concedendo Build e os sensores continuam vermelhos. Leia `.koi/run/saves/` e o `FEEDBACK.md`. O plano da fase pode estar errado, ou a verificação pode revelar uma lacuna real de design. Pare a execução, corrija o plano e inicie de novo. Defina `--max-cost` para as noites sem supervisão.
+- O Diagnose continua concedendo Build e os sensores continuam vermelhos. Leia `.koi/run/saves/` e o `FEEDBACK.md`. O plano da fase pode estar errado, ou a verificação pode revelar uma lacuna real de design. A execução para depois de 3 ciclos; corrija o plano e inicie de novo. Defina `--max-cost` para as noites sem supervisão.
 - O Repair deixa um caminho sujo. Ele se recusa a adivinhar sobre arquivos que parecem código-fonte do produto. O Diagnose assume. Se ainda não estiver claro, faça o commit ou apague o arquivo você mesmo.
 - Você quer o comportamento antigo de falhar logo. Defina `recovery: false`. Aí qualquer falha de contrato ou de Build para a execução na hora.

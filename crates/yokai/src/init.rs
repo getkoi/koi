@@ -140,7 +140,7 @@ impl Resolved {
             high,
             ultra,
             session_options: Default::default(),
-            max_iters: None,
+            max_iters: Some(config::DEFAULT_MAX_ITERS),
             build_judge: true,
             recovery: true,
             sandbox_enabled: false,
@@ -298,7 +298,7 @@ pub(crate) async fn run_draft(
         high,
         ultra,
         session_options: proj.session_options.unwrap_or_default(),
-        max_iters: opts.max_iters.or(build.max_iters),
+        max_iters: config::resolve_max_iters(opts.max_iters, build.max_iters),
         build_judge: build.judge.unwrap_or(true),
         recovery: proj.recovery.as_ref().map(|r| r.enabled).unwrap_or(true),
         // Inert for init — sandbox is `yokai`'s concern (ADR-0032); the shared
@@ -413,7 +413,7 @@ fn render_config_yml(r: &Resolved) -> String {
             "  max_iters: {n}        # coder iterations to turn the gate green before halting"
         ),
         None => {
-            "  # max_iters: 3          # omit = unlimited coder iterations (sensors + judge decide)"
+            "  max_iters: unlimited  # no cap on coder iterations; omit the key for the default (3)"
                 .into()
         }
     };
@@ -628,6 +628,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unlimited_budget_round_trips_as_the_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut r = Resolved::for_tests("claude");
+        r.max_iters = None;
+        let yml = render_config_yml(&r);
+        assert!(yml.contains("\n  max_iters: unlimited "), "{yml}");
+        std::fs::write(dir.path().join("yokai.yml"), yml).unwrap();
+        run(opts(dir.path().to_path_buf())).await.unwrap();
+        let cfg = config::load_project(dir.path()).unwrap();
+        assert_eq!(
+            cfg.build.unwrap().max_iters,
+            Some(config::IterLimit::Unlimited)
+        );
+    }
+
+    #[tokio::test]
     async fn token_savings_round_trips_and_constrains_rendered_settings() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = Resolved::for_tests("claude");
@@ -661,9 +677,8 @@ mod tests {
 
         assert!(cfg.contains("build:"));
         assert!(
-            !cfg.lines()
-                .any(|l| l.trim_start().starts_with("max_iters:")),
-            "unlimited Budget omits max_iters: {cfg}"
+            cfg.lines().any(|l| l.trim() == "max_iters: 3"),
+            "the default Budget is written out: {cfg}"
         );
         assert!(cfg.contains("recovery: true"), "{cfg}");
         assert!(

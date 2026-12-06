@@ -39,8 +39,9 @@ pub fn installer_url() -> String {
         .unwrap_or_else(|| koi_shared::release_asset_url(VERSION, INSTALLER))
 }
 
-/// Download and run the yokai installer for this koi's version.
-pub fn install() -> Result<()> {
+/// Download and run the yokai installer for this koi's version. `quiet` captures what the
+/// installer prints (the setup wizard owns the screen) and shows its last lines on failure.
+pub fn install(quiet: bool) -> Result<()> {
     let location = installer_url();
     let staging = tempfile::tempdir()?;
     let script = if location.contains("://") {
@@ -50,12 +51,27 @@ pub fn install() -> Result<()> {
     } else {
         PathBuf::from(&location)
     };
-    let status = Command::new("sh")
-        .arg(&script)
-        .status()
-        .with_context(|| format!("could not run {}", script.display()))?;
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script);
+    let (status, said) = if quiet {
+        let out = cmd
+            .stdin(std::process::Stdio::null())
+            .output()
+            .with_context(|| format!("could not run {}", script.display()))?;
+        let mut said = out.stdout;
+        said.extend(out.stderr);
+        (
+            out.status,
+            format!("\n{}", crate::setup::last_lines(&said, 12)),
+        )
+    } else {
+        let status = cmd
+            .status()
+            .with_context(|| format!("could not run {}", script.display()))?;
+        (status, String::new())
+    };
     if !status.success() {
-        bail!("the yokai installer failed ({status}); rerun `koi setup` or install it with:\n  curl --proto '=https' --tlsv1.2 -LsSf {location} | sh");
+        bail!("the yokai installer failed ({status}); rerun `koi setup` or install it with:\n  curl --proto '=https' --tlsv1.2 -LsSf {location} | sh{said}");
     }
     Ok(())
 }

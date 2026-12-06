@@ -66,6 +66,12 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// The newer release in the cache, if any. Reads only; `notice` is what refreshes the cache.
+pub fn cached_newer(current: &str) -> Option<String> {
+    let bytes = std::fs::read(cache_dir()?.join("releases.json")).ok()?;
+    newer_release(&bytes, current)
+}
+
 /// The testable core: `refresh` starts a background fetch into `dir/releases.json`.
 fn check(dir: &Path, current: &str, now: u64, refresh: impl FnOnce(&Path)) -> Option<String> {
     let state_path = dir.join("update-check.json");

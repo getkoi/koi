@@ -22,7 +22,7 @@ Os termos compartilhados estão no [Glossário](/docs/koi/glossary). A fonte de 
 | Guia | Instruções fixas dadas ao coder antes de ele agir, vindas de `build.guides`. |
 | Fio de feedback | `FEEDBACK.md`, o registro só de acréscimo dos achados dos sensores e do juiz. Só o Yokai grava nele. |
 | Especificação | Aquilo para onde o Build converge. Com o Junji, é o plano da fase. |
-| Orçamento | O limite de iterações, `build.max_iters`. Sem limite quando não definido. |
+| Orçamento | O limite de iterações, `build.max_iters`. 3 quando não definido; sem limite só com `unlimited`. |
 | Veredito | O resultado do Build: `converged` ou `not-converged`. Nunca "done". |
 | Contrato | Os quatro fatos conferidos depois de uma fase: cartão `done`, commit novo, gate verde, árvore limpa. |
 | Travamento | Uma fase que duas execuções novas seguidas não conseguem avançar. |

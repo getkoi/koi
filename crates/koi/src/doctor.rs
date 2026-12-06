@@ -159,38 +159,75 @@ pub fn run() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The skill lines: each installed copy once, naming every agent that reads it, then the detected
-/// agents that see no copy, then a failure when junji is installed for no agent at all.
+/// One installed copy of a skill and the agents that read it.
+pub struct SkillCopy {
+    pub skill: agents::Skill,
+    pub path: PathBuf,
+    pub agents: Vec<&'static str>,
+    pub version: Option<String>,
+}
+
+/// Where the skills are installed, as `koi doctor` and the bare `koi` panel report it.
+pub struct Skills {
+    pub copies: Vec<SkillCopy>,
+    /// Detected agents that see no copy of a skill.
+    pub lacking: Vec<(agents::Skill, agents::Agent)>,
+    /// Whether any agent has the junji skill.
+    pub junji_somewhere: bool,
+}
+
+/// Finds each installed copy once, naming every agent that reads it, and the detected agents
+/// that see no copy.
 ///
 /// Several agents read the same folder (`~/.agents/skills` is shared by Codex, Cursor, OpenCode
 /// and Gemini CLI), so a copy is listed for every agent that would find it first along its own
 /// search order, detected or not: `koi setup --agent codex` creates no `~/.codex`, yet Codex
-/// reads that copy. A "missing" line is only worth showing for an agent that looks installed.
+/// reads that copy. A missing copy is only worth reporting for an agent that looks installed.
+pub fn skills(repo: &Path, homes: &Homes, path_var: Option<&std::ffi::OsStr>) -> Skills {
+    let mut found = Skills {
+        copies: Vec::new(),
+        lacking: Vec::new(),
+        junji_somewhere: false,
+    };
+    for skill in agents::ALL {
+        for agent in agents::AGENTS {
+            match agents::find(&skill, agent.id, repo, homes) {
+                Some(path) => {
+                    found.junji_somewhere |= !skill.optional;
+                    match found
+                        .copies
+                        .iter_mut()
+                        .find(|c| c.skill == skill && c.path == path)
+                    {
+                        Some(copy) => copy.agents.push(agent.name),
+                        None => found.copies.push(SkillCopy {
+                            skill,
+                            version: agents::skill_version(&path),
+                            path,
+                            agents: vec![agent.name],
+                        }),
+                    }
+                }
+                None if agent.detected(homes, path_var) => found.lacking.push((skill, agent)),
+                None => {}
+            }
+        }
+    }
+    found
+}
+
+/// The skill lines: each installed copy, then the detected agents that see no copy, then a
+/// failure when junji is installed for no agent at all.
 fn skill_lines(
     repo: &Path,
     homes: &Homes,
     path_var: Option<&std::ffi::OsStr>,
 ) -> Vec<(Level, String, String)> {
+    let found = skills(repo, homes, path_var);
     let mut lines = Vec::new();
-    let mut junji_somewhere = false;
     for skill in agents::ALL {
-        let mut copies: Vec<(PathBuf, Vec<&str>)> = Vec::new();
-        let mut lacking = Vec::new();
-        for agent in agents::AGENTS {
-            match agents::find(&skill, agent.id, repo, homes) {
-                Some(path) => match copies.iter_mut().find(|(p, _)| *p == path) {
-                    Some((_, names)) => names.push(agent.name),
-                    None => copies.push((path, vec![agent.name])),
-                },
-                None if agent.detected(homes, path_var) => lacking.push(agent),
-                None => {}
-            }
-        }
-        if !skill.optional && !copies.is_empty() {
-            junji_somewhere = true;
-        }
-        for (path, names) in copies {
-            let (level, note) = match agents::skill_version(&path).as_deref() {
+        for copy in found.copies.iter().filter(|c| c.skill == skill) {
+            let (level, note) = match copy.version.as_deref() {
                 Some(v) if v == VERSION => (Level::Ok, v.to_string()),
                 Some(v) => (
                     Level::Warn,
@@ -200,11 +237,11 @@ fn skill_lines(
             };
             lines.push((
                 level,
-                format!("{} skill ({})", skill.name, names.join(", ")),
-                format!("{note} ({})", tilde(&path, homes)),
+                format!("{} skill ({})", skill.name, copy.agents.join(", ")),
+                format!("{note} ({})", tilde(&copy.path, homes)),
             ));
         }
-        for agent in lacking {
+        for (_, agent) in found.lacking.iter().filter(|(s, _)| *s == skill) {
             let (level, detail) = if skill.optional {
                 (
                     Level::Info,
@@ -226,7 +263,7 @@ fn skill_lines(
             ));
         }
     }
-    if !junji_somewhere {
+    if !found.junji_somewhere {
         lines.push((
             Level::Fail,
             "junji skill".into(),

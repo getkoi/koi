@@ -859,7 +859,7 @@ impl Wizard {
                 for n in [1u32, 2, 3, 5] {
                     rows.push(OptionRow {
                         label: n.to_string(),
-                        detail: None,
+                        detail: (n == yokai::config::DEFAULT_MAX_ITERS).then(|| "default".into()),
                     });
                 }
                 if let Some(n) = self.draft.max_iters {
@@ -1090,7 +1090,7 @@ impl Wizard {
             ),
             StepId::BuildIters => (
                 "Build: how many coder iterations before the loop stops?",
-                "∞ is unlimited; a number caps the Budget. 0 is not unlimited.",
+                "a number caps the Budget (default 3); ∞ is unlimited. 0 is not unlimited.",
             ),
             StepId::TokenSavings => (
                 "Token savings — reuse context within each phase?",

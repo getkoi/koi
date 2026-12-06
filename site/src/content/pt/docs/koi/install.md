@@ -67,12 +67,19 @@ O instalador coloca o `koi` em `$CARGO_HOME/bin`, que é `~/.cargo/bin` se você
 koi setup
 ```
 
-O setup encontra os agentes de código da sua máquina (Claude Code, Codex, Cursor, OpenCode, Gemini CLI) e pergunta:
+O setup encontra os agentes de código da sua máquina (Claude Code, Codex, Cursor, OpenCode, Gemini CLI) e pergunta em duas telas:
 
-1. Quais agentes recebem a skill Junji. Os agentes encontrados já vêm marcados.
-2. Se deve adicionar a skill auxiliar do Yokai, opcional.
-3. De onde vêm as skills: do arquivo `koi-skills.tar.gz` da release deste koi (o padrão, para que as skills sempre combinem com o binário) ou de `npx skills add getkoi/koi`, quando o Node está instalado.
-4. Se deve instalar o `yokai` (padrão: sim). Ele roda o `yokai-installer.sh` da mesma release, então o `yokai` fica ao lado do `koi`, na mesma versão.
+1. Quais agentes recebem a skill Junji. Os agentes encontrados já vêm marcados; mova com as setas e marque com espaço.
+2. O que mais instalar, cada item um Sim ou Não que você troca com as setas esquerda e direita:
+   - O `yokai` (padrão: sim). Ele roda o `yokai-installer.sh` da mesma release, então o `yokai` fica ao lado do `koi`, na mesma versão.
+   - A skill auxiliar do Yokai, opcional.
+   - De onde vêm as skills, quando o Node está instalado: do arquivo `koi-skills.tar.gz` da release deste koi (o padrão, para que as skills sempre combinem com o binário) ou de `npx skills add getkoi/koi`.
+
+Enter na segunda tela instala. Esc antes disso sai sem mudar nada. Depois o setup mostra cada passo enquanto roda e termina com um resumo e o próximo comando.
+
+<Clip name="koi-setup" />
+
+A tela usa as cores do seu terminal. Defina `NO_COLOR=1` para tirar as cores e `KOI_REDUCED_MOTION=1` para tirar as animações.
 
 Se o agente já estava aberto, reinicie-o ou recarregue as skills. Digite `/junji` no agente para confirmar que ele vê a skill.
 
@@ -101,13 +108,17 @@ yokai doctor --probe
 
 Em um repositório sem execução do Junji, o `koi doctor` pula as checagens do projeto. Rode `/junji begin` no agente primeiro.
 
+Para uma olhada rápida, rode `koi` sem comando. Ele lista o que está instalado, marca o que está atrasado e termina com o comando a rodar em seguida. Não muda nada e não acessa a rede; o `koi doctor` continua sendo a checagem completa.
+
+<Clip name="koi-status" />
+
 ## Atualizações
 
 ```bash
 koi update
 ```
 
-O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para os dois, e copia de novo as skills que o `koi setup` instalou, para que combinem. Ele não mexe nos agentes: o `koi agents update` atualiza os que o koi instalou, e o `koi doctor` avisa quando um deles tem versão nova. Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões. O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
+O `koi update` instala a versão mais nova do `koi` e do `yokai`, a mesma para os dois, e copia de novo as skills que o `koi setup` instalou, para que combinem. No terminal, ele mostra as três etapas enquanto rodam, cada uma com o que encontrou (por exemplo `1.0.0-alpha.9 → 1.0.0-alpha.10`), e termina com um resumo; Esc durante a abertura sai sem mudar nada, e em um script ele imprime linhas simples. Ele não mexe nos agentes: o `koi agents update` atualiza os que o koi instalou, e o `koi doctor` avisa quando um deles tem versão nova. Enquanto o Koi estiver em alpha, beta ou release candidate, ele segue as pré-versões. O `koi` e o `yokai` avisam sobre uma versão nova no máximo uma vez por dia ("koi X available — run `koi update`"). Eles nunca se atualizam sozinhos e ficam em silêncio em CI, em execuções headless e no sandbox.
 
 ## Modo sandbox
 
@@ -116,9 +127,13 @@ O modo sandbox não pede nada a mais. Na primeira execução em sandbox, o Yokai
 ## O que pode dar errado
 
 - `koi: command not found` depois do instalador de shell. Adicione `~/.cargo/bin` ao `PATH` e abra um terminal novo.
+- Uma etapa do `koi setup` falha. A tela marca a etapa, diz que as etapas seguintes não rodaram e mostra o motivo abaixo. Corrija a causa e rode `koi setup` de novo.
+
 - O agente não reconhece `/junji`. A skill foi instalada para outro agente, ou o agente não foi reiniciado. O `koi doctor` mostra onde ficam as skills de cada agente.
 - O `koi doctor` diz que a versão de uma skill é diferente da do `koi`. Rode `koi update`, ou `koi setup --sync` para copiar as skills de novo na versão atual.
 - O `yokai doctor` diz que o agente não está instalado. Coloque o binário ACP do agente no seu `PATH` ou rode o comando que ele mostra, por exemplo `koi agents install claude`. Veja [Agentes](/docs/koi/agents).
 - O doctor diz que o agente não está configurado. Faça login pelo próprio agente, por exemplo `claude auth login`, ou `/connect` no OpenCode. O Yokai não tem login próprio.
+
+<Clip name="koi-setup-failure" />
 
 Próximo passo: [Primeira execução](/docs/koi/quickstart).

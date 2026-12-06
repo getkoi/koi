@@ -88,7 +88,7 @@ struct Cli {
     headless: bool,
 
     /// Max Build correction iterations. Overrides yokai.yml `build.max_iters`.
-    /// Omit both the flag and the YAML key for unlimited.
+    /// With neither set the limit is 3; only `max_iters: unlimited` in the YAML removes it.
     #[arg(global = true, long)]
     max_iters: Option<u32>,
 

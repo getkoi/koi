@@ -32,6 +32,36 @@ export const clips = {
       pt: "Um terminal novo. O instalador baixa o koi. koi setup --yes instala a skill junji e a skill auxiliar do yokai para cada agente encontrado (Claude Code, Codex, Cursor e OpenCode) e instala o yokai. Em seguida, koi doctor lista cada versão com uma marca de verificação.",
     },
   },
+  "koi-setup": {
+    caption: {
+      en: "koi setup, from the welcome to the summary",
+      pt: "koi setup, da abertura ao resumo",
+    },
+    description: {
+      en: "A terminal with koi installed and setup not yet run. koi setup opens with two koi drawn in dots, finds Claude Code and Codex out of five agents and preselects them for the junji skill. The second screen keeps the yokai driver and the yokai helper skill. It then runs six steps, each with a check mark, and ends with koi is ready: the junji skill for Claude Code and Codex, yokai in ~/.cargo/bin, and the next command, /junji begin.",
+      pt: "Um terminal com o koi instalado e o setup ainda não executado. O koi setup abre com duas carpas desenhadas em pontos, encontra o Claude Code e o Codex entre cinco agentes e já os marca para a skill junji. A segunda tela mantém o yokai e a skill auxiliar do yokai. Depois ele roda seis etapas, cada uma com uma marca de verificação, e termina com koi is ready: a skill junji para Claude Code e Codex, o yokai em ~/.cargo/bin e o próximo comando, /junji begin.",
+    },
+  },
+  "koi-status": {
+    caption: {
+      en: "koi with no command: what is installed and what to run next",
+      pt: "koi sem comando: o que está instalado e o que rodar em seguida",
+    },
+    description: {
+      en: "A terminal in the demo repository. koi with no command lists the junji skill and the yokai driver as current, one copy of the yokai helper skill as behind koi, no ACP agents, and the repository's board at 0 of 3 phases. Its last lines name the next command: koi setup --sync. That command re-copies the skills, and koi run again shows every row current, with /junji next as the next command.",
+      pt: "Um terminal no repositório de exemplo. O koi sem comando lista a skill junji e o yokai como atuais, uma cópia da skill auxiliar do yokai como atrasada em relação ao koi, nenhum agente ACP e o quadro do repositório com 0 de 3 fases. As últimas linhas dizem o próximo comando: koi setup --sync. Esse comando copia as skills de novo, e o koi, rodado outra vez, mostra todas as linhas atuais, com /junji next como próximo comando.",
+    },
+  },
+  "koi-setup-failure": {
+    caption: {
+      en: "koi setup when a step fails",
+      pt: "koi setup quando uma etapa falha",
+    },
+    description: {
+      en: "For this recording the yokai installer address points at a release that does not exist. koi setup finds Claude Code, keeps the defaults and starts installing. The Install yokai step is marked with a cross, the screen says the steps after it did not run, and the reason is printed below: the download returned error 404.",
+      pt: "Nesta gravação, o endereço do instalador do yokai aponta para uma release que não existe. O koi setup encontra o Claude Code, mantém os padrões e começa a instalar. A etapa Install yokai fica marcada com um x, a tela diz que as etapas seguintes não rodaram e o motivo aparece abaixo: o download retornou o erro 404.",
+    },
+  },
 } as const satisfies Record<
   string,
   { caption: Record<Language, string>; description: Record<Language, string> }

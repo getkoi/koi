@@ -76,7 +76,7 @@ A guide is different from a skill. A skill is a `SKILL.md` in your repository th
 
 ## Budget
 
-`build.max_iters` in `.koi/yokai.yml` caps the iterations per Build. Leave it out for no limit. `0` means run no iterations. `yokai --max-iters 3` overrides it for one launch.
+`build.max_iters` in `.koi/yokai.yml` caps the iterations per Build. Leave it out and the cap is 3. `max_iters: unlimited` removes the cap. `0` means run no iterations. `yokai --max-iters 3` overrides it for one launch.
 
 When the budget runs out without convergence, Build returns `not-converged` and leaves `FEEDBACK.md` in place. With recovery on (the default), Diagnose reads it and decides what to do next. With `recovery: false`, the run halts before Seal.
 

@@ -381,18 +381,23 @@ pub fn remove(env: &Env, name: &str, out: &mut dyn std::io::Write) -> Result<Exi
     Ok(ExitCode::SUCCESS)
 }
 
-/// One line per verified alias and installed agent for `koi doctor`: where it resolves, its
-/// version, verified or not, and updates from the cached registry (no network).
-pub fn doctor_lines(agents_dir: &Path, path: Option<&std::ffi::OsStr>) -> Vec<(bool, String)> {
-    let reg = acp_agents::cached_registry();
+/// The agents koi reports on: every verified alias, then the other installed ones.
+pub fn reported_names(agents_dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = ALIASES.iter().map(|a| a.alias.to_string()).collect();
     for r in acp_agents::installed(agents_dir) {
         if !ALIASES.iter().any(|a| a.registry_id == r.id) {
             names.push(r.id);
         }
     }
+    names
+}
+
+/// One line per verified alias and installed agent for `koi doctor`: where it resolves, its
+/// version, verified or not, and updates from the cached registry (no network).
+pub fn doctor_lines(agents_dir: &Path, path: Option<&std::ffi::OsStr>) -> Vec<(bool, String)> {
+    let reg = acp_agents::cached_registry();
     let mut lines = Vec::new();
-    for name in names {
+    for name in reported_names(agents_dir) {
         let line = match acp_agents::resolve(&name, path, Some(agents_dir)) {
             Ok(r) => {
                 let trust = if r.known.verified() {

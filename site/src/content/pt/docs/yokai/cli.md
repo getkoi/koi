@@ -55,7 +55,7 @@ Todas as opções funcionam com o `yokai` sem argumentos e com o `setup`. O `tur
 | `--agent <name>` | listas de tiers | Fixa nesta execução: `claude`, `codex`, `cursor`, `opencode`, `antigravity` ou outro id do registry ACP |
 | `--model <id>` | listas de tiers | Fixa nesta execução; ID opaco |
 | `--effort <level>` | listas de tiers | Fixa nesta execução; nível opaco |
-| `--max-iters <n>` | `build.max_iters` | Sem limite quando não definido em lugar nenhum |
+| `--max-iters <n>` | `build.max_iters` | `3` quando não definido em lugar nenhum |
 | `--token-savings` | `token_savings` | Duas sessões por fase, com revisão obrigatória |
 | `--no-token-savings` | `token_savings` | Desliga um `true` salvo |
 | `--allow-gated` | nada | Autoriza fases com aprovação nesta execução; as diretrizes permanentes continuam valendo |

@@ -1,6 +1,8 @@
 # 0044 — Recovery is on by default: repair plus a diagnose → fix → re-enter cycle, with saves
 
-Status: accepted — amends [0010](0010-recovery-last-look-before-halt.md). Glossary in
+Status: accepted — amends [0010](0010-recovery-last-look-before-halt.md). The omitted Budget is
+now 3, not unbounded, and recovery stops after 3 cycles per phase
+([0081](0081-default-limits-for-build-and-recovery.md)). Glossary in
 [`CONTEXT.md`](../../CONTEXT.md) (*Recovery*, *Save*, *Budget*).
 
 `config.yml` `recovery:` is a boolean (default true). When on, yokai intercepts contract and

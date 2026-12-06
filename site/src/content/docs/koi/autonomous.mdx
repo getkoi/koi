@@ -65,7 +65,7 @@ You do not always need `--headless`. Any launch whose stdin or stdout is not a t
 | `--max-iters <n>` | Build iterations per phase |
 | `--allow-gated` | Authorize gated phases for this launch. Standing overrides still apply |
 
-Recovery has no cycle limit of its own. For an unattended run, set `--max-cost` or `--max-tokens` so the run has a brake.
+Recovery stops after 3 cycles on one phase (`recovery_cycles`), and each Build after 3 iterations. For an unattended run, also set `--max-cost` or `--max-tokens` so the whole run has a brake.
 
 When it ends, the exit code says how:
 
